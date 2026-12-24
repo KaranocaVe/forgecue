@@ -1,4 +1,49 @@
-//! Pure domain models, filtering, sorting, grouping, and configuration schema for ForgeCue.
+//! Pure, zero-I/O domain models, configuration schema, filtering, sorting, grouping,
+//! error taxonomy, and event types for ForgeCue.
 
-/// Workspace protocol version placeholder (expanded in Phase 3).
-pub const DOMAIN_SCHEMA_VERSION: u32 = 1;
+pub mod account;
+pub mod config;
+pub mod error;
+pub mod events;
+pub mod filter;
+pub mod forge;
+pub mod notification;
+pub mod query;
+
+pub use account::{Account, AccountId, AuthenticatedUser, GitHubCliIdentity, OAuthScopeStatus};
+pub use config::{
+    AutomaticUpdates, CONFIG_SCHEMA_VERSION, CrossPlatformSettings, DEFAULT_FETCH_INTERVAL_MS,
+    DesignLanguage, FETCH_INTERVAL_STEP_MS, ForgeCueConfig, Language, MAX_CONFIG_FILE_BYTES,
+    MAX_FETCH_INTERVAL_MS, MIN_FETCH_INTERVAL_MS, OpenPreference, PlatformSettings, Theme,
+    TrayIconAppearance, UiPreferences,
+};
+pub use error::{ActionFailure, CoreError, ErrorInfo, ErrorKind, NotificationActionKind};
+pub use events::{
+    ConfigStatus, EngineStateSnapshot, EventStreamItem, InboxStatus, StateEvent, SyncProgress,
+};
+pub use filter::{
+    FilterFacetCounts, FilterSet, IssueStatusFilter, PortableFilters, ReviewRequestFilter,
+    SearchQualifier, SearchToken, StateFilter, UserTypeFilter, compute_facet_counts,
+    filter_notifications, matches_base_filters, matches_detailed_filters, matches_filter_set,
+    matches_free_text,
+};
+pub use forge::{
+    AuthMethod, ForgeCapabilities, ForgeKind, GitHubGraphQlCapabilities, PlatformKind,
+    compute_capabilities, parse_semver_lenient,
+};
+pub use notification::{
+    AccentColor, AccountNotifications, CheckStatus, CheckSummary, IssueField, IssueStatus,
+    IssueStatusKind, IssueType, Label, LinkedIssue, Milestone, Notification, NotificationReason,
+    NotificationUser, ParentIssue, PullRequestReviewer, ReactionContent, ReactionGroup, Repository,
+    RepositoryOwner, ReviewDecision, ReviewRequestType, ReviewState, SubIssueProgress, Subject,
+    SubjectState, SubjectType, UserType,
+};
+pub use query::{
+    GroupBy, InboxStatusInput, NotificationQuery, RepositoryGroup, SortOrder,
+    all_accounts_have_errors, all_accounts_lost_connection, deduplicate_notifications,
+    derive_global_error, derive_inbox_status, diff_cleared_notification_keys,
+    diff_new_notifications, group_by_repository, sort_notifications, stabilize_order,
+};
+
+/// Domain schema version constant.
+pub const DOMAIN_SCHEMA_VERSION: u32 = CONFIG_SCHEMA_VERSION;

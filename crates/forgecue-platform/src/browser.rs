@@ -1,0 +1,96 @@
+//! Safe external browser launching with strict URL sanitization.
+
+use std::sync::Mutex;
+
+use forgecue_models::{CoreError, ErrorKind, OpenPreference};
+use url::Url;
+
+/// Validate and sanitize an untrusted external URL before handing it to the OS browser.
+///
+/// Enforces:
+/// - Scheme strictly `http` or `https` (blocks `file://`, `javascript:`, `ssh:`, etc.)
+/// - Non-empty host
+/// - Empty username and password (blocks embedded credential phishing)
+pub fn sanitize_external_url(raw: &str) -> Result<Url, CoreError> {
+    let parsed = Url::parse(raw.trim())
+        .map_err(|e| CoreError::new(ErrorKind::Validation, format!("invalid external URL: {e}")))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(CoreError::new(
+            ErrorKind::Validation,
+            format!("disallowed URL scheme '{}'", parsed.scheme()),
+        ));
+    }
+    if parsed.host_str().is_none_or(str::is_empty) {
+        return Err(CoreError::new(
+            ErrorKind::Validation,
+            "external URL must have a non-empty host",
+        ));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(CoreError::new(
+            ErrorKind::Validation,
+            "external URL must not contain embedded credentials",
+        ));
+    }
+    Ok(parsed)
+}
+
+/// Abstract browser URL opener.
+pub trait UrlOpener: Send + Sync {
+    fn open_url(&self, url: &Url, preference: OpenPreference) -> Result<(), CoreError>;
+}
+
+/// Native OS browser launcher (`open` crate / `NSWorkspace` on macOS).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SystemUrlOpener;
+
+impl UrlOpener for SystemUrlOpener {
+    fn open_url(&self, url: &Url, _preference: OpenPreference) -> Result<(), CoreError> {
+        let safe = sanitize_external_url(url.as_str())?;
+        open::that_detached(safe.as_str()).map_err(|e| {
+            CoreError::new(
+                ErrorKind::Unknown,
+                format!("failed to open external URL: {e}"),
+            )
+        })
+    }
+}
+
+/// Recording opener for automated tests.
+#[derive(Debug, Default)]
+pub struct RecordingUrlOpener {
+    opened: Mutex<Vec<(Url, OpenPreference)>>,
+}
+
+impl RecordingUrlOpener {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn opened(&self) -> Vec<(Url, OpenPreference)> {
+        self.opened.lock().map(|g| g.clone()).unwrap_or_default()
+    }
+}
+
+impl UrlOpener for RecordingUrlOpener {
+    fn open_url(&self, url: &Url, preference: OpenPreference) -> Result<(), CoreError> {
+        let safe = sanitize_external_url(url.as_str())?;
+        if let Ok(mut guard) = self.opened.lock() {
+            guard.push((safe, preference));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_dangerous_schemes_and_userinfo() {
+        assert!(sanitize_external_url("https://github.com/org/repo").is_ok());
+        assert!(sanitize_external_url("file:///etc/passwd").is_err());
+        assert!(sanitize_external_url("javascript:alert(1)").is_err());
+        assert!(sanitize_external_url("https://user:pass@github.com/org").is_err());
+    }
+}
