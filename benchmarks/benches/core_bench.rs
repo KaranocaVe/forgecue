@@ -7,8 +7,8 @@ use forgecue_core::Storage;
 use forgecue_models::{
     Account, AccountId, AuthMethod, AuthenticatedUser, FilterSet, ForgeKind, Notification,
     NotificationReason, NotificationUser, PlatformKind, PortableFilters, Repository,
-    RepositoryOwner, ReviewRequestType, SearchToken, SortOrder, Subject, SubjectState,
-    SubjectType, UserType, UserTypeFilter, compute_facet_counts, deduplicate_notifications,
+    RepositoryOwner, ReviewRequestType, SearchToken, SortOrder, Subject, SubjectState, SubjectType,
+    UserType, UserTypeFilter, compute_facet_counts, deduplicate_notifications,
     filter_notifications, group_by_repository, sort_notifications,
 };
 use url::Url;
@@ -62,7 +62,11 @@ fn generate_workload(count: usize, account_count: usize) -> Vec<Notification> {
                 name: None,
                 avatar_url: None,
                 html_url: None,
-                user_type: if is_bot { UserType::Bot } else { UserType::User },
+                user_type: if is_bot {
+                    UserType::Bot
+                } else {
+                    UserType::User
+                },
             });
             if i % 4 == 0 {
                 subject.review_requested = vec![ReviewRequestType::Direct];
@@ -74,7 +78,7 @@ fn generate_workload(count: usize, account_count: usize) -> Vec<Notification> {
                 account_id: AccountId::from_raw(format!("{forge}:host:{acct_idx}:pat")),
                 forge,
                 unread: i % 10 != 0,
-                updated_at: base_time - Duration::seconds(i as i64 * 17),
+                updated_at: base_time - Duration::seconds(i64::try_from(i).unwrap_or(0) * 17),
                 reason: reasons[i % reasons.len()],
                 subject,
                 repository: Repository {
@@ -121,25 +125,37 @@ fn bench_filter_sort_group(c: &mut Criterion) {
     for size in [25usize, 250, 1_000, 5_000] {
         let items = generate_workload(size, 4);
 
-        group.bench_with_input(BenchmarkId::new("filter_and_search", size), &items, |b, data| {
-            b.iter(|| {
-                std::hint::black_box(filter_notifications(data, &filters, true, true));
-            });
-        });
+        group.bench_with_input(
+            BenchmarkId::new("filter_and_search", size),
+            &items,
+            |b, data| {
+                b.iter(|| {
+                    std::hint::black_box(filter_notifications(data, &filters, true, true));
+                });
+            },
+        );
 
-        group.bench_with_input(BenchmarkId::new("group_by_repo", size), &items, |b, data| {
-            b.iter(|| {
-                std::hint::black_box(group_by_repository(data));
-            });
-        });
+        group.bench_with_input(
+            BenchmarkId::new("group_by_repo", size),
+            &items,
+            |b, data| {
+                b.iter(|| {
+                    std::hint::black_box(group_by_repository(data));
+                });
+            },
+        );
 
-        group.bench_with_input(BenchmarkId::new("sort_updated_desc", size), &items, |b, data| {
-            b.iter(|| {
-                let mut cloned = data.clone();
-                sort_notifications(&mut cloned, SortOrder::UpdatedDesc);
-                std::hint::black_box(cloned);
-            });
-        });
+        group.bench_with_input(
+            BenchmarkId::new("sort_updated_desc", size),
+            &items,
+            |b, data| {
+                b.iter(|| {
+                    let mut cloned = data.clone();
+                    sort_notifications(&mut cloned, SortOrder::UpdatedDesc);
+                    std::hint::black_box(cloned);
+                });
+            },
+        );
 
         group.bench_with_input(BenchmarkId::new("facet_counts", size), &items, |b, data| {
             b.iter(|| {
@@ -187,11 +203,15 @@ fn bench_sqlite_persistence(c: &mut Criterion) {
         let _ = storage.upsert_account(&acct);
         let items = generate_workload(size, 1);
 
-        group.bench_with_input(BenchmarkId::new("replace_notifications", size), &items, |b, data| {
-            b.iter(|| {
-                let _ = storage.replace_account_notifications(&acct.id, data);
-            });
-        });
+        group.bench_with_input(
+            BenchmarkId::new("replace_notifications", size),
+            &items,
+            |b, data| {
+                b.iter(|| {
+                    let _ = storage.replace_account_notifications(&acct.id, data);
+                });
+            },
+        );
 
         let _ = storage.replace_account_notifications(&acct.id, &items);
         group.bench_function(BenchmarkId::new("load_notifications", size), |b| {
