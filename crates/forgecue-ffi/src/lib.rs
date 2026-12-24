@@ -361,7 +361,7 @@ impl From<&Notification> for FfiNotification {
                 .reaction_groups
                 .iter()
                 .map(|g| FfiReaction {
-                    content: format!("{:?}", g.content).to_ascii_lowercase(),
+                    content: reaction_slug(g.content),
                     count: g.count,
                 })
                 .collect(),
@@ -414,7 +414,7 @@ impl From<&Notification> for FfiNotification {
                 .subject
                 .issue_status
                 .as_ref()
-                .map(|s| format!("{:?}", s.kind).to_ascii_lowercase()),
+                .map(|s| issue_status_slug(s.kind)),
             issue_fields: n
                 .subject
                 .issue_fields
@@ -1359,7 +1359,61 @@ fn inbox_status_slug(s: InboxStatus) -> String {
 }
 
 fn state_slug(s: SubjectState) -> String {
-    format!("{s:?}").to_ascii_lowercase()
+    match s {
+        SubjectState::Open => "open",
+        SubjectState::Reopened => "reopened",
+        SubjectState::Closed => "closed",
+        SubjectState::Completed => "completed",
+        SubjectState::Duplicate => "duplicate",
+        SubjectState::NotPlanned => "not_planned",
+        SubjectState::Resolved => "resolved",
+        SubjectState::Merged => "merged",
+        SubjectState::Draft => "draft",
+        SubjectState::MergeQueue => "merge_queue",
+        SubjectState::Answered => "answered",
+        SubjectState::Outdated => "outdated",
+        SubjectState::ActionRequired => "action_required",
+        SubjectState::Cancelled => "cancelled",
+        SubjectState::Failure => "failure",
+        SubjectState::InProgress => "in_progress",
+        SubjectState::Pending => "pending",
+        SubjectState::Queued => "queued",
+        SubjectState::Requested => "requested",
+        SubjectState::Skipped => "skipped",
+        SubjectState::Stale => "stale",
+        SubjectState::Success => "success",
+        SubjectState::TimedOut => "timed_out",
+        SubjectState::Waiting => "waiting",
+    }
+    .to_string()
+}
+
+fn issue_status_slug(k: forgecue::IssueStatusKind) -> String {
+    match k {
+        forgecue::IssueStatusKind::Backlog => "backlog",
+        forgecue::IssueStatusKind::Todo => "todo",
+        forgecue::IssueStatusKind::InProgress => "in_progress",
+        forgecue::IssueStatusKind::InReview => "in_review",
+        forgecue::IssueStatusKind::Done => "done",
+        forgecue::IssueStatusKind::NotPlanned => "not_planned",
+        forgecue::IssueStatusKind::Duplicate => "duplicate",
+        forgecue::IssueStatusKind::Unknown => "unknown",
+    }
+    .to_string()
+}
+
+fn reaction_slug(c: forgecue::ReactionContent) -> String {
+    match c {
+        forgecue::ReactionContent::ThumbsUp => "thumbs_up",
+        forgecue::ReactionContent::ThumbsDown => "thumbs_down",
+        forgecue::ReactionContent::Laugh => "laugh",
+        forgecue::ReactionContent::Hooray => "hooray",
+        forgecue::ReactionContent::Confused => "confused",
+        forgecue::ReactionContent::Heart => "heart",
+        forgecue::ReactionContent::Rocket => "rocket",
+        forgecue::ReactionContent::Eyes => "eyes",
+    }
+    .to_string()
 }
 
 // Keep unused imports clean in case future FFI surfaces reference them

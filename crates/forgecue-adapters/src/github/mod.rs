@@ -26,7 +26,7 @@ use url::Url;
 
 use crate::http::{
     ForgeHttpClient, classify_http_error, ensure_same_origin, insert_auth_header, insert_header,
-    parse_next_link_header, parse_poll_interval_secs, parse_rate_limit_reset,
+    parse_exhausted_rate_limit_reset, parse_next_link_header, parse_poll_interval_secs,
 };
 use crate::traits::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
@@ -428,7 +428,7 @@ impl ForgeAdapter for GitHubAdapter {
             if let Some(pi) = parse_poll_interval_secs(&resp_headers) {
                 poll_interval_secs = Some(poll_interval_secs.map_or(pi, |cur| cur.max(pi)));
             }
-            if let Some(rl) = parse_rate_limit_reset(&resp_headers) {
+            if let Some(rl) = parse_exhausted_rate_limit_reset(&resp_headers) {
                 rate_limit_reset_at = Some(rl);
             }
 

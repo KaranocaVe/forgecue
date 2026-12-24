@@ -339,3 +339,205 @@ async fn sleep_wake_offline_and_concurrent_account_removal_safety() {
             .is_err_and(|e| e.kind == ErrorKind::NotRunning)
     );
 }
+
+#[tokio::test]
+async fn live_discovered_regressions_rate_limit_304_recovery_detailed_toggle_and_cancel() {
+    let github_server = MockServer::start().await;
+    let tmp = TempDir::new().expect("tmp");
+    let creds = Arc::new(InMemoryCredentialStore::new());
+    let net = Arc::new(AtomicNetworkMonitor::new(true));
+
+    Mock::given(method("GET"))
+        .and(path("/user"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("x-oauth-scopes", "notifications, read:user, repo")
+                .set_body_json(json!({ "id": 77, "login": "tester" })),
+        )
+        .mount(&github_server)
+        .await;
+
+    // 1. First poll returns 200 OK with healthy remaining quota (4999) + future x-ratelimit-reset
+    let future_reset = (Utc::now() + chrono::Duration::hours(1))
+        .timestamp()
+        .to_string();
+    Mock::given(method("GET"))
+        .and(path("/notifications"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("etag", "\"etag-1\"")
+                .insert_header("x-ratelimit-remaining", "4999")
+                .insert_header("x-ratelimit-reset", future_reset.as_str())
+                .set_body_json(json!([
+                    {
+                        "id": "n-1",
+                        "unread": true,
+                        "updated_at": "2026-12-24T12:00:00Z",
+                        "reason": "mention",
+                        "subject": {
+                            "title": "Regression test issue",
+                            "type": "Issue",
+                            "url": format!("{}/repos/org/repo/issues/1", github_server.uri()),
+                            "latest_comment_url": null
+                        },
+                        "repository": {
+                            "name": "repo",
+                            "full_name": "org/repo",
+                            "html_url": "https://github.com/org/repo",
+                            "owner": { "login": "org", "type": "Organization" }
+                        }
+                    }
+                ])),
+        )
+        .up_to_n_times(1)
+        .mount(&github_server)
+        .await;
+
+    // 2. Second poll fails transiently with HTTP 500 (on non-forced conditional request)
+    Mock::given(method("GET"))
+        .and(path("/notifications"))
+        .and(header("if-none-match", "\"etag-1\""))
+        .respond_with(ResponseTemplate::new(500))
+        .up_to_n_times(1)
+        .mount(&github_server)
+        .await;
+
+    // 3. Third poll succeeds with 304 Not Modified -> MUST clear error & restore persisted notifications!
+    Mock::given(method("GET"))
+        .and(path("/notifications"))
+        .and(header("if-none-match", "\"etag-1\""))
+        .respond_with(
+            ResponseTemplate::new(304)
+                .insert_header("x-ratelimit-remaining", "4998")
+                .insert_header("x-ratelimit-reset", future_reset.as_str()),
+        )
+        .up_to_n_times(1)
+        .mount(&github_server)
+        .await;
+
+    // 4. After toggling detailed_notifications=true, checkpoint fingerprint changes so NO if-none-match is sent
+    Mock::given(method("GET"))
+        .and(path("/notifications"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {
+                "id": "n-1",
+                "unread": true,
+                "updated_at": "2026-12-24T12:00:00Z",
+                "reason": "mention",
+                "subject": {
+                    "title": "Regression test issue",
+                    "type": "Issue",
+                    "url": format!("{}/repos/org/repo/issues/1", github_server.uri()),
+                    "latest_comment_url": null
+                },
+                "repository": {
+                    "name": "repo",
+                    "full_name": "org/repo",
+                    "html_url": "https://github.com/org/repo",
+                    "owner": { "login": "org", "type": "Organization" }
+                }
+            }
+        ])))
+        .mount(&github_server)
+        .await;
+
+    Mock::given(method("POST"))
+        .and(path("/graphql"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "node0": {
+                    "issue": {
+                        "__typename": "Issue",
+                        "number": 1,
+                        "title": "Regression test issue",
+                        "url": "https://github.com/org/repo/issues/1",
+                        "state": "OPEN",
+                        "author": { "login": "bob", "type": "User" },
+                        "comments": { "totalCount": 2, "nodes": [] },
+                        "labels": { "totalCount": 0, "nodes": [] },
+                        "reactions": { "totalCount": 0 },
+                        "reactionGroups": []
+                    }
+                }
+            }
+        })))
+        .mount(&github_server)
+        .await;
+
+    let http = fast_http();
+    let mut reg = AdapterRegistry::new();
+    reg.register(Arc::new(GitHubAdapter::with_base_url_override(
+        http.clone(),
+        Url::parse(&format!("{}/", github_server.uri())).expect("url"),
+    )));
+    let mut opts = CoreEngineOptions::with_paths(AppPaths::in_directory(tmp.path()));
+    opts.credential_store = Some(creds);
+    opts.registry = Some(reg);
+    opts.http_client = Some(http);
+    opts.network_monitor = Some(net);
+    opts.enable_background_scheduler = false;
+
+    let engine = CoreEngine::build(opts).expect("engine");
+    engine.start().await.expect("start");
+
+    // Calling notify_network_change(true) when already online must NOT enter recovery mode
+    engine.notify_network_change(true);
+    assert!(!engine.snapshot().is_recovering);
+
+    // Disable detailed notifications first to test toggle false -> true later
+    let mut cfg = engine.config();
+    cfg.settings.detailed_notifications = false;
+    engine.update_config(cfg).expect("update config");
+
+    engine
+        .add_account_pat(
+            ForgeKind::GitHub,
+            "github.com",
+            SecretString::from("ghp_123456789012345678901234567890123456"),
+            None,
+            None,
+        )
+        .await
+        .expect("add");
+
+    // Sync #1: 200 OK with x-ratelimit-remaining=4999 + future reset
+    let s1 = engine.sync_all(false, None).await.expect("sync 1");
+    assert_eq!(s1.total_count, 1);
+    assert!(
+        !s1.account_notifications[0].notifications[0]
+            .subject
+            .enriched
+    );
+
+    // Sync #2 (non-forced!): MUST NOT be skipped by healthy x-ratelimit-reset -> hits 500 error
+    let s2 = engine.sync_all(false, None).await.expect("sync 2");
+    assert_eq!(s2.status, InboxStatus::Error);
+    assert!(s2.account_notifications[0].error.is_some());
+
+    // Sync #3 (non-forced!): hits 304 Not Modified -> MUST clear error and restore persisted notification
+    let s3 = engine.sync_all(false, None).await.expect("sync 3");
+    assert_eq!(s3.status, InboxStatus::Success);
+    assert!(s3.account_notifications[0].error.is_none());
+    assert_eq!(s3.total_count, 1);
+
+    // Toggle detailed_notifications=true -> fresh fingerprint bypasses old 304 ETag and enriches!
+    let mut cfg2 = engine.config();
+    cfg2.settings.detailed_notifications = true;
+    engine.update_config(cfg2).expect("enable detailed");
+    let s4 = engine.sync_all(false, None).await.expect("sync 4");
+    assert_eq!(s4.total_count, 1);
+    assert!(
+        s4.account_notifications[0].notifications[0]
+            .subject
+            .enriched
+    );
+
+    // Cancelled sync_all MUST propagate ErrorKind::Cancelled
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let cancel_res = engine.sync_all(true, Some(&cancel)).await;
+    assert!(cancel_res.is_err_and(|e| e.kind == ErrorKind::Cancelled));
+    assert_ne!(engine.snapshot().status, InboxStatus::Loading);
+
+    engine.shutdown().await.expect("shutdown");
+}

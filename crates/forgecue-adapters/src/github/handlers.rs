@@ -355,19 +355,25 @@ pub fn apply_pull_request_fragment(
                 .get("isResolved")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            if let Some(login) = thread
-                .pointer("/comments/nodes/0/author/login")
-                .and_then(Value::as_str)
-            {
-                let entry =
-                    reviewer_map
-                        .entry(login.to_string())
-                        .or_insert_with(|| PullRequestReviewer {
-                            user: login.to_string(),
-                            state: None,
-                            resolved_threads: 0,
-                            total_threads: 0,
-                        });
+            let display = thread
+                .pointer("/comments/nodes/0/author")
+                .and_then(parse_actor)
+                .map(|actor| format_github_actor(account, &actor))
+                .or_else(|| {
+                    thread
+                        .pointer("/comments/nodes/0/author/login")
+                        .and_then(Value::as_str)
+                        .map(ToString::to_string)
+                });
+            if let Some(user_display) = display {
+                let entry = reviewer_map.entry(user_display.clone()).or_insert_with(|| {
+                    PullRequestReviewer {
+                        user: user_display,
+                        state: None,
+                        resolved_threads: 0,
+                        total_threads: 0,
+                    }
+                });
                 entry.total_threads += 1;
                 if resolved {
                     entry.resolved_threads += 1;
@@ -569,6 +575,13 @@ pub fn apply_commit_rest(subject: &mut Subject, commit: &Value, comment: Option<
     if let Some(sha) = commit.get("sha").and_then(Value::as_str) {
         subject.commit_sha = Some(sha.to_string());
     }
+    let html_url_str = comment
+        .and_then(|c| c.get("html_url"))
+        .and_then(Value::as_str)
+        .or_else(|| commit.get("html_url").and_then(Value::as_str));
+    if let Some(u) = html_url_str.and_then(|s| Url::parse(s).ok()) {
+        subject.html_url = Some(u);
+    }
     let author = commit.get("author").and_then(parse_rest_user);
     let commenter = comment
         .and_then(|c| c.get("user"))
@@ -584,6 +597,13 @@ pub fn apply_release_rest(subject: &mut Subject, release: &Value) {
     if let Some(tag) = release.get("tag_name").and_then(Value::as_str) {
         subject.tag_name = Some(tag.to_string());
     }
+    if let Some(u) = release
+        .get("html_url")
+        .and_then(Value::as_str)
+        .and_then(|s| Url::parse(s).ok())
+    {
+        subject.html_url = Some(u);
+    }
     let author = release.get("author").and_then(parse_rest_user);
     subject.author.clone_from(&author);
     subject.user = author;
@@ -592,24 +612,35 @@ pub fn apply_release_rest(subject: &mut Subject, release: &Value) {
 
 fn parse_actor(v: &Value) -> Option<NotificationUser> {
     let obj = v.as_object()?;
-    let login = obj.get("login").and_then(Value::as_str)?.to_string();
+    let raw_login = obj.get("login").and_then(Value::as_str)?;
+    let html_url = obj
+        .get("htmlUrl")
+        .and_then(Value::as_str)
+        .and_then(|s| Url::parse(s).ok());
+    let user_type =
+        UserType::parse_forge_type(obj.get("type").and_then(Value::as_str).unwrap_or("User"));
+    // Align GraphQL Bot logins (`dependabot`) with GitHub REST & search syntax (`dependabot[bot]`).
+    let login = if user_type == UserType::Bot
+        && !raw_login.ends_with("[bot]")
+        && !raw_login.ends_with("[ai]")
+    {
+        format!("{raw_login}[bot]")
+    } else {
+        raw_login.to_string()
+    };
     Some(NotificationUser {
         login,
         name: obj
             .get("name")
             .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
             .map(ToString::to_string),
         avatar_url: obj
             .get("avatarUrl")
             .and_then(Value::as_str)
             .and_then(|s| Url::parse(s).ok()),
-        html_url: obj
-            .get("htmlUrl")
-            .and_then(Value::as_str)
-            .and_then(|s| Url::parse(s).ok()),
-        user_type: UserType::parse_forge_type(
-            obj.get("type").and_then(Value::as_str).unwrap_or("User"),
-        ),
+        html_url,
+        user_type,
     })
 }
 
@@ -882,5 +913,112 @@ mod tests {
         );
         apply_local_enrichment(&mut n);
         assert_eq!(n.subject.state, Some(SubjectState::Waiting));
+    }
+
+    #[test]
+    fn release_and_commit_rest_enrichment_populate_html_url() {
+        let mut rel = Subject::base("v1.2.0", SubjectType::Release, None, None);
+        apply_release_rest(
+            &mut rel,
+            &serde_json::json!({
+                "tag_name": "v1.2.0",
+                "html_url": "https://github.com/org/repo/releases/tag/v1.2.0",
+                "author": { "login": "github-actions[bot]", "type": "Bot" }
+            }),
+        );
+        assert_eq!(rel.tag_name.as_deref(), Some("v1.2.0"));
+        assert_eq!(
+            rel.html_url.as_ref().map(Url::as_str),
+            Some("https://github.com/org/repo/releases/tag/v1.2.0")
+        );
+
+        let mut commit = Subject::base("fix bug", SubjectType::Commit, None, None);
+        apply_commit_rest(
+            &mut commit,
+            &serde_json::json!({
+                "sha": "abcdef1234567890",
+                "html_url": "https://github.com/org/repo/commit/abcdef1234567890",
+                "author": { "login": "alice", "type": "User" }
+            }),
+            Some(&serde_json::json!({
+                "html_url": "https://github.com/org/repo/commit/abcdef1234567890#commitcomment-42",
+                "user": { "login": "bob", "type": "User" }
+            })),
+        );
+        assert_eq!(
+            commit.html_url.as_ref().map(Url::as_str),
+            Some("https://github.com/org/repo/commit/abcdef1234567890#commitcomment-42")
+        );
+    }
+
+    #[test]
+    fn pr_enrichment_merges_bot_reviewer_state_and_threads_and_normalizes_bot_login() {
+        let account = Account {
+            id: AccountId::from_raw("github:github.com:1:gh_cli"),
+            forge: ForgeKind::GitHub,
+            method: forgecue_models::AuthMethod::GitHubCli,
+            platform: forgecue_models::PlatformKind::GitHubCloud,
+            hostname: "github.com".to_string(),
+            version: Some("latest".to_string()),
+            client_id: None,
+            username: None,
+            cli_identity: None,
+            user: forgecue_models::AuthenticatedUser {
+                id: "1".to_string(),
+                login: "alice".to_string(),
+                name: None,
+                avatar_url: None,
+            },
+            scopes: vec![],
+            credential_generation: 1,
+            position: 0,
+            created_at: Utc::now(),
+            last_refreshed_at: None,
+        };
+        let mut pr = Subject::base("Bump deps", SubjectType::PullRequest, None, None);
+        let copilot = serde_json::json!({
+            "login": "copilot-pull-request-reviewer",
+            "htmlUrl": "https://github.com/apps/copilot-pull-request-reviewer",
+            "type": "Bot"
+        });
+        let node = serde_json::json!({
+            "number": 8,
+            "state": "MERGED",
+            "isDraft": false,
+            "isInMergeQueue": false,
+            "author": {
+                "login": "dependabot",
+                "htmlUrl": "https://github.com/apps/dependabot",
+                "type": "Bot"
+            },
+            "url": "https://github.com/org/repo/pull/8",
+            "comments": { "totalCount": 0, "nodes": [] },
+            "reviews": {
+                "totalCount": 1,
+                "nodes": [
+                    { "state": "COMMENTED", "submittedAt": "2026-12-24T10:00:00Z", "url": "https://github.com/org/repo/pull/8#pullrequestreview-1", "author": copilot }
+                ]
+            },
+            "reviewThreads": {
+                "nodes": [
+                    { "isResolved": true, "comments": { "nodes": [{ "author": copilot }] } },
+                    { "isResolved": false, "comments": { "nodes": [{ "author": copilot }] } }
+                ]
+            },
+            "labels": { "totalCount": 0, "nodes": [] },
+            "reactions": { "totalCount": 0 },
+            "reactionGroups": []
+        });
+
+        apply_pull_request_fragment(&account, Utc::now(), &mut pr, &node);
+        assert_eq!(
+            pr.author.as_ref().map(|u| u.login.as_str()),
+            Some("dependabot[bot]")
+        );
+        assert_eq!(pr.reviewers.len(), 1);
+        assert_eq!(pr.reviewers[0].user, "copilot[ai]");
+        assert_eq!(pr.reviewers[0].state, Some(ReviewState::Commented));
+        assert_eq!(pr.reviewers[0].resolved_threads, 1);
+        assert_eq!(pr.reviewers[0].total_threads, 2);
     }
 }

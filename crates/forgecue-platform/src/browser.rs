@@ -45,14 +45,32 @@ pub trait UrlOpener: Send + Sync {
 pub struct SystemUrlOpener;
 
 impl UrlOpener for SystemUrlOpener {
-    fn open_url(&self, url: &Url, _preference: OpenPreference) -> Result<(), CoreError> {
+    fn open_url(&self, url: &Url, preference: OpenPreference) -> Result<(), CoreError> {
         let safe = sanitize_external_url(url.as_str())?;
-        open::that_detached(safe.as_str()).map_err(|e| {
-            CoreError::new(
-                ErrorKind::Unknown,
-                format!("failed to open external URL: {e}"),
-            )
-        })
+        #[cfg(target_os = "macos")]
+        {
+            let mut cmd = std::process::Command::new("/usr/bin/open");
+            if preference == OpenPreference::Background {
+                cmd.arg("-g");
+            }
+            cmd.arg(safe.as_str());
+            cmd.spawn().map(|_| ()).map_err(|e| {
+                CoreError::new(
+                    ErrorKind::Unknown,
+                    format!("failed to open external URL: {e}"),
+                )
+            })
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = preference;
+            open::that_detached(safe.as_str()).map_err(|e| {
+                CoreError::new(
+                    ErrorKind::Unknown,
+                    format!("failed to open external URL: {e}"),
+                )
+            })
+        }
     }
 }
 

@@ -724,6 +724,79 @@ impl StateStore {
         Some(committed)
     }
 
+    /// Record a successful `304 Not Modified` poll for an account: clears any transient error
+    /// state, updates `synced_at` / `last_sync_at`, marks initial sync complete, and optionally
+    /// restores persisted notifications when recovering from an earlier failed poll.
+    pub fn commit_account_not_modified(
+        &self,
+        expected_generation: u64,
+        account_id: &AccountId,
+        synced_at: DateTime<Utc>,
+        restored_notifications: Option<Vec<Notification>>,
+    ) -> bool {
+        let events = {
+            let Ok(mut g) = self.inner.write() else {
+                return false;
+            };
+            let Some(&current_gen) = g.credential_generations.get(account_id) else {
+                return false;
+            };
+            if current_gen != expected_generation {
+                return false;
+            }
+
+            let mut changed = false;
+            if let Some(slot) = g
+                .account_notifications
+                .iter_mut()
+                .find(|b| &b.account_id == account_id)
+            {
+                if slot.error.is_some() || slot.transport_failure {
+                    slot.error = None;
+                    slot.transport_failure = false;
+                    if let Some(restored) = restored_notifications {
+                        slot.notifications = restored;
+                    }
+                    changed = true;
+                }
+                slot.synced_at = Some(synced_at);
+            }
+
+            g.last_sync_at = Some(synced_at);
+            g.has_completed_initial_sync = true;
+
+            if changed {
+                let group_by = g.config.ui.group_by;
+                stabilize_order(&mut g.account_notifications, group_by);
+                let (total_count, unread_count) =
+                    count_filtered(&g.account_notifications, &g.config);
+                g.revision += 1;
+                vec![StateEvent::NotificationsUpdated {
+                    revision: g.revision,
+                    account_id: Some(account_id.clone()),
+                    total_count,
+                    unread_count,
+                }]
+            } else {
+                Vec::new()
+            }
+        };
+
+        for ev in events {
+            let _ = self.events_tx.send(ev);
+        }
+        true
+    }
+
+    pub fn account_has_error(&self, account_id: &AccountId) -> bool {
+        self.inner.read().is_ok_and(|g| {
+            g.account_notifications
+                .iter()
+                .find(|b| &b.account_id == account_id)
+                .is_some_and(|b| b.error.is_some())
+        })
+    }
+
     /// Apply a completed local notification action (read / done / unsubscribe) respecting
     /// `delay_notification_state` and `fetch_read_notifications`, advancing per-thread mutation epochs.
     pub fn apply_action_succeeded(

@@ -225,6 +225,24 @@ pub fn parse_rate_limit_reset(headers: &HeaderMap) -> Option<DateTime<Utc>> {
     DateTime::from_timestamp(epoch, 0)
 }
 
+/// Parse `X-RateLimit-Reset` ONLY when `X-RateLimit-Remaining` is explicitly `0`.
+///
+/// GitHub emits `X-RateLimit-Reset` on every healthy `200 OK` / `304 Not Modified`
+/// response even when thousands of requests remain; treating that header as an active
+/// rate-limit block would stall automatic polling for up to an hour after every sync.
+pub fn parse_exhausted_rate_limit_reset(headers: &HeaderMap) -> Option<DateTime<Utc>> {
+    let remaining = headers
+        .get("x-ratelimit-remaining")?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse::<u64>()
+        .ok()?;
+    (remaining == 0)
+        .then(|| parse_rate_limit_reset(headers))
+        .flatten()
+}
+
 /// Parse `X-Poll-Interval` header in seconds (positive integers only).
 pub fn parse_poll_interval_secs(headers: &HeaderMap) -> Option<u64> {
     let raw = headers.get("x-poll-interval")?.to_str().ok()?.trim();
@@ -427,5 +445,23 @@ mod tests {
             Some("IP allow list enabled, and your IP address is not permitted"),
         );
         assert_eq!(ip.kind, ErrorKind::IpAllowlist);
+    }
+
+    #[test]
+    fn exhausted_rate_limit_reset_only_triggers_when_remaining_is_zero() {
+        let mut healthy = HeaderMap::new();
+        healthy.insert("x-ratelimit-remaining", HeaderValue::from_static("4999"));
+        healthy.insert("x-ratelimit-reset", HeaderValue::from_static("1900000000"));
+        assert!(parse_rate_limit_reset(&healthy).is_some());
+        assert!(parse_exhausted_rate_limit_reset(&healthy).is_none());
+
+        let mut exhausted = HeaderMap::new();
+        exhausted.insert("x-ratelimit-remaining", HeaderValue::from_static("0"));
+        exhausted.insert("x-ratelimit-reset", HeaderValue::from_static("1900000000"));
+        assert!(parse_exhausted_rate_limit_reset(&exhausted).is_some());
+
+        let mut missing_rem = HeaderMap::new();
+        missing_rem.insert("x-ratelimit-reset", HeaderValue::from_static("1900000000"));
+        assert!(parse_exhausted_rate_limit_reset(&missing_rem).is_none());
     }
 }

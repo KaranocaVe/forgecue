@@ -342,7 +342,11 @@ impl CoreEngine {
     }
 
     pub fn notify_network_change(&self, online: bool) {
+        let was_online = self.network.is_online();
         self.network.set_online(online);
+        if was_online == online {
+            return;
+        }
         if let Ok(mut p) = self.power.lock() {
             p.recovering_since = online.then(|| self.clock.now());
         }
@@ -735,6 +739,11 @@ impl CoreEngine {
             return Ok(self.state.snapshot());
         }
 
+        let c = self.child_cancel(cancel);
+        if c.is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
+
         self.state.set_flags(None, None, Some(true), None);
         self.state.update_progress(SyncProgress {
             in_progress: true,
@@ -746,7 +755,6 @@ impl CoreEngine {
 
         let concurrency = self.state.config().settings.max_concurrent_requests.max(1);
         let sem = Arc::new(Semaphore::new(concurrency));
-        let c = self.child_cancel(cancel);
 
         let futs = accounts.iter().map(|acct| {
             let sem = Arc::clone(&sem);
@@ -772,6 +780,10 @@ impl CoreEngine {
             active_account: None,
             updated_at: self.clock.now(),
         });
+
+        if c.is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
 
         Ok(self.state.snapshot())
     }
@@ -818,10 +830,11 @@ impl CoreEngine {
         let sync_start_mutation_seq = self.state.current_mutation_seq();
         let cfg = self.state.config();
         let fingerprint = format!(
-            "p={}:r={}:a={}",
+            "p={}:r={}:a={}:d={}",
             cfg.settings.participating,
             cfg.settings.fetch_read_notifications,
-            cfg.settings.fetch_all_notifications
+            cfg.settings.fetch_all_notifications,
+            cfg.settings.detailed_notifications
         );
 
         let aid_cp = account_id.clone();
@@ -898,6 +911,17 @@ impl CoreEngine {
                 rate_limit_reset_at,
             } => {
                 self.record_poll_interval(&account.id, poll_interval_secs);
+                let restored = if self.state.account_has_error(&account.id) {
+                    let aid = account.id.clone();
+                    self.storage
+                        .run(move |s| s.load_account_notifications(&aid))
+                        .await
+                        .ok()
+                } else {
+                    None
+                };
+                self.state
+                    .commit_account_not_modified(captured_gen, &account.id, now, restored);
                 let new_cp = SyncCheckpoint {
                     etag,
                     last_modified,

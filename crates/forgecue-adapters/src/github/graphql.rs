@@ -516,7 +516,7 @@ fn build_pr_fragment(caps: GitHubGraphQlCapabilities) -> String {
       isResolved
       comments(first: 1) {{
         nodes {{
-          author {{ login }}
+          author {{ ...AuthorFields }}
         }}
       }}
     }}

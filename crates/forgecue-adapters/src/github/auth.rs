@@ -194,6 +194,13 @@ pub async fn start_device_flow(
         .await?;
     let status = resp.status();
     let resp_headers = resp.headers().clone();
+    if status == reqwest::StatusCode::NOT_FOUND {
+        return Err(CoreError::new(
+            ErrorKind::BadCredentials,
+            "OAuth App Client ID was not found on GitHub; verify the Client ID and ensure Device Flow is enabled",
+        )
+        .with_status(404));
+    }
     if !status.is_success() {
         return Err(classify_http_error(
             "GitHub OAuth",
@@ -294,6 +301,13 @@ pub async fn poll_device_flow_once(
         .await?;
     let status = resp.status();
     let resp_headers = resp.headers().clone();
+    if status == reqwest::StatusCode::NOT_FOUND {
+        return Err(CoreError::new(
+            ErrorKind::BadCredentials,
+            "OAuth App Client ID was not found on GitHub; verify the Client ID and ensure Device Flow is enabled",
+        )
+        .with_status(404));
+    }
     if !status.is_success() {
         return Err(classify_http_error(
             "GitHub OAuth",

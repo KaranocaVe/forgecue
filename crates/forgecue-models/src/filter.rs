@@ -136,14 +136,27 @@ impl SearchToken {
                 .subject
                 .author
                 .as_ref()
-                .is_some_and(|a| a.login.to_ascii_lowercase() == needle),
+                .is_some_and(|a| login_matches_token(&a.login, a.user_type, &needle)),
             SearchQualifier::Commenter => n
                 .subject
                 .commenter
                 .as_ref()
-                .is_some_and(|c| c.login.to_ascii_lowercase() == needle),
+                .is_some_and(|c| login_matches_token(&c.login, c.user_type, &needle)),
         }
     }
+}
+
+fn login_matches_token(login: &str, user_type: UserType, needle_lower: &str) -> bool {
+    let login_lower = login.to_ascii_lowercase();
+    if login_lower == needle_lower {
+        return true;
+    }
+    if user_type == UserType::Bot {
+        let bare_login = login_lower.strip_suffix("[bot]").unwrap_or(&login_lower);
+        let bare_needle = needle_lower.strip_suffix("[bot]").unwrap_or(needle_lower);
+        return bare_login == bare_needle;
+    }
+    false
 }
 
 impl fmt::Display for SearchToken {
@@ -676,6 +689,18 @@ mod tests {
         assert!(!matches_detailed_filters(&bot_n, &filters, true));
         // When detailed_notifications is false, detailed filters are bypassed
         assert!(matches_detailed_filters(&bot_n, &filters, false));
+
+        // Both `author:dependabot` and `author:dependabot[bot]` match bot authors seamlessly
+        assert!(
+            SearchToken::parse("author:dependabot")
+                .expect("valid")
+                .matches(&bot_n)
+        );
+        assert!(
+            SearchToken::parse("author:dependabot[bot]")
+                .expect("valid")
+                .matches(&bot_n)
+        );
     }
 
     proptest! {
