@@ -1,12 +1,14 @@
 # State Ownership and Event Dispatch
 
-ForgeCue Core implements a **Command + Immutable Snapshot + Revisioned Event** architecture (`crates/forgecue-core/src/state.rs`).
+ForgeCue Core implements a **Command + Immutable Snapshot + Revisioned Event** architecture (`crates/forgecue-core/src/state/`).
 
 ## Authoritative Ownership
 
 - `StateStore` is the sole runtime owner of accounts, notification buckets, action failures, config state, and online/paused/loading/recovering flags.
-- Every visible state change increments a monotonic `revision: u64`.
+- Every visible state change increments a monotonic `revision: u64` and dispatches its event to the non-blocking `broadcast` channel while still holding the write lock, guaranteeing strict FIFO revision order across concurrent writers.
 - Internal `RwLock` guards are strictly synchronous and never held across `.await`.
+- Read queries (`query_notifications`, `query_grouped_notifications`, `facet_counts`) read directly under a short shared lock without cloning the entire state snapshot.
+- Transient account sync errors (`commit_account_error`) preserve previously cached notifications for that account instead of blanking the inbox during outages.
 
 ## Race Protection
 

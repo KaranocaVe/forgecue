@@ -52,7 +52,7 @@ Instead of bundling Chromium and Node.js inside Electron, ForgeCue implements al
 - **Reliable Synchronization & Offline Persistence** — Conditional `ETag` / `If-Modified-Since` (HTTP 304) requests, `X-Poll-Interval` and `Retry-After` respect, SQLite WAL storage with versioned schema migrations (`PRAGMA quick_check` corruption recovery), persistent enrichment caching, per-account credential generation epochs, and mutation-epoch race protection.
 - **Complete Filtering, Search & Actions** — All 8 Gitify portable filter dimensions (`org:`, `repo:`, `title:`, `author:`, `commenter:` include/exclude tokens, bot/user types, 14 subject types, 16 reasons, states, issue statuses, review request types) plus free-text search, repository/date grouping, single/repo/account/all bulk Mark as Read / Mark as Done / Unsubscribe, and shareable link resolution.
 - **Embeddable Public Rust SDK (`forgecue`) & Standalone CLI (`forgecue-cli`)** — Headless, multi-instance `Engine` with typed Command + State Snapshot + Bounded Event Stream API, strict JSON Schema config validation, and safe non-sensitive Gitify config import.
-- **Native macOS Menu Bar Client (`apps/macos/`)** — Swift 6, SwiftUI + AppKit (`NSStatusItem` + floating `NSPanel`), macOS 26+ native Liquid Glass with automatic macOS 15 material fallback, `UserNotifications`, `SMAppService` Launch at Login, Carbon global hotkeys, `NWPathMonitor`, sleep/wake recovery, VoiceOver / Reduce Motion / Reduce Transparency / Increase Contrast support, and `en` / `zh-Hans` localization.
+- **Native macOS Client (`apps/macos/`)** — Pure Swift 6 / SwiftUI (`MenuBarExtra`, 3-column `Window`, and native `Settings` scene) with minimal AppKit/Carbon system bridges, macOS 26+ native Liquid Glass with automatic macOS 15 material fallback, `UserNotifications`, `SMAppService` Launch at Login, Carbon global hotkeys, `NWPathMonitor`, sleep/wake recovery, VoiceOver / Reduce Motion / Reduce Transparency / Increase Contrast support, and `en` / `zh-Hans` localization.
 
 ## Supported Platforms
 
@@ -108,8 +108,8 @@ cargo build --release -p forgecue-cli
 ./target/release/forgecue --config-schema
 ./target/release/forgecue --config-check
 
-# Add an account and refresh notifications
-./target/release/forgecue accounts add --forge github --hostname github.com --pat
+# Add an account (prompts securely for a token without echoing, or use --token-stdin / --github-cli)
+./target/release/forgecue accounts add --forge github --hostname github.com
 ./target/release/forgecue notifications refresh
 ./target/release/forgecue notifications list --unread-only
 ```
@@ -140,18 +140,18 @@ use forgecue::{Engine, EngineConfig, NotificationQuery};
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let engine = Engine::builder()
         .config(EngineConfig::ephemeral())
-        .build()
-        .await?;
+        .build()?;
 
     engine.start().await?;
 
     let snapshot = engine.snapshot();
-    println!("Accounts: {}, Unread: {}", snapshot.accounts.len(), snapshot.unread_count);
+    println!(
+        "Accounts: {}, Unread: {}",
+        snapshot.accounts.len(),
+        snapshot.unread_count
+    );
 
-    let notifications = engine
-        .notifications()
-        .list(&NotificationQuery::default())
-        .await?;
+    let notifications = engine.notifications().query(&NotificationQuery::default());
     println!("Visible notifications: {}", notifications.len());
 
     engine.shutdown().await?;
@@ -181,7 +181,7 @@ Actual measurements collected on the same Apple Silicon machine (Apple M5, 32 Gi
 | Aspect | ForgeCue | Electron-Based Clients (e.g., Gitify) |
 | --- | --- | --- |
 | Core Architecture | Headless embeddable Rust SDK + SQLite WAL | TypeScript/React coupled to Electron renderer |
-| Desktop UI | Native SwiftUI/AppKit (macOS 26 Liquid Glass) | Embedded Chromium web view |
+| Desktop UI | Native SwiftUI (macOS 26+ Liquid Glass) | Embedded Chromium web view |
 | Process Footprint | Single native process (22 MB physical footprint) | Multi-process Chromium (Main + Renderer + GPU) |
 | Caching & Network | Conditional `ETag`/304 + persisted SQLite enrichment cache | In-memory cache cleared on restart |
 | Secret Storage | Native OS keychains (fail-closed) | Electron `safeStorage` ciphertext in `localStorage` |
@@ -189,7 +189,7 @@ Actual measurements collected on the same Apple Silicon machine (Apple M5, 32 Gi
 
 ## Roadmap
 
-- **Current (`0.1.x`)**: Cross-platform Rust Core, Public Rust SDK, standalone CLI, UniFFI Swift bindings, native macOS 15+/26+ Liquid Glass menu bar app, Gitify v8.4.0 feature parity, open-source engineering infrastructure.
+- **Current (`0.2.x`)**: Cross-platform Rust Core, Public Rust SDK, standalone CLI, UniFFI Swift bindings (`0.2.0`), pure SwiftUI macOS 15+/26+ Liquid Glass menu bar & 3-column inbox app, Gitify v8.4.0 feature parity, open-source engineering infrastructure.
 - **Planned**: Native Windows GUI (WinUI 3), native Linux GUI (GTK / Qt), additional forge adapters (e.g., Azure DevOps, SourceHut), signed/notarized releases + Homebrew/crates.io distribution, Sparkle 2 auto-update feed.
 - **Potential**: Native iOS & Android apps, terminal UI (TUI), optional headless sync daemon, third-party ecosystem integrations.
 

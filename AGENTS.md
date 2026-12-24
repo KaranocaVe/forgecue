@@ -21,7 +21,7 @@ This guide defines the architectural invariants, build commands, and verificatio
 - `crates/forgecue/` — Public top-level Rust SDK facade, Rustdoc, doctests, and runnable examples.
 - `crates/forgecue-cli/` — Standalone CLI consumer of the public SDK.
 - `crates/forgecue-ffi/` + `bindings/swift/` — UniFFI 0.33 bindings and `ForgeCueFFI.xcframework`.
-- `apps/macos/` — Native Swift 6 / SwiftUI / AppKit macOS 15+ (Liquid Glass on 26+) menu bar client.
+- `apps/macos/` — Pure Swift 6 / SwiftUI macOS 15+ (Liquid Glass on 26+) menu bar & 3-column inbox client with minimal AppKit/Carbon system bridges.
 - `benchmarks/` — Criterion microbenchmarks (`forgecue-benchmarks`).
 - `docs/` — Architecture, API, security, feature parity, benchmarks, and ADRs (`docs/adr/`).
 
@@ -30,9 +30,9 @@ This guide defines the architectural invariants, build commands, and verificatio
 Rust Core & CLI require **no Xcode** and compile on macOS, Linux, and Windows:
 
 ```bash
-# Format & strict Clippy (unwrap_used = deny, pedantic warnings = errors)
+# Format & strict Clippy (unwrap_used = deny, pedantic + cognitive_complexity <= 25)
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings -W clippy::cognitive_complexity
 
 # Run all Core, Adapter, CLI, FFI, and Doc tests
 cargo test --workspace --exclude forgecue-benchmarks
@@ -54,6 +54,7 @@ macOS FFI & Native App (requires Xcode / Swift 6 on macOS):
 ./scripts/generate-swift-bindings.sh
 
 # Test Swift FFI bindings and macOS app
+# (Set DEVELOPER_DIR to Xcode if xcode-select points to CommandLineTools)
 swift test --package-path bindings/swift
 swift test --package-path apps/macos
 

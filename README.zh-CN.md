@@ -52,7 +52,7 @@ ForgeCue 不是 Electron 或 WebView 客户端。它将全部 Forge 适配、并
 - **可靠同步与 SQLite 持久化** — 支持 `ETag` / `If-Modified-Since` 条件请求（HTTP 304）、遵守 `X-Poll-Interval` 与 `Retry-After`、SQLite WAL 版本化迁移与 `PRAGMA quick_check` 损坏备份恢复、跨重启详情缓存、凭据代际（`credential_generation`）与操作纪元（`mutation_epochs`）并发防竞态保护。
 - **完整筛选、搜索与操作** — 支持全部 8 维可移植筛选条件（`org:`、`repo:`、`title:`、`author:`、`commenter:` 包含/排除令牌、作者/Bot 过滤、14 类主题、16 种原因、状态、议题状态、评审请求类型）、自由文本快搜、仓库/日期分组、单条/仓库/账户/全局已读/完成/取消订阅与分享链接解析。
 - **独立 Rust SDK（`forgecue`）与 CLI（`forgecue-cli`）** — 支持多实例、生命周期控制、命令+状态快照+有界事件流订阅、严格 JSON Schema 校验以及 Gitify 非敏感配置安全导入。
-- **原生 macOS 菜单栏客户端（`apps/macos/`）** — 基于 Swift 6、SwiftUI 与 AppKit（`NSStatusItem` + 浮动 `NSPanel`），在 macOS 26+ 原生启用 Liquid Glass 并向后优雅降级至 macOS 15 系统材质；集成 `UserNotifications`、`SMAppService` 开机启动、Carbon 全局快捷键、`NWPathMonitor`、休眠/唤醒恢复、无障碍适配与英文/简体中文双语支持。
+- **原生 macOS 客户端（`apps/macos/`）** — 纯 Swift 6 / SwiftUI 架构（`MenuBarExtra`、三栏 `Window` 与原生 `Settings` 场景），辅以最小 AppKit/Carbon 系统桥接；在 macOS 26+ 原生启用 Liquid Glass 并优雅降级至 macOS 15 系统材质；集成 `UserNotifications`、`SMAppService` 开机启动、Carbon 全局快捷键、`NWPathMonitor`、休眠/唤醒恢复、无障碍适配与英文/简体中文双语支持。
 
 ## 快速开始
 
@@ -65,7 +65,7 @@ cargo build --release -p forgecue-cli
 ./target/release/forgecue --config-schema
 ./target/release/forgecue --config-check
 
-./target/release/forgecue accounts add --forge github --hostname github.com --pat
+./target/release/forgecue accounts add --forge github --hostname github.com
 ./target/release/forgecue notifications refresh
 ./target/release/forgecue notifications list --unread-only
 ```
@@ -99,7 +99,7 @@ open dist/ForgeCue.app
 
 ## 路线图
 
-- **当前阶段（`0.1.x`）**：跨平台 Rust Core、公共 Rust SDK、独立 CLI、Swift UniFFI 绑定、原生 macOS 15+/26+ Liquid Glass 菜单栏客户端、Gitify v8.4.0 功能对齐与开源工程基础设施。
+- **当前阶段（`0.2.x`）**：跨平台 Rust Core、公共 Rust SDK、独立 CLI、Swift UniFFI 绑定（`0.2.0`）、纯 SwiftUI macOS 15+/26+ Liquid Glass 菜单栏与三栏收件箱客户端、Gitify v8.4.0 功能对齐与开源工程基础设施。
 - **规划中**：Windows 原生 GUI（WinUI 3）、Linux 原生 GUI（GTK / Qt）、更多 Forge 适配器、签名公证发行版与 Homebrew / crates.io 分发、Sparkle 2 自动更新源。
 - **潜在方向**：iOS / Android 原生客户端、终端 TUI、可选后台守护进程与第三方集成。
 

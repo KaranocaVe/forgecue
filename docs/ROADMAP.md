@@ -8,7 +8,7 @@ This roadmap communicates direction without fabricating delivery dates. All futu
 - Public Rust SDK (`forgecue`) with Rustdoc, doctests, and runnable examples
 - Standalone CLI (`forgecue-cli`) built strictly on the public SDK
 - Deterministic UniFFI 0.33 Swift bindings and `ForgeCueFFI.xcframework`
-- Native macOS menu bar application (SwiftUI + AppKit, macOS 15+ baseline, native Liquid Glass on macOS 26+, English & Simplified Chinese)
+- Native macOS menu bar & 3-column inbox application (pure SwiftUI with minimal AppKit/Carbon system bridges, macOS 15+ baseline, native Liquid Glass on macOS 26+, English & Simplified Chinese)
 - Full Gitify v8.4.0 feature parity across GitHub (Cloud, Data Residency, GHES), GitLab (Cloud & Self-Managed), Gitea/Forgejo/Codeberg, and Bitbucket Cloud
 - Open-source GitHub repository, CI/CD, security, and release infrastructure
 

@@ -4,17 +4,41 @@ All notable changes to **ForgeCue** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While in `0.x`, breaking changes to the Rust SDK or UniFFI contract are documented explicitly before `1.0.0`.
 
+## [Unreleased]
+
+Repository-wide quality, security, concurrency, modularization, FFI, CLI, macOS SwiftUI, and CI/CD hardening pass.
+
+### Security & Reliability
+
+- **Adapters & HTTP Transport (`forgecue-adapters`)**: Added strict URL path-segment validation (`validate_path_segment` / `append_path_segments`) against path traversal across GitHub, GitLab, Gitea/Forgejo, and Bitbucket; bounded JSON response decoding (`read_json_bounded`); rejected cross-origin HTTP redirects; fixed HTTP 500/403 rate-limit classification; aborted GraphQL fatal errors immediately without fallback request storms.
+- **Core State, Concurrency & SQLite (`forgecue-core`)**:
+  - Migrated SQLite schema to **v3** (composite sort index + `ON DELETE CASCADE` foreign key on `local_account_filters`), set `busy_timeout` prior to `journal_mode = WAL`, restricted corruption recovery strictly to genuine SQLite corruption errors, tightened Unix DB file permissions to `0o600`, and pre-serialized payload JSON outside write locks.
+  - Isolated `EngineConfig::ephemeral()` with `ConfigService::in_memory()` and added safe bounded file reads + dangling-symlink guards.
+  - Emitted `StateStore` events in-lock to guarantee FIFO revision ordering across concurrent writers; preserved cached notifications across transient sync errors (`commit_account_error`); preserved `credential_generation` and SSO metadata on account metadata refresh; eliminated full-snapshot clones on read queries.
+  - Eliminated `Arc` cycles via `Weak<CoreEngine>` scheduler tasks + `Drop` teardown; added RAII `ScopedCancel` & `ActiveSyncGuard`, `JoinSet` task ownership, and `pending_force_refresh` coalescing.
+- **FFI (`forgecue-ffi`, contract `0.2.0`)**: Enforced `#![deny(clippy::panic)]`, added `FfiEngine::drop` shutdown, fixed watch-channel spin on close, offloaded foreign Swift observer callbacks onto `spawn_blocking`, added structured `FfiQueryParams` (`reasons`, `repository`, `category`), `FfiFacetCounts`, `FfiRepositoryGroup`, and epoch-millisecond timestamps (`updated_at_epoch_ms`).
+
+### Changed & Modularized
+
+- **Workspace & Linting**: Trimmed 16 unused workspace dependencies, banned `openssl-sys`/`native-tls` in `deny.toml`, bumped `base64` to `0.23`, enforced `clippy::cognitive_complexity <= 25` (`clippy.toml`) and `#![warn(missing_docs)]` on `forgecue`, and split monolithic Rust modules into cohesive submodules across `forgecue-models`, `forgecue-adapters`, `forgecue-core`, `forgecue-ffi`, and `forgecue-cli`.
+- **CLI (`forgecue-cli`)**: Modularized into `cli`, `output`, and `commands/*`; added structured JSON errors on `stderr`, no-echo TTY token prompts, Ctrl-C cancellation, `--all`/`--account` conflict guards, repository-grouped listing, and bare-help exit without creating a local database.
+- **Native macOS App (`apps/macos/`)**:
+  - Split monolithic `SystemIntegrations.swift`, `AppStore.swift`, and `SettingsWindowView.swift` into cohesive focused modules (`Platform/*`, `State/AppStore+*.swift`, `Views/Settings/*`, `Views/Components/SharedInboxComponents.swift`).
+  - Pushed all category, reason, repository, and search filtering into Rust Core via `FfiQueryParams`; cached O(1) indexes and grouped sections in `AppStore` (eliminating FFI calls during `MenuBarInboxView.body` rendering); adopted FIFO `AsyncStream` event consumption and bounded `NSCache` avatar caching.
+  - Fixed P0/P1 issues: `automaticUpdates` Picker tags (`default`/`enabled`/`disabled`), debounced volume Slider commits, user-facing localized errors (`L10n.presentError`) replacing raw `FfiError` dumps, RAII `GlobalHotKeyManager` unregister in `deinit`, `willPresent` & `async didReceive` notification delegate handling, `⇧⌘R` shortcut alignment, `@FocusedValue` `⌘F` search routing, `MainInboxView` error/loading/toast states, WCAG / Increase Contrast colors, and Device Flow cancellation handling.
+- **Build Scripts, CI/CD & Notices**: Removed hardcoded Xcode path in `scripts/*.sh`, derived version dynamically from `Cargo.toml`, bundled `LICENSE` and `THIRD_PARTY_NOTICES.md` into `ForgeCue.app/Contents/Resources/`, removed deprecated `codesign --deep`, hardened GitHub Actions workflows (`timeout-minutes`, MSRV `1.89.0`, proper `.p12`/`.p8` notarization & stapling, truthful release notes), removed broken `swift` Dependabot entry, fixed relative issue template links, and added MPL-2.0 source URLs to `THIRD_PARTY_NOTICES.md`.
+
 ## [0.2.0] — 2026-12-24
 
-Complete from-scratch Apple Human Interface Guidelines (HIG) redesign of the native macOS client and pure-vector Apple Icon Composer Liquid Glass App Icon.
+Complete from-scratch Apple Human Interface Guidelines (HIG) redesign of the native macOS client in pure SwiftUI and pure-vector Apple Icon Composer Liquid Glass App Icon.
 
 ### Added
 
-- **Three Dedicated Native macOS Surfaces (`apps/macos/`)**
-  - **Menu Bar Popover (`MenuBarCoordinator` + `MenuBarPopoverView`)**: Real detachable `NSPopover` anchored to the resident `NSStatusItem`, native AppKit `NSSearchField` (`⌘F`), macOS 26+ `scrollEdgeEffectStyle(.soft, for: .top)`, inline expandable detail trays (no nested popovers), trackpad swipe actions, and contextual menus.
-  - **Main Inbox Window (`MainWindowController` + `MainInboxWindowView`)**: Resizable, full-screen-ready 3-column `NavigationSplitView` (Smart Views / Accounts / Repositories sidebar + Notification list + Inspector detail pane) with unified macOS `.toolbar` and trailing `.searchable(placement: .toolbar)`.
-  - **Preferences Settings Window (`SettingsWindowController` + `SettingsPanesView` + `AccountsSettingsPane` + `AddAccountSheet`)**: Authentic macOS Preferences window with fixed noncustomizable `.preference` `NSToolbar` (`General`, `Notifications`, `Filters`, `Accounts`, `Advanced`), dimmed minimize/maximize buttons, pane-synced titles, persisted last-viewed pane, native `.formStyle(.grouped)` layouts, Internet Accounts-style master-detail account management, and modal account enrollment sheet.
-- **Complete Native macOS Main Menu Bar (`MainMenuBuilder`)**: Standard Apple HIG menu hierarchy (`ForgeCue`, `File`, `Edit`, `View`, `Notification`, `Window`, `Help`) with `NSMenuItemValidation`, standard Command shortcuts, and automatic `.accessory` ↔ `.regular` activation policy transitions.
+- **Three Dedicated Pure SwiftUI macOS Surfaces (`apps/macos/`)**
+  - **Menu Bar Floating Inbox (`MenuBarExtra(..., style: .window)` + `MenuBarInboxView`)**: Resident menu bar status item opening a genuine translucent Liquid Glass window with capsule search (`⌘F`), segmented scope picker (`All` · `Unread` · `Reviews`), macOS 26+ `scrollEdgeEffectStyle(.soft, for: .top)`, inline expandable detail trays (no nested popovers), trackpad swipe actions, and contextual menus.
+  - **Main Inbox Window (`Window(id: "inbox")` + `MainInboxView`)**: Resizable, full-screen-ready 3-column `NavigationSplitView` (Smart Views / Accounts / Repositories sidebar + Notification list with Category Capsule Bar + Detail Reader pane) with unified macOS `.toolbar` and trailing `.searchable(placement: .toolbar)`.
+  - **Native Settings Window (`Settings` scene + `SettingsWindowView`)**: Authentic macOS tabbed `Settings` scene (`General`, `Notifications`, `Filters`, `Accounts`, `Advanced`) with macOS 26+ Liquid Glass active tab pill, dimmed minimize/maximize controls, `.formStyle(.grouped)` layouts, Apple Internet Accounts-style account management (`AccountsSettingsView`), and modal `AddAccountSheet`.
+- **Complete Native macOS Main Menu Bar (`ForgeCueCommands`)**: Standard Apple HIG menu hierarchy (`ForgeCue`, `File`, `Edit`, `View`, `Notification`, `Window`, `Help`) with standard Command shortcuts and automatic `.accessory` ↔ `.regular` activation policy transitions.
 - **Pure-Vector Apple Icon Composer App Icon (`apps/macos/Assets/AppIcon.icon`)**: 4 pure geometric vector SVG layers (including a watertight single-contour 3-ring Git branch path) compiled via `xcrun actool` into multi-rendition `Assets.car` (`Default`, `Dark`, `ClearLight`, `ClearDark`, `TintedDark`) + `AppIcon.icns`, with macOS 15 fallback `Assets.xcassets`.
 - **Expanded Bilingual Localization**: 313 complete English and Simplified Chinese (`zh-Hans`) entries in `Localizable.xcstrings` with static key audit coverage.
 
