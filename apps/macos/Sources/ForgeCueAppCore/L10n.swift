@@ -37,7 +37,40 @@ public enum AppLanguage: String, CaseIterable, Sendable {
 }
 
 public enum L10n {
-    /// Translate a key using the active language bundle compiled from `Localizable.xcstrings`.
+    private struct StringCatalog: Decodable {
+        struct Entry: Decodable {
+            struct Localization: Decodable {
+                struct Unit: Decodable { let value: String }
+                let stringUnit: Unit?
+            }
+            let localizations: [String: Localization]?
+        }
+        let strings: [String: Entry]
+    }
+
+    private static let rawCatalog: [String: [String: String]] = {
+        guard let url = Bundle.module.url(forResource: "Localizable", withExtension: "xcstrings"),
+              let data = try? Data(contentsOf: url),
+              let parsed = try? JSONDecoder().decode(StringCatalog.self, from: data)
+        else {
+            return [:]
+        }
+        var out: [String: [String: String]] = [:]
+        for (key, entry) in parsed.strings {
+            guard let locs = entry.localizations else { continue }
+            var map: [String: String] = [:]
+            for (lang, loc) in locs {
+                if let val = loc.stringUnit?.value {
+                    map[lang] = val
+                }
+            }
+            out[key] = map
+        }
+        return out
+    }()
+
+    /// Translate a key using compiled `.lproj` bundles (Xcode 26+/Swift 6.2+) with automatic
+    /// fallback to raw `Localizable.xcstrings` JSON (SwiftPM 6.0 / Xcode 16).
     public static func t(_ key: String, language: AppLanguage = .english) -> String {
         let langCode = language == .simplifiedChinese ? "zh-Hans" : "en"
         if let lprojPath = Bundle.module.path(forResource: langCode, ofType: "lproj"),
@@ -47,6 +80,9 @@ public enum L10n {
             if value != key {
                 return value
             }
+        }
+        if let val = rawCatalog[key]?[langCode] ?? rawCatalog[key]?["en"] {
+            return val
         }
         return NSLocalizedString(key, tableName: "Localizable", bundle: .module, comment: "")
     }
