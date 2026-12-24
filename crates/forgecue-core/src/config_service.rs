@@ -369,6 +369,7 @@ impl ConfigService {
                 "configuration path has no parent directory",
             )
         })?;
+        #[cfg(unix)]
         let parent_existed = parent.exists();
         fs::create_dir_all(parent).map_err(|e| {
             CoreError::new(
