@@ -4,6 +4,27 @@ All notable changes to **ForgeCue** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While in `0.x`, breaking changes to the Rust SDK or UniFFI contract are documented explicitly before `1.0.0`.
 
+## [0.2.0] — 2026-12-24
+
+Complete from-scratch Apple Human Interface Guidelines (HIG) redesign of the native macOS client and pure-vector Apple Icon Composer Liquid Glass App Icon.
+
+### Added
+
+- **Three Dedicated Native macOS Surfaces (`apps/macos/`)**
+  - **Menu Bar Popover (`MenuBarCoordinator` + `MenuBarPopoverView`)**: Real detachable `NSPopover` anchored to the resident `NSStatusItem`, native AppKit `NSSearchField` (`⌘F`), macOS 26+ `scrollEdgeEffectStyle(.soft, for: .top)`, inline expandable detail trays (no nested popovers), trackpad swipe actions, and contextual menus.
+  - **Main Inbox Window (`MainWindowController` + `MainInboxWindowView`)**: Resizable, full-screen-ready 3-column `NavigationSplitView` (Smart Views / Accounts / Repositories sidebar + Notification list + Inspector detail pane) with unified macOS `.toolbar` and trailing `.searchable(placement: .toolbar)`.
+  - **Preferences Settings Window (`SettingsWindowController` + `SettingsPanesView` + `AccountsSettingsPane` + `AddAccountSheet`)**: Authentic macOS Preferences window with fixed noncustomizable `.preference` `NSToolbar` (`General`, `Notifications`, `Filters`, `Accounts`, `Advanced`), dimmed minimize/maximize buttons, pane-synced titles, persisted last-viewed pane, native `.formStyle(.grouped)` layouts, Internet Accounts-style master-detail account management, and modal account enrollment sheet.
+- **Complete Native macOS Main Menu Bar (`MainMenuBuilder`)**: Standard Apple HIG menu hierarchy (`ForgeCue`, `File`, `Edit`, `View`, `Notification`, `Window`, `Help`) with `NSMenuItemValidation`, standard Command shortcuts, and automatic `.accessory` ↔ `.regular` activation policy transitions.
+- **Pure-Vector Apple Icon Composer App Icon (`apps/macos/Assets/AppIcon.icon`)**: 4 pure geometric vector SVG layers (including a watertight single-contour 3-ring Git branch path) compiled via `xcrun actool` into multi-rendition `Assets.car` (`Default`, `Dark`, `ClearLight`, `ClearDark`, `TintedDark`) + `AppIcon.icns`, with macOS 15 fallback `Assets.xcassets`.
+- **Expanded Bilingual Localization**: 313 complete English and Simplified Chinese (`zh-Hans`) entries in `Localizable.xcstrings` with static key audit coverage.
+
+### Changed
+
+- **Apple HIG Compliance Overhaul**:
+  - Removed custom Electron-style vertical icon rail, hover-only hidden row actions, nested popovers, sub-10 pt fonts, single-letter non-modifier hotkeys, and redundant app-level appearance/contrast overrides in favor of macOS system settings and system-driven Liquid Glass.
+  - Formatted global shortcut copy with standard macOS modifier symbol order (`⇧⌘G`).
+  - Added `dickwu/apple-design-skill` manifest tracking via `skills-lock.json` (skill bodies excluded from Git).
+
 ## [0.1.0] — 2026-12-24
 
 Initial public release of **ForgeCue** (`Shared Core, Native Frontends`) with full Gitify v8.4.0 feature parity, cross-platform Rust Core verified on macOS/Linux/Windows CI, standalone CLI, Universal Swift UniFFI bindings, and ad-hoc signed native macOS 15+/26+ Liquid Glass menu bar client.

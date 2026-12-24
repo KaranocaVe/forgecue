@@ -12,7 +12,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
@@ -45,11 +45,11 @@ cast_precision_loss = "allow"
 
 [workspace.dependencies]
 # Internal crates
-forgecue-models = { path = "crates/forgecue-models", version = "0.1.0" }
-forgecue-platform = { path = "crates/forgecue-platform", version = "0.1.0" }
-forgecue-adapters = { path = "crates/forgecue-adapters", version = "0.1.0" }
-forgecue-core = { path = "crates/forgecue-core", version = "0.1.0" }
-forgecue = { path = "crates/forgecue", version = "0.1.0" }
+forgecue-models = { path = "crates/forgecue-models", version = "0.2.0" }
+forgecue-platform = { path = "crates/forgecue-platform", version = "0.2.0" }
+forgecue-adapters = { path = "crates/forgecue-adapters", version = "0.2.0" }
+forgecue-core = { path = "crates/forgecue-core", version = "0.2.0" }
+forgecue = { path = "crates/forgecue", version = "0.2.0" }
 
 # Async & concurrency
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "sync", "time", "process", "signal", "fs"] }
