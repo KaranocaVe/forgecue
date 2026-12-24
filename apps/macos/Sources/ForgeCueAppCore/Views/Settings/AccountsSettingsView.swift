@@ -68,7 +68,7 @@ public struct AccountsSettingsView: View {
         Form {
             Section {
                 ForEach(store.snapshot.accounts, id: \.id) { account in
-                    let bucket = store.snapshot.accountNotifications.first(where: { $0.accountId == account.id })
+                    let bucket = store.bucket(for: account.id)
                     let needsAttention = bucket?.error != nil || bucket?.ssoRequired == true
 
                     Button {
@@ -152,7 +152,7 @@ public struct AccountsSettingsView: View {
     // MARK: - Apple Account Detail View (`12_manage-appleaccount-settings`)
 
     private func accountDetailView(account: FfiAccount, lang: AppLanguage) -> some View {
-        let bucket = store.snapshot.accountNotifications.first(where: { $0.accountId == account.id })
+        let bucket = store.bucket(for: account.id)
         let hasBadCreds = bucket?.error?.kind == "BAD_CREDENTIALS"
 
         return VStack(spacing: 0) {

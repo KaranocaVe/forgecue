@@ -7,12 +7,14 @@ import Testing
 
 @Suite("ForgeCue macOS Pure SwiftUI App Tests", .serialized)
 struct ForgeCueAppTests {
-    @Test("Localization resolves English and Simplified Chinese cleanly across all views")
-    func localizationParityEnAndZhHans() {
+    @Test("Localization resolves English, Simplified Chinese, and FfiError cleanly without reflection dumps")
+    func localizationParityAndFfiErrorPresentation() {
         #expect(L10n.t("nav.inbox", language: .english) == "Inbox")
         #expect(L10n.t("nav.inbox", language: .simplifiedChinese) == "收件箱")
         #expect(L10n.t("settings.pane.accounts", language: .english) == "Accounts")
         #expect(L10n.t("settings.pane.accounts", language: .simplifiedChinese) == "账户")
+        #expect(L10n.t("settings.update_policy.default", language: .english) == "Default")
+        #expect(L10n.t("settings.update_policy.default", language: .simplifiedChinese) == "跟随默认")
         #expect(L10n.t("category.reviews", language: .english) == "Reviews")
         #expect(L10n.t("category.reviews", language: .simplifiedChinese) == "评审")
         #expect(L10n.reasonTitle("review_requested", language: .english) == "Review requested")
@@ -42,6 +44,22 @@ struct ForgeCueAppTests {
                 #expect(!desc.hasPrefix("error."), "Missing localized desc for \(kind) (\(lang))")
             }
         }
+
+        // Verify FfiError maps to clean localized messages (never raw Swift enum dumps)
+        let badCreds = FfiError.Core(
+            kind: "BAD_CREDENTIALS",
+            message: "401 Unauthorized",
+            httpStatus: 401,
+            retryAfterSecs: nil,
+            ssoRequired: false
+        )
+        let presentedZh = L10n.presentError(badCreds, language: .simplifiedChinese)
+        #expect(!presentedZh.contains("FfiError"))
+        #expect(presentedZh == L10n.errorDescription("BAD_CREDENTIALS", language: .simplifiedChinese))
+
+        let invalid = FfiError.InvalidInput(message: "Invalid hostname")
+        #expect(L10n.presentError(invalid, language: .english) == "Invalid hostname")
+        #expect(!L10n.presentError(FfiError.NotRunning, language: .english).contains("FfiError"))
 
         // Verify snake_case & legacy FFI state/review labels localize without raw keys
         #expect(L10n.stateLabel("not_planned", language: .simplifiedChinese) == "不计划处理")
@@ -97,8 +115,9 @@ struct ForgeCueAppTests {
         #expect(!idle.hasUnreadAccent)
     }
 
-    @Test("Subject symbols, monograms, shortcuts, and box-free inline code render deterministically")
-    func subjectSymbolsAndInlineCode() {
+    @Test("Subject symbols, monograms, shortcuts, epoch dates, and unmatched backticks render cleanly")
+    @MainActor
+    func subjectSymbolsInlineCodeAndEpochDates() {
         #expect(PresentationMapping.subjectSymbol(subjectType: "PullRequest", state: "merged") == "arrow.triangle.merge")
         #expect(PresentationMapping.subjectSymbol(subjectType: "Issue", state: "completed") == "checkmark.circle.fill")
         #expect(PresentationMapping.subjectSymbol(subjectType: "CheckSuite", state: "failure") == "xmark.seal.fill")
@@ -106,30 +125,57 @@ struct ForgeCueAppTests {
 
         let formatted = PresentationMapping.formattedTitle("Fix `Engine::shutdown` panic")
         #expect(String(formatted.characters) == "Fix Engine::shutdown panic")
-        // Verify inline code uses clean SF Mono without background box clutter
         for run in formatted.runs {
             #expect(run.backgroundColor == nil)
         }
+
+        // Unmatched backtick must be preserved verbatim instead of silently dropped
+        let unmatched = PresentationMapping.formattedTitle("Don`t lose trailing backtick")
+        #expect(String(unmatched.characters) == "Don`t lose trailing backtick")
 
         #expect(PresentationMapping.initials(for: "Alice Chen") == "AC")
         #expect(PresentationMapping.initials(for: "@octocat") == "OC")
         #expect(PresentationMapping.formattedShortcut("CommandOrControl+Shift+G") == "⇧⌘G")
         #expect(PresentationMapping.formattedShortcut("Control+Option+Shift+Command+K") == "⌃⌥⇧⌘K")
+
+        // Epoch-ms date formatting produces non-empty localized output without ISO parsing
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000) - 120_000
+        #expect(!PresentationMapping.relativeTime(fromEpochMs: nowMs, language: .english).isEmpty)
+        #expect(!PresentationMapping.formattedDateTime(fromEpochMs: nowMs, language: .simplifiedChinese).isEmpty)
     }
 
-    @Test("AppConfigModel and FacetCountsModel decode and round-trip losslessly")
-    func configAndFacetRoundTrip() {
+    @Test("GlobalHotKeyManager parses modifiers case-insensitively and rejects unmodified keys")
+    @MainActor
+    func globalHotKeyParsing() {
+        #expect(GlobalHotKeyManager.parseAccelerator("CommandOrControl+Shift+G") != nil)
+        #expect(GlobalHotKeyManager.parseAccelerator("cmd+alt+F5") != nil)
+        #expect(GlobalHotKeyManager.parseAccelerator("G") == nil)
+        #expect(GlobalHotKeyManager.parseAccelerator("InvalidMod+G") == nil)
+    }
+
+    @Test("AppConfigModel decodes partial JSON resiliently, preserves $schema, and matches Rust defaults")
+    func resilientConfigRoundTrip() {
         var cfg = AppConfigModel()
+        #expect(cfg.ui.showStatusIconColors == false)
+        cfg.schema = "https://forgecue.dev/schema/v1.json"
         cfg.settings.participating = true
         cfg.ui.language = "zh-Hans"
         cfg.platform.notificationVolume = 40
         cfg.filters.includeSearchTokens = ["org:forgecue"]
         cfg.filters.reasons = ["review_requested"]
 
-        let decoded = AppConfigModel.decode(from: cfg.encodePretty())
+        let encoded = cfg.encodePretty()
+        #expect(encoded.contains("\"$schema\""))
+        let decoded = AppConfigModel.decode(from: encoded)
         #expect(decoded == cfg)
         #expect(decoded.filters.activeCount == 2)
         #expect(decoded.filters.hasActivePortableFilters)
+
+        // Partial JSON must keep remaining defaults intact rather than failing entire decode
+        let partial = AppConfigModel.decode(from: #"{"settings":{"participating":true}}"#)
+        #expect(partial.settings.participating == true)
+        #expect(partial.settings.fetchIntervalMs == 60_000)
+        #expect(partial.ui.groupBy == "REPOSITORY")
 
         let facets = FacetCountsModel.decode(from: #"{"reasons":{"review_requested":3,"mention":2},"states":{"open":5}}"#)
         #expect(facets.reasons["review_requested"] == 3)
@@ -143,7 +189,7 @@ struct ForgeCueAppTests {
         #expect(PopoverScope.allCases == [.all, .unread, .reviews])
     }
 
-    @Test("AppStore integrates cleanly with live in-memory FfiEngine on MainActor")
+    @Test("AppStore integrates cleanly with live in-memory FfiEngine and persists all automaticUpdates tags")
     @MainActor
     func appStoreLiveCoreIntegration() async throws {
         let engine = try FfiEngine(config: FfiEngineConfig(
@@ -161,6 +207,13 @@ struct ForgeCueAppTests {
         #expect(store.selectedNotification == nil)
         #expect(store.currentWindowSubtitle(language: .english) == "No notifications")
 
+        // Verify ALL 3 AdvancedSettingsPane Picker tags round-trip cleanly through Rust Core!
+        for policy in ["default", "enabled", "disabled"] {
+            store.updateConfig { $0.platform.automaticUpdates = policy }
+            #expect(store.lastErrorMessage == nil)
+            #expect(store.config.platform.automaticUpdates == policy)
+        }
+
         // Core search token validation
         let err1 = store.addSearchToken(raw: "ORG:ForgeCue", exclude: false)
         #expect(err1 == nil)
@@ -169,8 +222,9 @@ struct ForgeCueAppTests {
 
         let err2 = store.addSearchToken(raw: "invalid_qualifier:foo", exclude: false)
         #expect(err2 != nil)
+        #expect(err2?.contains("FfiError") == false)
 
-        // Category pill & scope filtering
+        // Category pill & scope filtering (evaluated inside Rust Core)
         store.activeCategory = .reviews
         #expect(store.hasActiveFilters)
         store.popoverScope = .unread

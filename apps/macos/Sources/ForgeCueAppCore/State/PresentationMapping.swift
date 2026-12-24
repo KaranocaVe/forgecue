@@ -1,19 +1,101 @@
+import AppKit
 import ForgeCueFFI
 import SwiftUI
 
+/// Bounded in-memory avatar cache backed by `NSCache` with in-flight request deduplication
+/// so scrolling notification lists never repeatedly downloads or decodes actor avatars.
+@MainActor
+public final class AvatarImageCache {
+    public static let shared = AvatarImageCache()
+
+    private let cache: NSCache<NSURL, NSImage> = {
+        let c = NSCache<NSURL, NSImage>()
+        c.countLimit = 200
+        c.totalCostLimit = 16 * 1024 * 1024
+        return c
+    }()
+    private var inFlight: [URL: Task<NSImage?, Never>] = [:]
+    private static let maxAvatarBytes = 2 * 1024 * 1024
+
+    public func cachedImage(for url: URL) -> NSImage? {
+        cache.object(forKey: url as NSURL)
+    }
+
+    public func loadImage(for url: URL) async -> NSImage? {
+        if let hit = cache.object(forKey: url as NSURL) {
+            return hit
+        }
+        if let existing = inFlight[url] {
+            return await existing.value
+        }
+
+        let task = Task<NSImage?, Never> {
+            var req = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 10)
+            req.httpShouldHandleCookies = false
+            guard let (data, resp) = try? await URLSession.shared.data(for: req),
+                  let http = resp as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  data.count <= Self.maxAvatarBytes,
+                  let image = NSImage(data: data)
+            else {
+                return nil
+            }
+            return image
+        }
+        inFlight[url] = task
+        let image = await task.value
+        inFlight.removeValue(forKey: url)
+        if let image {
+            let cost = Int(image.size.width * image.size.height * 4)
+            cache.setObject(image, forKey: url as NSURL, cost: max(cost, 1))
+        }
+        return image
+    }
+}
+
 /// Pure presentation helpers translating Core domain values into macOS SF Symbols,
-/// semantic system colors, relative timestamps, avatar monograms, and clean typography.
-///
-/// Strictly honors Apple HIG (`color.md`, `accessibility.md`, `typography.md`):
-/// - Never conveys state by color alone: every status pairs a distinct SF Symbol shape
-///   with an accessible localized label.
-/// - Uses semantic system colors that automatically adapt to Light, Dark, and Increased Contrast.
+/// semantic system colors, cached ICU date formatters, avatar monograms, and clean typography.
 public enum PresentationMapping {
     public struct MenuBarPresentation: Equatable, Sendable {
         public let symbolName: String
         public let titleText: String
         public let hasUnreadAccent: Bool
         public let accessibilityDescription: String
+    }
+
+    // Cached MainActor ICU formatters (eliminating per-row formatter construction overhead)
+    @MainActor private static var relativeFormatters: [AppLanguage: RelativeDateTimeFormatter] = [:]
+    @MainActor private static var mediumDateFormatters: [AppLanguage: DateFormatter] = [:]
+    @MainActor private static let isoFractionalFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    @MainActor private static let isoStandardFormatter = ISO8601DateFormatter()
+
+    @MainActor
+    private static func relativeFormatter(for language: AppLanguage) -> RelativeDateTimeFormatter {
+        if let cached = relativeFormatters[language] {
+            return cached
+        }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .abbreviated
+        formatter.locale = language.locale
+        relativeFormatters[language] = formatter
+        return formatter
+    }
+
+    @MainActor
+    private static func mediumDateFormatter(for language: AppLanguage) -> DateFormatter {
+        if let cached = mediumDateFormatters[language] {
+            return cached
+        }
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        formatter.locale = language.locale
+        mediumDateFormatters[language] = formatter
+        return formatter
     }
 
     /// Priority order matching upstream semantics:
@@ -231,47 +313,60 @@ public enum PresentationMapping {
         return String(cleaned.prefix(2)).uppercased()
     }
 
-    /// Parse ISO-8601 timestamp into localized abbreviated relative time (e.g., "3m ago" / "3分钟前").
-    public static func relativeTime(fromIso iso: String, language: AppLanguage) -> String {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let date = fractional.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
-        guard let date else { return "" }
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .abbreviated
-        formatter.locale = language.locale
-        return formatter.localizedString(for: date, relativeTo: Date())
+    /// Zero-parse localized abbreviated relative time from Rust Unix epoch milliseconds.
+    @MainActor
+    public static func relativeTime(fromEpochMs epochMs: Int64, language: AppLanguage) -> String {
+        let date = Date(timeIntervalSince1970: Double(epochMs) / 1000.0)
+        return relativeFormatter(for: language).localizedString(for: date, relativeTo: Date())
     }
 
-    /// Format ISO-8601 timestamp for the Detail Reader header (e.g., "Dec 24, 2026 at 10:15 PM").
+    /// Zero-parse formatted medium date/time from Rust Unix epoch milliseconds.
+    @MainActor
+    public static func formattedDateTime(fromEpochMs epochMs: Int64, language: AppLanguage) -> String {
+        let date = Date(timeIntervalSince1970: Double(epochMs) / 1000.0)
+        return mediumDateFormatter(for: language).string(from: date)
+    }
+
+    /// Parse ISO-8601 timestamp using cached formatters (backwards-compatible helper).
+    @MainActor
+    public static func relativeTime(fromIso iso: String, language: AppLanguage) -> String {
+        guard let date = isoFractionalFormatter.date(from: iso) ?? isoStandardFormatter.date(from: iso) else {
+            return ""
+        }
+        return relativeFormatter(for: language).localizedString(for: date, relativeTo: Date())
+    }
+
+    /// Format ISO-8601 timestamp using cached formatters (backwards-compatible helper).
+    @MainActor
     public static func formattedDateTime(fromIso iso: String, language: AppLanguage) -> String {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let date = fractional.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
-        guard let date else { return "" }
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        formatter.locale = language.locale
-        return formatter.string(from: date)
+        guard let date = isoFractionalFormatter.date(from: iso) ?? isoStandardFormatter.date(from: iso) else {
+            return ""
+        }
+        return mediumDateFormatter(for: language).string(from: date)
     }
 
     /// Format inline `` `code` `` spans in notification titles using clean SF Mono without background boxes.
+    /// Fast-paths titles without backticks and preserves unmatched trailing backticks verbatim.
     public static func formattedTitle(
         _ title: String,
         baseFont: Font = .body,
         codeFont: Font? = nil
     ) -> AttributedString {
+        if !title.contains("`") {
+            var plain = AttributedString(title)
+            plain.font = baseFont
+            return plain
+        }
         var result = AttributedString()
         let mono = codeFont ?? baseFont.monospaced()
         let parts = title.split(separator: "`", omittingEmptySubsequences: false)
+        let hasUnmatchedTrailing = (parts.count % 2 == 0)
         for (idx, part) in parts.enumerated() {
-            var segment = AttributedString(String(part))
-            if idx % 2 == 1 && idx < parts.count - 1 {
-                segment.font = mono
-            } else {
-                segment.font = baseFont
-            }
+            let isLast = (idx == parts.count - 1)
+            let isCodeSpan = (idx % 2 == 1) && !(hasUnmatchedTrailing && isLast)
+            let text = (hasUnmatchedTrailing && isLast) ? "`\(part)" : String(part)
+            var segment = AttributedString(text)
+            segment.font = isCodeSpan ? mono : baseFont
             result.append(segment)
         }
         return result
@@ -309,9 +404,11 @@ public enum PresentationMapping {
         let mods = Set(parts.dropLast().map { $0.lowercased() })
         var out = ""
         if mods.contains("control") || mods.contains("ctrl") { out += "⌃" }
-        if mods.contains("option") || mods.contains("alt") { out += "⌥" }
+        if mods.contains("option") || mods.contains("alt") || mods.contains("opt") { out += "⌥" }
         if mods.contains("shift") { out += "⇧" }
-        if mods.contains("commandorcontrol") || mods.contains("command") || mods.contains("cmd") { out += "⌘" }
+        if mods.contains("commandorcontrol") || mods.contains("cmdorctrl") || mods.contains("command") || mods.contains("cmd") {
+            out += "⌘"
+        }
         return out + key.uppercased()
     }
 }

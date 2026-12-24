@@ -30,13 +30,15 @@ struct ForgeCueApp: App {
             AppLifecycleDelegate.sharedStore = createdStore
             _store = State(initialValue: createdStore)
         } catch {
+            let lang = AppLanguage.resolveEffective(preference: nil)
+            let app = NSApplication.shared
+            app.setActivationPolicy(.regular)
             let alert = NSAlert()
             alert.alertStyle = .critical
-            alert.messageText = L10n.t("alert.core_init_failed.title", language: AppLanguage.resolveEffective(preference: nil))
-            alert.informativeText = error.localizedDescription
+            alert.messageText = L10n.t("alert.core_init_failed.title", language: lang)
+            alert.informativeText = L10n.presentError(error, language: lang)
             alert.runModal()
-            NSApp.terminate(nil)
-            fatalError("Unable to initialize ForgeCue Rust Core: \(error)")
+            exit(EXIT_FAILURE)
         }
     }
 
@@ -47,8 +49,6 @@ struct ForgeCueApp: App {
                 MenuBarInboxView(store: store)
             }
         } label: {
-            // Label mounts immediately at launch, so wiring SwiftUI openWindow / openSettings
-            // here ensures global shortcuts, menu commands, and UserNotifications work from launch.
             MenuBarStatusLabel(store: store)
         }
         .menuBarExtraStyle(.window)
@@ -150,7 +150,7 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
             promoteToRegularAndActivate()
             openWindow(id: "inbox")
             DispatchQueue.main.async {
-                NSApp.activate(ignoringOtherApps: true)
+                NSApp.activate()
             }
         }
 
@@ -161,7 +161,7 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
             promoteToRegularAndActivate()
             openSettings()
             DispatchQueue.main.async {
-                NSApp.activate(ignoringOtherApps: true)
+                NSApp.activate()
             }
         }
 
@@ -170,13 +170,14 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Public-API global shortcut handler (`⇧⌘G`): reveals/focuses the Inbox window,
-    /// or hides ForgeCue if the Inbox window is already frontmost.
+    /// Global shortcut handler (`⇧⌘G`): hides the Inbox window ONLY if the Inbox window itself
+    /// is frontmost; otherwise promotes and reveals the Inbox window (never hiding Settings).
     static func togglePrimaryInboxWindow(openWindow: OpenWindowAction) {
         if NSApp.isActive,
            let keyWin = NSApp.keyWindow,
            keyWin.isVisible,
-           keyWin.level == .normal
+           keyWin.level == .normal,
+           isInboxWindow(keyWin)
         {
             NSApp.hide(nil)
             return
@@ -184,8 +185,19 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
         promoteToRegularAndActivate()
         openWindow(id: "inbox")
         DispatchQueue.main.async {
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
         }
+    }
+
+    private static func isInboxWindow(_ window: NSWindow) -> Bool {
+        if let id = window.identifier?.rawValue.lowercased(), id.contains("inbox") {
+            return true
+        }
+        let cls = NSStringFromClass(type(of: window))
+        if cls.contains("Settings") || cls.contains("Preferences") || cls.contains("StatusBar") || cls.contains("MenuBarExtra") {
+            return false
+        }
+        return window.canBecomeMain && window.styleMask.contains(.resizable)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -258,7 +270,7 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
         if NSApp.activationPolicy() != .regular {
             NSApp.setActivationPolicy(.regular)
         }
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
     }
 
     static func syncActivationPolicyFromWindows() {

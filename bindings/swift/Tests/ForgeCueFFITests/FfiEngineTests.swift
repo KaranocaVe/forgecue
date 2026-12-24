@@ -35,9 +35,9 @@ private final class RecordingObserver: FfiEventObserver, @unchecked Sendable {
 
 @Suite("Production FfiEngine Swift Integration Tests", .serialized)
 struct FfiEngineTests {
-    @Test("Full Engine lifecycle, config updates, events, power states, errors, and ARC cleanup")
+    @Test("Full Engine lifecycle, config updates, queries, events, power states, errors, and ARC cleanup")
     func fullProductionFfiContract() async throws {
-        #expect(ffiContractVersion() == "0.1.0")
+        #expect(ffiContractVersion() == "0.2.0")
         let baseline = activeFfiEngineCount()
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("forgecue-swift-test-\(UUID().uuidString)")
@@ -71,6 +71,22 @@ struct FfiEngineTests {
             engine.notifySystemWake()
             #expect(!engine.snapshot().isPaused)
 
+            // Typed facets & Core-driven query parameters
+            let facets = engine.facetCounts()
+            #expect(facets.reasons.isEmpty)
+            let grouped = engine.queryGroupedNotifications(params: FfiQueryParams(
+                searchQuery: nil,
+                accountIds: [],
+                unreadOnly: true,
+                reasons: ["review_requested"],
+                repository: nil,
+                category: "reviews",
+                sortOrder: "stabilized",
+                applyAccountFilter: true,
+                limit: 50
+            ))
+            #expect(grouped.isEmpty)
+
             // Search token validation across FFI
             let canonical = try engine.validateSearchToken(raw: "ORG:ForgeCue")
             #expect(canonical == "org:ForgeCue")
@@ -85,14 +101,14 @@ struct FfiEngineTests {
             }
 
             // Config round-trip & strict validation
-            let rawConfig = engine.getConfigJson()
+            let rawConfig = try engine.getConfigJson()
             let updatedJson = rawConfig.replacingOccurrences(
                 of: "\"participating\": false",
                 with: "\"participating\": true"
             )
             let saved = try engine.updateConfigJson(jsonStr: updatedJson)
             #expect(saved.contains("\"participating\": true"))
-            #expect(engine.configCheckJson().contains("\"valid\": true"))
+            #expect(try engine.configCheckJson().contains("\"valid\": true"))
 
             // Wait briefly for observer events to flush
             for _ in 0..<50 {
@@ -111,10 +127,19 @@ struct FfiEngineTests {
             try await engine.shutdown()
             #expect(!engine.isRunning())
 
-            // Rejects refresh after shutdown with NotRunning
+            // Rejects refresh and subscribe after shutdown with NotRunning
             do {
                 _ = try await engine.refresh(force: false, cancel: nil)
                 Issue.record("Expected NotRunning after shutdown")
+            } catch let err as FfiError {
+                guard case .NotRunning = err else {
+                    Issue.record("Expected NotRunning, got \(err)")
+                    return
+                }
+            }
+            do {
+                _ = try await engine.subscribe(observer: observer)
+                Issue.record("Expected NotRunning when subscribing after shutdown")
             } catch let err as FfiError {
                 guard case .NotRunning = err else {
                     Issue.record("Expected NotRunning, got \(err)")

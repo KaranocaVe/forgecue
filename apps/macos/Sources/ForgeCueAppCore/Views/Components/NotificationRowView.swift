@@ -2,14 +2,6 @@ import ForgeCueFFI
 import SwiftUI
 
 /// Apple Mail-caliber macOS notification row shared by the Main Window and Menu Bar window.
-///
-/// Honors `04_mail_welcome`, `22_mail_switch-to-mail`, `accessibility.md`, `typography.md`,
-/// and `pointing-devices.md`:
-/// - Crisp editorial 3-line hierarchy: zero noisy avatar circles or grey badge soup.
-/// - Clean `SF Mono` inline code spans without rectangular background boxes.
-/// - Unread status conveyed via 3 redundant signals: leading accent dot + semibold weight + VoiceOver value.
-/// - Zero hover-only trapped actions: reachable via Context Menu, Trackpad Swipe Actions,
-///   Window Toolbar / Menu Bar, and (in Menu Bar mode) an explicit inline expandable tray.
 public struct NotificationRowView: View {
     let store: AppStore
     let notification: FfiNotification
@@ -71,7 +63,7 @@ public struct NotificationRowView: View {
                 .accessibilityLabel(L10n.subjectTypeLabel(notification.subjectType, language: lang))
 
                 VStack(alignment: .leading, spacing: 3) {
-                    // Line 1: Sender / Repo eyebrow + right-aligned timestamp (Mail cadence)
+                    // Line 1: Sender / Repo eyebrow + right-aligned zero-parse relative timestamp
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(leadingHeaderText)
                             .font(.subheadline.weight(notification.unread ? .semibold : .medium))
@@ -80,7 +72,7 @@ public struct NotificationRowView: View {
 
                         Spacer(minLength: 6)
 
-                        Text(PresentationMapping.relativeTime(fromIso: notification.updatedAtIso, language: lang))
+                        Text(PresentationMapping.relativeTime(fromEpochMs: notification.updatedAtEpochMs, language: lang))
                             .font(.subheadline.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .fixedSize()
@@ -105,7 +97,7 @@ public struct NotificationRowView: View {
                             systemImage: "exclamationmark.circle.fill"
                         )
                         .font(.caption)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.red))
                         .padding(.top, 1)
                     }
                 }
@@ -216,8 +208,6 @@ public struct NotificationRowView: View {
 
     // MARK: - Editorial Typography Helpers
 
-    /// Uses `.primary` when selected so macOS `List` vibrancy renders crisp white on focused
-    /// accent-blue selection AND crisp dark/light foreground on unfocused grey selection.
     private var unreadDotStyle: AnyShapeStyle {
         guard notification.unread else { return AnyShapeStyle(.clear) }
         return isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.accentColor)
@@ -404,6 +394,5 @@ public struct NotificationRowView: View {
                 .accessibilityLabel(L10n.t("action.copy_link", language: lang))
             }
         }
-        .padding(.bottom, 2)
     }
 }

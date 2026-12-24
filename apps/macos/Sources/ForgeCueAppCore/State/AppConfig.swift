@@ -1,30 +1,52 @@
+import ForgeCueFFI
 import Foundation
 
-/// Lossless Swift `Codable` mirror of Rust Core's `ForgeCueConfig` JSON document.
+/// Resilient, lossless Swift `Codable` mirror of Rust Core's `ForgeCueConfig` JSON document.
 ///
 /// Rust Core remains the sole validator, migrator, and owner of `config.json`.
-/// All cross-platform fields are preserved verbatim on round-trip even when macOS
-/// delegates system-level settings (such as Dark Mode or Increase Contrast) to macOS
-/// System Settings per Apple HIG (`dark-mode.md`, `settings.md`).
+/// Every struct uses `decodeIfPresent` with exact Rust defaults and preserves `$schema`
+/// so partial/hand-edited configs never reset unrelated user preferences.
 public struct AppConfigModel: Codable, Equatable, Sendable {
+    public var schema: String?
     public var schemaVersion: UInt32
     public var settings: CrossPlatformSettingsModel
     public var ui: UiPreferencesModel
     public var platform: PlatformSettingsModel
     public var filters: PortableFiltersModel
 
+    enum CodingKeys: String, CodingKey {
+        case schema = "$schema"
+        case schemaVersion
+        case settings
+        case ui
+        case platform
+        case filters
+    }
+
     public init(
+        schema: String? = nil,
         schemaVersion: UInt32 = 1,
         settings: CrossPlatformSettingsModel = .init(),
         ui: UiPreferencesModel = .init(),
         platform: PlatformSettingsModel = .init(),
         filters: PortableFiltersModel = .init()
     ) {
+        self.schema = schema
         self.schemaVersion = schemaVersion
         self.settings = settings
         self.ui = ui
         self.platform = platform
         self.filters = filters
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.schema = try c.decodeIfPresent(String.self, forKey: .schema)
+        self.schemaVersion = try c.decodeIfPresent(UInt32.self, forKey: .schemaVersion) ?? 1
+        self.settings = try c.decodeIfPresent(CrossPlatformSettingsModel.self, forKey: .settings) ?? .init()
+        self.ui = try c.decodeIfPresent(UiPreferencesModel.self, forKey: .ui) ?? .init()
+        self.platform = try c.decodeIfPresent(PlatformSettingsModel.self, forKey: .platform) ?? .init()
+        self.filters = try c.decodeIfPresent(PortableFiltersModel.self, forKey: .filters) ?? .init()
     }
 
     public static func decode(from json: String) -> AppConfigModel {
@@ -61,6 +83,20 @@ public struct CrossPlatformSettingsModel: Codable, Equatable, Sendable {
     public var maxPagesPerSync: UInt32 = 20
 
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        fetchIntervalMs = try c.decodeIfPresent(UInt64.self, forKey: .fetchIntervalMs) ?? 60_000
+        fetchAllNotifications = try c.decodeIfPresent(Bool.self, forKey: .fetchAllNotifications) ?? true
+        detailedNotifications = try c.decodeIfPresent(Bool.self, forKey: .detailedNotifications) ?? true
+        participating = try c.decodeIfPresent(Bool.self, forKey: .participating) ?? false
+        fetchReadNotifications = try c.decodeIfPresent(Bool.self, forKey: .fetchReadNotifications) ?? false
+        markAsDoneOnOpen = try c.decodeIfPresent(Bool.self, forKey: .markAsDoneOnOpen) ?? false
+        markAsDoneOnUnsubscribe = try c.decodeIfPresent(Bool.self, forKey: .markAsDoneOnUnsubscribe) ?? false
+        delayNotificationState = try c.decodeIfPresent(Bool.self, forKey: .delayNotificationState) ?? false
+        maxConcurrentRequests = try c.decodeIfPresent(Int.self, forKey: .maxConcurrentRequests) ?? 6
+        maxPagesPerSync = try c.decodeIfPresent(UInt32.self, forKey: .maxPagesPerSync) ?? 20
+    }
 }
 
 public struct UiPreferencesModel: Codable, Equatable, Sendable {
@@ -68,7 +104,7 @@ public struct UiPreferencesModel: Codable, Equatable, Sendable {
     public var designLanguage: String = "glass"
     public var theme: String = "SYSTEM"
     public var increaseContrast: Bool = false
-    public var showStatusIconColors: Bool = true
+    public var showStatusIconColors: Bool = false
     public var zoomPercentage: Int = 100
     public var showAccountHeader: Bool = false
     public var wrapNotificationTitle: Bool = false
@@ -78,6 +114,22 @@ public struct UiPreferencesModel: Codable, Equatable, Sendable {
     public var showNumber: Bool = true
 
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        language = try c.decodeIfPresent(String.self, forKey: .language)
+        designLanguage = try c.decodeIfPresent(String.self, forKey: .designLanguage) ?? "glass"
+        theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? "SYSTEM"
+        increaseContrast = try c.decodeIfPresent(Bool.self, forKey: .increaseContrast) ?? false
+        showStatusIconColors = try c.decodeIfPresent(Bool.self, forKey: .showStatusIconColors) ?? false
+        zoomPercentage = try c.decodeIfPresent(Int.self, forKey: .zoomPercentage) ?? 100
+        showAccountHeader = try c.decodeIfPresent(Bool.self, forKey: .showAccountHeader) ?? false
+        wrapNotificationTitle = try c.decodeIfPresent(Bool.self, forKey: .wrapNotificationTitle) ?? false
+        groupBy = try c.decodeIfPresent(String.self, forKey: .groupBy) ?? "REPOSITORY"
+        stickyRepositoryHeaders = try c.decodeIfPresent(Bool.self, forKey: .stickyRepositoryHeaders) ?? true
+        showPills = try c.decodeIfPresent(Bool.self, forKey: .showPills) ?? true
+        showNumber = try c.decodeIfPresent(Bool.self, forKey: .showNumber) ?? true
+    }
 }
 
 public struct PlatformSettingsModel: Codable, Equatable, Sendable {
@@ -95,6 +147,22 @@ public struct PlatformSettingsModel: Codable, Equatable, Sendable {
     public var showUpdateNotifications: Bool = true
 
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        showNotifications = try c.decodeIfPresent(Bool.self, forKey: .showNotifications) ?? true
+        playSound = try c.decodeIfPresent(Bool.self, forKey: .playSound) ?? true
+        notificationVolume = try c.decodeIfPresent(Int.self, forKey: .notificationVolume) ?? 20
+        showNotificationsCountInTray = try c.decodeIfPresent(Bool.self, forKey: .showNotificationsCountInTray) ?? true
+        useUnreadActiveIcon = try c.decodeIfPresent(Bool.self, forKey: .useUnreadActiveIcon) ?? true
+        trayIconAppearance = try c.decodeIfPresent(String.self, forKey: .trayIconAppearance) ?? "auto"
+        openLinks = try c.decodeIfPresent(String.self, forKey: .openLinks) ?? "FOREGROUND"
+        keyboardShortcut = try c.decodeIfPresent(Bool.self, forKey: .keyboardShortcut) ?? true
+        openShortcut = try c.decodeIfPresent(String.self, forKey: .openShortcut) ?? "CommandOrControl+Shift+G"
+        keepWindowOnBlur = try c.decodeIfPresent(Bool.self, forKey: .keepWindowOnBlur) ?? false
+        automaticUpdates = try c.decodeIfPresent(String.self, forKey: .automaticUpdates) ?? "default"
+        showUpdateNotifications = try c.decodeIfPresent(Bool.self, forKey: .showUpdateNotifications) ?? true
+    }
 }
 
 public struct PortableFiltersModel: Codable, Equatable, Sendable {
@@ -108,6 +176,18 @@ public struct PortableFiltersModel: Codable, Equatable, Sendable {
     public var reviewRequestTypes: [String] = []
 
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        includeSearchTokens = try c.decodeIfPresent([String].self, forKey: .includeSearchTokens) ?? []
+        excludeSearchTokens = try c.decodeIfPresent([String].self, forKey: .excludeSearchTokens) ?? []
+        userTypes = try c.decodeIfPresent([String].self, forKey: .userTypes) ?? []
+        subjectTypes = try c.decodeIfPresent([String].self, forKey: .subjectTypes) ?? []
+        states = try c.decodeIfPresent([String].self, forKey: .states) ?? []
+        issueStatuses = try c.decodeIfPresent([String].self, forKey: .issueStatuses) ?? []
+        reasons = try c.decodeIfPresent([String].self, forKey: .reasons) ?? []
+        reviewRequestTypes = try c.decodeIfPresent([String].self, forKey: .reviewRequestTypes) ?? []
+    }
 
     public var activeCount: Int {
         includeSearchTokens.count
@@ -125,7 +205,8 @@ public struct PortableFiltersModel: Codable, Equatable, Sendable {
     }
 }
 
-/// Core-computed facet counts decoded from `FfiEngine.facetCountsJson()`.
+/// Core-computed facet counts constructed directly from typed `FfiFacetCounts` (zero JSON overhead)
+/// or decoded from JSON for unit tests.
 public struct FacetCountsModel: Codable, Equatable, Sendable {
     public var subjectTypes: [String: Int]
     public var reasons: [String: Int]
@@ -151,6 +232,16 @@ public struct FacetCountsModel: Codable, Equatable, Sendable {
         self.issueStatuses = issueStatuses
         self.reviewRequestTypes = reviewRequestTypes
         self.accounts = accounts
+    }
+
+    public init(ffi: FfiFacetCounts) {
+        self.subjectTypes = Dictionary(uniqueKeysWithValues: ffi.subjectTypes.map { ($0.key, Int($0.count)) })
+        self.reasons = Dictionary(uniqueKeysWithValues: ffi.reasons.map { ($0.key, Int($0.count)) })
+        self.userTypes = Dictionary(uniqueKeysWithValues: ffi.userTypes.map { ($0.key, Int($0.count)) })
+        self.states = Dictionary(uniqueKeysWithValues: ffi.states.map { ($0.key, Int($0.count)) })
+        self.issueStatuses = Dictionary(uniqueKeysWithValues: ffi.issueStatuses.map { ($0.key, Int($0.count)) })
+        self.reviewRequestTypes = Dictionary(uniqueKeysWithValues: ffi.reviewRequestTypes.map { ($0.key, Int($0.count)) })
+        self.accounts = [:]
     }
 
     enum CodingKeys: String, CodingKey {

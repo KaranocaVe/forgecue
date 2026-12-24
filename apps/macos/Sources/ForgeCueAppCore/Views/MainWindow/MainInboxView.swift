@@ -1,16 +1,7 @@
 import ForgeCueFFI
 import SwiftUI
 
-/// Full resizable pure SwiftUI 3-column Main Inbox Window modeled directly on macOS 27 Apple Mail
-/// (`22_mail_switch-to-mail`, `04_mail_welcome`, `05_mail_search`, `18_mail`).
-///
-/// Key Apple macOS 27 fidelity guarantees:
-/// - Detached floating Liquid Glass sidebar (`NavigationSplitView` + `.listStyle(.sidebar)`),
-///   whisper-quiet accent icons with one intentional semantic highlight (orange for Review Requests).
-/// - Toolbar title + dynamic subtitle (`12 notifications, 5 unread`), logical fused glass toolbar groups
-///   (List controls, Selection Triage, Open/Copy), and trailing `.searchable(placement: .toolbar)`.
-/// - Expanding Apple Mail Category Capsule Bar (`All`, `Reviews`, `Mentions`, `Checks & Alerts`, `Unread`)
-///   and capsule SSO/error banners (`19_mail_reduce-junk-mail`).
+/// Full resizable pure SwiftUI 3-column Main Inbox Window modeled directly on macOS 27 Apple Mail.
 public struct MainInboxView: View {
     @Bindable var store: AppStore
     @State private var isSearchPresented: Bool = false
@@ -39,11 +30,14 @@ public struct MainInboxView: View {
             placement: .toolbar,
             prompt: L10n.t("search.placeholder", language: lang)
         )
+        .focusedSceneValue(\.focusSearchAction) {
+            isSearchPresented = true
+        }
         .onChange(of: store.searchFocusRequestToken) { _, _ in
             isSearchPresented = true
         }
         .toolbar {
-            // Group 1: Inbox Sync, Filter & View Controls (`05_mail_search` cadence)
+            // Group 1: Inbox Sync & Filter Controls
             ToolbarItemGroup(placement: .navigation) {
                 Button {
                     Task { await store.refreshNow(force: true) }
@@ -54,52 +48,7 @@ public struct MainInboxView: View {
                 .help(L10n.t("action.refresh", language: lang))
 
                 Menu {
-                    Picker(
-                        L10n.t("menu.group_by", language: lang),
-                        selection: Binding(
-                            get: { store.config.ui.groupBy },
-                            set: { val in store.updateConfig { $0.ui.groupBy = val } }
-                        )
-                    ) {
-                        Text(L10n.t("grouping.repository", language: lang)).tag("REPOSITORY")
-                        Text(L10n.t("grouping.date", language: lang)).tag("DATE")
-                    }
-
-                    Divider()
-
-                    Toggle(
-                        L10n.t("menu.participating_only", language: lang),
-                        isOn: Binding(
-                            get: { store.config.settings.participating },
-                            set: { _ in store.toggleParticipating() }
-                        )
-                    )
-
-                    if store.snapshot.accounts.count > 1 {
-                        Section(L10n.t("filters.accounts", language: lang)) {
-                            ForEach(store.snapshot.accounts, id: \.id) { acct in
-                                Toggle(
-                                    "@\(acct.login) (\(PresentationMapping.displayHost(acct.hostname)))",
-                                    isOn: Binding(
-                                        get: { store.localAccountFilters.contains(acct.id) },
-                                        set: { _ in store.toggleLocalAccountFilter(acct.id) }
-                                    )
-                                )
-                            }
-                        }
-                    }
-
-                    Divider()
-
-                    Button(L10n.t("menu.manage_filters", language: lang)) {
-                        store.openSettings(pane: .filters)
-                    }
-
-                    if store.hasActiveFilters {
-                        Button(L10n.t("filters.clear_all", language: lang)) {
-                            store.clearAllFilters()
-                        }
-                    }
+                    InboxFilterMenuContent(store: store, language: lang)
                 } label: {
                     Label(
                         L10n.t("nav.filters", language: lang),
@@ -112,7 +61,7 @@ public struct MainInboxView: View {
                 .help(L10n.t("nav.filters", language: lang))
             }
 
-            // Group 2: Selected Notification Triage Actions (`04_mail_welcome` fused pill)
+            // Group 2: Selected Notification Triage Actions
             ToolbarItemGroup(placement: .primaryAction) {
                 let selected = store.selectedNotification
                 let selectedAccount = selected.flatMap { store.account(for: $0.accountId) }
@@ -279,7 +228,7 @@ public struct MainInboxView: View {
             if !store.snapshot.accounts.isEmpty {
                 Section(L10n.t("settings.pane.accounts", language: lang)) {
                     ForEach(store.snapshot.accounts, id: \.id) { account in
-                        let bucket = store.snapshot.accountNotifications.first(where: { $0.accountId == account.id })
+                        let bucket = store.bucket(for: account.id)
                         let hasIssue = bucket?.error != nil || bucket?.ssoRequired == true
 
                         Label {
@@ -331,85 +280,35 @@ public struct MainInboxView: View {
                     .opacity(0.45)
             }
 
-            if store.needsSsoBanner {
-                ContextualCapsuleBanner(
-                    symbolName: "lock.shield.fill",
-                    tint: .orange,
-                    message: L10n.t("banner.sso_required", language: lang),
-                    actionTitle: L10n.t("settings.pane.accounts", language: lang),
-                    onAction: { store.openSettings(pane: .accounts) },
-                    onDismiss: { store.dismissedSsoBanner = true }
-                )
-                .padding(.horizontal, 12)
-                .padding(.bottom, 8)
-            }
-
-            if let err = store.lastErrorMessage {
-                ContextualCapsuleBanner(
-                    symbolName: "exclamationmark.triangle.fill",
-                    tint: .red,
-                    message: err,
-                    onDismiss: { store.lastErrorMessage = nil }
-                )
-                .padding(.horizontal, 12)
-                .padding(.bottom, 8)
+            if store.needsSsoBanner || store.lastErrorMessage != nil {
+                InboxBannerStack(store: store, language: lang)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
             }
 
             listBody(lang: lang)
+
+            if let message = store.transientStatusMessage {
+                TransientStatusStrip(message: message)
+            }
         }
     }
 
     @ViewBuilder
     private func listBody(lang: AppLanguage) -> some View {
-        if store.snapshot.accounts.isEmpty {
-            ContentUnavailableView {
-                Label(L10n.t("empty.welcome.title", language: lang), systemImage: "bell.badge")
-            } description: {
-                Text(L10n.t("empty.welcome.subtitle", language: lang))
-            } actions: {
-                Button(L10n.t("accounts.add_button", language: lang)) {
-                    store.presentAddAccountSheet(forge: "github", host: .mainWindow)
-                }
-                .buttonStyle(.borderedProminent)
-            }
-        } else if store.snapshot.status == "offline" && store.visibleNotifications.isEmpty {
-            ContentUnavailableView {
-                Label(L10n.errorTitle("OFFLINE", language: lang), systemImage: "wifi.slash")
-            } description: {
-                Text(L10n.errorDescription("OFFLINE", language: lang))
-            } actions: {
-                Button(L10n.t("action.retry", language: lang)) {
-                    Task { await store.refreshNow(force: true) }
-                }
-            }
-        } else if store.visibleNotifications.isEmpty {
-            if store.hasActiveFilters || store.sidebarSelection != .inbox {
-                ContentUnavailableView {
-                    Label(L10n.t("empty.no_matches.title", language: lang), systemImage: "magnifyingglass")
-                } description: {
-                    Text(L10n.t("empty.no_matches.subtitle", language: lang))
-                } actions: {
-                    Button(L10n.t("filters.clear_all", language: lang)) {
-                        store.clearAllFilters()
-                    }
-                }
-            } else {
-                ContentUnavailableView {
-                    Label(L10n.t("empty.all_read.title", language: lang), systemImage: "checkmark.circle")
-                } description: {
-                    Text(L10n.t("empty.all_read.subtitle", language: lang))
-                }
-            }
+        if store.visibleNotifications.isEmpty {
+            InboxEmptyStateView(
+                store: store,
+                language: lang,
+                isFiltered: store.hasActiveFilters || store.sidebarSelection != .inbox,
+                addAccountHost: .mainWindow
+            )
         } else {
-            let items = store.visibleNotifications
             List(selection: $store.selectedNotificationKey) {
                 if store.config.ui.groupBy == "REPOSITORY" {
-                    let repoOrder = orderedRepoNames(items)
-                    let byRepo = Dictionary(grouping: items, by: \.repoFullName)
-                    ForEach(repoOrder, id: \.self) { repoName in
-                        let repoItems = byRepo[repoName] ?? []
+                    ForEach(store.groupedVisibleSections) { section in
                         Section {
-                            ForEach(repoItems, id: \.compositeKey) { notif in
+                            ForEach(section.notifications, id: \.compositeKey) { notif in
                                 NotificationRowView(
                                     store: store,
                                     notification: notif,
@@ -423,11 +322,11 @@ public struct MainInboxView: View {
                             }
                         } header: {
                             HStack(spacing: 6) {
-                                Text(repoName)
+                                Text(section.repoFullName)
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(.secondary)
                                 Spacer()
-                                Text("\(repoItems.count)")
+                                Text("\(section.notifications.count)")
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(.tertiary)
                             }
@@ -435,7 +334,7 @@ public struct MainInboxView: View {
                         }
                     }
                 } else {
-                    ForEach(items, id: \.compositeKey) { notif in
+                    ForEach(store.visibleNotifications, id: \.compositeKey) { notif in
                         NotificationRowView(
                             store: store,
                             notification: notif,
@@ -476,14 +375,5 @@ public struct MainInboxView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(nsColor: .textBackgroundColor))
         }
-    }
-
-    private func orderedRepoNames(_ items: [FfiNotification]) -> [String] {
-        var seen = Set<String>()
-        var out: [String] = []
-        for item in items where seen.insert(item.repoFullName).inserted {
-            out.append(item.repoFullName)
-        }
-        return out
     }
 }

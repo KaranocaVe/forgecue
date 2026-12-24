@@ -2,20 +2,12 @@ import ForgeCueFFI
 import SwiftUI
 
 /// Apple Mail + Finder Inspector Detail Reader for the trailing column of the Main Window.
-///
-/// Directly modeled on macOS 27 Mail (`04_mail_welcome`, `16_tile-app-windows`, `18_mail`)
-/// and Finder Preview (`04_mac-help_organize-your-files`):
-/// - Triage actions live cleanly in the floating Liquid Glass window toolbar (no duplicate
-///   grey push-button row breaking the reading canvas).
-/// - Calm eyebrow (`Pull Request · #142` + subtle `Open in Browser` link), circular `40×40`
-///   author avatar + bold title + repo/account/timestamp + state pill, hairline divider,
-///   left-accent-bar contextual status callouts (CI checks / review status / errors),
-///   Finder-style aligned Information rows, Reviewers, and natural wrapping `FlowLayout` pills.
 public struct NotificationDetailView: View {
     let store: AppStore
     let notification: FfiNotification
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     public init(store: AppStore, notification: FfiNotification) {
         self.store = store
@@ -30,7 +22,7 @@ public struct NotificationDetailView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                // 1. Subtle Mail Eyebrow Row (`1 Message` / `Summarize` cadence)
+                // 1. Subtle Mail Eyebrow Row
                 HStack(alignment: .center) {
                     HStack(spacing: 6) {
                         Image(systemName: PresentationMapping.subjectSymbol(
@@ -93,7 +85,7 @@ public struct NotificationDetailView: View {
 
                             Spacer(minLength: 8)
 
-                            Text(PresentationMapping.formattedDateTime(fromIso: notification.updatedAtIso, language: lang))
+                            Text(PresentationMapping.formattedDateTime(fromEpochMs: notification.updatedAtEpochMs, language: lang))
                                 .font(.subheadline.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
@@ -133,7 +125,7 @@ public struct NotificationDetailView: View {
 
                 Divider()
 
-                // 3. Contextual Left-Accent-Bar Callout Cards (Apple Mail `16_tile` pattern)
+                // 3. Contextual Left-Accent-Bar Callout Cards
                 if let failure {
                     AccentBarCalloutCard(
                         accentColor: .red,
@@ -151,15 +143,15 @@ public struct NotificationDetailView: View {
                     reviewCalloutCard(lang: lang)
                 }
 
-                // 4. Finder Preview-Style Information Table (`04_mac-help_organize-your-files`)
+                // 4. Finder Preview-Style Information Table
                 informationSection(account: account, lang: lang)
 
-                // 5. Reviewers (when present)
+                // 5. Reviewers
                 if !notification.reviewers.isEmpty {
                     reviewersSection(lang: lang)
                 }
 
-                // 6. Labels (natural wrapping FlowLayout pills)
+                // 6. Labels
                 if !notification.labels.isEmpty {
                     labelsSection(lang: lang)
                 }
@@ -178,19 +170,30 @@ public struct NotificationDetailView: View {
     // MARK: - Subsections
 
     private func statePill(state: String, monochrome: Bool, lang: AppLanguage) -> some View {
+        let increased = (contrast == .increased)
         let color = PresentationMapping.subjectColor(
             subjectType: notification.subjectType,
             state: state,
             monochrome: monochrome
         )
+        let fg: Color = monochrome
+            ? (increased ? .primary : .secondary)
+            : (increased ? .primary : color.mix(with: colorScheme == .light ? .black : .white, by: 0.16))
         return Text(L10n.stateLabel(state, language: lang))
             .font(.caption.weight(.semibold))
-            .foregroundStyle(monochrome ? Color.secondary : color)
+            .foregroundStyle(fg)
             .padding(.horizontal, 9)
             .padding(.vertical, 3)
             .background(
-                (monochrome ? Color.secondary : color).opacity(colorScheme == .dark ? 0.18 : 0.12),
+                (monochrome ? Color.secondary : color).opacity(colorScheme == .dark ? 0.22 : 0.14),
                 in: Capsule()
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(
+                        increased ? (monochrome ? Color.primary : color).opacity(0.6) : Color.clear,
+                        lineWidth: increased ? 1 : 0
+                    )
             )
     }
 
@@ -401,7 +404,8 @@ public struct NotificationDetailView: View {
     }
 
     private func labelsSection(lang: AppLanguage) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let increased = (contrast == .increased)
+        return VStack(alignment: .leading, spacing: 10) {
             Text(L10n.t("detail.labels", language: lang))
                 .font(.headline)
                 .foregroundStyle(.primary)
@@ -425,7 +429,10 @@ public struct NotificationDetailView: View {
                     )
                     .overlay(
                         Capsule()
-                            .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08), lineWidth: 0.5)
+                            .strokeBorder(
+                                Color.primary.opacity(increased ? 0.30 : (colorScheme == .dark ? 0.12 : 0.08)),
+                                lineWidth: increased ? 1 : 0.5
+                            )
                     )
                 }
             }
@@ -433,7 +440,8 @@ public struct NotificationDetailView: View {
     }
 
     private func reactionsSection(lang: AppLanguage) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let increased = (contrast == .increased)
+        return VStack(alignment: .leading, spacing: 10) {
             Text(L10n.t("detail.reactions", language: lang))
                 .font(.headline)
                 .foregroundStyle(.primary)
@@ -450,7 +458,10 @@ public struct NotificationDetailView: View {
                         )
                         .overlay(
                             Capsule()
-                                .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08), lineWidth: 0.5)
+                                .strokeBorder(
+                                    Color.primary.opacity(increased ? 0.30 : (colorScheme == .dark ? 0.12 : 0.08)),
+                                    lineWidth: increased ? 1 : 0.5
+                                )
                         )
                 }
             }

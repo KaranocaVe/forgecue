@@ -1,0 +1,187 @@
+import AppKit
+import ForgeCueFFI
+import Foundation
+
+// MARK: - Accounts & Authentication
+
+public extension AppStore {
+    func addAccountPAT(
+        forge: String,
+        hostname: String,
+        token: String,
+        username: String?
+    ) async throws {
+        let cleanHost = hostname.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanUser = username?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        _ = try await engine.addAccountPat(
+            forge: forge,
+            hostname: cleanHost,
+            token: cleanToken,
+            username: cleanUser?.isEmpty == true ? nil : cleanUser,
+            cancel: nil
+        )
+        presentingAddAccountForge = nil
+        addAccountSheetHost = nil
+        await refreshNow(force: true)
+    }
+
+    func discoverGitHubCliAccounts(hostname: String) async throws -> [FfiGhCliAccount] {
+        let cleanHost = hostname.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try await engine.discoverGithubCliAccounts(hostname: cleanHost, cancel: nil)
+    }
+
+    func addGitHubCliAccount(
+        hostname: String,
+        kind: String?,
+        login: String?
+    ) async throws {
+        let cleanHost = hostname.trimmingCharacters(in: .whitespacesAndNewlines)
+        _ = try await engine.addAccountGithubCli(
+            hostname: cleanHost,
+            identityKind: kind,
+            cliLogin: login,
+            cancel: nil
+        )
+        presentingAddAccountForge = nil
+        addAccountSheetHost = nil
+        await refreshNow(force: true)
+    }
+
+    func startGitHubDeviceFlow(
+        hostname: String,
+        clientId: String,
+        fullScopes: Bool
+    ) async throws {
+        cancelDeviceFlow()
+        deviceFlowErrorMessage = nil
+
+        let cleanHost = hostname.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanClientId = clientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cancel = FfiCancelToken()
+        activeDeviceFlowCancel = cancel
+
+        let session = try await engine.startGithubDeviceFlow(
+            hostname: cleanHost,
+            clientId: cleanClientId,
+            fullScopes: fullScopes,
+            cancel: cancel
+        )
+        self.activeDeviceFlow = session
+        self.deviceFlowPolling = true
+
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(session.userCode, forType: .string)
+        openExternalUrl(session.verificationUri)
+
+        deviceFlowTask = Task { @MainActor [weak self] in
+            await self?.pollDeviceFlowLoop(session: session, cancel: cancel)
+        }
+    }
+
+    func cancelDeviceFlow() {
+        activeDeviceFlowCancel?.cancel()
+        activeDeviceFlowCancel = nil
+        deviceFlowTask?.cancel()
+        deviceFlowTask = nil
+        activeDeviceFlow = nil
+        deviceFlowPolling = false
+        deviceFlowErrorMessage = nil
+    }
+
+    private func pollDeviceFlowLoop(session: FfiDeviceFlowSession, cancel: FfiCancelToken) async {
+        var current = session
+        var delaySecs = max(5, session.intervalSecs)
+        while !cancel.isCancelled() && !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(delaySecs))
+            if cancel.isCancelled() || Task.isCancelled { break }
+            do {
+                let res = try await engine.pollGithubDeviceFlow(
+                    session: current,
+                    isCustomApp: true,
+                    cancel: cancel
+                )
+                if res.authorized {
+                    self.activeDeviceFlow = nil
+                    self.deviceFlowPolling = false
+                    self.deviceFlowErrorMessage = nil
+                    self.presentingAddAccountForge = nil
+                    self.addAccountSheetHost = nil
+                    await self.refreshNow(force: true)
+                    return
+                }
+                delaySecs = max(5, res.nextIntervalSecs)
+                current = FfiDeviceFlowSession(
+                    hostname: current.hostname,
+                    clientId: current.clientId,
+                    deviceCode: current.deviceCode,
+                    userCode: current.userCode,
+                    verificationUri: current.verificationUri,
+                    intervalSecs: delaySecs,
+                    expiresAtIso: current.expiresAtIso
+                )
+            } catch {
+                // Clear activeDeviceFlow so the sheet never traps the user in an infinite spinner
+                self.activeDeviceFlow = nil
+                self.deviceFlowPolling = false
+                if !(error is FfiError) || !cancel.isCancelled() {
+                    let msg = L10n.presentError(error, language: effectiveLanguage)
+                    self.deviceFlowErrorMessage = msg
+                    self.lastErrorMessage = msg
+                }
+                return
+            }
+        }
+    }
+
+    func removeAccount(_ accountId: String) async {
+        do {
+            _ = try await engine.removeAccount(accountId: accountId)
+            if case .account(let aid) = sidebarSelection, aid == accountId {
+                sidebarSelection = .inbox
+            }
+            refreshSnapshotFromCore()
+        } catch {
+            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
+        }
+    }
+
+    func setPrimaryAccount(_ accountId: String) async {
+        do {
+            try await engine.setPrimaryAccount(accountId: accountId)
+            refreshSnapshotFromCore()
+        } catch {
+            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
+        }
+    }
+
+    func refreshAccountMetadata(_ accountId: String) async {
+        do {
+            _ = try await engine.refreshAccountMetadata(accountId: accountId, cancel: nil)
+            refreshSnapshotFromCore()
+        } catch {
+            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
+        }
+    }
+
+    func openAccountWebShortcut(_ kind: String, accountId: String? = nil) {
+        let targetId = accountId ?? primaryAccount?.id
+        guard let targetId else { return }
+        do {
+            let urls = try engine.accountWebUrls(accountId: targetId)
+            let raw: String
+            switch kind {
+            case "issues": raw = urls.issues
+            case "pulls": raw = urls.pullRequests
+            case "notifications": raw = urls.notifications
+            case "settings": raw = urls.settings
+            case "pat": raw = urls.patSettings
+            default: raw = urls.profile
+            }
+            openExternalUrl(raw)
+        } catch {
+            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
+        }
+    }
+}

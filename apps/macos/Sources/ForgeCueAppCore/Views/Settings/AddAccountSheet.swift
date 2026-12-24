@@ -2,11 +2,6 @@ import ForgeCueFFI
 import SwiftUI
 
 /// Serene macOS 27 modal sheet for enrolling a GitHub, GitLab, Gitea/Forgejo, or Bitbucket account.
-///
-/// Modeled directly on Apple Mail Add Account (`02_mail_welcome`) and Apple Sign In (`18_get-started`):
-/// - Centered Forge emblem + bold headline + calm subtitle with generous breathing room.
-/// - Clean grouped credentials form (`sheets.md`, `buttons.md`), inline validation errors,
-///   explicit `Cancel` (`Esc`) and a single `.borderedProminent` primary CTA (`Return`).
 public struct AddAccountSheet: View {
     @Bindable var store: AppStore
     @Environment(\.dismiss) private var dismiss
@@ -21,6 +16,7 @@ public struct AddAccountSheet: View {
     @State private var discoveredCliAccounts: [FfiGhCliAccount] = []
     @State private var isSubmitting: Bool = false
     @State private var errorMessage: String?
+    @State private var pendingTask: Task<Void, Never>?
 
     public init(store: AppStore, initialForge: String = "github") {
         self.store = store
@@ -39,9 +35,10 @@ public struct AddAccountSheet: View {
 
     public var body: some View {
         let lang = store.effectiveLanguage
+        let displayedError = errorMessage ?? store.deviceFlowErrorMessage
 
         VStack(spacing: 0) {
-            // Serene Apple Sign-In header (`18_get-started`, `02_mail_welcome`)
+            // Serene Apple Sign-In header
             VStack(spacing: 10) {
                 CategoryIconBadge(
                     symbolName: PresentationMapping.forgeSymbol(selectedForge),
@@ -69,6 +66,7 @@ public struct AddAccountSheet: View {
                 .labelsHidden()
                 .padding(.top, 4)
                 .onChange(of: selectedForge) { _, newValue in
+                    pendingTask?.cancel()
                     hostname = Self.defaultHost(for: newValue)
                     errorMessage = nil
                     discoveredCliAccounts = []
@@ -88,6 +86,11 @@ public struct AddAccountSheet: View {
                             Text(L10n.t("login.method.pat", language: lang)).tag("pat")
                             Text(L10n.t("login.method.device", language: lang)).tag("device")
                             Text(L10n.t("login.method.cli", language: lang)).tag("cli")
+                        }
+                        .onChange(of: githubMethod) { _, _ in
+                            pendingTask?.cancel()
+                            errorMessage = nil
+                            store.cancelDeviceFlow()
                         }
                     }
                 }
@@ -110,7 +113,7 @@ public struct AddAccountSheet: View {
                     patSection(lang: lang)
                 }
 
-                if let err = errorMessage {
+                if let err = displayedError {
                     Section {
                         Label(err, systemImage: "exclamationmark.circle.fill")
                             .foregroundStyle(.red)
@@ -124,6 +127,7 @@ public struct AddAccountSheet: View {
             // Standard macOS sheet footer: Cancel (Esc) + single prominent CTA (Return)
             HStack {
                 Button(L10n.t("action.cancel", language: lang), role: .cancel) {
+                    pendingTask?.cancel()
                     store.dismissAddAccountSheet()
                     dismiss()
                 }
@@ -143,6 +147,10 @@ public struct AddAccountSheet: View {
             .padding(.vertical, 14)
         }
         .frame(width: 480, height: 500)
+        .onDisappear {
+            pendingTask?.cancel()
+            store.cancelDeviceFlow()
+        }
     }
 
     @ViewBuilder
@@ -184,11 +192,13 @@ public struct AddAccountSheet: View {
                             .font(.title2.monospaced().bold())
                             .textSelection(.enabled)
                         Spacer()
-                        ProgressView()
-                            .controlSize(.small)
-                        Text(L10n.t("login.waiting_authorization", language: lang))
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
+                        if store.deviceFlowPolling {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text(L10n.t("login.waiting_authorization", language: lang))
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
                 .padding(.vertical, 4)
@@ -201,12 +211,16 @@ public struct AddAccountSheet: View {
         Section(L10n.t("login.section.gh_cli", language: lang)) {
             LabeledContent(L10n.t("login.gh_cli_discover_hint", language: lang)) {
                 Button(L10n.t("login.discover_cli", language: lang)) {
-                    Task {
+                    pendingTask?.cancel()
+                    pendingTask = Task {
                         errorMessage = nil
                         do {
-                            discoveredCliAccounts = try await store.discoverGitHubCliAccounts(hostname: hostname)
+                            let found = try await store.discoverGitHubCliAccounts(hostname: hostname)
+                            guard !Task.isCancelled else { return }
+                            discoveredCliAccounts = found
                         } catch {
-                            errorMessage = error.localizedDescription
+                            guard !Task.isCancelled else { return }
+                            errorMessage = L10n.presentError(error, language: lang)
                         }
                     }
                 }
@@ -218,7 +232,8 @@ public struct AddAccountSheet: View {
                         ?? L10n.f("login.env_token", language: lang, acct.tokenSource ?? "GH_TOKEN")
                 ) {
                     Button(L10n.t("login.sign_in", language: lang)) {
-                        Task { await submitGitHubCli(kind: acct.kind, login: acct.login) }
+                        pendingTask?.cancel()
+                        pendingTask = Task { await submitGitHubCli(kind: acct.kind, login: acct.login, lang: lang) }
                     }
                     .disabled(isSubmitting)
                 }
@@ -231,8 +246,11 @@ public struct AddAccountSheet: View {
         if selectedForge == "github" && githubMethod == "device" {
             if store.activeDeviceFlow == nil {
                 Button(L10n.t("login.start_device_flow", language: lang)) {
-                    Task {
+                    pendingTask?.cancel()
+                    pendingTask = Task {
+                        isSubmitting = true
                         errorMessage = nil
+                        defer { isSubmitting = false }
                         do {
                             try await store.startGitHubDeviceFlow(
                                 hostname: hostname,
@@ -240,24 +258,27 @@ public struct AddAccountSheet: View {
                                 fullScopes: fullScopes
                             )
                         } catch {
-                            errorMessage = error.localizedDescription
+                            guard !Task.isCancelled else { return }
+                            errorMessage = L10n.presentError(error, language: lang)
                         }
                     }
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(clientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(isSubmitting || clientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         } else if selectedForge == "github" && githubMethod == "cli" {
             Button(L10n.t("login.use_gh_cli", language: lang)) {
-                Task { await submitGitHubCli(kind: nil, login: nil) }
+                pendingTask?.cancel()
+                pendingTask = Task { await submitGitHubCli(kind: nil, login: nil, lang: lang) }
             }
             .buttonStyle(.borderedProminent)
             .keyboardShortcut(.defaultAction)
             .disabled(isSubmitting)
         } else {
             Button(L10n.t("login.sign_in", language: lang)) {
-                Task { await submitPAT() }
+                pendingTask?.cancel()
+                pendingTask = Task { await submitPAT(lang: lang) }
             }
             .buttonStyle(.borderedProminent)
             .keyboardShortcut(.defaultAction)
@@ -265,7 +286,7 @@ public struct AddAccountSheet: View {
         }
     }
 
-    private func submitPAT() async {
+    private func submitPAT(lang: AppLanguage) async {
         isSubmitting = true
         errorMessage = nil
         defer { isSubmitting = false }
@@ -279,11 +300,12 @@ public struct AddAccountSheet: View {
             token = ""
             dismiss()
         } catch {
-            errorMessage = error.localizedDescription
+            guard !Task.isCancelled else { return }
+            errorMessage = L10n.presentError(error, language: lang)
         }
     }
 
-    private func submitGitHubCli(kind: String?, login: String?) async {
+    private func submitGitHubCli(kind: String?, login: String?, lang: AppLanguage) async {
         isSubmitting = true
         errorMessage = nil
         defer { isSubmitting = false }
@@ -291,7 +313,8 @@ public struct AddAccountSheet: View {
             try await store.addGitHubCliAccount(hostname: hostname, kind: kind, login: login)
             dismiss()
         } catch {
-            errorMessage = error.localizedDescription
+            guard !Task.isCancelled else { return }
+            errorMessage = L10n.presentError(error, language: lang)
         }
     }
 }

@@ -1,14 +1,18 @@
+import ForgeCueFFI
 import Foundation
 
 /// Runtime-switchable localization helper backed by Apple's Xcode String Catalog
 /// (`Localizable.xcstrings` -> `en.lproj` & `zh-Hans.lproj` in `Bundle.module`).
 ///
 /// Rust Core emits structured error, reason, state, and subject identifiers;
-/// the native macOS layer resolves all user-facing copy here.
+/// the native macOS layer resolves all user-facing copy here with cached bundles & locales.
 public enum AppLanguage: String, CaseIterable, Sendable {
     case system = "system"
     case english = "en"
     case simplifiedChinese = "zh-Hans"
+
+    private static let enLocale = Locale(identifier: "en")
+    private static let zhHansLocale = Locale(identifier: "zh-Hans")
 
     public static func resolveEffective(preference: String?) -> AppLanguage {
         if let pref = preference {
@@ -38,7 +42,7 @@ public enum AppLanguage: String, CaseIterable, Sendable {
     }
 
     public var locale: Locale {
-        Locale(identifier: self == .simplifiedChinese ? "zh-Hans" : "en")
+        self == .simplifiedChinese ? Self.zhHansLocale : Self.enLocale
     }
 }
 
@@ -53,6 +57,19 @@ public enum L10n {
         }
         let strings: [String: Entry]
     }
+
+    /// Cached per-language `.lproj` bundles so repeated UI renders avoid per-call filesystem hits.
+    private static let languageBundles: [String: Bundle] = {
+        var map: [String: Bundle] = [:]
+        for code in ["en", "zh-Hans"] {
+            if let path = Bundle.module.path(forResource: code, ofType: "lproj"),
+               let bundle = Bundle(path: path)
+            {
+                map[code] = bundle
+            }
+        }
+        return map
+    }()
 
     private static let rawCatalog: [String: [String: String]] = {
         guard let url = Bundle.module.url(forResource: "Localizable", withExtension: "xcstrings"),
@@ -79,9 +96,7 @@ public enum L10n {
     /// with automatic fallback to `Localizable.xcstrings` JSON (SwiftPM 6.0 / Xcode 16).
     public static func t(_ key: String, language: AppLanguage = .english) -> String {
         let langCode = language == .simplifiedChinese ? "zh-Hans" : "en"
-        if let lprojPath = Bundle.module.path(forResource: langCode, ofType: "lproj"),
-           let langBundle = Bundle(path: lprojPath)
-        {
+        if let langBundle = languageBundles[langCode] {
             let value = langBundle.localizedString(forKey: key, value: nil, table: "Localizable")
             if value != key {
                 return value
@@ -96,6 +111,30 @@ public enum L10n {
     public static func f(_ key: String, language: AppLanguage, _ args: CVarArg...) -> String {
         let format = t(key, language: language)
         return String(format: format, locale: language.locale, arguments: args)
+    }
+
+    /// Convert any Rust `FfiError` or Swift `Error` into clean, localized user-facing copy
+    /// (never exposing raw `FfiError.Core(...)` Swift reflection dumps).
+    public static func presentError(_ error: Error, language: AppLanguage) -> String {
+        if let ffi = error as? FfiError {
+            switch ffi {
+            case .Core(let kind, let message, _, _, _):
+                let upper = kind.uppercased()
+                if upper == "VALIDATION" || upper == "CONFIG_INVALID" {
+                    let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+                    return trimmed.isEmpty ? errorDescription(upper, language: language) : trimmed
+                }
+                return errorDescription(upper, language: language)
+            case .InvalidInput(let message):
+                let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.isEmpty ? errorDescription("VALIDATION", language: language) : trimmed
+            case .Cancelled:
+                return errorDescription("CANCELLED", language: language)
+            case .NotRunning:
+                return errorDescription("NOT_RUNNING", language: language)
+            }
+        }
+        return error.localizedDescription
     }
 
     public static func reasonTitle(_ code: String, language: AppLanguage) -> String {

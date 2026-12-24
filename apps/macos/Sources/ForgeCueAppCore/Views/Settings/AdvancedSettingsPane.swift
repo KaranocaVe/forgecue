@@ -1,0 +1,128 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Advanced settings pane: updates, portable config file actions, Gitify import, and 3-level resets.
+public struct AdvancedSettingsPane: View {
+    @Bindable var store: AppStore
+    @State private var confirmFullReset = false
+
+    public init(store: AppStore) {
+        self.store = store
+    }
+
+    public var body: some View {
+        let lang = store.effectiveLanguage
+        let readOnly = store.snapshot.configStatus.readOnly
+
+        Form {
+            if readOnly {
+                ReadOnlyConfigNotice(newerSchema: store.snapshot.configStatus.newerSchema, language: lang)
+            }
+
+            Section(L10n.t("settings.section.updates", language: lang)) {
+                // Tags strictly match Rust `AutomaticUpdates` enum: `default | enabled | disabled`.
+                Picker(L10n.t("settings.update_policy", language: lang), selection: Binding(
+                    get: { store.config.platform.automaticUpdates },
+                    set: { v in store.updateConfig { $0.platform.automaticUpdates = v } }
+                )) {
+                    Text(L10n.t("settings.update_policy.default", language: lang)).tag("default")
+                    Text(L10n.t("settings.update_policy.auto", language: lang)).tag("enabled")
+                    Text(L10n.t("settings.update_policy.disabled", language: lang)).tag("disabled")
+                }
+                .disabled(readOnly)
+
+                Toggle(L10n.t("settings.update_notifications", language: lang), isOn: Binding(
+                    get: { store.config.platform.showUpdateNotifications },
+                    set: { v in store.updateConfig { $0.platform.showUpdateNotifications = v } }
+                ))
+                .disabled(readOnly)
+
+                LabeledContent(L10n.t("settings.update_channel", language: lang)) {
+                    switch UpdateAvailability.inspect() {
+                    case .sparkleConfigured(let feed):
+                        Text(feed)
+                            .font(.callout.monospaced())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    case .unsignedLocalBuild:
+                        Text(L10n.t("settings.update_channel.local", language: lang))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Section(L10n.t("settings.section.config_file", language: lang)) {
+                LabeledContent(L10n.t("settings.config_path", language: lang)) {
+                    Text(store.configFilePath())
+                        .font(.callout.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .multilineTextAlignment(.trailing)
+                }
+
+                HStack(spacing: 8) {
+                    Button(L10n.t("settings.reveal_in_finder", language: lang)) {
+                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: store.configFilePath())])
+                    }
+                    Button(L10n.t("settings.reload_config", language: lang)) {
+                        store.reloadConfig()
+                    }
+                    Spacer()
+                    Button(L10n.t("settings.import_gitify", language: lang)) {
+                        presentGitifyImportPanel()
+                    }
+                    .disabled(readOnly)
+                }
+            }
+
+            Section(L10n.t("settings.section.reset", language: lang)) {
+                HStack(spacing: 8) {
+                    Button(L10n.t("settings.reset_settings", language: lang)) {
+                        store.resetSettings()
+                    }
+                    .disabled(readOnly)
+
+                    Button(L10n.t("settings.reset_file", language: lang)) {
+                        store.resetConfigFile()
+                    }
+                    .disabled(readOnly)
+
+                    Spacer()
+
+                    Button(L10n.t("settings.full_reset", language: lang), role: .destructive) {
+                        confirmFullReset = true
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 580, height: 480)
+        .alert(L10n.t("alert.full_reset.title", language: lang), isPresented: $confirmFullReset) {
+            Button(L10n.t("action.cancel", language: lang), role: .cancel) {}
+            Button(L10n.t("alert.full_reset.confirm", language: lang), role: .destructive) {
+                Task { await store.fullReset() }
+            }
+        } message: {
+            Text(L10n.t("alert.full_reset.message", language: lang))
+        }
+    }
+
+    private func presentGitifyImportPanel() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        if let window = NSApp.keyWindow {
+            panel.beginSheetModal(for: window) { response in
+                if response == .OK, let url = panel.url {
+                    Task { @MainActor in
+                        store.importGitifyConfig(path: url.path)
+                    }
+                }
+            }
+        } else if panel.runModal() == .OK, let url = panel.url {
+            store.importGitifyConfig(path: url.path)
+        }
+    }
+}

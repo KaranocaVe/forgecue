@@ -4,9 +4,11 @@ import SwiftUI
 /// Pure SwiftUI macOS Main Menu Bar commands (`the-menu-bar.md`, `keyboards.md`).
 ///
 /// Guarantees every toolbar and contextual action is reachable from the menu bar
-/// with standard macOS keyboard shortcuts, and disables unavailable actions cleanly.
+/// with conflict-free standard macOS keyboard shortcuts (`⇧⌘R` for Mark Read instead of
+/// system-reserved `⌘E` Use Selection for Find) and focused-window `⌘F` routing.
 public struct ForgeCueCommands: Commands {
     @Bindable var store: AppStore
+    @FocusedValue(\.focusSearchAction) private var focusSearchAction
     let openInboxWindow: () -> Void
     let openSettingsWindow: (SettingsPane?) -> Void
 
@@ -40,7 +42,11 @@ public struct ForgeCueCommands: Commands {
         CommandGroup(after: .textEditing) {
             Divider()
             Button(L10n.t("menu.find", language: lang)) {
-                store.focusSearchField()
+                if let focused = focusSearchAction {
+                    focused()
+                } else {
+                    store.focusSearchField()
+                }
             }
             .keyboardShortcut("f", modifiers: .command)
         }
@@ -108,7 +114,7 @@ public struct ForgeCueCommands: Commands {
             Button(L10n.t("action.mark_read", language: lang)) {
                 store.markSelectedAsRead()
             }
-            .keyboardShortcut("e", modifiers: .command)
+            .keyboardShortcut("r", modifiers: [.command, .shift])
             .disabled(selected?.unread != true)
 
             Button(L10n.t("action.mark_done", language: lang)) {

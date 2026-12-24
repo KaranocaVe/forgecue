@@ -1,7 +1,8 @@
+import AppKit
 import ForgeCueFFI
 import SwiftUI
 
-// MARK: - macOS 26+ Liquid Glass & Accessibility-Aware Compatibility Modifiers
+// MARK: - macOS 26+ Liquid Glass Scroll Edge Compatibility Modifier
 
 public extension View {
     /// Applies macOS 26+ soft scroll edge separation below floating headers/bars
@@ -16,84 +17,6 @@ public extension View {
         }
         #else
         self
-        #endif
-    }
-
-    /// Circular floating glass icon button for menu bar floating headers.
-    /// Uses genuine `.buttonStyle(.glass)` on macOS 26+ when transparency is enabled,
-    /// falling back to a calm semantic control surface on macOS 15 or Reduce Transparency.
-    @ViewBuilder
-    func forgeCueGlassCircleButton(
-        reduceTransparency: Bool,
-        prominent: Bool = false
-    ) -> some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *), !reduceTransparency {
-            if prominent {
-                self
-                    .buttonStyle(.glassProminent)
-                    .buttonBorderShape(.circle)
-            } else {
-                self
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.circle)
-            }
-        } else {
-            self
-                .buttonStyle(.plain)
-                .frame(width: 28, height: 28)
-                .background(
-                    prominent
-                        ? Color.accentColor
-                        : Color.primary.opacity(reduceTransparency ? 0.14 : 0.07),
-                    in: Circle()
-                )
-                .foregroundStyle(prominent ? Color.white : Color.primary)
-        }
-        #else
-        self
-            .buttonStyle(.plain)
-            .frame(width: 28, height: 28)
-            .background(
-                prominent
-                    ? Color.accentColor
-                    : Color.primary.opacity(reduceTransparency ? 0.14 : 0.07),
-                in: Circle()
-            )
-            .foregroundStyle(prominent ? Color.white : Color.primary)
-        #endif
-    }
-}
-
-/// Groups floating glass controls into a unified macOS 26+ `GlassEffectContainer`
-/// so sibling controls share a coherent sampling plane (`liquid-glass.md › Review checklist`).
-public struct ForgeCueGlassControlGroup<Content: View>: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    private let spacing: CGFloat
-    private let content: () -> Content
-
-    public init(spacing: CGFloat = 6, @ViewBuilder content: @escaping () -> Content) {
-        self.spacing = spacing
-        self.content = content
-    }
-
-    public var body: some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *), !reduceTransparency {
-            GlassEffectContainer(spacing: spacing) {
-                HStack(spacing: spacing) {
-                    content()
-                }
-            }
-        } else {
-            HStack(spacing: spacing) {
-                content()
-            }
-        }
-        #else
-        HStack(spacing: spacing) {
-            content()
-        }
         #endif
     }
 }
@@ -139,15 +62,17 @@ public struct CategoryIconBadge: View {
     }
 }
 
-// MARK: - Apple Mail Reader & Apple Account Circular Avatar (`04_mail`, `12_apple-account`)
+// MARK: - Cached Circular Avatar (`AvatarImageCache` + Instant Monogram Fallback)
 
-/// Circular actor / account avatar with instant high-craft monogram fallback.
+/// Circular actor / account avatar backed by bounded `AvatarImageCache` with instant monogram fallback.
 public struct CircularAvatarView: View {
     let urlString: String?
     let seed: String
     let fallbackSymbol: String?
     var size: CGFloat = 40
     var customTint: Color? = nil
+
+    @State private var loadedImage: NSImage?
 
     public init(
         urlString: String?,
@@ -163,22 +88,24 @@ public struct CircularAvatarView: View {
         self.customTint = customTint
     }
 
+    private var validatedUrl: URL? {
+        guard let raw = urlString,
+              let url = URL(string: raw),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http"
+        else { return nil }
+        return url
+    }
+
     public var body: some View {
         let tint = customTint ?? PresentationMapping.avatarTint(for: seed)
+        let image = loadedImage ?? validatedUrl.flatMap { AvatarImageCache.shared.cachedImage(for: $0) }
+
         Group {
-            if let raw = urlString, let url = URL(string: raw),
-               let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http"
-            {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .scaledToFill()
-                    default:
-                        fallbackCircle(tint: tint)
-                    }
-                }
+            if let image {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFill()
             } else {
                 fallbackCircle(tint: tint)
             }
@@ -187,8 +114,19 @@ public struct CircularAvatarView: View {
         .clipShape(Circle())
         .overlay(
             Circle()
-                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
         )
+        .task(id: urlString) {
+            guard let url = validatedUrl else {
+                loadedImage = nil
+                return
+            }
+            if let hit = AvatarImageCache.shared.cachedImage(for: url) {
+                loadedImage = hit
+                return
+            }
+            loadedImage = await AvatarImageCache.shared.loadImage(for: url)
+        }
         .accessibilityHidden(true)
     }
 
@@ -218,14 +156,14 @@ public struct CircularAvatarView: View {
 
 // MARK: - Apple Mail Category Capsule Bar (`04_mail_welcome`, `05_mail_search`)
 
-/// Horizontal expanding-capsule category filter bar modeled directly on macOS 27 Apple Mail:
-/// active category expands to a vivid tinted pill with icon + title; inactive categories stay
-/// as compact neutral icon-only capsules with tooltips and accessibility labels.
+/// Horizontal expanding-capsule category filter bar modeled directly on macOS 27 Apple Mail,
+/// adapting contrast cleanly for `colorSchemeContrast == .increased` and Light/Dark WCAG AA.
 public struct MailCategoryPillBar: View {
     @Binding var selection: InboxCategory
     let language: AppLanguage
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(selection: Binding<InboxCategory>, language: AppLanguage) {
@@ -234,6 +172,8 @@ public struct MailCategoryPillBar: View {
     }
 
     public var body: some View {
+        let increased = (contrast == .increased)
+
         HStack(spacing: 6) {
             ForEach(InboxCategory.allCases) { category in
                 let isSelected = (selection == category)
@@ -255,15 +195,22 @@ public struct MailCategoryPillBar: View {
                                 .lineLimit(1)
                         }
                     }
-                    .foregroundStyle(isSelected ? Color.white : Color.secondary)
+                    .foregroundStyle(isSelected ? Color.white : (increased ? Color.primary : Color.secondary))
                     .padding(.horizontal, isSelected ? 12 : 11)
                     .frame(height: 26)
                     .frame(maxWidth: isSelected ? .infinity : nil)
                     .background(
                         isSelected
-                            ? category.tint
-                            : Color.primary.opacity(colorScheme == .dark ? 0.085 : 0.06),
+                            ? category.tint.mix(with: .black, by: colorScheme == .light ? 0.14 : 0.04)
+                            : Color.primary.opacity(increased ? 0.14 : (colorScheme == .dark ? 0.085 : 0.06)),
                         in: Capsule()
+                    )
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(
+                                increased ? Color.primary.opacity(isSelected ? 0.45 : 0.3) : Color.clear,
+                                lineWidth: increased ? 1 : 0
+                            )
                     )
                     .contentShape(Capsule())
                 }
@@ -286,8 +233,10 @@ public struct ContextualCapsuleBanner: View {
     let actionTitle: String?
     let onAction: (() -> Void)?
     let onDismiss: (() -> Void)?
+    let dismissLabel: String
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     public init(
         symbolName: String,
@@ -295,7 +244,8 @@ public struct ContextualCapsuleBanner: View {
         message: String,
         actionTitle: String? = nil,
         onAction: (() -> Void)? = nil,
-        onDismiss: (() -> Void)? = nil
+        onDismiss: (() -> Void)? = nil,
+        dismissLabel: String = "Dismiss"
     ) {
         self.symbolName = symbolName
         self.tint = tint
@@ -303,9 +253,12 @@ public struct ContextualCapsuleBanner: View {
         self.actionTitle = actionTitle
         self.onAction = onAction
         self.onDismiss = onDismiss
+        self.dismissLabel = dismissLabel
     }
 
     public var body: some View {
+        let increased = (contrast == .increased)
+
         HStack(spacing: 8) {
             Image(systemName: symbolName)
                 .font(.system(size: 13, weight: .semibold))
@@ -322,10 +275,10 @@ public struct ContextualCapsuleBanner: View {
                 Button(actionTitle, action: onAction)
                     .buttonStyle(.plain)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(tint)
+                    .foregroundStyle(increased ? Color.primary : tint)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(tint.opacity(colorScheme == .dark ? 0.22 : 0.14), in: Capsule())
+                    .background(tint.opacity(colorScheme == .dark ? 0.24 : 0.16), in: Capsule())
             }
 
             if let onDismiss {
@@ -334,17 +287,25 @@ public struct ContextualCapsuleBanner: View {
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .frame(width: 22, height: 22)
-                        .background(Color.primary.opacity(0.07), in: Circle())
+                        .background(Color.primary.opacity(0.08), in: Circle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(dismissLabel)
             }
         }
         .padding(.leading, 12)
         .padding(.trailing, 8)
         .padding(.vertical, 6)
         .background(
-            Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055),
+            Color.primary.opacity(increased ? 0.12 : (colorScheme == .dark ? 0.08 : 0.055)),
             in: Capsule()
+        )
+        .overlay(
+            Capsule()
+                .strokeBorder(
+                    increased ? Color.primary.opacity(0.35) : Color.clear,
+                    lineWidth: increased ? 1 : 0
+                )
         )
     }
 }
@@ -362,6 +323,7 @@ public struct AccentBarCalloutCard<TrailingContent: View, BottomContent: View>: 
     private let bottom: () -> BottomContent
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     public init(
         accentColor: Color,
@@ -380,6 +342,8 @@ public struct AccentBarCalloutCard<TrailingContent: View, BottomContent: View>: 
     }
 
     public var body: some View {
+        let increased = (contrast == .increased)
+
         HStack(spacing: 12) {
             RoundedRectangle(cornerRadius: 2, style: .continuous)
                 .fill(accentColor)
@@ -418,14 +382,18 @@ public struct AccentBarCalloutCard<TrailingContent: View, BottomContent: View>: 
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.06), lineWidth: 0.5)
+                .strokeBorder(
+                    Color.primary.opacity(increased ? 0.30 : (colorScheme == .dark ? 0.08 : 0.06)),
+                    lineWidth: increased ? 1 : 0.5
+                )
         )
     }
 }
 
 // MARK: - Native SwiftUI Wrapping Flow Layout (Labels, Reactions, Tokens)
 
-/// Genuine SwiftUI `Layout` that wraps heterogeneous pill chips cleanly across rows.
+/// Genuine SwiftUI `Layout` that wraps heterogeneous pill chips cleanly across rows
+/// and clamps unusually wide chips to the available container width.
 public struct FlowLayout: Layout {
     public var spacing: CGFloat
     public var lineSpacing: CGFloat
@@ -437,33 +405,38 @@ public struct FlowLayout: Layout {
 
     public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let maxWidth = proposal.width ?? .infinity
+        let childProposal = ProposedViewSize(width: maxWidth.isFinite ? maxWidth : nil, height: nil)
         var currentX: CGFloat = 0
         var currentY: CGFloat = 0
         var rowHeight: CGFloat = 0
         var totalWidth: CGFloat = 0
 
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if currentX > 0 && currentX + size.width > maxWidth {
+            let natural = subview.sizeThatFits(childProposal)
+            let clampedW = min(natural.width, maxWidth)
+            if currentX > 0 && currentX + clampedW > maxWidth {
                 currentX = 0
                 currentY += rowHeight + lineSpacing
                 rowHeight = 0
             }
-            currentX += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
+            currentX += clampedW + spacing
+            rowHeight = max(rowHeight, natural.height)
             totalWidth = max(totalWidth, currentX - spacing)
         }
         return CGSize(width: min(maxWidth, totalWidth), height: currentY + rowHeight)
     }
 
     public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let maxWidth = bounds.width
+        let childProposal = ProposedViewSize(width: maxWidth, height: nil)
         var currentX = bounds.minX
         var currentY = bounds.minY
         var rowHeight: CGFloat = 0
 
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if currentX > bounds.minX && currentX + size.width > bounds.maxX {
+            let natural = subview.sizeThatFits(childProposal)
+            let clampedW = min(natural.width, maxWidth)
+            if currentX > bounds.minX && currentX + clampedW > bounds.maxX {
                 currentX = bounds.minX
                 currentY += rowHeight + lineSpacing
                 rowHeight = 0
@@ -471,10 +444,10 @@ public struct FlowLayout: Layout {
             subview.place(
                 at: CGPoint(x: currentX, y: currentY),
                 anchor: .topLeading,
-                proposal: ProposedViewSize(size)
+                proposal: ProposedViewSize(width: clampedW, height: natural.height)
             )
-            currentX += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
+            currentX += clampedW + spacing
+            rowHeight = max(rowHeight, natural.height)
         }
     }
 }
