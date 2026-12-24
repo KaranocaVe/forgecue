@@ -25,11 +25,11 @@ if [[ "$UNIVERSAL" == "1" ]]; then
   SWIFT_ARCH_ARGS=(--arch arm64 --arch x86_64)
 fi
 if [[ "$BUILD_PROFILE" == "release" ]]; then
-  swift build -c release "${SWIFT_ARCH_ARGS[@]}"
-  BIN_PATH="$(swift build -c release "${SWIFT_ARCH_ARGS[@]}" --show-bin-path)/ForgeCue"
+  swift build -c release ${SWIFT_ARCH_ARGS[@]+"${SWIFT_ARCH_ARGS[@]}"}
+  BIN_PATH="$(swift build -c release ${SWIFT_ARCH_ARGS[@]+"${SWIFT_ARCH_ARGS[@]}"} --show-bin-path)/ForgeCue"
 else
-  swift build "${SWIFT_ARCH_ARGS[@]}"
-  BIN_PATH="$(swift build "${SWIFT_ARCH_ARGS[@]}" --show-bin-path)/ForgeCue"
+  swift build ${SWIFT_ARCH_ARGS[@]+"${SWIFT_ARCH_ARGS[@]}"}
+  BIN_PATH="$(swift build ${SWIFT_ARCH_ARGS[@]+"${SWIFT_ARCH_ARGS[@]}"} --show-bin-path)/ForgeCue"
 fi
 
 echo "==> Step 3: Assemble ForgeCue.app bundle..."

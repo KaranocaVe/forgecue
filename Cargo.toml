@@ -83,7 +83,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"]
 chrono = { version = "0.4.46", features = ["serde"] }
 semver = { version = "1.0", features = ["serde"] }
 regex = "1.12"
-uuid = { version = "1.19", features = ["v4", "serde"] }
 rand = "0.9"
 
 # CLI

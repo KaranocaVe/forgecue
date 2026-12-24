@@ -432,17 +432,15 @@ fn is_file_read_only(path: &Path) -> bool {
     let Ok(meta) = fs::metadata(path) else {
         return false;
     };
-    if meta.permissions().readonly() {
-        return true;
-    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        if (meta.permissions().mode() & 0o222) == 0 {
-            return true;
-        }
+        meta.permissions().readonly() || (meta.permissions().mode() & 0o222) == 0
     }
-    false
+    #[cfg(not(unix))]
+    {
+        meta.permissions().readonly()
+    }
 }
 
 fn find_unknown_keys(val: &Value) -> Option<String> {

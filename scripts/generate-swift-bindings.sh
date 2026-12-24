@@ -18,8 +18,8 @@ export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-15.0}"
 
 if [[ "$UNIVERSAL" == "1" ]]; then
   echo "==> Building universal forgecue-ffi ($PROFILE, arm64 + x86_64, MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET)..."
-  cargo build -p forgecue-ffi --target aarch64-apple-darwin "${CARGO_PROFILE_ARGS[@]}"
-  cargo build -p forgecue-ffi --target x86_64-apple-darwin "${CARGO_PROFILE_ARGS[@]}"
+  cargo build -p forgecue-ffi --target aarch64-apple-darwin ${CARGO_PROFILE_ARGS[@]+"${CARGO_PROFILE_ARGS[@]}"}
+  cargo build -p forgecue-ffi --target x86_64-apple-darwin ${CARGO_PROFILE_ARGS[@]+"${CARGO_PROFILE_ARGS[@]}"}
 
   UNIVERSAL_DIR="$ROOT_DIR/target/universal-$TARGET_SUBDIR"
   mkdir -p "$UNIVERSAL_DIR"
@@ -37,7 +37,7 @@ if [[ "$UNIVERSAL" == "1" ]]; then
   fi
 else
   echo "==> Building forgecue-ffi ($PROFILE, MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET)..."
-  cargo build -p forgecue-ffi "${CARGO_PROFILE_ARGS[@]}"
+  cargo build -p forgecue-ffi ${CARGO_PROFILE_ARGS[@]+"${CARGO_PROFILE_ARGS[@]}"}
 
   LIB_DIR="$ROOT_DIR/target/$TARGET_SUBDIR"
   STATIC_LIB="$LIB_DIR/libforgecue_ffi.a"
