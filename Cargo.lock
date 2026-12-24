@@ -1204,7 +1204,7 @@ name = "forgecue-adapters"
 version = "0.2.0"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "forgecue-models",
  "futures",
@@ -1256,7 +1256,7 @@ name = "forgecue-core"
 version = "0.2.0"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "forgecue-adapters",
  "forgecue-models",
