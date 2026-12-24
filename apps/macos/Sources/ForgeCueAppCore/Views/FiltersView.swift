@@ -85,6 +85,19 @@ public struct FiltersView: View {
                             }
                         }
 
+                        sectionHeader(L10n.t("filters.issue_statuses", language: lang))
+                        FlowChips(items: [
+                            "backlog", "todo", "in_progress", "in_review",
+                            "done", "not_planned", "duplicate", "other",
+                        ]) { val in
+                            chipToggle(
+                                label: L10n.issueStatusLabel(val, language: lang),
+                                selected: model.config.filters.issueStatuses.contains(val)
+                            ) {
+                                toggleFilter(\.filters.issueStatuses, value: val)
+                            }
+                        }
+
                         sectionHeader(L10n.t("filters.review_requests", language: lang))
                         FlowChips(items: ["direct", "team", "other"]) { val in
                             chipToggle(label: val.capitalized, selected: model.config.filters.reviewRequestTypes.contains(val)) {
@@ -95,7 +108,10 @@ public struct FiltersView: View {
                         sectionHeader(L10n.t("filters.subject_types", language: lang))
                         FlowChips(items: [
                             "Issue", "PullRequest", "Discussion", "Release", "Commit",
-                            "CheckSuite", "WorkflowRun", "GitLabTodo", "BitbucketNotification",
+                            "CheckSuite", "WorkflowRun", "AgentSessionThread",
+                            "RepositoryAdvisory", "RepositoryDependabotAlertsThread",
+                            "RepositoryInvitation", "RepositoryVulnerabilityAlert",
+                            "GitLabTodo", "BitbucketNotification", "Other",
                         ]) { val in
                             chipToggle(
                                 label: L10n.subjectTypeLabel(val, language: lang),
@@ -109,7 +125,9 @@ public struct FiltersView: View {
                         FlowChips(items: [
                             "review_requested", "mention", "assign", "author", "comment",
                             "ci_activity", "security_alert", "approval_requested", "subscribed",
-                            "team_mention", "state_change",
+                            "team_mention", "state_change", "invitation", "manual",
+                            "agent_session_finished", "member_feature_requested",
+                            "security_advisory_credit", "other",
                         ]) { val in
                             chipToggle(
                                 label: L10n.reasonTitle(val, language: lang),

@@ -3,6 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROFILE="${FORGECUE_BUILD_PROFILE:-debug}"
+UNIVERSAL="${FORGECUE_UNIVERSAL:-0}"
 TARGET_SUBDIR="debug"
 CARGO_PROFILE_ARGS=()
 
@@ -15,12 +16,33 @@ cd "$ROOT_DIR"
 
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-15.0}"
 
-echo "==> Building forgecue-ffi ($PROFILE, MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET)..."
-cargo build -p forgecue-ffi "${CARGO_PROFILE_ARGS[@]}"
+if [[ "$UNIVERSAL" == "1" ]]; then
+  echo "==> Building universal forgecue-ffi ($PROFILE, arm64 + x86_64, MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET)..."
+  cargo build -p forgecue-ffi --target aarch64-apple-darwin "${CARGO_PROFILE_ARGS[@]}"
+  cargo build -p forgecue-ffi --target x86_64-apple-darwin "${CARGO_PROFILE_ARGS[@]}"
 
-LIB_DIR="$ROOT_DIR/target/$TARGET_SUBDIR"
-STATIC_LIB="$LIB_DIR/libforgecue_ffi.a"
-DYLIB="$LIB_DIR/libforgecue_ffi.dylib"
+  UNIVERSAL_DIR="$ROOT_DIR/target/universal-$TARGET_SUBDIR"
+  mkdir -p "$UNIVERSAL_DIR"
+  STATIC_LIB="$UNIVERSAL_DIR/libforgecue_ffi.a"
+  lipo -create \
+    "$ROOT_DIR/target/aarch64-apple-darwin/$TARGET_SUBDIR/libforgecue_ffi.a" \
+    "$ROOT_DIR/target/x86_64-apple-darwin/$TARGET_SUBDIR/libforgecue_ffi.a" \
+    -output "$STATIC_LIB"
+
+  HOST_ARCH="$(uname -m)"
+  if [[ "$HOST_ARCH" == "arm64" ]]; then
+    DYLIB="$ROOT_DIR/target/aarch64-apple-darwin/$TARGET_SUBDIR/libforgecue_ffi.dylib"
+  else
+    DYLIB="$ROOT_DIR/target/x86_64-apple-darwin/$TARGET_SUBDIR/libforgecue_ffi.dylib"
+  fi
+else
+  echo "==> Building forgecue-ffi ($PROFILE, MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET)..."
+  cargo build -p forgecue-ffi "${CARGO_PROFILE_ARGS[@]}"
+
+  LIB_DIR="$ROOT_DIR/target/$TARGET_SUBDIR"
+  STATIC_LIB="$LIB_DIR/libforgecue_ffi.a"
+  DYLIB="$LIB_DIR/libforgecue_ffi.dylib"
+fi
 
 if [[ ! -f "$STATIC_LIB" ]]; then
   echo "error: static library not found at $STATIC_LIB" >&2

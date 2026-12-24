@@ -70,4 +70,8 @@ public enum L10n {
     public static func stateLabel(_ state: String, language: AppLanguage) -> String {
         t("state.\(state.lowercased())", language: language)
     }
+
+    public static func issueStatusLabel(_ status: String, language: AppLanguage) -> String {
+        t("issue_status.\(status.lowercased())", language: language)
+    }
 }

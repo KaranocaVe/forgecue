@@ -76,10 +76,21 @@ public final class MenuBarController: NSObject, NSWindowDelegate {
 
     private func applyStatusPresentation(_ pres: PresentationMapping.MenuBarPresentation) {
         guard let button = statusItem.button else { return }
+        let appearancePref = model.config.platform.trayIconAppearance.lowercased()
         if let img = NSImage(systemSymbolName: pres.symbolName, accessibilityDescription: "ForgeCue") {
-            img.isTemplate = !pres.isActiveAccent
+            let forceColor: NSColor?
+            if pres.isActiveAccent {
+                forceColor = .systemGreen
+            } else if appearancePref == "light" {
+                forceColor = .white
+            } else if appearancePref == "dark" {
+                forceColor = .black
+            } else {
+                forceColor = nil
+            }
+            img.isTemplate = (forceColor == nil)
             button.image = img
-            button.contentTintColor = pres.isActiveAccent ? NSColor.systemGreen : nil
+            button.contentTintColor = forceColor
         }
         button.title = pres.titleText.isEmpty ? "" : " \(pres.titleText)"
     }
@@ -173,11 +184,24 @@ public final class MenuBarController: NSObject, NSWindowDelegate {
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.panel.isVisible else { return event }
             if event.keyCode == 53 { // Escape
-                self.hidePanel()
+                if self.model.route != .inbox {
+                    self.model.route = .inbox
+                } else {
+                    self.hidePanel()
+                }
+                return nil
+            }
+            // Cmd+C copies the hovered notification's shareable link when not editing text
+            let mods = event.modifierFlags.intersection([.command, .control, .option])
+            if mods == [.command],
+               !(self.panel.firstResponder is NSTextView),
+               event.charactersIgnoringModifiers?.lowercased() == "c",
+               self.model.hoveredNotification != nil
+            {
+                self.model.copyHoveredNotificationLink()
                 return nil
             }
             // Ignore single-key navigation when typing into a text input or holding modifiers
-            let mods = event.modifierFlags.intersection([.command, .control, .option])
             if mods.isEmpty,
                !(self.panel.firstResponder is NSTextView),
                let ch = event.charactersIgnoringModifiers?.lowercased().first

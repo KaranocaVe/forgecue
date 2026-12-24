@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION="${FORGECUE_VERSION:-0.1.0}"
 BUILD_PROFILE="${FORGECUE_BUILD_PROFILE:-release}"
+UNIVERSAL="${FORGECUE_UNIVERSAL:-0}"
 CREATE_DMG="${FORGECUE_CREATE_DMG:-0}"
 
 if ! xcodebuild -version >/dev/null 2>&1; then
@@ -14,17 +15,21 @@ if ! xcodebuild -version >/dev/null 2>&1; then
   fi
 fi
 
-echo "==> Step 1: Build Rust FFI & XCFramework ($BUILD_PROFILE)..."
-FORGECUE_BUILD_PROFILE="$BUILD_PROFILE" "$ROOT_DIR/scripts/generate-swift-bindings.sh"
+echo "==> Step 1: Build Rust FFI & XCFramework ($BUILD_PROFILE, universal=$UNIVERSAL)..."
+FORGECUE_BUILD_PROFILE="$BUILD_PROFILE" FORGECUE_UNIVERSAL="$UNIVERSAL" "$ROOT_DIR/scripts/generate-swift-bindings.sh"
 
-echo "==> Step 2: Build native Swift macOS app ($BUILD_PROFILE)..."
+echo "==> Step 2: Build native Swift macOS app ($BUILD_PROFILE, universal=$UNIVERSAL)..."
 cd "$ROOT_DIR/apps/macos"
+SWIFT_ARCH_ARGS=()
+if [[ "$UNIVERSAL" == "1" ]]; then
+  SWIFT_ARCH_ARGS=(--arch arm64 --arch x86_64)
+fi
 if [[ "$BUILD_PROFILE" == "release" ]]; then
-  swift build -c release
-  BIN_PATH="$(swift build -c release --show-bin-path)/ForgeCue"
+  swift build -c release "${SWIFT_ARCH_ARGS[@]}"
+  BIN_PATH="$(swift build -c release "${SWIFT_ARCH_ARGS[@]}" --show-bin-path)/ForgeCue"
 else
-  swift build
-  BIN_PATH="$(swift build --show-bin-path)/ForgeCue"
+  swift build "${SWIFT_ARCH_ARGS[@]}"
+  BIN_PATH="$(swift build "${SWIFT_ARCH_ARGS[@]}" --show-bin-path)/ForgeCue"
 fi
 
 echo "==> Step 3: Assemble ForgeCue.app bundle..."

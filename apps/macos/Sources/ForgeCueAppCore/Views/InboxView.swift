@@ -126,13 +126,17 @@ public struct InboxView: View {
         let groupedByAccount = Dictionary(grouping: model.filteredNotifications, by: \.accountId)
 
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 6) {
+            LazyVStack(
+                alignment: .leading,
+                spacing: 6,
+                pinnedViews: model.config.ui.stickyRepositoryHeaders ? [.sectionHeaders] : []
+            ) {
                 ForEach(model.snapshot.accounts, id: \.id) { account in
                     let items = groupedByAccount[account.id] ?? []
                     let bucket = model.snapshot.accountNotifications.first(where: { $0.accountId == account.id })
 
                     if showAccountHeader {
-                        accountHeaderRow(account: account, count: items.count)
+                        accountHeaderRow(account: account, count: items.count, lang: lang)
                     }
 
                     if !model.collapsedAccountIds.contains(account.id) {
@@ -157,23 +161,26 @@ public struct InboxView: View {
                             ForEach(repoOrder, id: \.self) { repoName in
                                 let repoItems = byRepo[repoName] ?? []
                                 let repoKey = "\(account.id):\(repoName)"
-                                repoHeaderRow(
-                                    account: account,
-                                    repoName: repoName,
-                                    repoItems: repoItems,
-                                    repoKey: repoKey,
-                                    lang: lang
-                                )
-                                if !model.collapsedRepoKeys.contains(repoKey) {
-                                    ForEach(repoItems, id: \.compositeKey) { notif in
-                                        NotificationRowView(
-                                            model: model,
-                                            notification: notif,
-                                            account: accountsById[notif.accountId],
-                                            actionFailure: failuresByKey[notif.compositeKey],
-                                            showInlineRepo: false
-                                        )
+                                Section {
+                                    if !model.collapsedRepoKeys.contains(repoKey) {
+                                        ForEach(repoItems, id: \.compositeKey) { notif in
+                                            NotificationRowView(
+                                                model: model,
+                                                notification: notif,
+                                                account: accountsById[notif.accountId],
+                                                actionFailure: failuresByKey[notif.compositeKey],
+                                                showInlineRepo: false
+                                            )
+                                        }
                                     }
+                                } header: {
+                                    repoHeaderRow(
+                                        account: account,
+                                        repoName: repoName,
+                                        repoItems: repoItems,
+                                        repoKey: repoKey,
+                                        lang: lang
+                                    )
                                 }
                             }
                         } else {
@@ -194,7 +201,7 @@ public struct InboxView: View {
         }
     }
 
-    private func accountHeaderRow(account: FfiAccount, count: Int) -> some View {
+    private func accountHeaderRow(account: FfiAccount, count: Int, lang: AppLanguage) -> some View {
         let collapsed = model.collapsedAccountIds.contains(account.id)
         return HStack(spacing: 6) {
             Button {
@@ -219,6 +226,26 @@ public struct InboxView: View {
             }
             .buttonStyle(.plain)
             Spacer()
+            Button {
+                model.openAccountShortcut("issues", accountId: account.id)
+            } label: {
+                Image(systemName: "smallcircle.filled.circle")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.borderless)
+            .help(L10n.t("nav.my_issues", language: lang))
+
+            Button {
+                model.openAccountShortcut("pulls", accountId: account.id)
+            } label: {
+                Image(systemName: "arrow.triangle.pull")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.borderless)
+            .help(L10n.t("nav.my_prs", language: lang))
+
             Text("\(count)")
                 .font(.caption2.monospacedDigit())
                 .padding(.horizontal, 6)
@@ -284,7 +311,7 @@ public struct InboxView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
-        .background(.quaternary.opacity(0.35))
+        .background(.bar)
     }
 
     private func emptyWelcomeView(lang: AppLanguage) -> some View {
@@ -465,6 +492,13 @@ public struct NotificationRowView: View {
         .contentShape(Rectangle())
         .onHover { hovering in
             isHovering = hovering
+            if hovering {
+                model.hoveredNotification = (notification.accountId, notification.id)
+            } else if model.hoveredNotification?.accountId == notification.accountId
+                && model.hoveredNotification?.notificationId == notification.id
+            {
+                model.hoveredNotification = nil
+            }
         }
         .onTapGesture {
             Task { await model.openNotification(accountId: notification.accountId, notificationId: notification.id) }

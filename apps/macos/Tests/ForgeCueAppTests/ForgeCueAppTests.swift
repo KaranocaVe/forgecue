@@ -13,6 +13,9 @@ struct ForgeCueAppTests {
         #expect(L10n.reasonTitle("review_requested", language: .simplifiedChinese) == "请求评审")
         #expect(L10n.errorTitle("BAD_CREDENTIALS", language: .simplifiedChinese) == "凭据无效或已过期")
         #expect(L10n.subjectTypeLabel("PullRequest", language: .simplifiedChinese) == "拉取请求")
+        #expect(L10n.subjectTypeLabel("AgentSessionThread", language: .simplifiedChinese) == "代理会话")
+        #expect(L10n.issueStatusLabel("in_review", language: .english) == "In Review")
+        #expect(L10n.issueStatusLabel("in_review", language: .simplifiedChinese) == "评审中")
     }
 
     @Test("Menu bar presentation follows Offline > Error > Unread > Idle priority")

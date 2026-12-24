@@ -36,6 +36,7 @@ public final class AppModel {
     }
     public var collapsedAccountIds: Set<String> = []
     public var collapsedRepoKeys: Set<String> = []
+    public var hoveredNotification: (accountId: String, notificationId: String)?
     public var toastMessage: String?
     public var lastErrorBanner: String?
     public var globalShortcutFailed: Bool = false
@@ -302,14 +303,38 @@ public final class AppModel {
 
     public func openNotification(accountId: String, notificationId: String) async {
         do {
-            _ = try await engine.openNotification(
+            let link = try await engine.resolveNotificationUrl(
                 accountId: accountId,
                 notificationId: notificationId,
+                shareable: false,
                 cancel: nil
             )
+            openExternalUrl(link)
+            if config.settings.markAsDoneOnOpen {
+                _ = try? await engine.markAsDone(accountId: accountId, notificationIds: [notificationId], cancel: nil)
+            } else {
+                _ = try? await engine.markAsRead(accountId: accountId, notificationIds: [notificationId], cancel: nil)
+            }
             refreshSnapshotFromCore()
         } catch {
             self.lastErrorBanner = error.localizedDescription
+        }
+    }
+
+    public func openExternalUrl(_ raw: String) {
+        guard let url = URL(string: raw),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http"
+        else { return }
+        let openConfig = NSWorkspace.OpenConfiguration()
+        openConfig.activates = (config.platform.openLinks.uppercased() != "BACKGROUND")
+        NSWorkspace.shared.open(url, configuration: openConfig)
+    }
+
+    public func copyHoveredNotificationLink() {
+        guard let target = hoveredNotification else { return }
+        Task {
+            await copyShareableLink(accountId: target.accountId, notificationId: target.notificationId)
         }
     }
 
@@ -469,9 +494,7 @@ public final class AppModel {
         case "pat": raw = urls.patSettings
         default: raw = urls.profile
         }
-        if let url = URL(string: raw) {
-            NSWorkspace.shared.open(url)
-        }
+        openExternalUrl(raw)
     }
 
     // ---- Config & Filters ----

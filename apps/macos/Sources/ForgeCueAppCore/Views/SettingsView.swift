@@ -85,6 +85,16 @@ public struct SettingsView: View {
                             get: { model.config.ui.increaseContrast },
                             set: { v in model.updateConfig { $0.ui.increaseContrast = v } }
                         ))
+
+                        Stepper(
+                            "Interface Zoom: \(model.config.ui.zoomPercentage)%",
+                            value: Binding(
+                                get: { model.config.ui.zoomPercentage },
+                                set: { v in model.updateConfig { $0.ui.zoomPercentage = max(50, min(120, v)) } }
+                            ),
+                            in: 50...120,
+                            step: 10
+                        )
                     }
                     .disabled(readOnly)
 
@@ -121,6 +131,14 @@ public struct SettingsView: View {
                         Toggle("Show Metric Pills", isOn: Binding(
                             get: { model.config.ui.showPills },
                             set: { v in model.updateConfig { $0.ui.showPills = v } }
+                        ))
+                        Toggle("Always Show Account Header", isOn: Binding(
+                            get: { model.config.ui.showAccountHeader },
+                            set: { v in model.updateConfig { $0.ui.showAccountHeader = v } }
+                        ))
+                        Toggle("Sticky Repository Headers", isOn: Binding(
+                            get: { model.config.ui.stickyRepositoryHeaders },
+                            set: { v in model.updateConfig { $0.ui.stickyRepositoryHeaders = v } }
                         ))
                         Toggle("Show Reference Numbers (#123)", isOn: Binding(
                             get: { model.config.ui.showNumber },
@@ -198,6 +216,21 @@ public struct SettingsView: View {
                             get: { model.config.platform.keepWindowOnBlur },
                             set: { v in model.updateConfig { $0.platform.keepWindowOnBlur = v } }
                         ))
+                        Picker("Tray Icon Appearance", selection: Binding(
+                            get: { model.config.platform.trayIconAppearance },
+                            set: { v in model.updateConfig { $0.platform.trayIconAppearance = v } }
+                        )) {
+                            Text("Auto").tag("auto")
+                            Text("Light").tag("light")
+                            Text("Dark").tag("dark")
+                        }
+                        Picker("Open Links", selection: Binding(
+                            get: { model.config.platform.openLinks },
+                            set: { v in model.updateConfig { $0.platform.openLinks = v } }
+                        )) {
+                            Text("Foreground").tag("FOREGROUND")
+                            Text("Background").tag("BACKGROUND")
+                        }
                     }
                     .disabled(readOnly)
 
@@ -227,6 +260,22 @@ public struct SettingsView: View {
                                 .font(.caption2)
                                 .foregroundStyle(.orange)
                         }
+
+                        Picker("Update Policy", selection: Binding(
+                            get: { model.config.platform.automaticUpdates },
+                            set: { v in model.updateConfig { $0.platform.automaticUpdates = v } }
+                        )) {
+                            Text("Automatic").tag("default")
+                            Text("Manual").tag("manual")
+                            Text("Disabled").tag("never")
+                        }
+                        .disabled(readOnly)
+
+                        Toggle("Show Update Notifications", isOn: Binding(
+                            get: { model.config.platform.showUpdateNotifications },
+                            set: { v in model.updateConfig { $0.platform.showUpdateNotifications = v } }
+                        ))
+                        .disabled(readOnly)
 
                         HStack {
                             Text("Updates:")

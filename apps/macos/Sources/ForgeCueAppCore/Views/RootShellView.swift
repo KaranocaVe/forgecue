@@ -136,7 +136,10 @@ public struct RootShellView: View {
                 }
             }
         }
-        .frame(width: 520, height: 480)
+        .frame(
+            width: 520 * CGFloat(max(50, min(120, model.config.ui.zoomPercentage))) / 100.0,
+            height: 480 * CGFloat(max(50, min(120, model.config.ui.zoomPercentage))) / 100.0
+        )
         .preferredColorScheme(model.preferredColorScheme)
     }
 
