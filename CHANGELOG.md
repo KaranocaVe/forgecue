@@ -4,6 +4,15 @@ All notable changes to **ForgeCue** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While in `0.x`, breaking changes to the Rust SDK or UniFFI contract are documented explicitly before `1.0.0`.
 
+## [0.3.1] — 2026-12-24
+
+Patch release fixing packaged macOS `.app` localization bundle lookup and Windows CI `#[cfg(unix)]` lints.
+
+### Fixed
+
+- **macOS Packaged App Launch (`apps/macos`)**: Replaced SwiftPM's build-path-bound `Bundle.module` with a crash-proof `L10n.resourceBundle` resolver that loads `ForgeCueMacOS_ForgeCueAppCore.bundle` directly from `Contents/Resources/` (and `swift test` paths), fixing a fatal startup crash when running distributed/Homebrew `.app` bundles outside the build machine. Added bundle presence and link-symbol checks to `scripts/build-macos.sh` and `ci-macos.yml`.
+- **Windows CI Clippy (`forgecue-core`)**: Guarded Unix-only `parent.exists()` bindings in `config_service.rs` and `storage/mod.rs` with `#[cfg(unix)]` so `windows-latest` CI passes `-D warnings` cleanly.
+
 ## [0.3.0] — 2026-12-24
 
 Repository-wide quality, security, concurrency, modularization, FFI (`0.2.0`), CLI, macOS pure SwiftUI, CI/CD, and Homebrew tap distribution release.
