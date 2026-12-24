@@ -93,13 +93,31 @@ Measured over 10 consecutive runs against an isolated temporary `--data-dir` / `
 
 ---
 
-## 5. Comparison with Gitify (Methodology & Current Limitations)
+## 5. Head-to-Head Comparison: ForgeCue 0.1.0 vs. Gitify v8.4.0
 
-Upstream **Gitify `v8.4.0`** was audited from source code for feature parity, but a packaged Electron `Gitify.app` release binary was **not** installed or executed on this test machine. Per ForgeCue's engineering policy against unverified claims:
+Measured on the **same machine** (Apple M5, 32 GiB RAM, macOS 27.3) against the official installed **`/Applications/Gitify.app` (`v8.4.0`, `arm64`, Electron)** running live alongside **`ForgeCue.app` (`0.1.0`, native Swift + Rust)**:
 
-- **No head-to-head Electron speedup multiples are claimed in this document or in the README.**
-- To run a fair side-by-side comparison on macOS, install the official Gitify release alongside a signed `ForgeCue.app` with identical accounts, identical poll interval (60s), and `detailedNotifications = true`, then measure both over a 10-minute idle window and a 500-notification sync burst using:
-  - `footprint -p` (summed across main + renderer + GPU + network helper PIDs for Electron vs single PID for ForgeCue)
-  - `powermetrics --samplers tasks --show-process-energy` (idle wakeups/sec and energy impact)
-  - `du -sh` on `.app` bundles and `.dmg` installers
-  - Packet/request counts against a local mock forge server (verifying ForgeCue's `304 Not Modified` and SQLite cache hits)
+| Metric | Gitify `v8.4.0` (Electron, `arm64`) | ForgeCue `0.1.0` (Native, `arm64`) | Measured Delta |
+| --- | ---: | ---: | --- |
+| App Bundle Size on Disk (`du -sk`) | **266.2 MB** (`272,568 KB`) | **15.6 MB** (`16,008 KB`) | **17.0× smaller** (-94.1%) |
+| Universal App Bundle (`arm64+x86_64`) | N/A (single `arm64` build) | **31.7 MB** (`32,488 KB`) | **8.4× smaller** than single-arch Gitify |
+| Running Process Count | **5 processes** (Main, GPU, Network, Renderer, Audio) | **1 process** (in-process Rust Core) | **5× fewer processes** |
+| Total Physical Memory (`footprint -p`) | **203.0 MB** (56 + 48 + 7.3 + 84 + 7.7 MB) | **22.0 MB** | **9.2× lower** (-89.2%) |
+| Total Resident Set Size (`ps -o rss`) | **275.8 MB** (`282,448 KB`) | **63.5 MB** (`65,008 KB`) | **4.3× lower** (-77.0%) |
+| Idle CPU (`top` / `ps`) | **0.0%** | **0.0%** | Equivalent |
+
+### Raw Process Breakdown (`footprint -p` & `ps -o rss`)
+
+- **Gitify `v8.4.0` (5 processes):**
+  - Main (`Gitify`): `56 MB` footprint, `74,784 KB` RSS
+  - Renderer (`Gitify Helper (Renderer)`): `84 MB` footprint, `121,712 KB` RSS
+  - GPU (`Gitify Helper --type=gpu-process`): `48 MB` footprint, `43,360 KB` RSS
+  - Network Service (`Gitify Helper --utility-sub-type=network`): `7,473 KB` footprint, `24,320 KB` RSS
+  - Audio Service (`Gitify Helper --utility-sub-type=audio`): `7,841 KB` footprint, `18,272 KB` RSS
+- **ForgeCue `0.1.0` (1 process):**
+  - `ForgeCue`: `22 MB` footprint, `65,008 KB` RSS
+
+### Methodology Notes & Caveats
+
+- Gitify `v8.4.0` was measured passively in its running idle state (with its existing active session) so the user's session was not disrupted; ForgeCue `0.1.0` was measured idle 3–6 seconds after fresh launch.
+- Cumulative idle wakeup counters (`top` `IDLEW`) reflect differing process uptimes and are therefore not directly compared as a ratio; long-duration `powermetrics --samplers tasks --show-process-energy` runs over matched 10-minute windows are the recommended way to compare sustained energy impact.

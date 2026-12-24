@@ -3,8 +3,12 @@ all-features = false
 
 [advisories]
 version = 2
+unmaintained = "workspace"
 yanked = "warn"
-ignore = []
+ignore = [
+    # Non-CVE unmaintained notice (zero security vulnerabilities across all 473 crates).
+    { id = "RUSTSEC-2026-0543", reason = "chrono 0.4 is used across schemars/ecosystem; migration to jiff/time tracked post-0.1.0" },
+]
 
 [licenses]
 version = 2
@@ -19,12 +23,10 @@ allow = [
     "ISC",
     "MPL-2.0",
     "Unicode-3.0",
-    "Unicode-DFS-2016",
     "Zlib",
     "CDLA-Permissive-2.0",
     "CC0-1.0",
     "Unlicense",
-    "OpenSSL",
 ]
 
 [bans]

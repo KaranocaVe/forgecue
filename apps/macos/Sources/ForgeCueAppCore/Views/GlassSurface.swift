@@ -23,6 +23,7 @@ public struct ForgeCueGlassSurface: ViewModifier {
     public func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         if shouldUseTranslucentGlass {
+            #if compiler(>=6.2)
             if #available(macOS 26.0, *) {
                 content
                     .glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
@@ -31,6 +32,11 @@ public struct ForgeCueGlassSurface: ViewModifier {
                     .background(.ultraThinMaterial, in: shape)
                     .overlay(shape.strokeBorder(.quaternary, lineWidth: 0.5))
             }
+            #else
+            content
+                .background(.ultraThinMaterial, in: shape)
+                .overlay(shape.strokeBorder(.quaternary, lineWidth: 0.5))
+            #endif
         } else {
             content
                 .background(Color(nsColor: .controlBackgroundColor), in: shape)
@@ -57,6 +63,7 @@ public struct ForgeCueGlassGroup<Content: View>: View {
     }
 
     public var body: some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             GlassEffectContainer(spacing: spacing) {
                 content()
@@ -64,6 +71,9 @@ public struct ForgeCueGlassGroup<Content: View>: View {
         } else {
             content()
         }
+        #else
+        content()
+        #endif
     }
 }
 

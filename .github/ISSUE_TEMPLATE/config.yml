@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security Vulnerability Reporting
-    url: https://github.com/forgecue/forgecue/blob/main/SECURITY.md
-    about: Please read SECURITY.md before reporting security issues — never use public issues for vulnerabilities.
+    url: https://github.com/KaranocaVe/forgecue/security/advisories/new
+    about: Report security vulnerabilities privately via GitHub Security Advisories — never use public issues.
   - name: Documentation & Troubleshooting
-    url: https://github.com/forgecue/forgecue/blob/main/SUPPORT.md
+    url: https://github.com/KaranocaVe/forgecue/blob/main/SUPPORT.md
     about: Read setup guides, CLI diagnostics, and architecture docs before opening an issue.

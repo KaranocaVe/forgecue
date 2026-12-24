@@ -9,10 +9,12 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-rust.yml"><img src="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-rust.yml/badge.svg" alt="CI: Rust Core" /></a>
+  <a href="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-macos.yml"><img src="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-macos.yml/badge.svg" alt="CI: macOS" /></a>
+  <a href="https://github.com/KaranocaVe/forgecue/actions/workflows/security.yml"><img src="https://github.com/KaranocaVe/forgecue/actions/workflows/security.yml/badge.svg" alt="Security Audit" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/Rust-1.89%2B%20(Edition%202024)-orange.svg" alt="Rust 1.89+" />
   <img src="https://img.shields.io/badge/macOS-15%2B%20(Liquid%20Glass%20on%2026%2B)-black.svg" alt="macOS 15+" />
-  <img src="https://img.shields.io/badge/Core%20%26%20CLI-macOS%20%7C%20Linux%20%7C%20Windows-2ea44f.svg" alt="Cross-Platform Core & CLI" />
 </p>
 
 <p align="center">
@@ -158,20 +160,18 @@ See runnable examples in [`crates/forgecue/examples/`](crates/forgecue/examples/
 
 ## Measured Performance
 
-Actual measurements collected on Apple Silicon (Apple M5, 32 GiB RAM, macOS 27.3, `rustc 1.99.1`, LTO + stripped release build — full methodology and raw outputs in [docs/BENCHMARKS.md](docs/BENCHMARKS.md)):
+Actual measurements collected on the same Apple Silicon machine (Apple M5, 32 GiB RAM, macOS 27.3, `rustc 1.99.1`, thin LTO + stripped release build) comparing **ForgeCue `0.1.0`** directly against installed **Gitify `v8.4.0` (`arm64`, Electron)** — full methodology, process breakdown, and caveats in [docs/BENCHMARKS.md](docs/BENCHMARKS.md):
 
-| Metric | Measured Result |
-| --- | ---: |
-| `ForgeCue.app` bundle size (`arm64` / Universal `arm64+x86_64`) | **16.0 MB** / **31.7 MB** |
-| `ForgeCue-0.1.0-macos.dmg` (`arm64`, UDZO) | **8.0 MB** |
-| `forgecue` standalone CLI binary (`arm64`) | **13.0 MB** |
-| Native macOS app idle physical memory (`footprint -p`) | **22 MB** (1 process) |
-| Native macOS app idle CPU (`t = 3s`, `t = 6s`) | **0.0%** |
-| CLI warm startup (`forgecue status --json`, median) | **7.84 ms** |
-| Filter + search + token match over **5,000 notifications** (Criterion) | **633.9 µs** |
-| SQLite WAL load **500 notifications** (Criterion) | **643.6 µs** |
-
-*Note: Head-to-head Electron runtime numbers are intentionally omitted until both signed release bundles are benchmarked side-by-side on the same machine.*
+| Metric | Gitify `v8.4.0` (Electron, `arm64`) | ForgeCue `0.1.0` (Native) | Delta |
+| --- | ---: | ---: | --- |
+| App bundle on disk (`arm64`) | 266.2 MB | **15.6 MB** (Universal: 31.7 MB) | **17.0× smaller** |
+| Running process count | 5 processes | **1 process** | **5× fewer** |
+| Idle physical memory (`footprint -p`) | 203.0 MB | **22.0 MB** | **9.2× lower** |
+| Idle RSS (`ps -o rss`) | 275.8 MB | **63.5 MB** | **4.3× lower** |
+| Idle CPU (`t = 3s`, `t = 6s`) | 0.0% | **0.0%** | Equivalent |
+| CLI warm startup (`forgecue status --json`) | N/A | **7.84 ms** median | — |
+| Filter + search over **5,000 notifications** | — | **633.9 µs** (Criterion) | — |
+| SQLite WAL load **500 notifications** | — | **643.6 µs** (Criterion) | — |
 
 ## How ForgeCue Differs
 

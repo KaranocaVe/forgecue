@@ -85,63 +85,76 @@ pub fn graphql_features_header(caps: GitHubGraphQlCapabilities) -> Option<String
 }
 
 /// Dynamically assemble a merged GraphQL query and variables map for a slice of targets.
+///
+/// Only declares operation variables and helper fragments that are actually referenced
+/// by the target subject types in this batch — GitHub's GraphQL validator strictly
+/// rejects unused variables or unused fragment definitions.
 pub fn build_merged_query(
     targets: &[GraphQlNodeTarget],
     caps: GitHubGraphQlCapabilities,
 ) -> (String, Value) {
-    let mut var_defs = vec![
-        "$firstClosingIssues: Int!".to_string(),
-        "$firstLabels: Int!".to_string(),
-        "$lastComments: Int!".to_string(),
-        "$lastThreadedComments: Int!".to_string(),
-        "$lastReplies: Int!".to_string(),
-        "$lastReviews: Int!".to_string(),
-        "$firstReviewThreads: Int!".to_string(),
-    ];
-    if caps.issue_fields {
-        var_defs.push("$firstIssueFieldValues: Int!".to_string());
-    }
-
-    let mut vars = Map::new();
-    vars.insert("firstClosingIssues".to_string(), json!(10));
-    vars.insert("firstLabels".to_string(), json!(25));
-    vars.insert("lastComments".to_string(), json!(1));
-    vars.insert("lastThreadedComments".to_string(), json!(5));
-    vars.insert("lastReplies".to_string(), json!(5));
-    vars.insert("lastReviews".to_string(), json!(25));
-    vars.insert("firstReviewThreads".to_string(), json!(25));
-    if caps.issue_fields {
-        vars.insert("firstIssueFieldValues".to_string(), json!(25));
-    }
-
-    let mut body_nodes = String::new();
     let mut include_issue_frag = false;
     let mut include_pr_frag = false;
     let mut include_disc_frag = false;
 
+    for t in targets {
+        match t.subject_type {
+            SubjectType::Issue => include_issue_frag = true,
+            SubjectType::PullRequest => include_pr_frag = true,
+            SubjectType::Discussion => include_disc_frag = true,
+            _ => {}
+        }
+    }
+
+    let mut var_defs = Vec::new();
+    let mut vars = Map::new();
+
+    if include_issue_frag || include_pr_frag || include_disc_frag {
+        var_defs.push("$firstLabels: Int!".to_string());
+        vars.insert("firstLabels".to_string(), json!(25));
+    }
+    if include_issue_frag || include_pr_frag {
+        var_defs.push("$lastComments: Int!".to_string());
+        vars.insert("lastComments".to_string(), json!(1));
+    }
+    if include_issue_frag && caps.issue_fields {
+        var_defs.push("$firstIssueFieldValues: Int!".to_string());
+        vars.insert("firstIssueFieldValues".to_string(), json!(25));
+    }
+    if include_pr_frag {
+        var_defs.push("$firstClosingIssues: Int!".to_string());
+        var_defs.push("$lastReviews: Int!".to_string());
+        var_defs.push("$firstReviewThreads: Int!".to_string());
+        vars.insert("firstClosingIssues".to_string(), json!(10));
+        vars.insert("lastReviews".to_string(), json!(25));
+        vars.insert("firstReviewThreads".to_string(), json!(25));
+    }
+    if include_disc_frag {
+        var_defs.push("$lastThreadedComments: Int!".to_string());
+        var_defs.push("$lastReplies: Int!".to_string());
+        vars.insert("lastThreadedComments".to_string(), json!(5));
+        vars.insert("lastReplies".to_string(), json!(5));
+    }
+
+    let mut body_nodes = String::new();
     for (idx, t) in targets.iter().enumerate() {
+        let field = match t.subject_type {
+            SubjectType::Issue => format!("issue(number: $number{idx}) {{ ...IssueDetails }}"),
+            SubjectType::PullRequest => {
+                format!("pullRequest(number: $number{idx}) {{ ...PullRequestDetails }}")
+            }
+            SubjectType::Discussion => {
+                format!("discussion(number: $number{idx}) {{ ...DiscussionDetails }}")
+            }
+            _ => continue,
+        };
+
         var_defs.push(format!("$owner{idx}: String!"));
         var_defs.push(format!("$name{idx}: String!"));
         var_defs.push(format!("$number{idx}: Int!"));
         vars.insert(format!("owner{idx}"), json!(t.owner));
         vars.insert(format!("name{idx}"), json!(t.repo_name));
         vars.insert(format!("number{idx}"), json!(t.number));
-
-        let field = match t.subject_type {
-            SubjectType::Issue => {
-                include_issue_frag = true;
-                format!("issue(number: $number{idx}) {{ ...IssueDetails }}")
-            }
-            SubjectType::PullRequest => {
-                include_pr_frag = true;
-                format!("pullRequest(number: $number{idx}) {{ ...PullRequestDetails }}")
-            }
-            SubjectType::Discussion => {
-                include_disc_frag = true;
-                format!("discussion(number: $number{idx}) {{ ...DiscussionDetails }}")
-            }
-            _ => continue,
-        };
 
         let _ = writeln!(
             body_nodes,
@@ -156,6 +169,10 @@ pub fn build_merged_query(
         COMMON_FRAGMENTS
     );
 
+    if include_issue_frag || include_pr_frag {
+        query.push('\n');
+        query.push_str(MILESTONE_FRAGMENT);
+    }
     if include_issue_frag {
         query.push('\n');
         query.push_str(&build_issue_fragment(caps));
@@ -374,11 +391,6 @@ fragment AuthorFields on Actor {
   ... on User { name }
 }
 
-fragment MilestoneFields on Milestone {
-  state
-  title
-}
-
 fragment ReactionGroupFields on ReactionGroup {
   content
   reactors { totalCount }
@@ -387,6 +399,13 @@ fragment ReactionGroupFields on ReactionGroup {
 fragment LabelFields on Label {
   name
   color
+}
+";
+
+const MILESTONE_FRAGMENT: &str = r"
+fragment MilestoneFields on Milestone {
+  state
+  title
 }
 ";
 
@@ -610,5 +629,40 @@ mod tests {
         assert!(!query.contains("firstIssueFieldValues"));
         assert!(vars.get("firstIssueFieldValues").is_none());
         assert!(graphql_features_header(caps).is_none());
+    }
+
+    #[test]
+    fn merged_query_declares_only_variables_and_fragments_used_by_batch() {
+        let caps =
+            GitHubGraphQlCapabilities::for_github(forgecue_models::PlatformKind::GitHubCloud, None);
+
+        let issue_only = vec![GraphQlNodeTarget {
+            notification_id: "1".to_string(),
+            owner: "org".to_string(),
+            repo_name: "repo".to_string(),
+            number: 1,
+            subject_type: SubjectType::Issue,
+        }];
+        let (q_issue, v_issue) = build_merged_query(&issue_only, caps);
+        assert!(!q_issue.contains("$lastThreadedComments"));
+        assert!(!q_issue.contains("$lastReplies"));
+        assert!(!q_issue.contains("$lastReviews"));
+        assert!(!q_issue.contains("$firstClosingIssues"));
+        assert!(v_issue.get("lastThreadedComments").is_none());
+        assert!(q_issue.contains("MilestoneFields"));
+
+        let disc_only = vec![GraphQlNodeTarget {
+            notification_id: "3".to_string(),
+            owner: "org".to_string(),
+            repo_name: "repo".to_string(),
+            number: 3,
+            subject_type: SubjectType::Discussion,
+        }];
+        let (q_disc, v_disc) = build_merged_query(&disc_only, caps);
+        assert!(q_disc.contains("$lastThreadedComments"));
+        assert!(q_disc.contains("$lastReplies"));
+        assert!(!q_disc.contains("$lastComments"));
+        assert!(!q_disc.contains("MilestoneFields"));
+        assert!(v_disc.get("lastComments").is_none());
     }
 }

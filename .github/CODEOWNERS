@@ -1,16 +1,10 @@
-# CODEOWNERS — Pending Repository Maintainer Handle Configuration
-#
-# Per project policy, placeholder GitHub handles are intentionally NOT configured
-# until the public GitHub repository and maintainer team handles are finalized.
-#
-# Replace `<maintainer-handle>` with active GitHub usernames or team slugs once published:
-#
-# *                                @<maintainer-handle>
-# /crates/forgecue/                @<maintainer-handle>
-# /crates/forgecue-core/           @<maintainer-handle>
-# /crates/forgecue-adapters/       @<maintainer-handle>
-# /crates/forgecue-ffi/            @<maintainer-handle>
-# /bindings/swift/                 @<maintainer-handle>
-# /apps/macos/                     @<maintainer-handle>
-# /.github/                        @<maintainer-handle>
-# /SECURITY.md                     @<maintainer-handle>
+# Default repository ownership
+*                                @KaranocaVe
+/crates/forgecue/                @KaranocaVe
+/crates/forgecue-core/           @KaranocaVe
+/crates/forgecue-adapters/       @KaranocaVe
+/crates/forgecue-ffi/            @KaranocaVe
+/bindings/swift/                 @KaranocaVe
+/apps/macos/                     @KaranocaVe
+/.github/                        @KaranocaVe
+/SECURITY.md                     @KaranocaVe

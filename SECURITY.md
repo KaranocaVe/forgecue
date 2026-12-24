@@ -16,8 +16,7 @@ ForgeCue is currently in pre-1.0 (`0.x`) active development:
 
 **Please do not report security vulnerabilities through public GitHub issues, pull requests, or discussions.**
 
-- **Preferred Channel**: Once the ForgeCue repository is published on GitHub, use **GitHub Private Vulnerability Reporting** (*Security → Advisories → Report a vulnerability*).
-- *(Note: No external security email address or PGP key has been provisioned yet for this pre-publication repository. Do not assume any unverified email address is monitored; repository maintainers will publish an official security contact alongside the first public release.)*
+- **Preferred Channel**: Report vulnerabilities privately via [GitHub Private Vulnerability Reporting](https://github.com/KaranocaVe/forgecue/security/advisories/new) (*Security → Advisories → Report a vulnerability*).
 
 ### What to Include in a Report
 

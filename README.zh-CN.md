@@ -9,10 +9,12 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-rust.yml"><img src="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-rust.yml/badge.svg" alt="CI: Rust Core" /></a>
+  <a href="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-macos.yml"><img src="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-macos.yml/badge.svg" alt="CI: macOS" /></a>
+  <a href="https://github.com/KaranocaVe/forgecue/actions/workflows/security.yml"><img src="https://github.com/KaranocaVe/forgecue/actions/workflows/security.yml/badge.svg" alt="Security Audit" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/Rust-1.89%2B%20(Edition%202024)-orange.svg" alt="Rust 1.89+" />
   <img src="https://img.shields.io/badge/macOS-15%2B%20(26%2B%20Liquid%20Glass)-black.svg" alt="macOS 15+" />
-  <img src="https://img.shields.io/badge/Core%20%26%20CLI-macOS%20%7C%20Linux%20%7C%20Windows-2ea44f.svg" alt="Cross-Platform Core & CLI" />
 </p>
 
 <p align="center">
@@ -77,22 +79,20 @@ FORGECUE_UNIVERSAL=1 FORGECUE_CREATE_DMG=1 ./scripts/build-macos.sh
 open dist/ForgeCue.app
 ```
 
-## 实测性能数据
+## 实测性能与对比
 
-以下数据实测于 Apple Silicon（Apple M5，32 GiB 内存，macOS 27.3，`rustc 1.99.1`，薄 LTO + 符号裁剪构建；完整方法与原始数据见 [docs/BENCHMARKS.md](docs/BENCHMARKS.md)）：
+以下数据实测于同一台 Apple Silicon 主机（Apple M5，32 GiB 内存，macOS 27.3，`rustc 1.99.1`，薄 LTO + 符号裁剪构建），同机对比已安装的 **Gitify `v8.4.0`（`arm64`，Electron）**；完整进程拆解与边界说明见 [docs/BENCHMARKS.md](docs/BENCHMARKS.md)：
 
-| 指标 | 实测结果 |
-| --- | ---: |
-| `ForgeCue.app` 体积（`arm64` / Universal） | **16.0 MB** / **31.7 MB** |
-| `ForgeCue-0.1.0-macos.dmg`（`arm64`） | **8.0 MB** |
-| `forgecue` 独立 CLI 二进制（`arm64`） | **13.0 MB** |
-| macOS 应用静置物理内存占用（`footprint -p`） | **22 MB**（单进程） |
-| macOS 应用静置 CPU（`t = 3s`, `t = 6s`） | **0.0%** |
-| CLI 热启动中位数（`forgecue status --json`） | **7.84 ms** |
-| **5,000 条通知**综合筛选+令牌+文本搜索（Criterion） | **633.9 µs** |
-| SQLite WAL 读取 **500 条通知**（Criterion） | **643.6 µs** |
-
-*注：本测试环境未安装打包版 Electron Gitify 二进制，因此不在文档中虚构与 Electron 的具体对比倍数。*
+| 指标 | Gitify `v8.4.0`（Electron, `arm64`） | ForgeCue `0.1.0`（原生） | 对比 |
+| --- | ---: | ---: | --- |
+| 应用包磁盘体积（`arm64`） | 266.2 MB | **15.6 MB**（Universal：31.7 MB） | **小 17.0 倍** |
+| 运行进程数 | 5 个进程 | **1 个进程** | **少 5 倍** |
+| 静置物理内存（`footprint -p`） | 203.0 MB | **22.0 MB** | **低 9.2 倍** |
+| 静置 RSS（`ps -o rss`） | 275.8 MB | **63.5 MB** | **低 4.3 倍** |
+| 静置 CPU（`t = 3s`, `t = 6s`） | 0.0% | **0.0%** | 持平 |
+| CLI 热启动中位数（`forgecue status --json`） | 无 | **7.84 ms** | — |
+| **5,000 条通知**综合筛选+令牌+文本搜索 | — | **633.9 µs**（Criterion） | — |
+| SQLite WAL 读取 **500 条通知** | — | **643.6 µs**（Criterion） | — |
 
 ## 路线图
 
