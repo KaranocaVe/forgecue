@@ -4,47 +4,93 @@ import Foundation
 import Observation
 import SwiftUI
 
-public enum AppRoute: Hashable, Sendable {
+/// Sidebar destinations in the full native macOS Inbox window (`NavigationSplitView`).
+public enum SidebarDestination: Hashable, Sendable {
     case inbox
-    case filters
-    case accounts
-    case accountScopes(String)
-    case settings
-    case login(String) // forge id: "github", "gitea", "bitbucket", "gitlab"
+    case unread
+    case reviewRequests
+    case mentions
+    case assigned
+    case account(String)
+    case repository(String)
 }
 
-/// Central `@Observable @MainActor` state bridge connecting SwiftUI views to `FfiEngine`.
+/// Fixed macOS Settings window panes (`settings.md › Desktop (macOS)`).
+public enum SettingsPane: String, CaseIterable, Identifiable, Sendable {
+    case general
+    case notifications
+    case filters
+    case accounts
+    case advanced
+
+    public var id: String { rawValue }
+
+    public var symbolName: String {
+        switch self {
+        case .general: return "gearshape"
+        case .notifications: return "bell.badge"
+        case .filters: return "line.3.horizontal.decrease.circle"
+        case .accounts: return "person.crop.circle"
+        case .advanced: return "wrench.and.screwdriver"
+        }
+    }
+
+    public func title(language: AppLanguage) -> String {
+        L10n.t("settings.pane.\(rawValue)", language: language)
+    }
+}
+
+/// Central `@Observable @MainActor` state bridge connecting native macOS surfaces
+/// (Menu Bar Popover, Resizable Main Window, Preferences Settings Window, Main Menu)
+/// to Rust Core (`FfiEngine`).
 ///
-/// Strictly contains ZERO notification business logic: all filtering, sorting, sync,
-/// retry, and persistence happen inside Rust Core via `ForgeCueFFI`.
+/// Strictly contains ZERO notification business logic: sync scheduling, filtering,
+/// sorting, retry, token storage, and persistence live exclusively inside Rust Core.
 @Observable
 @MainActor
-public final class AppModel {
+public final class AppStore {
     public private(set) var snapshot: FfiStateSnapshot
     public private(set) var config: AppConfigModel
+    public private(set) var facetCounts: FacetCountsModel
     public private(set) var localAccountFilters: [String] = []
-    public private(set) var filteredNotifications: [FfiNotification] = []
+    public private(set) var visibleNotifications: [FfiNotification] = []
     public private(set) var syncProgress: FfiSyncProgress = .init(
         inProgress: false,
         completedAccounts: 0,
         totalAccounts: 0
     )
 
-    public var route: AppRoute = .inbox
+    // View & navigation state
     public var searchText: String = "" {
         didSet { requeryVisibleNotifications() }
     }
+    public var sidebarSelection: SidebarDestination = .inbox {
+        didSet { requeryVisibleNotifications() }
+    }
+    public var selectedNotificationKey: String?
+    public var expandedPopoverNotificationKey: String?
     public var collapsedAccountIds: Set<String> = []
     public var collapsedRepoKeys: Set<String> = []
-    public var hoveredNotification: (accountId: String, notificationId: String)?
-    public var toastMessage: String?
-    public var lastErrorBanner: String?
-    public var globalShortcutFailed: Bool = false
-    public var loginItemStatus: LoginItemController.Status = .unavailable
 
-    // Device Flow UI state
+    // Feedback & ephemeral UI state
+    public var transientStatusMessage: String?
+    public var lastErrorMessage: String?
+    public var globalShortcutConflict: Bool = false
+    public var loginItemStatus: LoginItemController.Status = .unavailable
+    public var searchFocusRequestToken: Int = 0
+
+    // Add Account modal sheet & OAuth Device Flow state
+    public var presentingAddAccountForge: String?
     public var activeDeviceFlow: FfiDeviceFlowSession?
     public var deviceFlowPolling: Bool = false
+
+    // Window & shell coordinator callbacks (owned by AppKit controllers)
+    public var onMenuBarNeedsUpdate: ((PresentationMapping.MenuBarPresentation) -> Void)?
+    public var onTogglePopover: (() -> Void)?
+    public var onShowPopover: (() -> Void)?
+    public var onOpenMainWindow: (() -> Void)?
+    public var onOpenSettings: ((SettingsPane?) -> Void)?
+    public var onMainMenuNeedsUpdate: (() -> Void)?
 
     private let engine: FfiEngine
     private var subscription: FfiSubscription?
@@ -52,33 +98,21 @@ public final class AppModel {
     private let lifecycleBridge = SystemLifecycleBridge()
     private let hotKeyManager = GlobalHotKeyManager()
     private var activeDeviceFlowCancel: FfiCancelToken?
-    private var onMenuBarNeedsUpdate: ((PresentationMapping.MenuBarPresentation) -> Void)?
-    private var onTogglePopover: (() -> Void)?
-    private var onShowPopover: (() -> Void)?
 
     public init(engine: FfiEngine) {
         self.engine = engine
         self.snapshot = engine.snapshot()
         self.config = AppConfigModel.decode(from: engine.getConfigJson())
+        self.facetCounts = FacetCountsModel.decode(from: engine.facetCountsJson())
         self.localAccountFilters = engine.localAccountFilters()
         self.loginItemStatus = LoginItemController.currentStatus()
         self.requeryVisibleNotifications()
     }
 
+    // MARK: - Derived Read-Only Properties
+
     public var effectiveLanguage: AppLanguage {
         AppLanguage.resolveEffective(preference: config.ui.language)
-    }
-
-    public var useGlassDesign: Bool {
-        config.ui.designLanguage.lowercased() == "glass"
-    }
-
-    public var preferredColorScheme: ColorScheme? {
-        switch config.ui.theme.uppercased() {
-        case let t where t.hasPrefix("LIGHT"): return .light
-        case let t where t.hasPrefix("DARK"): return .dark
-        default: return nil
-        }
     }
 
     public var hasActiveFilters: Bool {
@@ -87,29 +121,52 @@ public final class AppModel {
             || !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    public var activeFilterCount: Int {
+        config.filters.activeCount + localAccountFilters.count
+    }
+
     public var menuBarPresentation: PresentationMapping.MenuBarPresentation {
         PresentationMapping.menuBarPresentation(
             status: snapshot.status,
             isOnline: snapshot.isOnline,
             totalCount: snapshot.totalCount,
             showCount: config.platform.showNotificationsCountInTray,
-            useUnreadActiveIcon: config.platform.useUnreadActiveIcon
+            useUnreadActiveIcon: config.platform.useUnreadActiveIcon,
+            language: effectiveLanguage
         )
     }
 
-    public func attachMenuBarCallbacks(
-        onMenuBarUpdate: @escaping (PresentationMapping.MenuBarPresentation) -> Void,
-        onTogglePopover: @escaping () -> Void,
-        onShowPopover: @escaping () -> Void
-    ) {
-        self.onMenuBarNeedsUpdate = onMenuBarUpdate
-        self.onTogglePopover = onTogglePopover
-        self.onShowPopover = onShowPopover
-        onMenuBarUpdate(menuBarPresentation)
+    public var selectedNotification: FfiNotification? {
+        guard let key = selectedNotificationKey else { return nil }
+        return visibleNotifications.first(where: { $0.compositeKey == key })
     }
 
+    public var availableRepositories: [(name: String, count: Int)] {
+        var counts: [String: Int] = [:]
+        var order: [String] = []
+        for bucket in snapshot.accountNotifications {
+            for n in bucket.notifications {
+                if counts[n.repoFullName] == nil {
+                    order.append(n.repoFullName)
+                }
+                counts[n.repoFullName, default: 0] += 1
+            }
+        }
+        return order.map { ($0, counts[$0] ?? 0) }
+    }
+
+    public func account(for id: String) -> FfiAccount? {
+        snapshot.accounts.first(where: { $0.id == id })
+    }
+
+    public func actionFailure(for compositeKey: String) -> FfiActionFailure? {
+        snapshot.actionFailures.first(where: { "\($0.accountId):\($0.notificationId)" == compositeKey })
+    }
+
+    // MARK: - Engine Lifecycle
+
     public func start() async {
-        let observer = EventObserverBridge { [weak self] event in
+        let observer = CoreEventObserverBridge { [weak self] event in
             Task { @MainActor in
                 self?.handleCoreEvent(event)
             }
@@ -129,17 +186,21 @@ public final class AppModel {
             self.snapshot = sub.initialSnapshot()
             try await engine.start()
         } catch {
-            self.lastErrorBanner = error.localizedDescription
+            self.lastErrorMessage = error.localizedDescription
         }
 
         notificationsDelivery.configure(
+            language: effectiveLanguage,
             onMarkAsRead: { [weak self] aid, nid in
                 Task { @MainActor in await self?.markAsRead(accountId: aid, ids: [nid]) }
+            },
+            onMarkAsDone: { [weak self] aid, nid in
+                Task { @MainActor in await self?.markAsDone(accountId: aid, ids: [nid]) }
             },
             onOpenNotification: { [weak self] aid, nid in
                 Task { @MainActor in await self?.openNotification(accountId: aid, notificationId: nid) }
             },
-            onShowWindow: { [weak self] in
+            onShowInbox: { [weak self] in
                 self?.onShowPopover?()
             }
         )
@@ -165,14 +226,14 @@ public final class AppModel {
         try? await engine.shutdown()
     }
 
-    public func handleWindowFocused() {
+    public func handleSurfaceFocused() {
         loginItemStatus = LoginItemController.currentStatus()
         Task {
             _ = try? await engine.notifyWindowFocused()
         }
     }
 
-    // ---- Core Event Handling ----
+    // MARK: - Core Snapshot & Querying
 
     private func handleCoreEvent(_ event: FfiStateEvent) {
         switch event {
@@ -202,14 +263,77 @@ public final class AppModel {
 
     public func refreshSnapshotFromCore() {
         self.snapshot = engine.snapshot()
+        self.facetCounts = FacetCountsModel.decode(from: engine.facetCountsJson())
         self.localAccountFilters = engine.localAccountFilters()
         self.requeryVisibleNotifications()
         self.onMenuBarNeedsUpdate?(menuBarPresentation)
+        self.onMainMenuNeedsUpdate?()
     }
 
+    /// Query visible notifications via Rust Core (`FfiEngine.queryNotifications`),
+    /// applying the current Main Window sidebar destination view lens when active.
     public func requeryVisibleNotifications() {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.filteredNotifications = engine.queryNotifications(
+
+        var queryAccountIds = localAccountFilters
+        var unreadOnly: Bool? = nil
+        var queryText: String? = trimmed.isEmpty ? nil : trimmed
+
+        switch sidebarSelection {
+        case .inbox:
+            break
+        case .unread:
+            unreadOnly = true
+        case .account(let aid):
+            queryAccountIds = [aid]
+        case .repository(let repoFullName):
+            let repoToken = "repo:\(repoFullName)"
+            queryText = queryText.map { "\($0) \(repoToken)" } ?? repoToken
+        case .reviewRequests, .mentions, .assigned:
+            break
+        }
+
+        var results = engine.queryNotifications(
+            params: FfiQueryParams(
+                searchQuery: queryText,
+                accountIds: queryAccountIds,
+                unreadOnly: unreadOnly,
+                sortOrder: config.ui.groupBy == "DATE" ? "updated_desc" : "stabilized",
+                applyAccountFilter: true,
+                limit: nil
+            )
+        )
+
+        // Sidebar smart-view reason slices (pure presentation lens over Core's filtered result)
+        switch sidebarSelection {
+        case .reviewRequests:
+            results = results.filter { $0.reason == "review_requested" || $0.reason == "approval_requested" }
+        case .mentions:
+            results = results.filter { $0.reason == "mention" || $0.reason == "team_mention" }
+        case .assigned:
+            results = results.filter { $0.reason == "assign" }
+        default:
+            break
+        }
+
+        self.visibleNotifications = results
+
+        if let sel = selectedNotificationKey,
+           !results.contains(where: { $0.compositeKey == sel })
+        {
+            selectedNotificationKey = nil
+        }
+        if let exp = expandedPopoverNotificationKey,
+           !results.contains(where: { $0.compositeKey == exp })
+        {
+            expandedPopoverNotificationKey = nil
+        }
+    }
+
+    /// Query notifications specifically for the Menu Bar Popover (unscoped by Main Window sidebar selection).
+    public func popoverNotifications() -> [FfiNotification] {
+        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return engine.queryNotifications(
             params: FfiQueryParams(
                 searchQuery: trimmed.isEmpty ? nil : trimmed,
                 accountIds: localAccountFilters,
@@ -221,47 +345,42 @@ public final class AppModel {
         )
     }
 
-    // ---- Notification Actions ----
+    // MARK: - Notification Actions
 
     public func refreshNow(force: Bool = true) async {
+        lastErrorMessage = nil
         do {
             self.snapshot = try await engine.refresh(force: force, cancel: nil)
+            self.facetCounts = FacetCountsModel.decode(from: engine.facetCountsJson())
             self.requeryVisibleNotifications()
             self.onMenuBarNeedsUpdate?(menuBarPresentation)
+            self.onMainMenuNeedsUpdate?()
         } catch {
-            self.lastErrorBanner = error.localizedDescription
+            self.lastErrorMessage = error.localizedDescription
         }
     }
 
     public func markAsRead(accountId: String, ids: [String]) async {
         do {
-            let report = try await engine.markAsRead(
-                accountId: accountId,
-                notificationIds: ids,
-                cancel: nil
-            )
+            let report = try await engine.markAsRead(accountId: accountId, notificationIds: ids, cancel: nil)
             if let err = report.firstError {
-                self.lastErrorBanner = L10n.errorDescription(err.kind, language: effectiveLanguage)
+                self.lastErrorMessage = L10n.errorDescription(err.kind, language: effectiveLanguage)
             }
             refreshSnapshotFromCore()
         } catch {
-            self.lastErrorBanner = error.localizedDescription
+            self.lastErrorMessage = error.localizedDescription
         }
     }
 
     public func markAsDone(accountId: String, ids: [String]) async {
         do {
-            let report = try await engine.markAsDone(
-                accountId: accountId,
-                notificationIds: ids,
-                cancel: nil
-            )
+            let report = try await engine.markAsDone(accountId: accountId, notificationIds: ids, cancel: nil)
             if let err = report.firstError {
-                self.lastErrorBanner = L10n.errorDescription(err.kind, language: effectiveLanguage)
+                self.lastErrorMessage = L10n.errorDescription(err.kind, language: effectiveLanguage)
             }
             refreshSnapshotFromCore()
         } catch {
-            self.lastErrorBanner = error.localizedDescription
+            self.lastErrorMessage = error.localizedDescription
         }
     }
 
@@ -275,7 +394,7 @@ public final class AppModel {
             )
             refreshSnapshotFromCore()
         } catch {
-            self.lastErrorBanner = error.localizedDescription
+            self.lastErrorMessage = error.localizedDescription
         }
     }
 
@@ -284,57 +403,30 @@ public final class AppModel {
             _ = try await engine.markAll(asDone: false, cancel: nil)
             refreshSnapshotFromCore()
         } catch {
-            self.lastErrorBanner = error.localizedDescription
+            self.lastErrorMessage = error.localizedDescription
         }
     }
 
     public func unsubscribe(accountId: String, notificationId: String) async {
         do {
-            try await engine.unsubscribe(
-                accountId: accountId,
-                notificationId: notificationId,
-                cancel: nil
-            )
+            try await engine.unsubscribe(accountId: accountId, notificationId: notificationId, cancel: nil)
             refreshSnapshotFromCore()
         } catch {
-            self.lastErrorBanner = error.localizedDescription
+            self.lastErrorMessage = error.localizedDescription
         }
     }
 
     public func openNotification(accountId: String, notificationId: String) async {
         do {
-            let link = try await engine.resolveNotificationUrl(
+            let link = try await engine.openNotification(
                 accountId: accountId,
                 notificationId: notificationId,
-                shareable: false,
                 cancel: nil
             )
             openExternalUrl(link)
-            if config.settings.markAsDoneOnOpen {
-                _ = try? await engine.markAsDone(accountId: accountId, notificationIds: [notificationId], cancel: nil)
-            } else {
-                _ = try? await engine.markAsRead(accountId: accountId, notificationIds: [notificationId], cancel: nil)
-            }
             refreshSnapshotFromCore()
         } catch {
-            self.lastErrorBanner = error.localizedDescription
-        }
-    }
-
-    public func openExternalUrl(_ raw: String) {
-        guard let url = URL(string: raw),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "https" || scheme == "http"
-        else { return }
-        let openConfig = NSWorkspace.OpenConfiguration()
-        openConfig.activates = (config.platform.openLinks.uppercased() != "BACKGROUND")
-        NSWorkspace.shared.open(url, configuration: openConfig)
-    }
-
-    public func copyHoveredNotificationLink() {
-        guard let target = hoveredNotification else { return }
-        Task {
-            await copyShareableLink(accountId: target.accountId, notificationId: target.notificationId)
+            self.lastErrorMessage = error.localizedDescription
         }
     }
 
@@ -348,13 +440,55 @@ public final class AppModel {
             )
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(link, forType: .string)
-            showToast(L10n.t("inbox.link_copied", language: effectiveLanguage))
+            showTransientStatus(L10n.t("status.link_copied", language: effectiveLanguage))
         } catch {
-            self.lastErrorBanner = error.localizedDescription
+            self.lastErrorMessage = error.localizedDescription
         }
     }
 
-    // ---- Accounts & Auth ----
+    public func openExternalUrl(_ raw: String) {
+        guard let url = URL(string: raw),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http"
+        else { return }
+        let openConfig = NSWorkspace.OpenConfiguration()
+        openConfig.activates = (config.platform.openLinks.uppercased() != "BACKGROUND")
+        NSWorkspace.shared.open(url, configuration: openConfig)
+    }
+
+    // Selected-notification command helpers (called by Main Menu & keyboard shortcuts)
+
+    public func openSelectedNotification() {
+        guard let item = selectedNotification else { return }
+        Task { await openNotification(accountId: item.accountId, notificationId: item.id) }
+    }
+
+    public func copySelectedNotificationLink() {
+        guard let item = selectedNotification else { return }
+        Task { await copyShareableLink(accountId: item.accountId, notificationId: item.id) }
+    }
+
+    public func markSelectedAsRead() {
+        guard let item = selectedNotification, item.unread else { return }
+        Task { await markAsRead(accountId: item.accountId, ids: [item.id]) }
+    }
+
+    public func markSelectedAsDone() {
+        guard let item = selectedNotification,
+              item.unread,
+              account(for: item.accountId)?.capabilities.markAsDone == true
+        else { return }
+        Task { await markAsDone(accountId: item.accountId, ids: [item.id]) }
+    }
+
+    public func unsubscribeSelected() {
+        guard let item = selectedNotification,
+              account(for: item.accountId)?.capabilities.unsubscribeThread == true
+        else { return }
+        Task { await unsubscribe(accountId: item.accountId, notificationId: item.id) }
+    }
+
+    // MARK: - Accounts & Authentication
 
     public func addAccountPAT(
         forge: String,
@@ -369,7 +503,7 @@ public final class AppModel {
             username: username?.isEmpty == true ? nil : username,
             cancel: nil
         )
-        route = .inbox
+        presentingAddAccountForge = nil
         await refreshNow(force: true)
     }
 
@@ -388,7 +522,7 @@ public final class AppModel {
             cliLogin: login,
             cancel: nil
         )
-        route = .inbox
+        presentingAddAccountForge = nil
         await refreshNow(force: true)
     }
 
@@ -411,9 +545,7 @@ public final class AppModel {
 
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(session.userCode, forType: .string)
-        if let uri = URL(string: session.verificationUri) {
-            NSWorkspace.shared.open(uri)
-        }
+        openExternalUrl(session.verificationUri)
 
         Task { @MainActor [weak self] in
             await self?.pollDeviceFlowLoop(session: session, cancel: cancel)
@@ -441,7 +573,7 @@ public final class AppModel {
                 if res.authorized {
                     self.activeDeviceFlow = nil
                     self.deviceFlowPolling = false
-                    self.route = .inbox
+                    self.presentingAddAccountForge = nil
                     await self.refreshNow(force: true)
                     return
                 }
@@ -457,7 +589,7 @@ public final class AppModel {
                 )
             } catch {
                 self.deviceFlowPolling = false
-                self.lastErrorBanner = error.localizedDescription
+                self.lastErrorMessage = error.localizedDescription
                 return
             }
         }
@@ -465,6 +597,9 @@ public final class AppModel {
 
     public func removeAccount(_ accountId: String) async {
         _ = try? await engine.removeAccount(accountId: accountId)
+        if case .account(let aid) = sidebarSelection, aid == accountId {
+            sidebarSelection = .inbox
+        }
         refreshSnapshotFromCore()
     }
 
@@ -478,11 +613,11 @@ public final class AppModel {
             _ = try await engine.refreshAccountMetadata(accountId: accountId, cancel: nil)
             refreshSnapshotFromCore()
         } catch {
-            self.lastErrorBanner = error.localizedDescription
+            self.lastErrorMessage = error.localizedDescription
         }
     }
 
-    public func openAccountShortcut(_ kind: String, accountId: String? = nil) {
+    public func openAccountWebShortcut(_ kind: String, accountId: String? = nil) {
         let targetId = accountId ?? snapshot.accounts.first?.id
         guard let targetId, let urls = try? engine.accountWebUrls(accountId: targetId) else { return }
         let raw: String
@@ -497,7 +632,7 @@ public final class AppModel {
         openExternalUrl(raw)
     }
 
-    // ---- Config & Filters ----
+    // MARK: - Configuration & Filters
 
     public func updateConfig(_ mutate: (inout AppConfigModel) -> Void) {
         var next = self.config
@@ -508,7 +643,7 @@ public final class AppModel {
             syncGlobalShortcut()
             refreshSnapshotFromCore()
         } catch {
-            self.lastErrorBanner = error.localizedDescription
+            self.lastErrorMessage = error.localizedDescription
         }
     }
 
@@ -552,6 +687,7 @@ public final class AppModel {
 
     public func clearAllFilters() {
         searchText = ""
+        sidebarSelection = .inbox
         updateConfig { $0.filters = PortableFiltersModel() }
         Task {
             try? await engine.setLocalAccountFilters(accountIds: [])
@@ -567,6 +703,7 @@ public final class AppModel {
         let json = engine.reloadConfigJson()
         self.config = AppConfigModel.decode(from: json)
         refreshSnapshotFromCore()
+        showTransientStatus(L10n.t("status.config_reloaded", language: effectiveLanguage))
     }
 
     public func importGitifyConfig(path: String) {
@@ -574,9 +711,13 @@ public final class AppModel {
             let warnings = try engine.importGitifyConfig(path: path)
             self.config = AppConfigModel.decode(from: engine.getConfigJson())
             refreshSnapshotFromCore()
-            showToast(warnings.isEmpty ? "Gitify settings imported" : "Imported with \(warnings.count) note(s)")
+            if warnings.isEmpty {
+                showTransientStatus(L10n.t("status.gitify_imported", language: effectiveLanguage))
+            } else {
+                showTransientStatus(L10n.f("status.gitify_imported_warnings", language: effectiveLanguage, warnings.count))
+            }
         } catch {
-            self.lastErrorBanner = error.localizedDescription
+            self.lastErrorMessage = error.localizedDescription
         }
     }
 
@@ -584,6 +725,7 @@ public final class AppModel {
         if let json = try? engine.resetSettings() {
             self.config = AppConfigModel.decode(from: json)
             refreshSnapshotFromCore()
+            showTransientStatus(L10n.t("status.settings_reset", language: effectiveLanguage))
         }
     }
 
@@ -591,6 +733,7 @@ public final class AppModel {
         if let json = try? engine.resetConfigFile() {
             self.config = AppConfigModel.decode(from: json)
             refreshSnapshotFromCore()
+            showTransientStatus(L10n.t("status.config_reset", language: effectiveLanguage))
         }
     }
 
@@ -598,8 +741,9 @@ public final class AppModel {
         try? await engine.fullReset()
         self.config = AppConfigModel.decode(from: engine.getConfigJson())
         notificationsDelivery.removeAll()
+        sidebarSelection = .inbox
+        selectedNotificationKey = nil
         refreshSnapshotFromCore()
-        route = .inbox
     }
 
     public func sendTestNotification() {
@@ -615,54 +759,39 @@ public final class AppModel {
             try LoginItemController.setEnabled(enabled)
             loginItemStatus = LoginItemController.currentStatus()
         } catch {
-            lastErrorBanner = error.localizedDescription
+            lastErrorMessage = error.localizedDescription
         }
     }
 
-    public func handleKeyboardShortcut(_ key: Character) {
-        let loggedIn = !snapshot.accounts.isEmpty
-        switch key {
-        case "h": route = .inbox
-        case "n" where loggedIn: openAccountShortcut("notifications")
-        case "w" where loggedIn: toggleParticipating()
-        case "f" where loggedIn: route = (route == .filters) ? .inbox : .filters
-        case "i" where loggedIn: openAccountShortcut("issues")
-        case "p" where loggedIn: openAccountShortcut("pulls")
-        case "r":
-            route = .inbox
-            Task { await refreshNow(force: true) }
-        case "s" where loggedIn: route = (route == .settings) ? .inbox : .settings
-        case "a" where loggedIn && route == .settings: route = .accounts
-        case "q" where !loggedIn || route == .settings: NSApp.terminate(nil)
-        default: break
-        }
+    public func focusSearchField() {
+        searchFocusRequestToken &+= 1
     }
 
     private func syncGlobalShortcut() {
         guard config.platform.keyboardShortcut else {
             hotKeyManager.unregister()
-            globalShortcutFailed = false
+            globalShortcutConflict = false
             return
         }
         guard Bundle.main.bundleURL.pathExtension == "app" else { return }
         let ok = hotKeyManager.register(accelerator: config.platform.openShortcut) { [weak self] in
             self?.onTogglePopover?()
         }
-        globalShortcutFailed = !ok
+        globalShortcutConflict = !ok
     }
 
-    private func showToast(_ message: String) {
-        toastMessage = message
+    public func showTransientStatus(_ message: String) {
+        transientStatusMessage = message
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2))
-            if toastMessage == message {
-                toastMessage = nil
+            try? await Task.sleep(for: .seconds(2.5))
+            if transientStatusMessage == message {
+                transientStatusMessage = nil
             }
         }
     }
 }
 
-private final class EventObserverBridge: FfiEventObserver, @unchecked Sendable {
+private final class CoreEventObserverBridge: FfiEventObserver, @unchecked Sendable {
     private let onEventClosure: @Sendable (FfiStateEvent) -> Void
     private let onProgressClosure: @Sendable (FfiSyncProgress) -> Void
     private let onResyncClosure: @Sendable (UInt64) -> Void

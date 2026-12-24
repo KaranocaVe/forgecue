@@ -6,17 +6,19 @@ import Network
 import ServiceManagement
 import UserNotifications
 
-/// Native macOS UserNotifications delivery & quick action handler.
-/// Safely no-ops when running in a headless `swift test` process without an app bundle identifier.
+/// Native macOS `UserNotifications` delivery and quick-action handler.
+/// Safely no-ops in headless `swift test` runs without a bundled `.app` identifier.
 @MainActor
 public final class NativeNotificationDelivery: NSObject, UNUserNotificationCenterDelegate {
     private static let categoryId = "FORGECUE_NOTIFICATION"
     private static let markReadActionId = "FORGECUE_MARK_AS_READ"
+    private static let markDoneActionId = "FORGECUE_MARK_AS_DONE"
     private static let summaryIdentifier = "forgecue.summary"
 
     private var onMarkAsRead: ((String, String) -> Void)?
+    private var onMarkAsDone: ((String, String) -> Void)?
     private var onOpenNotification: ((String, String) -> Void)?
-    private var onShowWindow: (() -> Void)?
+    private var onShowInbox: (() -> Void)?
     private var publishedIds: Set<String> = []
 
     private var isBundledApp: Bool {
@@ -24,13 +26,16 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
     }
 
     public func configure(
+        language: AppLanguage,
         onMarkAsRead: @escaping (String, String) -> Void,
+        onMarkAsDone: @escaping (String, String) -> Void,
         onOpenNotification: @escaping (String, String) -> Void,
-        onShowWindow: @escaping () -> Void
+        onShowInbox: @escaping () -> Void
     ) {
         self.onMarkAsRead = onMarkAsRead
+        self.onMarkAsDone = onMarkAsDone
         self.onOpenNotification = onOpenNotification
-        self.onShowWindow = onShowWindow
+        self.onShowInbox = onShowInbox
 
         guard isBundledApp else { return }
         let center = UNUserNotificationCenter.current()
@@ -38,12 +43,17 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
 
         let markRead = UNNotificationAction(
             identifier: Self.markReadActionId,
-            title: L10n.t("inbox.mark_read", language: AppLanguage.resolveEffective(preference: nil)),
+            title: L10n.t("action.mark_read", language: language),
+            options: []
+        )
+        let markDone = UNNotificationAction(
+            identifier: Self.markDoneActionId,
+            title: L10n.t("action.mark_done", language: language),
             options: []
         )
         let category = UNNotificationCategory(
             identifier: Self.categoryId,
-            actions: [markRead],
+            actions: [markRead, markDone],
             intentIdentifiers: [],
             options: []
         )
@@ -69,9 +79,8 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         if notifications.count > 1 {
             let content = UNMutableNotificationContent()
             content.title = L10n.t("app.name", language: language)
-            content.body = language == .simplifiedChinese
-                ? "您有 \(notifications.count) 条新通知"
-                : "You have \(notifications.count) new notifications"
+            content.body = L10n.f("notification.summary_body", language: language, notifications.count)
+            content.interruptionLevel = .active
             let req = UNNotificationRequest(
                 identifier: Self.summaryIdentifier,
                 content: content,
@@ -86,17 +95,16 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         let content = UNMutableNotificationContent()
         content.title = n.repoFullName
         let reasonText = L10n.reasonTitle(n.reason, language: language)
-        if let actor = n.actorLogin {
-            content.subtitle = "\(reasonText) · @\(actor)"
-        } else {
-            content.subtitle = reasonText
-        }
+        content.subtitle = n.actorLogin.map { "\(reasonText) · @\($0)" } ?? reasonText
         if let ident = n.identifier, !n.title.contains(ident) {
             content.body = "\(n.title) (\(ident))"
         } else {
             content.body = n.title
         }
         content.categoryIdentifier = Self.categoryId
+        // Honor Apple HIG (`managing-notifications.md`): standard `.active` interruption level;
+        // never abuse `.timeSensitive` for routine inbox traffic.
+        content.interruptionLevel = .active
         content.userInfo = [
             "accountId": n.accountId,
             "notificationId": n.id,
@@ -116,10 +124,9 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         }
         guard isBundledApp else { return }
         let content = UNMutableNotificationContent()
-        content.title = language == .simplifiedChinese ? "ForgeCue 测试通知" : "ForgeCue Test Notification"
-        content.body = language == .simplifiedChinese
-            ? "来自 ForgeCue 的桌面通知将显示在此处。"
-            : "Desktop notifications from ForgeCue appear here."
+        content.title = L10n.t("notification.test_title", language: language)
+        content.body = L10n.t("notification.test_body", language: language)
+        content.interruptionLevel = .active
         let req = UNNotificationRequest(
             identifier: "forgecue.test.\(UUID().uuidString)",
             content: content,
@@ -170,10 +177,12 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
             guard let self else { return }
             if actionId == Self.markReadActionId, let aid = accountId, let nid = notificationId {
                 self.onMarkAsRead?(aid, nid)
+            } else if actionId == Self.markDoneActionId, let aid = accountId, let nid = notificationId {
+                self.onMarkAsDone?(aid, nid)
             } else if let aid = accountId, let nid = notificationId {
                 self.onOpenNotification?(aid, nid)
             } else {
-                self.onShowWindow?()
+                self.onShowInbox?()
             }
         }
         completionHandler()
@@ -217,8 +226,7 @@ public enum LoginItemController {
     }
 }
 
-/// Sparkle 2 readiness checker: detects whether this bundle carries a signed Sparkle feed
-/// (`SUFeedURL` + `SUPublicEDKey`) instead of faking updates in unsigned dev builds.
+/// Inspects Sparkle 2 signing & feed metadata honestly without faking updates in local builds.
 public enum UpdateAvailability {
     public enum Status: Equatable, Sendable {
         case sparkleConfigured(feedUrl: String)
@@ -238,8 +246,8 @@ public enum UpdateAvailability {
     }
 }
 
-/// Observes macOS sleep/wake (`NSWorkspace`) and network connectivity (`NWPathMonitor`),
-/// forwarding lifecycle transitions cleanly into Rust Core.
+/// Bridges macOS sleep/wake (`NSWorkspace`) and network connectivity (`NWPathMonitor`)
+/// directly into Rust Core lifecycle APIs.
 @MainActor
 public final class SystemLifecycleBridge {
     private var observers: [NSObjectProtocol] = []
@@ -255,24 +263,16 @@ public final class SystemLifecycleBridge {
     ) {
         let nc = NSWorkspace.shared.notificationCenter
         observers.append(
-            nc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
-                onSleep()
-            }
+            nc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in onSleep() }
         )
         observers.append(
-            nc.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { _ in
-                onSleep()
-            }
+            nc.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { _ in onSleep() }
         )
         observers.append(
-            nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
-                onWake()
-            }
+            nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in onWake() }
         )
         observers.append(
-            nc.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { _ in
-                onWake()
-            }
+            nc.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { _ in onWake() }
         )
 
         pathMonitor.pathUpdateHandler = { path in
@@ -291,7 +291,7 @@ public final class SystemLifecycleBridge {
     }
 }
 
-/// Carbon global hotkey registration (e.g., `Cmd+Shift+G`) to toggle the menu bar popover.
+/// Carbon global hotkey registration (e.g., `CommandOrControl+Shift+G`) for toggling the popover.
 @MainActor
 public final class GlobalHotKeyManager {
     private var hotKeyRef: EventHotKeyRef?
@@ -330,7 +330,7 @@ public final class GlobalHotKeyManager {
         )
         guard installStatus == noErr else { return false }
 
-        let hotKeyId = EventHotKeyID(signature: 0x4643_5545, id: 1) // 'FCUE'
+        let hotKeyId = EventHotKeyID(signature: 0x4643_5545, id: 1)
         let regStatus = RegisterEventHotKey(
             keyCode,
             modifiers,

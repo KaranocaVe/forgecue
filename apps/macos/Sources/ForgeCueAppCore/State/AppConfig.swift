@@ -1,7 +1,11 @@
 import Foundation
 
-/// Swift Codable mirror of Rust Core's `ForgeCueConfig` JSON document.
-/// Core remains the sole validator and owner of `config.json`.
+/// Lossless Swift `Codable` mirror of Rust Core's `ForgeCueConfig` JSON document.
+///
+/// Rust Core remains the sole validator, migrator, and owner of `config.json`.
+/// All cross-platform fields are preserved verbatim on round-trip even when macOS
+/// delegates system-level settings (such as Dark Mode or Increase Contrast) to macOS
+/// System Settings per Apple HIG (`dark-mode.md`, `settings.md`).
 public struct AppConfigModel: Codable, Equatable, Sendable {
     public var schemaVersion: UInt32
     public var settings: CrossPlatformSettingsModel
@@ -64,7 +68,7 @@ public struct UiPreferencesModel: Codable, Equatable, Sendable {
     public var designLanguage: String = "glass"
     public var theme: String = "SYSTEM"
     public var increaseContrast: Bool = false
-    public var showStatusIconColors: Bool = false
+    public var showStatusIconColors: Bool = true
     public var zoomPercentage: Int = 100
     public var showAccountHeader: Bool = false
     public var wrapNotificationTitle: Bool = false
@@ -105,14 +109,73 @@ public struct PortableFiltersModel: Codable, Equatable, Sendable {
 
     public init() {}
 
+    public var activeCount: Int {
+        includeSearchTokens.count
+            + excludeSearchTokens.count
+            + userTypes.count
+            + subjectTypes.count
+            + states.count
+            + issueStatuses.count
+            + reasons.count
+            + reviewRequestTypes.count
+    }
+
     public var hasActivePortableFilters: Bool {
-        !includeSearchTokens.isEmpty
-            || !excludeSearchTokens.isEmpty
-            || !userTypes.isEmpty
-            || !subjectTypes.isEmpty
-            || !states.isEmpty
-            || !issueStatuses.isEmpty
-            || !reasons.isEmpty
-            || !reviewRequestTypes.isEmpty
+        activeCount > 0
+    }
+}
+
+/// Core-computed facet counts decoded from `FfiEngine.facetCountsJson()`.
+public struct FacetCountsModel: Codable, Equatable, Sendable {
+    public var subjectTypes: [String: Int]
+    public var reasons: [String: Int]
+    public var userTypes: [String: Int]
+    public var states: [String: Int]
+    public var issueStatuses: [String: Int]
+    public var reviewRequestTypes: [String: Int]
+    public var accounts: [String: Int]
+
+    public init(
+        subjectTypes: [String: Int] = [:],
+        reasons: [String: Int] = [:],
+        userTypes: [String: Int] = [:],
+        states: [String: Int] = [:],
+        issueStatuses: [String: Int] = [:],
+        reviewRequestTypes: [String: Int] = [:],
+        accounts: [String: Int] = [:]
+    ) {
+        self.subjectTypes = subjectTypes
+        self.reasons = reasons
+        self.userTypes = userTypes
+        self.states = states
+        self.issueStatuses = issueStatuses
+        self.reviewRequestTypes = reviewRequestTypes
+        self.accounts = accounts
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case subjectTypes = "subject_types"
+        case reasons
+        case userTypes = "user_types"
+        case states
+        case issueStatuses = "issue_statuses"
+        case reviewRequestTypes = "review_request_types"
+        case accounts
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.subjectTypes = try c.decodeIfPresent([String: Int].self, forKey: .subjectTypes) ?? [:]
+        self.reasons = try c.decodeIfPresent([String: Int].self, forKey: .reasons) ?? [:]
+        self.userTypes = try c.decodeIfPresent([String: Int].self, forKey: .userTypes) ?? [:]
+        self.states = try c.decodeIfPresent([String: Int].self, forKey: .states) ?? [:]
+        self.issueStatuses = try c.decodeIfPresent([String: Int].self, forKey: .issueStatuses) ?? [:]
+        self.reviewRequestTypes = try c.decodeIfPresent([String: Int].self, forKey: .reviewRequestTypes) ?? [:]
+        self.accounts = try c.decodeIfPresent([String: Int].self, forKey: .accounts) ?? [:]
+    }
+
+    public static func decode(from json: String) -> FacetCountsModel {
+        guard let data = json.data(using: .utf8) else { return FacetCountsModel() }
+        return (try? JSONDecoder().decode(FacetCountsModel.self, from: data)) ?? FacetCountsModel()
     }
 }

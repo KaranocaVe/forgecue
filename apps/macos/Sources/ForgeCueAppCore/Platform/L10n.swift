@@ -1,8 +1,10 @@
 import Foundation
 
-/// Runtime-switchable localization helper backed by Apple's compiled Xcode String Catalog
+/// Runtime-switchable localization helper backed by Apple's Xcode String Catalog
 /// (`Localizable.xcstrings` -> `en.lproj` & `zh-Hans.lproj` in `Bundle.module`).
-/// Core emits structured error/reason/state identifiers; this layer maps them into localized copy.
+///
+/// Rust Core emits structured error, reason, state, and subject identifiers;
+/// the native macOS layer resolves all user-facing copy here.
 public enum AppLanguage: String, CaseIterable, Sendable {
     case system = "system"
     case english = "en"
@@ -33,6 +35,10 @@ public enum AppLanguage: String, CaseIterable, Sendable {
             }
         }
         return .english
+    }
+
+    public var locale: Locale {
+        Locale(identifier: self == .simplifiedChinese ? "zh-Hans" : "en")
     }
 }
 
@@ -69,8 +75,8 @@ public enum L10n {
         return out
     }()
 
-    /// Translate a key using compiled `.lproj` bundles (Xcode 26+/Swift 6.2+) with automatic
-    /// fallback to raw `Localizable.xcstrings` JSON (SwiftPM 6.0 / Xcode 16).
+    /// Resolve a localization key from compiled `.lproj` bundles (Xcode 26+/Swift 6.2+)
+    /// with automatic fallback to `Localizable.xcstrings` JSON (SwiftPM 6.0 / Xcode 16).
     public static func t(_ key: String, language: AppLanguage = .english) -> String {
         let langCode = language == .simplifiedChinese ? "zh-Hans" : "en"
         if let lprojPath = Bundle.module.path(forResource: langCode, ofType: "lproj"),
@@ -85,6 +91,11 @@ public enum L10n {
             return val
         }
         return NSLocalizedString(key, tableName: "Localizable", bundle: .module, comment: "")
+    }
+
+    public static func f(_ key: String, language: AppLanguage, _ args: CVarArg...) -> String {
+        let format = t(key, language: language)
+        return String(format: format, locale: language.locale, arguments: args)
     }
 
     public static func reasonTitle(_ code: String, language: AppLanguage) -> String {
@@ -109,5 +120,13 @@ public enum L10n {
 
     public static func issueStatusLabel(_ status: String, language: AppLanguage) -> String {
         t("issue_status.\(status.lowercased())", language: language)
+    }
+
+    public static func userTypeLabel(_ kind: String, language: AppLanguage) -> String {
+        t("user_type.\(kind.lowercased())", language: language)
+    }
+
+    public static func reviewRequestLabel(_ kind: String, language: AppLanguage) -> String {
+        t("review_request.\(kind.lowercased())", language: language)
     }
 }

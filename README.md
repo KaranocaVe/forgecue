@@ -36,7 +36,7 @@ Instead of bundling Chromium and Node.js inside Electron, ForgeCue implements al
   <img src="assets/screenshot-macos-settings.png" width="48%" alt="ForgeCue macOS Native Settings" />
 </p>
 
-*Captured directly from the live SwiftUI + AppKit `RootShellView` driven end-to-end by `ForgeCueFFI` and Rust Core.*
+*Captured directly from the live Apple HIG native SwiftUI + AppKit views (`MenuBarPopoverView` & `GeneralSettingsPane`) driven end-to-end by `ForgeCueFFI` and Rust Core.*
 
 ## Features
 

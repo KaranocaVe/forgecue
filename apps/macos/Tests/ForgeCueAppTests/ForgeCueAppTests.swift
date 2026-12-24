@@ -5,12 +5,14 @@ import Foundation
 import SwiftUI
 import Testing
 
-@Suite("ForgeCue macOS Native App Tests", .serialized)
+@Suite("ForgeCue macOS Native HIG App Tests", .serialized)
 struct ForgeCueAppTests {
-    @Test("Localization resolves English and Simplified Chinese accurately")
+    @Test("Localization resolves English and Simplified Chinese cleanly")
     func localizationParityEnAndZhHans() {
         #expect(L10n.t("nav.inbox", language: .english) == "Inbox")
         #expect(L10n.t("nav.inbox", language: .simplifiedChinese) == "收件箱")
+        #expect(L10n.t("settings.pane.accounts", language: .english) == "Accounts")
+        #expect(L10n.t("settings.pane.accounts", language: .simplifiedChinese) == "账户")
         #expect(L10n.reasonTitle("review_requested", language: .english) == "Review requested")
         #expect(L10n.reasonTitle("review_requested", language: .simplifiedChinese) == "请求评审")
         #expect(L10n.errorTitle("BAD_CREDENTIALS", language: .simplifiedChinese) == "凭据无效或已过期")
@@ -18,9 +20,11 @@ struct ForgeCueAppTests {
         #expect(L10n.subjectTypeLabel("AgentSessionThread", language: .simplifiedChinese) == "代理会话")
         #expect(L10n.issueStatusLabel("in_review", language: .english) == "In Review")
         #expect(L10n.issueStatusLabel("in_review", language: .simplifiedChinese) == "评审中")
+        #expect(L10n.f("menubar.a11y.unread_count", language: .english, 7) == "ForgeCue, 7 Unread Notifications")
+        #expect(L10n.f("menubar.a11y.unread_count", language: .simplifiedChinese, 7) == "ForgeCue，7 条未读通知")
     }
 
-    @Test("Menu bar presentation follows Offline > Error > Unread > Idle priority")
+    @Test("Menu bar presentation follows Offline > Error > Unread > Idle priority with accessibility copy")
     func menuBarPresentationPriority() {
         let offline = PresentationMapping.menuBarPresentation(
             status: "success",
@@ -31,6 +35,7 @@ struct ForgeCueAppTests {
         )
         #expect(offline.symbolName == "wifi.slash")
         #expect(offline.titleText.isEmpty)
+        #expect(offline.accessibilityDescription.contains("Offline"))
 
         let err = PresentationMapping.menuBarPresentation(
             status: "error",
@@ -39,7 +44,7 @@ struct ForgeCueAppTests {
             showCount: true,
             useUnreadActiveIcon: true
         )
-        #expect(err.symbolName == "exclamationmark.triangle.fill")
+        #expect(err.symbolName == "exclamationmark.triangle")
         #expect(err.titleText.isEmpty)
 
         let unread = PresentationMapping.menuBarPresentation(
@@ -51,7 +56,7 @@ struct ForgeCueAppTests {
         )
         #expect(unread.symbolName == "bell.badge.fill")
         #expect(unread.titleText == "12")
-        #expect(unread.isActiveAccent)
+        #expect(unread.hasUnreadAccent)
 
         let idle = PresentationMapping.menuBarPresentation(
             status: "success",
@@ -62,11 +67,11 @@ struct ForgeCueAppTests {
         )
         #expect(idle.symbolName == "bell")
         #expect(idle.titleText.isEmpty)
-        #expect(!idle.isActiveAccent)
+        #expect(!idle.hasUnreadAccent)
     }
 
-    @Test("Subject icons and inline code formatting render deterministically")
-    func subjectIconAndInlineCodeFormatting() {
+    @Test("Subject symbols and inline code formatting render deterministically")
+    func subjectSymbolsAndInlineCode() {
         #expect(PresentationMapping.subjectSymbol(subjectType: "PullRequest", state: "merged") == "arrow.triangle.merge")
         #expect(PresentationMapping.subjectSymbol(subjectType: "Issue", state: "completed") == "checkmark.circle.fill")
         #expect(PresentationMapping.subjectSymbol(subjectType: "CheckSuite", state: "failure") == "xmark.seal.fill")
@@ -74,27 +79,33 @@ struct ForgeCueAppTests {
 
         let formatted = PresentationMapping.formattedTitle("Fix `Engine::shutdown` panic")
         #expect(String(formatted.characters) == "Fix Engine::shutdown panic")
+        #expect(PresentationMapping.formattedShortcut("CommandOrControl+Shift+G") == "⇧⌘G")
+        #expect(PresentationMapping.formattedShortcut("Control+Option+Shift+Command+K") == "⌃⌥⇧⌘K")
     }
 
-    @Test("AppConfigModel JSON round-trip preserves settings and filters")
-    func configModelRoundTrip() {
+    @Test("AppConfigModel and FacetCountsModel decode and round-trip losslessly")
+    func configAndFacetRoundTrip() {
         var cfg = AppConfigModel()
         cfg.settings.participating = true
         cfg.ui.language = "zh-Hans"
-        cfg.ui.designLanguage = "glass"
         cfg.platform.notificationVolume = 40
         cfg.filters.includeSearchTokens = ["org:forgecue"]
         cfg.filters.reasons = ["review_requested"]
 
-        let encoded = cfg.encodePretty()
-        let decoded = AppConfigModel.decode(from: encoded)
+        let decoded = AppConfigModel.decode(from: cfg.encodePretty())
         #expect(decoded == cfg)
+        #expect(decoded.filters.activeCount == 2)
         #expect(decoded.filters.hasActivePortableFilters)
+
+        let facets = FacetCountsModel.decode(from: #"{"reasons":{"review_requested":3,"mention":2},"states":{"open":5}}"#)
+        #expect(facets.reasons["review_requested"] == 3)
+        #expect(facets.states["open"] == 5)
     }
 
-    @Test("AppModel integrates cleanly with live in-memory FfiEngine on MainActor")
+    @Test("MainMenuBuilder installs standard macOS menus in HIG order in EN and zh-Hans")
     @MainActor
-    func appModelLiveCoreIntegration() async throws {
+    func mainMenuFollowsMacOSHigOrder() async throws {
+        _ = NSApplication.shared
         let engine = try FfiEngine(config: FfiEngineConfig(
             storageDir: nil,
             configPath: nil,
@@ -102,34 +113,80 @@ struct ForgeCueAppTests {
             inMemoryCredentials: true,
             enableBackgroundScheduler: false
         ))
-        let model = AppModel(engine: engine)
-        await model.start()
+        let store = AppStore(engine: engine)
+        let builder = MainMenuBuilder(store: store)
 
-        #expect(model.snapshot.accounts.isEmpty)
-        #expect(model.filteredNotifications.isEmpty)
-        #expect(model.useGlassDesign)
+        store.updateConfig { $0.ui.language = "en" }
+        builder.installMainMenu()
+        let enTitles = NSApp.mainMenu?.items.compactMap { $0.submenu?.title } ?? []
+        #expect(enTitles == ["ForgeCue", "File", "Edit", "View", "Notification", "Window", "Help"])
 
-        // Add valid search token via Rust Core validation
-        let err1 = model.addSearchToken(raw: "ORG:ForgeCue", exclude: false)
+        store.updateConfig { $0.ui.language = "zh-Hans" }
+        builder.refreshLanguageIfNeeded()
+        let zhTitles = NSApp.mainMenu?.items.compactMap { $0.submenu?.title } ?? []
+        #expect(zhTitles == ["ForgeCue", "文件", "编辑", "显示", "通知", "窗口", "帮助"])
+        await store.shutdown()
+    }
+
+    @Test("SettingsWindowController honors macOS HIG Preferences window contract")
+    @MainActor
+    func settingsWindowFollowsMacOSHigContract() async throws {
+        _ = NSApplication.shared
+        let engine = try FfiEngine(config: FfiEngineConfig(
+            storageDir: nil,
+            configPath: nil,
+            inMemoryStorage: true,
+            inMemoryCredentials: true,
+            enableBackgroundScheduler: false
+        ))
+        let store = AppStore(engine: engine)
+        store.updateConfig { $0.ui.language = "en" }
+
+        let controller = SettingsWindowController(store: store, onVisibilityChanged: {})
+        #expect(SettingsPane.allCases.count == 5)
+        controller.show(pane: .notifications)
+        #expect(controller.activePane == .notifications)
+        controller.close()
+        await store.shutdown()
+    }
+
+    @Test("AppStore integrates cleanly with live in-memory FfiEngine on MainActor")
+    @MainActor
+    func appStoreLiveCoreIntegration() async throws {
+        let engine = try FfiEngine(config: FfiEngineConfig(
+            storageDir: nil,
+            configPath: nil,
+            inMemoryStorage: true,
+            inMemoryCredentials: true,
+            enableBackgroundScheduler: false
+        ))
+        let store = AppStore(engine: engine)
+        await store.start()
+
+        #expect(store.snapshot.accounts.isEmpty)
+        #expect(store.visibleNotifications.isEmpty)
+        #expect(store.selectedNotification == nil)
+
+        // Core search token validation
+        let err1 = store.addSearchToken(raw: "ORG:ForgeCue", exclude: false)
         #expect(err1 == nil)
-        #expect(model.config.filters.includeSearchTokens == ["org:ForgeCue"])
-        #expect(model.hasActiveFilters)
+        #expect(store.config.filters.includeSearchTokens == ["org:ForgeCue"])
+        #expect(store.hasActiveFilters)
 
-        // Invalid search token rejected by Rust Core
-        let err2 = model.addSearchToken(raw: "invalid_qualifier:foo", exclude: false)
+        let err2 = store.addSearchToken(raw: "invalid_qualifier:foo", exclude: false)
         #expect(err2 != nil)
 
         // Language switch updates effectiveLanguage immediately
-        model.updateConfig { $0.ui.language = "zh-Hans" }
-        #expect(model.effectiveLanguage == .simplifiedChinese)
+        store.updateConfig { $0.ui.language = "zh-Hans" }
+        #expect(store.effectiveLanguage == .simplifiedChinese)
 
-        model.clearAllFilters()
-        #expect(!model.hasActiveFilters)
+        store.clearAllFilters()
+        #expect(!store.hasActiveFilters)
 
-        await model.shutdown()
+        await store.shutdown()
     }
 
-    @Test("Opt-in end-to-end screenshot capture from live local forge")
+    @Test("Opt-in end-to-end HIG screenshot capture from live local forge")
     @MainActor
     func captureRealAppScreenshotsIfRequested() async throws {
         let env = ProcessInfo.processInfo.environment
@@ -149,47 +206,51 @@ struct ForgeCueAppTests {
             inMemoryCredentials: true,
             enableBackgroundScheduler: false
         ))
-        let model = AppModel(engine: engine)
-        await model.start()
+        let store = AppStore(engine: engine)
+        await store.start()
 
-        try await model.addAccountPAT(
+        try await store.addAccountPAT(
             forge: "gitea",
             hostname: forgeUrl,
             token: "0123456789abcdef0123456789abcdef01234567",
             username: nil
         )
-        model.updateConfig {
+        store.updateConfig {
             $0.ui.language = "en"
-            $0.ui.theme = "DARK"
-            $0.ui.showAccountHeader = true
+            $0.ui.showAccountHeader = false
             $0.ui.showStatusIconColors = true
         }
-        #expect(!model.filteredNotifications.isEmpty)
+        #expect(!store.visibleNotifications.isEmpty)
+        store.selectedNotificationKey = store.visibleNotifications.first?.compositeKey
 
-        func renderView(_ route: AppRoute, appearance: NSAppearance.Name, filename: String) throws {
-            model.route = route
-            let size = NSSize(width: 520, height: 480)
-            let rootView = RootShellView(model: model)
-                .background(
-                    appearance == .darkAqua
-                        ? Color(nsColor: .windowBackgroundColor)
-                        : Color(nsColor: .windowBackgroundColor)
-                )
-            let hosting = NSHostingView(rootView: rootView)
+        func render<V: View>(
+            _ view: V,
+            size: NSSize,
+            appearance: NSAppearance.Name,
+            styleMask: NSWindow.StyleMask = [.borderless],
+            title: String = "",
+            filename: String
+        ) throws {
+            let scheme: ColorScheme = (appearance == .darkAqua) ? .dark : .light
+            let wrapped = view
+                .environment(\.colorScheme, scheme)
+                .preferredColorScheme(scheme)
+            let hosting = NSHostingView(rootView: wrapped)
             hosting.frame = NSRect(origin: .zero, size: size)
             hosting.appearance = NSAppearance(named: appearance)
 
             let window = NSWindow(
                 contentRect: NSRect(origin: .zero, size: size),
-                styleMask: [.borderless],
+                styleMask: styleMask,
                 backing: .buffered,
                 defer: false
             )
             window.isReleasedWhenClosed = false
+            window.title = title
             window.appearance = NSAppearance(named: appearance)
             window.contentView = hosting
             hosting.layoutSubtreeIfNeeded()
-            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
 
             let scale: CGFloat = 2.0
             let rep = NSBitmapImageRep(
@@ -211,8 +272,39 @@ struct ForgeCueAppTests {
             window.close()
         }
 
-        try renderView(.inbox, appearance: .darkAqua, filename: "screenshot-macos-inbox.png")
-        try renderView(.settings, appearance: .darkAqua, filename: "screenshot-macos-settings.png")
-        await model.shutdown()
+        // 1. Menu Bar Popover (Light & Dark)
+        try render(
+            MenuBarPopoverView(store: store)
+                .background(Color(nsColor: .windowBackgroundColor)),
+            size: NSSize(width: 420, height: 540),
+            appearance: .aqua,
+            filename: "screenshot-macos-popover-light.png"
+        )
+        try render(
+            MenuBarPopoverView(store: store)
+                .background(Color(nsColor: .windowBackgroundColor)),
+            size: NSSize(width: 420, height: 540),
+            appearance: .darkAqua,
+            filename: "screenshot-macos-inbox.png"
+        )
+
+        // 2. Full 3-Column Main Inbox Window (Dark)
+        try render(
+            MainInboxWindowView(store: store),
+            size: NSSize(width: 980, height: 600),
+            appearance: .darkAqua,
+            styleMask: [.borderless],
+            filename: "screenshot-macos-window.png"
+        )
+
+        // 3. Native Grouped Settings Pane (Dark)
+        try render(
+            GeneralSettingsPane(store: store),
+            size: NSSize(width: 580, height: 500),
+            appearance: .darkAqua,
+            filename: "screenshot-macos-settings.png"
+        )
+
+        await store.shutdown()
     }
 }

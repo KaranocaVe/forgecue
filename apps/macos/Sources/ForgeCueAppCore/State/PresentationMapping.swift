@@ -1,0 +1,244 @@
+import ForgeCueFFI
+import SwiftUI
+
+/// Pure presentation helpers translating Core domain values into macOS SF Symbols,
+/// dynamic semantic system colors, relative timestamps, and formatted titles.
+///
+/// Strictly honors Apple HIG (`color.md`, `accessibility.md`):
+/// - Never conveys state by color alone: every status pairs a distinct SF Symbol shape
+///   with an accessible localized label.
+/// - Uses semantic system colors rather than hard-coded RGB approximations.
+public enum PresentationMapping {
+    public struct MenuBarPresentation: Equatable, Sendable {
+        public let symbolName: String
+        public let titleText: String
+        public let hasUnreadAccent: Bool
+        public let accessibilityDescription: String
+    }
+
+    /// Priority order matching upstream semantics:
+    /// Offline > Error > Unread (Active) > Idle.
+    public static func menuBarPresentation(
+        status: String,
+        isOnline: Bool,
+        totalCount: UInt64,
+        showCount: Bool,
+        useUnreadActiveIcon: Bool,
+        language: AppLanguage = .english
+    ) -> MenuBarPresentation {
+        if !isOnline || status == "offline" {
+            return MenuBarPresentation(
+                symbolName: "wifi.slash",
+                titleText: "",
+                hasUnreadAccent: false,
+                accessibilityDescription: L10n.t("menubar.a11y.offline", language: language)
+            )
+        }
+        if status == "error" {
+            return MenuBarPresentation(
+                symbolName: "exclamationmark.triangle",
+                titleText: "",
+                hasUnreadAccent: false,
+                accessibilityDescription: L10n.t("menubar.a11y.error", language: language)
+            )
+        }
+        let title = (showCount && totalCount > 0) ? "\(totalCount)" : ""
+        if totalCount > 0 && useUnreadActiveIcon {
+            return MenuBarPresentation(
+                symbolName: "bell.badge.fill",
+                titleText: title,
+                hasUnreadAccent: true,
+                accessibilityDescription: L10n.f("menubar.a11y.unread_count", language: language, Int(totalCount))
+            )
+        }
+        let desc = totalCount > 0
+            ? L10n.f("menubar.a11y.unread_count", language: language, Int(totalCount))
+            : L10n.t("menubar.a11y.idle", language: language)
+        return MenuBarPresentation(
+            symbolName: "bell",
+            titleText: title,
+            hasUnreadAccent: false,
+            accessibilityDescription: desc
+        )
+    }
+
+    /// Distinct SF Symbol for every Forge notification subject type and state.
+    public static func subjectSymbol(subjectType: String, state: String?) -> String {
+        let st = state?.lowercased()
+        switch subjectType {
+        case "Issue":
+            switch st {
+            case "closed", "completed": return "checkmark.circle.fill"
+            case "notplanned", "not_planned", "duplicate": return "slash.circle"
+            default: return "smallcircle.filled.circle"
+            }
+        case "PullRequest":
+            switch st {
+            case "merged": return "arrow.triangle.merge"
+            case "closed": return "xmark.circle"
+            case "draft": return "doc.text"
+            case "mergequeue", "merge_queue": return "arrow.triangle.branch"
+            default: return "arrow.triangle.pull"
+            }
+        case "Discussion":
+            return st == "answered" ? "checkmark.bubble.fill" : "bubble.left.and.bubble.right"
+        case "Release":
+            return "tag.fill"
+        case "Commit":
+            return "point.topleft.down.to.point.bottomright.curvepath"
+        case "CheckSuite":
+            switch st {
+            case "success": return "checkmark.seal.fill"
+            case "failure": return "xmark.seal.fill"
+            case "cancelled", "skipped": return "stop.circle"
+            default: return "gearshape.2"
+            }
+        case "WorkflowRun":
+            return "play.circle"
+        case "AgentSessionThread":
+            return "sparkles"
+        case "RepositoryVulnerabilityAlert", "RepositoryDependabotAlertsThread", "RepositoryAdvisory":
+            return "shield.lefthalf.filled.trianglebadge.exclamationmark"
+        case "RepositoryInvitation":
+            return "envelope.badge"
+        case "GitLabTodo":
+            return "checklist"
+        case "BitbucketNotification":
+            return "tray.full"
+        default:
+            return "bell"
+        }
+    }
+
+    /// Dynamic macOS system color for notification subject state.
+    public static func subjectColor(
+        subjectType: String,
+        state: String?,
+        monochrome: Bool
+    ) -> Color {
+        if monochrome {
+            return .secondary
+        }
+        let st = state?.lowercased()
+        switch subjectType {
+        case "Issue":
+            switch st {
+            case "open", "reopened": return .green
+            case "completed": return .purple
+            case "closed": return .red
+            default: return .secondary
+            }
+        case "PullRequest":
+            switch st {
+            case "open": return .green
+            case "merged": return .purple
+            case "closed": return .red
+            case "mergequeue", "merge_queue": return .orange
+            default: return .secondary
+            }
+        case "Discussion":
+            switch st {
+            case "answered": return .green
+            case "resolved": return .purple
+            default: return .secondary
+            }
+        case "CheckSuite":
+            switch st {
+            case "success": return .green
+            case "failure": return .red
+            default: return .secondary
+            }
+        case "RepositoryVulnerabilityAlert", "RepositoryDependabotAlertsThread", "RepositoryAdvisory":
+            return .orange
+        default:
+            return .secondary
+        }
+    }
+
+    public static func forgeSymbol(_ forge: String) -> String {
+        switch forge.lowercased() {
+        case "github": return "chevron.left.forwardslash.chevron.right"
+        case "gitlab": return "flame"
+        case "gitea": return "server.rack"
+        case "bitbucket": return "shippingbox"
+        default: return "globe"
+        }
+    }
+
+    public static func forgeDisplayName(_ forge: String) -> String {
+        switch forge.lowercased() {
+        case "github": return "GitHub"
+        case "gitlab": return "GitLab"
+        case "gitea": return "Gitea / Forgejo"
+        case "bitbucket": return "Bitbucket Cloud"
+        default: return forge.capitalized
+        }
+    }
+
+    /// Parse ISO-8601 timestamp into localized abbreviated relative time (e.g., "3m ago" / "3分钟前").
+    public static func relativeTime(fromIso iso: String, language: AppLanguage) -> String {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let date = fractional.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
+        guard let date else { return "" }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .abbreviated
+        formatter.locale = language.locale
+        return formatter.localizedString(for: date, relativeTo: Date())
+    }
+
+    /// Format inline `` `code` `` spans in notification titles using SF Mono.
+    public static func formattedTitle(_ title: String, baseFont: Font = .body) -> AttributedString {
+        var result = AttributedString()
+        let parts = title.split(separator: "`", omittingEmptySubsequences: false)
+        for (idx, part) in parts.enumerated() {
+            var segment = AttributedString(String(part))
+            if idx % 2 == 1 && idx < parts.count - 1 {
+                segment.font = .system(.callout, design: .monospaced)
+                segment.backgroundColor = Color(nsColor: .quaternaryLabelColor).opacity(0.35)
+            } else {
+                segment.font = baseFont
+            }
+            result.append(segment)
+        }
+        return result
+    }
+
+    /// Parse a 6-character hex color from a Forge label (fallback: accent color).
+    public static func labelSwatchColor(_ hex: String) -> Color {
+        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        guard cleaned.count == 6, let val = UInt64(cleaned, radix: 16) else { return .accentColor }
+        let r = Double((val >> 16) & 0xFF) / 255.0
+        let g = Double((val >> 8) & 0xFF) / 255.0
+        let b = Double(val & 0xFF) / 255.0
+        return Color(red: r, green: g, blue: b)
+    }
+
+    public static func reactionEmoji(for content: String) -> String {
+        switch content.lowercased() {
+        case "thumbsup", "thumbs_up", "+1": return "👍"
+        case "thumbsdown", "thumbs_down", "-1": return "👎"
+        case "laugh": return "😄"
+        case "hooray": return "🎉"
+        case "confused": return "😕"
+        case "heart": return "❤️"
+        case "rocket": return "🚀"
+        case "eyes": return "👀"
+        default: return "✨"
+        }
+    }
+
+    /// Formats a portable accelerator string (e.g. `CommandOrControl+Shift+G`) using
+    /// standard macOS modifier symbol ordering (`⌃⌥⇧⌘` per `keyboards.md › Custom keyboard shortcuts`).
+    public static func formattedShortcut(_ accelerator: String) -> String {
+        let parts = accelerator.split(separator: "+").map(String.init)
+        guard let key = parts.last, !key.isEmpty else { return accelerator }
+        let mods = Set(parts.dropLast().map { $0.lowercased() })
+        var out = ""
+        if mods.contains("control") || mods.contains("ctrl") { out += "⌃" }
+        if mods.contains("option") || mods.contains("alt") { out += "⌥" }
+        if mods.contains("shift") { out += "⇧" }
+        if mods.contains("commandorcontrol") || mods.contains("command") || mods.contains("cmd") { out += "⌘" }
+        return out + key.uppercased()
+    }
+}

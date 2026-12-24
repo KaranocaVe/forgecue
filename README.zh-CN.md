@@ -36,7 +36,7 @@ ForgeCue 不是 Electron 或 WebView 客户端。它将全部 Forge 适配、并
   <img src="assets/screenshot-macos-settings.png" width="48%" alt="ForgeCue macOS 原生设置" />
 </p>
 
-*截图直接渲染自实际运行的 SwiftUI + AppKit `RootShellView`，由 `ForgeCueFFI` 与 Rust Core 端到端实时驱动。*
+*截图直接渲染自严格遵循 Apple HIG 的原生 SwiftUI + AppKit 界面（`MenuBarPopoverView` 与 `GeneralSettingsPane`），由 `ForgeCueFFI` 与 Rust Core 端到端实时驱动。*
 
 ## 核心能力
 
