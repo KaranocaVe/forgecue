@@ -3,30 +3,54 @@ import ForgeCueFFI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Container switching between the 5 fixed macOS Preferences toolbar panes.
-public struct SettingsRootView: View {
+/// Pure SwiftUI macOS Settings Window (`Settings` scene with `TabView`).
+///
+/// Directly modeled on macOS 27 Apple Mail Settings (`03_mail_welcome`, `10_mail_signatures`,
+/// `24_mail_privacy`) and `settings.md › Desktop (macOS)`:
+/// - macOS 26/27 automatically renders the floating Liquid Glass active tab pill,
+///   updates the window title to match the active pane, dims minimize/maximize buttons,
+///   and remembers the last viewed pane.
+/// - Respects systemwide Dark Mode and Increase Contrast without redundant toggles (`dark-mode.md`).
+public struct SettingsWindowView: View {
     @Bindable var store: AppStore
-    let activePane: SettingsPane
 
-    public init(store: AppStore, activePane: SettingsPane) {
+    public init(store: AppStore) {
         self.store = store
-        self.activePane = activePane
     }
 
     public var body: some View {
-        Group {
-            switch activePane {
-            case .general:
-                GeneralSettingsPane(store: store)
-            case .notifications:
-                NotificationsSettingsPane(store: store)
-            case .filters:
-                FiltersSettingsPane(store: store)
-            case .accounts:
-                AccountsSettingsPane(store: store)
-            case .advanced:
-                AdvancedSettingsPane(store: store)
-            }
+        let lang = store.effectiveLanguage
+
+        TabView(selection: $store.selectedSettingsPane) {
+            GeneralSettingsPane(store: store)
+                .tabItem {
+                    Label(SettingsPane.general.title(language: lang), systemImage: SettingsPane.general.symbolName)
+                }
+                .tag(SettingsPane.general)
+
+            NotificationsSettingsPane(store: store)
+                .tabItem {
+                    Label(SettingsPane.notifications.title(language: lang), systemImage: SettingsPane.notifications.symbolName)
+                }
+                .tag(SettingsPane.notifications)
+
+            FiltersSettingsPane(store: store)
+                .tabItem {
+                    Label(SettingsPane.filters.title(language: lang), systemImage: SettingsPane.filters.symbolName)
+                }
+                .tag(SettingsPane.filters)
+
+            AccountsSettingsView(store: store)
+                .tabItem {
+                    Label(SettingsPane.accounts.title(language: lang), systemImage: SettingsPane.accounts.symbolName)
+                }
+                .tag(SettingsPane.accounts)
+
+            AdvancedSettingsPane(store: store)
+                .tabItem {
+                    Label(SettingsPane.advanced.title(language: lang), systemImage: SettingsPane.advanced.symbolName)
+                }
+                .tag(SettingsPane.advanced)
         }
         .sheet(
             isPresented: Binding(
@@ -318,7 +342,7 @@ public struct FiltersSettingsPane: View {
                 Section(L10n.t("filters.accounts", language: lang)) {
                     ForEach(store.snapshot.accounts, id: \.id) { acct in
                         Toggle(
-                            "@\(acct.login) (\(acct.hostname))",
+                            "@\(acct.login) (\(PresentationMapping.displayHost(acct.hostname)))",
                             isOn: Binding(
                                 get: { store.localAccountFilters.contains(acct.id) },
                                 set: { _ in store.toggleLocalAccountFilter(acct.id) }
@@ -456,11 +480,7 @@ public struct FiltersSettingsPane: View {
             }
 
             if !tokens.isEmpty {
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 120), spacing: 6, alignment: .leading)],
-                    alignment: .leading,
-                    spacing: 6
-                ) {
+                FlowLayout(spacing: 6, lineSpacing: 6) {
                     ForEach(tokens, id: \.self) { tok in
                         HStack(spacing: 4) {
                             Text(tok)
@@ -481,8 +501,8 @@ public struct FiltersSettingsPane: View {
                             .buttonStyle(.borderless)
                             .accessibilityLabel(L10n.f("action.remove_token", language: lang, tok))
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3.5)
                         .background(
                             (exclude ? Color.red : Color.accentColor).opacity(0.14),
                             in: Capsule()
@@ -512,7 +532,7 @@ public struct FiltersSettingsPane: View {
         keyPath: WritableKeyPath<AppConfigModel, [String]>
     ) -> some View {
         LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 150), spacing: 8, alignment: .leading)],
+            columns: [GridItem(.adaptive(minimum: 155), spacing: 8, alignment: .leading)],
             alignment: .leading,
             spacing: 6
         ) {
@@ -642,7 +662,7 @@ public struct AdvancedSettingsPane: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 580, height: 470)
+        .frame(width: 580, height: 480)
         .alert(L10n.t("alert.full_reset.title", language: lang), isPresented: $confirmFullReset) {
             Button(L10n.t("action.cancel", language: lang), role: .cancel) {}
             Button(L10n.t("alert.full_reset.confirm", language: lang), role: .destructive) {

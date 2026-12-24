@@ -2,12 +2,12 @@ import ForgeCueFFI
 import SwiftUI
 
 /// Pure presentation helpers translating Core domain values into macOS SF Symbols,
-/// dynamic semantic system colors, relative timestamps, and formatted titles.
+/// semantic system colors, relative timestamps, avatar monograms, and clean typography.
 ///
-/// Strictly honors Apple HIG (`color.md`, `accessibility.md`):
+/// Strictly honors Apple HIG (`color.md`, `accessibility.md`, `typography.md`):
 /// - Never conveys state by color alone: every status pairs a distinct SF Symbol shape
 ///   with an accessible localized label.
-/// - Uses semantic system colors rather than hard-coded RGB approximations.
+/// - Uses semantic system colors that automatically adapt to Light, Dark, and Increased Contrast.
 public enum PresentationMapping {
     public struct MenuBarPresentation: Equatable, Sendable {
         public let symbolName: String
@@ -75,7 +75,7 @@ public enum PresentationMapping {
         case "PullRequest":
             switch st {
             case "merged": return "arrow.triangle.merge"
-            case "closed": return "xmark.circle"
+            case "closed": return "xmark.circle.fill"
             case "draft": return "doc.text"
             case "mergequeue", "merge_queue": return "arrow.triangle.branch"
             default: return "arrow.triangle.pull"
@@ -94,17 +94,17 @@ public enum PresentationMapping {
             default: return "gearshape.2"
             }
         case "WorkflowRun":
-            return "play.circle"
+            return "play.circle.fill"
         case "AgentSessionThread":
             return "sparkles"
         case "RepositoryVulnerabilityAlert", "RepositoryDependabotAlertsThread", "RepositoryAdvisory":
             return "shield.lefthalf.filled.trianglebadge.exclamationmark"
         case "RepositoryInvitation":
-            return "envelope.badge"
+            return "envelope.badge.fill"
         case "GitLabTodo":
             return "checklist"
         case "BitbucketNotification":
-            return "tray.full"
+            return "tray.full.fill"
         default:
             return "bell"
         }
@@ -140,14 +140,20 @@ public enum PresentationMapping {
             switch st {
             case "answered": return .green
             case "resolved": return .purple
-            default: return .secondary
+            default: return .indigo
             }
+        case "Release":
+            return .blue
         case "CheckSuite":
             switch st {
             case "success": return .green
             case "failure": return .red
-            default: return .secondary
+            default: return .orange
             }
+        case "WorkflowRun":
+            return .blue
+        case "AgentSessionThread":
+            return .indigo
         case "RepositoryVulnerabilityAlert", "RepositoryDependabotAlertsThread", "RepositoryAdvisory":
             return .orange
         default:
@@ -158,10 +164,21 @@ public enum PresentationMapping {
     public static func forgeSymbol(_ forge: String) -> String {
         switch forge.lowercased() {
         case "github": return "chevron.left.forwardslash.chevron.right"
-        case "gitlab": return "flame"
+        case "gitlab": return "flame.fill"
         case "gitea": return "server.rack"
-        case "bitbucket": return "shippingbox"
+        case "bitbucket": return "shippingbox.fill"
         default: return "globe"
+        }
+    }
+
+    /// Semantic Apple system tint per Forge for rounded account icon badges.
+    public static func forgeTint(_ forge: String) -> Color {
+        switch forge.lowercased() {
+        case "github": return .indigo
+        case "gitlab": return .orange
+        case "gitea": return .green
+        case "bitbucket": return .blue
+        default: return .gray
         }
     }
 
@@ -173,6 +190,45 @@ public enum PresentationMapping {
         case "bitbucket": return "Bitbucket Cloud"
         default: return forge.capitalized
         }
+    }
+
+    /// Clean user-facing hostname stripping redundant `http://` or `https://` prefixes.
+    public static func displayHost(_ hostname: String) -> String {
+        var host = hostname.trimmingCharacters(in: .whitespacesAndNewlines)
+        if host.hasPrefix("https://") {
+            host = String(host.dropFirst("https://".count))
+        } else if host.hasPrefix("http://") {
+            host = String(host.dropFirst("http://".count))
+        }
+        while host.hasSuffix("/") {
+            host.removeLast()
+        }
+        return host
+    }
+
+    /// Deterministic soft semantic avatar tint derived from handle/owner name.
+    public static func avatarTint(for seed: String) -> Color {
+        let palette: [Color] = [.blue, .indigo, .purple, .teal, .mint, .orange, .pink, .cyan]
+        var hash: UInt64 = 5381
+        for byte in seed.utf8 {
+            hash = ((hash << 5) &+ hash) &+ UInt64(byte)
+        }
+        return palette[Int(hash % UInt64(palette.count))]
+    }
+
+    /// Clean 1–2 letter monogram for circular avatar fallbacks.
+    public static func initials(for name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "?" }
+        let cleaned = trimmed.hasPrefix("@") ? String(trimmed.dropFirst()) : trimmed
+        let parts = cleaned.split { $0 == " " || $0 == "-" || $0 == "_" || $0 == "." || $0 == "/" }
+        if parts.count >= 2,
+           let a = parts[0].first,
+           let b = parts[1].first
+        {
+            return "\(a)\(b)".uppercased()
+        }
+        return String(cleaned.prefix(2)).uppercased()
     }
 
     /// Parse ISO-8601 timestamp into localized abbreviated relative time (e.g., "3m ago" / "3分钟前").
@@ -187,15 +243,32 @@ public enum PresentationMapping {
         return formatter.localizedString(for: date, relativeTo: Date())
     }
 
-    /// Format inline `` `code` `` spans in notification titles using SF Mono.
-    public static func formattedTitle(_ title: String, baseFont: Font = .body) -> AttributedString {
+    /// Format ISO-8601 timestamp for the Detail Reader header (e.g., "Dec 24, 2026 at 10:15 PM").
+    public static func formattedDateTime(fromIso iso: String, language: AppLanguage) -> String {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let date = fractional.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
+        guard let date else { return "" }
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        formatter.locale = language.locale
+        return formatter.string(from: date)
+    }
+
+    /// Format inline `` `code` `` spans in notification titles using clean SF Mono without background boxes.
+    public static func formattedTitle(
+        _ title: String,
+        baseFont: Font = .body,
+        codeFont: Font? = nil
+    ) -> AttributedString {
         var result = AttributedString()
+        let mono = codeFont ?? baseFont.monospaced()
         let parts = title.split(separator: "`", omittingEmptySubsequences: false)
         for (idx, part) in parts.enumerated() {
             var segment = AttributedString(String(part))
             if idx % 2 == 1 && idx < parts.count - 1 {
-                segment.font = .system(.callout, design: .monospaced)
-                segment.backgroundColor = Color(nsColor: .quaternaryLabelColor).opacity(0.35)
+                segment.font = mono
             } else {
                 segment.font = baseFont
             }

@@ -1,15 +1,24 @@
+import AppKit
 import ForgeCueFFI
 import SwiftUI
 
-/// Focused, airy native macOS Menu Bar Popover (`popovers.md › Best practices`).
+/// Genuine macOS 26/27 Liquid Glass Menu Bar Window (`MenuBarExtra(..., style: .window)`).
 ///
-/// Single purpose: rapid 3-second glance and notification triage.
-/// - No Electron-style vertical sidebar rail, no nested popovers, no Settings wall crammed inside.
-/// - Standard native `NSSearchField`, native `List` with swipe actions & context menus,
-///   inline row disclosure for details, and direct triggers to open the full Inbox Window (`⌘1`)
-///   or dedicated macOS Settings window (`⌘,`).
-public struct MenuBarPopoverView: View {
+/// Modeled directly on Apple's macOS 27 floating panels (`35_spotlight`, `43_control-center`,
+/// `14_share-popover`, `popovers.md`):
+/// - NEVER paints an opaque `windowBackgroundColor` over the Liquid Glass surface (respects
+///   `accessibilityReduceTransparency` automatically when opaque fallback is needed).
+/// - Floating header with unified `GlassEffectContainer` circular `.buttonStyle(.glass)` controls
+///   on macOS 26+ (Filter button adopts vivid accent fill when active, matching `05_mail_search`).
+/// - Pure SwiftUI capsule search bar + native segmented scope picker (`All` · `Unread` · `Reviews`).
+/// - Scrollable transparent-background Mail-style notification list with inline expandable triage tray
+///   (zero nested popovers, zero vertical icon rail, zero bottom critical bar).
+public struct MenuBarInboxView: View {
     @Bindable var store: AppStore
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var isSearchFocused: Bool
 
     public init(store: AppStore) {
         self.store = store
@@ -20,32 +29,66 @@ public struct MenuBarPopoverView: View {
         let items = store.popoverNotifications()
 
         VStack(spacing: 0) {
-            // Top functional header (no opaque color background; respects native NSPopover vibrancy)
+            // Floating Header Controls
             headerBar(lang: lang)
 
+            // Search + Quick Scope Controls (when signed in)
             if !store.snapshot.accounts.isEmpty {
-                NativeSearchField(
-                    text: $store.searchText,
-                    placeholder: L10n.t("search.placeholder", language: lang),
-                    focusRequestToken: store.searchFocusRequestToken
+                VStack(spacing: 8) {
+                    capsuleSearchBar(lang: lang)
+
+                    Picker(
+                        "",
+                        selection: $store.popoverScope
+                    ) {
+                        ForEach(PopoverScope.allCases) { scope in
+                            Text(scope.title(language: lang)).tag(scope)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(maxWidth: .infinity)
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 10)
+            }
+
+            // Contextual Apple Mail Capsule Banners (progressive disclosure)
+            if store.needsSsoBanner {
+                ContextualCapsuleBanner(
+                    symbolName: "lock.shield.fill",
+                    tint: .orange,
+                    message: L10n.t("banner.sso_required", language: lang),
+                    actionTitle: L10n.t("settings.pane.accounts", language: lang),
+                    onAction: { store.openSettings(pane: .accounts) },
+                    onDismiss: { store.dismissedSsoBanner = true }
                 )
-                .frame(height: 28)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 14)
                 .padding(.bottom, 8)
             }
 
-            // Contextual status banners (progressive disclosure — only rendered when needed)
-            contextualBanners(lang: lang)
+            if let err = store.lastErrorMessage {
+                ContextualCapsuleBanner(
+                    symbolName: "exclamationmark.triangle.fill",
+                    tint: .red,
+                    message: err,
+                    onDismiss: { store.lastErrorMessage = nil }
+                )
+                .padding(.horizontal, 14)
+                .padding(.bottom, 8)
+            }
 
             Divider()
+                .opacity(0.6)
 
-            // Main content area
+            // Scrollable Notification Content Layer (zero glass on content rows!)
             contentArea(items: items, lang: lang)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .forgeCueScrollEdgeTop()
 
             if let message = store.transientStatusMessage {
                 Divider()
+                    .opacity(0.6)
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(.green)
@@ -54,12 +97,21 @@ public struct MenuBarPopoverView: View {
                         .foregroundStyle(.secondary)
                     Spacer()
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
             }
         }
-        .frame(width: 420, height: 540)
+        .frame(width: 400, height: 540)
+        .background(reduceTransparency ? Color(nsColor: .windowBackgroundColor) : Color.clear)
+        .onAppear {
+            store.handleSurfaceFocused()
+        }
+        .onChange(of: store.searchFocusRequestToken) { _, _ in
+            isSearchFocused = true
+        }
     }
+
+    // MARK: - Floating Liquid Glass Header
 
     private func headerBar(lang: AppLanguage) -> some View {
         HStack(spacing: 8) {
@@ -72,8 +124,13 @@ public struct MenuBarPopoverView: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
-                    .background(Color(nsColor: .quaternaryLabelColor).opacity(0.35), in: Capsule())
-                    .accessibilityLabel(L10n.f("menubar.a11y.unread_count", language: lang, Int(store.snapshot.unreadCount)))
+                    .background(
+                        Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08),
+                        in: Capsule()
+                    )
+                    .accessibilityLabel(
+                        L10n.f("menubar.a11y.unread_count", language: lang, Int(store.snapshot.unreadCount))
+                    )
             }
 
             if store.syncProgress.inProgress {
@@ -84,182 +141,196 @@ public struct MenuBarPopoverView: View {
 
             Spacer()
 
-            if !store.snapshot.accounts.isEmpty {
-                // Quick Filter & View Menu
-                Menu {
-                    Toggle(
-                        L10n.t("menu.participating_only", language: lang),
-                        isOn: Binding(
-                            get: { store.config.settings.participating },
-                            set: { _ in store.toggleParticipating() }
+            HStack(spacing: 4) {
+                if !store.snapshot.accounts.isEmpty {
+                    Menu {
+                        Toggle(
+                            L10n.t("menu.participating_only", language: lang),
+                            isOn: Binding(
+                                get: { store.config.settings.participating },
+                                set: { _ in store.toggleParticipating() }
+                            )
                         )
-                    )
 
-                    Picker(
-                        L10n.t("menu.group_by", language: lang),
-                        selection: Binding(
-                            get: { store.config.ui.groupBy },
-                            set: { val in store.updateConfig { $0.ui.groupBy = val } }
-                        )
-                    ) {
-                        Text(L10n.t("grouping.repository", language: lang)).tag("REPOSITORY")
-                        Text(L10n.t("grouping.date", language: lang)).tag("DATE")
-                    }
+                        Picker(
+                            L10n.t("menu.group_by", language: lang),
+                            selection: Binding(
+                                get: { store.config.ui.groupBy },
+                                set: { val in store.updateConfig { $0.ui.groupBy = val } }
+                            )
+                        ) {
+                            Text(L10n.t("grouping.repository", language: lang)).tag("REPOSITORY")
+                            Text(L10n.t("grouping.date", language: lang)).tag("DATE")
+                        }
 
-                    if store.snapshot.accounts.count > 1 {
-                        Section(L10n.t("filters.accounts", language: lang)) {
-                            ForEach(store.snapshot.accounts, id: \.id) { acct in
-                                Toggle(
-                                    "@\(acct.login) (\(acct.hostname))",
-                                    isOn: Binding(
-                                        get: { store.localAccountFilters.contains(acct.id) },
-                                        set: { _ in store.toggleLocalAccountFilter(acct.id) }
+                        if store.snapshot.accounts.count > 1 {
+                            Section(L10n.t("filters.accounts", language: lang)) {
+                                ForEach(store.snapshot.accounts, id: \.id) { acct in
+                                    Toggle(
+                                        "@\(acct.login) (\(PresentationMapping.displayHost(acct.hostname)))",
+                                        isOn: Binding(
+                                            get: { store.localAccountFilters.contains(acct.id) },
+                                            set: { _ in store.toggleLocalAccountFilter(acct.id) }
+                                        )
                                     )
-                                )
+                                }
                             }
                         }
+
+                        Divider()
+
+                        Button(L10n.t("menu.manage_filters", language: lang)) {
+                            store.openSettings(pane: .filters)
+                        }
+
+                        if store.hasActiveFilters {
+                            Button(L10n.t("filters.clear_all", language: lang)) {
+                                store.clearAllFilters()
+                            }
+                        }
+                    } label: {
+                        Image(systemName: store.hasActiveFilters
+                            ? "line.3.horizontal.decrease.circle.fill"
+                            : "line.3.horizontal.decrease")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(store.hasActiveFilters ? Color.accentColor : Color.secondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help(L10n.t("nav.filters", language: lang))
+                    .accessibilityLabel(L10n.t("nav.filters", language: lang))
+
+                    Button {
+                        Task { await store.refreshNow(force: true) }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(store.syncProgress.inProgress)
+                    .help(L10n.t("action.refresh", language: lang))
+                    .accessibilityLabel(L10n.t("action.refresh", language: lang))
+                }
+
+                Button {
+                    store.onOpenMainWindow?()
+                } label: {
+                    Image(systemName: "macwindow")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .help(L10n.t("action.open_window", language: lang))
+                .accessibilityLabel(L10n.t("action.open_window", language: lang))
+
+                Menu {
+                    if !store.snapshot.accounts.isEmpty {
+                        Button {
+                            Task { await store.markAllRead() }
+                        } label: {
+                            Label(L10n.t("action.mark_all_read", language: lang), systemImage: "checkmark.circle")
+                        }
+                        .disabled(store.snapshot.unreadCount == 0)
+
+                        Button {
+                            store.openAccountWebShortcut("notifications")
+                        } label: {
+                            Label(L10n.t("menu.open_web_notifications", language: lang), systemImage: "safari")
+                        }
+
+                        Divider()
+                    }
+
+                    Button {
+                        store.openSettings(pane: .accounts)
+                    } label: {
+                        Label(L10n.t("settings.pane.accounts", language: lang), systemImage: "person.crop.circle")
+                    }
+
+                    Button {
+                        store.openSettings(pane: nil)
+                    } label: {
+                        Label(L10n.t("menu.settings", language: lang), systemImage: "gearshape")
                     }
 
                     Divider()
 
-                    Button(L10n.t("menu.manage_filters", language: lang)) {
-                        store.onOpenSettings?(.filters)
-                    }
-
-                    if store.hasActiveFilters {
-                        Button(L10n.t("filters.clear_all", language: lang)) {
-                            store.clearAllFilters()
-                        }
+                    Button {
+                        NSApp.terminate(nil)
+                    } label: {
+                        Label(L10n.t("menu.quit", language: lang), systemImage: "power")
                     }
                 } label: {
-                    Image(systemName: store.hasActiveFilters
-                        ? "line.3.horizontal.decrease.circle.fill"
-                        : "line.3.horizontal.decrease.circle")
-                        .foregroundStyle(store.hasActiveFilters ? Color.accentColor : Color.secondary)
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .frame(width: 26, height: 26)
-                .help(L10n.t("nav.filters", language: lang))
-                .accessibilityLabel(L10n.t("nav.filters", language: lang))
-
-                Button {
-                    Task { await store.refreshNow(force: true) }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .frame(width: 24, height: 24)
-                }
-                .buttonStyle(.borderless)
-                .disabled(store.syncProgress.inProgress)
-                .help(L10n.t("action.refresh", language: lang))
-                .accessibilityLabel(L10n.t("action.refresh", language: lang))
+                .help(L10n.t("menu.more", language: lang))
+                .accessibilityLabel(L10n.t("menu.more", language: lang))
             }
-
-            Button {
-                store.onOpenMainWindow?()
-            } label: {
-                Image(systemName: "macwindow")
-                    .frame(width: 24, height: 24)
-            }
-            .buttonStyle(.borderless)
-            .help(L10n.t("action.open_window", language: lang))
-            .accessibilityLabel(L10n.t("action.open_window", language: lang))
-
-            Menu {
-                if !store.snapshot.accounts.isEmpty {
-                    Button {
-                        Task { await store.markAllRead() }
-                    } label: {
-                        Label(L10n.t("action.mark_all_read", language: lang), systemImage: "checkmark.circle")
-                    }
-                    .disabled(store.snapshot.unreadCount == 0)
-
-                    Button {
-                        store.openAccountWebShortcut("notifications")
-                    } label: {
-                        Label(L10n.t("menu.open_web_notifications", language: lang), systemImage: "safari")
-                    }
-
-                    Divider()
-                }
-
-                Button {
-                    store.onOpenSettings?(.accounts)
-                } label: {
-                    Label(L10n.t("settings.pane.accounts", language: lang), systemImage: "person.crop.circle")
-                }
-
-                Button {
-                    store.onOpenSettings?(nil)
-                } label: {
-                    Label(L10n.t("menu.settings", language: lang), systemImage: "gearshape")
-                }
-
-                Divider()
-
-                Button {
-                    NSApp.terminate(nil)
-                } label: {
-                    Label(L10n.t("menu.quit", language: lang), systemImage: "power")
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .frame(width: 24, height: 24)
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help(L10n.t("menu.more", language: lang))
-            .accessibilityLabel(L10n.t("menu.more", language: lang))
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 10)
-        .padding(.bottom, 8)
+        .padding(.horizontal, 14)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
     }
 
-    @ViewBuilder
-    private func contextualBanners(lang: AppLanguage) -> some View {
-        if store.snapshot.accountNotifications.contains(where: { $0.ssoRequired }) {
-            HStack(spacing: 8) {
-                Image(systemName: "lock.shield")
-                    .foregroundStyle(.orange)
-                Text(L10n.t("banner.sso_required", language: lang))
-                    .font(.subheadline)
-                Spacer()
-                Button(L10n.t("settings.pane.accounts", language: lang)) {
-                    store.onOpenSettings?(.accounts)
-                }
-                .buttonStyle(.link)
-                .font(.subheadline)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(Color.orange.opacity(0.10))
-        }
+    // MARK: - Native Pure SwiftUI Capsule Search Bar
 
-        if let err = store.lastErrorMessage {
-            HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-                Text(err)
-                    .font(.subheadline)
-                    .lineLimit(2)
-                Spacer()
+    private func capsuleSearchBar(lang: AppLanguage) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(.secondary)
+
+            TextField(
+                L10n.t("search.placeholder", language: lang),
+                text: $store.searchText
+            )
+            .textFieldStyle(.plain)
+            .font(.callout)
+            .focused($isSearchFocused)
+
+            if !store.searchText.isEmpty {
                 Button {
-                    store.lastErrorMessage = nil
+                    store.searchText = ""
                 } label: {
-                    Image(systemName: "xmark")
-                        .font(.caption)
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .accessibilityLabel(L10n.t("action.dismiss", language: lang))
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(Color.orange.opacity(0.10))
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(
+            Color.primary.opacity(colorScheme == .dark ? 0.09 : 0.06),
+            in: Capsule()
+        )
+        .overlay(
+            Capsule()
+                .strokeBorder(
+                    isSearchFocused ? Color.accentColor.opacity(0.7) : Color.primary.opacity(0.08),
+                    lineWidth: isSearchFocused ? 1.5 : 0.5
+                )
+        )
     }
+
+    // MARK: - Content States & List
 
     @ViewBuilder
     private func contentArea(items: [FfiNotification], lang: AppLanguage) -> some View {
@@ -270,7 +341,7 @@ public struct MenuBarPopoverView: View {
                 Text(L10n.t("empty.welcome.subtitle", language: lang))
             } actions: {
                 Button(L10n.t("accounts.add_button", language: lang)) {
-                    store.onOpenSettings?(.accounts)
+                    store.openSettings(pane: .accounts)
                     store.presentingAddAccountForge = "github"
                 }
                 .buttonStyle(.borderedProminent)
@@ -293,7 +364,7 @@ public struct MenuBarPopoverView: View {
             } actions: {
                 if globalErr.kind == "BAD_CREDENTIALS" || globalErr.kind == "MISSING_SCOPES" {
                     Button(L10n.t("settings.pane.accounts", language: lang)) {
-                        store.onOpenSettings?(.accounts)
+                        store.openSettings(pane: .accounts)
                     }
                     .buttonStyle(.borderedProminent)
                 } else {
@@ -311,7 +382,7 @@ public struct MenuBarPopoverView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if items.isEmpty {
-            if store.hasActiveFilters {
+            if store.hasActiveFilters || store.popoverScope != .all {
                 ContentUnavailableView {
                     Label(L10n.t("empty.no_matches.title", language: lang), systemImage: "magnifyingglass")
                 } description: {
@@ -345,8 +416,9 @@ public struct MenuBarPopoverView: View {
                 if !acctItems.isEmpty || bucket?.error != nil {
                     if showAccountHeader {
                         accountHeader(account: account, count: acctItems.count)
-                            .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 2, trailing: 12))
+                            .listRowInsets(EdgeInsets(top: 8, leading: 14, bottom: 2, trailing: 14))
                             .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
                     }
 
                     if !store.collapsedAccountIds.contains(account.id) {
@@ -357,6 +429,7 @@ public struct MenuBarPopoverView: View {
                             )
                             .font(.subheadline)
                             .foregroundStyle(.red)
+                            .listRowBackground(Color.clear)
                         } else if store.config.ui.groupBy == "REPOSITORY" {
                             let repoOrder = orderedRepoNames(acctItems)
                             let byRepo = Dictionary(grouping: acctItems, by: \.repoFullName)
@@ -389,6 +462,7 @@ public struct MenuBarPopoverView: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
     }
 
     private func popoverRow(notif: FfiNotification, account: FfiAccount, showInlineRepo: Bool) -> some View {
@@ -400,11 +474,14 @@ public struct MenuBarPopoverView: View {
             actionFailure: store.actionFailure(for: notif.compositeKey),
             showInlineRepo: showInlineRepo,
             isCompactPopover: true,
+            isSelected: false,
             isExpanded: isExpanded,
             onToggleExpand: {
                 store.expandedPopoverNotificationKey = isExpanded ? nil : notif.compositeKey
             }
         )
+        .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 12))
+        .listRowBackground(Color.clear)
         .onTapGesture {
             Task { await store.openNotification(accountId: notif.accountId, notificationId: notif.id) }
         }
@@ -414,22 +491,18 @@ public struct MenuBarPopoverView: View {
         let collapsed = store.collapsedAccountIds.contains(account.id)
         return HStack(spacing: 6) {
             Button {
-                if collapsed {
-                    store.collapsedAccountIds.remove(account.id)
-                } else {
-                    store.collapsedAccountIds.insert(account.id)
-                }
+                toggleCollapse(&store.collapsedAccountIds, id: account.id)
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: collapsed ? "chevron.right" : "chevron.down")
-                        .font(.caption)
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Image(systemName: PresentationMapping.forgeSymbol(account.forge))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     Text("@\(account.login)")
                         .font(.subheadline.weight(.semibold))
-                    Text("· \(account.hostname)")
+                    Text("· \(PresentationMapping.displayHost(account.hostname))")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -454,23 +527,19 @@ public struct MenuBarPopoverView: View {
 
         return HStack(spacing: 6) {
             Button {
-                if collapsed {
-                    store.collapsedRepoKeys.remove(repoKey)
-                } else {
-                    store.collapsedRepoKeys.insert(repoKey)
-                }
+                toggleCollapse(&store.collapsedRepoKeys, id: repoKey)
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: collapsed ? "chevron.right" : "chevron.down")
-                        .font(.caption)
+                        .font(.caption2.weight(.semibold))
                         .foregroundStyle(.tertiary)
                     Text(repoName)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                     Text("\(repoItems.count)")
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.tertiary)
                 }
             }
             .buttonStyle(.plain)
@@ -501,6 +570,24 @@ public struct MenuBarPopoverView: View {
             }
         }
         .padding(.vertical, 2)
+    }
+
+    private func toggleCollapse(_ set: inout Set<String>, id: String) {
+        if reduceMotion {
+            if set.contains(id) {
+                set.remove(id)
+            } else {
+                set.insert(id)
+            }
+        } else {
+            withAnimation(.snappy(duration: 0.18)) {
+                if set.contains(id) {
+                    set.remove(id)
+                } else {
+                    set.insert(id)
+                }
+            }
+        }
     }
 
     private func orderedRepoNames(_ items: [FfiNotification]) -> [String] {

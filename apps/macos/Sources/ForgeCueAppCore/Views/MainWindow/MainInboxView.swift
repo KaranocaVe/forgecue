@@ -1,15 +1,17 @@
 import ForgeCueFFI
 import SwiftUI
 
-/// Full resizable native macOS Main Window modeled after Apple Mail (`NavigationSplitView`).
+/// Full resizable pure SwiftUI 3-column Main Inbox Window modeled directly on macOS 27 Apple Mail
+/// (`22_mail_switch-to-mail`, `04_mail_welcome`, `05_mail_search`, `18_mail`).
 ///
-/// Strictly follows Apple HIG:
-/// - `sidebars.md`: At most 2 levels, toggleable, no critical controls pinned to the bottom.
-/// - `toolbars.md`: Concise view title (never the app name), logical groups, `Label` items,
-///   no opaque custom toolbar background, native `.searchable(placement: .toolbar)` trailing search.
-/// - `lists-and-tables.md`: Native `List(selection:)` with keyboard selection (`↑`/`↓`), Return to open,
-///   swipe actions, and contextual menus.
-public struct MainInboxWindowView: View {
+/// Key Apple macOS 27 fidelity guarantees:
+/// - Detached floating Liquid Glass sidebar (`NavigationSplitView` + `.listStyle(.sidebar)`),
+///   whisper-quiet accent icons with one intentional semantic highlight (orange for Review Requests).
+/// - Toolbar title + dynamic subtitle (`12 notifications, 5 unread`), logical fused glass toolbar groups
+///   (List controls, Selection Triage, Open/Copy), and trailing `.searchable(placement: .toolbar)`.
+/// - Expanding Apple Mail Category Capsule Bar (`All`, `Reviews`, `Mentions`, `Checks & Alerts`, `Unread`)
+///   and capsule SSO/error banners (`19_mail_reduce-junk-mail`).
+public struct MainInboxView: View {
     @Bindable var store: AppStore
 
     public init(store: AppStore) {
@@ -21,21 +23,23 @@ public struct MainInboxWindowView: View {
 
         NavigationSplitView {
             sidebar(lang: lang)
-                .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 280)
+                .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 280)
         } content: {
             contentColumn(lang: lang)
-                .navigationSplitViewColumnWidth(min: 300, ideal: 380, max: 520)
+                .navigationSplitViewColumnWidth(min: 320, ideal: 380, max: 520)
         } detail: {
             detailColumn(lang: lang)
         }
         .navigationTitle(currentWindowTitle(lang: lang))
+        .navigationSubtitle(store.currentWindowSubtitle(language: lang))
         .searchable(
             text: $store.searchText,
             placement: .toolbar,
             prompt: L10n.t("search.placeholder", language: lang)
         )
         .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
+            // Group 1: Inbox Sync, Filter & View Controls (`05_mail_search` cadence)
+            ToolbarItemGroup(placement: .navigation) {
                 Button {
                     Task { await store.refreshNow(force: true) }
                 } label: {
@@ -66,10 +70,24 @@ public struct MainInboxWindowView: View {
                         )
                     )
 
+                    if store.snapshot.accounts.count > 1 {
+                        Section(L10n.t("filters.accounts", language: lang)) {
+                            ForEach(store.snapshot.accounts, id: \.id) { acct in
+                                Toggle(
+                                    "@\(acct.login) (\(PresentationMapping.displayHost(acct.hostname)))",
+                                    isOn: Binding(
+                                        get: { store.localAccountFilters.contains(acct.id) },
+                                        set: { _ in store.toggleLocalAccountFilter(acct.id) }
+                                    )
+                                )
+                            }
+                        }
+                    }
+
                     Divider()
 
                     Button(L10n.t("menu.manage_filters", language: lang)) {
-                        store.onOpenSettings?(.filters)
+                        store.openSettings(pane: .filters)
                     }
 
                     if store.hasActiveFilters {
@@ -82,18 +100,110 @@ public struct MainInboxWindowView: View {
                         L10n.t("nav.filters", language: lang),
                         systemImage: store.hasActiveFilters
                             ? "line.3.horizontal.decrease.circle.fill"
-                            : "line.3.horizontal.decrease.circle"
+                            : "line.3.horizontal.decrease"
                     )
+                    .foregroundStyle(store.hasActiveFilters ? Color.accentColor : Color.primary)
                 }
                 .help(L10n.t("nav.filters", language: lang))
+            }
+
+            // Group 2: Selected Notification Triage Actions (`04_mail_welcome` fused pill)
+            ToolbarItemGroup(placement: .primaryAction) {
+                let selected = store.selectedNotification
+                let selectedAccount = selected.flatMap { store.account(for: $0.accountId) }
 
                 Button {
-                    Task { await store.markAllRead() }
+                    store.markSelectedAsDone()
                 } label: {
-                    Label(L10n.t("action.mark_all_read", language: lang), systemImage: "checkmark.circle")
+                    Label(L10n.t("action.mark_done", language: lang), systemImage: "checkmark.circle")
                 }
-                .disabled(store.snapshot.unreadCount == 0)
-                .help(L10n.t("action.mark_all_read", language: lang))
+                .disabled(selected?.unread != true || selectedAccount?.capabilities.markAsDone != true)
+                .help(L10n.t("action.mark_done", language: lang))
+
+                Button {
+                    store.markSelectedAsRead()
+                } label: {
+                    Label(L10n.t("action.mark_read", language: lang), systemImage: "envelope.open")
+                }
+                .disabled(selected?.unread != true)
+                .help(L10n.t("action.mark_read", language: lang))
+
+                Button {
+                    store.unsubscribeSelected()
+                } label: {
+                    Label(L10n.t("action.unsubscribe", language: lang), systemImage: "bell.slash")
+                }
+                .disabled(selected == nil || selectedAccount?.capabilities.unsubscribeThread != true)
+                .help(L10n.t("action.unsubscribe", language: lang))
+            }
+
+            #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+            }
+            #endif
+
+            // Group 3: Open / Copy Link
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    store.openSelectedNotification()
+                } label: {
+                    Label(L10n.t("action.open_in_browser", language: lang), systemImage: "safari")
+                }
+                .disabled(store.selectedNotification == nil)
+                .help(L10n.t("action.open_in_browser", language: lang))
+
+                Button {
+                    store.copySelectedNotificationLink()
+                } label: {
+                    Label(L10n.t("action.copy_link", language: lang), systemImage: "link")
+                }
+                .disabled(store.selectedNotification == nil)
+                .help(L10n.t("action.copy_link", language: lang))
+            }
+
+            #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+            }
+            #endif
+
+            // Group 4: Overflow More Menu
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button {
+                        Task { await store.markAllRead() }
+                    } label: {
+                        Label(L10n.t("action.mark_all_read", language: lang), systemImage: "checkmark.circle")
+                    }
+                    .disabled(store.snapshot.unreadCount == 0)
+
+                    if !store.snapshot.accounts.isEmpty {
+                        Button {
+                            store.openAccountWebShortcut("notifications")
+                        } label: {
+                            Label(L10n.t("menu.open_web_notifications", language: lang), systemImage: "globe")
+                        }
+                    }
+
+                    Divider()
+
+                    Button {
+                        store.openSettings(pane: .accounts)
+                        store.presentingAddAccountForge = "github"
+                    } label: {
+                        Label(L10n.t("accounts.add_button", language: lang), systemImage: "person.badge.plus")
+                    }
+
+                    Button {
+                        store.openSettings(pane: nil)
+                    } label: {
+                        Label(L10n.t("menu.settings", language: lang), systemImage: "gearshape")
+                    }
+                } label: {
+                    Label(L10n.t("menu.more", language: lang), systemImage: "ellipsis")
+                }
+                .help(L10n.t("menu.more", language: lang))
             }
         }
         .sheet(
@@ -107,7 +217,15 @@ public struct MainInboxWindowView: View {
                 initialForge: store.presentingAddAccountForge ?? "github"
             )
         }
+        .onAppear {
+            store.handleSurfaceFocused()
+            if store.selectedNotificationKey == nil {
+                store.selectedNotificationKey = store.visibleNotifications.first?.compositeKey
+            }
+        }
     }
+
+    // MARK: - Window Title
 
     private func currentWindowTitle(lang: AppLanguage) -> String {
         switch store.sidebarSelection {
@@ -123,6 +241,8 @@ public struct MainInboxWindowView: View {
         }
     }
 
+    // MARK: - Column 1: Whisper-Quiet Apple Mail Floating Sidebar
+
     private func sidebar(lang: AppLanguage) -> some View {
         List(selection: $store.sidebarSelection) {
             Section(L10n.t("sidebar.section.smart", language: lang)) {
@@ -130,26 +250,25 @@ public struct MainInboxWindowView: View {
                     .badge(Int(store.snapshot.totalCount))
                     .tag(SidebarDestination.inbox)
 
-                Label(L10n.t("sidebar.unread", language: lang), systemImage: "circle.badge")
+                Label(L10n.t("sidebar.unread", language: lang), systemImage: "envelope.badge")
                     .badge(Int(store.snapshot.unreadCount))
                     .tag(SidebarDestination.unread)
 
-                Label(L10n.t("sidebar.review_requests", language: lang), systemImage: "arrow.triangle.pull")
-                    .badge(
-                        (store.facetCounts.reasons["review_requested"] ?? 0)
-                            + (store.facetCounts.reasons["approval_requested"] ?? 0)
-                    )
-                    .tag(SidebarDestination.reviewRequests)
+                Label {
+                    Text(L10n.t("sidebar.review_requests", language: lang))
+                } icon: {
+                    Image(systemName: "arrow.triangle.pull")
+                        .foregroundStyle(.orange)
+                }
+                .badge(store.reviewRequestsCount)
+                .tag(SidebarDestination.reviewRequests)
 
                 Label(L10n.t("sidebar.mentions", language: lang), systemImage: "at")
-                    .badge(
-                        (store.facetCounts.reasons["mention"] ?? 0)
-                            + (store.facetCounts.reasons["team_mention"] ?? 0)
-                    )
+                    .badge(store.mentionsCount)
                     .tag(SidebarDestination.mentions)
 
                 Label(L10n.t("sidebar.assigned", language: lang), systemImage: "person.badge.clock")
-                    .badge(store.facetCounts.reasons["assign"] ?? 0)
+                    .badge(store.assignedCount)
                     .tag(SidebarDestination.assigned)
             }
 
@@ -157,20 +276,22 @@ public struct MainInboxWindowView: View {
                 Section(L10n.t("settings.pane.accounts", language: lang)) {
                     ForEach(store.snapshot.accounts, id: \.id) { account in
                         let bucket = store.snapshot.accountNotifications.first(where: { $0.accountId == account.id })
+                        let hasIssue = bucket?.error != nil || bucket?.ssoRequired == true
+
                         Label {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text("@\(account.login)")
                                     .lineLimit(1)
-                                Text(account.hostname)
+                                Text(PresentationMapping.displayHost(account.hostname))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
                         } icon: {
-                            Image(systemName: bucket?.error != nil
+                            Image(systemName: hasIssue
                                 ? "exclamationmark.triangle.fill"
                                 : PresentationMapping.forgeSymbol(account.forge))
-                                .foregroundStyle(bucket?.error != nil ? Color.orange : Color.secondary)
+                                .foregroundStyle(hasIssue ? Color.orange : Color.accentColor)
                         }
                         .badge(bucket?.notifications.count ?? 0)
                         .tag(SidebarDestination.account(account.id))
@@ -193,8 +314,49 @@ public struct MainInboxWindowView: View {
         .listStyle(.sidebar)
     }
 
-    @ViewBuilder
+    // MARK: - Column 2: Apple Mail Category Bar + Notification List
+
     private func contentColumn(lang: AppLanguage) -> some View {
+        VStack(spacing: 0) {
+            if !store.snapshot.accounts.isEmpty && store.sidebarSelection == .inbox {
+                MailCategoryPillBar(selection: $store.activeCategory, language: lang)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 10)
+                    .padding(.bottom, 8)
+                Divider()
+                    .opacity(0.45)
+            }
+
+            if store.needsSsoBanner {
+                ContextualCapsuleBanner(
+                    symbolName: "lock.shield.fill",
+                    tint: .orange,
+                    message: L10n.t("banner.sso_required", language: lang),
+                    actionTitle: L10n.t("settings.pane.accounts", language: lang),
+                    onAction: { store.openSettings(pane: .accounts) },
+                    onDismiss: { store.dismissedSsoBanner = true }
+                )
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+            }
+
+            if let err = store.lastErrorMessage {
+                ContextualCapsuleBanner(
+                    symbolName: "exclamationmark.triangle.fill",
+                    tint: .red,
+                    message: err,
+                    onDismiss: { store.lastErrorMessage = nil }
+                )
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+            }
+
+            listBody(lang: lang)
+        }
+    }
+
+    @ViewBuilder
+    private func listBody(lang: AppLanguage) -> some View {
         if store.snapshot.accounts.isEmpty {
             ContentUnavailableView {
                 Label(L10n.t("empty.welcome.title", language: lang), systemImage: "bell.badge")
@@ -250,19 +412,22 @@ public struct MainInboxWindowView: View {
                                     account: store.account(for: notif.accountId),
                                     actionFailure: store.actionFailure(for: notif.compositeKey),
                                     showInlineRepo: false,
-                                    isCompactPopover: false
+                                    isCompactPopover: false,
+                                    isSelected: store.selectedNotificationKey == notif.compositeKey
                                 )
                                 .tag(notif.compositeKey)
                             }
                         } header: {
-                            HStack {
+                            HStack(spacing: 6) {
                                 Text(repoName)
                                     .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.secondary)
                                 Spacer()
                                 Text("\(repoItems.count)")
                                     .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.tertiary)
                             }
+                            .padding(.top, 4)
                         }
                     }
                 } else {
@@ -273,13 +438,15 @@ public struct MainInboxWindowView: View {
                             account: store.account(for: notif.accountId),
                             actionFailure: store.actionFailure(for: notif.compositeKey),
                             showInlineRepo: true,
-                            isCompactPopover: false
+                            isCompactPopover: false,
+                            isSelected: store.selectedNotificationKey == notif.compositeKey
                         )
                         .tag(notif.compositeKey)
                     }
                 }
             }
             .listStyle(.inset)
+            .forgeCueScrollEdgeTop()
             .onKeyPress(.return) {
                 if store.selectedNotification != nil {
                     store.openSelectedNotification()
@@ -289,6 +456,8 @@ public struct MainInboxWindowView: View {
             }
         }
     }
+
+    // MARK: - Column 3: Detail Reader
 
     @ViewBuilder
     private func detailColumn(lang: AppLanguage) -> some View {
@@ -300,6 +469,8 @@ public struct MainInboxWindowView: View {
             } description: {
                 Text(L10n.t("detail.no_selection.subtitle", language: lang))
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(nsColor: .textBackgroundColor))
         }
     }
 

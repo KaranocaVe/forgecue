@@ -1,0 +1,146 @@
+import ForgeCueFFI
+import SwiftUI
+
+/// Pure SwiftUI macOS Main Menu Bar commands (`the-menu-bar.md`, `keyboards.md`).
+///
+/// Guarantees every toolbar and contextual action is reachable from the menu bar
+/// with standard macOS keyboard shortcuts, and disables unavailable actions cleanly.
+public struct ForgeCueCommands: Commands {
+    @Bindable var store: AppStore
+    let openInboxWindow: () -> Void
+    let openSettingsWindow: (SettingsPane?) -> Void
+
+    public init(
+        store: AppStore,
+        openInboxWindow: @escaping () -> Void,
+        openSettingsWindow: @escaping (SettingsPane?) -> Void
+    ) {
+        self.store = store
+        self.openInboxWindow = openInboxWindow
+        self.openSettingsWindow = openSettingsWindow
+    }
+
+    public var body: some Commands {
+        let lang = store.effectiveLanguage
+
+        // File menu additions
+        CommandGroup(replacing: .newItem) {
+            Button(L10n.t("action.open_window", language: lang)) {
+                openInboxWindow()
+            }
+            .keyboardShortcut("1", modifiers: .command)
+
+            Button(L10n.t("accounts.add_button", language: lang)) {
+                openSettingsWindow(.accounts)
+                store.presentingAddAccountForge = "github"
+            }
+            .keyboardShortcut("n", modifiers: [.command, .shift])
+        }
+
+        // Edit > Find
+        CommandGroup(after: .textEditing) {
+            Divider()
+            Button(L10n.t("menu.find", language: lang)) {
+                store.focusSearchField()
+            }
+            .keyboardShortcut("f", modifiers: .command)
+        }
+
+        // View menu additions
+        CommandGroup(before: .toolbar) {
+            Button(L10n.t("action.refresh", language: lang)) {
+                Task { await store.refreshNow(force: true) }
+            }
+            .keyboardShortcut("r", modifiers: .command)
+            .disabled(store.snapshot.accounts.isEmpty || store.syncProgress.inProgress)
+
+            Divider()
+
+            Picker(
+                L10n.t("menu.group_by", language: lang),
+                selection: Binding(
+                    get: { store.config.ui.groupBy },
+                    set: { val in store.updateConfig { $0.ui.groupBy = val } }
+                )
+            ) {
+                Text(L10n.t("menu.group_by_repo", language: lang)).tag("REPOSITORY")
+                Text(L10n.t("menu.group_by_date", language: lang)).tag("DATE")
+            }
+            .disabled(store.snapshot.configStatus.readOnly)
+
+            Toggle(
+                L10n.t("menu.participating_only", language: lang),
+                isOn: Binding(
+                    get: { store.config.settings.participating },
+                    set: { _ in store.toggleParticipating() }
+                )
+            )
+            .keyboardShortcut("p", modifiers: [.command, .shift])
+            .disabled(store.snapshot.accounts.isEmpty || store.snapshot.configStatus.readOnly)
+
+            Button(L10n.t("filters.clear_all", language: lang)) {
+                store.clearAllFilters()
+            }
+            .keyboardShortcut("x", modifiers: [.command, .option])
+            .disabled(!store.hasActiveFilters)
+
+            Divider()
+        }
+
+        // Dedicated app-specific Notification menu (`the-menu-bar.md`)
+        CommandMenu(L10n.t("menu.notification", language: lang)) {
+            let selected = store.selectedNotification
+            let selectedAccount = selected.flatMap { store.account(for: $0.accountId) }
+
+            Button(L10n.t("action.open_in_browser", language: lang)) {
+                store.openSelectedNotification()
+            }
+            .keyboardShortcut(.return, modifiers: .command)
+            .disabled(selected == nil)
+
+            Button(L10n.t("action.copy_link", language: lang)) {
+                store.copySelectedNotificationLink()
+            }
+            .keyboardShortcut("c", modifiers: [.command, .shift])
+            .disabled(selected == nil)
+
+            Divider()
+
+            Button(L10n.t("action.mark_read", language: lang)) {
+                store.markSelectedAsRead()
+            }
+            .keyboardShortcut("e", modifiers: .command)
+            .disabled(selected?.unread != true)
+
+            Button(L10n.t("action.mark_done", language: lang)) {
+                store.markSelectedAsDone()
+            }
+            .keyboardShortcut("d", modifiers: .command)
+            .disabled(selected?.unread != true || selectedAccount?.capabilities.markAsDone != true)
+
+            Button(L10n.t("action.unsubscribe", language: lang)) {
+                store.unsubscribeSelected()
+            }
+            .keyboardShortcut("u", modifiers: [.command, .shift])
+            .disabled(selected == nil || selectedAccount?.capabilities.unsubscribeThread != true)
+
+            Divider()
+
+            Button(L10n.t("action.mark_all_read", language: lang)) {
+                Task { await store.markAllRead() }
+            }
+            .keyboardShortcut("m", modifiers: [.command, .shift])
+            .disabled(store.snapshot.unreadCount == 0)
+        }
+
+        // Help menu links
+        CommandGroup(replacing: .help) {
+            Button(L10n.t("menu.github_repo", language: lang)) {
+                store.openExternalUrl("https://github.com/KaranocaVe/forgecue")
+            }
+            Button(L10n.t("menu.report_issue", language: lang)) {
+                store.openExternalUrl("https://github.com/KaranocaVe/forgecue/issues")
+            }
+        }
+    }
+}

@@ -1,11 +1,12 @@
 import ForgeCueFFI
 import SwiftUI
 
-/// Native macOS modal sheet for enrolling a GitHub, GitLab, Gitea/Forgejo, or Bitbucket account.
+/// Serene macOS 27 modal sheet for enrolling a GitHub, GitLab, Gitea/Forgejo, or Bitbucket account.
 ///
-/// Honors `sheets.md › Best practices` and `buttons.md › Role`:
-/// - Always pairs an explicit `Cancel` (`Esc`) button with a single prominent primary action (`Return`).
-/// - Uses native grouped `Form`, clear placeholder hints, and inline validation errors.
+/// Modeled directly on Apple Mail Add Account (`02_mail_welcome`) and Apple Sign In (`18_get-started`):
+/// - Centered Forge emblem + bold headline + calm subtitle with generous breathing room.
+/// - Clean grouped credentials form (`sheets.md`, `buttons.md`), inline validation errors,
+///   explicit `Cancel` (`Esc`) and a single `.borderedProminent` primary CTA (`Return`).
 public struct AddAccountSheet: View {
     @Bindable var store: AppStore
     @Environment(\.dismiss) private var dismiss
@@ -40,10 +41,23 @@ public struct AddAccountSheet: View {
         let lang = store.effectiveLanguage
 
         VStack(spacing: 0) {
-            // Sheet title & forge selector
-            VStack(spacing: 12) {
+            // Serene Apple Sign-In header (`18_get-started`, `02_mail_welcome`)
+            VStack(spacing: 10) {
+                CategoryIconBadge(
+                    symbolName: PresentationMapping.forgeSymbol(selectedForge),
+                    tint: PresentationMapping.forgeTint(selectedForge),
+                    size: 50,
+                    iconScale: 0.48
+                )
+
                 Text(L10n.t("accounts.add_title", language: lang))
-                    .font(.title3.weight(.semibold))
+                    .font(.title2.weight(.bold))
+
+                Text(L10n.t("accounts.add_subtitle", language: lang))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 Picker(L10n.t("accounts.field.forge", language: lang), selection: $selectedForge) {
                     Text("GitHub").tag("github")
@@ -53,6 +67,7 @@ public struct AddAccountSheet: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .padding(.top, 4)
                 .onChange(of: selectedForge) { _, newValue in
                     hostname = Self.defaultHost(for: newValue)
                     errorMessage = nil
@@ -60,22 +75,20 @@ public struct AddAccountSheet: View {
                     store.cancelDeviceFlow()
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 18)
-            .padding(.bottom, 12)
+            .padding(.horizontal, 24)
+            .padding(.top, 22)
+            .padding(.bottom, 14)
 
             Divider()
 
             Form {
                 if selectedForge == "github" {
-                    Section(L10n.t("login.section.method", language: lang)) {
+                    Section {
                         Picker(L10n.t("login.section.method", language: lang), selection: $githubMethod) {
                             Text(L10n.t("login.method.pat", language: lang)).tag("pat")
                             Text(L10n.t("login.method.device", language: lang)).tag("device")
                             Text(L10n.t("login.method.cli", language: lang)).tag("cli")
                         }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
                     }
                 }
 
@@ -108,7 +121,7 @@ public struct AddAccountSheet: View {
 
             Divider()
 
-            // Standard macOS sheet footer: Cancel (Esc) + single prominent primary CTA (Return)
+            // Standard macOS sheet footer: Cancel (Esc) + single prominent CTA (Return)
             HStack {
                 Button(L10n.t("action.cancel", language: lang), role: .cancel) {
                     store.cancelDeviceFlow()
@@ -128,9 +141,9 @@ public struct AddAccountSheet: View {
                 primarySheetButton(lang: lang)
             }
             .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+            .padding(.vertical, 14)
         }
-        .frame(width: 480, height: 430)
+        .frame(width: 480, height: 500)
     }
 
     @ViewBuilder

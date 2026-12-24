@@ -15,7 +15,61 @@ public enum SidebarDestination: Hashable, Sendable {
     case repository(String)
 }
 
-/// Fixed macOS Settings window panes (`settings.md › Desktop (macOS)`).
+/// Apple Mail-style Category Capsule filter bar at the top of the Inbox list column.
+public enum InboxCategory: String, CaseIterable, Identifiable, Sendable {
+    case all
+    case reviews
+    case mentions
+    case checks
+    case unread
+
+    public var id: String { rawValue }
+
+    public var symbolName: String {
+        switch self {
+        case .all: return "tray.fill"
+        case .reviews: return "arrow.triangle.pull"
+        case .mentions: return "at"
+        case .checks: return "checkmark.shield.fill"
+        case .unread: return "envelope.badge.fill"
+        }
+    }
+
+    public var tint: Color {
+        switch self {
+        case .all: return .accentColor
+        case .reviews: return .orange
+        case .mentions: return .indigo
+        case .checks: return .green
+        case .unread: return .blue
+        }
+    }
+
+    public func title(language: AppLanguage) -> String {
+        switch self {
+        case .all: return L10n.t("category.all", language: language)
+        case .reviews: return L10n.t("category.reviews", language: language)
+        case .mentions: return L10n.t("category.mentions", language: language)
+        case .checks: return L10n.t("category.ci", language: language)
+        case .unread: return L10n.t("category.unread", language: language)
+        }
+    }
+}
+
+/// Quick scope segment inside the Menu Bar Liquid Glass window (`MenuBarExtra`).
+public enum PopoverScope: String, CaseIterable, Identifiable, Sendable {
+    case all
+    case unread
+    case reviews
+
+    public var id: String { rawValue }
+
+    public func title(language: AppLanguage) -> String {
+        L10n.t("popover.scope.\(rawValue)", language: language)
+    }
+}
+
+/// Fixed macOS Settings window panes (`settings.md › Desktop (macOS)` — `TabView` in `Settings` scene).
 public enum SettingsPane: String, CaseIterable, Identifiable, Sendable {
     case general
     case notifications
@@ -40,9 +94,8 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Central `@Observable @MainActor` state bridge connecting native macOS surfaces
-/// (Menu Bar Popover, Resizable Main Window, Preferences Settings Window, Main Menu)
-/// to Rust Core (`FfiEngine`).
+/// Central `@Observable @MainActor` state bridge connecting pure SwiftUI scenes
+/// (`MenuBarExtra`, `Window("inbox")`, `Settings`, `Commands`) to Rust Core (`FfiEngine`).
 ///
 /// Strictly contains ZERO notification business logic: sync scheduling, filtering,
 /// sorting, retry, token storage, and persistence live exclusively inside Rust Core.
@@ -65,8 +118,18 @@ public final class AppStore {
         didSet { requeryVisibleNotifications() }
     }
     public var sidebarSelection: SidebarDestination = .inbox {
+        didSet {
+            if sidebarSelection != .inbox && activeCategory != .all {
+                activeCategory = .all
+            }
+            requeryVisibleNotifications()
+        }
+    }
+    public var activeCategory: InboxCategory = .all {
         didSet { requeryVisibleNotifications() }
     }
+    public var popoverScope: PopoverScope = .all
+    public var selectedSettingsPane: SettingsPane = .general
     public var selectedNotificationKey: String?
     public var expandedPopoverNotificationKey: String?
     public var collapsedAccountIds: Set<String> = []
@@ -75,6 +138,7 @@ public final class AppStore {
     // Feedback & ephemeral UI state
     public var transientStatusMessage: String?
     public var lastErrorMessage: String?
+    public var dismissedSsoBanner: Bool = false
     public var globalShortcutConflict: Bool = false
     public var loginItemStatus: LoginItemController.Status = .unavailable
     public var searchFocusRequestToken: Int = 0
@@ -84,13 +148,10 @@ public final class AppStore {
     public var activeDeviceFlow: FfiDeviceFlowSession?
     public var deviceFlowPolling: Bool = false
 
-    // Window & shell coordinator callbacks (owned by AppKit controllers)
-    public var onMenuBarNeedsUpdate: ((PresentationMapping.MenuBarPresentation) -> Void)?
-    public var onTogglePopover: (() -> Void)?
-    public var onShowPopover: (() -> Void)?
+    // SwiftUI Scene action hooks (registered by ForgeCueApp scenes)
+    public var onToggleMenuBarPopover: (() -> Void)?
     public var onOpenMainWindow: (() -> Void)?
     public var onOpenSettings: ((SettingsPane?) -> Void)?
-    public var onMainMenuNeedsUpdate: (() -> Void)?
 
     private let engine: FfiEngine
     private var subscription: FfiSubscription?
@@ -118,11 +179,34 @@ public final class AppStore {
     public var hasActiveFilters: Bool {
         config.filters.hasActivePortableFilters
             || !localAccountFilters.isEmpty
+            || activeCategory != .all
             || !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     public var activeFilterCount: Int {
         config.filters.activeCount + localAccountFilters.count
+    }
+
+    public var reviewRequestsCount: Int {
+        (facetCounts.reasons["review_requested"] ?? 0)
+            + (facetCounts.reasons["approval_requested"] ?? 0)
+    }
+
+    public var mentionsCount: Int {
+        (facetCounts.reasons["mention"] ?? 0)
+            + (facetCounts.reasons["team_mention"] ?? 0)
+    }
+
+    public var assignedCount: Int {
+        facetCounts.reasons["assign"] ?? 0
+    }
+
+    public var primaryAccount: FfiAccount? {
+        snapshot.accounts.first(where: \.isPrimary) ?? snapshot.accounts.first
+    }
+
+    public var needsSsoBanner: Bool {
+        !dismissedSsoBanner && snapshot.accountNotifications.contains(where: \.ssoRequired)
     }
 
     public var menuBarPresentation: PresentationMapping.MenuBarPresentation {
@@ -163,6 +247,29 @@ public final class AppStore {
         snapshot.actionFailures.first(where: { "\($0.accountId):\($0.notificationId)" == compositeKey })
     }
 
+    /// Apple Mail-style window toolbar subtitle (e.g., "12 notifications, 5 unread" or "Filtered · 3 notifications").
+    public func currentWindowSubtitle(language: AppLanguage) -> String {
+        let total = visibleNotifications.count
+        if hasActiveFilters {
+            return L10n.f("inbox.subtitle_filtered", language: language, total)
+        }
+        guard total > 0 else {
+            return L10n.t("inbox.subtitle_zero", language: language)
+        }
+        let unread = visibleNotifications.filter(\.unread).count
+        if unread > 0 {
+            return L10n.f("inbox.subtitle_counts", language: language, total, unread)
+        }
+        return L10n.f("inbox.subtitle_all_read", language: language, total)
+    }
+
+    public func openSettings(pane: SettingsPane? = nil) {
+        if let pane {
+            selectedSettingsPane = pane
+        }
+        onOpenSettings?(pane)
+    }
+
     // MARK: - Engine Lifecycle
 
     public func start() async {
@@ -201,7 +308,7 @@ public final class AppStore {
                 Task { @MainActor in await self?.openNotification(accountId: aid, notificationId: nid) }
             },
             onShowInbox: { [weak self] in
-                self?.onShowPopover?()
+                self?.onOpenMainWindow?()
             }
         )
 
@@ -266,17 +373,15 @@ public final class AppStore {
         self.facetCounts = FacetCountsModel.decode(from: engine.facetCountsJson())
         self.localAccountFilters = engine.localAccountFilters()
         self.requeryVisibleNotifications()
-        self.onMenuBarNeedsUpdate?(menuBarPresentation)
-        self.onMainMenuNeedsUpdate?()
     }
 
     /// Query visible notifications via Rust Core (`FfiEngine.queryNotifications`),
-    /// applying the current Main Window sidebar destination view lens when active.
+    /// applying the active Main Window sidebar destination and Apple Mail category pill.
     public func requeryVisibleNotifications() {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
 
         var queryAccountIds = localAccountFilters
-        var unreadOnly: Bool? = nil
+        var unreadOnly: Bool? = (activeCategory == .unread) ? true : nil
         var queryText: String? = trimmed.isEmpty ? nil : trimmed
 
         switch sidebarSelection {
@@ -304,7 +409,6 @@ public final class AppStore {
             )
         )
 
-        // Sidebar smart-view reason slices (pure presentation lens over Core's filtered result)
         switch sidebarSelection {
         case .reviewRequests:
             results = results.filter { $0.reason == "review_requested" || $0.reason == "approval_requested" }
@@ -314,6 +418,27 @@ public final class AppStore {
             results = results.filter { $0.reason == "assign" }
         default:
             break
+        }
+
+        switch activeCategory {
+        case .all, .unread:
+            break
+        case .reviews:
+            results = results.filter {
+                $0.reason == "review_requested" || $0.reason == "approval_requested" || $0.reviewDecision != nil
+            }
+        case .mentions:
+            results = results.filter { $0.reason == "mention" || $0.reason == "team_mention" }
+        case .checks:
+            results = results.filter {
+                $0.reason == "ci_activity"
+                    || $0.reason == "security_alert"
+                    || $0.subjectType == "CheckSuite"
+                    || $0.subjectType == "WorkflowRun"
+                    || $0.subjectType == "RepositoryVulnerabilityAlert"
+                    || $0.subjectType == "RepositoryAdvisory"
+                    || $0.checksTotal > 0
+            }
         }
 
         self.visibleNotifications = results
@@ -330,31 +455,34 @@ public final class AppStore {
         }
     }
 
-    /// Query notifications specifically for the Menu Bar Popover (unscoped by Main Window sidebar selection).
+    /// Query notifications for the Menu Bar Window, applying its lightweight scope segment.
     public func popoverNotifications() -> [FfiNotification] {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return engine.queryNotifications(
+        var results = engine.queryNotifications(
             params: FfiQueryParams(
                 searchQuery: trimmed.isEmpty ? nil : trimmed,
                 accountIds: localAccountFilters,
-                unreadOnly: nil,
+                unreadOnly: popoverScope == .unread ? true : nil,
                 sortOrder: config.ui.groupBy == "DATE" ? "updated_desc" : "stabilized",
                 applyAccountFilter: true,
                 limit: nil
             )
         )
+        if popoverScope == .reviews {
+            results = results.filter { $0.reason == "review_requested" || $0.reason == "approval_requested" }
+        }
+        return results
     }
 
     // MARK: - Notification Actions
 
     public func refreshNow(force: Bool = true) async {
         lastErrorMessage = nil
+        dismissedSsoBanner = false
         do {
             self.snapshot = try await engine.refresh(force: force, cancel: nil)
             self.facetCounts = FacetCountsModel.decode(from: engine.facetCountsJson())
             self.requeryVisibleNotifications()
-            self.onMenuBarNeedsUpdate?(menuBarPresentation)
-            self.onMainMenuNeedsUpdate?()
         } catch {
             self.lastErrorMessage = error.localizedDescription
         }
@@ -456,7 +584,7 @@ public final class AppStore {
         NSWorkspace.shared.open(url, configuration: openConfig)
     }
 
-    // Selected-notification command helpers (called by Main Menu & keyboard shortcuts)
+    // Selected-notification command helpers (called by SwiftUI Commands & Toolbar)
 
     public func openSelectedNotification() {
         guard let item = selectedNotification else { return }
@@ -618,7 +746,7 @@ public final class AppStore {
     }
 
     public func openAccountWebShortcut(_ kind: String, accountId: String? = nil) {
-        let targetId = accountId ?? snapshot.accounts.first?.id
+        let targetId = accountId ?? primaryAccount?.id
         guard let targetId, let urls = try? engine.accountWebUrls(accountId: targetId) else { return }
         let raw: String
         switch kind {
@@ -688,6 +816,8 @@ public final class AppStore {
     public func clearAllFilters() {
         searchText = ""
         sidebarSelection = .inbox
+        activeCategory = .all
+        popoverScope = .all
         updateConfig { $0.filters = PortableFiltersModel() }
         Task {
             try? await engine.setLocalAccountFilters(accountIds: [])
@@ -742,6 +872,8 @@ public final class AppStore {
         self.config = AppConfigModel.decode(from: engine.getConfigJson())
         notificationsDelivery.removeAll()
         sidebarSelection = .inbox
+        activeCategory = .all
+        popoverScope = .all
         selectedNotificationKey = nil
         refreshSnapshotFromCore()
     }
@@ -775,7 +907,7 @@ public final class AppStore {
         }
         guard Bundle.main.bundleURL.pathExtension == "app" else { return }
         let ok = hotKeyManager.register(accelerator: config.platform.openShortcut) { [weak self] in
-            self?.onTogglePopover?()
+            self?.onToggleMenuBarPopover?()
         }
         globalShortcutConflict = !ok
     }

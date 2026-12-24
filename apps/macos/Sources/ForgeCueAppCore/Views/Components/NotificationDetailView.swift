@@ -1,13 +1,21 @@
 import ForgeCueFFI
 import SwiftUI
 
-/// Native macOS Inspector / Detail view displayed in the trailing column of the Main Window.
+/// Apple Mail + Finder Inspector Detail Reader for the trailing column of the Main Window.
 ///
-/// Honors `buttons.md › Style` (exactly ONE prominent primary action: "Open in Browser"),
-/// `typography.md` (macOS built-in text styles), and `layout.md` (aligned, grouped progressive disclosure).
+/// Directly modeled on macOS 27 Mail (`04_mail_welcome`, `16_tile-app-windows`, `18_mail`)
+/// and Finder Preview (`04_mac-help_organize-your-files`):
+/// - Triage actions live cleanly in the floating Liquid Glass window toolbar (no duplicate
+///   grey push-button row breaking the reading canvas).
+/// - Calm eyebrow (`Pull Request · #142` + subtle `Open in Browser` link), circular `40×40`
+///   author avatar + bold title + repo/account/timestamp + state pill, hairline divider,
+///   left-accent-bar contextual status callouts (CI checks / review status / errors),
+///   Finder-style aligned Information rows, Reviewers, and natural wrapping `FlowLayout` pills.
 public struct NotificationDetailView: View {
     let store: AppStore
     let notification: FfiNotification
+
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(store: AppStore, notification: FfiNotification) {
         self.store = store
@@ -21,327 +29,426 @@ public struct NotificationDetailView: View {
         let monochrome = !store.config.ui.showStatusIconColors
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                // Header: Repository + Subject type/state badge + Title
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 20) {
+                // 1. Subtle Mail Eyebrow Row (`1 Message` / `Summarize` cadence)
+                HStack(alignment: .center) {
+                    HStack(spacing: 6) {
                         Image(systemName: PresentationMapping.subjectSymbol(
                             subjectType: notification.subjectType,
                             state: notification.state
                         ))
-                        .font(.title3.weight(.semibold))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(PresentationMapping.subjectColor(
                             subjectType: notification.subjectType,
                             state: notification.state,
                             monochrome: monochrome
                         ))
 
-                        Text(notification.repoFullName)
-                            .font(.callout.weight(.medium))
+                        Text(L10n.subjectTypeLabel(notification.subjectType, language: lang))
+                            .font(.subheadline.weight(.medium))
                             .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
 
                         if let ident = notification.identifier {
                             Text(ident)
-                                .font(.callout.monospacedDigit())
+                                .font(.subheadline.monospacedDigit())
                                 .foregroundStyle(.tertiary)
-                        }
-
-                        Spacer()
-
-                        if let st = notification.state {
-                            Text(L10n.stateLabel(st, language: lang))
-                                .font(.caption.weight(.medium))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(
-                                    Color(nsColor: .quaternaryLabelColor).opacity(0.32),
-                                    in: Capsule()
-                                )
                         }
                     }
 
-                    Text(PresentationMapping.formattedTitle(notification.title, baseFont: .title2.weight(.semibold)))
+                    Spacer()
+
+                    Button {
+                        Task {
+                            await store.openNotification(
+                                accountId: notification.accountId,
+                                notificationId: notification.id
+                            )
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(L10n.t("detail.open_web_short", language: lang))
+                            Image(systemName: "arrow.up.right")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Color.accentColor)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // 2. Mail Message Header (Circular Avatar + Title + Repo/Actor + Timestamp/State)
+                HStack(alignment: .top, spacing: 14) {
+                    CircularAvatarView(
+                        urlString: notification.actorAvatarUrl ?? notification.repoOwnerAvatarUrl,
+                        seed: notification.actorLogin ?? notification.repoOwnerLogin,
+                        fallbackSymbol: notification.actorIsBot ? "cpu.fill" : nil,
+                        size: 42
+                    )
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(notification.actorName ?? notification.actorLogin.map { "@\($0)" } ?? notification.repoOwnerLogin)
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+
+                            Spacer(minLength: 8)
+
+                            Text(PresentationMapping.formattedDateTime(fromIso: notification.updatedAtIso, language: lang))
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Text(PresentationMapping.formattedTitle(
+                            notification.title,
+                            baseFont: .title3.weight(.semibold),
+                            codeFont: .title3.weight(.semibold).monospaced()
+                        ))
+                        .foregroundStyle(.primary)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 1)
 
-                    HStack(spacing: 6) {
-                        if let actor = notification.actorLogin {
-                            Label("@\(actor)", systemImage: notification.actorIsBot ? "cpu" : "person")
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                            Text("·")
-                                .foregroundStyle(.tertiary)
-                        }
-                        Text(L10n.reasonTitle(notification.reason, language: lang))
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                        let rel = PresentationMapping.relativeTime(fromIso: notification.updatedAtIso, language: lang)
-                        if !rel.isEmpty {
-                            Text("·")
-                                .foregroundStyle(.tertiary)
-                            Text(rel)
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-
-                // Action Bar: ONE prominent primary CTA + non-truncating secondary controls (`buttons.md › Style`)
-                HStack(spacing: 8) {
-                    Button {
-                        Task { await store.openNotification(accountId: notification.accountId, notificationId: notification.id) }
-                    } label: {
-                        Label(L10n.t("action.open_in_browser", language: lang), systemImage: "safari")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .fixedSize()
-
-                    if notification.unread {
-                        if account?.capabilities.markAsDone == true {
-                            Button {
-                                Task { await store.markAsDone(accountId: notification.accountId, ids: [notification.id]) }
-                            } label: {
-                                Label(L10n.t("action.done", language: lang), systemImage: "checkmark.circle")
-                            }
-                            .fixedSize()
-                            .help(L10n.t("action.mark_done", language: lang))
-                        }
-
-                        Button {
-                            Task { await store.markAsRead(accountId: notification.accountId, ids: [notification.id]) }
-                        } label: {
-                            Label(L10n.t("action.read", language: lang), systemImage: "checkmark")
-                        }
-                        .fixedSize()
-                        .help(L10n.t("action.mark_read", language: lang))
-                    }
-
-                    if account?.capabilities.unsubscribeThread == true {
-                        Button {
-                            Task { await store.unsubscribe(accountId: notification.accountId, notificationId: notification.id) }
-                        } label: {
-                            Image(systemName: "bell.slash")
-                                .frame(minWidth: 20, minHeight: 16)
-                        }
-                        .help(L10n.t("action.unsubscribe", language: lang))
-                        .accessibilityLabel(L10n.t("action.unsubscribe", language: lang))
-                    }
-
-                    Spacer(minLength: 4)
-
-                    Button {
-                        Task { await store.copyShareableLink(accountId: notification.accountId, notificationId: notification.id) }
-                    } label: {
-                        Image(systemName: "doc.on.doc")
-                            .frame(minWidth: 20, minHeight: 16)
-                    }
-                    .help(L10n.t("action.copy_link", language: lang))
-                    .accessibilityLabel(L10n.t("action.copy_link", language: lang))
-                }
-
-                if let failure {
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.red)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L10n.errorTitle(failure.error.kind, language: lang))
-                                .font(.callout.weight(.semibold))
-                            Text(L10n.errorDescription(failure.error.kind, language: lang))
+                        HStack(spacing: 6) {
+                            Text(notification.repoFullName)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+
+                            Text("·")
+                                .foregroundStyle(.tertiary)
+
+                            Text(L10n.reasonTitle(notification.reason, language: lang))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+
+                            Spacer(minLength: 8)
+
+                            if let st = notification.state {
+                                statePill(state: st, monochrome: monochrome, lang: lang)
+                            }
                         }
+                        .padding(.top, 2)
                     }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
 
                 Divider()
 
-                // Structured Details Grid
-                VStack(alignment: .leading, spacing: 14) {
-                    detailSection(title: L10n.t("detail.overview", language: lang)) {
-                        LabeledContent(L10n.t("detail.type", language: lang)) {
-                            Text(L10n.subjectTypeLabel(notification.subjectType, language: lang))
-                        }
-                        if let account {
-                            LabeledContent(L10n.t("detail.account", language: lang)) {
-                                Text("@\(account.login) (\(account.hostname))")
-                            }
-                        }
-                        if let milestone = notification.milestoneTitle {
-                            LabeledContent(L10n.t("detail.milestone", language: lang)) {
-                                Text(milestone)
-                            }
-                        }
-                        if let issueType = notification.issueTypeName {
-                            LabeledContent(L10n.t("detail.issue_type", language: lang)) {
-                                Text(issueType)
-                            }
-                        }
-                        if let issueStatus = notification.issueStatusName {
-                            LabeledContent(L10n.t("detail.issue_status", language: lang)) {
-                                Text(issueStatus)
-                            }
-                        }
-                        if let total = notification.subIssuesTotal, total > 0 {
-                            let done = notification.subIssuesCompleted ?? 0
-                            LabeledContent(L10n.t("detail.sub_issues", language: lang)) {
-                                Text("\(done) / \(total)")
-                                    .monospacedDigit()
-                            }
-                        }
-                        if notification.isStacked,
-                           let pos = notification.stackPosition,
-                           let depth = notification.stackDepth
-                        {
-                            LabeledContent(L10n.t("detail.pr_stack", language: lang)) {
-                                Text("\(pos) / \(depth)")
-                                    .monospacedDigit()
-                            }
-                        }
-                        if let comments = notification.commentCount, comments > 0 {
-                            LabeledContent(L10n.t("detail.comments", language: lang)) {
-                                Text("\(comments)")
-                                    .monospacedDigit()
-                            }
-                        }
-                    }
+                // 3. Contextual Left-Accent-Bar Callout Cards (Apple Mail `16_tile` pattern)
+                if let failure {
+                    AccentBarCalloutCard(
+                        accentColor: .red,
+                        symbolName: "exclamationmark.triangle.fill",
+                        title: L10n.errorTitle(failure.error.kind, language: lang),
+                        subtitle: L10n.errorDescription(failure.error.kind, language: lang)
+                    )
+                }
 
-                    if notification.checksTotal > 0 {
-                        detailSection(title: L10n.t("detail.checks", language: lang)) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                ProgressView(
-                                    value: Double(notification.checksPassed),
-                                    total: Double(max(1, notification.checksTotal))
-                                )
-                                HStack {
-                                    Text(L10n.f(
-                                        "detail.checks_summary",
-                                        language: lang,
-                                        Int(notification.checksPassed),
-                                        Int(notification.checksTotal)
-                                    ))
-                                    .font(.subheadline.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                    if notification.checksFailed > 0 {
-                                        Text("·")
-                                            .foregroundStyle(.tertiary)
-                                        Text(L10n.f("detail.checks_failed", language: lang, Int(notification.checksFailed)))
-                                            .font(.subheadline.monospacedDigit())
-                                            .foregroundStyle(.red)
-                                    }
-                                }
-                            }
-                        }
-                    }
+                if notification.checksTotal > 0 {
+                    checksCalloutCard(lang: lang)
+                }
 
-                    if notification.reviewDecision != nil || !notification.reviewers.isEmpty {
-                        detailSection(title: L10n.t("detail.reviews", language: lang)) {
-                            if let decision = notification.reviewDecision {
-                                LabeledContent(L10n.t("detail.review_decision", language: lang)) {
-                                    Text(L10n.t("review.\(decision)", language: lang))
-                                }
-                            }
-                            ForEach(Array(notification.reviewers.enumerated()), id: \.offset) { _, reviewer in
-                                LabeledContent("@\(reviewer.user)") {
-                                    HStack(spacing: 6) {
-                                        if let state = reviewer.state {
-                                            Text(state.replacingOccurrences(of: "_", with: " ").capitalized)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        if reviewer.totalThreads > 0 {
-                                            Text("\(reviewer.resolvedThreads)/\(reviewer.totalThreads)")
-                                                .font(.caption.monospacedDigit())
-                                                .foregroundStyle(.tertiary)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                if shouldShowReviewBanner {
+                    reviewCalloutCard(lang: lang)
+                }
 
-                    if !notification.labels.isEmpty || !notification.issueFields.isEmpty {
-                        detailSection(title: L10n.t("detail.labels", language: lang)) {
-                            if !notification.labels.isEmpty {
-                                LazyVGrid(
-                                    columns: [GridItem(.adaptive(minimum: 90), spacing: 6, alignment: .leading)],
-                                    alignment: .leading,
-                                    spacing: 6
-                                ) {
-                                    ForEach(Array(notification.labels.enumerated()), id: \.offset) { _, label in
-                                        HStack(spacing: 5) {
-                                            Circle()
-                                                .fill(PresentationMapping.labelSwatchColor(label.colorHex))
-                                                .frame(width: 8, height: 8)
-                                            Text(label.name)
-                                                .font(.callout)
-                                                .lineLimit(1)
-                                        }
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
-                                        .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
-                                    }
-                                }
-                            }
-                            ForEach(Array(notification.issueFields.enumerated()), id: \.offset) { _, field in
-                                LabeledContent(field.name) {
-                                    Text(field.value)
-                                }
-                            }
-                        }
-                    }
+                // 4. Finder Preview-Style Information Table (`04_mac-help_organize-your-files`)
+                informationSection(account: account, lang: lang)
 
-                    if !notification.reactions.isEmpty {
-                        detailSection(title: L10n.t("detail.reactions", language: lang)) {
-                            HStack(spacing: 8) {
-                                ForEach(Array(notification.reactions.enumerated()), id: \.offset) { _, rx in
-                                    Text("\(PresentationMapping.reactionEmoji(for: rx.content)) \(rx.count)")
-                                        .font(.callout.monospacedDigit())
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
-                                        .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
-                                }
-                            }
-                        }
-                    }
+                // 5. Reviewers (when present)
+                if !notification.reviewers.isEmpty {
+                    reviewersSection(lang: lang)
+                }
+
+                // 6. Labels (natural wrapping FlowLayout pills)
+                if !notification.labels.isEmpty {
+                    labelsSection(lang: lang)
+                }
+
+                // 7. Reactions
+                if !notification.reactions.isEmpty {
+                    reactionsSection(lang: lang)
                 }
             }
-            .padding(20)
+            .padding(.horizontal, 26)
+            .padding(.vertical, 22)
         }
         .background(Color(nsColor: .textBackgroundColor))
     }
 
-    private func detailSection<Content: View>(
-        title: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
+    // MARK: - Subsections
+
+    private func statePill(state: String, monochrome: Bool, lang: AppLanguage) -> some View {
+        let color = PresentationMapping.subjectColor(
+            subjectType: notification.subjectType,
+            state: state,
+            monochrome: monochrome
+        )
+        return Text(L10n.stateLabel(state, language: lang))
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(monochrome ? Color.secondary : color)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 3)
+            .background(
+                (monochrome ? Color.secondary : color).opacity(colorScheme == .dark ? 0.18 : 0.12),
+                in: Capsule()
+            )
+    }
+
+    private func checksCalloutCard(lang: AppLanguage) -> some View {
+        let (color, symbol, title): (Color, String, String) = {
+            if notification.checksFailed > 0 || notification.checksStatus == "failure" {
+                return (.red, "xmark.circle.fill", L10n.f("detail.checks_failed", language: lang, Int(notification.checksFailed)))
+            } else if notification.checksStatus == "success" || notification.checksPassed == notification.checksTotal {
+                return (.green, "checkmark.circle.fill", L10n.t("detail.checks_passed", language: lang))
+            } else {
+                return (.orange, "clock.fill", L10n.t("detail.checks_running", language: lang))
+            }
+        }()
+
+        let subtitle = L10n.f(
+            "detail.checks_summary",
+            language: lang,
+            Int(notification.checksPassed),
+            Int(notification.checksTotal)
+        )
+
+        return AccentBarCalloutCard(
+            accentColor: color,
+            symbolName: symbol,
+            title: title,
+            subtitle: subtitle
+        ) {
+            Text("\(notification.checksPassed)/\(notification.checksTotal)")
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .foregroundStyle(color)
+        } bottom: {
+            ProgressView(
+                value: Double(notification.checksPassed),
+                total: Double(max(1, notification.checksTotal))
+            )
+            .tint(color)
+        }
+    }
+
+    private var shouldShowReviewBanner: Bool {
+        notification.reviewDecision != nil
+            || notification.reason == "review_requested"
+            || notification.reason == "approval_requested"
+    }
+
+    private func reviewCalloutCard(lang: AppLanguage) -> some View {
+        let (color, symbol, title, subtitle): (Color, String, String, String) = {
+            switch notification.reviewDecision {
+            case "approved":
+                return (
+                    .green,
+                    "checkmark.seal.fill",
+                    L10n.t("review.approved", language: lang),
+                    L10n.t("detail.review_approved_banner", language: lang)
+                )
+            case "changes_requested":
+                return (
+                    .red,
+                    "exclamationmark.bubble.fill",
+                    L10n.t("review.changes_requested", language: lang),
+                    L10n.t("detail.review_changes_banner", language: lang)
+                )
+            default:
+                return (
+                    .orange,
+                    "eye.fill",
+                    L10n.reasonTitle("review_requested", language: lang),
+                    L10n.t("detail.review_needed_banner", language: lang)
+                )
+            }
+        }()
+
+        return AccentBarCalloutCard(
+            accentColor: color,
+            symbolName: symbol,
+            title: title,
+            subtitle: subtitle
+        ) {
+            Button(L10n.t("action.open", language: lang)) {
+                Task {
+                    await store.openNotification(
+                        accountId: notification.accountId,
+                        notificationId: notification.id
+                    )
+                }
+            }
+            .controlSize(.small)
+        }
+    }
+
+    private func informationSection(account: FfiAccount?, lang: AppLanguage) -> some View {
+        var rows: [(String, String)] = [
+            (L10n.t("detail.type", language: lang), L10n.subjectTypeLabel(notification.subjectType, language: lang)),
+        ]
+        if let account {
+            rows.append((L10n.t("detail.account", language: lang), "@\(account.login) · \(PresentationMapping.displayHost(account.hostname))"))
+        }
+        if let milestone = notification.milestoneTitle {
+            rows.append((L10n.t("detail.milestone", language: lang), milestone))
+        }
+        if let issueType = notification.issueTypeName {
+            rows.append((L10n.t("detail.issue_type", language: lang), issueType))
+        }
+        if let issueStatus = notification.issueStatusName {
+            rows.append((L10n.t("detail.issue_status", language: lang), issueStatus))
+        }
+        if let total = notification.subIssuesTotal, total > 0 {
+            let done = notification.subIssuesCompleted ?? 0
+            rows.append((L10n.t("detail.sub_issues", language: lang), "\(done) / \(total)"))
+        }
+        if notification.isStacked,
+           let pos = notification.stackPosition,
+           let depth = notification.stackDepth
+        {
+            rows.append((L10n.t("detail.pr_stack", language: lang), "\(pos) / \(depth)"))
+        }
+        if let comments = notification.commentCount, comments > 0 {
+            rows.append((L10n.t("detail.comments", language: lang), "\(comments)"))
+        }
+        for field in notification.issueFields {
+            rows.append((field.name, field.value))
+        }
+
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(L10n.t("detail.information", language: lang))
                 .font(.headline)
                 .foregroundStyle(.primary)
-            VStack(alignment: .leading, spacing: 8) {
-                content()
-            }
-            .labeledContentStyle(InspectorLabeledContentStyle())
-            .font(.callout)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
 
-private struct InspectorLabeledContentStyle: LabeledContentStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            configuration.label
-                .foregroundStyle(.secondary)
-                .frame(width: 108, alignment: .trailing)
-            configuration.content
+            VStack(spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { idx, row in
+                    HStack(alignment: .firstTextBaseline, spacing: 16) {
+                        Text(row.0)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 12)
+                        Text(row.1)
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.primary)
+                            .multilineTextAlignment(.trailing)
+                            .textSelection(.enabled)
+                    }
+                    .padding(.vertical, 7)
+
+                    if idx < rows.count - 1 {
+                        Divider()
+                    }
+                }
+            }
+        }
+    }
+
+    private func reviewersSection(lang: AppLanguage) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L10n.t("detail.reviews", language: lang))
+                .font(.headline)
                 .foregroundStyle(.primary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(spacing: 0) {
+                ForEach(Array(notification.reviewers.enumerated()), id: \.offset) { idx, reviewer in
+                    HStack(spacing: 10) {
+                        CircularAvatarView(
+                            urlString: nil,
+                            seed: reviewer.user,
+                            size: 24
+                        )
+                        Text("@\(reviewer.user)")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+
+                        Spacer()
+
+                        if let state = reviewer.state {
+                            Text(state.replacingOccurrences(of: "_", with: " ").capitalized)
+                                .font(.subheadline)
+                                .foregroundStyle(reviewerStateColor(state))
+                        }
+
+                        if reviewer.totalThreads > 0 {
+                            Text("\(reviewer.resolvedThreads)/\(reviewer.totalThreads)")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.primary.opacity(0.06), in: Capsule())
+                        }
+                    }
+                    .padding(.vertical, 7)
+
+                    if idx < notification.reviewers.count - 1 {
+                        Divider()
+                    }
+                }
+            }
+        }
+    }
+
+    private func reviewerStateColor(_ state: String) -> Color {
+        switch state.lowercased() {
+        case "approved": return .green
+        case "changes_requested": return .red
+        default: return .secondary
+        }
+    }
+
+    private func labelsSection(lang: AppLanguage) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L10n.t("detail.labels", language: lang))
+                .font(.headline)
+                .foregroundStyle(.primary)
+
+            FlowLayout(spacing: 6, lineSpacing: 6) {
+                ForEach(Array(notification.labels.enumerated()), id: \.offset) { _, label in
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(PresentationMapping.labelSwatchColor(label.colorHex))
+                            .frame(width: 8, height: 8)
+                        Text(label.name)
+                            .font(.subheadline)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(
+                        Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.045),
+                        in: Capsule()
+                    )
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08), lineWidth: 0.5)
+                    )
+                }
+            }
+        }
+    }
+
+    private func reactionsSection(lang: AppLanguage) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L10n.t("detail.reactions", language: lang))
+                .font(.headline)
+                .foregroundStyle(.primary)
+
+            FlowLayout(spacing: 6, lineSpacing: 6) {
+                ForEach(Array(notification.reactions.enumerated()), id: \.offset) { _, rx in
+                    Text("\(PresentationMapping.reactionEmoji(for: rx.content)) \(rx.count)")
+                        .font(.subheadline.monospacedDigit())
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(
+                            Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.045),
+                            in: Capsule()
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08), lineWidth: 0.5)
+                        )
+                }
+            }
         }
     }
 }
