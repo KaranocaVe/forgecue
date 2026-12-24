@@ -1,0 +1,24 @@
+[package]
+name = "forgecue-benchmarks"
+description = "Criterion microbenchmarks and workload performance suites for ForgeCue Core."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono.workspace = true
+criterion.workspace = true
+forgecue.workspace = true
+forgecue-core.workspace = true
+forgecue-models.workspace = true
+forgecue-platform.workspace = true
+tokio.workspace = true
+
+[[bench]]
+name = "core_bench"
+harness = false

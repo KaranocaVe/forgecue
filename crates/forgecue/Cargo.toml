@@ -1,0 +1,26 @@
+[package]
+name = "forgecue"
+description = "Public Rust SDK for ForgeCue — a cross-platform Git forge notification engine."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+forgecue-adapters.workspace = true
+forgecue-core.workspace = true
+forgecue-models.workspace = true
+forgecue-platform.workspace = true
+secrecy.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+wiremock.workspace = true

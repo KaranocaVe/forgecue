@@ -1,0 +1,101 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/forgecue-models",
+    "crates/forgecue-platform",
+    "crates/forgecue-adapters",
+    "crates/forgecue-core",
+    "crates/forgecue",
+    "crates/forgecue-cli",
+    "crates/forgecue-ffi",
+    "benchmarks",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+repository = "https://github.com/forgecue/forgecue"
+homepage = "https://github.com/forgecue/forgecue"
+authors = ["ForgeCue Contributors"]
+
+[workspace.lints.rust]
+unsafe_code = "warn"
+missing_docs = "allow"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "warn"
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+return_self_not_must_use = "allow"
+doc_markdown = "allow"
+too_many_lines = "allow"
+struct_excessive_bools = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+cast_precision_loss = "allow"
+
+[workspace.dependencies]
+# Internal crates
+forgecue-models = { path = "crates/forgecue-models", version = "0.1.0" }
+forgecue-platform = { path = "crates/forgecue-platform", version = "0.1.0" }
+forgecue-adapters = { path = "crates/forgecue-adapters", version = "0.1.0" }
+forgecue-core = { path = "crates/forgecue-core", version = "0.1.0" }
+forgecue = { path = "crates/forgecue", version = "0.1.0" }
+
+# Async & concurrency
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "sync", "time", "process", "signal", "fs"] }
+tokio-util = { version = "0.7.20", features = ["rt"] }
+async-trait = "0.1.92"
+futures = "0.3.32"
+
+# Serialization & schema
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0"
+schemars = { version = "1.2.3", features = ["chrono04", "url2"] }
+jsonschema = "0.67.0"
+
+# Networking
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "charset", "http2", "system-proxy", "json", "gzip", "deflate", "form", "query"] }
+url = { version = "2.5.9", features = ["serde"] }
+base64 = "0.22"
+
+# Storage & Platform
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+directories = "6.0.0"
+keyring = { version = "3.6.3", default-features = false }
+open = "5.4.5"
+tempfile = "3"
+
+# Security & Utilities
+secrecy = { version = "0.10.3", features = ["serde"] }
+thiserror = "2.0.24"
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
+chrono = { version = "0.4.46", features = ["serde"] }
+semver = { version = "1.0", features = ["serde"] }
+regex = "1.12"
+uuid = { version = "1.19", features = ["v4", "serde"] }
+rand = "0.9"
+
+# CLI
+clap = { version = "4.6.10", features = ["derive", "env"] }
+clap_complete = "4.6.12"
+
+# FFI
+uniffi = { version = "0.33.0", features = ["tokio"] }
+
+# Testing & Benchmarks
+wiremock = "0.6.5"
+proptest = "1.12.0"
+criterion = { version = "0.8.2", features = ["async_tokio", "html_reports"] }
