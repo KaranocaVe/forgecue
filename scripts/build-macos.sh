@@ -20,9 +20,11 @@ FORGECUE_BUILD_PROFILE="$BUILD_PROFILE" FORGECUE_UNIVERSAL="$UNIVERSAL" "$ROOT_D
 
 echo "==> Step 2: Build native Swift macOS app ($BUILD_PROFILE, universal=$UNIVERSAL)..."
 cd "$ROOT_DIR/apps/macos"
-SWIFT_CFG_ARGS=()
+SDK_VERSION="$(xcrun --show-sdk-version)"
+echo "==> Linking against macOS SDK ${SDK_VERSION} (deployment target 15.0)"
+SWIFT_CFG_ARGS=(-Xlinker -platform_version -Xlinker macos -Xlinker 15.0 -Xlinker "$SDK_VERSION")
 if [[ "$BUILD_PROFILE" == "release" ]]; then
-  SWIFT_CFG_ARGS=(-c release)
+  SWIFT_CFG_ARGS+=(-c release)
 fi
 
 if [[ "$UNIVERSAL" == "1" ]]; then
