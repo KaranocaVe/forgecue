@@ -1,16 +1,16 @@
 {
   "fill": {
     "linear-gradient": [
-      "srgb:0.11800,0.13700,0.18000,1.00000",
-      "srgb:0.04300,0.05100,0.07500,1.00000"
+      "srgb:0.06000,0.52500,1.00000,1.00000",
+      "srgb:0.17500,0.23500,0.92000,1.00000"
     ]
   },
   "fill-specializations": [
     {
       "value": {
         "linear-gradient": [
-          "srgb:0.11800,0.13700,0.18000,1.00000",
-          "srgb:0.04300,0.05100,0.07500,1.00000"
+          "srgb:0.06000,0.52500,1.00000,1.00000",
+          "srgb:0.17500,0.23500,0.92000,1.00000"
         ]
       }
     },
@@ -18,48 +18,119 @@
       "appearance": "dark",
       "value": {
         "linear-gradient": [
-          "srgb:0.07800,0.09000,0.12200,1.00000",
-          "srgb:0.02400,0.02700,0.04300,1.00000"
+          "srgb:0.10500,0.12500,0.21500,1.00000",
+          "srgb:0.04500,0.05200,0.09500,1.00000"
         ]
       }
     }
   ],
   "groups": [
     {
-      "name": "CueSpark",
+      "name": "CueOrb",
       "layers": [
         {
-          "name": "AmberPrism",
-          "image-name": "cue-spark.png",
+          "name": "Orb",
+          "image-name": "cue-orb.svg",
           "glass": true
         }
       ],
       "shadow": {
         "kind": "layer-color",
-        "opacity": 0.65
+        "opacity": 0.46
       },
       "translucency": {
         "enabled": true,
-        "value": 0.08
+        "value": 0.24
       },
       "specular": true
     },
     {
-      "name": "ForgedRibbon",
+      "name": "BranchGlyph",
       "layers": [
         {
-          "name": "ForgedFork",
-          "image-name": "forged-fork.png",
-          "glass": true
+          "name": "Branch",
+          "image-name": "branch-glyph.svg",
+          "glass": true,
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.99000,0.99600,1.00000,1.00000",
+                  "srgb:0.84000,0.92500,1.00000,1.00000"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.26
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.2
+      },
+      "specular": true
+    },
+    {
+      "name": "FrontCard",
+      "layers": [
+        {
+          "name": "FrontInbox",
+          "image-name": "front-card.svg",
+          "glass": true,
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.08500,0.56000,1.00000,1.00000",
+                  "srgb:0.09000,0.31000,0.90000,1.00000"
+                ]
+              }
+            }
+          ]
         }
       ],
       "shadow": {
         "kind": "neutral",
-        "opacity": 0.55
+        "opacity": 0.3
       },
       "translucency": {
         "enabled": true,
-        "value": 0.12
+        "value": 0.32
+      },
+      "specular": true
+    },
+    {
+      "name": "BackCard",
+      "layers": [
+        {
+          "name": "BackInbox",
+          "image-name": "back-card.svg",
+          "glass": true,
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.46000,0.42000,0.98000,1.00000",
+                  "srgb:0.32000,0.28000,0.88000,1.00000"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.22
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.56
       },
       "specular": true
     }

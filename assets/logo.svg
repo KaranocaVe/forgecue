@@ -1,48 +1,35 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="512" height="512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#1E232E"/>
-      <stop offset="100%" stop-color="#0B0D13"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0F86FF"/>
+      <stop offset="100%" stop-color="#2D3CEB"/>
     </linearGradient>
-    <linearGradient id="leftBlade" x1="15%" y1="10%" x2="85%" y2="90%">
-      <stop offset="0%" stop-color="#CFD6E0"/>
-      <stop offset="55%" stop-color="#98A3B3"/>
-      <stop offset="100%" stop-color="#6B7687"/>
+    <linearGradient id="backCard" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#BCE0FF" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#82BCFF" stop-opacity="0.56"/>
     </linearGradient>
-    <linearGradient id="rightBlade" x1="20%" y1="10%" x2="80%" y2="90%">
-      <stop offset="0%" stop-color="#F8FAFC"/>
-      <stop offset="50%" stop-color="#C8D1DC"/>
-      <stop offset="100%" stop-color="#8B96A6"/>
+    <linearGradient id="frontCard" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.94"/>
+      <stop offset="100%" stop-color="#E4F0FF" stop-opacity="0.86"/>
     </linearGradient>
-    <linearGradient id="amber" x1="20%" y1="15%" x2="80%" y2="85%">
-      <stop offset="0%" stop-color="#FFB84D"/>
-      <stop offset="50%" stop-color="#FF6B1A"/>
-      <stop offset="100%" stop-color="#CC3B0A"/>
+    <linearGradient id="branch" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0D76FF"/>
+      <stop offset="100%" stop-color="#2D3EE8"/>
     </linearGradient>
+    <linearGradient id="cue" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FF9A2E"/>
+      <stop offset="100%" stop-color="#FF4E24"/>
+    </linearGradient>
+    <filter id="cardShadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="14" stdDeviation="20" flood-color="#0A1B66" flood-opacity="0.24"/>
+    </filter>
+    <filter id="cueShadow" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#CC3B0A" flood-opacity="0.34"/>
+    </filter>
   </defs>
-  <rect x="0" y="0" width="1024" height="1024" rx="228" fill="url(#bg)"/>
-  <!-- Left converging frosted crystal ribbon -->
-  <path fill="url(#leftBlade)" d="
-    M 392 146 L 464 218
-    C 432 326, 404 414, 404 484
-    C 404 548, 444 606, 512 652
-    C 548 680, 560 726, 558 848
-    L 466 848
-    C 464 736, 434 676, 372 622
-    C 318 574, 298 518, 306 446
-    C 316 356, 354 246, 392 146 Z
-  "/>
-  <!-- Right interlocking satin titanium ribbon -->
-  <path fill="url(#rightBlade)" d="
-    M 632 146 L 560 218
-    C 592 326, 620 414, 620 484
-    C 620 548, 580 606, 512 652
-    L 486 686
-    C 536 672, 608 638, 652 598
-    C 706 548, 726 492, 718 420
-    C 708 336, 670 246, 632 146 Z
-  "/>
-  <!-- Luminous faceted molten-amber Cue diamond spark -->
-  <polygon points="512,428 590,506 512,584 434,506" fill="url(#amber)"/>
-  <polygon points="512,428 590,506 512,506" fill="#FFD080" opacity="0.45"/>
+  <rect x="0" y="0" width="1024" height="1024" rx="228" ry="228" fill="url(#bg)"/>
+  <rect x="236" y="188" width="500" height="592" rx="108" ry="108" fill="url(#backCard)" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="2.5"/>
+  <rect x="174" y="260" width="624" height="576" rx="134" ry="134" fill="url(#frontCard)" stroke="#FFFFFF" stroke-opacity="0.65" stroke-width="3" filter="url(#cardShadow)"/>
+  <path fill-rule="evenodd" d="M 377.000 477.059 A 56.000 56.000 0 1 1 423.000 477.059 L 423.000 569.723 A 132.299 132.299 0 0 1 482.308 540.484 A 86.299 86.299 0 0 0 539.074 499.774 A 56.000 56.000 0 1 1 585.074 510.894 A 132.299 132.299 0 0 1 491.692 585.516 A 86.299 86.299 0 0 0 434.926 626.226 A 56.000 56.000 0 1 1 377.000 618.941 Z M 377.000 426.000 A 23.000 23.000 0 1 0 423.000 426.000 A 23.000 23.000 0 1 0 377.000 426.000 Z M 377.000 670.000 A 23.000 23.000 0 1 0 423.000 670.000 A 23.000 23.000 0 1 0 377.000 670.000 Z M 551.000 456.000 A 23.000 23.000 0 1 0 597.000 456.000 A 23.000 23.000 0 1 0 551.000 456.000 Z" fill="url(#branch)"/>
+  <circle cx="770" cy="272" r="104" fill="url(#cue)" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="3" filter="url(#cueShadow)"/>
 </svg>
