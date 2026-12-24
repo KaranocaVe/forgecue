@@ -4,9 +4,9 @@ All notable changes to **ForgeCue** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While in `0.x`, breaking changes to the Rust SDK or UniFFI contract are documented explicitly before `1.0.0`.
 
-## [Unreleased]
+## [0.3.0] — 2026-12-24
 
-Repository-wide quality, security, concurrency, modularization, FFI, CLI, macOS SwiftUI, and CI/CD hardening pass.
+Repository-wide quality, security, concurrency, modularization, FFI (`0.2.0`), CLI, macOS pure SwiftUI, CI/CD, and Homebrew tap distribution release.
 
 ### Security & Reliability
 

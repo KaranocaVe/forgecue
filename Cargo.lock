@@ -1167,7 +1167,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "forgecue"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -1184,7 +1184,7 @@ dependencies = [
 
 [[package]]
 name = "forgecue-adapters"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -1204,7 +1204,7 @@ dependencies = [
 
 [[package]]
 name = "forgecue-benchmarks"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "criterion",
@@ -1216,7 +1216,7 @@ dependencies = [
 
 [[package]]
 name = "forgecue-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "clap_complete",
@@ -1230,7 +1230,7 @@ dependencies = [
 
 [[package]]
 name = "forgecue-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "forgecue-adapters",
@@ -1250,7 +1250,7 @@ dependencies = [
 
 [[package]]
 name = "forgecue-ffi"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "forgecue",
@@ -1266,7 +1266,7 @@ dependencies = [
 
 [[package]]
 name = "forgecue-models"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "jsonschema",
@@ -1281,7 +1281,7 @@ dependencies = [
 
 [[package]]
 name = "forgecue-platform"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "chrono",

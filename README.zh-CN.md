@@ -56,7 +56,21 @@ ForgeCue 不是 Electron 或 WebView 客户端。它将全部 Forge 适配、并
 
 ## 快速开始
 
-### 构建并运行 CLI（无需安装 Xcode）
+### 通过 Homebrew 安装（推荐）
+
+```bash
+brew tap karanocave/forgecue
+
+# 原生 macOS 客户端（Universal arm64 + x86_64，支持 macOS 15+，macOS 26+ 原生 Liquid Glass）
+brew install --cask forgecue
+
+# 独立 CLI 与 Shell 补全（支持 macOS 与 Linux）
+brew install forgecue-cli
+```
+
+*（当前发行包采用 ad-hoc 签名；若首次打开出现 macOS Gatekeeper 提示，执行 `xattr -dr com.apple.quarantine /Applications/ForgeCue.app` 或右键 → 打开即可。）*
+
+### 从源码构建并运行 CLI（无需安装 Xcode）
 
 ```bash
 cargo build --release -p forgecue-cli
@@ -99,7 +113,7 @@ open dist/ForgeCue.app
 
 ## 路线图
 
-- **当前阶段（`0.2.x`）**：跨平台 Rust Core、公共 Rust SDK、独立 CLI、Swift UniFFI 绑定（`0.2.0`）、纯 SwiftUI macOS 15+/26+ Liquid Glass 菜单栏与三栏收件箱客户端、Gitify v8.4.0 功能对齐与开源工程基础设施。
+- **当前阶段（`0.3.x`）**：跨平台 Rust Core、公共 Rust SDK、独立 CLI、Swift UniFFI 绑定（`0.2.0`）、纯 SwiftUI macOS 15+/26+ Liquid Glass 菜单栏与三栏收件箱客户端、Homebrew tap（`karanocave/forgecue`）、Gitify v8.4.0 功能对齐与开源工程基础设施。
 - **规划中**：Windows 原生 GUI（WinUI 3）、Linux 原生 GUI（GTK / Qt）、更多 Forge 适配器、签名公证发行版与 Homebrew / crates.io 分发、Sparkle 2 自动更新源。
 - **潜在方向**：iOS / Android 原生客户端、终端 TUI、可选后台守护进程与第三方集成。
 

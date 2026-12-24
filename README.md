@@ -91,7 +91,21 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/adr/](docs/adr/) for 
 
 ## Quick Start
 
-### Prerequisites
+### Install via Homebrew (Recommended)
+
+```bash
+brew tap karanocave/forgecue
+
+# Native macOS App (Universal arm64 + x86_64, macOS 15+, Liquid Glass on macOS 26+)
+brew install --cask forgecue
+
+# Standalone CLI + shell completions (macOS & Linux)
+brew install forgecue-cli
+```
+
+*(Because `ForgeCue.app` is currently ad-hoc signed, if macOS Gatekeeper warns on first launch, run `xattr -dr com.apple.quarantine /Applications/ForgeCue.app` or right-click → Open.)*
+
+### Prerequisites (Build from Source)
 
 - **Rust Core & CLI (any OS, no Xcode required):** Rust `1.89+` (install via [rustup](https://rustup.rs/)).
 - **macOS Native App:** macOS `15.0+` and Xcode (`xcodebuild` + Swift 6 toolchain).
@@ -189,7 +203,7 @@ Actual measurements collected on the same Apple Silicon machine (Apple M5, 32 Gi
 
 ## Roadmap
 
-- **Current (`0.2.x`)**: Cross-platform Rust Core, Public Rust SDK, standalone CLI, UniFFI Swift bindings (`0.2.0`), pure SwiftUI macOS 15+/26+ Liquid Glass menu bar & 3-column inbox app, Gitify v8.4.0 feature parity, open-source engineering infrastructure.
+- **Current (`0.3.x`)**: Cross-platform Rust Core, Public Rust SDK, standalone CLI, UniFFI Swift bindings (`0.2.0`), pure SwiftUI macOS 15+/26+ Liquid Glass menu bar & 3-column inbox app, Homebrew tap (`karanocave/forgecue`), Gitify v8.4.0 feature parity, open-source engineering infrastructure.
 - **Planned**: Native Windows GUI (WinUI 3), native Linux GUI (GTK / Qt), additional forge adapters (e.g., Azure DevOps, SourceHut), signed/notarized releases + Homebrew/crates.io distribution, Sparkle 2 auto-update feed.
 - **Potential**: Native iOS & Android apps, terminal UI (TUI), optional headless sync daemon, third-party ecosystem integrations.
 
