@@ -1,16 +1,16 @@
 {
   "fill": {
     "linear-gradient": [
-      "srgb:0.12500,0.27500,0.56000,1.00000",
-      "srgb:0.04300,0.10500,0.24500,1.00000"
+      "srgb:0.11800,0.13700,0.18000,1.00000",
+      "srgb:0.04300,0.05100,0.07500,1.00000"
     ]
   },
   "fill-specializations": [
     {
       "value": {
         "linear-gradient": [
-          "srgb:0.12500,0.27500,0.56000,1.00000",
-          "srgb:0.04300,0.10500,0.24500,1.00000"
+          "srgb:0.11800,0.13700,0.18000,1.00000",
+          "srgb:0.04300,0.05100,0.07500,1.00000"
         ]
       }
     },
@@ -18,67 +18,48 @@
       "appearance": "dark",
       "value": {
         "linear-gradient": [
-          "srgb:0.08500,0.13500,0.24500,1.00000",
-          "srgb:0.03000,0.05000,0.10500,1.00000"
+          "srgb:0.07800,0.09000,0.12200,1.00000",
+          "srgb:0.02400,0.02700,0.04300,1.00000"
         ]
       }
     }
   ],
   "groups": [
     {
-      "name": "CueBeacon",
+      "name": "CueSpark",
       "layers": [
         {
-          "name": "CueOrb",
-          "image-name": "cue-orb.svg",
+          "name": "AmberPrism",
+          "image-name": "cue-spark.png",
           "glass": true
         }
       ],
       "shadow": {
         "kind": "layer-color",
-        "opacity": 0.5
+        "opacity": 0.65
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.08
+      },
+      "specular": true
+    },
+    {
+      "name": "ForgedRibbon",
+      "layers": [
+        {
+          "name": "ForgedFork",
+          "image-name": "forged-fork.png",
+          "glass": true
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.55
       },
       "translucency": {
         "enabled": true,
         "value": 0.12
-      },
-      "specular": true
-    },
-    {
-      "name": "ForgeMergeTrack",
-      "layers": [
-        {
-          "name": "MergeFork",
-          "image-name": "merge-arc.svg",
-          "glass": true
-        }
-      ],
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.35
-      },
-      "translucency": {
-        "enabled": true,
-        "value": 0.22
-      },
-      "specular": true
-    },
-    {
-      "name": "BellSilhouette",
-      "layers": [
-        {
-          "name": "Bell",
-          "image-name": "bell-body.svg",
-          "glass": true
-        }
-      ],
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.45
-      },
-      "translucency": {
-        "enabled": true,
-        "value": 0.32
       },
       "specular": true
     }

@@ -1,79 +1,48 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="512" height="512">
   <defs>
     <linearGradient id="bg" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#20468F"/>
-      <stop offset="100%" stop-color="#0B1B3F"/>
+      <stop offset="0%" stop-color="#1E232E"/>
+      <stop offset="100%" stop-color="#0B0D13"/>
     </linearGradient>
-    <linearGradient id="bell" x1="26%" y1="14%" x2="74%" y2="88%">
-      <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="52%" stop-color="#EDF3FF"/>
-      <stop offset="100%" stop-color="#CBDEF8"/>
+    <linearGradient id="leftBlade" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#CFD6E0"/>
+      <stop offset="55%" stop-color="#98A3B3"/>
+      <stop offset="100%" stop-color="#6B7687"/>
     </linearGradient>
-    <linearGradient id="fork" x1="15%" y1="88%" x2="88%" y2="14%">
-      <stop offset="0%" stop-color="#1E4FB8"/>
-      <stop offset="50%" stop-color="#3074F6"/>
-      <stop offset="100%" stop-color="#60A8FF"/>
+    <linearGradient id="rightBlade" x1="20%" y1="10%" x2="80%" y2="90%">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="50%" stop-color="#C8D1DC"/>
+      <stop offset="100%" stop-color="#8B96A6"/>
     </linearGradient>
-    <linearGradient id="ember" x1="20%" y1="14%" x2="84%" y2="86%">
-      <stop offset="0%" stop-color="#FFA940"/>
-      <stop offset="48%" stop-color="#FF6124"/>
-      <stop offset="100%" stop-color="#DE2F16"/>
+    <linearGradient id="amber" x1="20%" y1="15%" x2="80%" y2="85%">
+      <stop offset="0%" stop-color="#FFB84D"/>
+      <stop offset="50%" stop-color="#FF6B1A"/>
+      <stop offset="100%" stop-color="#CC3B0A"/>
     </linearGradient>
   </defs>
   <rect x="0" y="0" width="1024" height="1024" rx="228" fill="url(#bg)"/>
-  <path fill="url(#bell)" d="
-    M 490 176
-    C 512 176, 528 192, 530 214
-    C 531 224, 539 231, 549 233
-    C 640 256, 694 338, 694 446
-    L 694 514
-    C 694 562, 716 600, 754 628
-    C 774 643, 780 666, 770 686
-    C 761 704, 742 714, 720 714
-    L 260 714
-    C 238 714, 219 704, 210 686
-    C 200 666, 206 643, 226 628
-    C 264 600, 286 562, 286 514
-    L 286 446
-    C 286 338, 340 256, 431 233
-    C 441 231, 449 224, 450 214
-    C 452 192, 468 176, 490 176
-    Z
+  <!-- Left converging frosted crystal ribbon -->
+  <path fill="url(#leftBlade)" d="
+    M 392 146 L 464 218
+    C 432 326, 404 414, 404 484
+    C 404 548, 444 606, 512 652
+    C 548 680, 560 726, 558 848
+    L 466 848
+    C 464 736, 434 676, 372 622
+    C 318 574, 298 518, 306 446
+    C 316 356, 354 246, 392 146 Z
   "/>
-  <path fill="url(#bell)" d="
-    M 418 750
-    L 562 750
-    C 568 750, 572 755, 570 762
-    C 557 802, 526 826, 490 826
-    C 454 826, 423 802, 410 762
-    C 408 755, 412 750, 418 750
-    Z
+  <!-- Right interlocking satin titanium ribbon -->
+  <path fill="url(#rightBlade)" d="
+    M 632 146 L 560 218
+    C 592 326, 620 414, 620 484
+    C 620 548, 580 606, 512 652
+    L 486 686
+    C 536 672, 608 638, 652 598
+    C 706 548, 726 492, 718 420
+    C 708 336, 670 246, 632 146 Z
   "/>
-  <path fill="url(#fork)" fill-rule="evenodd" d="
-    M 426 340
-    C 456 340, 478 362, 478 392
-    C 478 413, 466 431, 450 439
-    L 450 492
-    C 488 430, 554 374, 646 322
-    C 660 314, 678 319, 686 333
-    C 694 347, 689 365, 675 373
-    C 574 430, 502 486, 466 566
-    C 474 575, 478 588, 478 602
-    C 478 632, 456 654, 426 654
-    C 396 654, 374 632, 374 602
-    C 374 581, 386 563, 402 555
-    L 402 439
-    C 386 431, 374 413, 374 392
-    C 374 362, 396 340, 426 340
-    Z
-    M 426 372
-    A 20 20 0 1 0 426 412
-    A 20 20 0 1 0 426 372
-    Z
-    M 426 582
-    A 20 20 0 1 0 426 622
-    A 20 20 0 1 0 426 582
-    Z
-  "/>
-  <circle cx="692" cy="304" r="112" fill="url(#ember)"/>
+  <!-- Luminous faceted molten-amber Cue diamond spark -->
+  <polygon points="512,428 590,506 512,584 434,506" fill="url(#amber)"/>
+  <polygon points="512,428 590,506 512,506" fill="#FFD080" opacity="0.45"/>
 </svg>
