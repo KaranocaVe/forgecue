@@ -1,0 +1,800 @@
+//! Comprehensive Forge Adapter Contract Tests backed by real local `wiremock` servers.
+#![allow(clippy::expect_used)]
+
+use chrono::Utc;
+use forgecue_adapters::{
+    AuthVerifyRequest, BitbucketAdapter, DeviceFlowPollOutcome, ForgeAdapter, ForgeHttpClient,
+    GitHubAdapter, GitHubScopePreset, GitLabAdapter, GiteaAdapter, ListNotificationsOptions,
+    ListNotificationsOutcome, ResolvedAuth, RetryPolicy, UrlResolveIntent, poll_device_flow_once,
+    start_device_flow,
+};
+use forgecue_models::{
+    Account, AccountId, AuthMethod, CheckStatus, ErrorKind, ForgeKind, NotificationReason,
+    PlatformKind, ReviewDecision, ReviewRequestType, SubjectState, SubjectType,
+};
+use secrecy::SecretString;
+use serde_json::json;
+use tokio_util::sync::CancellationToken;
+use url::Url;
+use wiremock::matchers::{header, header_exists, method, path, query_param};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+fn fast_http() -> ForgeHttpClient {
+    ForgeHttpClient::new(RetryPolicy {
+        max_retries: 1,
+        base_delay: std::time::Duration::from_millis(10),
+        max_delay: std::time::Duration::from_millis(50),
+    })
+    .expect("http client")
+}
+
+fn default_list_opts() -> ListNotificationsOptions {
+    ListNotificationsOptions {
+        fetch_all_pages: true,
+        fetch_read: false,
+        participating: false,
+        max_pages: 5,
+        if_none_match: None,
+        if_modified_since: None,
+    }
+}
+
+#[tokio::test]
+async fn github_adapter_full_contract_rest_graphql_etag_sso_actions_and_urls() {
+    let server = MockServer::start().await;
+    let base = Url::parse(&format!("{}/", server.uri())).expect("base url");
+    let adapter = GitHubAdapter::with_base_url_override(fast_http(), base);
+    let cancel = CancellationToken::new();
+    let auth = ResolvedAuth::Token(SecretString::from(
+        "ghp_1234567890abcdef1234567890abcdef1234",
+    ));
+
+    // 1. /user verification
+    Mock::given(method("GET"))
+        .and(path("/user"))
+        .and(header(
+            "authorization",
+            "token ghp_1234567890abcdef1234567890abcdef1234",
+        ))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("x-oauth-scopes", "notifications, read:user, repo")
+                .set_body_json(json!({
+                    "id": 42,
+                    "login": "octocat",
+                    "name": "The Octocat",
+                    "avatar_url": "https://avatars.githubusercontent.com/u/42"
+                })),
+        )
+        .mount(&server)
+        .await;
+
+    let info = adapter
+        .fetch_authenticated_user(
+            &AuthVerifyRequest {
+                forge: ForgeKind::GitHub,
+                hostname: "github.com".to_string(),
+                method: AuthMethod::PersonalAccessToken,
+                auth: auth.clone(),
+                client_id: None,
+            },
+            &cancel,
+        )
+        .await
+        .expect("fetch user");
+    assert_eq!(info.user.login, "octocat");
+    assert_eq!(info.scopes, vec!["notifications", "read:user", "repo"]);
+
+    let account = Account {
+        id: AccountId::generate(
+            ForgeKind::GitHub,
+            "github.com",
+            &info.user.id,
+            AuthMethod::PersonalAccessToken,
+        ),
+        forge: ForgeKind::GitHub,
+        method: AuthMethod::PersonalAccessToken,
+        platform: info.platform,
+        hostname: "github.com".to_string(),
+        version: info.version,
+        client_id: None,
+        username: None,
+        cli_identity: None,
+        user: info.user,
+        scopes: info.scopes,
+        credential_generation: 1,
+        position: 0,
+        created_at: Utc::now(),
+        last_refreshed_at: None,
+    };
+
+    // 2. /notifications returning 1 PR + ETag + X-Poll-Interval + X-GitHub-SSO partial-results
+    Mock::given(method("GET"))
+        .and(path("/notifications"))
+        .and(query_param("participating", "false"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("etag", "\"v1-etag\"")
+                .insert_header("x-poll-interval", "90")
+                .insert_header("x-github-sso", "partial-results; organizations=12345")
+                .set_body_json(json!([
+                    {
+                        "id": "999",
+                        "unread": true,
+                        "updated_at": "2026-12-24T10:00:00Z",
+                        "reason": "review_requested",
+                        "subject": {
+                            "title": "Add Rust shared core",
+                            "type": "PullRequest",
+                            "url": format!("{}/repos/forgecue/core/pulls/7", server.uri()),
+                            "latest_comment_url": null
+                        },
+                        "repository": {
+                            "name": "core",
+                            "full_name": "forgecue/core",
+                            "html_url": "https://github.com/forgecue/core",
+                            "owner": {
+                                "login": "forgecue",
+                                "avatar_url": "https://avatars.githubusercontent.com/u/1",
+                                "type": "Organization"
+                            }
+                        }
+                    }
+                ])),
+        )
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+
+    let fetched = adapter
+        .list_notifications(&account, &auth, &default_list_opts(), &cancel)
+        .await
+        .expect("list notifications");
+
+    let (notifications, etag) = match fetched {
+        ListNotificationsOutcome::Fetched {
+            notifications,
+            etag,
+            poll_interval_secs,
+            sso_required,
+            ..
+        } => {
+            assert_eq!(poll_interval_secs, Some(90));
+            assert!(sso_required);
+            assert_eq!(notifications.len(), 1);
+            assert_eq!(notifications[0].subject.number, Some(7));
+            (notifications, etag)
+        }
+        ListNotificationsOutcome::NotModified { .. } => panic!("expected Fetched"),
+    };
+    assert_eq!(etag.as_deref(), Some("\"v1-etag\""));
+
+    // 3. Conditional request with If-None-Match -> HTTP 304 NotModified
+    Mock::given(method("GET"))
+        .and(path("/notifications"))
+        .and(header("if-none-match", "\"v1-etag\""))
+        .respond_with(ResponseTemplate::new(304).insert_header("x-poll-interval", "120"))
+        .mount(&server)
+        .await;
+
+    let mut cond_opts = default_list_opts();
+    cond_opts.if_none_match = etag;
+    let cond_res = adapter
+        .list_notifications(&account, &auth, &cond_opts, &cancel)
+        .await
+        .expect("304 check");
+    assert!(matches!(
+        cond_res,
+        ListNotificationsOutcome::NotModified {
+            poll_interval_secs: Some(120),
+            ..
+        }
+    ));
+
+    // 4. GraphQL merged enrichment for the PR
+    Mock::given(method("POST"))
+        .and(path("/graphql"))
+        .and(header_exists("graphql-features"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "node0": {
+                    "pullRequest": {
+                        "__typename": "PullRequest",
+                        "number": 7,
+                        "title": "Add Rust shared core",
+                        "url": "https://github.com/forgecue/core/pull/7",
+                        "state": "OPEN",
+                        "merged": false,
+                        "isDraft": false,
+                        "isInMergeQueue": false,
+                        "reviewDecision": "REVIEW_REQUIRED",
+                        "author": {
+                            "login": "alice",
+                            "htmlUrl": "https://github.com/alice",
+                            "avatarUrl": "https://avatars.githubusercontent.com/u/10",
+                            "type": "User"
+                        },
+                        "comments": { "totalCount": 3, "nodes": [] },
+                        "reviewRequests": {
+                            "nodes": [
+                                { "requestedReviewer": { "__typename": "User", "login": "octocat" } },
+                                { "requestedReviewer": { "__typename": "Team" } }
+                            ]
+                        },
+                        "reviews": { "totalCount": 0, "nodes": [] },
+                        "reviewThreads": { "nodes": [] },
+                        "labels": {
+                            "totalCount": 1,
+                            "nodes": [{ "name": "core", "color": "0e8a16" }]
+                        },
+                        "closingIssuesReferences": { "nodes": [] },
+                        "stackEntry": { "position": 1, "stack": { "size": 3 } },
+                        "reactions": { "totalCount": 2 },
+                        "reactionGroups": [
+                            { "content": "ROCKET", "reactors": { "totalCount": 2 } }
+                        ],
+                        "statusCheckRollup": {
+                            "state": "SUCCESS",
+                            "contexts": {
+                                "checkRunCountsByState": [{ "state": "SUCCESS", "count": 4 }],
+                                "statusContextCountsByState": []
+                            }
+                        }
+                    }
+                }
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    let enriched = adapter
+        .enrich_notifications(&account, &auth, notifications, &cancel)
+        .await
+        .expect("enrich");
+    let pr = &enriched[0];
+    assert!(pr.subject.enriched);
+    assert_eq!(pr.subject.state, Some(SubjectState::Open));
+    assert_eq!(
+        pr.subject.review_decision,
+        Some(ReviewDecision::ReviewRequired)
+    );
+    assert_eq!(
+        pr.subject.review_requested,
+        vec![ReviewRequestType::Direct, ReviewRequestType::Team]
+    );
+    assert!(pr.subject.is_stacked);
+    assert_eq!(pr.subject.stack_position, Some(1));
+    assert_eq!(pr.subject.stack_depth, Some(3));
+    assert_eq!(
+        pr.subject.checks.map(|c| c.status),
+        Some(CheckStatus::Success)
+    );
+    assert_eq!(pr.subject.labels.len(), 1);
+
+    // 5. URL resolution: Open attaches notification_referrer_id, Copy strips it
+    let open_url = adapter
+        .resolve_notification_url(&account, &auth, pr, UrlResolveIntent::Open, &cancel)
+        .await
+        .expect("open url");
+    assert!(open_url.as_str().contains("notification_referrer_id="));
+
+    let copy_url = adapter
+        .resolve_notification_url(&account, &auth, pr, UrlResolveIntent::Copy, &cancel)
+        .await
+        .expect("copy url");
+    assert!(!copy_url.as_str().contains("notification_referrer_id"));
+    assert_eq!(copy_url.as_str(), "https://github.com/forgecue/core/pull/7");
+
+    // 6. Mutations: PATCH read, DELETE done, PUT unsubscribe
+    Mock::given(method("PATCH"))
+        .and(path("/notifications/threads/999"))
+        .respond_with(ResponseTemplate::new(205))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/notifications/threads/999"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/notifications/threads/999/subscription"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+
+    let read_res = adapter
+        .mark_as_read(&account, &auth, &["999".to_string()], &cancel)
+        .await;
+    assert!(read_res[0].result.is_ok());
+
+    let done_res = adapter
+        .mark_as_done(&account, &auth, &["999".to_string()], &cancel)
+        .await;
+    assert!(done_res[0].result.is_ok());
+
+    assert!(
+        adapter
+            .unsubscribe(&account, &auth, "999", &cancel)
+            .await
+            .is_ok()
+    );
+}
+
+#[tokio::test]
+async fn github_device_flow_handles_pending_slow_down_and_authorization() {
+    let server = MockServer::start().await;
+    let base = Url::parse(&format!("{}/", server.uri())).expect("url");
+    let http = fast_http();
+    let cancel = CancellationToken::new();
+
+    Mock::given(method("POST"))
+        .and(path("/login/device/code"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "device_code": "dev_abc",
+            "user_code": "WDJB-MJHT",
+            "verification_uri": "https://github.com/login/device",
+            "expires_in": 900,
+            "interval": 5
+        })))
+        .mount(&server)
+        .await;
+
+    let mut session = start_device_flow(
+        &http,
+        "github.com",
+        "Ov23liTestClient1234",
+        GitHubScopePreset::Full,
+        Some(&base),
+        &cancel,
+    )
+    .await
+    .expect("start device flow");
+    assert_eq!(session.user_code, "WDJB-MJHT");
+
+    Mock::given(method("POST"))
+        .and(path("/login/oauth/access_token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "error": "slow_down",
+            "interval": 10
+        })))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+
+    let poll1 = poll_device_flow_once(&http, &mut session, Some(&base), &cancel)
+        .await
+        .expect("poll 1");
+    assert!(matches!(poll1, DeviceFlowPollOutcome::Pending { .. }));
+    assert_eq!(session.interval_secs, 10);
+
+    Mock::given(method("POST"))
+        .and(path("/login/oauth/access_token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "gho_live_token_1234567890",
+            "scope": "notifications,read:user,repo"
+        })))
+        .mount(&server)
+        .await;
+
+    let poll2 = poll_device_flow_once(&http, &mut session, Some(&base), &cancel)
+        .await
+        .expect("poll 2");
+    match poll2 {
+        DeviceFlowPollOutcome::Authorized { scopes, .. } => {
+            assert_eq!(scopes, vec!["notifications", "read:user", "repo"]);
+        }
+        DeviceFlowPollOutcome::Pending { .. } => panic!("expected Authorized"),
+    }
+}
+
+#[tokio::test]
+async fn gitlab_adapter_contract_todos_actions_and_error_classification() {
+    let server = MockServer::start().await;
+    let base = Url::parse(&format!("{}/api/v4/", server.uri())).expect("url");
+    let adapter = GitLabAdapter::with_base_url_override(fast_http(), base);
+    let cancel = CancellationToken::new();
+    let auth = ResolvedAuth::Token(SecretString::from("glpat-test-token"));
+
+    Mock::given(method("GET"))
+        .and(path("/api/v4/user"))
+        .and(header("private-token", "glpat-test-token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": 77,
+            "username": "gl_user",
+            "name": "GitLab User",
+            "avatar_url": "https://gitlab.com/avatar.png"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v4/version"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "version": "17.5.0" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v4/personal_access_tokens/self"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "scopes": ["api"] })))
+        .mount(&server)
+        .await;
+
+    let info = adapter
+        .fetch_authenticated_user(
+            &AuthVerifyRequest {
+                forge: ForgeKind::GitLab,
+                hostname: "gitlab.com".to_string(),
+                method: AuthMethod::PersonalAccessToken,
+                auth: auth.clone(),
+                client_id: None,
+            },
+            &cancel,
+        )
+        .await
+        .expect("gitlab user");
+    assert_eq!(info.version.as_deref(), Some("17.5.0"));
+    assert_eq!(info.scopes, vec!["api"]);
+
+    let account = Account {
+        id: AccountId::generate(
+            ForgeKind::GitLab,
+            "gitlab.com",
+            &info.user.id,
+            AuthMethod::PersonalAccessToken,
+        ),
+        forge: ForgeKind::GitLab,
+        method: AuthMethod::PersonalAccessToken,
+        platform: info.platform,
+        hostname: "gitlab.com".to_string(),
+        version: info.version,
+        client_id: None,
+        username: None,
+        cli_identity: None,
+        user: info.user,
+        scopes: info.scopes,
+        credential_generation: 1,
+        position: 0,
+        created_at: Utc::now(),
+        last_refreshed_at: None,
+    };
+
+    Mock::given(method("GET"))
+        .and(path("/api/v4/todos"))
+        .and(query_param("state", "pending"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {
+                "id": 501,
+                "state": "pending",
+                "action_name": "review_requested",
+                "target_type": "MergeRequest",
+                "target_url": "https://gitlab.com/group/sub/proj/-/merge_requests/12",
+                "body": "Review MR",
+                "updated_at": "2026-12-24T10:00:00Z",
+                "author": { "username": "bob", "name": "Bob" },
+                "project": { "path": "proj", "path_with_namespace": "group/sub/proj" },
+                "target": {
+                    "iid": 12,
+                    "title": "Implement core",
+                    "state": "opened",
+                    "draft": true,
+                    "user_notes_count": 4
+                }
+            }
+        ])))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+
+    let res = adapter
+        .list_notifications(&account, &auth, &default_list_opts(), &cancel)
+        .await
+        .expect("gitlab todos");
+    let ListNotificationsOutcome::Fetched { notifications, .. } = res else {
+        panic!("expected fetched");
+    };
+    assert_eq!(notifications.len(), 1);
+    assert_eq!(
+        notifications[0].subject.subject_type,
+        SubjectType::PullRequest
+    );
+    assert_eq!(notifications[0].subject.state, Some(SubjectState::Draft));
+    assert_eq!(notifications[0].reason, NotificationReason::ReviewRequested);
+    assert_eq!(
+        notifications[0]
+            .subject
+            .identifier(ForgeKind::GitLab)
+            .as_deref(),
+        Some("!12")
+    );
+
+    // Verify proper HTTP 401 -> BadCredentials classification (fixed vs upstream Gitify!)
+    Mock::given(method("GET"))
+        .and(path("/api/v4/todos"))
+        .respond_with(ResponseTemplate::new(401))
+        .mount(&server)
+        .await;
+    let err = adapter
+        .list_notifications(&account, &auth, &default_list_opts(), &cancel)
+        .await
+        .expect_err("401");
+    assert_eq!(err.kind, ErrorKind::BadCredentials);
+}
+
+#[tokio::test]
+async fn gitea_adapter_contract_forgejo_detection_html_url_and_read() {
+    let server = MockServer::start().await;
+    let base = Url::parse(&format!("{}/api/v1/", server.uri())).expect("url");
+    let adapter = GiteaAdapter::with_base_url_override(fast_http(), base);
+    let cancel = CancellationToken::new();
+    let token = "0123456789abcdef0123456789abcdef01234567";
+    assert!(adapter.validate_token(token).is_ok());
+    let auth = ResolvedAuth::Token(SecretString::from(token));
+
+    Mock::given(method("GET"))
+        .and(path("/api/v1/user"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": 9,
+            "login": "fj_dev",
+            "full_name": "Forgejo Dev"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/version"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "version": "9.0.3+gitea-1.22.0-forgejo"
+        })))
+        .mount(&server)
+        .await;
+
+    let info = adapter
+        .fetch_authenticated_user(
+            &AuthVerifyRequest {
+                forge: ForgeKind::Gitea,
+                hostname: "git.example.org".to_string(),
+                method: AuthMethod::PersonalAccessToken,
+                auth: auth.clone(),
+                client_id: None,
+            },
+            &cancel,
+        )
+        .await
+        .expect("gitea user");
+    assert_eq!(info.platform, PlatformKind::Forgejo);
+
+    let account = Account {
+        id: AccountId::generate(
+            ForgeKind::Gitea,
+            "https://git.example.org",
+            &info.user.id,
+            AuthMethod::PersonalAccessToken,
+        ),
+        forge: ForgeKind::Gitea,
+        method: AuthMethod::PersonalAccessToken,
+        platform: info.platform,
+        hostname: "https://git.example.org".to_string(),
+        version: info.version,
+        client_id: None,
+        username: None,
+        cli_identity: None,
+        user: info.user,
+        scopes: vec![],
+        credential_generation: 1,
+        position: 0,
+        created_at: Utc::now(),
+        last_refreshed_at: None,
+    };
+
+    Mock::given(method("GET"))
+        .and(path("/api/v1/notifications"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {
+                "id": 300,
+                "unread": true,
+                "updated_at": "2026-12-24T10:00:00Z",
+                "subject": {
+                    "title": "Fix Forgejo build",
+                    "type": "Pull",
+                    "url": "https://git.example.org/api/v1/repos/o/r/pulls/5",
+                    "html_url": "https://git.example.org/o/r/pulls/5",
+                    "state": "open"
+                },
+                "repository": {
+                    "name": "r",
+                    "full_name": "o/r",
+                    "html_url": "https://git.example.org/o/r",
+                    "owner": { "login": "o" }
+                }
+            }
+        ])))
+        .mount(&server)
+        .await;
+
+    let res = adapter
+        .list_notifications(&account, &auth, &default_list_opts(), &cancel)
+        .await
+        .expect("gitea list");
+    let ListNotificationsOutcome::Fetched { notifications, .. } = res else {
+        panic!("expected fetched");
+    };
+    assert_eq!(notifications.len(), 1);
+    assert_eq!(notifications[0].subject.state, Some(SubjectState::Open));
+    assert_eq!(
+        notifications[0].subject.html_url.as_ref().map(Url::as_str),
+        Some("https://git.example.org/o/r/pulls/5")
+    );
+
+    Mock::given(method("PATCH"))
+        .and(path("/api/v1/notifications/threads/300"))
+        .and(query_param("to-status", "read"))
+        .respond_with(ResponseTemplate::new(205))
+        .mount(&server)
+        .await;
+    let marked = adapter
+        .mark_as_read(&account, &auth, &["300".to_string()], &cancel)
+        .await;
+    assert!(marked[0].result.is_ok());
+}
+
+#[tokio::test]
+async fn bitbucket_adapter_contract_product_filter_batch_read_and_ssrf_guard() {
+    let server = MockServer::start().await;
+    let gql_url = Url::parse(&format!("{}/graphql", server.uri())).expect("url");
+    let adapter = BitbucketAdapter::with_graphql_url_override(fast_http(), gql_url);
+    let cancel = CancellationToken::new();
+    let auth = ResolvedAuth::Basic {
+        username: "dev@example.com".to_string(),
+        token: SecretString::from("atlassian_token_xyz"),
+    };
+
+    Mock::given(method("POST"))
+        .and(path("/graphql"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "me": {
+                    "user": {
+                        "accountId": "557058:abc",
+                        "name": "Bitbucket Dev",
+                        "picture": "https://avatar-management.services.atlassian.com/pic.png"
+                    }
+                }
+            }
+        })))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+
+    let info = adapter
+        .fetch_authenticated_user(
+            &AuthVerifyRequest {
+                forge: ForgeKind::Bitbucket,
+                hostname: "bitbucket.org".to_string(),
+                method: AuthMethod::PersonalAccessToken,
+                auth: auth.clone(),
+                client_id: None,
+            },
+            &cancel,
+        )
+        .await
+        .expect("bb user");
+    assert_eq!(info.user.id, "557058:abc");
+
+    let account = Account {
+        id: AccountId::generate(
+            ForgeKind::Bitbucket,
+            "bitbucket.org",
+            &info.user.id,
+            AuthMethod::PersonalAccessToken,
+        ),
+        forge: ForgeKind::Bitbucket,
+        method: AuthMethod::PersonalAccessToken,
+        platform: PlatformKind::BitbucketCloud,
+        hostname: "bitbucket.org".to_string(),
+        version: None,
+        client_id: None,
+        username: Some("dev@example.com".to_string()),
+        cli_identity: None,
+        user: info.user,
+        scopes: vec![],
+        credential_generation: 1,
+        position: 0,
+        created_at: Utc::now(),
+        last_refreshed_at: None,
+    };
+
+    // Return 1 Jira item (must be filtered out) + 1 Bitbucket item
+    Mock::given(method("POST"))
+        .and(path("/graphql"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "notifications": {
+                    "unseenNotificationCount": 2,
+                    "notificationFeed": {
+                        "pageInfo": { "hasNextPage": false, "endCursor": null },
+                        "nodes": [
+                            {
+                                "headNotification": {
+                                    "notificationId": "jira-1",
+                                    "readState": "unread",
+                                    "category": "direct",
+                                    "timestamp": "2026-12-24T09:00:00Z",
+                                    "analyticsAttributes": [{ "key": "registrationProduct", "value": "jira" }],
+                                    "content": { "message": "Jira ticket" }
+                                }
+                            },
+                            {
+                                "headNotification": {
+                                    "notificationId": "bb-1",
+                                    "readState": "unread",
+                                    "category": "direct",
+                                    "timestamp": "2026-12-24T10:00:00Z",
+                                    "analyticsAttributes": [{ "key": "registrationProduct", "value": "bitbucket" }],
+                                    "content": {
+                                        "message": "PR comment",
+                                        "entity": {
+                                            "title": "Refactor pipeline",
+                                            "url": "https://bitbucket.org/myteam/myrepo/pull-requests/15"
+                                        },
+                                        "actor": {
+                                            "displayName": "Carol",
+                                            "avatarURL": "https://bitbucket.org/carol/avatar"
+                                        }
+                                    }
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        })))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+
+    let res = adapter
+        .list_notifications(&account, &auth, &default_list_opts(), &cancel)
+        .await
+        .expect("bb list");
+    let ListNotificationsOutcome::Fetched { notifications, .. } = res else {
+        panic!("expected fetched");
+    };
+    assert_eq!(notifications.len(), 1);
+    assert_eq!(notifications[0].id, "bb-1");
+    assert_eq!(notifications[0].repository.full_name, "myteam/myrepo");
+    assert_eq!(
+        notifications[0]
+            .subject
+            .user
+            .as_ref()
+            .map(|u| u.login.as_str()),
+        Some("Carol")
+    );
+
+    // Native batch MarkAsRead
+    Mock::given(method("POST"))
+        .and(path("/graphql"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "notifications": { "markNotificationsByIdsAsRead": true } }
+        })))
+        .mount(&server)
+        .await;
+    let marked = adapter
+        .mark_as_read(
+            &account,
+            &auth,
+            &["bb-1".to_string(), "bb-2".to_string()],
+            &cancel,
+        )
+        .await;
+    assert_eq!(marked.len(), 2);
+    assert!(marked.iter().all(|o| o.result.is_ok()));
+
+    // Verify SSRF guard rejects untrusted follow_url
+    let mut malicious = notifications[0].clone();
+    malicious.subject.html_url = None;
+    malicious.subject.api_url =
+        Some(Url::parse("https://evil.attacker.invalid/steal").expect("url"));
+    let ssrf_err = adapter
+        .resolve_notification_url(&account, &auth, &malicious, UrlResolveIntent::Open, &cancel)
+        .await
+        .expect_err("must block SSRF");
+    assert_eq!(ssrf_err.kind, ErrorKind::Validation);
+}
