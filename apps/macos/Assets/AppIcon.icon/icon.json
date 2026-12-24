@@ -1,0 +1,91 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.12500,0.27500,0.56000,1.00000",
+      "srgb:0.04300,0.10500,0.24500,1.00000"
+    ]
+  },
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "srgb:0.12500,0.27500,0.56000,1.00000",
+          "srgb:0.04300,0.10500,0.24500,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "srgb:0.08500,0.13500,0.24500,1.00000",
+          "srgb:0.03000,0.05000,0.10500,1.00000"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "CueBeacon",
+      "layers": [
+        {
+          "name": "CueOrb",
+          "image-name": "cue-orb.svg",
+          "glass": true
+        }
+      ],
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.12
+      },
+      "specular": true
+    },
+    {
+      "name": "ForgeMergeTrack",
+      "layers": [
+        {
+          "name": "MergeFork",
+          "image-name": "merge-arc.svg",
+          "glass": true
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.35
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.22
+      },
+      "specular": true
+    },
+    {
+      "name": "BellSilhouette",
+      "layers": [
+        {
+          "name": "Bell",
+          "image-name": "bell-body.svg",
+          "glass": true
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.45
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.32
+      },
+      "specular": true
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.svg" width="108" height="108" alt="ForgeCue Logo" />
+  <img src="assets/logo.png" width="128" height="128" alt="ForgeCue App Icon" />
 </p>
 
 <h1 align="center">ForgeCue</h1>

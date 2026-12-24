@@ -70,8 +70,31 @@ if [[ -d "$RES_BUNDLE" ]]; then
   cp -R "$RES_BUNDLE" "$APP_BUNDLE/Contents/Resources/"
 fi
 
-if [[ -f "$ROOT_DIR/assets/ForgeCue.icns" ]]; then
+# Compile official Apple AppIcon (.icon Liquid Glass bundle on Xcode 26+, falling back to Assets.xcassets on Xcode 16)
+ICON_COMPOSER_SRC="$ROOT_DIR/apps/macos/Assets/AppIcon.icon"
+XCASSETS_SRC="$ROOT_DIR/apps/macos/Assets/Assets.xcassets"
+TMP_ICON_PLIST="$(mktemp -t forgecue-icon-plist).plist"
+trap 'rm -f "$TMP_ICON_PLIST"' EXIT
+
+if [[ -d "$ICON_COMPOSER_SRC" ]] && xcrun actool "$ICON_COMPOSER_SRC" \
+  --compile "$APP_BUNDLE/Contents/Resources" \
+  --platform macosx \
+  --minimum-deployment-target 15.0 \
+  --app-icon AppIcon \
+  --output-partial-info-plist "$TMP_ICON_PLIST" \
+  --output-format human-readable-text >/dev/null 2>&1; then
+  echo "==> Compiled layered macOS 26+ Liquid Glass AppIcon.icon -> Assets.car + AppIcon.icns"
+elif [[ -d "$XCASSETS_SRC" ]] && xcrun actool "$XCASSETS_SRC" \
+  --compile "$APP_BUNDLE/Contents/Resources" \
+  --platform macosx \
+  --minimum-deployment-target 15.0 \
+  --app-icon AppIcon \
+  --output-partial-info-plist "$TMP_ICON_PLIST" \
+  --output-format human-readable-text >/dev/null 2>&1; then
+  echo "==> Compiled Assets.xcassets -> Assets.car + AppIcon.icns (Xcode 16 compatible)"
+elif [[ -f "$ROOT_DIR/assets/ForgeCue.icns" ]]; then
   cp "$ROOT_DIR/assets/ForgeCue.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+  echo "==> Copied fallback AppIcon.icns"
 fi
 
 cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
@@ -86,6 +109,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <key>CFBundleExecutable</key>
     <string>ForgeCue</string>
     <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIconName</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>io.forgecue.app</string>
