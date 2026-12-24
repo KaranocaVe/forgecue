@@ -1,0 +1,40 @@
+name: Forge Adapter Request
+description: Request support for a new Git forge or self-hosted deployment variant.
+labels: ["forge-adapter", "enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ForgeCue supports new forges via independent `ForgeAdapter` implementations in `crates/forgecue-adapters/` (see [docs/ADDING_A_FORGE.md](../../docs/ADDING_A_FORGE.md)).
+
+  - type: input
+    id: forge_name
+    attributes:
+      label: Forge Name & Homepage
+      placeholder: "e.g., SourceHut, Azure DevOps, Radicle, Phabricator"
+    validations:
+      required: true
+
+  - type: textarea
+    id: api_docs
+    attributes:
+      label: Official Notification & Auth API Documentation Links
+      description: Link to REST/GraphQL endpoints for listing notifications, marking read/done, and token authentication.
+    validations:
+      required: true
+
+  - type: textarea
+    id: capabilities
+    attributes:
+      label: Supported Capabilities
+      description: Does the API support pagination, ETag/If-Modified-Since, mark-as-read, mark-as-done, unsubscribe, and self-hosted origins?
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribution Interest
+      options:
+        - label: I am willing to help test against a real instance or contribute a `wiremock`-tested adapter PR.
+          required: false

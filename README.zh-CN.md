@@ -1,0 +1,107 @@
+<p align="center">
+  <img src="assets/logo.svg" width="108" height="108" alt="ForgeCue Logo" />
+</p>
+
+<h1 align="center">ForgeCue</h1>
+
+<p align="center">
+  <strong>由 Rust 驱动的跨平台 Git Forge 通知客户端，配备真正原生的操作系统界面。</strong>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
+  <img src="https://img.shields.io/badge/Rust-1.89%2B%20(Edition%202024)-orange.svg" alt="Rust 1.89+" />
+  <img src="https://img.shields.io/badge/macOS-15%2B%20(26%2B%20Liquid%20Glass)-black.svg" alt="macOS 15+" />
+  <img src="https://img.shields.io/badge/Core%20%26%20CLI-macOS%20%7C%20Linux%20%7C%20Windows-2ea44f.svg" alt="Cross-Platform Core & CLI" />
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> · <strong>简体中文</strong>
+</p>
+
+---
+
+**ForgeCue** 是一个开源、跨平台的 Git Forge 通知管理系统与可嵌入 Rust SDK，其核心架构原则为：
+
+> **Shared Core, Native Frontends（共享核心，原生前端）。**
+
+ForgeCue 不是 Electron 或 WebView 客户端。它将全部 Forge 适配、并发同步、缓存持久化、筛选查询、安全凭据管理与状态机收束于无头（Headless）、跨平台的 **Rust Core**（`forgecue`），并通过薄层 UniFFI 进程内绑定驱动各平台真正原生的客户端。
+
+## macOS 原生界面截图
+
+<p align="center">
+  <img src="assets/screenshot-macos-inbox.png" width="48%" alt="ForgeCue macOS 原生收件箱" />
+  <img src="assets/screenshot-macos-settings.png" width="48%" alt="ForgeCue macOS 原生设置" />
+</p>
+
+*截图直接渲染自实际运行的 SwiftUI + AppKit `RootShellView`，由 `ForgeCueFFI` 与 Rust Core 端到端实时驱动。*
+
+## 核心能力
+
+- **全量多 Forge 支持** — 完整对齐上游 [Gitify](https://github.com/gitify-app/gitify) v8.4.0 有效业务功能（详见 [docs/FEATURE_PARITY.md](docs/FEATURE_PARITY.md)）：
+  - **GitHub Cloud**（`github.com`）、**GitHub Enterprise Cloud 数据驻留**（`*.ghe.com`）与 **GitHub Enterprise Server**（Semver 能力门控、GraphQL 50→25 自适应批量合并详情拉取、全部 12 类主题处理器、SSO 检测）。
+  - **GitLab Cloud 与自托管实例**（`/todos` API、11 种动作映射、Token 权限范围查询、统一 HTTP 错误分类）。
+  - **Gitea、Forgejo 与 Codeberg**（灵活 Origin 解析、Forgejo 版本识别、直接利用列表 `html_url`/`state` 字段、有界分页保护）。
+  - **Bitbucket Cloud**（Atlassian GraphQL API、游标分页、原生批量 `MarkAsRead`、SSRF 同源防护）。
+- **安全认证与系统凭据库** — 支持 PAT、GitHub OAuth Device Flow / 自定义 OAuth App、原生 GitHub CLI（`gh`）集成；默认使用操作系统安全凭据库（macOS Keychain、Windows Credential Manager、Linux 纯 Rust `zbus` Secret Service），无头环境 fail-closed 绝不静默明文落盘；全局拦截跨源重定向凭据泄漏并强制使用 `rustls-platform-verifier`。
+- **可靠同步与 SQLite 持久化** — 支持 `ETag` / `If-Modified-Since` 条件请求（HTTP 304）、遵守 `X-Poll-Interval` 与 `Retry-After`、SQLite WAL 版本化迁移与 `PRAGMA quick_check` 损坏备份恢复、跨重启详情缓存、凭据代际（`credential_generation`）与操作纪元（`mutation_epochs`）并发防竞态保护。
+- **完整筛选、搜索与操作** — 支持全部 8 维可移植筛选条件（`org:`、`repo:`、`title:`、`author:`、`commenter:` 包含/排除令牌、作者/Bot 过滤、14 类主题、16 种原因、状态、议题状态、评审请求类型）、自由文本快搜、仓库/日期分组、单条/仓库/账户/全局已读/完成/取消订阅与分享链接解析。
+- **独立 Rust SDK（`forgecue`）与 CLI（`forgecue-cli`）** — 支持多实例、生命周期控制、命令+状态快照+有界事件流订阅、严格 JSON Schema 校验以及 Gitify 非敏感配置安全导入。
+- **原生 macOS 菜单栏客户端（`apps/macos/`）** — 基于 Swift 6、SwiftUI 与 AppKit（`NSStatusItem` + 浮动 `NSPanel`），在 macOS 26+ 原生启用 Liquid Glass 并向后优雅降级至 macOS 15 系统材质；集成 `UserNotifications`、`SMAppService` 开机启动、Carbon 全局快捷键、`NWPathMonitor`、休眠/唤醒恢复、无障碍适配与英文/简体中文双语支持。
+
+## 快速开始
+
+### 构建并运行 CLI（无需安装 Xcode）
+
+```bash
+cargo build --release -p forgecue-cli
+
+./target/release/forgecue status --json
+./target/release/forgecue --config-schema
+./target/release/forgecue --config-check
+
+./target/release/forgecue accounts add --forge github --hostname github.com --pat
+./target/release/forgecue notifications refresh
+./target/release/forgecue notifications list --unread-only
+```
+
+### 构建原生 macOS 应用
+
+```bash
+# 构建 Rust FFI XCFramework、Swift 应用及本地签名 dist/ForgeCue.app
+./scripts/build-macos.sh
+
+# 构建 Apple Silicon + Intel 通用二进制（Universal Binary）及 DMG
+FORGECUE_UNIVERSAL=1 FORGECUE_CREATE_DMG=1 ./scripts/build-macos.sh
+
+open dist/ForgeCue.app
+```
+
+## 实测性能数据
+
+以下数据实测于 Apple Silicon（Apple M5，32 GiB 内存，macOS 27.3，`rustc 1.99.1`，薄 LTO + 符号裁剪构建；完整方法与原始数据见 [docs/BENCHMARKS.md](docs/BENCHMARKS.md)）：
+
+| 指标 | 实测结果 |
+| --- | ---: |
+| `ForgeCue.app` 体积（`arm64` / Universal） | **16.0 MB** / **31.7 MB** |
+| `ForgeCue-0.1.0-macos.dmg`（`arm64`） | **8.0 MB** |
+| `forgecue` 独立 CLI 二进制（`arm64`） | **13.0 MB** |
+| macOS 应用静置物理内存占用（`footprint -p`） | **22 MB**（单进程） |
+| macOS 应用静置 CPU（`t = 3s`, `t = 6s`） | **0.0%** |
+| CLI 热启动中位数（`forgecue status --json`） | **7.84 ms** |
+| **5,000 条通知**综合筛选+令牌+文本搜索（Criterion） | **633.9 µs** |
+| SQLite WAL 读取 **500 条通知**（Criterion） | **643.6 µs** |
+
+*注：本测试环境未安装打包版 Electron Gitify 二进制，因此不在文档中虚构与 Electron 的具体对比倍数。*
+
+## 路线图
+
+- **当前阶段（`0.1.x`）**：跨平台 Rust Core、公共 Rust SDK、独立 CLI、Swift UniFFI 绑定、原生 macOS 15+/26+ Liquid Glass 菜单栏客户端、Gitify v8.4.0 功能对齐与开源工程基础设施。
+- **规划中**：Windows 原生 GUI（WinUI 3）、Linux 原生 GUI（GTK / Qt）、更多 Forge 适配器、签名公证发行版与 Homebrew / crates.io 分发、Sparkle 2 自动更新源。
+- **潜在方向**：iOS / Android 原生客户端、终端 TUI、可选后台守护进程与第三方集成。
+
+## 许可证与上游致谢
+
+ForgeCue 采用 [MIT 许可证](LICENSE)。
+
+本项目的功能覆盖研究参考了 **[Gitify](https://github.com/gitify-app/gitify)**（MIT License，Copyright © 2015–2024 Emmanouil Konstantinidis）。ForgeCue 为独立使用 Rust 与 Swift 编写的开源项目，并非 Gitify 官方项目。完整第三方版权声明请参阅 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

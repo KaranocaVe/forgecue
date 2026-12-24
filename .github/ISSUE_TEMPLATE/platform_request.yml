@@ -1,0 +1,39 @@
+name: Platform Frontend Request
+description: Propose or coordinate a native frontend for Windows, Linux, iOS, Android, or TUI.
+labels: ["platform", "enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ForgeCue follows **Shared Core, Native Frontends**. See [docs/ADDING_A_FRONTEND.md](../../docs/ADDING_A_FRONTEND.md) and [docs/ROADMAP.md](../../docs/ROADMAP.md).
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Target Platform / Interface
+      options:
+        - Windows (WinUI 3)
+        - Linux (GTK 4 / Libadwaita)
+        - Linux (Qt / KDE)
+        - iOS / iPadOS (SwiftUI)
+        - Android (Kotlin / Jetpack Compose)
+        - Terminal UI (TUI)
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: integration
+    attributes:
+      label: Native UI Framework & System Integration Notes
+      description: Mention tray/menu bar APIs, credential vault expectations, notification center integration, and preferred binding path (Rust SDK direct vs UniFFI).
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: maintain
+    attributes:
+      label: Maintenance & Contribution
+      options:
+        - label: I am interested in helping prototype or maintain this frontend.
+          required: false

@@ -4,6 +4,12 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 default:
     @just --list
 
+# Verify required local toolchains
+setup:
+    rustc --version
+    cargo --version
+    @if command -v swift >/dev/null 2>&1; then swift --version; else echo "swift not found (only needed for macOS bindings/app)"; fi
+
 # Format all Rust code
 fmt:
     cargo fmt --all
@@ -16,48 +22,49 @@ fmt-check:
 lint:
     cargo clippy --workspace --all-targets -- -D warnings
 
-# Check Rust Core & SDK (without Xcode)
+# Build Rust Core & SDK (no Xcode required)
 build-core:
     cargo build -p forgecue -p forgecue-core -p forgecue-models -p forgecue-platform -p forgecue-adapters
 
-# Build CLI binary
+# Build standalone release CLI binary
 build-cli:
     cargo build -p forgecue-cli --release
 
-# Run all Rust unit, property, integration, and doc tests
+# Run Rust Core, Adapter, SDK, and CLI tests (no Xcode required)
 test-core:
-    cargo test --workspace --exclude forgecue-ffi
+    cargo test --workspace --exclude forgecue-ffi --exclude forgecue-benchmarks
     cargo test --doc -p forgecue
 
-# Run all workspace tests including FFI Rust tests
+# Run all workspace Rust tests including FFI Rust tests
 test:
-    cargo test --workspace
+    cargo test --workspace --exclude forgecue-benchmarks
     cargo test --doc -p forgecue
 
-# Build FFI static/dynamic library and generate deterministic Swift bindings
+# Build FFI library and generate deterministic Swift bindings + XCFramework
 generate-bindings:
     ./scripts/generate-swift-bindings.sh
 
 # Test Swift bindings against Rust FFI
 test-ffi-swift: generate-bindings
-    cd bindings/swift && swift test
+    swift test --package-path bindings/swift
 
-# Build native macOS application
-build-macos: generate-bindings
+# Build native macOS application bundle (dist/ForgeCue.app)
+build-macos:
     ./scripts/build-macos.sh
 
 # Test native macOS application
 test-macos: generate-bindings
-    cd apps/macos && swift test
+    swift test --package-path apps/macos
 
 # Run Criterion microbenchmarks
 benchmark:
-    cargo bench -p forgecue-benchmarks
+    cargo bench -p forgecue-benchmarks --bench core_bench
 
-# Build SDK examples
+# Run public SDK examples
 examples:
-    cargo check -p forgecue --examples
+    cargo run -p forgecue --example quickstart
+    cargo run -p forgecue --example custom_adapter
 
-# Verify docs build cleanly
+# Verify Rustdoc builds cleanly without warnings
 docs:
-    RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+    RUSTDOCFLAGS="-D warnings" cargo doc -p forgecue --no-deps

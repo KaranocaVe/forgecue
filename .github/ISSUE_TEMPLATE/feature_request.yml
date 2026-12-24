@@ -1,0 +1,45 @@
+name: Feature Request
+description: Propose a new capability or improvement for ForgeCue Core, CLI, SDK, or native macOS app.
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please focus on **the user problem and workflow** first rather than prescribing a specific implementation. Core capabilities are designed in Rust Core first so CLI, macOS, and future native frontends benefit equally.
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Primary Area
+      options:
+        - Rust Core & Public SDK
+        - Notification Sync / Filtering / Actions
+        - CLI (`forgecue`)
+        - Native macOS App
+        - Security / Authentication
+        - Documentation / Developer Experience
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement & Use Case
+      description: What workflow is missing, slow, or error-prone today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Behavior (Optional)
+      description: How should ForgeCue behave from a user or SDK consumer perspective?
+    validations:
+      required: false
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+    validations:
+      required: false

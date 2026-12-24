@@ -1,0 +1,114 @@
+name: Bug Report
+description: Report a defect in ForgeCue Core, CLI, Forge adapters, FFI bindings, or macOS app.
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security Reminder:** Before pasting logs, config snippets, or HTTP traces, remove all Personal Access Tokens, `Authorization` / `PRIVATE-TOKEN` headers, Basic Auth strings, and private enterprise URLs.
+
+        For security vulnerabilities, **do not open a public issue** — follow [SECURITY.md](../../SECURITY.md).
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected Component
+      options:
+        - Rust Core / Public SDK (`forgecue`)
+        - Standalone CLI (`forgecue-cli`)
+        - Forge Adapter (GitHub / GitLab / Gitea / Bitbucket)
+        - Swift FFI Bindings (`forgecue-ffi`)
+        - Native macOS App (`apps/macos`)
+        - Build / CI / Packaging
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: ForgeCue Version or Commit SHA
+      placeholder: "e.g., 0.1.0 or commit SHA"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - macOS 26+
+        - macOS 15
+        - Linux
+        - Windows
+    validations:
+      required: true
+
+  - type: dropdown
+    id: arch
+    attributes:
+      label: CPU Architecture
+      options:
+        - Apple Silicon (arm64 / aarch64)
+        - x86_64 / Intel / AMD64
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: forge
+    attributes:
+      label: Git Forge & Deployment
+      options:
+        - GitHub Cloud (github.com)
+        - GitHub Enterprise Cloud Data Residency (*.ghe.com)
+        - GitHub Enterprise Server (GHES)
+        - GitLab Cloud (gitlab.com)
+        - GitLab Self-Managed
+        - Gitea / Forgejo / Codeberg
+        - Bitbucket Cloud
+        - Not Forge-Specific
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction Steps
+      description: Clear, minimal steps to reproduce the issue.
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual Behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs / CLI Output (Scrubbed)
+      description: Paste scrubbed output from `forgecue status --json`, `forgecue --config-check`, or console logs.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: scrubbed
+    attributes:
+      label: Privacy & Security Confirmation
+      options:
+        - label: I have verified that no tokens, passwords, or sensitive credentials are included above.
+          required: true

@@ -1,0 +1,38 @@
+name: "CI: macOS Swift FFI & Native App"
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-macos-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  MACOSX_DEPLOYMENT_TARGET: "15.0"
+
+jobs:
+  macos-ffi-and-app:
+    name: Swift FFI & macOS App
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Generate Swift bindings & ForgeCueFFI.xcframework
+        run: FORGECUE_BUILD_PROFILE=debug ./scripts/generate-swift-bindings.sh
+
+      - name: Run Swift FFI integration tests
+        run: swift test --package-path bindings/swift
+
+      - name: Run macOS native app Swift Testing suite
+        run: swift test --package-path apps/macos
+
+      - name: Build release native macOS app bundle
+        run: FORGECUE_BUILD_PROFILE=release ./scripts/build-macos.sh
