@@ -15,7 +15,6 @@ async-trait.workspace = true
 base64.workspace = true
 chrono.workspace = true
 forgecue-models.workspace = true
-forgecue-platform.workspace = true
 futures.workspace = true
 rand.workspace = true
 regex.workspace = true

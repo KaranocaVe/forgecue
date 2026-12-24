@@ -10,14 +10,11 @@ publish = false
 [lints]
 workspace = true
 
-[dependencies]
+[dev-dependencies]
 chrono.workspace = true
 criterion.workspace = true
-forgecue.workspace = true
 forgecue-core.workspace = true
 forgecue-models.workspace = true
-forgecue-platform.workspace = true
-tokio.workspace = true
 url.workspace = true
 
 [[bench]]

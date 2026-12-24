@@ -12,7 +12,6 @@ workspace = true
 
 [dependencies]
 chrono.workspace = true
-regex.workspace = true
 schemars.workspace = true
 semver.workspace = true
 serde.workspace = true

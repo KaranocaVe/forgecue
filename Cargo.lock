@@ -1207,7 +1207,6 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "forgecue-models",
- "forgecue-platform",
  "futures",
  "rand 0.9.5",
  "regex",
@@ -1230,11 +1229,8 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "criterion",
- "forgecue",
  "forgecue-core",
  "forgecue-models",
- "forgecue-platform",
- "tokio",
  "url",
 ]
 
@@ -1280,7 +1276,6 @@ dependencies = [
  "tokio-util",
  "tracing",
  "url",
- "uuid",
  "wiremock",
 ]
 
@@ -1306,7 +1301,6 @@ dependencies = [
  "chrono",
  "jsonschema",
  "proptest",
- "regex",
  "schemars",
  "semver",
  "serde",
@@ -4033,18 +4027,6 @@ name = "utf_types"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
-
-[[package]]
-name = "uuid"
-version = "1.30.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "22fba122fa19a06b197404c06a270ca3f71336b6be37e3caacbb1f8060bd844b"
-dependencies = [
- "getrandom 0.4.4",
- "js-sys",
- "serde_core",
- "wasm-bindgen",
-]
 
 [[package]]
 name = "uuid-simd"
