@@ -55,10 +55,10 @@ Instead of bundling Chromium and Node.js inside Electron, ForgeCue implements al
 
 | Component | macOS (`arm64` / `x86_64`) | Linux (`x86_64` / `aarch64`) | Windows (`x86_64`) |
 | --- | --- | --- | --- |
-| Rust Core & Public SDK (`forgecue`) | Verified | Verified (Docker native) | Cross-checked (`models`/`platform`); full MSVC build in CI |
-| Standalone CLI (`forgecue`) | Verified | Verified (Docker native) | CI matrix (`windows-latest`) |
-| Swift Bindings (`ForgeCueFFI.xcframework`) | Verified (Universal) | N/A | N/A |
-| Native Desktop GUI | **macOS 15+ (Implemented)** | Planned (GTK / Qt) | Planned (WinUI 3) |
+| Rust Core & Public SDK (`forgecue`) | Verified (CI + Local) | Verified (CI + Docker) | Verified (CI `windows-latest` MSVC) |
+| Standalone CLI (`forgecue`) | Verified (CI + Local) | Verified (CI + Docker) | Verified (CI `windows-latest` MSVC) |
+| Swift Bindings (`ForgeCueFFI.xcframework`) | Verified (Universal `arm64+x86_64`) | N/A | N/A |
+| Native Desktop GUI | **macOS 15+ (Verified in CI + Local)** | Planned (GTK / Qt) | Planned (WinUI 3) |
 
 ## Architecture Overview
 
@@ -124,7 +124,7 @@ FORGECUE_UNIVERSAL=1 FORGECUE_CREATE_DMG=1 ./scripts/build-macos.sh
 open dist/ForgeCue.app
 ```
 
-*(Pre-built signed macOS DMGs, Homebrew Cask, and `crates.io` packages are configured in the release workflow and will become available once the first signed public release is published.)*
+*(Pre-built ad-hoc signed macOS Universal DMGs and multi-platform CLI archives are published on [GitHub Releases](https://github.com/KaranocaVe/forgecue/releases). If macOS Gatekeeper warns on an ad-hoc signed build, run `xattr -cr /Applications/ForgeCue.app` or right-click → Open.)*
 
 ## Public Rust SDK Example
 

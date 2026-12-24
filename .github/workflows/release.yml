@@ -131,6 +131,7 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
       - uses: actions/download-artifact@v4
         with:
           path: release-artifacts
@@ -153,4 +154,11 @@ jobs:
           draft: false
           prerelease: true
           generate_release_notes: true
+          body: |
+            ### ForgeCue ${{ github.ref_name }}
+
+            - **macOS Native App (Universal `arm64` + `x86_64`, macOS 15+, Liquid Glass on macOS 26+)**: `ForgeCue-*-macos.dmg` and `ForgeCue-*-macos-universal.app.zip`
+              > **Note on signing:** This release is **ad-hoc signed** (`codesign --sign -`). If macOS Gatekeeper warns when opening for the first time, drag `ForgeCue.app` to `/Applications` and run `xattr -cr /Applications/ForgeCue.app` (or right-click → Open).
+            - **Standalone CLI Binaries**: macOS (`aarch64`, `x86_64`), Linux (`x86_64`), Windows (`x86_64`).
+            - **Verification**: Checksums in `SHA256SUMS.txt`, dependency inventory in `cargo-metadata-sbom.json`, and GitHub build provenance attestation attached.
           files: release-artifacts/*
