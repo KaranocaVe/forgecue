@@ -32,11 +32,14 @@ Instead of bundling Chromium and Node.js inside Electron, ForgeCue implements al
 ## Screenshots (Native macOS App)
 
 <p align="center">
-  <img src="assets/screenshot-macos-inbox.png" width="48%" alt="ForgeCue macOS Native Inbox" />
-  <img src="assets/screenshot-macos-settings.png" width="48%" alt="ForgeCue macOS Native Settings" />
+  <img src="assets/screenshot-macos-window.png" width="96%" alt="ForgeCue macOS 27 Native 3-Column Inbox Window (Dark Mode)" />
+</p>
+<p align="center">
+  <img src="assets/screenshot-macos-inbox.png" width="38%" alt="ForgeCue macOS Native Menu Bar Inbox" />
+  <img src="assets/screenshot-macos-settings.png" width="54%" alt="ForgeCue macOS Native Settings" />
 </p>
 
-*Captured directly from the live Apple HIG native SwiftUI + AppKit views (`MenuBarPopoverView` & `GeneralSettingsPane`) driven end-to-end by `ForgeCueFFI` and Rust Core.*
+*Captured live from the running macOS 27 pure SwiftUI `ForgeCue.app` (`MainInboxView`, `MenuBarInboxView`, and `SettingsWindowView`) driven end-to-end by `ForgeCueFFI` and Rust Core.*
 
 ## Features
 
