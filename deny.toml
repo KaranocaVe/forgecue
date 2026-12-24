@@ -1,13 +1,19 @@
 [graph]
 all-features = false
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+]
 
 [advisories]
 version = 2
 unmaintained = "workspace"
 yanked = "warn"
 ignore = [
-    # Non-CVE unmaintained notice (zero security vulnerabilities across all 473 crates).
-    { id = "RUSTSEC-2026-0543", reason = "chrono 0.4 is used across schemars/ecosystem; migration to jiff/time tracked post-0.1.0" },
+    # Non-CVE unmaintained notice; zero security vulnerabilities across workspace dependencies.
+    { id = "RUSTSEC-2026-0543", reason = "chrono 0.4 is used across the Rust ecosystem; migration to jiff/time tracked for future major release" },
 ]
 
 [licenses]
@@ -33,7 +39,10 @@ allow = [
 multiple-versions = "warn"
 wildcards = "deny"
 highlight = "all"
-deny = []
+deny = [
+    { crate = "openssl-sys", reason = "ForgeCue enforces pure rustls with OS trust store verification" },
+    { crate = "native-tls", reason = "ForgeCue enforces pure rustls with OS trust store verification" },
+]
 
 [sources]
 unknown-registry = "deny"

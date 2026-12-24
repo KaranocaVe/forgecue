@@ -611,6 +611,7 @@ impl Notification {
             SubjectType::Issue => "/issues",
             SubjectType::PullRequest => match self.forge {
                 ForgeKind::GitLab => "/-/merge_requests",
+                ForgeKind::Bitbucket => "/pull-requests",
                 _ => "/pulls",
             },
             SubjectType::Discussion => "/discussions",

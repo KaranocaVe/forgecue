@@ -54,12 +54,19 @@ impl UrlOpener for SystemUrlOpener {
                 cmd.arg("-g");
             }
             cmd.arg(safe.as_str());
-            cmd.spawn().map(|_| ()).map_err(|e| {
+            let status = cmd.status().map_err(|e| {
                 CoreError::new(
                     ErrorKind::Unknown,
                     format!("failed to open external URL: {e}"),
                 )
-            })
+            })?;
+            if !status.success() {
+                return Err(CoreError::new(
+                    ErrorKind::Unknown,
+                    format!("macOS `open` exited with status {status}"),
+                ));
+            }
+            Ok(())
         }
         #[cfg(not(target_os = "macos"))]
         {

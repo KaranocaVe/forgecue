@@ -98,3 +98,67 @@ fn cli_status_config_schema_check_import_gitify_and_completions() {
     assert!(comp_out.status.success());
     assert!(String::from_utf8_lossy(&comp_out.stdout).contains("#compdef forgecue"));
 }
+
+#[test]
+fn cli_bare_help_does_not_create_db_and_json_errors_and_flag_guards_work() {
+    let tmp = TempDir::new().expect("tmp");
+    let data_dir = tmp.path().join("fresh-data");
+
+    // 1. Bare `forgecue` prints help without creating SQLite directory/file
+    let help_out = Command::new(cli_bin())
+        .args(["--data-dir", data_dir.to_str().expect("utf8")])
+        .output()
+        .expect("run bare");
+    assert!(help_out.status.success());
+    assert!(
+        !data_dir.join("forgecue.sqlite").exists(),
+        "bare invocation must not initialize SQLite"
+    );
+
+    // 2. `--json config path` emits valid JSON object
+    let cfg_path = tmp.path().join("cfg.json");
+    let path_out = Command::new(cli_bin())
+        .args([
+            "--json",
+            "--memory-credentials",
+            "--config-path",
+            cfg_path.to_str().expect("utf8"),
+            "--data-dir",
+            data_dir.to_str().expect("utf8"),
+            "config",
+            "path",
+        ])
+        .output()
+        .expect("config path");
+    assert!(path_out.status.success());
+    let path_json: serde_json::Value =
+        serde_json::from_slice(&path_out.stdout).expect("valid json path");
+    assert_eq!(path_json["path"], cfg_path.to_str().expect("utf8"));
+
+    // 3. `--json` errors emit structured JSON on stderr
+    let err_out = Command::new(cli_bin())
+        .args([
+            "--json",
+            "--memory-credentials",
+            "--config-path",
+            cfg_path.to_str().expect("utf8"),
+            "--data-dir",
+            data_dir.to_str().expect("utf8"),
+            "accounts",
+            "remove",
+            "nonexistent-account",
+        ])
+        .output()
+        .expect("remove nonexistent");
+    assert!(!err_out.status.success());
+    let err_json: serde_json::Value =
+        serde_json::from_slice(&err_out.stderr).expect("structured json error on stderr");
+    assert_eq!(err_json["error"]["kind"], "NOT_FOUND");
+
+    // 4. Destructive flag combination `--all --account` is rejected by clap
+    let conflict_out = Command::new(cli_bin())
+        .args(["notifications", "read", "--all", "--account", "foo"])
+        .output()
+        .expect("conflict");
+    assert!(!conflict_out.status.success());
+}

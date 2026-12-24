@@ -11,27 +11,20 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-async-trait.workspace = true
-base64.workspace = true
 chrono.workspace = true
 forgecue-adapters.workspace = true
 forgecue-models.workspace = true
 forgecue-platform.workspace = true
-futures.workspace = true
-jsonschema.workspace = true
 rusqlite.workspace = true
-schemars.workspace = true
 secrecy.workspace = true
-semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
-thiserror.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
 tokio-util.workspace = true
 tracing.workspace = true
 url.workspace = true
 
 [dev-dependencies]
-proptest.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 wiremock.workspace = true

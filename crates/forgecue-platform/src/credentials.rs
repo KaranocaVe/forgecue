@@ -60,10 +60,14 @@ impl Default for OsCredentialStore {
 
 fn map_keyring_error(err: &keyring::Error) -> CoreError {
     match err {
-        keyring::Error::NoStorageAccess(_) | keyring::Error::PlatformFailure(_) => CoreError::new(
-            ErrorKind::CredentialStoreUnavailable,
-            "OS credential store is unavailable; configure an explicit CredentialStore for headless environments",
-        ),
+        keyring::Error::NoStorageAccess(detail) | keyring::Error::PlatformFailure(detail) => {
+            CoreError::new(
+                ErrorKind::CredentialStoreUnavailable,
+                format!(
+                    "OS credential store is unavailable ({detail}); configure an explicit CredentialStore for headless environments"
+                ),
+            )
+        }
         keyring::Error::BadEncoding(_) => CoreError::new(
             ErrorKind::BadCredentials,
             "stored credential could not be decoded",

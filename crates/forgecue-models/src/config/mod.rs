@@ -8,16 +8,14 @@
 //!
 //! Credentials and account tokens are NEVER permitted in configuration files.
 
+mod gitify_import;
+
 use schemars::{JsonSchema, schema_for};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{CoreError, ErrorKind};
-use crate::filter::{
-    IssueStatusFilter, PortableFilters, ReviewRequestFilter, SearchToken, StateFilter,
-    UserTypeFilter,
-};
-use crate::notification::{NotificationReason, SubjectType};
+use crate::filter::PortableFilters;
 use crate::query::GroupBy;
 
 /// Current configuration schema version.
@@ -376,252 +374,7 @@ impl ForgeCueConfig {
     /// Explicitly ignores any credential or account keys if present, and returns a list of
     /// human-readable warnings for skipped/unmapped entries.
     pub fn import_from_gitify_json(raw_json: &str) -> Result<(Self, Vec<String>), CoreError> {
-        if raw_json.len() > MAX_CONFIG_FILE_BYTES {
-            return Err(CoreError::new(
-                ErrorKind::ConfigInvalid,
-                "Gitify configuration exceeds 1 MiB limit",
-            ));
-        }
-        let root: Value = serde_json::from_str(raw_json)
-            .map_err(|e| CoreError::new(ErrorKind::ConfigInvalid, format!("invalid JSON: {e}")))?;
-        let obj = root.as_object().ok_or_else(|| {
-            CoreError::new(
-                ErrorKind::ConfigInvalid,
-                "Gitify config root must be an object",
-            )
-        })?;
-
-        let mut cfg = Self::default();
-        let mut warnings = Vec::new();
-
-        for forbidden in ["accounts", "tokens", "token", "credentials", "secrets"] {
-            if obj.contains_key(forbidden) {
-                warnings.push(format!(
-                    "skipped sensitive top-level key '{forbidden}' during import"
-                ));
-            }
-        }
-
-        if let Some(settings) = obj.get("settings").and_then(Value::as_object) {
-            import_gitify_settings(settings, &mut cfg, &mut warnings);
-        }
-        if let Some(filters) = obj.get("filters").and_then(Value::as_object) {
-            import_gitify_filters(filters, &mut cfg.filters, &mut warnings);
-        }
-
-        cfg.normalize();
-        cfg.validate()?;
-        Ok((cfg, warnings))
-    }
-}
-
-fn import_gitify_settings(
-    map: &serde_json::Map<String, Value>,
-    cfg: &mut ForgeCueConfig,
-    warnings: &mut Vec<String>,
-) {
-    let get_bool = |k: &str| map.get(k).and_then(Value::as_bool);
-    let get_u64 = |k: &str| map.get(k).and_then(Value::as_u64);
-    let get_str = |k: &str| map.get(k).and_then(Value::as_str);
-
-    if let Some(v) = get_u64("fetchInterval") {
-        if (MIN_FETCH_INTERVAL_MS..=MAX_FETCH_INTERVAL_MS).contains(&v)
-            && v.is_multiple_of(FETCH_INTERVAL_STEP_MS)
-        {
-            cfg.settings.fetch_interval_ms = v;
-        } else {
-            warnings.push(format!("ignored out-of-range fetchInterval ({v})"));
-        }
-    }
-    if let Some(v) = get_bool("fetchAllNotifications") {
-        cfg.settings.fetch_all_notifications = v;
-    }
-    if let Some(v) = get_bool("detailedNotifications") {
-        cfg.settings.detailed_notifications = v;
-    }
-    if let Some(v) = get_bool("participating") {
-        cfg.settings.participating = v;
-    }
-    if let Some(v) = get_bool("fetchReadNotifications") {
-        cfg.settings.fetch_read_notifications = v;
-    }
-    if let Some(v) = get_bool("markAsDoneOnOpen") {
-        cfg.settings.mark_as_done_on_open = v;
-    }
-    if let Some(v) = get_bool("markAsDoneOnUnsubscribe") {
-        cfg.settings.mark_as_done_on_unsubscribe = v;
-    }
-    if let Some(v) = get_bool("delayNotificationState") {
-        cfg.settings.delay_notification_state = v;
-    }
-
-    // UI settings
-    if let Some(lang) = map.get("language")
-        && let Ok(parsed) = serde_json::from_value::<Language>(lang.clone())
-    {
-        cfg.ui.language = Some(parsed);
-    }
-    if let Some(dl) = map.get("designLanguage")
-        && let Ok(parsed) = serde_json::from_value::<DesignLanguage>(dl.clone())
-    {
-        cfg.ui.design_language = parsed;
-    }
-    if let Some(theme) = map.get("theme")
-        && let Ok(parsed) = serde_json::from_value::<Theme>(theme.clone())
-    {
-        cfg.ui.theme = parsed;
-    }
-    if let Some(v) = get_bool("increaseContrast") {
-        cfg.ui.increase_contrast = v;
-    }
-    if let Some(v) = get_bool("showStatusIconColors") {
-        cfg.ui.show_status_icon_colors = v;
-    }
-    if let Some(v) = get_u64("zoomPercentage")
-        && v <= 120
-    {
-        cfg.ui.zoom_percentage = v as u8;
-    }
-    if let Some(v) = get_bool("showAccountHeader") {
-        cfg.ui.show_account_header = v;
-    }
-    if let Some(v) = get_bool("wrapNotificationTitle") {
-        cfg.ui.wrap_notification_title = v;
-    }
-    if let Some(gb) = map.get("groupBy")
-        && let Ok(parsed) = serde_json::from_value::<GroupBy>(gb.clone())
-    {
-        cfg.ui.group_by = parsed;
-    }
-    if let Some(v) = get_bool("stickyRepositoryHeaders") {
-        cfg.ui.sticky_repository_headers = v;
-    }
-    if let Some(v) = get_bool("showPills") {
-        cfg.ui.show_pills = v;
-    }
-    if let Some(v) = get_bool("showNumber") {
-        cfg.ui.show_number = v;
-    }
-
-    // Platform settings
-    if let Some(v) = get_bool("showNotifications") {
-        cfg.platform.show_notifications = v;
-    }
-    if let Some(v) = get_bool("playSound") {
-        cfg.platform.play_sound = v;
-    }
-    if let Some(v) = get_u64("notificationVolume")
-        && v <= 100
-    {
-        cfg.platform.notification_volume = v as u8;
-    }
-    if let Some(v) = get_bool("showNotificationsCountInTray") {
-        cfg.platform.show_notifications_count_in_tray = v;
-    }
-    if let Some(v) = get_bool("useUnreadActiveIcon") {
-        cfg.platform.use_unread_active_icon = v;
-    }
-    if let Some(tray) = map.get("trayIconAppearance")
-        && let Ok(parsed) = serde_json::from_value::<TrayIconAppearance>(tray.clone())
-    {
-        cfg.platform.tray_icon_appearance = parsed;
-    } else if get_bool("useAlternateIdleIcon") == Some(true) {
-        // Legacy Gitify v0 migration
-        cfg.platform.tray_icon_appearance = TrayIconAppearance::Light;
-    }
-    if let Some(ol) = map.get("openLinks")
-        && let Ok(parsed) = serde_json::from_value::<OpenPreference>(ol.clone())
-    {
-        cfg.platform.open_links = parsed;
-    }
-    if let Some(v) = get_bool("keyboardShortcut") {
-        cfg.platform.keyboard_shortcut = v;
-    }
-    if let Some(s) = get_str("openGitifyShortcut") {
-        if is_valid_shortcut(s) {
-            cfg.platform.open_shortcut = s.to_string();
-        } else {
-            warnings.push(format!("ignored invalid openGitifyShortcut '{s}'"));
-        }
-    }
-    if let Some(v) = get_bool("keepWindowOnBlur") {
-        cfg.platform.keep_window_on_blur = v;
-    }
-    if let Some(au) = map.get("automaticUpdates")
-        && let Ok(parsed) = serde_json::from_value::<AutomaticUpdates>(au.clone())
-    {
-        cfg.platform.automatic_updates = parsed;
-    }
-    if let Some(v) = get_bool("showUpdateNotifications") {
-        cfg.platform.show_update_notifications = v;
-    }
-    if map.contains_key("useX11Backend") {
-        warnings.push("skipped Linux Electron-specific key 'useX11Backend'".to_string());
-    }
-}
-
-fn import_gitify_filters(
-    map: &serde_json::Map<String, Value>,
-    out: &mut PortableFilters,
-    warnings: &mut Vec<String>,
-) {
-    if let Some(arr) = map.get("includeSearchTokens").and_then(Value::as_array) {
-        for item in arr.iter().filter_map(Value::as_str) {
-            match SearchToken::parse(item) {
-                Ok(tok) => out.include_search_tokens.push(tok),
-                Err(_) => warnings.push(format!("ignored invalid includeSearchToken '{item}'")),
-            }
-        }
-    }
-    if let Some(arr) = map.get("excludeSearchTokens").and_then(Value::as_array) {
-        for item in arr.iter().filter_map(Value::as_str) {
-            match SearchToken::parse(item) {
-                Ok(tok) => out.exclude_search_tokens.push(tok),
-                Err(_) => warnings.push(format!("ignored invalid excludeSearchToken '{item}'")),
-            }
-        }
-    }
-    if let Some(arr) = map.get("userTypes").and_then(Value::as_array) {
-        for v in arr {
-            if let Ok(parsed) = serde_json::from_value::<UserTypeFilter>(v.clone()) {
-                out.user_types.push(parsed);
-            }
-        }
-    }
-    if let Some(arr) = map.get("subjectTypes").and_then(Value::as_array) {
-        for v in arr {
-            if let Ok(parsed) = serde_json::from_value::<SubjectType>(v.clone()) {
-                out.subject_types.push(parsed);
-            }
-        }
-    }
-    if let Some(arr) = map.get("states").and_then(Value::as_array) {
-        for v in arr {
-            if let Ok(parsed) = serde_json::from_value::<StateFilter>(v.clone()) {
-                out.states.push(parsed);
-            }
-        }
-    }
-    if let Some(arr) = map.get("issueStatuses").and_then(Value::as_array) {
-        for v in arr {
-            if let Ok(parsed) = serde_json::from_value::<IssueStatusFilter>(v.clone()) {
-                out.issue_statuses.push(parsed);
-            }
-        }
-    }
-    if let Some(arr) = map.get("reasons").and_then(Value::as_array) {
-        for v in arr {
-            if let Ok(parsed) = serde_json::from_value::<NotificationReason>(v.clone()) {
-                out.reasons.push(parsed);
-            }
-        }
-    }
-    if let Some(arr) = map.get("reviewRequestTypes").and_then(Value::as_array) {
-        for v in arr {
-            if let Ok(parsed) = serde_json::from_value::<ReviewRequestFilter>(v.clone()) {
-                out.review_request_types.push(parsed);
-            }
-        }
+        gitify_import::import_from_gitify_json(raw_json)
     }
 }
 
@@ -636,6 +389,8 @@ pub fn is_valid_shortcut(shortcut: &str) -> bool {
         return true;
     }
     if let Some(fnum) = rest.strip_prefix('F')
+        && !fnum.is_empty()
+        && fnum.bytes().all(|b| b.is_ascii_digit())
         && let Ok(n) = fnum.parse::<u8>()
     {
         return (1..=24).contains(&n);
@@ -668,6 +423,17 @@ mod tests {
     }
 
     #[test]
+    fn shortcut_validator_rejects_malformed_function_keys() {
+        assert!(is_valid_shortcut("CommandOrControl+Shift+G"));
+        assert!(is_valid_shortcut("CommandOrControl+F12"));
+        assert!(is_valid_shortcut("CommandOrControl+Alt+Space"));
+        assert!(!is_valid_shortcut("CommandOrControl+F+1"));
+        assert!(!is_valid_shortcut("CommandOrControl+F0"));
+        assert!(!is_valid_shortcut("CommandOrControl+F25"));
+        assert!(!is_valid_shortcut("Shift+G"));
+    }
+
+    #[test]
     fn gitify_config_import_preserves_settings_and_strips_secrets() {
         let raw = r#"{
             "accounts": [{"token": "ghp_secret"}],
@@ -675,13 +441,15 @@ mod tests {
                 "theme": "DARK",
                 "playSound": false,
                 "fetchInterval": 120000,
+                "zoomPercentage": 150,
                 "groupBy": "DATE",
                 "language": "zh-Hans",
                 "openGitifyShortcut": "CommandOrControl+Shift+N"
             },
             "filters": {
-                "includeSearchTokens": ["org:gitify-app"],
-                "reasons": ["review_requested", "mention"]
+                "includeSearchTokens": ["org:gitify-app", "org:GITIFY-APP"],
+                "reasons": ["review_requested", "mention"],
+                "states": ["open", "bogus_state"]
             }
         }"#;
         let (cfg, warnings) = ForgeCueConfig::import_from_gitify_json(raw).expect("valid import");
@@ -691,9 +459,13 @@ mod tests {
         assert_eq!(cfg.ui.group_by, GroupBy::Date);
         assert_eq!(cfg.ui.language, Some(Language::ZhHans));
         assert_eq!(cfg.platform.open_shortcut, "CommandOrControl+Shift+N");
+        // Case-insensitive token dedup keeps only first occurrence
         assert_eq!(cfg.filters.include_search_tokens.len(), 1);
         assert_eq!(cfg.filters.reasons.len(), 2);
+        assert_eq!(cfg.filters.states.len(), 1);
         assert!(warnings.iter().any(|w| w.contains("accounts")));
+        assert!(warnings.iter().any(|w| w.contains("zoomPercentage")));
+        assert!(warnings.iter().any(|w| w.contains("states")));
     }
 
     #[test]

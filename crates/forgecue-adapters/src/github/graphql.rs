@@ -1,13 +1,15 @@
 //! GitHub GraphQL `MergeQueryBuilder` with capability gating and adaptive batch splitting.
 //!
-//! Matches Gitify v8.4.0 enrichment efficiency:
+//! Matches Gitify v8.4.0 enrichment efficiency with hardened failure semantics:
 //! - Batches up to 50 Issues, Pull Requests, and Discussions into one aliased query
-//! - Strips schema-gated selections (`stackedPullRequests`, `answeredDiscussion`,
-//!   `subIssues`, `issueFields`, `issueStatuses`) based on platform/GHES version
+//! - Strips schema-gated selections based on platform/GHES version
 //! - Attaches `GraphQL-Features` header (`sub_issues`, `issue_fields`) when supported
-//! - Splits batches (`50 -> 25`) automatically on `"Resource limits for this query exceeded"`
+//! - Splits batches adaptively on `"Resource limits for this query exceeded"` down to `MIN_SPLIT_BATCH_SIZE`
+//! - Propagates fatal errors (`BadCredentials`, `RateLimited`, `IpAllowlist`, `Cancelled`, `Network`)
+//!   immediately without firing an N-request fallback storm
+//! - Never re-queries legitimately `null` (deleted/SSO-blocked) nodes from a healthy batch
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 use forgecue_models::{CoreError, ErrorKind, GitHubGraphQlCapabilities, Notification, SubjectType};
@@ -18,12 +20,15 @@ use tokio_util::sync::CancellationToken;
 use tracing::warn;
 use url::Url;
 
-use crate::http::{ForgeHttpClient, classify_http_error, insert_auth_header, insert_header};
+use crate::http::{
+    ForgeHttpClient, MAX_LIST_JSON_BYTES, classify_http_error, extract_trailing_number,
+    insert_auth_header, insert_header, read_json_bounded, sanitize_remote_message,
+};
 
 /// Default batch size matching Gitify's `GITHUB_API_MERGE_BATCH_SIZE = 50`.
 pub const MERGE_BATCH_SIZE: usize = 50;
-/// Minimum batch size before stopping adaptive splits (`MIN_SPLIT_BATCH_SIZE = 25`).
-pub const MIN_SPLIT_BATCH_SIZE: usize = 25;
+/// Minimum batch size before stopping adaptive splits.
+pub const MIN_SPLIT_BATCH_SIZE: usize = 5;
 
 /// Target reference extracted from a notification's REST API subject URL.
 #[derive(Debug, Clone)]
@@ -49,7 +54,7 @@ pub fn extract_graphql_target(notification: &Notification) -> Option<GraphQlNode
             .subject
             .api_url
             .as_ref()
-            .and_then(|u| u.path_segments()?.next_back()?.parse::<u64>().ok())
+            .and_then(extract_trailing_number)
     })?;
 
     let mut parts = notification.repository.full_name.splitn(2, '/');
@@ -162,12 +167,13 @@ pub fn build_merged_query(
         );
     }
 
-    let mut query = format!(
-        "query FetchMergedNotifications({}) {{\n{}}}\n\n{}",
-        var_defs.join(", "),
-        body_nodes,
-        COMMON_FRAGMENTS
-    );
+    let op_header = if var_defs.is_empty() {
+        "query FetchMergedNotifications".to_string()
+    } else {
+        format!("query FetchMergedNotifications({})", var_defs.join(", "))
+    };
+
+    let mut query = format!("{op_header} {{\n{body_nodes}}}\n\n{COMMON_FRAGMENTS}");
 
     if include_issue_frag || include_pr_frag {
         query.push('\n');
@@ -189,8 +195,20 @@ pub fn build_merged_query(
     (query, Value::Object(vars))
 }
 
-/// Execute batched GraphQL enrichment with adaptive splitting (`50 -> 25`) on resource limits
-/// and individual per-item fallback if a batch still fails.
+fn is_fatal_batch_error(err: &CoreError) -> bool {
+    matches!(
+        err.kind,
+        ErrorKind::Cancelled
+            | ErrorKind::BadCredentials
+            | ErrorKind::RateLimited
+            | ErrorKind::IpAllowlist
+            | ErrorKind::Network
+    )
+}
+
+/// Execute batched GraphQL enrichment with adaptive splitting on resource limits,
+/// propagating fatal transport/auth/rate-limit errors immediately and falling back per-item
+/// ONLY for batches that failed for non-fatal schema/query reasons.
 pub async fn fetch_merged_fragments(
     http: &ForgeHttpClient,
     graphql_url: &Url,
@@ -198,44 +216,57 @@ pub async fn fetch_merged_fragments(
     caps: GitHubGraphQlCapabilities,
     targets: &[GraphQlNodeTarget],
     cancel: &CancellationToken,
-) -> HashMap<String, Value> {
+) -> Result<HashMap<String, Value>, CoreError> {
     let mut results = HashMap::with_capacity(targets.len());
     if targets.is_empty() {
-        return results;
+        return Ok(results);
     }
+
+    let mut succeeded_ids = HashSet::with_capacity(targets.len());
 
     for chunk in targets.chunks(MERGE_BATCH_SIZE) {
         if cancel.is_cancelled() {
-            break;
+            return Err(CoreError::cancelled());
         }
-        let chunk_map =
-            fetch_batch_adaptive(http, graphql_url, auth_header, caps, chunk, cancel).await;
+        let (chunk_map, resolved_ids) =
+            fetch_batch_adaptive(http, graphql_url, auth_header, caps, chunk, cancel).await?;
         results.extend(chunk_map);
+        succeeded_ids.extend(resolved_ids);
     }
 
-    // Fallback to individual single-node query for any missing items (matching Gitify)
+    // Fallback to individual single-node query ONLY for items from failed batches
+    // (never re-query nodes that resolved to `null` inside a healthy batch).
     for target in targets {
         if cancel.is_cancelled() {
-            break;
+            return Err(CoreError::cancelled());
         }
-        if !results.contains_key(&target.notification_id)
-            && let Ok(mut single) = execute_graphql_batch(
-                http,
-                graphql_url,
-                auth_header,
-                caps,
-                std::slice::from_ref(target),
-                cancel,
-            )
-            .await
-            && let Some(val) = single.remove(&target.notification_id)
+        if succeeded_ids.contains(&target.notification_id) {
+            continue;
+        }
+        match execute_graphql_batch(
+            http,
+            graphql_url,
+            auth_header,
+            caps,
+            std::slice::from_ref(target),
+            cancel,
+        )
+        .await
         {
-            results.insert(target.notification_id.clone(), val);
+            Ok(mut single) => {
+                if let Some(val) = single.remove(&target.notification_id) {
+                    results.insert(target.notification_id.clone(), val);
+                }
+            }
+            Err(err) if is_fatal_batch_error(&err) => return Err(err),
+            Err(_) => {}
         }
     }
 
-    results
+    Ok(results)
 }
+
+type AdaptiveOutcome = Result<(HashMap<String, Value>, Vec<String>), CoreError>;
 
 fn fetch_batch_adaptive<'a>(
     http: &'a ForgeHttpClient,
@@ -244,10 +275,13 @@ fn fetch_batch_adaptive<'a>(
     caps: GitHubGraphQlCapabilities,
     batch: &'a [GraphQlNodeTarget],
     cancel: &'a CancellationToken,
-) -> std::pin::Pin<Box<dyn std::future::Future<Output = HashMap<String, Value>> + Send + 'a>> {
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = AdaptiveOutcome> + Send + 'a>> {
     Box::pin(async move {
         match execute_graphql_batch(http, graphql_url, auth_header, caps, batch, cancel).await {
-            Ok(map) => map,
+            Ok(map) => {
+                let resolved = batch.iter().map(|t| t.notification_id.clone()).collect();
+                Ok((map, resolved))
+            }
             Err(err)
                 if err
                     .message
@@ -256,21 +290,24 @@ fn fetch_batch_adaptive<'a>(
             {
                 let mid = batch.len().div_ceil(2);
                 let (left, right) = batch.split_at(mid);
-                let (mut lmap, rmap) = futures::future::join(
+                let (lres, rres) = tokio::join!(
                     fetch_batch_adaptive(http, graphql_url, auth_header, caps, left, cancel),
                     fetch_batch_adaptive(http, graphql_url, auth_header, caps, right, cancel),
-                )
-                .await;
+                );
+                let (mut lmap, mut lresolved) = lres?;
+                let (rmap, rresolved) = rres?;
                 lmap.extend(rmap);
-                lmap
+                lresolved.extend(rresolved);
+                Ok((lmap, lresolved))
             }
+            Err(err) if is_fatal_batch_error(&err) => Err(err),
             Err(err) => {
                 warn!(
                     batch_size = batch.len(),
                     error = %err,
                     "GitHub GraphQL merged batch failed; will fall back per-item"
                 );
-                HashMap::new()
+                Ok((HashMap::new(), Vec::new()))
             }
         }
     })
@@ -323,36 +360,45 @@ async fn execute_graphql_batch(
         ));
     }
 
-    let json: Value = resp.json().await.map_err(|e| {
-        CoreError::new(
-            ErrorKind::Unknown,
-            format!("invalid GraphQL JSON response: {e}"),
-        )
-    })?;
+    let json: Value =
+        read_json_bounded(resp, MAX_LIST_JSON_BYTES, "GitHub GraphQL", cancel).await?;
 
     if let Some(errors) = json.get("errors").and_then(Value::as_array)
         && !errors.is_empty()
     {
-        let joined: String = errors
+        let joined_raw: String = errors
             .iter()
             .filter_map(|e| e.get("message").and_then(Value::as_str))
             .collect::<Vec<_>>()
             .join("; ");
+        let joined = sanitize_remote_message(&joined_raw);
+        let has_rate_limit_type = errors.iter().any(|e| {
+            e.get("type")
+                .and_then(Value::as_str)
+                .is_some_and(|t| t.eq_ignore_ascii_case("RATE_LIMITED"))
+        });
+
         if joined.contains("Resource limits for this query exceeded") {
-            return Err(CoreError::new(ErrorKind::RateLimited, joined));
+            // Keep as non-fatal `Unknown` so adaptive split handles it instead of aborting batch
+            return Err(CoreError::new(ErrorKind::Unknown, joined));
+        }
+        if has_rate_limit_type || joined.to_ascii_lowercase().contains("rate limit") {
+            return Err(CoreError::new(
+                ErrorKind::RateLimited,
+                format!("GitHub GraphQL rate limit: {joined}"),
+            ));
+        }
+        if joined.contains("Bad credentials") {
+            return Err(CoreError::new(
+                ErrorKind::BadCredentials,
+                format!("GitHub GraphQL auth error: {joined}"),
+            ));
         }
         // If partial `data` is still returned alongside non-fatal errors (e.g. one deleted repo),
         // extract available nodes cleanly instead of dropping the whole batch.
         if json.get("data").and_then(Value::as_object).is_none() {
-            let kind = if joined.contains("Bad credentials") {
-                ErrorKind::BadCredentials
-            } else if joined.to_ascii_lowercase().contains("rate limit") {
-                ErrorKind::RateLimited
-            } else {
-                ErrorKind::Unknown
-            };
             return Err(CoreError::new(
-                kind,
+                ErrorKind::Unknown,
                 format!("GitHub GraphQL error: {joined}"),
             ));
         }

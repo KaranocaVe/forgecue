@@ -101,13 +101,21 @@ impl PlatformKind {
     /// Detect platform flavor from forge kind and normalized hostname.
     pub fn detect(forge: ForgeKind, hostname: &str) -> Self {
         let lower = hostname.trim().to_ascii_lowercase();
-        let bare_host = lower
-            .trim_start_matches("https://")
-            .trim_start_matches("http://")
-            .trim_end_matches('/')
-            .split(':')
-            .next()
+        let without_scheme = lower
+            .strip_prefix("https://")
+            .or_else(|| lower.strip_prefix("http://"))
             .unwrap_or(&lower);
+        let authority = without_scheme
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap_or(without_scheme);
+        let bare_host = if authority.starts_with('[') {
+            authority
+                .find(']')
+                .map_or(authority, |end| &authority[..=end])
+        } else {
+            authority.split(':').next().unwrap_or(authority)
+        };
 
         match forge {
             ForgeKind::GitHub => {
@@ -344,9 +352,12 @@ pub fn compute_capabilities(
     }
 }
 
-/// Leniently parse versions such as `"3.13"`, `"3.13.4"`, `"3.17.0-rc1"`, or `"latest"`.
+/// Leniently parse versions such as `"3.13"`, `"3.13.4"`, `"v3.17.0-rc1"`, or `"latest"`.
 pub fn parse_semver_lenient(raw: &str) -> Option<Version> {
-    let trimmed = raw.trim().trim_start_matches('v');
+    let trimmed = raw
+        .trim()
+        .strip_prefix(['v', 'V'])
+        .unwrap_or_else(|| raw.trim());
     if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("latest") {
         return None;
     }
@@ -354,12 +365,19 @@ pub fn parse_semver_lenient(raw: &str) -> Option<Version> {
         return Some(v);
     }
     let numeric_part = trimmed.split(['-', '+']).next().unwrap_or(trimmed);
-    let mut parts = numeric_part
-        .split('.')
-        .filter_map(|p| p.parse::<u64>().ok());
-    let major = parts.next()?;
-    let minor = parts.next().unwrap_or(0);
-    let patch = parts.next().unwrap_or(0);
+    let segments: Vec<&str> = numeric_part.split('.').collect();
+    if segments.is_empty() || segments.len() > 3 {
+        return None;
+    }
+    let major = segments[0].parse::<u64>().ok()?;
+    let minor = match segments.get(1) {
+        Some(s) => s.parse::<u64>().ok()?,
+        None => 0,
+    };
+    let patch = match segments.get(2) {
+        Some(s) => s.parse::<u64>().ok()?,
+        None => 0,
+    };
     Some(Version::new(major, minor, patch))
 }
 

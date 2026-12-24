@@ -14,7 +14,10 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use crate::http::{ForgeHttpClient, classify_http_error};
+use crate::http::{
+    ForgeHttpClient, MAX_METADATA_JSON_BYTES, classify_http_error, ensure_same_origin,
+    read_json_bounded, sanitize_remote_message,
+};
 
 /// OAuth scope preset matching Gitify's device flow tiers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,7 +39,9 @@ impl GitHubScopePreset {
 }
 
 /// Active GitHub OAuth Device Flow session returned by [`start_device_flow`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// Implements a custom `Debug` formatter redacting `device_code` (RFC 8628 bearer secret).
+#[derive(Clone, Serialize, Deserialize)]
 pub struct DeviceFlowSession {
     pub hostname: String,
     pub client_id: String,
@@ -45,6 +50,20 @@ pub struct DeviceFlowSession {
     pub verification_uri: Url,
     pub interval_secs: u64,
     pub expires_at: DateTime<Utc>,
+}
+
+impl std::fmt::Debug for DeviceFlowSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeviceFlowSession")
+            .field("hostname", &self.hostname)
+            .field("client_id", &self.client_id)
+            .field("device_code", &"[REDACTED]")
+            .field("user_code", &self.user_code)
+            .field("verification_uri", &self.verification_uri)
+            .field("interval_secs", &self.interval_secs)
+            .field("expires_at", &self.expires_at)
+            .finish()
+    }
 }
 
 /// Result of a single device flow poll step.
@@ -210,12 +229,13 @@ pub async fn start_device_flow(
         ));
     }
 
-    let parsed: DeviceCodeResponse = resp.json().await.map_err(|e| {
-        CoreError::new(
-            ErrorKind::Unknown,
-            format!("invalid device flow start response: {e}"),
-        )
-    })?;
+    let parsed: DeviceCodeResponse = read_json_bounded(
+        resp,
+        MAX_METADATA_JSON_BYTES,
+        "GitHub OAuth device flow",
+        cancel,
+    )
+    .await?;
 
     if let Some(err_code) = parsed.error {
         let msg = match err_code.as_str() {
@@ -228,7 +248,12 @@ pub async fn start_device_flow(
             }
             _ => parsed
                 .error_description
-                .unwrap_or_else(|| format!("GitHub OAuth error: {err_code}")),
+                .as_deref()
+                .map(sanitize_remote_message)
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| {
+                    format!("GitHub OAuth error: {}", sanitize_remote_message(&err_code))
+                }),
         };
         return Err(CoreError::new(ErrorKind::BadCredentials, msg));
     }
@@ -251,6 +276,16 @@ pub async fn start_device_flow(
             format!("invalid verification_uri from GitHub: {e}"),
         )
     })?;
+    let expected_web_origin = Url::parse(&format!("https://{host}/"))
+        .map_err(|e| CoreError::validation(format!("invalid OAuth web origin: {e}")))?;
+    let same_web_origin = ensure_same_origin(&expected_web_origin, &verification_uri, true).is_ok();
+    let same_override =
+        override_base.is_some_and(|ov| ensure_same_origin(ov, &verification_uri, false).is_ok());
+    if !same_web_origin && !same_override {
+        return Err(CoreError::validation(
+            "refusing untrusted OAuth verification_uri from unexpected origin",
+        ));
+    }
     let expires_in = parsed.expires_in.unwrap_or(900).max(30);
     let interval_secs = parsed.interval.unwrap_or(5).max(5);
 
@@ -317,12 +352,8 @@ pub async fn poll_device_flow_once(
         ));
     }
 
-    let parsed: TokenExchangeResponse = resp.json().await.map_err(|e| {
-        CoreError::new(
-            ErrorKind::Unknown,
-            format!("invalid device flow token response: {e}"),
-        )
-    })?;
+    let parsed: TokenExchangeResponse =
+        read_json_bounded(resp, MAX_METADATA_JSON_BYTES, "GitHub OAuth token", cancel).await?;
 
     if let Some(token) = parsed.access_token.filter(|t| !t.is_empty()) {
         let scopes = parsed
@@ -365,7 +396,12 @@ pub async fn poll_device_flow_once(
             ErrorKind::BadCredentials,
             parsed
                 .error_description
-                .unwrap_or_else(|| format!("GitHub OAuth error: {other}")),
+                .as_deref()
+                .map(sanitize_remote_message)
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| {
+                    format!("GitHub OAuth error: {}", sanitize_remote_message(other))
+                }),
         )),
         None => Err(CoreError::new(
             ErrorKind::Unknown,

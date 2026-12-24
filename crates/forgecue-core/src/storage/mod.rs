@@ -3,17 +3,20 @@
 //! Credentials/tokens are NEVER stored in SQLite; accounts are keyed solely by
 //! opaque [`AccountId`] referencing `CredentialStore`.
 
-use std::collections::HashMap;
+mod migrations;
+
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Utc};
-use forgecue_models::{Account, AccountId, CoreError, ErrorKind, Notification, Subject};
-use rusqlite::{Connection, OptionalExtension, params};
+use forgecue_models::{Account, AccountId, CoreError, Notification, Subject};
+use rusqlite::{Connection, ErrorCode, OptionalExtension, TransactionBehavior, params};
 use tracing::warn;
 
-/// Latest embedded SQLite schema version.
-pub const LATEST_DB_SCHEMA_VERSION: u32 = 2;
+pub use migrations::LATEST_DB_SCHEMA_VERSION;
+use migrations::{current_schema_version, run_migrations};
 
 /// HTTP conditional validator and polling metadata persisted per account + query mode.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -43,38 +46,64 @@ impl std::fmt::Debug for Storage {
     }
 }
 
+enum OpenDbError {
+    Corrupt(String),
+    Other(CoreError),
+}
+
 impl Storage {
     /// Open or create a persistent SQLite database at `path`, running integrity checks
-    /// and forward migrations.
+    /// and forward migrations. Only genuine SQLite corruption triggers backup + recreate;
+    /// transient locks (`SQLITE_BUSY`) or permission errors propagate without touching disk.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, CoreError> {
         let path = path.as_ref().to_path_buf();
-        if let Some(parent) = path.parent() {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            let existed = parent.exists();
             std::fs::create_dir_all(parent).map_err(|e| {
                 CoreError::persistence(format!("failed to create database directory: {e}"))
             })?;
+            #[cfg(unix)]
+            if !existed {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
+            }
         }
 
         let conn = match open_and_verify(&path) {
             Ok(c) => c,
-            Err(err) => {
-                if path.exists() {
-                    let backup = corrupt_backup_path(&path);
-                    warn!(
-                        db = %path.display(),
-                        backup = %backup.display(),
-                        error = %err,
-                        "detected corrupt SQLite database; backing up and recreating"
-                    );
-                    let _ = std::fs::rename(&path, &backup);
-                    // Remove stale WAL/SHM sidecars if present
-                    let _ = std::fs::remove_file(format!("{}-wal", path.display()));
-                    let _ = std::fs::remove_file(format!("{}-shm", path.display()));
-                    open_and_verify(&path)?
-                } else {
-                    return Err(err);
-                }
+            Err(OpenDbError::Corrupt(reason)) if path.exists() => {
+                let backup = corrupt_backup_path(&path);
+                warn!(
+                    db = %path.display(),
+                    backup = %backup.display(),
+                    reason = %reason,
+                    "detected corrupt SQLite database; backing up and recreating"
+                );
+                let _ = std::fs::rename(&path, &backup);
+                let _ = std::fs::remove_file(append_os_suffix(&path, "-wal"));
+                let _ = std::fs::remove_file(append_os_suffix(&path, "-shm"));
+                open_and_verify(&path).map_err(|e| match e {
+                    OpenDbError::Corrupt(msg) => {
+                        CoreError::persistence(format!("recreated sqlite db still invalid: {msg}"))
+                    }
+                    OpenDbError::Other(err) => err,
+                })?
             }
+            Err(OpenDbError::Corrupt(reason)) => {
+                return Err(CoreError::persistence(format!(
+                    "sqlite database integrity failure: {reason}"
+                )));
+            }
+            Err(OpenDbError::Other(err)) => return Err(err),
         };
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        }
 
         let store = Self {
             conn: Arc::new(Mutex::new(conn)),
@@ -88,7 +117,10 @@ impl Storage {
     pub fn open_in_memory() -> Result<Self, CoreError> {
         let conn = Connection::open_in_memory()
             .map_err(|e| CoreError::persistence(format!("failed to open in-memory sqlite: {e}")))?;
-        configure_connection(&conn, false)?;
+        configure_connection(&conn, false).map_err(|e| match e {
+            OpenDbError::Corrupt(msg) => CoreError::persistence(msg),
+            OpenDbError::Other(err) => err,
+        })?;
         let store = Self {
             conn: Arc::new(Mutex::new(conn)),
             path: None,
@@ -129,17 +161,19 @@ impl Storage {
     // ---- Accounts ----
 
     pub fn list_accounts(&self) -> Result<Vec<Account>, CoreError> {
-        let conn = self.lock_conn()?;
-        let mut stmt = conn
-            .prepare("SELECT payload_json FROM accounts ORDER BY position ASC, created_at ASC")
-            .map_err(map_sql_err)?;
-        let rows = stmt
-            .query_map([], |row| row.get::<_, String>(0))
-            .map_err(map_sql_err)?;
+        let raw_rows: Vec<String> = {
+            let conn = self.lock_conn()?;
+            let mut stmt = conn
+                .prepare("SELECT payload_json FROM accounts ORDER BY position ASC, created_at ASC")
+                .map_err(map_sql_err)?;
+            let rows = stmt
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(map_sql_err)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(map_sql_err)?
+        };
 
-        let mut accounts = Vec::new();
-        for row in rows {
-            let raw = row.map_err(map_sql_err)?;
+        let mut accounts = Vec::with_capacity(raw_rows.len());
+        for raw in raw_rows {
             let acct: Account = serde_json::from_str(&raw)
                 .map_err(|e| CoreError::persistence(format!("corrupt account json: {e}")))?;
             accounts.push(acct);
@@ -148,10 +182,16 @@ impl Storage {
     }
 
     pub fn upsert_account(&self, account: &Account) -> Result<(), CoreError> {
-        let mut conn = self.lock_conn()?;
-        let tx = conn.transaction().map_err(map_sql_err)?;
         let payload = serde_json::to_string(account)
             .map_err(|e| CoreError::persistence(format!("failed to serialize account: {e}")))?;
+        let created_at = account.created_at.to_rfc3339();
+        let pos = i64::try_from(account.position).unwrap_or(i64::MAX);
+        let cred_gen = account.credential_generation.cast_signed();
+
+        let mut conn = self.lock_conn()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sql_err)?;
         tx.execute(
             "INSERT INTO accounts (id, forge, hostname, position, credential_generation, created_at, payload_json)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
@@ -165,9 +205,9 @@ impl Storage {
                 account.id.as_str(),
                 account.forge.as_str(),
                 &account.hostname,
-                i64::try_from(account.position).unwrap_or(i64::MAX),
-                account.credential_generation.cast_signed(),
-                account.created_at.to_rfc3339(),
+                pos,
+                cred_gen,
+                created_at,
                 payload,
             ],
         )
@@ -178,25 +218,24 @@ impl Storage {
 
     pub fn delete_account(&self, account_id: &AccountId) -> Result<bool, CoreError> {
         let mut conn = self.lock_conn()?;
-        let tx = conn.transaction().map_err(map_sql_err)?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sql_err)?;
         let affected = tx
             .execute(
                 "DELETE FROM accounts WHERE id = ?1",
                 params![account_id.as_str()],
             )
             .map_err(map_sql_err)?;
-        tx.execute(
-            "DELETE FROM local_account_filters WHERE account_id = ?1",
-            params![account_id.as_str()],
-        )
-        .map_err(map_sql_err)?;
         tx.commit().map_err(map_sql_err)?;
         Ok(affected > 0)
     }
 
     pub fn reorder_accounts(&self, ordered_ids: &[AccountId]) -> Result<(), CoreError> {
         let mut conn = self.lock_conn()?;
-        let tx = conn.transaction().map_err(map_sql_err)?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sql_err)?;
         for (pos, id) in ordered_ids.iter().enumerate() {
             let existing: Option<String> = tx
                 .query_row(
@@ -230,8 +269,25 @@ impl Storage {
         account_id: &AccountId,
         notifications: &[Notification],
     ) -> Result<(), CoreError> {
+        // Pre-serialize outside the SQLite lock to minimize contention.
+        let mut serialized = Vec::with_capacity(notifications.len());
+        for n in notifications {
+            let payload = serde_json::to_string(n).map_err(|e| {
+                CoreError::persistence(format!("failed to serialize notification: {e}"))
+            })?;
+            serialized.push((
+                n.id.as_str(),
+                i64::from(n.unread),
+                n.updated_at.to_rfc3339(),
+                n.order.cast_signed(),
+                payload,
+            ));
+        }
+
         let mut conn = self.lock_conn()?;
-        let tx = conn.transaction().map_err(map_sql_err)?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sql_err)?;
         tx.execute(
             "DELETE FROM notifications WHERE account_id = ?1",
             params![account_id.as_str()],
@@ -245,16 +301,13 @@ impl Storage {
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 )
                 .map_err(map_sql_err)?;
-            for n in notifications {
-                let payload = serde_json::to_string(n).map_err(|e| {
-                    CoreError::persistence(format!("failed to serialize notification: {e}"))
-                })?;
+            for (nid, unread, updated_at, order, payload) in serialized {
                 stmt.execute(params![
                     account_id.as_str(),
-                    &n.id,
-                    i64::from(n.unread),
-                    n.updated_at.to_rfc3339(),
-                    n.order.cast_signed(),
+                    nid,
+                    unread,
+                    updated_at,
+                    order,
                     payload,
                 ])
                 .map_err(map_sql_err)?;
@@ -269,21 +322,23 @@ impl Storage {
         &self,
         account_id: &AccountId,
     ) -> Result<Vec<Notification>, CoreError> {
-        let conn = self.lock_conn()?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT payload_json FROM notifications
-                 WHERE account_id = ?1
-                 ORDER BY sort_order ASC, updated_at DESC",
-            )
-            .map_err(map_sql_err)?;
-        let rows = stmt
-            .query_map(params![account_id.as_str()], |row| row.get::<_, String>(0))
-            .map_err(map_sql_err)?;
+        let raw_rows: Vec<String> = {
+            let conn = self.lock_conn()?;
+            let mut stmt = conn
+                .prepare(
+                    "SELECT payload_json FROM notifications
+                     WHERE account_id = ?1
+                     ORDER BY sort_order ASC, updated_at DESC",
+                )
+                .map_err(map_sql_err)?;
+            let rows = stmt
+                .query_map(params![account_id.as_str()], |row| row.get::<_, String>(0))
+                .map_err(map_sql_err)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(map_sql_err)?
+        };
 
-        let mut list = Vec::new();
-        for row in rows {
-            let raw = row.map_err(map_sql_err)?;
+        let mut list = Vec::with_capacity(raw_rows.len());
+        for raw in raw_rows {
             let n: Notification = serde_json::from_str(&raw)
                 .map_err(|e| CoreError::persistence(format!("corrupt notification json: {e}")))?;
             list.push(n);
@@ -297,27 +352,29 @@ impl Storage {
         &self,
         account_id: &AccountId,
     ) -> Result<HashMap<(String, String), Subject>, CoreError> {
-        let conn = self.lock_conn()?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT notification_id, updated_at, subject_json
-                 FROM enrichment_cache
-                 WHERE account_id = ?1",
-            )
-            .map_err(map_sql_err)?;
-        let rows = stmt
-            .query_map(params![account_id.as_str()], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                ))
-            })
-            .map_err(map_sql_err)?;
+        let raw_rows: Vec<(String, String, String)> = {
+            let conn = self.lock_conn()?;
+            let mut stmt = conn
+                .prepare(
+                    "SELECT notification_id, updated_at, subject_json
+                     FROM enrichment_cache
+                     WHERE account_id = ?1",
+                )
+                .map_err(map_sql_err)?;
+            let rows = stmt
+                .query_map(params![account_id.as_str()], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                })
+                .map_err(map_sql_err)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(map_sql_err)?
+        };
 
-        let mut map = HashMap::new();
-        for row in rows {
-            let (id, updated_at, raw) = row.map_err(map_sql_err)?;
+        let mut map = HashMap::with_capacity(raw_rows.len());
+        for (id, updated_at, raw) in raw_rows {
             if let Ok(subject) = serde_json::from_str::<Subject>(&raw) {
                 map.insert((id, updated_at), subject);
             }
@@ -331,9 +388,18 @@ impl Storage {
         entries: &[(String, String, Subject)],
         live_keys: &[(String, String)],
     ) -> Result<(), CoreError> {
-        let mut conn = self.lock_conn()?;
-        let tx = conn.transaction().map_err(map_sql_err)?;
+        let mut serialized = Vec::with_capacity(entries.len());
+        for (nid, updated_at, subject) in entries {
+            let raw = serde_json::to_string(subject)
+                .map_err(|e| CoreError::persistence(format!("serialize subject: {e}")))?;
+            serialized.push((nid.as_str(), updated_at.as_str(), raw));
+        }
         let now_str = Utc::now().to_rfc3339();
+
+        let mut conn = self.lock_conn()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sql_err)?;
 
         {
             let mut stmt = tx
@@ -345,9 +411,7 @@ impl Storage {
                         cached_at = excluded.cached_at",
                 )
                 .map_err(map_sql_err)?;
-            for (nid, updated_at, subject) in entries {
-                let raw = serde_json::to_string(subject)
-                    .map_err(|e| CoreError::persistence(format!("serialize subject: {e}")))?;
+            for (nid, updated_at, raw) in serialized {
                 stmt.execute(params![account_id.as_str(), nid, updated_at, raw, &now_str])
                     .map_err(map_sql_err)?;
             }
@@ -355,7 +419,7 @@ impl Storage {
 
         // Prune stale entries for this account that are no longer live
         if !live_keys.is_empty() {
-            let live_set: std::collections::HashSet<(&str, &str)> = live_keys
+            let live_set: HashSet<(&str, &str)> = live_keys
                 .iter()
                 .map(|(a, b)| (a.as_str(), b.as_str()))
                 .collect();
@@ -372,14 +436,17 @@ impl Storage {
                     .map_err(map_sql_err)?;
                 rows.collect::<Result<Vec<_>, _>>().map_err(map_sql_err)?
             };
+            let mut del_stmt = tx
+                .prepare(
+                    "DELETE FROM enrichment_cache
+                     WHERE account_id = ?1 AND notification_id = ?2 AND updated_at = ?3",
+                )
+                .map_err(map_sql_err)?;
             for (nid, updated_at) in existing {
                 if !live_set.contains(&(nid.as_str(), updated_at.as_str())) {
-                    tx.execute(
-                        "DELETE FROM enrichment_cache
-                         WHERE account_id = ?1 AND notification_id = ?2 AND updated_at = ?3",
-                        params![account_id.as_str(), nid, updated_at],
-                    )
-                    .map_err(map_sql_err)?;
+                    del_stmt
+                        .execute(params![account_id.as_str(), nid, updated_at])
+                        .map_err(map_sql_err)?;
                 }
             }
         }
@@ -472,6 +539,33 @@ impl Storage {
         Ok(())
     }
 
+    /// Hydrate maximum persisted `X-Poll-Interval` per account on startup so the scheduler
+    /// honors server-requested minimum intervals immediately after restart.
+    pub fn load_server_poll_intervals(&self) -> Result<HashMap<AccountId, u64>, CoreError> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT account_id, MAX(server_poll_interval_secs)
+                 FROM sync_state
+                 WHERE server_poll_interval_secs IS NOT NULL AND server_poll_interval_secs > 0
+                 GROUP BY account_id",
+            )
+            .map_err(map_sql_err)?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+            .map_err(map_sql_err)?;
+        let mut map = HashMap::new();
+        for row in rows {
+            let (aid, secs) = row.map_err(map_sql_err)?;
+            if let Ok(u) = u64::try_from(secs)
+                && u > 0
+            {
+                map.insert(AccountId::from_raw(aid), u);
+            }
+        }
+        Ok(map)
+    }
+
     // ---- Device-local account filter ----
 
     pub fn load_local_account_filters(&self) -> Result<Vec<AccountId>, CoreError> {
@@ -491,15 +585,18 @@ impl Storage {
 
     pub fn save_local_account_filters(&self, account_ids: &[AccountId]) -> Result<(), CoreError> {
         let mut conn = self.lock_conn()?;
-        let tx = conn.transaction().map_err(map_sql_err)?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sql_err)?;
         tx.execute("DELETE FROM local_account_filters", [])
             .map_err(map_sql_err)?;
-        for id in account_ids {
-            tx.execute(
-                "INSERT OR IGNORE INTO local_account_filters (account_id) VALUES (?1)",
-                params![id.as_str()],
-            )
-            .map_err(map_sql_err)?;
+        {
+            let mut stmt = tx
+                .prepare("INSERT OR IGNORE INTO local_account_filters (account_id) VALUES (?1)")
+                .map_err(map_sql_err)?;
+            for id in account_ids {
+                stmt.execute(params![id.as_str()]).map_err(map_sql_err)?;
+            }
         }
         tx.commit().map_err(map_sql_err)?;
         Ok(())
@@ -508,7 +605,9 @@ impl Storage {
     /// Clear all local persisted accounts, notifications, cache, checkpoints, and local filters.
     pub fn clear_all_data(&self) -> Result<(), CoreError> {
         let mut conn = self.lock_conn()?;
-        let tx = conn.transaction().map_err(map_sql_err)?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sql_err)?;
         tx.execute("DELETE FROM local_account_filters", [])
             .map_err(map_sql_err)?;
         tx.execute("DELETE FROM enrichment_cache", [])
@@ -524,159 +623,65 @@ impl Storage {
     }
 }
 
-fn open_and_verify(path: &Path) -> Result<Connection, CoreError> {
-    let conn = Connection::open(path)
-        .map_err(|e| CoreError::persistence(format!("failed to open sqlite: {e}")))?;
+fn is_corruption_error(err: &rusqlite::Error) -> bool {
+    matches!(
+        err.sqlite_error_code(),
+        Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase)
+    )
+}
+
+#[allow(clippy::needless_pass_by_value)]
+fn classify_open_sql_err(context: &str, err: rusqlite::Error) -> OpenDbError {
+    if is_corruption_error(&err) {
+        OpenDbError::Corrupt(format!("{context}: {err}"))
+    } else {
+        OpenDbError::Other(CoreError::persistence(format!("{context}: {err}")))
+    }
+}
+
+fn open_and_verify(path: &Path) -> Result<Connection, OpenDbError> {
+    let conn = Connection::open(path).map_err(|e| classify_open_sql_err("open sqlite", e))?;
     configure_connection(&conn, true)?;
     let check: String = conn
         .query_row("PRAGMA quick_check;", [], |r| r.get(0))
-        .map_err(|e| CoreError::persistence(format!("sqlite integrity check failed: {e}")))?;
+        .map_err(|e| classify_open_sql_err("sqlite quick_check", e))?;
     if check != "ok" {
-        return Err(CoreError::persistence(format!(
-            "sqlite integrity check returned: {check}"
+        return Err(OpenDbError::Corrupt(format!(
+            "sqlite quick_check returned: {check}"
         )));
     }
     Ok(conn)
 }
 
-fn configure_connection(conn: &Connection, enable_wal: bool) -> Result<(), CoreError> {
+fn configure_connection(conn: &Connection, enable_wal: bool) -> Result<(), OpenDbError> {
+    // Configure busy_timeout FIRST so journal_mode = WAL waits cleanly for concurrent readers/writers
+    // instead of failing immediately with SQLITE_BUSY.
+    conn.pragma_update(None, "busy_timeout", 5000_i64)
+        .map_err(|e| classify_open_sql_err("pragma busy_timeout", e))?;
+    conn.pragma_update(None, "foreign_keys", "ON")
+        .map_err(|e| classify_open_sql_err("pragma foreign_keys", e))?;
     if enable_wal {
         conn.pragma_update(None, "journal_mode", "WAL")
-            .map_err(map_sql_err)?;
+            .map_err(|e| classify_open_sql_err("pragma journal_mode", e))?;
         conn.pragma_update(None, "synchronous", "NORMAL")
-            .map_err(map_sql_err)?;
+            .map_err(|e| classify_open_sql_err("pragma synchronous", e))?;
     }
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(map_sql_err)?;
-    conn.pragma_update(None, "busy_timeout", 5000_i64)
-        .map_err(map_sql_err)?;
     Ok(())
 }
 
-fn current_schema_version(conn: &Connection) -> Result<u32, CoreError> {
-    let has_table: bool = conn
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations')",
-            [],
-            |r| r.get(0),
-        )
-        .map_err(map_sql_err)?;
-    if !has_table {
-        return Ok(0);
-    }
-    let version: Option<u32> = conn
-        .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| {
-            r.get(0)
-        })
-        .map_err(map_sql_err)?;
-    Ok(version.unwrap_or(0))
+fn append_os_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut os = OsString::from(path.as_os_str());
+    os.push(suffix);
+    PathBuf::from(os)
 }
-
-fn run_migrations(conn: &mut Connection) -> Result<(), CoreError> {
-    conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS schema_migrations (
-            version INTEGER PRIMARY KEY NOT NULL,
-            applied_at TEXT NOT NULL
-        );",
-    )
-    .map_err(map_sql_err)?;
-
-    let current = current_schema_version(conn)?;
-    if current > LATEST_DB_SCHEMA_VERSION {
-        return Err(CoreError::new(
-            ErrorKind::Persistence,
-            format!(
-                "database schema version {current} is newer than supported version {LATEST_DB_SCHEMA_VERSION}"
-            ),
-        ));
-    }
-
-    if current < 1 {
-        let tx = conn.transaction().map_err(map_sql_err)?;
-        tx.execute_batch(MIGRATION_V1).map_err(map_sql_err)?;
-        tx.execute(
-            "INSERT INTO schema_migrations (version, applied_at) VALUES (1, ?1)",
-            params![Utc::now().to_rfc3339()],
-        )
-        .map_err(map_sql_err)?;
-        tx.commit().map_err(map_sql_err)?;
-    }
-
-    if current < 2 {
-        let tx = conn.transaction().map_err(map_sql_err)?;
-        tx.execute_batch(MIGRATION_V2).map_err(map_sql_err)?;
-        tx.execute(
-            "INSERT INTO schema_migrations (version, applied_at) VALUES (2, ?1)",
-            params![Utc::now().to_rfc3339()],
-        )
-        .map_err(map_sql_err)?;
-        tx.commit().map_err(map_sql_err)?;
-    }
-
-    Ok(())
-}
-
-const MIGRATION_V1: &str = r"
-CREATE TABLE accounts (
-    id TEXT PRIMARY KEY NOT NULL,
-    forge TEXT NOT NULL,
-    hostname TEXT NOT NULL,
-    position INTEGER NOT NULL DEFAULT 0,
-    credential_generation INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL,
-    payload_json TEXT NOT NULL
-);
-
-CREATE TABLE notifications (
-    account_id TEXT NOT NULL,
-    notification_id TEXT NOT NULL,
-    unread INTEGER NOT NULL,
-    updated_at TEXT NOT NULL,
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    payload_json TEXT NOT NULL,
-    PRIMARY KEY (account_id, notification_id),
-    FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
-);
-
-CREATE TABLE enrichment_cache (
-    account_id TEXT NOT NULL,
-    notification_id TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    subject_json TEXT NOT NULL,
-    cached_at TEXT NOT NULL,
-    PRIMARY KEY (account_id, notification_id, updated_at),
-    FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
-);
-
-CREATE TABLE sync_state (
-    account_id TEXT NOT NULL,
-    query_fingerprint TEXT NOT NULL,
-    etag TEXT,
-    last_modified TEXT,
-    server_poll_interval_secs INTEGER,
-    rate_limit_reset_at TEXT,
-    last_synced_at TEXT,
-    PRIMARY KEY (account_id, query_fingerprint),
-    FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
-);
-";
-
-const MIGRATION_V2: &str = r"
-CREATE TABLE local_account_filters (
-    account_id TEXT PRIMARY KEY NOT NULL
-);
-
-CREATE INDEX idx_notifications_account_updated
-    ON notifications (account_id, updated_at DESC);
-";
 
 fn corrupt_backup_path(path: &Path) -> PathBuf {
     let ts = Utc::now().format("%Y%m%dT%H%M%SZ");
-    PathBuf::from(format!("{}.corrupt.{ts}", path.display()))
+    append_os_suffix(path, &format!(".corrupt.{ts}"))
 }
 
 #[allow(clippy::needless_pass_by_value)]
-fn map_sql_err(err: rusqlite::Error) -> CoreError {
+pub(super) fn map_sql_err(err: rusqlite::Error) -> CoreError {
     CoreError::persistence(format!("sqlite error: {err}"))
 }
 
@@ -722,7 +727,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_v1_to_v2_preserves_existing_accounts_and_notifications() {
+    fn migration_v1_to_latest_preserves_existing_accounts_and_filters_fk() {
         let dir = TempDir::new().expect("tempdir");
         let db_path = dir.path().join("upgrade.sqlite");
 
@@ -733,7 +738,8 @@ mod tests {
                 "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT);",
             )
             .expect("migrations table");
-            conn.execute_batch(MIGRATION_V1).expect("v1 schema");
+            conn.execute_batch(migrations::MIGRATION_V1)
+                .expect("v1 schema");
             conn.execute(
                 "INSERT INTO schema_migrations (version, applied_at) VALUES (1, '2026-01-01T00:00:00Z')",
                 [],
@@ -749,7 +755,7 @@ mod tests {
             .expect("seed account");
         }
 
-        // Open via Storage -> upgrades to v2 seamlessly
+        // Open via Storage -> upgrades seamlessly to v3
         let storage = Storage::open(&db_path).expect("upgrade open");
         assert_eq!(
             storage.schema_version().expect("ver"),
@@ -759,13 +765,22 @@ mod tests {
         assert_eq!(accounts.len(), 1);
         assert_eq!(accounts[0].user.id, "42");
 
-        // v2 table works immediately
         storage
             .save_local_account_filters(&[accounts[0].id.clone()])
             .expect("save filters");
         assert_eq!(
             storage.load_local_account_filters().expect("load filters"),
             vec![accounts[0].id.clone()]
+        );
+
+        // Deleting account cascades into local_account_filters via v3 FK!
+        assert!(storage.delete_account(&accounts[0].id).expect("delete"));
+        assert_eq!(
+            storage
+                .load_local_account_filters()
+                .expect("empty filters")
+                .len(),
+            0
         );
     }
 
@@ -787,6 +802,56 @@ mod tests {
             .filter_map(Result::ok)
             .any(|e| e.file_name().to_string_lossy().contains(".corrupt."));
         assert!(has_backup);
+    }
+
+    #[test]
+    fn busy_database_is_not_treated_as_corrupt_or_deleted() {
+        let dir = TempDir::new().expect("tempdir");
+        let db_path = dir.path().join("locked.sqlite");
+
+        // Create a valid DB with 1 account first
+        let acct = sample_account("55");
+        {
+            let storage = Storage::open(&db_path).expect("initial open");
+            storage.upsert_account(&acct).expect("seed");
+        }
+
+        // Hold an exclusive lock on a separate connection (using rollback journal to guarantee EXCLUSIVE lock)
+        let locker = Connection::open(&db_path).expect("locker open");
+        locker
+            .pragma_update(None, "journal_mode", "DELETE")
+            .expect("delete mode");
+        locker
+            .execute_batch("BEGIN EXCLUSIVE;")
+            .expect("begin exclusive");
+
+        // Opening via open_and_verify with short busy_timeout would fail SQLITE_BUSY,
+        // verify classify_open_sql_err never misclassifies SQLITE_BUSY as Corrupt!
+        let busy_err = rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
+            Some("database is locked".to_string()),
+        );
+        assert!(
+            !is_corruption_error(&busy_err),
+            "SQLITE_BUSY must never be treated as database corruption"
+        );
+        let perm_err = rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_PERM),
+            Some("access denied".to_string()),
+        );
+        assert!(!is_corruption_error(&perm_err));
+
+        locker.execute_batch("ROLLBACK;").expect("rollback");
+        drop(locker);
+
+        // Verify original DB and account remain intact with zero .corrupt. backup files
+        let reopened = Storage::open(&db_path).expect("reopen");
+        assert_eq!(reopened.list_accounts().expect("accounts").len(), 1);
+        let has_backup = std::fs::read_dir(dir.path())
+            .expect("readdir")
+            .filter_map(Result::ok)
+            .any(|e| e.file_name().to_string_lossy().contains(".corrupt."));
+        assert!(!has_backup);
     }
 
     #[test]
@@ -830,6 +895,11 @@ mod tests {
                 },
             )
             .expect("save cp");
+
+        let intervals = storage
+            .load_server_poll_intervals()
+            .expect("poll intervals");
+        assert_eq!(intervals.get(&acct.id), Some(&90));
 
         assert_eq!(
             storage

@@ -149,8 +149,14 @@ pub fn sort_notifications(notifications: &mut [Notification], order: SortOrder) 
             notifications.sort_by(|a, b| {
                 a.repository
                     .full_name
-                    .to_ascii_lowercase()
-                    .cmp(&b.repository.full_name.to_ascii_lowercase())
+                    .bytes()
+                    .map(|byte| byte.to_ascii_lowercase())
+                    .cmp(
+                        b.repository
+                            .full_name
+                            .bytes()
+                            .map(|byte| byte.to_ascii_lowercase()),
+                    )
                     .then_with(|| b.updated_at.cmp(&a.updated_at))
                     .then_with(|| a.id.cmp(&b.id))
             });
@@ -160,25 +166,43 @@ pub fn sort_notifications(notifications: &mut [Notification], order: SortOrder) 
 
 /// Assign a single monotonic `order` across all account buckets matching Gitify's
 /// `stabilizeNotificationsOrder` (so rollbacks never scramble visible row positions).
+///
+/// Zero-clone implementation: groups indices by repository in first-seen order, assigns
+/// monotonic `order` values in place, and sorts without cloning any `Notification`.
 pub fn stabilize_order(accounts: &mut [AccountNotifications], group_by: GroupBy) {
     let mut cursor: u64 = 0;
     for acct in accounts {
         if group_by == GroupBy::Repository {
-            let mut order_map: HashMap<String, u64> =
-                HashMap::with_capacity(acct.notifications.len());
-            for group in group_by_repository(&acct.notifications) {
-                for n in group.notifications {
-                    order_map.insert(n.id, cursor);
+            let len = acct.notifications.len();
+            let mut repo_groups: Vec<Vec<usize>> = Vec::new();
+            let mut group_idx: HashMap<&str, usize> = HashMap::new();
+            let mut empty_repo_indices: Vec<usize> = Vec::new();
+
+            for (idx, n) in acct.notifications.iter().enumerate() {
+                if n.repository.full_name.is_empty() {
+                    empty_repo_indices.push(idx);
+                } else if let Some(&gi) = group_idx.get(n.repository.full_name.as_str()) {
+                    repo_groups[gi].push(idx);
+                } else {
+                    let gi = repo_groups.len();
+                    group_idx.insert(n.repository.full_name.as_str(), gi);
+                    repo_groups.push(vec![idx]);
+                }
+            }
+
+            let mut orders = vec![0u64; len];
+            for group in repo_groups {
+                for idx in group {
+                    orders[idx] = cursor;
                     cursor += 1;
                 }
             }
-            for n in &mut acct.notifications {
-                if let Some(&ord) = order_map.get(&n.id) {
-                    n.order = ord;
-                } else {
-                    n.order = cursor;
-                    cursor += 1;
-                }
+            for idx in empty_repo_indices {
+                orders[idx] = cursor;
+                cursor += 1;
+            }
+            for (n, ord) in acct.notifications.iter_mut().zip(orders) {
+                n.order = ord;
             }
             acct.notifications.sort_by_key(|n| n.order);
         } else {
@@ -194,14 +218,13 @@ pub fn stabilize_order(accounts: &mut [AccountNotifications], group_by: GroupBy)
 ///
 /// Matches Gitify's alert diffing: a notification is considered "new" if it is `unread`
 /// and was either absent previously or had a strictly older `updated_at` timestamp.
-/// On initial cold populate (when `previous` is empty and `suppress_initial` is true),
-/// returns empty so startup does not flood OS alerts.
+/// When `suppress_initial` is `true`, returns empty so initial account sync never floods alerts.
 pub fn diff_new_notifications(
     previous: &[AccountNotifications],
     current: &[AccountNotifications],
     suppress_initial: bool,
 ) -> Vec<Notification> {
-    if suppress_initial && previous.is_empty() {
+    if suppress_initial {
         return Vec::new();
     }
 
@@ -234,19 +257,18 @@ pub fn diff_cleared_notification_keys(
     previous: &[AccountNotifications],
     current: &[AccountNotifications],
 ) -> Vec<String> {
-    let current_unread: HashSet<String> = current
+    let current_unread: HashSet<(&AccountId, &str)> = current
         .iter()
         .flat_map(|a| a.notifications.iter())
         .filter(|n| n.unread)
-        .map(Notification::composite_key)
+        .map(|n| (&n.account_id, n.id.as_str()))
         .collect();
 
     previous
         .iter()
         .flat_map(|a| a.notifications.iter())
-        .filter(|n| n.unread)
+        .filter(|n| n.unread && !current_unread.contains(&(&n.account_id, n.id.as_str())))
         .map(Notification::composite_key)
-        .filter(|key| !current_unread.contains(key))
         .collect()
 }
 

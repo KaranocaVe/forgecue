@@ -1,10 +1,11 @@
 //! Native GitHub CLI (`gh`) authentication integration.
 //!
 //! Matches Gitify v8.4.0 security & UX guarantees:
-//! - Appends standard Homebrew / `~/.local/bin` paths on Unix
+//! - Appends standard Homebrew / `~/.local/bin` paths on Unix (ignoring empty `$HOME`)
+//! - Disables interactive prompts and update nags (`GH_PROMPT_DISABLED=1`, `GH_NO_UPDATE_NOTIFIER=1`)
 //! - 10s execution timeout & cooperative cancellation
-//! - Distinguishes stored `gh` accounts vs environment variables (`GH_TOKEN`, etc.)
-//! - Fails closed when `Environment` identity is selected and env vars are absent
+//! - Distinguishes stored `gh` accounts vs host-scoped environment variables (`GH_TOKEN`, etc.)
+//! - Fails closed when `Environment` identity is selected and host-appropriate env vars are absent
 //! - Never persists resolved tokens to disk
 
 use std::collections::HashMap;
@@ -16,8 +17,12 @@ use serde::Deserialize;
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
+use super::auth::validate_github_hostname;
+
 const GH_CLI_TIMEOUT: Duration = Duration::from_secs(10);
-const ENV_TOKEN_VARS: [&str; 4] = [
+const CLOUD_ENV_TOKEN_VARS: [&str; 2] = ["GH_TOKEN", "GITHUB_TOKEN"];
+const ENTERPRISE_ENV_TOKEN_VARS: [&str; 2] = ["GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"];
+const ALL_ENV_TOKEN_VARS: [&str; 4] = [
     "GH_TOKEN",
     "GITHUB_TOKEN",
     "GH_ENTERPRISE_TOKEN",
@@ -34,16 +39,7 @@ pub struct DiscoveredGhCliAccount {
 
 /// Validate a GitHub CLI hostname before passing to `gh`.
 pub fn is_valid_cli_hostname(hostname: &str) -> bool {
-    let trimmed = hostname.trim();
-    !trimmed.is_empty()
-        && trimmed.len() <= 253
-        && trimmed
-            .bytes()
-            .next()
-            .is_some_and(|b| b.is_ascii_alphanumeric())
-        && trimmed
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+    hostname.trim().len() <= 253 && validate_github_hostname(hostname).is_ok()
 }
 
 /// Validate a GitHub CLI login (`[a-z0-9][a-z0-9_-]{0,38}`, including EMU `_shortcode`).
@@ -58,6 +54,17 @@ pub fn is_valid_cli_login(login: &str) -> bool {
         && trimmed
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Check whether the host-appropriate GitHub CLI environment token variable is set.
+pub fn has_host_env_token(hostname: &str) -> bool {
+    let vars: &[&str] = if hostname.trim().eq_ignore_ascii_case("github.com") {
+        &CLOUD_ENV_TOKEN_VARS
+    } else {
+        &ENTERPRISE_ENV_TOKEN_VARS
+    };
+    vars.iter()
+        .any(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty()))
 }
 
 #[derive(Debug, Deserialize)]
@@ -76,6 +83,49 @@ struct GhHostAccount {
     login: Option<String>,
     #[serde(default, rename = "tokenSource")]
     token_source: Option<String>,
+}
+
+fn parse_gh_auth_status_json(raw: &str) -> Result<Vec<DiscoveredGhCliAccount>, CoreError> {
+    let parsed: GhAuthStatusJson = serde_json::from_str(raw).map_err(|e| {
+        CoreError::new(
+            ErrorKind::UnsupportedCapability,
+            format!("gh CLI version does not support `--json hosts` or returned invalid JSON: {e}"),
+        )
+    })?;
+
+    let mut accounts = Vec::new();
+    for entries in parsed.hosts.values() {
+        for entry in entries {
+            if !entry.state.eq_ignore_ascii_case("success") {
+                continue;
+            }
+            // Check environment-variable token source FIRST: modern `gh` populates both `login`
+            // and `tokenSource: "GH_TOKEN"` when authenticated via environment variables.
+            if entry
+                .token_source
+                .as_deref()
+                .is_some_and(|src| ALL_ENV_TOKEN_VARS.contains(&src))
+            {
+                accounts.push(DiscoveredGhCliAccount {
+                    identity: GitHubCliIdentity::Environment,
+                    active: entry.active,
+                    token_source: entry.token_source.clone(),
+                });
+            } else if let Some(login) = entry.login.as_deref().filter(|s| !s.trim().is_empty())
+                && is_valid_cli_login(login)
+            {
+                accounts.push(DiscoveredGhCliAccount {
+                    identity: GitHubCliIdentity::Account {
+                        login: login.trim().to_string(),
+                    },
+                    active: entry.active,
+                    token_source: entry.token_source.clone(),
+                });
+            }
+        }
+    }
+
+    Ok(accounts)
 }
 
 /// Discover authenticated accounts in `gh` CLI for `hostname`.
@@ -102,44 +152,7 @@ pub async fn list_gh_cli_accounts(
     )
     .await?;
 
-    let parsed: GhAuthStatusJson = serde_json::from_str(&output).map_err(|e| {
-        CoreError::new(
-            ErrorKind::UnsupportedCapability,
-            format!("gh CLI version does not support `--json hosts` or returned invalid JSON: {e}"),
-        )
-    })?;
-
-    let mut accounts = Vec::new();
-    for entries in parsed.hosts.values() {
-        for entry in entries {
-            if !entry.state.eq_ignore_ascii_case("success") {
-                continue;
-            }
-            if let Some(login) = entry.login.as_deref().filter(|s| !s.trim().is_empty()) {
-                if is_valid_cli_login(login) {
-                    accounts.push(DiscoveredGhCliAccount {
-                        identity: GitHubCliIdentity::Account {
-                            login: login.trim().to_string(),
-                        },
-                        active: entry.active,
-                        token_source: entry.token_source.clone(),
-                    });
-                }
-            } else if entry
-                .token_source
-                .as_deref()
-                .is_some_and(|src| ENV_TOKEN_VARS.contains(&src))
-            {
-                accounts.push(DiscoveredGhCliAccount {
-                    identity: GitHubCliIdentity::Environment,
-                    active: entry.active,
-                    token_source: entry.token_source.clone(),
-                });
-            }
-        }
-    }
-
-    Ok(accounts)
+    parse_gh_auth_status_json(&output)
 }
 
 /// Resolve a live token from `gh auth token` for `hostname` and optional pinned identity.
@@ -154,17 +167,11 @@ pub async fn resolve_gh_cli_token(
         )));
     }
 
-    if matches!(identity, Some(GitHubCliIdentity::Environment)) {
-        // Fail closed if none of the standard GitHub CLI token env vars are set
-        let has_env = ENV_TOKEN_VARS
-            .iter()
-            .any(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty()));
-        if !has_env {
-            return Err(CoreError::new(
-                ErrorKind::BadCredentials,
-                "GitHub CLI environment token is no longer set in environment",
-            ));
-        }
+    if matches!(identity, Some(GitHubCliIdentity::Environment)) && !has_host_env_token(hostname) {
+        return Err(CoreError::new(
+            ErrorKind::BadCredentials,
+            "GitHub CLI environment token is no longer set for this host",
+        ));
     }
 
     let mut args = vec!["auth", "token", "--hostname", hostname.trim()];
@@ -192,18 +199,22 @@ pub async fn resolve_gh_cli_token(
 async fn run_gh(args: &[&str], cancel: &CancellationToken) -> Result<String, CoreError> {
     let mut cmd = Command::new("gh");
     cmd.args(args);
+    cmd.env("GH_PROMPT_DISABLED", "1");
+    cmd.env("GH_NO_UPDATE_NOTIFIER", "1");
     cmd.kill_on_drop(true);
 
     #[cfg(unix)]
     {
         let current_path = std::env::var("PATH").unwrap_or_default();
         let home = std::env::var("HOME").unwrap_or_default();
-        let extra = [
+        let mut extra = vec![
             "/opt/homebrew/bin".to_string(),
             "/usr/local/bin".to_string(),
             "/home/linuxbrew/.linuxbrew/bin".to_string(),
-            format!("{home}/.local/bin"),
         ];
+        if !home.trim().is_empty() {
+            extra.push(format!("{home}/.local/bin"));
+        }
         let mut combined = current_path;
         for dir in extra {
             if !dir.is_empty() && !combined.split(':').any(|p| p == dir) {
@@ -245,6 +256,13 @@ async fn run_gh(args: &[&str], cancel: &CancellationToken) -> Result<String, Cor
     };
 
     if !output.status.success() {
+        let stderr_lower = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();
+        if stderr_lower.contains("unknown flag") && args.contains(&"--json") {
+            return Err(CoreError::new(
+                ErrorKind::UnsupportedCapability,
+                "installed GitHub CLI (`gh`) is too old to support `--json hosts`; upgrade `gh`",
+            ));
+        }
         return Err(CoreError::new(
             ErrorKind::BadCredentials,
             "GitHub CLI is not authenticated for the requested host/account",
@@ -269,9 +287,31 @@ mod tests {
         assert!(is_valid_cli_hostname("git.corp-1.example.com"));
         assert!(!is_valid_cli_hostname("https://github.com"));
         assert!(!is_valid_cli_hostname("-bad"));
+        assert!(!is_valid_cli_hostname("foo..bar.com"));
 
         assert!(is_valid_cli_login("octocat"));
         assert!(is_valid_cli_login("alice_acme"));
         assert!(!is_valid_cli_login("bad login"));
+    }
+
+    #[test]
+    fn parses_env_token_source_as_environment_even_when_login_present() {
+        let raw = r#"{
+            "hosts": {
+                "github.com": [
+                    { "state": "success", "active": true, "login": "octocat", "tokenSource": "GH_TOKEN" },
+                    { "state": "success", "active": false, "login": "alice", "tokenSource": "keyring" }
+                ]
+            }
+        }"#;
+        let found = parse_gh_auth_status_json(raw).expect("valid");
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].identity, GitHubCliIdentity::Environment);
+        assert_eq!(
+            found[1].identity,
+            GitHubCliIdentity::Account {
+                login: "alice".to_string()
+            }
+        );
     }
 }

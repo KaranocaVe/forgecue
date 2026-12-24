@@ -48,9 +48,12 @@
 //!   returns [`ErrorKind::Cancelled`] or [`ErrorKind::NotRunning`].
 //! - **Error semantics:** Every fallible API returns [`ForgeCueError`] carrying a structured
 //!   [`ErrorKind`] and sanitized diagnostic message (secrets and auth headers are never included).
-//! - **Event ordering:** Every state change increments a monotonic `revision: u64`. Calling
-//!   [`EventsApi::subscribe_with_snapshot`] subscribes before capturing the snapshot so no events
-//!   are lost; lagging consumers receive [`EventStreamItem::ResyncRequired`].
+//! - **Event ordering:** Every state change increments a monotonic `revision: u64` and publishes
+//!   its [`StateEvent`] before releasing the state write lock, guaranteeing strict revision order.
+//!   Calling [`EventsApi::subscribe_with_snapshot`] subscribes before capturing the snapshot so no
+//!   events are lost; lagging consumers receive [`EventStreamItem::ResyncRequired`].
+
+#![warn(missing_docs)]
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -58,15 +61,11 @@ use std::time::Duration;
 
 use forgecue_adapters::{
     AdapterRegistry, DeviceFlowSession, DiscoveredGhCliAccount, ForgeHttpClient, GitHubScopePreset,
-    RetryPolicy, UrlResolveIntent, default_registry, list_gh_cli_accounts,
+    RetryPolicy, default_registry, list_gh_cli_accounts,
 };
 use forgecue_core::{
     BulkActionReport, ConfigCheckReport, CoreEngine, CoreEngineOptions,
-    DEFAULT_EVENT_CHANNEL_CAPACITY, EventSubscription,
-};
-use forgecue_platform::{
-    AppPaths, AtomicNetworkMonitor, Clock, CredentialStore, InMemoryCredentialStore,
-    NetworkMonitor, OsCredentialStore, SystemClock, SystemUrlOpener, UrlOpener,
+    DEFAULT_EVENT_CHANNEL_CAPACITY,
 };
 use secrecy::SecretString;
 use tokio::sync::watch;
@@ -74,29 +73,34 @@ use url::Url;
 
 pub use forgecue_adapters::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
-    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth,
+    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
 };
-pub use forgecue_core::{BulkActionReport as ActionReport, ConfigCheckReport as ConfigCheck};
+pub use forgecue_core::{
+    BulkActionReport as ActionReport, ConfigCheckReport as ConfigCheck, EventSubscription,
+};
 pub use forgecue_models::{
     AccentColor, Account, AccountId, AccountNotifications, ActionFailure, AuthMethod,
     AuthenticatedUser, AutomaticUpdates, CONFIG_SCHEMA_VERSION, CheckStatus, CheckSummary,
     ConfigStatus, CoreError as ForgeCueError, CrossPlatformSettings, DEFAULT_FETCH_INTERVAL_MS,
     DOMAIN_SCHEMA_VERSION, DesignLanguage, EngineStateSnapshot, ErrorInfo, ErrorKind,
     EventStreamItem, FETCH_INTERVAL_STEP_MS, FilterFacetCounts, FilterSet, ForgeCapabilities,
-    ForgeCueConfig, ForgeKind, GitHubCliIdentity, GitHubGraphQlCapabilities, GroupBy, InboxStatus,
-    IssueField, IssueStatus, IssueStatusKind, IssueType, Label, Language, LinkedIssue,
-    MAX_CONFIG_FILE_BYTES, MAX_FETCH_INTERVAL_MS, MIN_FETCH_INTERVAL_MS, Milestone, Notification,
-    NotificationActionKind, NotificationQuery, NotificationReason, NotificationUser,
-    OAuthScopeStatus, OpenPreference, ParentIssue, PlatformKind, PlatformSettings, PortableFilters,
-    PullRequestReviewer, ReactionContent, ReactionGroup, Repository, RepositoryGroup,
-    RepositoryOwner, ReviewDecision, ReviewRequestFilter, ReviewRequestType, ReviewState,
-    SearchQualifier, SearchToken, SortOrder, StateEvent, StateFilter, SubIssueProgress, Subject,
-    SubjectState, SubjectType, SyncProgress, Theme, TrayIconAppearance, UiPreferences, UserType,
-    UserTypeFilter,
+    ForgeCueConfig, ForgeKind, GitHubCliIdentity, GitHubGraphQlCapabilities, GroupBy,
+    InboxCategory, InboxStatus, IssueField, IssueStatus, IssueStatusKind, IssueType, Label,
+    Language, LinkedIssue, MAX_CONFIG_FILE_BYTES, MAX_FETCH_INTERVAL_MS, MIN_FETCH_INTERVAL_MS,
+    Milestone, Notification, NotificationActionKind, NotificationQuery, NotificationReason,
+    NotificationUser, OAuthScopeStatus, OpenPreference, ParentIssue, PlatformKind,
+    PlatformSettings, PortableFilters, PullRequestReviewer, ReactionContent, ReactionGroup,
+    Repository, RepositoryGroup, RepositoryOwner, ReviewDecision, ReviewRequestFilter,
+    ReviewRequestType, ReviewState, SearchQualifier, SearchToken, SortOrder, StateEvent,
+    StateFilter, SubIssueProgress, Subject, SubjectState, SubjectType, SyncProgress, Theme,
+    TrayIconAppearance, UiPreferences, UserType, UserTypeFilter,
 };
 pub use forgecue_platform::{
-    AppPaths as EnginePaths, CredentialStore as SecureCredentialStore,
-    InMemoryCredentialStore as MemoryCredentialStore, OsCredentialStore as NativeCredentialStore,
+    AppPaths as EnginePaths, AtomicNetworkMonitor, Clock, CredentialStore,
+    CredentialStore as SecureCredentialStore, InMemoryCredentialStore,
+    InMemoryCredentialStore as MemoryCredentialStore, MockClock, NetworkMonitor, OsCredentialStore,
+    OsCredentialStore as NativeCredentialStore, RecordingUrlOpener, SystemClock, SystemUrlOpener,
+    UrlOpener,
 };
 pub use secrecy::SecretString as SecretToken;
 pub use tokio_util::sync::CancellationToken;
@@ -135,8 +139,9 @@ impl Default for EngineConfig {
 }
 
 impl EngineConfig {
-    /// Ephemeral configuration (in-memory SQLite + in-memory credentials + no background timers).
-    /// Ideal for embedded unit tests, scripts, and SDK examples.
+    /// Ephemeral configuration (in-memory SQLite + in-memory config + in-memory credentials +
+    /// no background timers). Completely isolated from disk; ideal for embedded tests and scripts.
+    #[must_use]
     pub fn ephemeral() -> Self {
         Self {
             storage_dir: None,
@@ -149,14 +154,18 @@ impl EngineConfig {
         }
     }
 
-    /// Resolve final [`AppPaths`] from this config.
-    pub fn resolve_paths(&self) -> Result<AppPaths, ForgeCueError> {
+    fn uses_in_memory_config(&self) -> bool {
+        self.in_memory_storage && self.storage_dir.is_none() && self.config_path.is_none()
+    }
+
+    /// Resolve final [`EnginePaths`] from this config.
+    pub fn resolve_paths(&self) -> Result<EnginePaths, ForgeCueError> {
         let mut paths = if let Some(dir) = &self.storage_dir {
-            AppPaths::in_directory(dir)
+            EnginePaths::in_directory(dir)
         } else if self.in_memory_storage {
-            AppPaths::in_directory(std::env::temp_dir().join("forgecue-ephemeral"))
+            EnginePaths::in_directory(std::env::temp_dir().join("forgecue-ephemeral"))
         } else {
-            AppPaths::resolve()?
+            EnginePaths::resolve()?
         };
         if let Some(cfg) = &self.config_path {
             paths.config_file.clone_from(cfg);
@@ -186,6 +195,8 @@ impl Default for EngineBuilder {
 }
 
 impl EngineBuilder {
+    /// Construct a new builder initialized with [`EngineConfig::default()`].
+    #[must_use]
     pub fn new() -> Self {
         Self {
             config: EngineConfig::default(),
@@ -198,36 +209,42 @@ impl EngineBuilder {
     }
 
     /// Supply an [`EngineConfig`].
+    #[must_use]
     pub fn config(mut self, config: EngineConfig) -> Self {
         self.config = config;
         self
     }
 
     /// Provide a custom [`CredentialStore`] (recommended for headless environments without an OS keyring).
+    #[must_use]
     pub fn credential_store(mut self, store: Arc<dyn CredentialStore>) -> Self {
         self.credential_store = Some(store);
         self
     }
 
     /// Register or override a [`ForgeAdapter`] implementation (experimental during `0.x`).
+    #[must_use]
     pub fn with_adapter(mut self, adapter: Arc<dyn ForgeAdapter>) -> Self {
         self.custom_adapters.push(adapter);
         self
     }
 
     /// Provide a custom [`Clock`] implementation (useful for deterministic scheduling tests).
+    #[must_use]
     pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self {
         self.clock = Some(clock);
         self
     }
 
     /// Provide a custom [`UrlOpener`] implementation.
+    #[must_use]
     pub fn url_opener(mut self, opener: Arc<dyn UrlOpener>) -> Self {
         self.url_opener = Some(opener);
         self
     }
 
     /// Provide a custom [`NetworkMonitor`] implementation.
+    #[must_use]
     pub fn network_monitor(mut self, monitor: Arc<dyn NetworkMonitor>) -> Self {
         self.network_monitor = Some(monitor);
         self
@@ -235,6 +252,7 @@ impl EngineBuilder {
 
     /// Build the [`Engine`] (does not start background timers until [`Engine::start`] is called).
     pub fn build(self) -> Result<Engine, ForgeCueError> {
+        let in_memory_config = self.config.uses_in_memory_config();
         let paths = self.config.resolve_paths()?;
         let http = ForgeHttpClient::new(RetryPolicy::default())?;
         let mut registry: AdapterRegistry = default_registry(http.clone());
@@ -252,6 +270,7 @@ impl EngineBuilder {
 
         let mut opts = CoreEngineOptions::with_paths(paths);
         opts.in_memory_storage = self.config.in_memory_storage;
+        opts.in_memory_config = in_memory_config;
         opts.credential_store = Some(credential_store);
         opts.registry = Some(registry);
         opts.http_client = Some(http);
@@ -280,6 +299,7 @@ pub struct Engine {
 
 impl Engine {
     /// Create a new [`EngineBuilder`].
+    #[must_use]
     pub fn builder() -> EngineBuilder {
         EngineBuilder::new()
     }
@@ -289,17 +309,26 @@ impl Engine {
         self.inner.start().await
     }
 
+    /// Synchronously signal shutdown and cancel in-flight requests without awaiting task joins.
+    /// Useful from `Drop` hooks or FFI teardown paths; call [`Engine::shutdown`] when an async
+    /// context is available to await full task completion.
+    pub fn request_shutdown(&self) {
+        self.inner.request_shutdown();
+    }
+
     /// Gracefully stop all background tasks, cancel in-flight requests, and release resources.
     pub async fn shutdown(&self) -> Result<(), ForgeCueError> {
         self.inner.shutdown().await
     }
 
     /// Returns `true` if the engine is currently running and has not been shut down.
+    #[must_use]
     pub fn is_running(&self) -> bool {
         self.inner.is_running()
     }
 
     /// Capture an immutable, point-in-time [`EngineStateSnapshot`].
+    #[must_use]
     pub fn snapshot(&self) -> EngineStateSnapshot {
         self.inner.snapshot()
     }
@@ -325,26 +354,31 @@ impl Engine {
     }
 
     /// Access account enrollment, authentication, and management operations.
+    #[must_use]
     pub fn accounts(&self) -> AccountsApi<'_> {
         AccountsApi { inner: &self.inner }
     }
 
     /// Access notification listing, querying, syncing, URL resolution, and mutations.
+    #[must_use]
     pub fn notifications(&self) -> NotificationsApi<'_> {
         NotificationsApi { inner: &self.inner }
     }
 
     /// Access versioned configuration, schema validation, Gitify import, and resets.
+    #[must_use]
     pub fn config(&self) -> ConfigApi<'_> {
         ConfigApi { inner: &self.inner }
     }
 
     /// Access reliable state event subscriptions and coalescing sync progress streams.
+    #[must_use]
     pub fn events(&self) -> EventsApi<'_> {
         EventsApi { inner: &self.inner }
     }
 
     /// Access per-account forge capabilities and web shortcut URLs.
+    #[must_use]
     pub fn capabilities(&self) -> CapabilitiesApi<'_> {
         CapabilitiesApi { inner: &self.inner }
     }
@@ -357,11 +391,13 @@ pub struct AccountsApi<'a> {
 
 impl AccountsApi<'_> {
     /// List all enrolled accounts in display order (index 0 = primary).
+    #[must_use]
     pub fn list(&self) -> Vec<Account> {
         self.inner.list_accounts()
     }
 
     /// Look up a single account by [`AccountId`].
+    #[must_use]
     pub fn get(&self, account_id: &AccountId) -> Option<Account> {
         self.inner.get_account(account_id)
     }
@@ -458,14 +494,14 @@ pub struct NotificationsApi<'a> {
 
 impl NotificationsApi<'_> {
     /// List all cached notifications matching active portable configuration filters.
+    #[must_use]
     pub fn list(&self) -> Vec<Notification> {
         let cfg = self.inner.config();
         let query = NotificationQuery {
             filters: FilterSet {
                 portable: cfg.filters,
                 accounts: self.inner.local_account_filters(),
-                search_query: None,
-                unread_only: None,
+                ..FilterSet::default()
             },
             group_by: cfg.ui.group_by,
             sort_order: SortOrder::Stabilized,
@@ -477,16 +513,19 @@ impl NotificationsApi<'_> {
     }
 
     /// Query notifications with custom filters, search query, sorting, and pagination.
+    #[must_use]
     pub fn query(&self, query: &NotificationQuery) -> Vec<Notification> {
         self.inner.query_notifications(query)
     }
 
     /// Query notifications grouped by repository preserving first-seen order.
+    #[must_use]
     pub fn query_grouped(&self, query: &NotificationQuery) -> Vec<RepositoryGroup> {
         self.inner.query_grouped_notifications(query)
     }
 
     /// Compute mutually exclusive filter facet counts for UI filter panels.
+    #[must_use]
     pub fn facet_counts(&self) -> FilterFacetCounts {
         self.inner.facet_counts()
     }
@@ -602,34 +641,48 @@ pub struct ConfigApi<'a> {
 }
 
 impl ConfigApi<'_> {
+    /// Return a clone of the currently active [`ForgeCueConfig`].
+    #[must_use]
     pub fn get(&self) -> ForgeCueConfig {
         self.inner.config()
     }
 
+    /// Return the active configuration file path (or `:memory:` for ephemeral engines).
+    #[must_use]
     pub fn path(&self) -> &Path {
         self.inner.config_path()
     }
 
+    /// Return the JSON Schema describing [`ForgeCueConfig`].
+    #[must_use]
     pub fn schema_json(&self) -> serde_json::Value {
         ForgeCueConfig::json_schema()
     }
 
+    /// Run strict schema & unknown-key validation against the on-disk configuration file.
+    #[must_use]
     pub fn check_strict(&self) -> ConfigCheckReport {
         self.inner.config_check_strict()
     }
 
-    pub fn update(&self, config: ForgeCueConfig) -> Result<ForgeCueConfig, ForgeCueError> {
+    /// Normalize, validate, atomically persist, and apply `config`.
+    pub fn update(&self, config: &ForgeCueConfig) -> Result<ForgeCueConfig, ForgeCueError> {
         self.inner.update_config(config)
     }
 
+    /// Reload configuration from disk, surfacing parse/validation errors in [`ConfigStatus`].
+    #[must_use]
     pub fn reload(&self) -> (ForgeCueConfig, ConfigStatus) {
         self.inner.reload_config()
     }
 
+    /// Return device-local account filter IDs (empty means all accounts are shown).
+    #[must_use]
     pub fn local_account_filters(&self) -> Vec<AccountId> {
         self.inner.local_account_filters()
     }
 
+    /// Persist and apply device-local account filter IDs.
     pub async fn set_local_account_filters(
         &self,
         account_ids: Vec<AccountId>,
@@ -637,6 +690,7 @@ impl ConfigApi<'_> {
         self.inner.set_local_account_filters(account_ids).await
     }
 
+    /// Import non-sensitive settings and filters from a Gitify `config.json` file.
     pub fn import_gitify(
         &self,
         gitify_config_path: &Path,
@@ -644,14 +698,18 @@ impl ConfigApi<'_> {
         self.inner.import_gitify_config(gitify_config_path)
     }
 
+    /// Level 1 Reset: reset preferences to defaults while preserving language, filters, and accounts.
     pub fn reset_settings(&self) -> Result<ForgeCueConfig, ForgeCueError> {
         self.inner.reset_settings()
     }
 
+    /// Level 2 Reset: reset `config.json` to defaults while keeping enrolled accounts.
     pub fn reset_file(&self) -> Result<ForgeCueConfig, ForgeCueError> {
         self.inner.reset_config_file()
     }
 
+    /// Level 3 Full Reset: sign out all accounts, delete stored credentials, wipe SQLite, and
+    /// reset writable configuration.
     pub async fn full_reset(&self) -> Result<(), ForgeCueError> {
         self.inner.full_reset().await
     }
@@ -665,11 +723,13 @@ pub struct EventsApi<'a> {
 impl EventsApi<'_> {
     /// Race-free subscription handshake: returns initial snapshot and a reliable stream whose
     /// events all strictly follow `snapshot.revision`.
+    #[must_use]
     pub fn subscribe_with_snapshot(&self) -> (EngineStateSnapshot, EventSubscription) {
         self.inner.subscribe_with_snapshot()
     }
 
     /// Subscribe to latest-wins coalescing sync progress updates.
+    #[must_use]
     pub fn subscribe_progress(&self) -> watch::Receiver<SyncProgress> {
         self.inner.subscribe_progress()
     }
@@ -681,10 +741,12 @@ pub struct CapabilitiesApi<'a> {
 }
 
 impl CapabilitiesApi<'_> {
+    /// Discover supported notification & enrichment capabilities for an enrolled account.
     pub fn for_account(&self, account_id: &AccountId) -> Result<ForgeCapabilities, ForgeCueError> {
         self.inner.account_capabilities(account_id)
     }
 
+    /// Build forge web shortcut URLs (profile, settings, issues, PRs, notifications) for an account.
     pub fn web_urls(&self, account_id: &AccountId) -> Result<AccountWebUrls, ForgeCueError> {
         self.inner.account_web_urls(account_id)
     }

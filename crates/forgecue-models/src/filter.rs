@@ -19,8 +19,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::account::AccountId;
 use crate::notification::{
-    IssueStatusKind, Notification, NotificationReason, ReviewRequestType, SubjectState,
-    SubjectType, UserType,
+    CheckStatus, IssueStatusKind, Notification, NotificationReason, ReviewRequestType,
+    SubjectState, SubjectType, UserType,
 };
 
 /// Search qualifier prefix supported by Gitify and ForgeCue.
@@ -125,38 +125,60 @@ impl SearchToken {
         format!("{}{}", self.qualifier.prefix(), self.value)
     }
 
-    /// Evaluate whether a notification matches this token.
+    /// Evaluate whether a notification matches this token (zero-allocation for exact qualifiers).
     pub fn matches(&self, n: &Notification) -> bool {
-        let needle = self.value.to_ascii_lowercase();
         match self.qualifier {
-            SearchQualifier::Org => n.repository.owner.login.to_ascii_lowercase() == needle,
-            SearchQualifier::Repo => n.repository.full_name.to_ascii_lowercase() == needle,
-            SearchQualifier::Title => n.subject.title.to_ascii_lowercase().contains(&needle),
+            SearchQualifier::Org => n.repository.owner.login.eq_ignore_ascii_case(&self.value),
+            SearchQualifier::Repo => n.repository.full_name.eq_ignore_ascii_case(&self.value),
+            SearchQualifier::Title => {
+                contains_ascii_case_insensitive(&n.subject.title, &self.value)
+            }
             SearchQualifier::Author => n
                 .subject
                 .author
                 .as_ref()
-                .is_some_and(|a| login_matches_token(&a.login, a.user_type, &needle)),
+                .is_some_and(|a| login_matches_token(&a.login, a.user_type, &self.value)),
             SearchQualifier::Commenter => n
                 .subject
                 .commenter
                 .as_ref()
-                .is_some_and(|c| login_matches_token(&c.login, c.user_type, &needle)),
+                .is_some_and(|c| login_matches_token(&c.login, c.user_type, &self.value)),
         }
     }
 }
 
-fn login_matches_token(login: &str, user_type: UserType, needle_lower: &str) -> bool {
-    let login_lower = login.to_ascii_lowercase();
-    if login_lower == needle_lower {
+fn strip_bot_suffix(s: &str) -> &str {
+    let len = s.len();
+    if len >= 5 && s.as_bytes()[len - 5..].eq_ignore_ascii_case(b"[bot]") {
+        &s[..len - 5]
+    } else {
+        s
+    }
+}
+
+fn login_matches_token(login: &str, user_type: UserType, needle: &str) -> bool {
+    if login.eq_ignore_ascii_case(needle) {
         return true;
     }
     if user_type == UserType::Bot {
-        let bare_login = login_lower.strip_suffix("[bot]").unwrap_or(&login_lower);
-        let bare_needle = needle_lower.strip_suffix("[bot]").unwrap_or(needle_lower);
-        return bare_login == bare_needle;
+        return strip_bot_suffix(login).eq_ignore_ascii_case(strip_bot_suffix(needle));
     }
     false
+}
+
+fn contains_ascii_case_insensitive(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    if needle.is_ascii() {
+        let nb = needle.as_bytes();
+        let hb = haystack.as_bytes();
+        if nb.len() > hb.len() {
+            return false;
+        }
+        return hb.windows(nb.len()).any(|w| w.eq_ignore_ascii_case(nb));
+    }
+    haystack.to_lowercase().contains(&needle.to_lowercase())
 }
 
 impl fmt::Display for SearchToken {
@@ -306,10 +328,10 @@ pub struct PortableFilters {
 }
 
 impl PortableFilters {
-    /// Deduplicate all filter vectors preserving first-seen order.
+    /// Deduplicate all filter vectors preserving first-seen order (case-insensitive for search tokens).
     pub fn deduplicate(&mut self) {
-        dedup_preserve_order(&mut self.include_search_tokens);
-        dedup_preserve_order(&mut self.exclude_search_tokens);
+        dedup_search_tokens_preserve_order(&mut self.include_search_tokens);
+        dedup_search_tokens_preserve_order(&mut self.exclude_search_tokens);
         dedup_preserve_order(&mut self.user_types);
         dedup_preserve_order(&mut self.subject_types);
         dedup_preserve_order(&mut self.states);
@@ -330,8 +352,69 @@ impl PortableFilters {
     }
 }
 
+/// High-level inbox view category (shared across native frontends and CLI).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum InboxCategory {
+    All,
+    Reviews,
+    Mentions,
+    Checks,
+    Unread,
+}
+
+impl InboxCategory {
+    /// Parse a category slug (case-insensitive).
+    pub fn from_slug(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "all" => Some(Self::All),
+            "reviews" => Some(Self::Reviews),
+            "mentions" => Some(Self::Mentions),
+            "checks" => Some(Self::Checks),
+            "unread" => Some(Self::Unread),
+            _ => None,
+        }
+    }
+
+    /// Evaluate whether a notification belongs to this category.
+    pub fn matches(self, n: &Notification) -> bool {
+        match self {
+            Self::All => true,
+            Self::Unread => n.unread,
+            Self::Reviews => {
+                matches!(
+                    n.reason,
+                    NotificationReason::ReviewRequested | NotificationReason::ApprovalRequested
+                ) || !n.subject.review_requested.is_empty()
+                    || n.subject.review_decision.is_some()
+            }
+            Self::Mentions => matches!(
+                n.reason,
+                NotificationReason::Mention | NotificationReason::TeamMention
+            ),
+            Self::Checks => {
+                matches!(
+                    n.reason,
+                    NotificationReason::CiActivity
+                        | NotificationReason::SecurityAlert
+                        | NotificationReason::SecurityAdvisoryCredit
+                ) || matches!(
+                    n.subject.subject_type,
+                    SubjectType::CheckSuite
+                        | SubjectType::WorkflowRun
+                        | SubjectType::RepositoryVulnerabilityAlert
+                        | SubjectType::RepositoryDependabotAlertsThread
+                        | SubjectType::RepositoryAdvisory
+                ) || n.subject.checks.is_some_and(|c| {
+                    c.failed > 0 || matches!(c.status, CheckStatus::Failure | CheckStatus::Pending)
+                })
+            }
+        }
+    }
+}
+
 /// Full runtime filter specification combining portable filters, device-local account filters,
-/// and optional free-text search query.
+/// optional view-level category/reason/repository filters, and free-text search query.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FilterSet {
     pub portable: PortableFilters,
@@ -344,6 +427,15 @@ pub struct FilterSet {
     /// Filter only unread items if `Some(true)`, or only read if `Some(false)`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unread_only: Option<bool>,
+    /// Optional view-level reason filter (OR within list, ANDed with portable filters).
+    #[serde(default)]
+    pub extra_reasons: Vec<NotificationReason>,
+    /// Optional exact case-insensitive repository filter (`owner/repo`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    /// Optional high-level inbox category filter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<InboxCategory>,
 }
 
 impl FilterSet {
@@ -355,6 +447,9 @@ impl FilterSet {
                 .as_deref()
                 .is_some_and(|s| !s.trim().is_empty())
             || self.unread_only.is_some()
+            || !self.extra_reasons.is_empty()
+            || self.repository.is_some()
+            || self.category.is_some_and(|c| c != InboxCategory::All)
     }
 }
 
@@ -369,7 +464,7 @@ fn passes_search_for_qualifier(
     for tok in includes {
         if tok.qualifier() == qualifier {
             has_inc = true;
-            if tok.matches(n) {
+            if !matched_inc && tok.matches(n) {
                 matched_inc = true;
             }
         }
@@ -458,48 +553,86 @@ pub fn matches_detailed_filters(
     true
 }
 
+/// Pre-parsed free-text search term (avoids re-parsing qualifiers on every notification).
+enum ParsedSearchTerm<'a> {
+    Qualifier(SearchToken),
+    Text(&'a str),
+}
+
+impl ParsedSearchTerm<'_> {
+    fn matches(&self, n: &Notification) -> bool {
+        match self {
+            Self::Qualifier(token) => token.matches(n),
+            Self::Text(needle) => {
+                contains_ascii_case_insensitive(&n.subject.title, needle)
+                    || contains_ascii_case_insensitive(&n.repository.full_name, needle)
+                    || n.subject
+                        .author
+                        .as_ref()
+                        .is_some_and(|a| contains_ascii_case_insensitive(&a.login, needle))
+                    || n.subject
+                        .user
+                        .as_ref()
+                        .is_some_and(|u| contains_ascii_case_insensitive(&u.login, needle))
+                    || n.subject.number.is_some_and(|num| {
+                        let num_s = format!("#{num}");
+                        contains_ascii_case_insensitive(&num_s, needle)
+                    })
+                    || n.subject
+                        .labels
+                        .iter()
+                        .any(|l| contains_ascii_case_insensitive(&l.name, needle))
+            }
+        }
+    }
+}
+
+fn parse_free_text_terms(query: &str) -> Vec<ParsedSearchTerm<'_>> {
+    query
+        .split_whitespace()
+        .map(|term| {
+            SearchToken::parse(term)
+                .map_or(ParsedSearchTerm::Text(term), ParsedSearchTerm::Qualifier)
+        })
+        .collect()
+}
+
 /// Evaluate quick free-text search query (supports space-separated terms ANDed together).
 pub fn matches_free_text(n: &Notification, query: &str) -> bool {
     let trimmed = query.trim();
     if trimmed.is_empty() {
         return true;
     }
-
-    let title_lower = n.subject.title.to_ascii_lowercase();
-    let repo_lower = n.repository.full_name.to_ascii_lowercase();
-    let author_lower = n
-        .subject
-        .author
-        .as_ref()
-        .map(|u| u.login.to_ascii_lowercase());
-    let user_lower = n
-        .subject
-        .user
-        .as_ref()
-        .map(|u| u.login.to_ascii_lowercase());
-    let number_str = n.subject.number.map(|num| format!("#{num}"));
-
-    trimmed.split_whitespace().all(|term| {
-        if let Ok(token) = SearchToken::parse(term) {
-            return token.matches(n);
-        }
-        let needle = term.to_ascii_lowercase();
-        title_lower.contains(&needle)
-            || repo_lower.contains(&needle)
-            || author_lower.as_deref().is_some_and(|a| a.contains(&needle))
-            || user_lower.as_deref().is_some_and(|u| u.contains(&needle))
-            || number_str.as_deref().is_some_and(|s| s.contains(&needle))
-            || n.subject
-                .labels
-                .iter()
-                .any(|l| l.name.to_ascii_lowercase().contains(&needle))
-    })
+    let terms = parse_free_text_terms(trimmed);
+    terms.iter().all(|term| term.matches(n))
 }
 
 /// Evaluate all filters (account + base + detailed + unread + free-text search).
 pub fn matches_filter_set(
     n: &Notification,
     filters: &FilterSet,
+    detailed_enabled: bool,
+    apply_account_filter: bool,
+) -> bool {
+    let pre_parsed = filters
+        .search_query
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(parse_free_text_terms);
+    matches_filter_set_with_terms(
+        n,
+        filters,
+        pre_parsed.as_deref(),
+        detailed_enabled,
+        apply_account_filter,
+    )
+}
+
+fn matches_filter_set_with_terms(
+    n: &Notification,
+    filters: &FilterSet,
+    pre_parsed_terms: Option<&[ParsedSearchTerm<'_>]>,
     detailed_enabled: bool,
     apply_account_filter: bool,
 ) -> bool {
@@ -516,6 +649,22 @@ pub fn matches_filter_set(
         return false;
     }
 
+    if !filters.extra_reasons.is_empty() && !filters.extra_reasons.contains(&n.reason) {
+        return false;
+    }
+
+    if let Some(repo) = &filters.repository
+        && !n.repository.full_name.eq_ignore_ascii_case(repo)
+    {
+        return false;
+    }
+
+    if let Some(cat) = filters.category
+        && !cat.matches(n)
+    {
+        return false;
+    }
+
     if !matches_base_filters(n, &filters.portable) {
         return false;
     }
@@ -524,8 +673,8 @@ pub fn matches_filter_set(
         return false;
     }
 
-    if let Some(q) = &filters.search_query
-        && !matches_free_text(n, q)
+    if let Some(terms) = pre_parsed_terms
+        && !terms.iter().all(|term| term.matches(n))
     {
         return false;
     }
@@ -540,9 +689,23 @@ pub fn filter_notifications(
     detailed_enabled: bool,
     apply_account_filter: bool,
 ) -> Vec<Notification> {
+    let pre_parsed = filters
+        .search_query
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(parse_free_text_terms);
     notifications
         .iter()
-        .filter(|n| matches_filter_set(n, filters, detailed_enabled, apply_account_filter))
+        .filter(|n| {
+            matches_filter_set_with_terms(
+                n,
+                filters,
+                pre_parsed.as_deref(),
+                detailed_enabled,
+                apply_account_filter,
+            )
+        })
         .cloned()
         .collect()
 }
@@ -589,6 +752,11 @@ pub fn compute_facet_counts(notifications: &[Notification]) -> FilterFacetCounts
 fn dedup_preserve_order<T: Eq + std::hash::Hash + Clone>(items: &mut Vec<T>) {
     let mut seen = std::collections::HashSet::with_capacity(items.len());
     items.retain(|item| seen.insert(item.clone()));
+}
+
+fn dedup_search_tokens_preserve_order(items: &mut Vec<SearchToken>) {
+    let mut seen = std::collections::HashSet::with_capacity(items.len());
+    items.retain(|item| seen.insert((item.qualifier(), item.value().to_ascii_lowercase())));
 }
 
 #[cfg(test)]

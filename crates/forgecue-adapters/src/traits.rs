@@ -111,6 +111,19 @@ pub struct ActionOutcome {
     pub result: Result<(), CoreError>,
 }
 
+impl ActionOutcome {
+    /// Fan out a setup/auth failure across all targeted notification IDs.
+    pub fn all_failed(notification_ids: &[String], err: &CoreError) -> Vec<Self> {
+        notification_ids
+            .iter()
+            .map(|id| Self {
+                notification_id: id.clone(),
+                result: Err(err.clone()),
+            })
+            .collect()
+    }
+}
+
 /// Standard web UI shortcuts for an enrolled account.
 #[derive(Debug, Clone)]
 pub struct AccountWebUrls {

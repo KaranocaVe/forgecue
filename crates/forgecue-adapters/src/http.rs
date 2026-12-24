@@ -2,27 +2,42 @@
 //!
 //! Guarantees:
 //! - Strict TLS verification using OS trust stores (`rustls-platform-verifier`)
-//! - Cross-origin redirect protection (never forwards credentials to another host/scheme/port)
-//! - SSRF origin validation for `follow_url`
+//! - Cross-origin and userinfo redirect blocking (never forwards credentials across origins)
+//! - SSRF origin validation for `follow_url` and path-segment validation against traversal
+//! - Bounded streaming JSON body reading (protects against OOM / gzip-bomb DoS)
 //! - Cooperative cancellation via `CancellationToken`
 //! - Bounded retry with jittered exponential backoff & `Retry-After` respect for idempotent GETs
-//! - Sanitized error classification (never exposes tokens or raw auth headers)
+//! - Sanitized error classification (never exposes tokens, URLs, or raw auth headers)
 
-use std::time::Duration;
+use std::fmt::Write as _;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use chrono::{DateTime, Utc};
 use forgecue_models::{CoreError, ErrorKind};
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderName, HeaderValue, RETRY_AFTER, USER_AGENT};
 use reqwest::{Client, Method, Response, StatusCode, redirect};
+use serde::de::DeserializeOwned;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
 /// Application User-Agent sent on all forge API requests.
 pub const FORGECUE_USER_AGENT: &str = concat!("ForgeCue/", env!("CARGO_PKG_VERSION"));
 
+/// Safety ceiling for paginated notification list and GraphQL enrichment responses (16 MiB).
+pub const MAX_LIST_JSON_BYTES: usize = 16 * 1024 * 1024;
+/// Safety ceiling for user profile, version, OAuth, and single-resource JSON responses (1 MiB).
+pub const MAX_METADATA_JSON_BYTES: usize = 1024 * 1024;
+/// Safety ceiling for HTTP error body sniffing (64 KiB).
+pub const MAX_ERROR_JSON_BYTES: usize = 64 * 1024;
+
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_REDIRECTS: usize = 5;
+const MAX_RETRY_AFTER_SECS: u64 = 3600;
+const MAX_REMOTE_ERROR_CHARS: usize = 256;
+
+static JITTER_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 /// Retry policy for transient transport / 5xx responses on idempotent operations.
 #[derive(Debug, Clone, Copy)]
@@ -56,12 +71,16 @@ impl ForgeHttpClient {
             if attempt.previous().len() >= MAX_REDIRECTS {
                 return attempt.error("too many HTTP redirects");
             }
+            if !attempt.url().username().is_empty() || attempt.url().password().is_some() {
+                return attempt.error("blocked redirect with embedded credentials");
+            }
             if let Some(prev) = attempt.previous().last() {
                 let same_origin = prev.scheme() == attempt.url().scheme()
-                    && prev.host_str() == attempt.url().host_str()
+                    && prev.host_str().map(str::to_ascii_lowercase)
+                        == attempt.url().host_str().map(str::to_ascii_lowercase)
                     && prev.port_or_known_default() == attempt.url().port_or_known_default();
                 if !same_origin {
-                    return attempt.stop();
+                    return attempt.error("blocked cross-origin HTTP redirect");
                 }
             }
             attempt.follow()
@@ -139,9 +158,17 @@ impl ForgeHttpClient {
                             | StatusCode::GATEWAY_TIMEOUT
                     );
                     if idempotent && retryable_status && attempt + 1 < max_attempts {
-                        let delay = parse_retry_after(resp.headers())
-                            .unwrap_or_else(|| backoff_delay(self.retry, attempt));
-                        sleep_cancellable(delay, cancel).await?;
+                        if let Some(server_delay) = parse_retry_after(resp.headers()) {
+                            // Never stall a single HTTP request beyond `max_delay`; let the
+                            // caller/scheduler handle long `Retry-After` windows cleanly.
+                            if server_delay > self.retry.max_delay {
+                                return Ok(resp);
+                            }
+                            sleep_cancellable(server_delay, cancel).await?;
+                        } else {
+                            let delay = backoff_delay(self.retry, attempt);
+                            sleep_cancellable(delay, cancel).await?;
+                        }
                         attempt += 1;
                         continue;
                     }
@@ -163,6 +190,177 @@ impl ForgeHttpClient {
             }
         }
     }
+}
+
+/// Stream and deserialize a JSON response body enforcing a hard byte ceiling (`max_bytes`)
+/// to prevent OOM / compressed-body expansion DoS, and never echoing request URLs in errors.
+pub async fn read_json_bounded<T: DeserializeOwned>(
+    mut resp: Response,
+    max_bytes: usize,
+    label: &str,
+    cancel: &CancellationToken,
+) -> Result<T, CoreError> {
+    if let Some(cl) = resp.content_length()
+        && cl > max_bytes as u64
+    {
+        return Err(CoreError::new(
+            ErrorKind::Unknown,
+            format!("{label} response exceeded {max_bytes}-byte safety limit"),
+        ));
+    }
+
+    let initial_cap = resp
+        .content_length()
+        .and_then(|n| usize::try_from(n).ok())
+        .map_or(4096, |n| n.min(max_bytes).min(64 * 1024));
+    let mut buf = Vec::with_capacity(initial_cap);
+
+    loop {
+        let next_chunk = tokio::select! {
+            () = cancel.cancelled() => return Err(CoreError::cancelled()),
+            c = resp.chunk() => c,
+        };
+        match next_chunk {
+            Ok(Some(chunk)) => {
+                if buf.len().saturating_add(chunk.len()) > max_bytes {
+                    return Err(CoreError::new(
+                        ErrorKind::Unknown,
+                        format!("{label} response exceeded {max_bytes}-byte safety limit"),
+                    ));
+                }
+                buf.extend_from_slice(&chunk);
+            }
+            Ok(None) => break,
+            Err(err) => {
+                return Err(CoreError::new(
+                    ErrorKind::Network,
+                    sanitize_reqwest_error(&err),
+                ));
+            }
+        }
+    }
+
+    serde_json::from_slice(&buf).map_err(|e| {
+        CoreError::new(
+            ErrorKind::Unknown,
+            format!("invalid {label} JSON payload: {e}"),
+        )
+    })
+}
+
+/// Strictly validate an untrusted path segment (e.g., `notification_id`) before URL construction.
+///
+/// Prevents authenticated same-origin path traversal (`..`, `/`, `\`), query/fragment injection
+/// (`?`, `#`), and percent-encoding smuggling (`%`).
+pub fn validate_path_segment(segment: &str) -> Result<&str, CoreError> {
+    let trimmed = segment.trim();
+    let invalid = trimmed.is_empty()
+        || trimmed == "."
+        || trimmed == ".."
+        || trimmed.len() > 256
+        || trimmed.chars().any(|c| {
+            c.is_whitespace() || c.is_control() || matches!(c, '/' | '\\' | '?' | '#' | '%' | '@')
+        });
+    if invalid {
+        return Err(CoreError::validation(
+            "invalid identifier path segment in forge API request",
+        ));
+    }
+    Ok(trimmed)
+}
+
+/// Build an API endpoint URL by appending validated literal path segments to `base`
+/// (immune to `Url::join` dot-segment traversal and `#`/`?` truncation).
+pub fn append_path_segments(base: &Url, segments: &[&str]) -> Result<Url, CoreError> {
+    let mut url = base.clone();
+    {
+        let mut path = url
+            .path_segments_mut()
+            .map_err(|()| CoreError::validation("base URL cannot be a base"))?;
+        path.pop_if_empty();
+        for &seg in segments {
+            let clean = validate_path_segment(seg)?;
+            path.push(clean);
+        }
+    }
+    Ok(url)
+}
+
+/// Normalize an API base URL override so it always ends with `/` for safe relative joins.
+pub fn normalize_base_url(mut url: Url) -> Url {
+    if !url.path().ends_with('/') {
+        let mut p = url.path().to_string();
+        p.push('/');
+        url.set_path(&p);
+    }
+    url
+}
+
+/// Parse an untrusted forge-returned web/avatar URL, enforcing `http`/`https`, non-empty host,
+/// and no embedded userinfo credentials.
+pub fn parse_safe_web_url(raw: &str) -> Option<Url> {
+    let parsed = Url::parse(raw.trim()).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    if parsed.host_str().is_none_or(str::is_empty) {
+        return None;
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return None;
+    }
+    Some(parsed)
+}
+
+/// Normalize a self-hosted instance origin (`http(s)://host[:port]`) for GitLab / Gitea / Forgejo.
+///
+/// Rejects embedded credentials, subpaths, query strings, fragments, and port `:0`.
+pub fn normalize_instance_origin(raw: &str, forge_label: &str) -> Result<String, CoreError> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
+        return Err(CoreError::validation(format!(
+            "{forge_label} hostname must not be empty"
+        )));
+    }
+    let with_scheme = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        trimmed.to_string()
+    } else {
+        format!("https://{trimmed}")
+    };
+    let parsed = Url::parse(&with_scheme)
+        .map_err(|e| CoreError::validation(format!("invalid {forge_label} origin: {e}")))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(CoreError::validation(format!(
+            "{forge_label} origin must use http or https"
+        )));
+    }
+    let host = parsed
+        .host_str()
+        .filter(|h| !h.is_empty())
+        .ok_or_else(|| CoreError::validation(format!("{forge_label} origin missing host")))?;
+    if parsed.port() == Some(0) {
+        return Err(CoreError::validation(format!(
+            "{forge_label} port must not be 0"
+        )));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(CoreError::validation(format!(
+            "{forge_label} origin must not include userinfo credentials"
+        )));
+    }
+    if (parsed.path() != "/" && !parsed.path().is_empty())
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err(CoreError::validation(format!(
+            "{forge_label} origin must not include subpath, query, or fragment"
+        )));
+    }
+    let mut origin = format!("{}://{}", parsed.scheme(), host.to_ascii_lowercase());
+    if let Some(port) = parsed.port() {
+        let _ = write!(origin, ":{port}");
+    }
+    Ok(origin)
 }
 
 /// Strictly validate that `target` shares the exact same scheme, host, and port as `expected_origin`.
@@ -202,37 +400,77 @@ pub fn ensure_same_origin(
     Ok(())
 }
 
-/// Parse `Retry-After` header (delta seconds or HTTP date).
+/// Extract trailing numeric issue/PR/discussion ID ignoring trailing slashes.
+pub fn extract_trailing_number(url: &Url) -> Option<u64> {
+    url.path_segments()?
+        .rev()
+        .find(|s| !s.is_empty())?
+        .parse::<u64>()
+        .ok()
+}
+
+/// Parse an RFC 3339 timestamp deterministically (falls back to UNIX epoch rather than `Utc::now()`
+/// so malformed timestamps never bust enrichment caches on every poll).
+pub fn parse_rfc3339_or_epoch(raw: &str) -> DateTime<Utc> {
+    DateTime::parse_from_rfc3339(raw)
+        .map_or(DateTime::<Utc>::UNIX_EPOCH, |dt| dt.with_timezone(&Utc))
+}
+
+/// Sanitize untrusted remote error text before embedding in `CoreError.message`.
+pub fn sanitize_remote_message(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(MAX_REMOTE_ERROR_CHARS)
+        .collect();
+    cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Parse a compile-time constant valid URL literal (used strictly for static cloud fallback origins).
+#[allow(clippy::expect_used)]
+pub(crate) fn static_url(raw: &'static str) -> Url {
+    Url::parse(raw).expect("static literal URL must be valid")
+}
+
+/// Parse `Retry-After` header (delta seconds or HTTP date), capped at `MAX_RETRY_AFTER_SECS`.
 pub fn parse_retry_after(headers: &HeaderMap) -> Option<Duration> {
     let raw = headers.get(RETRY_AFTER)?.to_str().ok()?.trim();
     if let Ok(secs) = raw.parse::<u64>() {
-        return Some(Duration::from_secs(secs.min(3600)));
+        return Some(Duration::from_secs(secs.min(MAX_RETRY_AFTER_SECS)));
     }
     if let Ok(dt) = DateTime::parse_from_rfc2822(raw) {
         let now = Utc::now();
         let diff = dt.with_timezone(&Utc) - now;
         if diff.num_seconds() > 0 {
-            return Some(Duration::from_secs(diff.num_seconds().min(3600) as u64));
+            return Some(Duration::from_secs(
+                (diff.num_seconds() as u64).min(MAX_RETRY_AFTER_SECS),
+            ));
         }
     }
     None
 }
 
-/// Parse `X-RateLimit-Reset` UNIX epoch timestamp header.
+/// Parse `X-RateLimit-Reset` or `RateLimit-Reset` (GitLab) UNIX epoch timestamp header.
 pub fn parse_rate_limit_reset(headers: &HeaderMap) -> Option<DateTime<Utc>> {
-    let raw = headers.get("x-ratelimit-reset")?.to_str().ok()?.trim();
+    let raw = headers
+        .get("x-ratelimit-reset")
+        .or_else(|| headers.get("ratelimit-reset"))?
+        .to_str()
+        .ok()?
+        .trim();
     let epoch = raw.parse::<i64>().ok()?;
     DateTime::from_timestamp(epoch, 0)
 }
 
-/// Parse `X-RateLimit-Reset` ONLY when `X-RateLimit-Remaining` is explicitly `0`.
+/// Parse `X-RateLimit-Reset` / `RateLimit-Reset` ONLY when remaining quota is explicitly `0`.
 ///
 /// GitHub emits `X-RateLimit-Reset` on every healthy `200 OK` / `304 Not Modified`
 /// response even when thousands of requests remain; treating that header as an active
 /// rate-limit block would stall automatic polling for up to an hour after every sync.
 pub fn parse_exhausted_rate_limit_reset(headers: &HeaderMap) -> Option<DateTime<Utc>> {
     let remaining = headers
-        .get("x-ratelimit-remaining")?
+        .get("x-ratelimit-remaining")
+        .or_else(|| headers.get("ratelimit-remaining"))?
         .to_str()
         .ok()?
         .trim()
@@ -250,19 +488,50 @@ pub fn parse_poll_interval_secs(headers: &HeaderMap) -> Option<u64> {
     (secs > 0).then_some(secs)
 }
 
-/// Parse `Link` header `rel="next"` URL (RFC 8288).
+/// Parse RFC 8288 `Link` header `rel="next"` URL (handles commas inside `<...>` URLs,
+/// case-insensitive `rel`, multi-token `rel="next prefetch"`, and relative URLs).
 pub fn parse_next_link_header(headers: &HeaderMap) -> Option<Url> {
+    parse_next_link_header_with_base(headers, None)
+}
+
+/// Parse RFC 8288 `Link` header `rel="next"` URL, resolving relative targets against `base`.
+pub fn parse_next_link_header_with_base(headers: &HeaderMap, base: Option<&Url>) -> Option<Url> {
     let raw = headers.get("link")?.to_str().ok()?;
-    for part in raw.split(',') {
-        let mut segments = part.split(';').map(str::trim);
-        let url_part = segments.next()?;
-        let is_next = segments.any(|s| s == r#"rel="next""# || s == "rel=next");
-        if is_next && url_part.starts_with('<') && url_part.ends_with('>') {
-            let inner = &url_part[1..url_part.len() - 1];
-            if let Ok(parsed) = Url::parse(inner) {
+    let mut rest = raw;
+    while let Some(lt) = rest.find('<') {
+        let after_lt = &rest[lt + 1..];
+        let gt = after_lt.find('>')?;
+        let url_str = after_lt[..gt].trim();
+        let tail = &after_lt[gt + 1..];
+
+        // Parameters run until the next `<` (or end of header)
+        let param_end = tail.find('<').unwrap_or(tail.len());
+        let params = &tail[..param_end];
+        let is_next = params.split(';').any(|p| {
+            let p = p.trim();
+            let Some((k, v)) = p.split_once('=') else {
+                return false;
+            };
+            if !k.trim().eq_ignore_ascii_case("rel") {
+                return false;
+            }
+            let unquoted = v.trim().trim_matches('"').trim_end_matches(',').trim();
+            unquoted
+                .split_whitespace()
+                .any(|tok| tok.eq_ignore_ascii_case("next"))
+        });
+
+        if is_next {
+            if let Ok(parsed) = Url::parse(url_str) {
                 return Some(parsed);
             }
+            if let Some(b) = base
+                && let Ok(joined) = b.join(url_str)
+            {
+                return Some(joined);
+            }
         }
+        rest = &tail[param_end..];
     }
     None
 }
@@ -270,21 +539,21 @@ pub fn parse_next_link_header(headers: &HeaderMap) -> Option<Url> {
 /// Uniform HTTP status -> `CoreError` classification across all forges.
 ///
 /// Never embeds request headers or echoed secrets in the error message.
+/// Only attaches `X-RateLimit-Reset` as `retry_after` when actually rate-limited (never on
+/// healthy-quota `500`/`404`/`403` errors).
 pub fn classify_http_error(
     forge_label: &str,
     status: StatusCode,
     headers: &HeaderMap,
     sanitized_reason: Option<&str>,
 ) -> CoreError {
-    let retry_after = parse_retry_after(headers).or_else(|| {
-        parse_rate_limit_reset(headers).and_then(|reset| {
-            let diff = (reset - Utc::now()).num_seconds();
-            (diff > 0).then_some(Duration::from_secs(diff as u64))
-        })
-    });
-
     let msg_lower = sanitized_reason.unwrap_or_default().to_ascii_lowercase();
     let code = status.as_u16();
+    let quota_exhausted = headers
+        .get("x-ratelimit-remaining")
+        .or_else(|| headers.get("ratelimit-remaining"))
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.trim() == "0");
 
     let mut err = match status {
         StatusCode::UNAUTHORIZED => CoreError::new(
@@ -304,10 +573,8 @@ pub fn classify_http_error(
                     format!("{forge_label} token is missing required notification scopes"),
                 )
             } else if msg_lower.contains("rate limit")
-                || headers
-                    .get("x-ratelimit-remaining")
-                    .and_then(|v| v.to_str().ok())
-                    .is_some_and(|v| v.trim() == "0")
+                || quota_exhausted
+                || headers.contains_key(RETRY_AFTER)
             {
                 CoreError::new(
                     ErrorKind::RateLimited,
@@ -340,13 +607,24 @@ pub fn classify_http_error(
     }
     .with_status(code);
 
+    let retry_after = parse_retry_after(headers).or_else(|| {
+        if err.kind == ErrorKind::RateLimited || quota_exhausted {
+            parse_rate_limit_reset(headers).and_then(|reset| {
+                let diff = (reset - Utc::now()).num_seconds();
+                (diff > 0).then_some(Duration::from_secs((diff as u64).min(MAX_RETRY_AFTER_SECS)))
+            })
+        } else {
+            None
+        }
+    });
+
     if let Some(delay) = retry_after {
         err = err.with_retry_after(delay);
     }
     err
 }
 
-/// Build an authorization header value safely.
+/// Insert a non-sensitive HTTP header cleanly.
 pub fn insert_header(
     headers: &mut HeaderMap,
     name: HeaderName,
@@ -358,19 +636,34 @@ pub fn insert_header(
     Ok(())
 }
 
-pub fn insert_auth_header(headers: &mut HeaderMap, value: &str) -> Result<(), CoreError> {
+/// Insert a sensitive credential header (marked `set_sensitive(true)` so tracing/debug redacts it).
+pub fn insert_sensitive_header(
+    headers: &mut HeaderMap,
+    name: HeaderName,
+    value: &str,
+) -> Result<(), CoreError> {
     let mut hv = HeaderValue::from_str(value)
         .map_err(|_| CoreError::validation("invalid characters in authorization token"))?;
     hv.set_sensitive(true);
-    headers.insert(AUTHORIZATION, hv);
+    headers.insert(name, hv);
     Ok(())
+}
+
+/// Insert an `Authorization` header marked sensitive.
+pub fn insert_auth_header(headers: &mut HeaderMap, value: &str) -> Result<(), CoreError> {
+    insert_sensitive_header(headers, AUTHORIZATION, value)
 }
 
 fn backoff_delay(policy: RetryPolicy, attempt: u32) -> Duration {
     let mult = 1_u32.checked_shl(attempt.min(10)).unwrap_or(1024);
     let raw = policy.base_delay.saturating_mul(mult).min(policy.max_delay);
-    // Small deterministic-safe jitter in [0.75, 1.0]
-    let jitter_pct = 75 + u64::from(rand::random::<u8>() % 26);
+    // Lightweight zero-dep jitter in [0.75, 1.0]
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::from(d.subsec_nanos()));
+    let seq = JITTER_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let mix = nanos ^ seq.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let jitter_pct = 75 + (mix % 26);
     Duration::from_millis((raw.as_millis() as u64 * jitter_pct) / 100)
 }
 
@@ -389,7 +682,6 @@ fn sanitize_reqwest_error(err: &reqwest::Error) -> String {
     } else if err.is_redirect() {
         "HTTP redirect limit exceeded or blocked".to_string()
     } else {
-        // Strip URL query strings in error text to avoid leaking tokens if any ever existed
         "network transport error".to_string()
     }
 }
@@ -413,20 +705,45 @@ mod tests {
     }
 
     #[test]
-    fn parses_rfc8288_next_link_header() {
+    fn path_segment_validator_blocks_traversal_and_fragment_injection() {
+        assert!(validate_path_segment("123456").is_ok());
+        assert!(validate_path_segment("thread_abc-1").is_ok());
+        assert!(validate_path_segment("").is_err());
+        assert!(validate_path_segment("..").is_err());
+        assert!(validate_path_segment("../../repos/victim/repo").is_err());
+        assert!(validate_path_segment("123#fragment").is_err());
+        assert!(validate_path_segment("123?query=1").is_err());
+        assert!(validate_path_segment("%2e%2e").is_err());
+
+        let base = Url::parse("https://api.github.com/").expect("url");
+        let safe = append_path_segments(&base, &["notifications", "threads", "42"]).expect("ok");
+        assert_eq!(
+            safe.as_str(),
+            "https://api.github.com/notifications/threads/42"
+        );
+        assert!(
+            append_path_segments(&base, &["notifications", "threads", "../../repos/a/b"]).is_err()
+        );
+    }
+
+    #[test]
+    fn parses_rfc8288_next_link_header_with_commas_and_case_insensitivity() {
         let mut headers = HeaderMap::new();
         headers.insert(
             "link",
             HeaderValue::from_static(
-                r#"<https://api.github.com/notifications?page=2>; rel="next", <https://api.github.com/notifications?page=5>; rel="last""#,
+                r#"<https://api.github.com/notifications?page=2&foo=a,b>; REL="next prefetch", <https://api.github.com/notifications?page=5>; rel="last""#,
             ),
         );
         let next = parse_next_link_header(&headers).expect("next link");
-        assert_eq!(next.as_str(), "https://api.github.com/notifications?page=2");
+        assert_eq!(
+            next.as_str(),
+            "https://api.github.com/notifications?page=2&foo=a,b"
+        );
     }
 
     #[test]
-    fn classifies_401_403_429_500_uniformly() {
+    fn classifies_401_403_429_500_and_avoids_attaching_healthy_ratelimit_reset() {
         let mut headers = HeaderMap::new();
         headers.insert(RETRY_AFTER, HeaderValue::from_static("45"));
 
@@ -438,6 +755,30 @@ mod tests {
         assert_eq!(rl.kind, ErrorKind::RateLimited);
         assert_eq!(rl.retry_after, Some(Duration::from_secs(45)));
 
+        // GitHub secondary rate limit: 403 + Retry-After with remaining > 0
+        let sec_rl = classify_http_error("GitHub", StatusCode::FORBIDDEN, &headers, None);
+        assert_eq!(sec_rl.kind, ErrorKind::RateLimited);
+        assert_eq!(sec_rl.retry_after, Some(Duration::from_secs(45)));
+
+        // Healthy quota 500 with future X-RateLimit-Reset MUST NOT produce a 1-hour retry_after
+        let future = (Utc::now() + chrono::Duration::hours(1))
+            .timestamp()
+            .to_string();
+        let mut healthy_500 = HeaderMap::new();
+        healthy_500.insert("x-ratelimit-remaining", HeaderValue::from_static("4999"));
+        healthy_500.insert(
+            "x-ratelimit-reset",
+            HeaderValue::from_str(&future).expect("hv"),
+        );
+        let err500 = classify_http_error(
+            "GitHub",
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &healthy_500,
+            None,
+        );
+        assert_eq!(err500.kind, ErrorKind::Network);
+        assert!(err500.retry_after.is_none());
+
         let ip = classify_http_error(
             "GitHub",
             StatusCode::FORBIDDEN,
@@ -448,20 +789,29 @@ mod tests {
     }
 
     #[test]
-    fn exhausted_rate_limit_reset_only_triggers_when_remaining_is_zero() {
+    fn exhausted_rate_limit_reset_supports_github_and_gitlab_headers() {
         let mut healthy = HeaderMap::new();
         healthy.insert("x-ratelimit-remaining", HeaderValue::from_static("4999"));
         healthy.insert("x-ratelimit-reset", HeaderValue::from_static("1900000000"));
         assert!(parse_rate_limit_reset(&healthy).is_some());
         assert!(parse_exhausted_rate_limit_reset(&healthy).is_none());
 
-        let mut exhausted = HeaderMap::new();
-        exhausted.insert("x-ratelimit-remaining", HeaderValue::from_static("0"));
-        exhausted.insert("x-ratelimit-reset", HeaderValue::from_static("1900000000"));
-        assert!(parse_exhausted_rate_limit_reset(&exhausted).is_some());
+        let mut github_exhausted = HeaderMap::new();
+        github_exhausted.insert("x-ratelimit-remaining", HeaderValue::from_static("0"));
+        github_exhausted.insert("x-ratelimit-reset", HeaderValue::from_static("1900000000"));
+        assert!(parse_exhausted_rate_limit_reset(&github_exhausted).is_some());
 
-        let mut missing_rem = HeaderMap::new();
-        missing_rem.insert("x-ratelimit-reset", HeaderValue::from_static("1900000000"));
-        assert!(parse_exhausted_rate_limit_reset(&missing_rem).is_none());
+        let mut gitlab_exhausted = HeaderMap::new();
+        gitlab_exhausted.insert("ratelimit-remaining", HeaderValue::from_static("0"));
+        gitlab_exhausted.insert("ratelimit-reset", HeaderValue::from_static("1900000000"));
+        assert!(parse_exhausted_rate_limit_reset(&gitlab_exhausted).is_some());
+    }
+
+    #[test]
+    fn parse_safe_web_url_rejects_javascript_file_and_userinfo() {
+        assert!(parse_safe_web_url("https://github.com/org/repo").is_some());
+        assert!(parse_safe_web_url("javascript:alert(1)").is_none());
+        assert!(parse_safe_web_url("file:///etc/passwd").is_none());
+        assert!(parse_safe_web_url("https://user:pass@github.com/org").is_none());
     }
 }

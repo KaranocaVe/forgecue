@@ -12,7 +12,9 @@ use forgecue::{
 };
 use url::Url;
 
-struct DemoCustomAdapter;
+struct DemoCustomAdapter {
+    base_url: Url,
+}
 
 #[async_trait::async_trait]
 impl ForgeAdapter for DemoCustomAdapter {
@@ -137,23 +139,25 @@ impl ForgeAdapter for DemoCustomAdapter {
     }
 
     fn account_web_urls(&self, _account: &Account) -> AccountWebUrls {
-        let base = Url::parse("https://codeberg.org").unwrap_or_else(|_| unreachable!());
         AccountWebUrls {
-            profile: base.clone(),
-            settings: base.clone(),
-            issues: base.clone(),
-            pull_requests: base.clone(),
-            notifications: base.clone(),
-            pat_settings: base,
+            profile: self.base_url.clone(),
+            settings: self.base_url.clone(),
+            issues: self.base_url.clone(),
+            pull_requests: self.base_url.clone(),
+            notifications: self.base_url.clone(),
+            pat_settings: self.base_url.clone(),
         }
     }
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let adapter = DemoCustomAdapter {
+        base_url: Url::parse("https://codeberg.org")?,
+    };
     let engine = Engine::builder()
         .config(EngineConfig::ephemeral())
-        .with_adapter(Arc::new(DemoCustomAdapter))
+        .with_adapter(Arc::new(adapter))
         .build()?;
 
     engine.start().await?;

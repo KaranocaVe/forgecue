@@ -22,10 +22,10 @@ pub use events::{
     ConfigStatus, EngineStateSnapshot, EventStreamItem, InboxStatus, StateEvent, SyncProgress,
 };
 pub use filter::{
-    FilterFacetCounts, FilterSet, IssueStatusFilter, PortableFilters, ReviewRequestFilter,
-    SearchQualifier, SearchToken, StateFilter, UserTypeFilter, compute_facet_counts,
-    filter_notifications, matches_base_filters, matches_detailed_filters, matches_filter_set,
-    matches_free_text,
+    FilterFacetCounts, FilterSet, InboxCategory, IssueStatusFilter, PortableFilters,
+    ReviewRequestFilter, SearchQualifier, SearchToken, StateFilter, UserTypeFilter,
+    compute_facet_counts, filter_notifications, matches_base_filters, matches_detailed_filters,
+    matches_filter_set, matches_free_text,
 };
 pub use forge::{
     AuthMethod, ForgeCapabilities, ForgeKind, GitHubGraphQlCapabilities, PlatformKind,

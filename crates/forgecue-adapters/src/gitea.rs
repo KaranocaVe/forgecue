@@ -4,15 +4,13 @@
 //! - Populates `subject.html_url`, `latest_comment_html_url`, and `subject.state` directly
 //!   from `/api/v1/notifications` when present (avoiding extra click-time GET round-trips)
 //! - Probes `/api/v1/version` best-effort to detect Forgejo vs Gitea cleanly
-//! - Enforces bounded `max_pages` safety cap (preventing unbounded pagination)
-//! - Proper HTTP 401/403/429/5xx error classification
-
-use std::fmt::Write as _;
+//! - Honors RFC 8288 `Link: rel="next"` and default Gitea `MAX_RESPONSE_ITEMS = 50` page caps
+//! - Enforces path-segment validation, bounded JSON decoding, and proper HTTP error classification
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use forgecue_models::{
-    Account, AuthenticatedUser, CoreError, ErrorKind, ForgeKind, Notification, NotificationReason,
+    Account, AuthenticatedUser, CoreError, ForgeKind, Notification, NotificationReason,
     PlatformKind, Repository, RepositoryOwner, Subject, SubjectState, SubjectType, UserType,
 };
 use reqwest::Method;
@@ -22,13 +20,20 @@ use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use crate::http::{ForgeHttpClient, classify_http_error, ensure_same_origin, insert_auth_header};
+use crate::http::{
+    ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
+    classify_http_error, ensure_same_origin, extract_trailing_number, insert_auth_header,
+    normalize_base_url, normalize_instance_origin, parse_exhausted_rate_limit_reset,
+    parse_next_link_header_with_base, parse_rfc3339_or_epoch, parse_safe_web_url,
+    read_json_bounded, static_url,
+};
 use crate::traits::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
     ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
 };
 
-const GITEA_PAGE_SIZE: usize = 100;
+/// Matches Gitea/Forgejo default `MAX_RESPONSE_ITEMS = 50` so pagination never truncates at page 1.
+const GITEA_PAGE_SIZE: usize = 50;
 
 /// Gitea, Forgejo, and Codeberg adapter (`/api/v1/`).
 #[derive(Debug, Clone)]
@@ -48,7 +53,7 @@ impl GiteaAdapter {
     pub fn with_base_url_override(http: ForgeHttpClient, base_url: Url) -> Self {
         Self {
             http,
-            api_base_override: Some(base_url),
+            api_base_override: Some(normalize_base_url(base_url)),
         }
     }
 
@@ -63,7 +68,7 @@ impl GiteaAdapter {
 
     fn build_headers(auth: &ResolvedAuth) -> Result<HeaderMap, CoreError> {
         let token = match auth {
-            ResolvedAuth::Token(secret) => secret.expose_secret(),
+            ResolvedAuth::Token(secret) => secret.expose_secret().trim(),
             _ => {
                 return Err(CoreError::validation(
                     "Gitea/Forgejo requires a Personal Access Token",
@@ -80,45 +85,7 @@ impl GiteaAdapter {
 /// Parse flexible Gitea/Forgejo hostname or origin (optional `http(s)://`, port, bare host, IPv4, IPv6).
 /// Rejects subpaths, query strings, fragments, and embedded credentials.
 pub fn parse_gitea_origin(raw: &str) -> Result<String, CoreError> {
-    let trimmed = raw.trim().trim_end_matches('/');
-    if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
-        return Err(CoreError::validation("Gitea hostname must not be empty"));
-    }
-    let with_scheme = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-        trimmed.to_string()
-    } else {
-        format!("https://{trimmed}")
-    };
-    let parsed = Url::parse(&with_scheme)
-        .map_err(|e| CoreError::validation(format!("invalid Gitea origin: {e}")))?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err(CoreError::validation("Gitea origin must use http or https"));
-    }
-    let host = parsed
-        .host_str()
-        .filter(|h| !h.is_empty())
-        .ok_or_else(|| CoreError::validation("Gitea origin missing host"))?;
-    if parsed.port() == Some(0) {
-        return Err(CoreError::validation("Gitea port must not be 0"));
-    }
-    if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err(CoreError::validation(
-            "Gitea origin must not include userinfo credentials",
-        ));
-    }
-    if (parsed.path() != "/" && !parsed.path().is_empty())
-        || parsed.query().is_some()
-        || parsed.fragment().is_some()
-    {
-        return Err(CoreError::validation(
-            "Gitea origin must not include subpath, query, or fragment",
-        ));
-    }
-    let mut origin = format!("{}://{}", parsed.scheme(), host.to_ascii_lowercase());
-    if let Some(port) = parsed.port() {
-        let _ = write!(origin, ":{port}");
-    }
-    Ok(origin)
+    normalize_instance_origin(raw, "Gitea")
 }
 
 #[derive(Debug, Deserialize)]
@@ -209,12 +176,11 @@ impl ForgeAdapter for GiteaAdapter {
             .join("version")
             .map_err(|e| CoreError::validation(format!("invalid Gitea /version URL: {e}")))?;
 
-        let (user_res, ver_res) = futures::future::join(
+        let (user_res, ver_res) = tokio::join!(
             self.http
                 .send(Method::GET, user_url, headers.clone(), None, cancel),
             self.http.send(Method::GET, ver_url, headers, None, cancel),
-        )
-        .await;
+        );
 
         let user_resp = user_res?;
         if !user_resp.status().is_success() {
@@ -225,19 +191,19 @@ impl ForgeAdapter for GiteaAdapter {
                 None,
             ));
         }
-        let user_dto: GiteaUserDto = user_resp.json().await.map_err(|e| {
-            CoreError::new(
-                ErrorKind::Unknown,
-                format!("invalid Gitea /user payload: {e}"),
-            )
-        })?;
+        let user_dto: GiteaUserDto =
+            read_json_bounded(user_resp, MAX_METADATA_JSON_BYTES, "Gitea /user", cancel).await?;
 
         let version = match ver_res {
-            Ok(r) if r.status().is_success() => r
-                .json::<GiteaVersionDto>()
-                .await
-                .ok()
-                .and_then(|v| v.version),
+            Ok(r) if r.status().is_success() => read_json_bounded::<GiteaVersionDto>(
+                r,
+                MAX_METADATA_JSON_BYTES,
+                "Gitea /version",
+                cancel,
+            )
+            .await
+            .ok()
+            .and_then(|v| v.version),
             _ => None,
         };
 
@@ -253,8 +219,8 @@ impl ForgeAdapter for GiteaAdapter {
             user: AuthenticatedUser {
                 id: user_dto.id.to_string(),
                 login: user_dto.login,
-                name: user_dto.full_name.filter(|s| !s.is_empty()),
-                avatar_url: user_dto.avatar_url.and_then(|u| Url::parse(&u).ok()),
+                name: user_dto.full_name.filter(|s| !s.trim().is_empty()),
+                avatar_url: user_dto.avatar_url.as_deref().and_then(parse_safe_web_url),
             },
             platform,
             version,
@@ -273,24 +239,35 @@ impl ForgeAdapter for GiteaAdapter {
         let base = self.api_base_url(&account.hostname)?;
         let headers = Self::build_headers(auth_val)?;
         let max_pages = if options.fetch_all_pages {
-            options.max_pages.max(1)
+            options.max_pages.clamp(1, 50)
         } else {
             1
         };
 
+        let mut first_url = base
+            .join("notifications")
+            .map_err(|e| CoreError::validation(format!("invalid Gitea URL: {e}")))?;
+        {
+            let mut qp = first_url.query_pairs_mut();
+            qp.append_pair("limit", &GITEA_PAGE_SIZE.to_string());
+            qp.append_pair("status-types", "unread");
+            if options.fetch_read {
+                qp.append_pair("status-types", "read");
+            }
+            qp.append_pair("page", "1");
+        }
+
+        let mut next_url = Some(first_url);
+        let mut page: u32 = 0;
         let mut all = Vec::new();
-        for page in 1..=max_pages {
-            let mut url = base
-                .join("notifications")
-                .map_err(|e| CoreError::validation(format!("invalid Gitea URL: {e}")))?;
+        let mut rate_limit_reset_at: Option<DateTime<Utc>> = None;
+
+        while let Some(url) = next_url.take() {
+            page += 1;
+            if page > 1
+                && let Err(err) = ensure_same_origin(&base, &url, base.scheme() == "https")
             {
-                let mut qp = url.query_pairs_mut();
-                qp.append_pair("limit", &GITEA_PAGE_SIZE.to_string());
-                qp.append_pair("status-types", "unread");
-                if options.fetch_read {
-                    qp.append_pair("status-types", "read");
-                }
-                qp.append_pair("page", &page.to_string());
+                return Err(err.with_page_error(true));
             }
 
             let resp = match self
@@ -308,26 +285,57 @@ impl ForgeAdapter for GiteaAdapter {
                 }
             };
 
+            let resp_headers = resp.headers().clone();
+            if let Some(rl) = parse_exhausted_rate_limit_reset(&resp_headers) {
+                rate_limit_reset_at = Some(rl);
+            }
+
             if !resp.status().is_success() {
-                let mut err = classify_http_error("Gitea", resp.status(), resp.headers(), None);
+                let mut err = classify_http_error("Gitea", resp.status(), &resp_headers, None);
                 if page > 1 {
                     err = err.with_page_error(true);
                 }
                 return Err(err);
             }
 
-            let batch: Vec<GiteaNotificationDto> = resp.json().await.map_err(|e| {
-                CoreError::new(
-                    ErrorKind::Unknown,
-                    format!("invalid Gitea notifications JSON: {e}"),
-                )
-            })?;
+            let batch: Vec<GiteaNotificationDto> =
+                match read_json_bounded(resp, MAX_LIST_JSON_BYTES, "Gitea notifications", cancel)
+                    .await
+                {
+                    Ok(v) => v,
+                    Err(err) => {
+                        return Err(if page > 1 {
+                            err.with_page_error(true)
+                        } else {
+                            err
+                        });
+                    }
+                };
             let count = batch.len();
             for dto in batch {
                 all.push(transform_gitea_notification(account, dto));
             }
-            if count < GITEA_PAGE_SIZE {
-                break;
+
+            if options.fetch_all_pages && page < max_pages {
+                if let Some(link_next) =
+                    parse_next_link_header_with_base(&resp_headers, Some(&base))
+                {
+                    next_url = Some(link_next);
+                } else if count >= GITEA_PAGE_SIZE {
+                    let mut fallback = base
+                        .join("notifications")
+                        .map_err(|e| CoreError::validation(format!("invalid Gitea URL: {e}")))?;
+                    {
+                        let mut qp = fallback.query_pairs_mut();
+                        qp.append_pair("limit", &GITEA_PAGE_SIZE.to_string());
+                        qp.append_pair("status-types", "unread");
+                        if options.fetch_read {
+                            qp.append_pair("status-types", "read");
+                        }
+                        qp.append_pair("page", &(page + 1).to_string());
+                    }
+                    next_url = Some(fallback);
+                }
             }
         }
 
@@ -336,7 +344,7 @@ impl ForgeAdapter for GiteaAdapter {
             etag: None,
             last_modified: None,
             poll_interval_secs: None,
-            rate_limit_reset_at: None,
+            rate_limit_reset_at,
             sso_required: false,
         })
     }
@@ -348,37 +356,22 @@ impl ForgeAdapter for GiteaAdapter {
         notification_ids: &[String],
         cancel: &CancellationToken,
     ) -> Vec<ActionOutcome> {
+        if notification_ids.is_empty() {
+            return Vec::new();
+        }
         let base = match self.api_base_url(&account.hostname) {
             Ok(b) => b,
-            Err(e) => {
-                return notification_ids
-                    .iter()
-                    .map(|id| ActionOutcome {
-                        notification_id: id.clone(),
-                        result: Err(e.clone()),
-                    })
-                    .collect();
-            }
+            Err(e) => return ActionOutcome::all_failed(notification_ids, &e),
         };
         let headers = match Self::build_headers(auth_val) {
             Ok(h) => h,
-            Err(e) => {
-                return notification_ids
-                    .iter()
-                    .map(|id| ActionOutcome {
-                        notification_id: id.clone(),
-                        result: Err(e.clone()),
-                    })
-                    .collect();
-            }
+            Err(e) => return ActionOutcome::all_failed(notification_ids, &e),
         };
 
         let mut outcomes = Vec::with_capacity(notification_ids.len());
         for id in notification_ids {
             let res = async {
-                let mut url = base
-                    .join(&format!("notifications/threads/{id}"))
-                    .map_err(|e| CoreError::validation(format!("invalid Gitea thread URL: {e}")))?;
+                let mut url = append_path_segments(&base, &["notifications", "threads", id])?;
                 url.query_pairs_mut().append_pair("to-status", "read");
                 let resp = self
                     .http
@@ -451,7 +444,7 @@ impl ForgeAdapter for GiteaAdapter {
         }
 
         for (idx, target) in targets.iter().enumerate() {
-            ensure_same_origin(&base, target, false)?;
+            ensure_same_origin(&base, target, base.scheme() == "https")?;
             let resp = self
                 .http
                 .send(
@@ -464,21 +457,23 @@ impl ForgeAdapter for GiteaAdapter {
                 .await;
             match resp {
                 Ok(r) if r.status().is_success() => {
-                    if let Ok(val) = r.json::<serde_json::Value>().await
+                    if let Ok(val) = read_json_bounded::<serde_json::Value>(
+                        r,
+                        MAX_METADATA_JSON_BYTES,
+                        "Gitea resource",
+                        cancel,
+                    )
+                    .await
                         && let Some(u) = val
                             .get("html_url")
                             .and_then(serde_json::Value::as_str)
-                            .and_then(|s| Url::parse(s).ok())
+                            .and_then(parse_safe_web_url)
                     {
                         return Ok(u);
                     }
                 }
-                Ok(r)
-                    if intent == UrlResolveIntent::Copy
-                        && matches!(r.status().as_u16(), 404 | 410)
-                        && idx + 1 < targets.len() =>
-                {
-                    // Fall through from deleted comment to subject URL
+                Ok(r) if matches!(r.status().as_u16(), 404 | 410) && idx + 1 < targets.len() => {
+                    // Deleted comment fallthrough for BOTH Open and Copy
                 }
                 Ok(r) if intent == UrlResolveIntent::Copy => {
                     return Err(classify_http_error("Gitea", r.status(), r.headers(), None));
@@ -492,35 +487,32 @@ impl ForgeAdapter for GiteaAdapter {
     }
 
     fn account_web_urls(&self, account: &Account) -> AccountWebUrls {
-        let origin = account.origin_url();
-        let fallback = Url::parse("https://codeberg.org")
-            .ok()
-            .unwrap_or_else(|| unreachable!());
-        let mk = |p: &str| Url::parse(&format!("{origin}{p}")).unwrap_or_else(|_| fallback.clone());
+        let origin = Url::parse(&account.origin_url())
+            .unwrap_or_else(|_| static_url("https://codeberg.org"));
+        let mk =
+            |segs: &[&str]| append_path_segments(&origin, segs).unwrap_or_else(|_| origin.clone());
+        let apps = mk(&["user", "settings", "applications"]);
         AccountWebUrls {
-            profile: mk(&format!("/{}", account.user.login)),
-            settings: mk("/user/settings/applications"),
-            issues: mk("/issues"),
-            pull_requests: mk("/pulls"),
-            notifications: mk("/notifications"),
-            pat_settings: mk("/user/settings/applications"),
+            profile: mk(&[account.user.login.as_str()]),
+            settings: apps.clone(),
+            issues: mk(&["issues"]),
+            pull_requests: mk(&["pulls"]),
+            notifications: mk(&["notifications"]),
+            pat_settings: apps,
         }
     }
 }
 
 fn transform_gitea_notification(account: &Account, dto: GiteaNotificationDto) -> Notification {
     let origin = account.origin_url();
-    let fallback_origin = Url::parse(&origin).unwrap_or_else(|_| {
-        Url::parse("https://codeberg.org")
-            .ok()
-            .unwrap_or_else(|| unreachable!())
-    });
+    let fallback_origin =
+        Url::parse(&origin).unwrap_or_else(|_| static_url("https://codeberg.org"));
 
     let repository = match dto.repository {
         Some(repo) => Repository {
             name: repo.name,
             full_name: repo.full_name,
-            html_url: Url::parse(&repo.html_url).unwrap_or_else(|_| fallback_origin.clone()),
+            html_url: parse_safe_web_url(&repo.html_url).unwrap_or_else(|| fallback_origin.clone()),
             owner: RepositoryOwner {
                 login: repo
                     .owner
@@ -529,7 +521,8 @@ fn transform_gitea_notification(account: &Account, dto: GiteaNotificationDto) ->
                 avatar_url: repo
                     .owner
                     .and_then(|o| o.avatar_url)
-                    .and_then(|u| Url::parse(&u).ok()),
+                    .as_deref()
+                    .and_then(parse_safe_web_url),
                 user_type: UserType::User,
             },
         },
@@ -548,18 +541,19 @@ fn transform_gitea_notification(account: &Account, dto: GiteaNotificationDto) ->
     let mut subject = match dto.subject {
         Some(sub) => {
             let stype = match sub.subject_type.as_str() {
+                "Issue" => SubjectType::Issue,
                 "Pull" => SubjectType::PullRequest,
                 "Commit" => SubjectType::Commit,
                 "Release" => SubjectType::Release,
-                _ => SubjectType::Issue,
+                _ => SubjectType::Other,
             };
             let mut s = Subject::base(
                 sub.title,
                 stype,
-                sub.url.as_deref().and_then(|u| Url::parse(u).ok()),
+                sub.url.as_deref().and_then(parse_safe_web_url),
                 sub.latest_comment_url
                     .as_deref()
-                    .and_then(|u| Url::parse(u).ok()),
+                    .and_then(parse_safe_web_url),
             );
             // Use html_url & state directly from Gitea API when provided!
             s.html_url = sub
@@ -567,12 +561,12 @@ fn transform_gitea_notification(account: &Account, dto: GiteaNotificationDto) ->
                 .as_deref()
                 .filter(|u| !u.is_empty())
                 .or(sub.html_url.as_deref().filter(|u| !u.is_empty()))
-                .and_then(|u| Url::parse(u).ok());
+                .and_then(parse_safe_web_url);
             s.state = sub.state.as_deref().and_then(SubjectState::from_forge_str);
             s.enriched = s.html_url.is_some() || s.state.is_some();
             s
         }
-        None => Subject::base("", SubjectType::Issue, None, None),
+        None => Subject::base("", SubjectType::Other, None, None),
     };
 
     if matches!(
@@ -583,20 +577,17 @@ fn transform_gitea_notification(account: &Account, dto: GiteaNotificationDto) ->
             .api_url
             .as_ref()
             .or(subject.html_url.as_ref())
-            .and_then(|u| u.path_segments()?.next_back()?.parse::<u64>().ok())
+            .and_then(extract_trailing_number)
     {
         subject.number = Some(num);
     }
-
-    let updated_at = DateTime::parse_from_rfc3339(&dto.updated_at)
-        .map_or_else(|_| Utc::now(), |dt| dt.with_timezone(&Utc));
 
     Notification {
         id: dto.id.to_string(),
         account_id: account.id.clone(),
         forge: ForgeKind::Gitea,
         unread: dto.unread,
-        updated_at,
+        updated_at: parse_rfc3339_or_epoch(&dto.updated_at),
         reason: NotificationReason::Subscribed,
         subject,
         repository,

@@ -1,0 +1,300 @@
+//! Command-line argument schema and typed `ValueEnum`s for the `forgecue` CLI.
+
+use std::path::PathBuf;
+
+use clap::{Parser, Subcommand, ValueEnum};
+use clap_complete::Shell;
+use forgecue::{ForgeKind, InboxCategory, SortOrder};
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "forgecue",
+    version,
+    about = "Cross-platform Git forge notification client powered by ForgeCue Core",
+    propagate_version = true
+)]
+pub(crate) struct Cli {
+    /// Emit machine-readable JSON to stdout (and structured JSON errors to stderr).
+    #[arg(long, global = true)]
+    pub json: bool,
+
+    /// Never prompt interactively on stdin.
+    #[arg(long, global = true)]
+    pub non_interactive: bool,
+
+    /// Enable verbose diagnostic logging on stderr (`-v` info, `-vv` debug).
+    #[arg(short, long, action = clap::ArgAction::Count, global = true, conflicts_with = "quiet")]
+    pub verbose: u8,
+
+    /// Suppress non-fatal warnings on stderr.
+    #[arg(short, long, global = true)]
+    pub quiet: bool,
+
+    /// Override configuration JSON file path.
+    #[arg(long, global = true, env = "FORGECUE_CONFIG_PATH")]
+    pub config_path: Option<PathBuf>,
+
+    /// Override local SQLite database directory (does not override `config.json` path).
+    #[arg(long, global = true, env = "FORGECUE_DATA_DIR")]
+    pub data_dir: Option<PathBuf>,
+
+    /// Use an ephemeral in-memory credential store (for headless/CI workflows).
+    #[arg(long, global = true)]
+    pub memory_credentials: bool,
+
+    /// Print active configuration path and exit (Gitify CLI parity flag).
+    #[arg(long = "config-path-print", hide = true)]
+    pub config_path_print: bool,
+
+    /// Print bundled JSON Schema for `config.json` and exit.
+    #[arg(long = "config-schema")]
+    pub config_schema_flag: bool,
+
+    /// Strictly validate active `config.json` and exit with 0 (valid) or 1 (invalid).
+    #[arg(long = "config-check")]
+    pub config_check_flag: bool,
+
+    #[command(subcommand)]
+    pub command: Option<Commands>,
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum Commands {
+    /// Manage enrolled Git forge accounts.
+    Accounts {
+        #[command(subcommand)]
+        action: AccountsCmd,
+    },
+    /// Query, synchronize, and act on notifications.
+    Notifications {
+        #[command(subcommand)]
+        action: NotificationsCmd,
+    },
+    /// Show engine health, account summaries, and unread counts.
+    Status,
+    /// Inspect, validate, import, or reset configuration.
+    Config {
+        #[command(subcommand)]
+        action: ConfigCmd,
+    },
+    /// Generate shell completion scripts.
+    Completions {
+        #[arg(value_enum)]
+        shell: Shell,
+    },
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub(crate) enum CliForge {
+    Github,
+    Gitlab,
+    Gitea,
+    Bitbucket,
+}
+
+impl From<CliForge> for ForgeKind {
+    fn from(f: CliForge) -> Self {
+        match f {
+            CliForge::Github => Self::GitHub,
+            CliForge::Gitlab => Self::GitLab,
+            CliForge::Gitea => Self::Gitea,
+            CliForge::Bitbucket => Self::Bitbucket,
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum AccountsCmd {
+    /// List enrolled accounts.
+    List,
+    /// Enroll a new account via PAT, Atlassian API Token, or GitHub CLI.
+    Add {
+        /// Forge type.
+        #[arg(long, value_enum)]
+        forge: CliForge,
+        /// Instance hostname or origin (defaults to cloud host for github/gitlab/bitbucket).
+        #[arg(long)]
+        hostname: Option<String>,
+        /// Access token (prefer `--token-stdin` or `FORGECUE_TOKEN` env var to avoid shell history).
+        #[arg(long, env = "FORGECUE_TOKEN", conflicts_with_all = ["token_stdin", "github_cli"])]
+        token: Option<String>,
+        /// Read access token from standard input.
+        #[arg(long, conflicts_with_all = ["token", "github_cli"])]
+        token_stdin: bool,
+        /// Email/username for Bitbucket Cloud Atlassian API Token.
+        #[arg(long, conflicts_with = "github_cli")]
+        username: Option<String>,
+        /// Authenticate via installed GitHub CLI (`gh`) instead of storing a PAT.
+        #[arg(long)]
+        github_cli: bool,
+        /// Optional GitHub CLI login to pin when multiple `gh` accounts exist.
+        #[arg(long, requires = "github_cli")]
+        cli_login: Option<String>,
+    },
+    /// Remove an enrolled account and delete its stored credentials.
+    Remove { account_id: String },
+    /// Promote an account to primary (position 0).
+    SetPrimary { account_id: String },
+    /// Refresh profile, version, and scopes for an account (or all accounts if omitted).
+    Refresh { account_id: Option<String> },
+    /// Inspect OAuth/token scopes for an account.
+    Scopes { account_id: String },
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub(crate) enum CliSort {
+    Stabilized,
+    UpdatedDesc,
+    UpdatedAsc,
+    Repository,
+}
+
+impl From<CliSort> for SortOrder {
+    fn from(s: CliSort) -> Self {
+        match s {
+            CliSort::Stabilized => Self::Stabilized,
+            CliSort::UpdatedDesc => Self::UpdatedDesc,
+            CliSort::UpdatedAsc => Self::UpdatedAsc,
+            CliSort::Repository => Self::RepositoryAlpha,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub(crate) enum CliCategory {
+    All,
+    Reviews,
+    Mentions,
+    Checks,
+    Unread,
+}
+
+impl From<CliCategory> for InboxCategory {
+    fn from(c: CliCategory) -> Self {
+        match c {
+            CliCategory::All => Self::All,
+            CliCategory::Reviews => Self::Reviews,
+            CliCategory::Mentions => Self::Mentions,
+            CliCategory::Checks => Self::Checks,
+            CliCategory::Unread => Self::Unread,
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum NotificationsCmd {
+    /// List cached notifications with optional filters and search.
+    List {
+        /// Free-text search query (or qualifier terms like `org:foo`).
+        #[arg(long)]
+        search: Option<String>,
+        /// Include search tokens (`org:`, `repo:`, `title:`, `author:`, `commenter:`).
+        #[arg(long = "include")]
+        include_tokens: Vec<String>,
+        /// Exclude search tokens.
+        #[arg(long = "exclude")]
+        exclude_tokens: Vec<String>,
+        /// Restrict to a specific account ID.
+        #[arg(long)]
+        account: Option<String>,
+        /// Show only unread notifications.
+        #[arg(long)]
+        unread_only: bool,
+        /// Filter by high-level inbox category.
+        #[arg(long, value_enum)]
+        category: Option<CliCategory>,
+        /// Ignore portable filters saved in `config.json` for this query.
+        #[arg(long)]
+        ignore_config_filters: bool,
+        /// List chronologically instead of grouping by repository.
+        #[arg(long)]
+        by_date: bool,
+        /// Sort order.
+        #[arg(long, value_enum, default_value_t = CliSort::UpdatedDesc)]
+        sort: CliSort,
+        /// Maximum number of items to return.
+        #[arg(long)]
+        limit: Option<usize>,
+    },
+    /// Synchronize notifications from all enrolled forges (or one account).
+    Refresh {
+        /// Bypass conditional ETag/If-Modified-Since cache.
+        #[arg(long)]
+        force: bool,
+        /// Optional single account ID to synchronize.
+        #[arg(long)]
+        account: Option<String>,
+    },
+    /// Mark notifications as read (`--all`, `--repo`, or explicit IDs).
+    Read {
+        #[arg(long, conflicts_with = "all")]
+        account: Option<String>,
+        #[arg(long, conflicts_with_all = ["all", "ids"])]
+        repo: Option<String>,
+        #[arg(long, conflicts_with_all = ["account", "repo", "ids"])]
+        all: bool,
+        ids: Vec<String>,
+    },
+    /// Mark notifications as done (falls back to read when forge lacks mark-as-done).
+    Done {
+        #[arg(long, conflicts_with = "all")]
+        account: Option<String>,
+        #[arg(long, conflicts_with_all = ["all", "ids"])]
+        repo: Option<String>,
+        #[arg(long, conflicts_with_all = ["account", "repo", "ids"])]
+        all: bool,
+        ids: Vec<String>,
+    },
+    /// Unsubscribe from a notification thread.
+    Unsubscribe {
+        /// Account ID (optional when only one account is enrolled).
+        #[arg(long)]
+        account: Option<String>,
+        notification_id: String,
+    },
+    /// Resolve and print a notification's web URL.
+    Url {
+        /// Account ID (optional when only one account is enrolled).
+        #[arg(long)]
+        account: Option<String>,
+        notification_id: String,
+        /// Produce a clean shareable link without tracking referrer parameters.
+        #[arg(long)]
+        shareable: bool,
+    },
+    /// Open a notification in the system browser and mark it read/done per settings.
+    Open {
+        /// Account ID (optional when only one account is enrolled).
+        #[arg(long)]
+        account: Option<String>,
+        notification_id: String,
+    },
+    /// Show mutually exclusive filter facet counts.
+    Facets,
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum ConfigCmd {
+    /// Print active configuration as JSON.
+    Show,
+    /// Print active `config.json` absolute path.
+    Path,
+    /// Print Draft JSON Schema for `config.json`.
+    Schema,
+    /// Strictly validate `config.json` (rejects unknown keys).
+    Check,
+    /// Import non-sensitive settings and filters from a Gitify `config.json`.
+    ImportGitify {
+        /// Path to Gitify's `config.json` (defaults to OS standard Gitify path).
+        path: Option<PathBuf>,
+    },
+    /// Reset settings to defaults while preserving language and filters.
+    ResetSettings,
+    /// Reset `config.json` completely (keeps enrolled accounts).
+    ResetFile,
+    /// Full reset: remove all accounts, credentials, local DB, and reset writable config.
+    FullReset {
+        #[arg(long)]
+        yes: bool,
+    },
+}

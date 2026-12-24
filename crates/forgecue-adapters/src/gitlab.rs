@@ -4,14 +4,15 @@
 //! - Proper HTTP 401/403/429/5xx error classification (upstream mapped all to `UNKNOWN`)
 //! - Case-insensitive `gitlab.com` platform detection
 //! - Maps `target.short_id` onto `subject.commit_sha` for Commit to-dos
-//! - Supports self-managed instances with ports/IPs cleanly
+//! - Honors `X-Next-Page` pagination, deduplicates pending/done passes, and respects `RateLimit-*`
+//! - Enforces path-segment validation and bounded JSON decoding
 
-use std::fmt::Write as _;
+use std::collections::HashSet;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use forgecue_models::{
-    Account, AuthenticatedUser, CoreError, ErrorKind, ForgeKind, Notification, NotificationReason,
+    Account, AuthenticatedUser, CoreError, ForgeKind, Notification, NotificationReason,
     NotificationUser, PlatformKind, Repository, RepositoryOwner, Subject, SubjectState,
     SubjectType, UserType,
 };
@@ -22,7 +23,12 @@ use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use crate::http::{ForgeHttpClient, classify_http_error, ensure_same_origin, insert_header};
+use crate::http::{
+    ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
+    classify_http_error, ensure_same_origin, insert_sensitive_header, normalize_base_url,
+    normalize_instance_origin, parse_exhausted_rate_limit_reset, parse_rfc3339_or_epoch,
+    parse_safe_web_url, read_json_bounded, static_url,
+};
 use crate::traits::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
     ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
@@ -49,7 +55,7 @@ impl GitLabAdapter {
     pub fn with_base_url_override(http: ForgeHttpClient, base_url: Url) -> Self {
         Self {
             http,
-            api_base_override: Some(base_url),
+            api_base_override: Some(normalize_base_url(base_url)),
         }
     }
 
@@ -64,7 +70,7 @@ impl GitLabAdapter {
 
     fn build_headers(auth: &ResolvedAuth) -> Result<HeaderMap, CoreError> {
         let token = match auth {
-            ResolvedAuth::Token(secret) => secret.expose_secret(),
+            ResolvedAuth::Token(secret) => secret.expose_secret().trim(),
             _ => {
                 return Err(CoreError::validation(
                     "GitLab requires a Personal Access Token",
@@ -73,10 +79,11 @@ impl GitLabAdapter {
         };
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
-        let mut tok_val = HeaderValue::from_str(token)
-            .map_err(|_| CoreError::validation("invalid characters in GitLab token"))?;
-        tok_val.set_sensitive(true);
-        headers.insert(HeaderName::from_static("private-token"), tok_val);
+        insert_sensitive_header(
+            &mut headers,
+            HeaderName::from_static("private-token"),
+            token,
+        )?;
         Ok(headers)
     }
 
@@ -91,7 +98,7 @@ impl GitLabAdapter {
         max_pages: u32,
         is_followup_pass: bool,
         cancel: &CancellationToken,
-    ) -> Result<Vec<Notification>, CoreError> {
+    ) -> Result<(Vec<Notification>, Option<DateTime<Utc>>), CoreError> {
         let limit_pages = if fetch_all {
             max_pages.clamp(1, GITLAB_DEFAULT_MAX_PAGES)
         } else {
@@ -99,6 +106,7 @@ impl GitLabAdapter {
         };
 
         let mut results = Vec::new();
+        let mut rate_limit_reset_at = None;
         for page in 1..=limit_pages {
             let mut url = base
                 .join("todos")
@@ -125,69 +133,53 @@ impl GitLabAdapter {
                 }
             };
 
+            let resp_headers = resp.headers().clone();
+            if let Some(rl) = parse_exhausted_rate_limit_reset(&resp_headers) {
+                rate_limit_reset_at = Some(rl);
+            }
+
             if !resp.status().is_success() {
                 // Intentionally drop body so echoed PRIVATE-TOKEN cannot leak into logs
-                let mut err = classify_http_error("GitLab", resp.status(), resp.headers(), None);
+                let mut err = classify_http_error("GitLab", resp.status(), &resp_headers, None);
                 if page > 1 || is_followup_pass {
                     err = err.with_page_error(true);
                 }
                 return Err(err);
             }
 
-            let batch: Vec<GitLabTodoDto> = resp.json().await.map_err(|e| {
-                CoreError::new(
-                    ErrorKind::Unknown,
-                    format!("invalid GitLab todos JSON: {e}"),
-                )
-            })?;
+            let next_page_hdr = resp_headers
+                .get("x-next-page")
+                .and_then(|v| v.to_str().ok())
+                .map(str::trim);
+
+            let batch: Vec<GitLabTodoDto> =
+                match read_json_bounded(resp, MAX_LIST_JSON_BYTES, "GitLab todos", cancel).await {
+                    Ok(v) => v,
+                    Err(err) => {
+                        return Err(if page > 1 || is_followup_pass {
+                            err.with_page_error(true)
+                        } else {
+                            err
+                        });
+                    }
+                };
             let count = batch.len();
             for dto in batch {
                 results.push(transform_gitlab_todo(account, dto));
             }
-            if count < GITLAB_PAGE_SIZE {
-                break;
+            match next_page_hdr {
+                Some("") => break,
+                None if count < GITLAB_PAGE_SIZE => break,
+                Some(_) | None => {}
             }
         }
-        Ok(results)
+        Ok((results, rate_limit_reset_at))
     }
 }
 
 /// Validate and normalize GitLab hostname or `https://host[:port]` origin.
 pub fn normalize_gitlab_origin(raw: &str) -> Result<String, CoreError> {
-    let trimmed = raw.trim().trim_end_matches('/');
-    if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
-        return Err(CoreError::validation("GitLab hostname must not be empty"));
-    }
-    let with_scheme = if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
-        trimmed.to_string()
-    } else {
-        format!("https://{trimmed}")
-    };
-    let parsed = Url::parse(&with_scheme)
-        .map_err(|e| CoreError::validation(format!("invalid GitLab hostname: {e}")))?;
-    if !matches!(parsed.scheme(), "https" | "http") {
-        return Err(CoreError::validation(
-            "GitLab origin must use http or https",
-        ));
-    }
-    if parsed.host_str().is_none_or(str::is_empty) {
-        return Err(CoreError::validation("GitLab origin missing host"));
-    }
-    if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err(CoreError::validation(
-            "GitLab origin must not contain credentials",
-        ));
-    }
-    if parsed.path() != "/" && !parsed.path().is_empty() {
-        return Err(CoreError::validation(
-            "GitLab hostname must not include a subpath",
-        ));
-    }
-    let mut origin = format!("{}://{}", parsed.scheme(), parsed.host_str().unwrap_or(""));
-    if let Some(port) = parsed.port() {
-        let _ = write!(origin, ":{port}");
-    }
-    Ok(origin.to_ascii_lowercase())
+    normalize_instance_origin(raw, "GitLab")
 }
 
 #[derive(Debug, Deserialize)]
@@ -265,8 +257,11 @@ impl ForgeAdapter for GitLabAdapter {
     }
 
     fn validate_token(&self, token: &str) -> Result<(), CoreError> {
-        if token.trim().is_empty() {
-            return Err(CoreError::validation("GitLab token must not be empty"));
+        let trimmed = token.trim();
+        if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+            return Err(CoreError::validation(
+                "GitLab token must be non-empty without whitespace or control characters",
+            ));
         }
         Ok(())
     }
@@ -290,14 +285,13 @@ impl ForgeAdapter for GitLabAdapter {
             .join("personal_access_tokens/self")
             .map_err(|e| CoreError::validation(format!("invalid /self URL: {e}")))?;
 
-        let (user_res, ver_res, pat_res) = futures::future::join3(
+        let (user_res, ver_res, pat_res) = tokio::join!(
             self.http
                 .send(Method::GET, user_url, headers.clone(), None, cancel),
             self.http
                 .send(Method::GET, ver_url, headers.clone(), None, cancel),
             self.http.send(Method::GET, pat_url, headers, None, cancel),
-        )
-        .await;
+        );
 
         let user_resp = user_res?;
         if !user_resp.status().is_success() {
@@ -308,27 +302,31 @@ impl ForgeAdapter for GitLabAdapter {
                 None,
             ));
         }
-        let user_dto: GitLabUserDto = user_resp.json().await.map_err(|e| {
-            CoreError::new(
-                ErrorKind::Unknown,
-                format!("invalid GitLab /user payload: {e}"),
-            )
-        })?;
+        let user_dto: GitLabUserDto =
+            read_json_bounded(user_resp, MAX_METADATA_JSON_BYTES, "GitLab /user", cancel).await?;
 
         let version = match ver_res {
-            Ok(r) if r.status().is_success() => r
-                .json::<GitLabVersionDto>()
-                .await
-                .ok()
-                .and_then(|v| v.version),
+            Ok(r) if r.status().is_success() => read_json_bounded::<GitLabVersionDto>(
+                r,
+                MAX_METADATA_JSON_BYTES,
+                "GitLab /version",
+                cancel,
+            )
+            .await
+            .ok()
+            .and_then(|v| v.version),
             _ => None,
         };
         let scopes = match pat_res {
-            Ok(r) if r.status().is_success() => r
-                .json::<GitLabPatSelfDto>()
-                .await
-                .map(|p| p.scopes)
-                .unwrap_or_default(),
+            Ok(r) if r.status().is_success() => read_json_bounded::<GitLabPatSelfDto>(
+                r,
+                MAX_METADATA_JSON_BYTES,
+                "GitLab PAT",
+                cancel,
+            )
+            .await
+            .map(|p| p.scopes)
+            .unwrap_or_default(),
             _ => Vec::new(),
         };
 
@@ -336,8 +334,8 @@ impl ForgeAdapter for GitLabAdapter {
             user: AuthenticatedUser {
                 id: user_dto.id.to_string(),
                 login: user_dto.username,
-                name: user_dto.name,
-                avatar_url: user_dto.avatar_url.and_then(|u| Url::parse(&u).ok()),
+                name: user_dto.name.filter(|s| !s.trim().is_empty()),
+                avatar_url: user_dto.avatar_url.as_deref().and_then(parse_safe_web_url),
             },
             platform: PlatformKind::detect(ForgeKind::GitLab, &host),
             version,
@@ -356,7 +354,7 @@ impl ForgeAdapter for GitLabAdapter {
         let base = self.api_base_url(&account.hostname)?;
         let headers = Self::build_headers(auth_val)?;
 
-        let mut all = self
+        let (mut all, mut rate_limit_reset_at) = self
             .list_todos_for_state(
                 account,
                 &base,
@@ -370,7 +368,7 @@ impl ForgeAdapter for GitLabAdapter {
             .await?;
 
         if options.fetch_read {
-            let done = self
+            let (done, done_rl) = self
                 .list_todos_for_state(
                     account,
                     &base,
@@ -382,7 +380,15 @@ impl ForgeAdapter for GitLabAdapter {
                     cancel,
                 )
                 .await?;
-            all.extend(done);
+            if done_rl.is_some() {
+                rate_limit_reset_at = done_rl;
+            }
+            let seen: HashSet<String> = all.iter().map(|n| n.id.clone()).collect();
+            for n in done {
+                if !seen.contains(&n.id) {
+                    all.push(n);
+                }
+            }
         }
 
         Ok(ListNotificationsOutcome::Fetched {
@@ -390,7 +396,7 @@ impl ForgeAdapter for GitLabAdapter {
             etag: None,
             last_modified: None,
             poll_interval_secs: None,
-            rate_limit_reset_at: None,
+            rate_limit_reset_at,
             sso_required: false,
         })
     }
@@ -402,37 +408,22 @@ impl ForgeAdapter for GitLabAdapter {
         notification_ids: &[String],
         cancel: &CancellationToken,
     ) -> Vec<ActionOutcome> {
+        if notification_ids.is_empty() {
+            return Vec::new();
+        }
         let base = match self.api_base_url(&account.hostname) {
             Ok(b) => b,
-            Err(e) => {
-                return notification_ids
-                    .iter()
-                    .map(|id| ActionOutcome {
-                        notification_id: id.clone(),
-                        result: Err(e.clone()),
-                    })
-                    .collect();
-            }
+            Err(e) => return ActionOutcome::all_failed(notification_ids, &e),
         };
         let headers = match Self::build_headers(auth_val) {
             Ok(h) => h,
-            Err(e) => {
-                return notification_ids
-                    .iter()
-                    .map(|id| ActionOutcome {
-                        notification_id: id.clone(),
-                        result: Err(e.clone()),
-                    })
-                    .collect();
-            }
+            Err(e) => return ActionOutcome::all_failed(notification_ids, &e),
         };
 
         let mut outcomes = Vec::with_capacity(notification_ids.len());
         for id in notification_ids {
             let res = async {
-                let url = base
-                    .join(&format!("todos/{id}/mark_as_done"))
-                    .map_err(|e| CoreError::validation(format!("invalid GitLab todo URL: {e}")))?;
+                let url = append_path_segments(&base, &["todos", id, "mark_as_done"])?;
                 let resp = self
                     .http
                     .send(Method::POST, url, headers.clone(), None, cancel)
@@ -485,7 +476,7 @@ impl ForgeAdapter for GitLabAdapter {
         account: &Account,
         auth_val: &ResolvedAuth,
         notification: &Notification,
-        _intent: UrlResolveIntent,
+        intent: UrlResolveIntent,
         cancel: &CancellationToken,
     ) -> Result<Url, CoreError> {
         if let Some(html) = &notification.subject.html_url {
@@ -493,43 +484,57 @@ impl ForgeAdapter for GitLabAdapter {
         }
         if let Some(api_url) = &notification.subject.api_url {
             let base = self.api_base_url(&account.hostname)?;
-            ensure_same_origin(&base, api_url, self.api_base_override.is_none())?;
-            let mut headers = Self::build_headers(auth_val)?;
-            let _ = insert_header(&mut headers, ACCEPT, "application/json");
+            ensure_same_origin(&base, api_url, base.scheme() == "https")?;
+            let headers = Self::build_headers(auth_val)?;
             let resp = self
                 .http
                 .send(Method::GET, api_url.clone(), headers, None, cancel)
-                .await?;
-            if resp.status().is_success()
-                && let Ok(val) = resp.json::<serde_json::Value>().await
-                && let Some(u) = val
-                    .get("web_url")
-                    .or_else(|| val.get("html_url"))
-                    .and_then(serde_json::Value::as_str)
-                    .and_then(|s| Url::parse(s).ok())
-            {
-                return Ok(u);
+                .await;
+            match resp {
+                Ok(r) if r.status().is_success() => {
+                    if let Ok(val) = read_json_bounded::<serde_json::Value>(
+                        r,
+                        MAX_METADATA_JSON_BYTES,
+                        "GitLab resource",
+                        cancel,
+                    )
+                    .await
+                        && let Some(u) = val
+                            .get("web_url")
+                            .or_else(|| val.get("html_url"))
+                            .and_then(serde_json::Value::as_str)
+                            .and_then(parse_safe_web_url)
+                    {
+                        return Ok(u);
+                    }
+                }
+                Ok(r) if intent == UrlResolveIntent::Copy => {
+                    return Err(classify_http_error("GitLab", r.status(), r.headers(), None));
+                }
+                Err(e) if intent == UrlResolveIntent::Copy => return Err(e),
+                _ => {}
             }
         }
         Ok(notification.default_web_url())
     }
 
     fn account_web_urls(&self, account: &Account) -> AccountWebUrls {
-        let origin = account.origin_url();
-        let fallback = Url::parse("https://gitlab.com")
-            .ok()
-            .unwrap_or_else(|| unreachable!());
-        let mk = |p: &str| Url::parse(&format!("{origin}{p}")).unwrap_or_else(|_| fallback.clone());
+        let origin =
+            Url::parse(&account.origin_url()).unwrap_or_else(|_| static_url("https://gitlab.com"));
+        let mk =
+            |segs: &[&str]| append_path_segments(&origin, segs).unwrap_or_else(|_| origin.clone());
+        let mut issues = mk(&["dashboard", "issues"]);
+        issues
+            .query_pairs_mut()
+            .append_pair("assignee_username", &account.user.login);
+        let pat_settings = mk(&["-", "user_settings", "personal_access_tokens"]);
         AccountWebUrls {
-            profile: mk(&format!("/{}", account.user.login)),
-            settings: mk("/-/user_settings/personal_access_tokens"),
-            issues: mk(&format!(
-                "/dashboard/issues?assignee_username={}",
-                account.user.login
-            )),
-            pull_requests: mk("/dashboard/merge_requests"),
-            notifications: mk("/dashboard/todos"),
-            pat_settings: mk("/-/user_settings/personal_access_tokens"),
+            profile: mk(&[account.user.login.as_str()]),
+            settings: pat_settings.clone(),
+            issues,
+            pull_requests: mk(&["dashboard", "merge_requests"]),
+            notifications: mk(&["dashboard", "todos"]),
+            pat_settings,
         }
     }
 }
@@ -551,11 +556,7 @@ fn map_gitlab_reason(action: &str) -> NotificationReason {
 
 fn transform_gitlab_todo(account: &Account, dto: GitLabTodoDto) -> Notification {
     let origin = account.origin_url();
-    let fallback_origin = Url::parse(&origin).unwrap_or_else(|_| {
-        Url::parse("https://gitlab.com")
-            .ok()
-            .unwrap_or_else(|| unreachable!())
-    });
+    let fallback_origin = Url::parse(&origin).unwrap_or_else(|_| static_url("https://gitlab.com"));
 
     let repository = match dto.project {
         Some(proj) => {
@@ -606,7 +607,7 @@ fn transform_gitlab_todo(account: &Account, dto: GitLabTodoDto) -> Notification 
     subject.html_url = dto
         .target_url
         .as_deref()
-        .and_then(|s| Url::parse(s).ok())
+        .and_then(parse_safe_web_url)
         .or_else(|| Some(repository.html_url.clone()));
 
     if let Some(target) = dto.target {
@@ -632,15 +633,12 @@ fn transform_gitlab_todo(account: &Account, dto: GitLabTodoDto) -> Notification 
     subject.user = dto.author.map(map_gitlab_actor);
     subject.enriched = true;
 
-    let updated_at = DateTime::parse_from_rfc3339(&dto.updated_at)
-        .map_or_else(|_| Utc::now(), |dt| dt.with_timezone(&Utc));
-
     Notification {
         id: dto.id.to_string(),
         account_id: account.id.clone(),
         forge: ForgeKind::GitLab,
         unread: dto.state == "pending",
-        updated_at,
+        updated_at: parse_rfc3339_or_epoch(&dto.updated_at),
         reason: map_gitlab_reason(&dto.action_name),
         subject,
         repository,
@@ -652,9 +650,9 @@ fn transform_gitlab_todo(account: &Account, dto: GitLabTodoDto) -> Notification 
 fn map_gitlab_actor(a: GitLabActorDto) -> NotificationUser {
     NotificationUser {
         login: a.username,
-        name: a.name,
-        avatar_url: a.avatar_url.and_then(|s| Url::parse(&s).ok()),
-        html_url: a.web_url.and_then(|s| Url::parse(&s).ok()),
+        name: a.name.filter(|s| !s.trim().is_empty()),
+        avatar_url: a.avatar_url.as_deref().and_then(parse_safe_web_url),
+        html_url: a.web_url.as_deref().and_then(parse_safe_web_url),
         user_type: UserType::User,
     }
 }

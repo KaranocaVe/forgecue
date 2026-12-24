@@ -1,31 +1,29 @@
 //! Cross-platform network connectivity state tracking.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use tokio::sync::watch;
 
 /// Abstract network availability provider.
 pub trait NetworkMonitor: Send + Sync {
     fn is_online(&self) -> bool;
     fn subscribe(&self) -> watch::Receiver<bool>;
-    fn set_online(&self, online: bool);
+    /// Update connectivity state; returns `true` if the online state actually transitioned.
+    fn set_online(&self, online: bool) -> bool;
 }
 
 /// Thread-safe network state monitor driven by native frontend observers (e.g., `NWPathMonitor`
 /// on macOS) or tests.
+///
+/// Uses `watch::Sender<bool>` as the sole atomic source of truth, eliminating any torn-state
+/// divergence between `is_online()` and subscribers.
 #[derive(Debug)]
 pub struct AtomicNetworkMonitor {
-    online: AtomicBool,
     tx: watch::Sender<bool>,
 }
 
 impl AtomicNetworkMonitor {
     pub fn new(initially_online: bool) -> Self {
         let (tx, _) = watch::channel(initially_online);
-        Self {
-            online: AtomicBool::new(initially_online),
-            tx,
-        }
+        Self { tx }
     }
 }
 
@@ -37,17 +35,21 @@ impl Default for AtomicNetworkMonitor {
 
 impl NetworkMonitor for AtomicNetworkMonitor {
     fn is_online(&self) -> bool {
-        self.online.load(Ordering::SeqCst)
+        *self.tx.borrow()
     }
 
     fn subscribe(&self) -> watch::Receiver<bool> {
         self.tx.subscribe()
     }
 
-    fn set_online(&self, online: bool) {
-        let prev = self.online.swap(online, Ordering::SeqCst);
-        if prev != online {
-            let _ = self.tx.send(online);
-        }
+    fn set_online(&self, online: bool) -> bool {
+        self.tx.send_if_modified(|current| {
+            if *current == online {
+                false
+            } else {
+                *current = online;
+                true
+            }
+        })
     }
 }

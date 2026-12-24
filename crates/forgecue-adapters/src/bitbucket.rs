@@ -2,11 +2,12 @@
 //!
 //! Improvements over upstream Gitify v8.4.0 (documented in `docs/FEATURE_PARITY.md`):
 //! - Proper HTTP & GraphQL error classification (upstream mapped all to `UNKNOWN`)
-//! - Strict SSRF/origin validation on `follow_url` (upstream sent Basic auth to any URL)
-//! - Native GraphQL batch `MarkAsRead` (`markNotificationsByIdsAsRead(ids: [...])`)
-//! - Cursor pagination (`endCursor` / `hasNextPage`) to prevent Jira/Confluence feed starvation
-//! - Populates actor metadata from GraphQL response and uses robust `Url::parse` repo extraction
-//! - UTF-8 safe Basic Auth encoding
+//! - Strict SSRF/origin validation on `follow_url` and RFC 7617 Basic Auth validation
+//! - Chunked native GraphQL batch `MarkAsRead` (`markNotificationsByIdsAsRead(ids: [...])`)
+//! - Loop-guarded cursor pagination (`endCursor` / `hasNextPage`)
+//! - Bounded JSON decoding and safe web URL validation
+
+use std::collections::HashSet;
 
 use async_trait::async_trait;
 use base64::Engine as _;
@@ -22,7 +23,12 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use crate::http::{ForgeHttpClient, classify_http_error, ensure_same_origin, insert_auth_header};
+use crate::http::{
+    ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, classify_http_error,
+    ensure_same_origin, insert_auth_header, parse_exhausted_rate_limit_reset,
+    parse_rfc3339_or_epoch, parse_safe_web_url, read_json_bounded, sanitize_remote_message,
+    static_url,
+};
 use crate::traits::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
     ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
@@ -30,6 +36,7 @@ use crate::traits::{
 
 const ATLASSIAN_GRAPHQL_URL: &str = "https://api.atlassian.com/graphql";
 const BITBUCKET_PAGE_SIZE: usize = 200;
+const BITBUCKET_MUTATION_BATCH_SIZE: usize = 50;
 
 /// Bitbucket Cloud adapter communicating with Atlassian's unified GraphQL notifications API.
 #[derive(Debug, Clone)]
@@ -64,12 +71,19 @@ impl BitbucketAdapter {
     fn build_auth_headers(auth: &ResolvedAuth) -> Result<HeaderMap, CoreError> {
         let (username, token) = match auth {
             ResolvedAuth::Basic { username, token } => {
-                if username.trim().is_empty() {
+                let u = username.trim();
+                let t = token.expose_secret().trim();
+                if u.is_empty() || u.contains(':') || u.chars().any(char::is_control) {
                     return Err(CoreError::validation(
-                        "Bitbucket Cloud requires your Atlassian account email",
+                        "Bitbucket Cloud requires a valid Atlassian email without ':' or control characters",
                     ));
                 }
-                (username.trim(), token.expose_secret())
+                if t.is_empty() || t.chars().any(|c| c.is_whitespace() || c.is_control()) {
+                    return Err(CoreError::validation(
+                        "Atlassian API token must not contain whitespace or control characters",
+                    ));
+                }
+                (u, t)
             }
             _ => {
                 return Err(CoreError::validation(
@@ -93,8 +107,9 @@ impl BitbucketAdapter {
         auth: &ResolvedAuth,
         query: &str,
         variables: Value,
+        max_bytes: usize,
         cancel: &CancellationToken,
-    ) -> Result<Value, CoreError> {
+    ) -> Result<(Value, Option<DateTime<Utc>>), CoreError> {
         let url = self.graphql_url()?;
         let headers = Self::build_auth_headers(auth)?;
         let body = serde_json::to_vec(&json!({
@@ -109,6 +124,7 @@ impl BitbucketAdapter {
             .await?;
         let status = resp.status();
         let resp_headers = resp.headers().clone();
+        let rl_reset = parse_exhausted_rate_limit_reset(&resp_headers);
         if !status.is_success() {
             return Err(classify_http_error(
                 "Bitbucket",
@@ -118,21 +134,18 @@ impl BitbucketAdapter {
             ));
         }
 
-        let payload: Value = resp.json().await.map_err(|e| {
-            CoreError::new(
-                ErrorKind::Unknown,
-                format!("invalid Atlassian GraphQL JSON: {e}"),
-            )
-        })?;
+        let payload: Value =
+            read_json_bounded(resp, max_bytes, "Atlassian GraphQL", cancel).await?;
 
         if let Some(errors) = payload.get("errors").and_then(Value::as_array)
             && !errors.is_empty()
         {
-            let joined: String = errors
+            let joined_raw: String = errors
                 .iter()
                 .filter_map(|e| e.get("message").and_then(Value::as_str))
                 .collect::<Vec<_>>()
                 .join("; ");
+            let joined = sanitize_remote_message(&joined_raw);
             let lower = joined.to_ascii_lowercase();
             let kind = if lower.contains("unauthorized")
                 || lower.contains("unauthenticated")
@@ -146,18 +159,25 @@ impl BitbucketAdapter {
             } else {
                 ErrorKind::Unknown
             };
-            return Err(CoreError::new(
+            let is_fatal = matches!(
                 kind,
-                format!("Atlassian GraphQL error: {joined}"),
-            ));
+                ErrorKind::BadCredentials | ErrorKind::RateLimited | ErrorKind::ActionForbidden
+            );
+            if is_fatal || payload.get("data").and_then(Value::as_object).is_none() {
+                return Err(CoreError::new(
+                    kind,
+                    format!("Atlassian GraphQL error: {joined}"),
+                ));
+            }
         }
 
-        payload.get("data").cloned().ok_or_else(|| {
+        let data = payload.get("data").cloned().ok_or_else(|| {
             CoreError::new(
                 ErrorKind::Unknown,
                 "Atlassian GraphQL response missing 'data' field",
             )
-        })
+        })?;
+        Ok((data, rl_reset))
     }
 }
 
@@ -217,22 +237,21 @@ impl ForgeAdapter for BitbucketAdapter {
     }
 
     fn validate_hostname(&self, hostname: &str) -> Result<String, CoreError> {
-        let trimmed = hostname.trim().to_ascii_lowercase();
-        if trimmed.is_empty() {
+        let trimmed = hostname.trim().trim_end_matches('/').to_ascii_lowercase();
+        let bare = trimmed.strip_prefix("https://").unwrap_or(&trimmed);
+        if bare.is_empty() || bare == "bitbucket.org" {
             return Ok("bitbucket.org".to_string());
         }
-        if trimmed != "bitbucket.org" {
-            return Err(CoreError::validation(
-                "Bitbucket adapter currently supports Bitbucket Cloud (bitbucket.org) only",
-            ));
-        }
-        Ok(trimmed)
+        Err(CoreError::validation(
+            "Bitbucket adapter currently supports Bitbucket Cloud (bitbucket.org) only",
+        ))
     }
 
     fn validate_token(&self, token: &str) -> Result<(), CoreError> {
-        if token.trim().is_empty() {
+        let trimmed = token.trim();
+        if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
             return Err(CoreError::validation(
-                "Atlassian API token must not be empty",
+                "Atlassian API token must be non-empty without whitespace or control characters",
             ));
         }
         Ok(())
@@ -244,8 +263,14 @@ impl ForgeAdapter for BitbucketAdapter {
         cancel: &CancellationToken,
     ) -> Result<AuthenticatedAccountInfo, CoreError> {
         let _ = self.validate_hostname(&req.hostname)?;
-        let data = self
-            .execute_graphql(&req.auth, QUERY_ME, json!({}), cancel)
+        let (data, _) = self
+            .execute_graphql(
+                &req.auth,
+                QUERY_ME,
+                json!({}),
+                MAX_METADATA_JSON_BYTES,
+                cancel,
+            )
             .await?;
 
         let user_obj = data.pointer("/me/user").ok_or_else(|| {
@@ -276,11 +301,12 @@ impl ForgeAdapter for BitbucketAdapter {
                 name: user_obj
                     .get("name")
                     .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
                     .map(ToString::to_string),
                 avatar_url: user_obj
                     .get("picture")
                     .and_then(Value::as_str)
-                    .and_then(|s| Url::parse(s).ok()),
+                    .and_then(parse_safe_web_url),
             },
             platform: PlatformKind::BitbucketCloud,
             version: None,
@@ -310,6 +336,8 @@ impl ForgeAdapter for BitbucketAdapter {
 
         let mut all = Vec::new();
         let mut cursor: Option<String> = None;
+        let mut seen_cursors: HashSet<String> = HashSet::new();
+        let mut rate_limit_reset_at = None;
 
         for page in 1..=max_pages {
             let vars = json!({
@@ -318,8 +346,14 @@ impl ForgeAdapter for BitbucketAdapter {
                 "readState": read_state,
                 "after": cursor,
             });
-            let data = match self
-                .execute_graphql(auth_val, QUERY_NOTIFICATIONS, vars, cancel)
+            let (data, rl) = match self
+                .execute_graphql(
+                    auth_val,
+                    QUERY_NOTIFICATIONS,
+                    vars,
+                    MAX_LIST_JSON_BYTES,
+                    cancel,
+                )
                 .await
             {
                 Ok(d) => d,
@@ -331,6 +365,9 @@ impl ForgeAdapter for BitbucketAdapter {
                     });
                 }
             };
+            if rl.is_some() {
+                rate_limit_reset_at = rl;
+            }
 
             let feed = data.pointer("/notifications/notificationFeed");
             if let Some(nodes) = feed.and_then(|f| f.get("nodes")).and_then(Value::as_array) {
@@ -354,10 +391,12 @@ impl ForgeAdapter for BitbucketAdapter {
                 .filter(|s| !s.is_empty())
                 .map(ToString::to_string);
 
-            if !has_next || next_cursor.is_none() {
-                break;
+            match next_cursor {
+                Some(c) if has_next && seen_cursors.insert(c.clone()) => {
+                    cursor = Some(c);
+                }
+                _ => break,
             }
-            cursor = next_cursor;
         }
 
         Ok(ListNotificationsOutcome::Fetched {
@@ -365,7 +404,7 @@ impl ForgeAdapter for BitbucketAdapter {
             etag: None,
             last_modified: None,
             poll_interval_secs: None,
-            rate_limit_reset_at: None,
+            rate_limit_reset_at,
             sso_required: false,
         })
     }
@@ -380,24 +419,42 @@ impl ForgeAdapter for BitbucketAdapter {
         if notification_ids.is_empty() {
             return Vec::new();
         }
-        // Use native Atlassian GraphQL batch mutation!
-        let batch_res = self
-            .execute_graphql(
-                auth_val,
-                MUTATION_MARK_AS_READ,
-                json!({ "notificationIDs": notification_ids }),
-                cancel,
-            )
-            .await
-            .map(|_| ());
-
-        notification_ids
-            .iter()
-            .map(|id| ActionOutcome {
-                notification_id: id.clone(),
-                result: batch_res.clone(),
-            })
-            .collect()
+        let mut outcomes = Vec::with_capacity(notification_ids.len());
+        for chunk in notification_ids.chunks(BITBUCKET_MUTATION_BATCH_SIZE) {
+            let batch_res = match self
+                .execute_graphql(
+                    auth_val,
+                    MUTATION_MARK_AS_READ,
+                    json!({ "notificationIDs": chunk }),
+                    MAX_METADATA_JSON_BYTES,
+                    cancel,
+                )
+                .await
+            {
+                Ok((data, _)) => {
+                    let ok = data
+                        .pointer("/notifications/markNotificationsByIdsAsRead")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(true);
+                    if ok {
+                        Ok(())
+                    } else {
+                        Err(CoreError::new(
+                            ErrorKind::ActionForbidden,
+                            "Bitbucket rejected mark-as-read mutation",
+                        ))
+                    }
+                }
+                Err(e) => Err(e),
+            };
+            for id in chunk {
+                outcomes.push(ActionOutcome {
+                    notification_id: id.clone(),
+                    result: batch_res.clone(),
+                });
+            }
+        }
+        outcomes
     }
 
     async fn mark_as_done(
@@ -428,7 +485,7 @@ impl ForgeAdapter for BitbucketAdapter {
         _account: &Account,
         auth_val: &ResolvedAuth,
         notification: &Notification,
-        _intent: UrlResolveIntent,
+        intent: UrlResolveIntent,
         cancel: &CancellationToken,
     ) -> Result<Url, CoreError> {
         if let Some(html) = &notification.subject.html_url {
@@ -436,38 +493,54 @@ impl ForgeAdapter for BitbucketAdapter {
         }
         if let Some(api_url) = &notification.subject.api_url {
             // Strict SSRF protection (fixing upstream Bitbucket gap)
-            let allowed_origin = Url::parse("https://api.bitbucket.org")
-                .ok()
-                .unwrap_or_else(|| unreachable!());
+            let allowed_origin = static_url("https://api.bitbucket.org");
             ensure_same_origin(&allowed_origin, api_url, true)?;
             let headers = Self::build_auth_headers(auth_val)?;
             let resp = self
                 .http
                 .send(Method::GET, api_url.clone(), headers, None, cancel)
-                .await?;
-            if resp.status().is_success()
-                && let Ok(val) = resp.json::<Value>().await
-                && let Some(u) = val
-                    .pointer("/links/html/href")
-                    .or_else(|| val.get("html_url"))
-                    .and_then(Value::as_str)
-                    .and_then(|s| Url::parse(s).ok())
-            {
-                return Ok(u);
+                .await;
+            match resp {
+                Ok(r) if r.status().is_success() => {
+                    if let Ok(val) = read_json_bounded::<Value>(
+                        r,
+                        MAX_METADATA_JSON_BYTES,
+                        "Bitbucket resource",
+                        cancel,
+                    )
+                    .await
+                        && let Some(u) = val
+                            .pointer("/links/html/href")
+                            .or_else(|| val.get("html_url"))
+                            .and_then(Value::as_str)
+                            .and_then(parse_safe_web_url)
+                    {
+                        return Ok(u);
+                    }
+                }
+                Ok(r) if intent == UrlResolveIntent::Copy => {
+                    return Err(classify_http_error(
+                        "Bitbucket",
+                        r.status(),
+                        r.headers(),
+                        None,
+                    ));
+                }
+                Err(e) if intent == UrlResolveIntent::Copy => return Err(e),
+                _ => {}
             }
         }
         Ok(notification.default_web_url())
     }
 
     fn account_web_urls(&self, _account: &Account) -> AccountWebUrls {
-        let mk = |u: &str| Url::parse(u).ok().unwrap_or_else(|| unreachable!());
         AccountWebUrls {
-            profile: mk("https://bitbucket.org/dashboard/overview"),
-            settings: mk("https://id.atlassian.com/manage-profile/security/api-tokens"),
-            issues: mk("https://bitbucket.org/dashboard/overview"),
-            pull_requests: mk("https://bitbucket.org/dashboard/overview"),
-            notifications: mk("https://bitbucket.org"),
-            pat_settings: mk("https://id.atlassian.com/manage-profile/security/api-tokens"),
+            profile: static_url("https://bitbucket.org/dashboard/overview"),
+            settings: static_url("https://id.atlassian.com/manage-profile/security/api-tokens"),
+            issues: static_url("https://bitbucket.org/dashboard/overview"),
+            pull_requests: static_url("https://bitbucket.org/dashboard/overview"),
+            notifications: static_url("https://bitbucket.org"),
+            pat_settings: static_url("https://id.atlassian.com/manage-profile/security/api-tokens"),
         }
     }
 }
@@ -495,8 +568,7 @@ fn transform_bitbucket_notification(account: &Account, head: &Value) -> Option<N
     let updated_at = head
         .get("timestamp")
         .and_then(Value::as_str)
-        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-        .map_or_else(Utc::now, |dt| dt.with_timezone(&Utc));
+        .map_or(DateTime::<Utc>::UNIX_EPOCH, parse_rfc3339_or_epoch);
 
     let reason = match head
         .get("category")
@@ -513,7 +585,7 @@ fn transform_bitbucket_notification(account: &Account, head: &Value) -> Option<N
     let entity_url_str = content
         .and_then(|c| c.pointer("/entity/url").and_then(Value::as_str))
         .or_else(|| content.and_then(|c| c.get("url").and_then(Value::as_str)));
-    let entity_url = entity_url_str.and_then(|s| Url::parse(s).ok());
+    let entity_url = entity_url_str.and_then(parse_safe_web_url);
 
     let title = content
         .and_then(|c| c.pointer("/entity/title").and_then(Value::as_str))
@@ -538,7 +610,7 @@ fn transform_bitbucket_notification(account: &Account, head: &Value) -> Option<N
             avatar_url: actor
                 .get("avatarURL")
                 .and_then(Value::as_str)
-                .and_then(|s| Url::parse(s).ok()),
+                .and_then(parse_safe_web_url),
             html_url: None,
             user_type: UserType::User,
         };
@@ -562,9 +634,7 @@ fn transform_bitbucket_notification(account: &Account, head: &Value) -> Option<N
 }
 
 fn extract_bitbucket_repository(entity_url: Option<&Url>) -> Repository {
-    let default_url = Url::parse("https://bitbucket.org")
-        .ok()
-        .unwrap_or_else(|| unreachable!());
+    let default_url = static_url("https://bitbucket.org");
 
     if let Some(url) = entity_url
         && url
@@ -585,8 +655,9 @@ fn extract_bitbucket_repository(entity_url: Option<&Url>) -> Repository {
                 html_url,
                 owner: RepositoryOwner {
                     login: workspace.to_string(),
-                    avatar_url: Url::parse(&format!("https://bitbucket.org/{workspace}/avatar"))
-                        .ok(),
+                    avatar_url: parse_safe_web_url(&format!(
+                        "https://bitbucket.org/{workspace}/avatar"
+                    )),
                     user_type: UserType::Organization,
                 },
             };

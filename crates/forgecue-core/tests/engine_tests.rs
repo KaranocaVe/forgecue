@@ -487,7 +487,7 @@ async fn live_discovered_regressions_rate_limit_304_recovery_detailed_toggle_and
     // Disable detailed notifications first to test toggle false -> true later
     let mut cfg = engine.config();
     cfg.settings.detailed_notifications = false;
-    engine.update_config(cfg).expect("update config");
+    engine.update_config(&cfg).expect("update config");
 
     engine
         .add_account_pat(
@@ -523,7 +523,7 @@ async fn live_discovered_regressions_rate_limit_304_recovery_detailed_toggle_and
     // Toggle detailed_notifications=true -> fresh fingerprint bypasses old 304 ETag and enriches!
     let mut cfg2 = engine.config();
     cfg2.settings.detailed_notifications = true;
-    engine.update_config(cfg2).expect("enable detailed");
+    engine.update_config(&cfg2).expect("enable detailed");
     let s4 = engine.sync_all(false, None).await.expect("sync 4");
     assert_eq!(s4.total_count, 1);
     assert!(
@@ -540,4 +540,49 @@ async fn live_discovered_regressions_rate_limit_304_recovery_detailed_toggle_and
     assert_ne!(engine.snapshot().status, InboxStatus::Loading);
 
     engine.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
+async fn dropping_engine_without_shutdown_releases_strong_refs_and_stops_schedulers() {
+    let tmp = TempDir::new().expect("tmp");
+    let mut opts = CoreEngineOptions::with_paths(AppPaths::in_directory(tmp.path()));
+    opts.in_memory_storage = true;
+    opts.in_memory_config = true;
+    opts.credential_store = Some(Arc::new(InMemoryCredentialStore::new()));
+    opts.enable_background_scheduler = true;
+
+    let engine = CoreEngine::build(opts).expect("engine");
+    engine.start().await.expect("start");
+    let weak = Arc::downgrade(&engine);
+    // Drop WITHOUT calling engine.shutdown().await
+    drop(engine);
+
+    // Yield to let aborted/weak-exiting background tasks settle
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert!(
+        weak.upgrade().is_none(),
+        "background scheduler tasks must not retain strong Arc<CoreEngine> cycles"
+    );
+}
+
+#[tokio::test]
+async fn in_memory_ephemeral_engines_do_not_collide_on_config() {
+    let tmp = TempDir::new().expect("tmp");
+    let mk = || {
+        let mut opts = CoreEngineOptions::with_paths(AppPaths::in_directory(tmp.path()));
+        opts.in_memory_storage = true;
+        opts.in_memory_config = true;
+        opts.credential_store = Some(Arc::new(InMemoryCredentialStore::new()));
+        opts.enable_background_scheduler = false;
+        CoreEngine::build(opts).expect("engine")
+    };
+    let e1 = mk();
+    let e2 = mk();
+
+    let mut cfg = e1.config();
+    cfg.settings.participating = true;
+    e1.update_config(&cfg).expect("update e1");
+
+    assert!(e1.config().settings.participating);
+    assert!(!e2.config().settings.participating);
 }

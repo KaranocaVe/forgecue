@@ -11,6 +11,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+async-trait.workspace = true
 forgecue-adapters.workspace = true
 forgecue-core.workspace = true
 forgecue-models.workspace = true
@@ -19,11 +20,8 @@ secrecy.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
-tracing.workspace = true
 url.workspace = true
 
 [dev-dependencies]
-async-trait.workspace = true
 chrono.workspace = true
-tempfile.workspace = true
-wiremock.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

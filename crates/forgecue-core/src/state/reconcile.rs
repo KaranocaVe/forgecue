@@ -1,0 +1,86 @@
+//! Account notification reconciliation, mutation-epoch conflict resolution, and count helpers.
+
+use std::collections::{HashMap, HashSet};
+
+use forgecue_models::{
+    AccountId, AccountNotifications, ForgeCueConfig, Notification, NotificationReason,
+    ReviewRequestType, deduplicate_notifications, matches_base_filters, matches_detailed_filters,
+};
+
+/// Reconcile an incoming account notification list against concurrent local mutations
+/// and carried review-request metadata, pruning stale per-account bookkeeping entries.
+pub(super) fn reconcile_incoming_notifications(
+    account_id: &AccountId,
+    incoming: Vec<Notification>,
+    existing_bucket: Option<&AccountNotifications>,
+    sync_started_mutation_seq: u64,
+    mutation_epochs: &mut HashMap<(AccountId, String), u64>,
+    carried_review_requests: &mut HashMap<(AccountId, String), Vec<ReviewRequestType>>,
+) -> Vec<Notification> {
+    let mut deduped = deduplicate_notifications(incoming);
+
+    // 1. Carry forward review-request classifications across polls (exact Gitify behavior)
+    for n in &mut deduped {
+        let key = (account_id.clone(), n.id.clone());
+        if !n.subject.review_requested.is_empty() {
+            carried_review_requests.insert(key, n.subject.review_requested.clone());
+        } else if n.reason == NotificationReason::ReviewRequested
+            && let Some(prev_reqs) = carried_review_requests.get(&key)
+        {
+            n.subject.review_requested.clone_from(prev_reqs);
+        }
+    }
+
+    // 2. Guard against stale sync overwriting concurrent local user mutations
+    let existing_by_id: HashMap<&str, &Notification> = existing_bucket
+        .map(|b| b.notifications.iter().map(|n| (n.id.as_str(), n)).collect())
+        .unwrap_or_default();
+
+    let mut reconciled = Vec::with_capacity(deduped.len());
+    for n in deduped {
+        let mkey = (account_id.clone(), n.id.clone());
+        let mutated_after_sync_start = mutation_epochs
+            .get(&mkey)
+            .is_some_and(|&ep| ep > sync_started_mutation_seq);
+        if mutated_after_sync_start {
+            // Preserve the local post-mutation state (if removed locally, drop it;
+            // if kept as read, preserve the local read copy).
+            if let Some(&local_n) = existing_by_id.get(n.id.as_str()) {
+                reconciled.push(local_n.clone());
+            }
+        } else {
+            reconciled.push(n);
+        }
+    }
+
+    // 3. Reclaim obsolete entries for threads no longer live on this account
+    let live_ids: HashSet<&str> = reconciled.iter().map(|n| n.id.as_str()).collect();
+    carried_review_requests
+        .retain(|(aid, nid), _| aid != account_id || live_ids.contains(nid.as_str()));
+    mutation_epochs.retain(|(aid, nid), &mut ep| {
+        aid != account_id || ep > sync_started_mutation_seq || live_ids.contains(nid.as_str())
+    });
+
+    reconciled
+}
+
+pub(super) fn count_filtered(
+    buckets: &[AccountNotifications],
+    cfg: &ForgeCueConfig,
+) -> (usize, usize) {
+    let mut total = 0usize;
+    let mut unread = 0usize;
+    for b in buckets {
+        for n in &b.notifications {
+            if matches_base_filters(n, &cfg.filters)
+                && matches_detailed_filters(n, &cfg.filters, cfg.settings.detailed_notifications)
+            {
+                total += 1;
+                if n.unread {
+                    unread += 1;
+                }
+            }
+        }
+    }
+    (total, unread)
+}
