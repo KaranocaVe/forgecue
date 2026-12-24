@@ -20,16 +20,38 @@ FORGECUE_BUILD_PROFILE="$BUILD_PROFILE" FORGECUE_UNIVERSAL="$UNIVERSAL" "$ROOT_D
 
 echo "==> Step 2: Build native Swift macOS app ($BUILD_PROFILE, universal=$UNIVERSAL)..."
 cd "$ROOT_DIR/apps/macos"
-SWIFT_ARCH_ARGS=()
-if [[ "$UNIVERSAL" == "1" ]]; then
-  SWIFT_ARCH_ARGS=(--arch arm64 --arch x86_64)
-fi
+SWIFT_CFG_ARGS=()
 if [[ "$BUILD_PROFILE" == "release" ]]; then
-  swift build -c release ${SWIFT_ARCH_ARGS[@]+"${SWIFT_ARCH_ARGS[@]}"}
-  BIN_PATH="$(swift build -c release ${SWIFT_ARCH_ARGS[@]+"${SWIFT_ARCH_ARGS[@]}"} --show-bin-path)/ForgeCue"
+  SWIFT_CFG_ARGS=(-c release)
+fi
+
+if [[ "$UNIVERSAL" == "1" ]]; then
+  # Build each architecture separately and lipo-merge to avoid Xcode 16 SwiftPM's
+  # multi-arch XCBuild bug with local binaryTarget XCFrameworks. Copy each slice
+  # immediately so SwiftPM 6.4's shared `.build/out` directory cannot overwrite arm64.
+  UNIV_BIN_DIR="$ROOT_DIR/target/swift-universal-$BUILD_PROFILE"
+  rm -rf "$UNIV_BIN_DIR"
+  mkdir -p "$UNIV_BIN_DIR"
+
+  swift build ${SWIFT_CFG_ARGS[@]+"${SWIFT_CFG_ARGS[@]}"} --arch arm64
+  ARM_BIN_DIR="$(swift build ${SWIFT_CFG_ARGS[@]+"${SWIFT_CFG_ARGS[@]}"} --arch arm64 --show-bin-path)"
+  cp "$ARM_BIN_DIR/ForgeCue" "$UNIV_BIN_DIR/ForgeCue-arm64"
+  if [[ -d "$ARM_BIN_DIR/ForgeCueMacOS_ForgeCueAppCore.bundle" ]]; then
+    cp -R "$ARM_BIN_DIR/ForgeCueMacOS_ForgeCueAppCore.bundle" "$UNIV_BIN_DIR/"
+  fi
+
+  swift build ${SWIFT_CFG_ARGS[@]+"${SWIFT_CFG_ARGS[@]}"} --arch x86_64
+  X86_BIN_DIR="$(swift build ${SWIFT_CFG_ARGS[@]+"${SWIFT_CFG_ARGS[@]}"} --arch x86_64 --show-bin-path)"
+  cp "$X86_BIN_DIR/ForgeCue" "$UNIV_BIN_DIR/ForgeCue-x86_64"
+
+  BIN_PATH="$UNIV_BIN_DIR/ForgeCue"
+  lipo -create "$UNIV_BIN_DIR/ForgeCue-arm64" "$UNIV_BIN_DIR/ForgeCue-x86_64" -output "$BIN_PATH"
+  RES_BUNDLE="$UNIV_BIN_DIR/ForgeCueMacOS_ForgeCueAppCore.bundle"
 else
-  swift build ${SWIFT_ARCH_ARGS[@]+"${SWIFT_ARCH_ARGS[@]}"}
-  BIN_PATH="$(swift build ${SWIFT_ARCH_ARGS[@]+"${SWIFT_ARCH_ARGS[@]}"} --show-bin-path)/ForgeCue"
+  swift build ${SWIFT_CFG_ARGS[@]+"${SWIFT_CFG_ARGS[@]}"}
+  BIN_DIR="$(swift build ${SWIFT_CFG_ARGS[@]+"${SWIFT_CFG_ARGS[@]}"} --show-bin-path)"
+  BIN_PATH="$BIN_DIR/ForgeCue"
+  RES_BUNDLE="$BIN_DIR/ForgeCueMacOS_ForgeCueAppCore.bundle"
 fi
 
 echo "==> Step 3: Assemble ForgeCue.app bundle..."
@@ -44,7 +66,6 @@ if [[ "$BUILD_PROFILE" == "release" ]]; then
 fi
 
 # Copy SwiftPM resource bundle if generated alongside executable
-RES_BUNDLE="$(dirname "$BIN_PATH")/ForgeCueMacOS_ForgeCueAppCore.bundle"
 if [[ -d "$RES_BUNDLE" ]]; then
   cp -R "$RES_BUNDLE" "$APP_BUNDLE/Contents/Resources/"
 fi
