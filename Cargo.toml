@@ -17,8 +17,6 @@ edition = "2024"
 rust-version = "1.89"
 license = "MIT"
 repository = "https://github.com/forgecue/forgecue"
-homepage = "https://github.com/forgecue/forgecue"
-authors = ["ForgeCue Contributors"]
 
 [workspace.lints.rust]
 unsafe_code = "warn"

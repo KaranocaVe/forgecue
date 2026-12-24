@@ -1,0 +1,145 @@
+import Foundation
+import Testing
+@testable import ForgeCueFFI
+
+private final class RecordingObserver: FfiEventObserver, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _events: [FfiStateEvent] = []
+    private var _progress: [FfiSyncProgress] = []
+    private var _resyncs: [UInt64] = []
+
+    var events: [FfiStateEvent] {
+        lock.withLock { _events }
+    }
+
+    var progressUpdates: [FfiSyncProgress] {
+        lock.withLock { _progress }
+    }
+
+    var resyncs: [UInt64] {
+        lock.withLock { _resyncs }
+    }
+
+    func onEvent(event: FfiStateEvent) {
+        lock.withLock { _events.append(event) }
+    }
+
+    func onProgress(progress: FfiSyncProgress) {
+        lock.withLock { _progress.append(progress) }
+    }
+
+    func onResyncRequired(latestRevision: UInt64) {
+        lock.withLock { _resyncs.append(latestRevision) }
+    }
+}
+
+@Suite("Production FfiEngine Swift Integration Tests", .serialized)
+struct FfiEngineTests {
+    @Test("Full Engine lifecycle, config updates, events, power states, errors, and ARC cleanup")
+    func fullProductionFfiContract() async throws {
+        #expect(ffiContractVersion() == "0.1.0")
+        let baseline = activeFfiEngineCount()
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("forgecue-swift-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        do {
+            let engine = try FfiEngine(config: FfiEngineConfig(
+                storageDir: tempDir.path,
+                configPath: tempDir.appendingPathComponent("config.json").path,
+                inMemoryStorage: false,
+                inMemoryCredentials: true,
+                enableBackgroundScheduler: false
+            ))
+            #expect(activeFfiEngineCount() == baseline + 1)
+
+            let observer = RecordingObserver()
+            let sub = try await engine.subscribe(observer: observer)
+            #expect(sub.initialSnapshot().accounts.isEmpty)
+            #expect(sub.initialSnapshot().totalCount == 0)
+
+            try await engine.start()
+            #expect(engine.isRunning())
+
+            // Power & network hooks emit StatusChanged events
+            engine.notifyNetworkChange(online: false)
+            #expect(engine.snapshot().status == "offline")
+            engine.notifyNetworkChange(online: true)
+            engine.notifySystemSleep()
+            #expect(engine.snapshot().isPaused)
+            engine.notifySystemWake()
+            #expect(!engine.snapshot().isPaused)
+
+            // Search token validation across FFI
+            let canonical = try engine.validateSearchToken(raw: "ORG:ForgeCue")
+            #expect(canonical == "org:ForgeCue")
+            do {
+                _ = try engine.validateSearchToken(raw: "bad:value")
+                Issue.record("Expected InvalidInput for unsupported qualifier")
+            } catch let err as FfiError {
+                guard case .InvalidInput = err else {
+                    Issue.record("Unexpected FfiError: \(err)")
+                    return
+                }
+            }
+
+            // Config round-trip & strict validation
+            let rawConfig = engine.getConfigJson()
+            let updatedJson = rawConfig.replacingOccurrences(
+                of: "\"participating\": false",
+                with: "\"participating\": true"
+            )
+            let saved = try engine.updateConfigJson(jsonStr: updatedJson)
+            #expect(saved.contains("\"participating\": true"))
+            #expect(engine.configCheckJson().contains("\"valid\": true"))
+
+            // Wait briefly for observer events to flush
+            for _ in 0..<50 {
+                if observer.events.count >= 3 { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(observer.events.count >= 3)
+
+            // Cancellation token check
+            let cancelToken = FfiCancelToken()
+            #expect(!cancelToken.isCancelled())
+            cancelToken.cancel()
+            #expect(cancelToken.isCancelled())
+
+            sub.unsubscribe()
+            try await engine.shutdown()
+            #expect(!engine.isRunning())
+
+            // Rejects refresh after shutdown with NotRunning
+            do {
+                _ = try await engine.refresh(force: false, cancel: nil)
+                Issue.record("Expected NotRunning after shutdown")
+            } catch let err as FfiError {
+                guard case .NotRunning = err else {
+                    Issue.record("Expected NotRunning, got \(err)")
+                    return
+                }
+            }
+        }
+
+        // Verify ARC <-> Rust Arc dropped cleanly to zero
+        #expect(activeFfiEngineCount() == baseline)
+    }
+
+    @Test("MainActor async calls never deadlock")
+    @MainActor
+    func mainActorNonBlockingIntegration() async throws {
+        let engine = try FfiEngine(config: FfiEngineConfig(
+            storageDir: nil,
+            configPath: nil,
+            inMemoryStorage: true,
+            inMemoryCredentials: true,
+            enableBackgroundScheduler: false
+        ))
+        try await engine.start()
+        let snap = try await engine.refresh(force: false, cancel: nil)
+        #expect(snap.accounts.isEmpty)
+        try await engine.shutdown()
+    }
+}

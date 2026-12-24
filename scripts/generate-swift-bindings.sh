@@ -13,7 +13,9 @@ fi
 
 cd "$ROOT_DIR"
 
-echo "==> Building forgecue-ffi ($PROFILE)..."
+export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-15.0}"
+
+echo "==> Building forgecue-ffi ($PROFILE, MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET)..."
 cargo build -p forgecue-ffi "${CARGO_PROFILE_ARGS[@]}"
 
 LIB_DIR="$ROOT_DIR/target/$TARGET_SUBDIR"

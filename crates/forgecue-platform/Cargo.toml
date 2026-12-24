@@ -29,4 +29,4 @@ keyring = { workspace = true, features = ["apple-native"] }
 keyring = { workspace = true, features = ["windows-native"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-keyring = { workspace = true, features = ["sync-secret-service", "crypto-rust"] }
+keyring = { workspace = true, features = ["async-secret-service", "crypto-rust", "tokio"] }

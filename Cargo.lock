@@ -241,6 +241,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "async-executor"
+version = "1.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f426a31126c735126297bc5ea7a521263c9faff4f63ca415267ee625651c4f37"
+dependencies = [
+ "async-task",
+ "concurrent-queue",
+ "fastrand",
+ "futures-lite",
+ "pin-project-lite",
+ "slab",
+]
+
+[[package]]
+name = "async-fs"
+version = "2.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2f319ad0f5af5f8636ef319f7402fabb05ebb7aedcefe74dc62364280c24a7a6"
+dependencies = [
+ "async-lock",
+ "blocking",
+ "futures-lite",
+]
+
+[[package]]
 name = "async-io"
 version = "2.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1158,15 +1183,19 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 name = "forgecue"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "chrono",
  "forgecue-adapters",
  "forgecue-core",
  "forgecue-models",
  "forgecue-platform",
  "secrecy",
+ "serde_json",
  "tempfile",
  "tokio",
  "tokio-util",
  "tracing",
+ "url",
  "wiremock",
 ]
 
@@ -1206,6 +1235,7 @@ dependencies = [
  "forgecue-models",
  "forgecue-platform",
  "tokio",
+ "url",
 ]
 
 [[package]]
@@ -1258,6 +1288,7 @@ dependencies = [
 name = "forgecue-ffi"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "forgecue",
  "serde_json",
  "thiserror",
@@ -1265,6 +1296,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uniffi",
+ "url",
 ]
 
 [[package]]
@@ -2024,6 +2056,7 @@ dependencies = [
  "security-framework 2.11.1",
  "security-framework 3.7.0",
  "windows-sys 0.60.2",
+ "zbus",
  "zeroize",
 ]
 
@@ -3557,6 +3590,7 @@ dependencies = [
  "signal-hook-registry",
  "socket2",
  "tokio-macros",
+ "tracing",
  "windows-link 0.101.0",
 ]
 
@@ -4571,9 +4605,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bb97012beadd29e654708a0fdb4c84bc046f537aecfde2c3ee0a9e4b4d48c725"
 dependencies = [
  "async-broadcast",
+ "async-executor",
+ "async-fs",
+ "async-io",
+ "async-lock",
  "async-process",
  "async-recursion",
+ "async-task",
  "async-trait",
+ "blocking",
  "enumflags2",
  "event-listener",
  "futures-core",
@@ -4587,6 +4627,7 @@ dependencies = [
  "serde_repr",
  "sha1",
  "static_assertions",
+ "tokio",
  "tracing",
  "uds_windows",
  "windows-sys 0.52.0",
