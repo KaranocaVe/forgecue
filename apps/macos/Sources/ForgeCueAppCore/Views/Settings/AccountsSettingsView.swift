@@ -31,7 +31,7 @@ public struct AccountsSettingsView: View {
                     Text(L10n.t("empty.welcome.subtitle", language: lang))
                 } actions: {
                     Button(L10n.t("accounts.add_button", language: lang)) {
-                        store.presentingAddAccountForge = "github"
+                        store.presentAddAccountSheet(forge: "github", host: .settings)
                     }
                     .buttonStyle(.borderedProminent)
                 }
@@ -136,10 +136,10 @@ public struct AccountsSettingsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                     Menu(L10n.t("accounts.add_button", language: lang)) {
-                        Button("GitHub") { store.presentingAddAccountForge = "github" }
-                        Button("GitLab") { store.presentingAddAccountForge = "gitlab" }
-                        Button("Gitea / Forgejo / Codeberg") { store.presentingAddAccountForge = "gitea" }
-                        Button("Bitbucket Cloud") { store.presentingAddAccountForge = "bitbucket" }
+                        Button("GitHub") { store.presentAddAccountSheet(forge: "github", host: .settings) }
+                        Button("GitLab") { store.presentAddAccountSheet(forge: "gitlab", host: .settings) }
+                        Button("Gitea / Forgejo / Codeberg") { store.presentAddAccountSheet(forge: "gitea", host: .settings) }
+                        Button("Bitbucket Cloud") { store.presentAddAccountSheet(forge: "bitbucket", host: .settings) }
                     }
                     .fixedSize()
                 }
@@ -244,7 +244,7 @@ public struct AccountsSettingsView: View {
 
                         if hasBadCreds {
                             Button(L10n.t("accounts.reauthenticate", language: lang)) {
-                                store.presentingAddAccountForge = account.forge
+                                store.presentAddAccountSheet(forge: account.forge, host: .settings)
                             }
                             .buttonStyle(.borderedProminent)
                         }

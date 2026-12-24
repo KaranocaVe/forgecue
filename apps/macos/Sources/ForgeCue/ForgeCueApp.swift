@@ -224,20 +224,34 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    func applicationWillTerminate(_ notification: Notification) {
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         for obs in windowObservers {
             NotificationCenter.default.removeObserver(obs)
         }
         windowObservers.removeAll()
 
-        if let store = Self.sharedStore {
-            let sem = DispatchSemaphore(value: 0)
-            Task { @MainActor in
-                await store.shutdown()
-                sem.signal()
-            }
-            _ = sem.wait(timeout: .now() + .seconds(2))
+        guard let store = Self.sharedStore else {
+            return .terminateNow
         }
+
+        Task { @MainActor in
+            var replied = false
+            let finish = {
+                guard !replied else { return }
+                replied = true
+                sender.reply(toApplicationShouldTerminate: true)
+            }
+
+            let timeoutTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(1500))
+                finish()
+            }
+
+            await store.shutdown()
+            timeoutTask.cancel()
+            finish()
+        }
+        return .terminateLater
     }
 
     static func promoteToRegularAndActivate() {

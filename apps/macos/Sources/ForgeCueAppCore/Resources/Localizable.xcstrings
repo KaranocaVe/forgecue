@@ -1599,6 +1599,38 @@
         }
       }
     },
+    "error.action_forbidden.desc": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The forge rejected this action. Check your token permissions or repository access."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "托管平台拒绝了此操作，请检查令牌权限或仓库访问权限。"
+          }
+        }
+      }
+    },
+    "error.action_forbidden.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action Denied"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作被拒绝"
+          }
+        }
+      }
+    },
     "error.bad_credentials.desc": {
       "extractionState": "manual",
       "localizations": {
@@ -1629,6 +1661,166 @@
           "stringUnit": {
             "state": "translated",
             "value": "凭据无效或已过期"
+          }
+        }
+      }
+    },
+    "error.cancelled.desc": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The request was cancelled before it completed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求在完成前已被取消。"
+          }
+        }
+      }
+    },
+    "error.cancelled.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Operation Cancelled"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作已取消"
+          }
+        }
+      }
+    },
+    "error.config_invalid.desc": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The configuration file contains invalid JSON or unsupported values."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置文件包含无效的 JSON 或不受支持的值。"
+          }
+        }
+      }
+    },
+    "error.config_invalid.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid Configuration"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置文件无效"
+          }
+        }
+      }
+    },
+    "error.config_read_only.desc": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings cannot be saved because the configuration file is read-only."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置文件为只读状态，无法保存更改。"
+          }
+        }
+      }
+    },
+    "error.config_read_only.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configuration Is Read-Only"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置为只读"
+          }
+        }
+      }
+    },
+    "error.credential_store_unavailable.desc": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ForgeCue could not access macOS Keychain to read or save credentials."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ForgeCue 无法访问 macOS 钥匙串以读取或保存凭据。"
+          }
+        }
+      }
+    },
+    "error.credential_store_unavailable.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keychain Unavailable"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "钥匙串不可用"
+          }
+        }
+      }
+    },
+    "error.ip_allowlist.desc": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your organization's IP allowlist blocked this request from your current network."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所在组织的 IP 白名单阻止了当前网络的访问请求。"
+          }
+        }
+      }
+    },
+    "error.ip_allowlist.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IP Allowlist Restricted"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "受 IP 白名单限制"
           }
         }
       }
@@ -1701,6 +1893,70 @@
         }
       }
     },
+    "error.not_found.desc": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The requested notification or resource no longer exists or is inaccessible."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求的通知或资源已不存在或无权访问。"
+          }
+        }
+      }
+    },
+    "error.not_found.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not Found"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到资源"
+          }
+        }
+      }
+    },
+    "error.not_running.desc": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The ForgeCue notification engine is stopped. Reopen the app to reconnect."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ForgeCue 通知引擎已停止，请重新打开应用以恢复连接。"
+          }
+        }
+      }
+    },
+    "error.not_running.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine Not Running"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "核心引擎未运行"
+          }
+        }
+      }
+    },
     "error.offline.desc": {
       "extractionState": "manual",
       "localizations": {
@@ -1731,6 +1987,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "网络已断开"
+          }
+        }
+      }
+    },
+    "error.persistence.desc": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ForgeCue encountered an error reading or writing local cache storage."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ForgeCue 读写本地缓存数据库时发生错误。"
+          }
+        }
+      }
+    },
+    "error.persistence.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local Storage Error"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地存储错误"
           }
         }
       }
@@ -1833,6 +2121,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "同步失败"
+          }
+        }
+      }
+    },
+    "error.unsupported_capability.desc": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Git forge or server version does not support the requested operation."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该 Git 托管平台或服务器版本不支持此操作。"
+          }
+        }
+      }
+    },
+    "error.unsupported_capability.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported by Forge"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前平台不支持"
+          }
+        }
+      }
+    },
+    "error.validation.desc": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Please verify the hostname, credentials, or filter syntax and try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请检查主机名、凭据或过滤语法后重试。"
+          }
+        }
+      }
+    },
+    "error.validation.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid Input"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入无效"
           }
         }
       }
@@ -2275,6 +2627,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "待处理"
+          }
+        }
+      }
+    },
+    "issue_status.unknown": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知"
           }
         }
       }
@@ -3775,6 +4143,54 @@
         }
       }
     },
+    "review.commented": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Commented"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已评论"
+          }
+        }
+      }
+    },
+    "review.dismissed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dismissed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已驳回"
+          }
+        }
+      }
+    },
+    "review.pending": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pending"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待提交"
+          }
+        }
+      }
+    },
     "review.review_required": {
       "extractionState": "manual",
       "localizations": {
@@ -5050,6 +5466,22 @@
         }
       }
     },
+    "state.action_required": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action Required"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要处理"
+          }
+        }
+      }
+    },
     "state.answered": {
       "extractionState": "manual",
       "localizations": {
@@ -5169,6 +5601,22 @@
         }
       }
     },
+    "state.in_progress": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Progress"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "进行中"
+          }
+        }
+      }
+    },
     "state.merge_queue": {
       "extractionState": "manual",
       "localizations": {
@@ -5254,6 +5702,54 @@
         }
       }
     },
+    "state.outdated": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outdated"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已过时"
+          }
+        }
+      }
+    },
+    "state.pending": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pending"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待处理"
+          }
+        }
+      }
+    },
+    "state.queued": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Queued"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "排队中"
+          }
+        }
+      }
+    },
     "state.reopened": {
       "extractionState": "manual",
       "localizations": {
@@ -5267,6 +5763,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "重新打开"
+          }
+        }
+      }
+    },
+    "state.requested": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requested"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已请求"
           }
         }
       }
@@ -5305,6 +5817,22 @@
         }
       }
     },
+    "state.stale": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stale"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已陈旧"
+          }
+        }
+      }
+    },
     "state.success": {
       "extractionState": "manual",
       "localizations": {
@@ -5318,6 +5846,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "已通过"
+          }
+        }
+      }
+    },
+    "state.timed_out": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Timed Out"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已超时"
+          }
+        }
+      }
+    },
+    "state.waiting": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待审批"
           }
         }
       }
@@ -5709,6 +6269,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "机器人"
+          }
+        }
+      }
+    },
+    "user_type.enterpriseuseraccount": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enterprise User"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "企业用户"
           }
         }
       }

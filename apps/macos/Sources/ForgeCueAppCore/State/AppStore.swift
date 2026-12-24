@@ -69,6 +69,12 @@ public enum PopoverScope: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Target window that owns the active Add Account modal sheet (prevents simultaneous sheets).
+public enum AddAccountSheetHost: Equatable, Sendable {
+    case mainWindow
+    case settings
+}
+
 /// Fixed macOS Settings window panes (`settings.md › Desktop (macOS)` — `TabView` in `Settings` scene).
 public enum SettingsPane: String, CaseIterable, Identifiable, Sendable {
     case general
@@ -145,6 +151,7 @@ public final class AppStore {
 
     // Add Account modal sheet & OAuth Device Flow state
     public var presentingAddAccountForge: String?
+    public var addAccountSheetHost: AddAccountSheetHost?
     public var activeDeviceFlow: FfiDeviceFlowSession?
     public var deviceFlowPolling: Bool = false
 
@@ -213,7 +220,7 @@ public final class AppStore {
         PresentationMapping.menuBarPresentation(
             status: snapshot.status,
             isOnline: snapshot.isOnline,
-            totalCount: snapshot.totalCount,
+            unreadCount: snapshot.unreadCount,
             showCount: config.platform.showNotificationsCountInTray,
             useUnreadActiveIcon: config.platform.useUnreadActiveIcon,
             language: effectiveLanguage
@@ -268,6 +275,20 @@ public final class AppStore {
             selectedSettingsPane = pane
         }
         onOpenSettings?(pane)
+    }
+
+    public func presentAddAccountSheet(forge: String = "github", host: AddAccountSheetHost) {
+        if host == .settings {
+            openSettings(pane: .accounts)
+        }
+        addAccountSheetHost = host
+        presentingAddAccountForge = forge
+    }
+
+    public func dismissAddAccountSheet() {
+        cancelDeviceFlow()
+        presentingAddAccountForge = nil
+        addAccountSheetHost = nil
     }
 
     // MARK: - Engine Lifecycle
@@ -436,8 +457,11 @@ public final class AppStore {
                     || $0.subjectType == "CheckSuite"
                     || $0.subjectType == "WorkflowRun"
                     || $0.subjectType == "RepositoryVulnerabilityAlert"
+                    || $0.subjectType == "RepositoryDependabotAlertsThread"
                     || $0.subjectType == "RepositoryAdvisory"
-                    || $0.checksTotal > 0
+                    || $0.checksFailed > 0
+                    || $0.checksStatus == "failure"
+                    || $0.checksStatus == "pending"
             }
         }
 
@@ -546,12 +570,13 @@ public final class AppStore {
 
     public func openNotification(accountId: String, notificationId: String) async {
         do {
-            let link = try await engine.openNotification(
+            // Core resolves the referrer-tagged URL, opens it via SystemUrlOpener honoring
+            // `openLinks` (foreground/background), and marks it read/done per settings.
+            _ = try await engine.openNotification(
                 accountId: accountId,
                 notificationId: notificationId,
                 cancel: nil
             )
-            openExternalUrl(link)
             refreshSnapshotFromCore()
         } catch {
             self.lastErrorMessage = error.localizedDescription
@@ -632,6 +657,7 @@ public final class AppStore {
             cancel: nil
         )
         presentingAddAccountForge = nil
+        addAccountSheetHost = nil
         await refreshNow(force: true)
     }
 
@@ -651,6 +677,7 @@ public final class AppStore {
             cancel: nil
         )
         presentingAddAccountForge = nil
+        addAccountSheetHost = nil
         await refreshNow(force: true)
     }
 
@@ -702,6 +729,7 @@ public final class AppStore {
                     self.activeDeviceFlow = nil
                     self.deviceFlowPolling = false
                     self.presentingAddAccountForge = nil
+                    self.addAccountSheetHost = nil
                     await self.refreshNow(force: true)
                     return
                 }

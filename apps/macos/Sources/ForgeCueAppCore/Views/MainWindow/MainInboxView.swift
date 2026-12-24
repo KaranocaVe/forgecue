@@ -13,6 +13,7 @@ import SwiftUI
 ///   and capsule SSO/error banners (`19_mail_reduce-junk-mail`).
 public struct MainInboxView: View {
     @Bindable var store: AppStore
+    @State private var isSearchPresented: Bool = false
 
     public init(store: AppStore) {
         self.store = store
@@ -34,9 +35,13 @@ public struct MainInboxView: View {
         .navigationSubtitle(store.currentWindowSubtitle(language: lang))
         .searchable(
             text: $store.searchText,
+            isPresented: $isSearchPresented,
             placement: .toolbar,
             prompt: L10n.t("search.placeholder", language: lang)
         )
+        .onChange(of: store.searchFocusRequestToken) { _, _ in
+            isSearchPresented = true
+        }
         .toolbar {
             // Group 1: Inbox Sync, Filter & View Controls (`05_mail_search` cadence)
             ToolbarItemGroup(placement: .navigation) {
@@ -189,8 +194,7 @@ public struct MainInboxView: View {
                     Divider()
 
                     Button {
-                        store.openSettings(pane: .accounts)
-                        store.presentingAddAccountForge = "github"
+                        store.presentAddAccountSheet(forge: "github", host: .settings)
                     } label: {
                         Label(L10n.t("accounts.add_button", language: lang), systemImage: "person.badge.plus")
                     }
@@ -208,8 +212,8 @@ public struct MainInboxView: View {
         }
         .sheet(
             isPresented: Binding(
-                get: { store.presentingAddAccountForge != nil },
-                set: { if !$0 { store.cancelDeviceFlow(); store.presentingAddAccountForge = nil } }
+                get: { store.presentingAddAccountForge != nil && store.addAccountSheetHost == .mainWindow },
+                set: { if !$0 { store.dismissAddAccountSheet() } }
             )
         ) {
             AddAccountSheet(
@@ -364,7 +368,7 @@ public struct MainInboxView: View {
                 Text(L10n.t("empty.welcome.subtitle", language: lang))
             } actions: {
                 Button(L10n.t("accounts.add_button", language: lang)) {
-                    store.presentingAddAccountForge = "github"
+                    store.presentAddAccountSheet(forge: "github", host: .mainWindow)
                 }
                 .buttonStyle(.borderedProminent)
             }

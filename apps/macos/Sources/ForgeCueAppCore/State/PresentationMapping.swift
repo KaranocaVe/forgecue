@@ -21,7 +21,7 @@ public enum PresentationMapping {
     public static func menuBarPresentation(
         status: String,
         isOnline: Bool,
-        totalCount: UInt64,
+        unreadCount: UInt64,
         showCount: Bool,
         useUnreadActiveIcon: Bool,
         language: AppLanguage = .english
@@ -42,17 +42,17 @@ public enum PresentationMapping {
                 accessibilityDescription: L10n.t("menubar.a11y.error", language: language)
             )
         }
-        let title = (showCount && totalCount > 0) ? "\(totalCount)" : ""
-        if totalCount > 0 && useUnreadActiveIcon {
+        let title = (showCount && unreadCount > 0) ? "\(unreadCount)" : ""
+        if unreadCount > 0 && useUnreadActiveIcon {
             return MenuBarPresentation(
                 symbolName: "bell.badge.fill",
                 titleText: title,
                 hasUnreadAccent: true,
-                accessibilityDescription: L10n.f("menubar.a11y.unread_count", language: language, Int(totalCount))
+                accessibilityDescription: L10n.f("menubar.a11y.unread_count", language: language, Int(unreadCount))
             )
         }
-        let desc = totalCount > 0
-            ? L10n.f("menubar.a11y.unread_count", language: language, Int(totalCount))
+        let desc = unreadCount > 0
+            ? L10n.f("menubar.a11y.unread_count", language: language, Int(unreadCount))
             : L10n.t("menubar.a11y.idle", language: language)
         return MenuBarPresentation(
             symbolName: "bell",

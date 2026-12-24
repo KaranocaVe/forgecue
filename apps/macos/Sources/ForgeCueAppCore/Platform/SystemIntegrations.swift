@@ -246,6 +246,22 @@ public enum UpdateAvailability {
     }
 }
 
+private final class OnlineTransitionTracker: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lastOnline: Bool?
+
+    func shouldNotify(online: Bool) -> Bool {
+        lock.withLock {
+            let prev = lastOnline
+            lastOnline = online
+            if prev == nil {
+                return !online
+            }
+            return prev != online
+        }
+    }
+}
+
 /// Bridges macOS sleep/wake (`NSWorkspace`) and network connectivity (`NWPathMonitor`)
 /// directly into Rust Core lifecycle APIs.
 @MainActor
@@ -253,6 +269,7 @@ public final class SystemLifecycleBridge {
     private var observers: [NSObjectProtocol] = []
     private let pathMonitor = NWPathMonitor()
     private let monitorQueue = DispatchQueue(label: "io.forgecue.network-monitor")
+    private let onlineTracker = OnlineTransitionTracker()
 
     public init() {}
 
@@ -275,8 +292,12 @@ public final class SystemLifecycleBridge {
             nc.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { _ in onWake() }
         )
 
+        let tracker = self.onlineTracker
         pathMonitor.pathUpdateHandler = { path in
-            onNetworkChange(path.status == .satisfied)
+            let online = (path.status == .satisfied)
+            if tracker.shouldNotify(online: online) {
+                onNetworkChange(online)
+            }
         }
         pathMonitor.start(queue: monitorQueue)
     }
@@ -375,14 +396,15 @@ public final class GlobalHotKeyManager {
     }
 
     private func macKeyCode(for key: String) -> UInt32? {
+        let normalized = key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let table: [String: UInt32] = [
             "A": 0x00, "S": 0x01, "D": 0x02, "F": 0x03, "H": 0x04, "G": 0x05, "Z": 0x06,
             "X": 0x07, "C": 0x08, "V": 0x09, "B": 0x0B, "Q": 0x0C, "W": 0x0D, "E": 0x0E,
             "R": 0x0F, "Y": 0x10, "T": 0x11, "1": 0x12, "2": 0x13, "3": 0x14, "4": 0x15,
             "6": 0x16, "5": 0x17, "9": 0x19, "7": 0x1A, "8": 0x1C, "0": 0x1D, "O": 0x1F,
             "U": 0x20, "I": 0x22, "P": 0x23, "L": 0x25, "J": 0x26, "K": 0x28, "N": 0x2D,
-            "M": 0x2E, "Space": 0x31, "Tab": 0x30,
+            "M": 0x2E, "SPACE": 0x31, "TAB": 0x30,
         ]
-        return table[key]
+        return table[normalized]
     }
 }

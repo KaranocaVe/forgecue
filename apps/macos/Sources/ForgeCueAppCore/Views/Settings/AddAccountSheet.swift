@@ -124,8 +124,7 @@ public struct AddAccountSheet: View {
             // Standard macOS sheet footer: Cancel (Esc) + single prominent CTA (Return)
             HStack {
                 Button(L10n.t("action.cancel", language: lang), role: .cancel) {
-                    store.cancelDeviceFlow()
-                    store.presentingAddAccountForge = nil
+                    store.dismissAddAccountSheet()
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction)

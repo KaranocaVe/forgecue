@@ -231,9 +231,14 @@ public struct NotificationDetailView: View {
     }
 
     private var shouldShowReviewBanner: Bool {
-        notification.reviewDecision != nil
-            || notification.reason == "review_requested"
-            || notification.reason == "approval_requested"
+        if notification.reviewDecision != nil {
+            return true
+        }
+        guard notification.reason == "review_requested" || notification.reason == "approval_requested" else {
+            return false
+        }
+        let st = notification.state?.lowercased()
+        return st == nil || st == "open" || st == "draft" || st == "reopened"
     }
 
     private func reviewCalloutCard(lang: AppLanguage) -> some View {
@@ -363,7 +368,7 @@ public struct NotificationDetailView: View {
                         Spacer()
 
                         if let state = reviewer.state {
-                            Text(state.replacingOccurrences(of: "_", with: " ").capitalized)
+                            Text(L10n.reviewStateLabel(state, language: lang))
                                 .font(.subheadline)
                                 .foregroundStyle(reviewerStateColor(state))
                         }

@@ -31,8 +31,7 @@ public struct ForgeCueCommands: Commands {
             .keyboardShortcut("1", modifiers: .command)
 
             Button(L10n.t("accounts.add_button", language: lang)) {
-                openSettingsWindow(.accounts)
-                store.presentingAddAccountForge = "github"
+                store.presentAddAccountSheet(forge: "github", host: .settings)
             }
             .keyboardShortcut("n", modifiers: [.command, .shift])
         }

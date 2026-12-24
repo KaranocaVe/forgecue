@@ -341,8 +341,7 @@ public struct MenuBarInboxView: View {
                 Text(L10n.t("empty.welcome.subtitle", language: lang))
             } actions: {
                 Button(L10n.t("accounts.add_button", language: lang)) {
-                    store.openSettings(pane: .accounts)
-                    store.presentingAddAccountForge = "github"
+                    store.presentAddAccountSheet(forge: "github", host: .settings)
                 }
                 .buttonStyle(.borderedProminent)
             }

@@ -99,34 +99,69 @@ public enum L10n {
     }
 
     public static func reasonTitle(_ code: String, language: AppLanguage) -> String {
-        t("reason.\(code)", language: language)
+        let key = "reason.\(code)"
+        let val = t(key, language: language)
+        return val == key ? t("reason.other", language: language) : val
     }
 
     public static func errorTitle(_ kind: String, language: AppLanguage) -> String {
-        t("error.\(kind.lowercased()).title", language: language)
+        let key = "error.\(kind.lowercased()).title"
+        let val = t(key, language: language)
+        return val == key ? t("error.unknown.title", language: language) : val
     }
 
     public static func errorDescription(_ kind: String, language: AppLanguage) -> String {
-        t("error.\(kind.lowercased()).desc", language: language)
+        let key = "error.\(kind.lowercased()).desc"
+        let val = t(key, language: language)
+        return val == key ? t("error.unknown.desc", language: language) : val
     }
 
     public static func subjectTypeLabel(_ type: String, language: AppLanguage) -> String {
-        t("subject.\(type)", language: language)
+        let key = "subject.\(type)"
+        let val = t(key, language: language)
+        return val == key ? t("subject.Other", language: language) : val
     }
 
     public static func stateLabel(_ state: String, language: AppLanguage) -> String {
-        t("state.\(state.lowercased())", language: language)
+        let normalized: String
+        switch state.lowercased() {
+        case "notplanned": normalized = "not_planned"
+        case "mergequeue": normalized = "merge_queue"
+        case let other: normalized = other
+        }
+        let key = "state.\(normalized)"
+        let val = t(key, language: language)
+        return val == key ? t("state.other", language: language) : val
     }
 
     public static func issueStatusLabel(_ status: String, language: AppLanguage) -> String {
-        t("issue_status.\(status.lowercased())", language: language)
+        let normalized: String
+        switch status.lowercased() {
+        case "inprogress": normalized = "in_progress"
+        case "inreview": normalized = "in_review"
+        case "notplanned": normalized = "not_planned"
+        case let other: normalized = other
+        }
+        let key = "issue_status.\(normalized)"
+        let val = t(key, language: language)
+        return val == key ? t("issue_status.other", language: language) : val
     }
 
     public static func userTypeLabel(_ kind: String, language: AppLanguage) -> String {
-        t("user_type.\(kind.lowercased())", language: language)
+        let key = "user_type.\(kind.lowercased())"
+        let val = t(key, language: language)
+        return val == key ? t("user_type.other", language: language) : val
     }
 
     public static func reviewRequestLabel(_ kind: String, language: AppLanguage) -> String {
-        t("review_request.\(kind.lowercased())", language: language)
+        let key = "review_request.\(kind.lowercased())"
+        let val = t(key, language: language)
+        return val == key ? t("review_request.other", language: language) : val
+    }
+
+    public static func reviewStateLabel(_ state: String, language: AppLanguage) -> String {
+        let key = "review.\(state.lowercased())"
+        let val = t(key, language: language)
+        return val == key ? state.replacingOccurrences(of: "_", with: " ").capitalized : val
     }
 }

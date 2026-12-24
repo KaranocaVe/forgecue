@@ -26,6 +26,29 @@ struct ForgeCueAppTests {
         #expect(L10n.f("inbox.subtitle_counts", language: .simplifiedChinese, 12, 5) == "12 条通知，5 条未读")
         #expect(L10n.f("menubar.a11y.unread_count", language: .english, 7) == "ForgeCue, 7 Unread Notifications")
         #expect(L10n.f("menubar.a11y.unread_count", language: .simplifiedChinese, 7) == "ForgeCue，7 条未读通知")
+
+        // Verify ALL 17 Core ErrorKinds localize cleanly in both English and Simplified Chinese
+        let allErrorKinds = [
+            "BAD_CREDENTIALS", "MISSING_SCOPES", "RATE_LIMITED", "NETWORK", "OFFLINE",
+            "ACTION_FORBIDDEN", "IP_ALLOWLIST", "NOT_FOUND", "VALIDATION",
+            "CREDENTIAL_STORE_UNAVAILABLE", "PERSISTENCE", "CONFIG_INVALID",
+            "CONFIG_READ_ONLY", "UNSUPPORTED_CAPABILITY", "CANCELLED", "NOT_RUNNING", "UNKNOWN",
+        ]
+        for kind in allErrorKinds {
+            for lang in [AppLanguage.english, AppLanguage.simplifiedChinese] {
+                let title = L10n.errorTitle(kind, language: lang)
+                let desc = L10n.errorDescription(kind, language: lang)
+                #expect(!title.hasPrefix("error."), "Missing localized title for \(kind) (\(lang))")
+                #expect(!desc.hasPrefix("error."), "Missing localized desc for \(kind) (\(lang))")
+            }
+        }
+
+        // Verify snake_case & legacy FFI state/review labels localize without raw keys
+        #expect(L10n.stateLabel("not_planned", language: .simplifiedChinese) == "不计划处理")
+        #expect(L10n.stateLabel("notplanned", language: .simplifiedChinese) == "不计划处理")
+        #expect(L10n.stateLabel("waiting", language: .simplifiedChinese) == "等待审批")
+        #expect(L10n.reviewStateLabel("approved", language: .simplifiedChinese) == "已批准")
+        #expect(L10n.reviewStateLabel("commented", language: .simplifiedChinese) == "已评论")
     }
 
     @Test("Menu bar presentation follows Offline > Error > Unread > Idle priority with accessibility copy")
@@ -33,7 +56,7 @@ struct ForgeCueAppTests {
         let offline = PresentationMapping.menuBarPresentation(
             status: "success",
             isOnline: false,
-            totalCount: 5,
+            unreadCount: 5,
             showCount: true,
             useUnreadActiveIcon: true
         )
@@ -44,7 +67,7 @@ struct ForgeCueAppTests {
         let err = PresentationMapping.menuBarPresentation(
             status: "error",
             isOnline: true,
-            totalCount: 3,
+            unreadCount: 3,
             showCount: true,
             useUnreadActiveIcon: true
         )
@@ -54,7 +77,7 @@ struct ForgeCueAppTests {
         let unread = PresentationMapping.menuBarPresentation(
             status: "success",
             isOnline: true,
-            totalCount: 12,
+            unreadCount: 12,
             showCount: true,
             useUnreadActiveIcon: true
         )
@@ -65,7 +88,7 @@ struct ForgeCueAppTests {
         let idle = PresentationMapping.menuBarPresentation(
             status: "success",
             isOnline: true,
-            totalCount: 0,
+            unreadCount: 0,
             showCount: true,
             useUnreadActiveIcon: true
         )
@@ -157,9 +180,17 @@ struct ForgeCueAppTests {
         store.updateConfig { $0.ui.language = "zh-Hans" }
         #expect(store.effectiveLanguage == .simplifiedChinese)
 
-        // Settings pane routing
+        // Settings pane routing & single-host Add Account sheet targeting
         store.openSettings(pane: .accounts)
         #expect(store.selectedSettingsPane == .accounts)
+
+        store.presentAddAccountSheet(forge: "gitlab", host: .settings)
+        #expect(store.presentingAddAccountForge == "gitlab")
+        #expect(store.addAccountSheetHost == .settings)
+
+        store.dismissAddAccountSheet()
+        #expect(store.presentingAddAccountForge == nil)
+        #expect(store.addAccountSheetHost == nil)
 
         store.clearAllFilters()
         #expect(!store.hasActiveFilters)

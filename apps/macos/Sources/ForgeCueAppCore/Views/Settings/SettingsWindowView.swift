@@ -54,8 +54,8 @@ public struct SettingsWindowView: View {
         }
         .sheet(
             isPresented: Binding(
-                get: { store.presentingAddAccountForge != nil },
-                set: { if !$0 { store.cancelDeviceFlow(); store.presentingAddAccountForge = nil } }
+                get: { store.presentingAddAccountForge != nil && store.addAccountSheetHost == .settings },
+                set: { if !$0 { store.dismissAddAccountSheet() } }
             )
         ) {
             AddAccountSheet(
@@ -293,11 +293,6 @@ public struct NotificationsSettingsPane: View {
                 Toggle(L10n.t("settings.unread_active_icon", language: lang), isOn: Binding(
                     get: { store.config.platform.useUnreadActiveIcon },
                     set: { v in store.updateConfig { $0.platform.useUnreadActiveIcon = v } }
-                ))
-
-                Toggle(L10n.t("settings.keep_popover_open", language: lang), isOn: Binding(
-                    get: { store.config.platform.keepWindowOnBlur },
-                    set: { v in store.updateConfig { $0.platform.keepWindowOnBlur = v } }
                 ))
             }
             .disabled(readOnly)
