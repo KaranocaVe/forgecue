@@ -1,0 +1,50 @@
+# Rust
+/target/
+**/*.rs.bk
+*.pdb
+
+# Cargo / Benchmarks
+/target-*/
+flamegraph.svg
+perf.data*
+
+# Swift / Xcode / macOS
+.build/
+.swiftpm/
+DerivedData/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+*.xcuserstate
+*.dSYM/
+*.dSYM.zip
+*.dmg
+*.app
+*.xcframework/
+bindings/swift/Sources/ForgeCueFFI/Generated/
+bindings/swift/Sources/ForgeCueFFI/libforgecue_ffi.*
+apps/macos/.build/
+apps/macos/build/
+
+# OS & Editors
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+*.swo
+*~
+
+# Local env & test artifacts
+.env
+.env.local
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+coverage/
+lcov.info
+dist/
