@@ -1,10 +1,12 @@
 //! Stateful notification engine, SQLite persistence, configuration service, and state/event bus.
 
 pub mod config_service;
+pub mod engine;
 pub mod state;
 pub mod storage;
 
 pub use config_service::{ConfigCheckReport, ConfigService};
+pub use engine::{BulkActionReport, CoreEngine, CoreEngineOptions};
 pub use forgecue_models::DOMAIN_SCHEMA_VERSION;
 pub use state::{DEFAULT_EVENT_CHANNEL_CAPACITY, EventSubscription, StateStore};
 pub use storage::{LATEST_DB_SCHEMA_VERSION, Storage, SyncCheckpoint};
