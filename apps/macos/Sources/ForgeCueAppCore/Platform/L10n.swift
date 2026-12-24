@@ -2,7 +2,7 @@ import ForgeCueFFI
 import Foundation
 
 /// Runtime-switchable localization helper backed by Apple's Xcode String Catalog
-/// (`Localizable.xcstrings` -> `en.lproj` & `zh-Hans.lproj` in `Bundle.module`).
+/// (`Localizable.xcstrings` -> `en.lproj` & `zh-Hans.lproj` in `ForgeCueMacOS_ForgeCueAppCore.bundle`).
 ///
 /// Rust Core emits structured error, reason, state, and subject identifiers;
 /// the native macOS layer resolves all user-facing copy here with cached bundles & locales.
@@ -58,11 +58,44 @@ public enum L10n {
         let strings: [String: Entry]
     }
 
+    private final class BundleToken {}
+
+    /// Crash-proof resource bundle resolver for both `.app/Contents/Resources/` bundles
+    /// (signed/distributed macOS apps) and `swift test` / CLI build directories.
+    ///
+    /// SwiftPM's auto-generated `Bundle.module` only inspects `Bundle.main.bundleURL` (the
+    /// `.app` root, which breaks Apple code signing) and the hardcoded build-machine path,
+    /// crashing with `fatalError` whenever a packaged `.app` runs on another machine.
+    public static let resourceBundle: Bundle = {
+        let bundleName = "ForgeCueMacOS_ForgeCueAppCore.bundle"
+        let classBundle = Bundle(for: BundleToken.self)
+        let candidates: [URL?] = [
+            // 1. Standard signed/notarized macOS app bundle: ForgeCue.app/Contents/Resources/
+            Bundle.main.resourceURL?.appendingPathComponent(bundleName),
+            // 2. Direct binary / .app root fallback
+            Bundle.main.bundleURL.appendingPathComponent(bundleName),
+            // 3. XCTest / Swift Testing bundle resources & sibling build products dir
+            classBundle.resourceURL?.appendingPathComponent(bundleName),
+            classBundle.bundleURL.appendingPathComponent(bundleName),
+            classBundle.bundleURL.deletingLastPathComponent().appendingPathComponent(bundleName),
+            Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent(bundleName),
+        ]
+        for candidate in candidates.compactMap({ $0 }) {
+            if let bundle = Bundle(url: candidate) {
+                return bundle
+            }
+        }
+        if let loaded = Bundle.allBundles.first(where: { $0.bundleURL.lastPathComponent == bundleName }) {
+            return loaded
+        }
+        return Bundle.main
+    }()
+
     /// Cached per-language `.lproj` bundles so repeated UI renders avoid per-call filesystem hits.
     private static let languageBundles: [String: Bundle] = {
         var map: [String: Bundle] = [:]
         for code in ["en", "zh-Hans"] {
-            if let path = Bundle.module.path(forResource: code, ofType: "lproj"),
+            if let path = resourceBundle.path(forResource: code, ofType: "lproj"),
                let bundle = Bundle(path: path)
             {
                 map[code] = bundle
@@ -72,7 +105,7 @@ public enum L10n {
     }()
 
     private static let rawCatalog: [String: [String: String]] = {
-        guard let url = Bundle.module.url(forResource: "Localizable", withExtension: "xcstrings"),
+        guard let url = resourceBundle.url(forResource: "Localizable", withExtension: "xcstrings"),
               let data = try? Data(contentsOf: url),
               let parsed = try? JSONDecoder().decode(StringCatalog.self, from: data)
         else {
@@ -105,7 +138,7 @@ public enum L10n {
         if let val = rawCatalog[key]?[langCode] ?? rawCatalog[key]?["en"] {
             return val
         }
-        return NSLocalizedString(key, tableName: "Localizable", bundle: .module, comment: "")
+        return NSLocalizedString(key, tableName: "Localizable", bundle: resourceBundle, comment: "")
     }
 
     public static func f(_ key: String, language: AppLanguage, _ args: CVarArg...) -> String {

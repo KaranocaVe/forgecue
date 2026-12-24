@@ -87,9 +87,12 @@ fi
 cp "$ROOT_DIR/LICENSE" "$APP_BUNDLE/Contents/Resources/LICENSE"
 cp "$ROOT_DIR/THIRD_PARTY_NOTICES.md" "$APP_BUNDLE/Contents/Resources/THIRD_PARTY_NOTICES.md"
 
-# Copy SwiftPM resource bundle if generated alongside executable
+# Copy SwiftPM resource bundle into standard Contents/Resources/ (resolved by L10n.resourceBundle)
 if [[ -d "$RES_BUNDLE" ]]; then
   cp -R "$RES_BUNDLE" "$APP_BUNDLE/Contents/Resources/"
+else
+  echo "error: expected SwiftPM resource bundle not found at $RES_BUNDLE" >&2
+  exit 1
 fi
 
 # Compile official Apple AppIcon (.icon Liquid Glass bundle on Xcode 26+, falling back to Assets.xcassets on Xcode 16)

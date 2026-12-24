@@ -42,3 +42,9 @@ jobs:
           codesign --verify --strict dist/ForgeCue.app
           test -f dist/ForgeCue.app/Contents/Resources/LICENSE
           test -f dist/ForgeCue.app/Contents/Resources/THIRD_PARTY_NOTICES.md
+          test -d dist/ForgeCue.app/Contents/Resources/ForgeCueMacOS_ForgeCueAppCore.bundle
+          # Ensure production binary never retains SwiftPM's build-path-bound Bundle.module fatalError
+          if strings dist/ForgeCue.app/Contents/MacOS/ForgeCue | grep -Fq 'could not load resource bundle'; then
+            echo "error: binary embeds SwiftPM resource_bundle_accessor (crashes outside build dir)" >&2
+            exit 1
+          fi
