@@ -68,3 +68,7 @@ examples:
 # Verify Rustdoc builds cleanly without warnings
 docs:
     RUSTDOCFLAGS="-D warnings" cargo doc -p forgecue --no-deps
+
+# Restore project-scoped agent skills from skills-lock.json (gitignored locally)
+skills-install:
+    npx skills install

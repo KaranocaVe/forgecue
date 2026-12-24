@@ -61,7 +61,22 @@ swift test --package-path apps/macos
 ./scripts/build-macos.sh
 ```
 
-Unified shortcuts are also available in `justfile` (`just fmt`, `just lint`, `just test`, `just build-macos`, `just benchmark`).
+Unified shortcuts are also available in `justfile` (`just fmt`, `just lint`, `just test`, `just build-macos`, `just benchmark`, `just skills-install`).
+
+## Agent Skills (`skills-lock.json`)
+
+- Project-scoped agent skills (such as `dickwu/apple-design-skill` for Apple HIG / macOS Liquid Glass reviews) are tracked strictly via the lockfile manifest `skills-lock.json`.
+- Skill bodies installed under `.agents/skills/` are gitignored and **must never be committed** to the repository.
+- Restore configured skills locally at any time with:
+
+```bash
+npx skills install
+```
+
+## App Icon Pipeline
+
+- The authoritative macOS app icon is an Apple Icon Composer layered bundle at `apps/macos/Assets/AppIcon.icon/` (full-bleed 1024×1024 vector SVG layers + `icon.json`, supporting macOS 26+ Liquid Glass Default/Dark/Clear/Tinted appearances).
+- `scripts/build-macos.sh` compiles `AppIcon.icon` via `xcrun actool` into `Assets.car` + `AppIcon.icns` on Xcode 26+, falling back cleanly to `xcrun actool` on `apps/macos/Assets/Assets.xcassets` on Xcode 16 (`macos-15` CI).
 
 ## Coding & Security Rules
 

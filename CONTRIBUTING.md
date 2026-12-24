@@ -31,6 +31,7 @@ cargo fmt --all -- --check
 
 - macOS `15.0+` with Xcode (Swift 6 toolchain).
 - Run `./scripts/generate-swift-bindings.sh` whenever `crates/forgecue-ffi` changes.
+- Optional: restore project AI/design skills (e.g., Apple HIG `apple-design`) from `skills-lock.json` via `npx skills install` (skill directories under `.agents/skills/` are gitignored and must not be committed).
 - Run tests across both Swift packages:
 
 ```bash

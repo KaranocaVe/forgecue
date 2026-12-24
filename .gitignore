@@ -48,3 +48,7 @@ apps/macos/build/
 coverage/
 lcov.info
 dist/
+
+# skills:start
+/.agents/skills/apple-design
+# skills:end
