@@ -1,38 +1,54 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s nullglob
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${FORGECUE_VERSION:-0.2.0}"
+DEFAULT_VERSION="$(awk -F'"' '/^version[[:space:]]*=[[:space:]]*"/ { print $2; exit }' "$ROOT_DIR/Cargo.toml")"
+VERSION="${FORGECUE_VERSION:-${DEFAULT_VERSION:-0.2.0}}"
 BUILD_PROFILE="${FORGECUE_BUILD_PROFILE:-release}"
 UNIVERSAL="${FORGECUE_UNIVERSAL:-0}"
 CREATE_DMG="${FORGECUE_CREATE_DMG:-0}"
+DEPLOY_TARGET="${MACOSX_DEPLOYMENT_TARGET:-15.0}"
 
+export MACOSX_DEPLOYMENT_TARGET="$DEPLOY_TARGET"
+
+# Resolve Xcode developer dir dynamically when default xcode-select points to CLT
 if ! xcodebuild -version >/dev/null 2>&1; then
-  if [[ -d "/Applications/Xcode-27.3.0.app/Contents/Developer" ]]; then
-    export DEVELOPER_DIR="/Applications/Xcode-27.3.0.app/Contents/Developer"
-  elif [[ -d "/Applications/Xcode.app/Contents/Developer" ]]; then
+  if [[ -d "/Applications/Xcode.app/Contents/Developer" ]]; then
     export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
+  else
+    XCODE_CANDIDATES=(/Applications/Xcode*.app/Contents/Developer)
+    if (( ${#XCODE_CANDIDATES[@]} > 0 )); then
+      export DEVELOPER_DIR="${XCODE_CANDIDATES[${#XCODE_CANDIDATES[@]}-1]}"
+    else
+      echo "error: xcodebuild not found; install Xcode or set DEVELOPER_DIR" >&2
+      exit 1
+    fi
   fi
 fi
 
-echo "==> Step 1: Build Rust FFI & XCFramework ($BUILD_PROFILE, universal=$UNIVERSAL)..."
-FORGECUE_BUILD_PROFILE="$BUILD_PROFILE" FORGECUE_UNIVERSAL="$UNIVERSAL" "$ROOT_DIR/scripts/generate-swift-bindings.sh"
+TMP_WORK="$(mktemp -d "${TMPDIR:-/tmp}/forgecue-build.XXXXXX")"
+trap 'rm -rf "$TMP_WORK"' EXIT
+
+echo "==> Step 1: Build Rust FFI & XCFramework ($BUILD_PROFILE, universal=$UNIVERSAL, target=$DEPLOY_TARGET)..."
+FORGECUE_BUILD_PROFILE="$BUILD_PROFILE" \
+  FORGECUE_UNIVERSAL="$UNIVERSAL" \
+  MACOSX_DEPLOYMENT_TARGET="$DEPLOY_TARGET" \
+  "$ROOT_DIR/scripts/generate-swift-bindings.sh"
 
 echo "==> Step 2: Build native Swift macOS app ($BUILD_PROFILE, universal=$UNIVERSAL)..."
 cd "$ROOT_DIR/apps/macos"
 SDK_VERSION="$(xcrun --show-sdk-version)"
-echo "==> Linking against macOS SDK ${SDK_VERSION} (deployment target 15.0)"
-SWIFT_CFG_ARGS=(-Xlinker -platform_version -Xlinker macos -Xlinker 15.0 -Xlinker "$SDK_VERSION")
+echo "==> Linking against macOS SDK ${SDK_VERSION} (deployment target ${DEPLOY_TARGET})"
+SWIFT_CFG_ARGS=(-Xlinker -platform_version -Xlinker macos -Xlinker "$DEPLOY_TARGET" -Xlinker "$SDK_VERSION")
 if [[ "$BUILD_PROFILE" == "release" ]]; then
   SWIFT_CFG_ARGS+=(-c release)
 fi
 
 if [[ "$UNIVERSAL" == "1" ]]; then
-  # Build each architecture separately and lipo-merge to avoid Xcode 16 SwiftPM's
-  # multi-arch XCBuild bug with local binaryTarget XCFrameworks. Copy each slice
-  # immediately so SwiftPM 6.4's shared `.build/out` directory cannot overwrite arm64.
-  UNIV_BIN_DIR="$ROOT_DIR/target/swift-universal-$BUILD_PROFILE"
-  rm -rf "$UNIV_BIN_DIR"
+  # Build each architecture separately and lipo-merge to avoid multi-arch XCBuild issues
+  # with local binaryTarget XCFrameworks, copying each slice before building the next.
+  UNIV_BIN_DIR="$TMP_WORK/swift-universal"
   mkdir -p "$UNIV_BIN_DIR"
 
   swift build ${SWIFT_CFG_ARGS[@]+"${SWIFT_CFG_ARGS[@]}"} --arch arm64
@@ -56,7 +72,7 @@ else
   RES_BUNDLE="$BIN_DIR/ForgeCueMacOS_ForgeCueAppCore.bundle"
 fi
 
-echo "==> Step 3: Assemble ForgeCue.app bundle..."
+echo "==> Step 3: Assemble ForgeCue.app bundle (v${VERSION})..."
 DIST_DIR="$ROOT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/ForgeCue.app"
 rm -rf "$APP_BUNDLE"
@@ -67,6 +83,10 @@ if [[ "$BUILD_PROFILE" == "release" ]]; then
   strip -x "$APP_BUNDLE/Contents/MacOS/ForgeCue" || true
 fi
 
+# Bundle license & third-party attribution notices (required for MIT / MPL-2.0 distribution)
+cp "$ROOT_DIR/LICENSE" "$APP_BUNDLE/Contents/Resources/LICENSE"
+cp "$ROOT_DIR/THIRD_PARTY_NOTICES.md" "$APP_BUNDLE/Contents/Resources/THIRD_PARTY_NOTICES.md"
+
 # Copy SwiftPM resource bundle if generated alongside executable
 if [[ -d "$RES_BUNDLE" ]]; then
   cp -R "$RES_BUNDLE" "$APP_BUNDLE/Contents/Resources/"
@@ -75,13 +95,12 @@ fi
 # Compile official Apple AppIcon (.icon Liquid Glass bundle on Xcode 26+, falling back to Assets.xcassets on Xcode 16)
 ICON_COMPOSER_SRC="$ROOT_DIR/apps/macos/Assets/AppIcon.icon"
 XCASSETS_SRC="$ROOT_DIR/apps/macos/Assets/Assets.xcassets"
-TMP_ICON_PLIST="$(mktemp -t forgecue-icon-plist).plist"
-trap 'rm -f "$TMP_ICON_PLIST"' EXIT
+TMP_ICON_PLIST="$TMP_WORK/icon.plist"
 
 if [[ -d "$ICON_COMPOSER_SRC" ]] && xcrun actool "$ICON_COMPOSER_SRC" \
   --compile "$APP_BUNDLE/Contents/Resources" \
   --platform macosx \
-  --minimum-deployment-target 15.0 \
+  --minimum-deployment-target "$DEPLOY_TARGET" \
   --app-icon AppIcon \
   --output-partial-info-plist "$TMP_ICON_PLIST" \
   --output-format human-readable-text >/dev/null 2>&1; then
@@ -89,7 +108,7 @@ if [[ -d "$ICON_COMPOSER_SRC" ]] && xcrun actool "$ICON_COMPOSER_SRC" \
 elif [[ -d "$XCASSETS_SRC" ]] && xcrun actool "$XCASSETS_SRC" \
   --compile "$APP_BUNDLE/Contents/Resources" \
   --platform macosx \
-  --minimum-deployment-target 15.0 \
+  --minimum-deployment-target "$DEPLOY_TARGET" \
   --app-icon AppIcon \
   --output-partial-info-plist "$TMP_ICON_PLIST" \
   --output-format human-readable-text >/dev/null 2>&1; then
@@ -127,26 +146,24 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <key>CFBundleVersion</key>
     <string>${VERSION}</string>
     <key>LSMinimumSystemVersion</key>
-    <string>15.0</string>
+    <string>${DEPLOY_TARGET}</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
-    <key>NSUserNotificationAlertStyle</key>
-    <string>alert</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>
 </plist>
 EOF
 
-# Ad-hoc sign local bundle so macOS allows execution & UserNotifications testing
+# Sign the app bundle directly without deprecated `--deep`
 if [[ -n "${APPLE_CODESIGN_IDENTITY:-}" ]]; then
   echo "==> Signing with Developer ID identity: $APPLE_CODESIGN_IDENTITY"
-  codesign --force --deep --options runtime --timestamp --sign "$APPLE_CODESIGN_IDENTITY" "$APP_BUNDLE"
+  codesign --force --options runtime --timestamp --sign "$APPLE_CODESIGN_IDENTITY" "$APP_BUNDLE"
 else
   echo "==> Ad-hoc signing local bundle (set APPLE_CODESIGN_IDENTITY for Developer ID)"
-  codesign --force --deep --sign - "$APP_BUNDLE"
+  codesign --force --sign - "$APP_BUNDLE"
 fi
 
 echo "==> Built native macOS bundle: $APP_BUNDLE"
@@ -156,5 +173,8 @@ if [[ "$CREATE_DMG" == "1" ]]; then
   DMG_OUT="$DIST_DIR/ForgeCue-${VERSION}-macos.dmg"
   rm -f "$DMG_OUT"
   hdiutil create -volname "ForgeCue" -srcfolder "$APP_BUNDLE" -ov -format UDZO "$DMG_OUT"
+  if [[ -n "${APPLE_CODESIGN_IDENTITY:-}" ]]; then
+    codesign --force --timestamp --sign "$APPLE_CODESIGN_IDENTITY" "$DMG_OUT"
+  fi
   echo "==> Created DMG: $DMG_OUT"
 fi

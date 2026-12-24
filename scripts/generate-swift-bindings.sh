@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s nullglob
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROFILE="${FORGECUE_BUILD_PROFILE:-debug}"
@@ -15,6 +16,24 @@ fi
 cd "$ROOT_DIR"
 
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-15.0}"
+
+# Resolve xcodebuild cleanly without hardcoding a beta Xcode path
+ensure_xcode() {
+  if xcodebuild -version >/dev/null 2>&1; then
+    return 0
+  fi
+  if [[ -d "/Applications/Xcode.app/Contents/Developer" ]]; then
+    export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
+    return 0
+  fi
+  local candidates=(/Applications/Xcode*.app/Contents/Developer)
+  if (( ${#candidates[@]} > 0 )); then
+    export DEVELOPER_DIR="${candidates[${#candidates[@]}-1]}"
+    return 0
+  fi
+  echo "error: xcodebuild not found; install Xcode or set DEVELOPER_DIR" >&2
+  exit 1
+}
 
 if [[ "$UNIVERSAL" == "1" ]]; then
   echo "==> Building universal forgecue-ffi ($PROFILE, arm64 + x86_64, MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET)..."
@@ -49,9 +68,8 @@ if [[ ! -f "$STATIC_LIB" ]]; then
   exit 1
 fi
 
-TMP_GEN="$ROOT_DIR/target/uniffi-swift-gen"
-rm -rf "$TMP_GEN"
-mkdir -p "$TMP_GEN"
+TMP_GEN="$(mktemp -d "${TMPDIR:-/tmp}/forgecue-uniffi.XXXXXX")"
+trap 'rm -rf "$TMP_GEN"' EXIT
 
 echo "==> Generating Swift bindings via uniffi-bindgen..."
 cargo run -p forgecue-ffi --features bindgen-cli --bin uniffi-bindgen -- \
@@ -68,28 +86,25 @@ XCFRAMEWORK_OUT="$SWIFT_PKG/Frameworks/ForgeCueFFI.xcframework"
 rm -rf "$GEN_SWIFT_DIR" "$HEADERS_DIR" "$XCFRAMEWORK_OUT"
 mkdir -p "$GEN_SWIFT_DIR" "$HEADERS_DIR" "$SWIFT_PKG/Frameworks"
 
-cp "$TMP_GEN"/*.swift "$GEN_SWIFT_DIR/"
-cp "$TMP_GEN"/*.h "$HEADERS_DIR/"
+SWIFT_FILES=("$TMP_GEN"/*.swift)
+HEADER_FILES=("$TMP_GEN"/*.h)
+MODULEMAP_FILES=("$TMP_GEN"/*.modulemap)
 
-# UniFFI generates a *.modulemap file; rename to module.modulemap for XCFramework/Clang.
-MODULEMAP_SRC="$(find "$TMP_GEN" -maxdepth 1 -name '*.modulemap' | head -n 1)"
-if [[ -z "$MODULEMAP_SRC" ]]; then
-  echo "error: generated modulemap not found in $TMP_GEN" >&2
+if (( ${#SWIFT_FILES[@]} == 0 || ${#MODULEMAP_FILES[@]} == 0 )); then
+  echo "error: expected generated Swift bindings and modulemap in $TMP_GEN" >&2
   exit 1
 fi
-cp "$MODULEMAP_SRC" "$HEADERS_DIR/module.modulemap"
 
-XCODEBUILD="xcodebuild"
-if ! xcodebuild -version >/dev/null 2>&1; then
-  if [[ -d "/Applications/Xcode-27.3.0.app/Contents/Developer" ]]; then
-    export DEVELOPER_DIR="/Applications/Xcode-27.3.0.app/Contents/Developer"
-  elif [[ -d "/Applications/Xcode.app/Contents/Developer" ]]; then
-    export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
-  fi
+cp "${SWIFT_FILES[@]}" "$GEN_SWIFT_DIR/"
+if (( ${#HEADER_FILES[@]} > 0 )); then
+  cp "${HEADER_FILES[@]}" "$HEADERS_DIR/"
 fi
+cp "${MODULEMAP_FILES[0]}" "$HEADERS_DIR/module.modulemap"
+
+ensure_xcode
 
 echo "==> Packaging ForgeCueFFI.xcframework..."
-"$XCODEBUILD" -create-xcframework \
+xcodebuild -create-xcframework \
   -library "$STATIC_LIB" \
   -headers "$HEADERS_DIR" \
   -output "$XCFRAMEWORK_OUT"

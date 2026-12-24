@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: ci-macos-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -19,7 +19,8 @@ env:
 jobs:
   macos-ffi-and-app:
     name: Swift FFI & macOS App
-    runs-on: macos-15
+    runs-on: macos-26
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -34,5 +35,10 @@ jobs:
       - name: Run macOS native app Swift Testing suite
         run: swift test --package-path apps/macos
 
-      - name: Build release native macOS app bundle
-        run: FORGECUE_BUILD_PROFILE=release ./scripts/build-macos.sh
+      - name: Build and verify release native macOS app bundle
+        run: |
+          FORGECUE_BUILD_PROFILE=release ./scripts/build-macos.sh
+          plutil -lint dist/ForgeCue.app/Contents/Info.plist
+          codesign --verify --strict dist/ForgeCue.app
+          test -f dist/ForgeCue.app/Contents/Resources/LICENSE
+          test -f dist/ForgeCue.app/Contents/Resources/THIRD_PARTY_NOTICES.md

@@ -21,21 +21,14 @@ jobs:
         include:
           - os: macos-15
             target: aarch64-apple-darwin
-            ext: ""
-            archive: tar.gz
           - os: macos-15
             target: x86_64-apple-darwin
-            ext: ""
-            archive: tar.gz
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            ext: ""
-            archive: tar.gz
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            ext: ".exe"
-            archive: zip
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -72,13 +65,42 @@ jobs:
 
   build-macos-app:
     name: Build Universal macOS App & DMG
-    runs-on: macos-15
+    runs-on: macos-26
+    timeout-minutes: 45
+    outputs:
+      notarized: ${{ steps.notarize.outputs.notarized }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
+
+      - name: Import Developer ID certificate into ephemeral keychain (when configured)
+        id: signing
+        env:
+          APPLE_DEVELOPER_CERT_P12: ${{ secrets.APPLE_DEVELOPER_CERT_P12 }}
+          APPLE_DEVELOPER_CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_CERT_PASSWORD }}
+          APPLE_CODESIGN_IDENTITY: ${{ secrets.APPLE_CODESIGN_IDENTITY }}
+        run: |
+          if [[ -z "${APPLE_DEVELOPER_CERT_P12}" || -z "${APPLE_CODESIGN_IDENTITY}" ]]; then
+            echo "Developer ID signing secrets not configured — using ad-hoc signing."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          umask 077
+          KEYCHAIN_PATH="${RUNNER_TEMP}/forgecue-signing.keychain-db"
+          KEYCHAIN_PASS="$(openssl rand -hex 24)"
+          CERT_PATH="${RUNNER_TEMP}/developer-id.p12"
+          printf '%s' "${APPLE_DEVELOPER_CERT_P12}" | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "${APPLE_DEVELOPER_CERT_PASSWORD}" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          rm -f "$CERT_PATH"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
 
       - name: Build Universal ForgeCue.app and DMG
         env:
@@ -90,21 +112,43 @@ jobs:
         run: |
           VERSION_CLEAN="${FORGECUE_VERSION#v}"
           FORGECUE_VERSION="$VERSION_CLEAN" ./scripts/build-macos.sh
-          ditto -c -k --sequesterRsrc --keepParent dist/ForgeCue.app "dist/ForgeCue-${VERSION_CLEAN}-macos-universal.app.zip"
+          plutil -lint dist/ForgeCue.app/Contents/Info.plist
+          codesign --verify --strict dist/ForgeCue.app
 
-      - name: Notarize & staple DMG (only when Apple Notary secrets are configured)
+      - name: Notarize & staple App + DMG (only when signing + Apple Notary secrets exist)
+        id: notarize
         env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          FORGECUE_VERSION: ${{ github.ref_name }}
           APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
           APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
         run: |
-          if [[ -z "${APPLE_NOTARY_KEY_ID}" || -z "${APPLE_NOTARY_ISSUER_ID}" || -z "${APPLE_NOTARY_KEY_P8}" ]]; then
-            echo "Apple notarization secrets not configured — skipping notarization (draft release remains unsigned/ad-hoc signed)."
+          VERSION_CLEAN="${FORGECUE_VERSION#v}"
+          APP_ZIP="dist/ForgeCue-${VERSION_CLEAN}-macos-universal.app.zip"
+          if [[ "${SIGNED}" != "true" || -z "${APPLE_NOTARY_KEY_ID}" || -z "${APPLE_NOTARY_ISSUER_ID}" || -z "${APPLE_NOTARY_KEY_P8}" ]]; then
+            echo "Notarization prerequisites not configured — packaging ad-hoc/unsigned archive."
+            ditto -c -k --sequesterRsrc --keepParent dist/ForgeCue.app "$APP_ZIP"
+            echo "notarized=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          KEY_PATH="$(mktemp -t notary_key).p8"
+          umask 077
+          KEY_PATH="${RUNNER_TEMP}/notary_key.p8"
           trap 'rm -f "$KEY_PATH"' EXIT
           printf '%s' "${APPLE_NOTARY_KEY_P8}" > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+
+          # Notarize and staple the .app FIRST so the published .app.zip carries the staple ticket
+          ditto -c -k --sequesterRsrc --keepParent dist/ForgeCue.app "$APP_ZIP"
+          xcrun notarytool submit "$APP_ZIP" \
+            --key "$KEY_PATH" \
+            --key-id "${APPLE_NOTARY_KEY_ID}" \
+            --issuer "${APPLE_NOTARY_ISSUER_ID}" \
+            --wait
+          xcrun stapler staple dist/ForgeCue.app
+          rm -f "$APP_ZIP"
+          ditto -c -k --sequesterRsrc --keepParent dist/ForgeCue.app "$APP_ZIP"
+
           for dmg in dist/*.dmg; do
             xcrun notarytool submit "$dmg" \
               --key "$KEY_PATH" \
@@ -113,6 +157,14 @@ jobs:
               --wait
             xcrun stapler staple "$dmg"
           done
+          echo "notarized=true" >> "$GITHUB_OUTPUT"
+
+      - name: Clean up ephemeral signing keychain
+        if: always()
+        run: |
+          if [[ -f "${RUNNER_TEMP}/forgecue-signing.keychain-db" ]]; then
+            security delete-keychain "${RUNNER_TEMP}/forgecue-signing.keychain-db" || true
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
@@ -125,6 +177,7 @@ jobs:
     name: Assemble Checksums, SBOM & GitHub Release
     needs: [build-cli, build-macos-app]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
       id-token: write
@@ -137,7 +190,7 @@ jobs:
           path: release-artifacts
           merge-multiple: true
 
-      - name: Generate Cargo dependency SBOM snapshot & SHA256SUMS
+      - name: Generate Cargo dependency inventory & SHA256SUMS
         run: |
           cargo metadata --format-version 1 --locked > release-artifacts/cargo-metadata-sbom.json
           cd release-artifacts
@@ -148,17 +201,38 @@ jobs:
         with:
           subject-path: "release-artifacts/*"
 
+      - name: Compose truthful release notes
+        id: notes
+        env:
+          NOTARIZED: ${{ needs.build-macos-app.outputs.notarized }}
+        run: |
+          if [[ "${NOTARIZED}" == "true" ]]; then
+            SIGN_NOTE="This macOS release is **Developer ID signed and Apple notarized**."
+          else
+            SIGN_NOTE="This macOS release is **ad-hoc signed** (\`codesign --sign -\`). If macOS Gatekeeper warns when opening for the first time, drag \`ForgeCue.app\` to \`/Applications\` and run \`xattr -cr /Applications/ForgeCue.app\` (or right-click -> Open)."
+          fi
+          {
+            echo "body<<EOF"
+            echo "### ForgeCue ${GITHUB_REF_NAME}"
+            echo ""
+            echo "- **Homebrew (macOS App & CLI)**:"
+            echo "  \`\`\`bash"
+            echo "  brew tap karanocave/forgecue"
+            echo "  brew install --cask forgecue"
+            echo "  brew install forgecue-cli"
+            echo "  \`\`\`"
+            echo "- **macOS Native App (Universal \`arm64\` + \`x86_64\`, macOS 15+, Liquid Glass on macOS 26+)**: \`ForgeCue-*-macos.dmg\` and \`ForgeCue-*-macos-universal.app.zip\`"
+            echo "  > **Signing status:** ${SIGN_NOTE}"
+            echo "- **Standalone CLI Binaries**: macOS (\`aarch64\`, \`x86_64\`), Linux (\`x86_64\`), Windows (\`x86_64\`)."
+            echo "- **Verification**: Checksums in \`SHA256SUMS.txt\`, Cargo dependency inventory in \`cargo-metadata-sbom.json\`, and GitHub build provenance attestation attached."
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           draft: false
-          prerelease: true
+          prerelease: false
           generate_release_notes: true
-          body: |
-            ### ForgeCue ${{ github.ref_name }}
-
-            - **macOS Native App (Universal `arm64` + `x86_64`, macOS 15+, Liquid Glass on macOS 26+)**: `ForgeCue-*-macos.dmg` and `ForgeCue-*-macos-universal.app.zip`
-              > **Note on signing:** This release is **ad-hoc signed** (`codesign --sign -`). If macOS Gatekeeper warns when opening for the first time, drag `ForgeCue.app` to `/Applications` and run `xattr -cr /Applications/ForgeCue.app` (or right-click → Open).
-            - **Standalone CLI Binaries**: macOS (`aarch64`, `x86_64`), Linux (`x86_64`), Windows (`x86_64`).
-            - **Verification**: Checksums in `SHA256SUMS.txt`, dependency inventory in `cargo-metadata-sbom.json`, and GitHub build provenance attestation attached.
+          body: ${{ steps.notes.outputs.body }}
           files: release-artifacts/*

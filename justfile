@@ -18,9 +18,9 @@ fmt:
 fmt-check:
     cargo fmt --all -- --check
 
-# Run Clippy across the workspace with warnings as errors
+# Run Clippy across the workspace with warnings and complexity checks as errors
 lint:
-    cargo clippy --workspace --all-targets -- -D warnings
+    cargo clippy --workspace --all-targets -- -D warnings -W clippy::cognitive_complexity
 
 # Build Rust Core & SDK (no Xcode required)
 build-core:
@@ -39,6 +39,11 @@ test-core:
 test:
     cargo test --workspace --exclude forgecue-benchmarks
     cargo test --doc -p forgecue
+
+# Run dependency license, ban, and RustSec security audits
+security:
+    cargo deny check
+    cargo audit
 
 # Build FFI library and generate deterministic Swift bindings + XCFramework
 generate-bindings:
@@ -65,9 +70,12 @@ examples:
     cargo run -p forgecue --example quickstart
     cargo run -p forgecue --example custom_adapter
 
-# Verify Rustdoc builds cleanly without warnings
+# Verify workspace Rustdoc builds cleanly without warnings
 docs:
-    RUSTDOCFLAGS="-D warnings" cargo doc -p forgecue --no-deps
+    RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+
+# Run complete local Rust verification suite
+verify-rust: fmt-check lint test examples docs security
 
 # Restore project-scoped agent skills from skills-lock.json (gitignored locally)
 skills-install:

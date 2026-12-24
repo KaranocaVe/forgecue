@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        ForgeCue supports new forges via independent `ForgeAdapter` implementations in `crates/forgecue-adapters/` (see [docs/ADDING_A_FORGE.md](../../docs/ADDING_A_FORGE.md)).
+        ForgeCue supports new forges via independent `ForgeAdapter` implementations in `crates/forgecue-adapters/` (see [docs/ADDING_A_FORGE.md](https://github.com/KaranocaVe/forgecue/blob/main/docs/ADDING_A_FORGE.md)).
 
   - type: input
     id: forge_name

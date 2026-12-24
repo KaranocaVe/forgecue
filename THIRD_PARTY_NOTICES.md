@@ -34,7 +34,14 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Weak-Copyleft (MPL-2.0) Dependency Source Availability
+
+Binary distributions of ForgeCue statically link the following Mozilla Public License 2.0 (`MPL-2.0`) Rust crates (unmodified from crates.io). Complete source code for these components is available at their upstream repositories and via crates.io:
+
+- **uniffi / uniffi_core (`0.33.x`)** — Mozilla UniFFI bindings runtime — https://github.com/mozilla/uniffi-rs
+- **option-ext (`0.2.x`)** — Option extension helpers (transitive via `directories`) — https://github.com/soc/option-ext
+
 ## Rust & Swift Dependencies
 
 All Rust crate dependencies are tracked in `Cargo.lock` and audited via `deny.toml` (`cargo deny check licenses`).
-Swift package dependencies (if any) are declared in `bindings/swift/Package.swift` and `apps/macos/Package.swift`.
+Swift package targets are declared in `bindings/swift/Package.swift` and `apps/macos/Package.swift` (zero external third-party Swift packages).

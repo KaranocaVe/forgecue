@@ -49,6 +49,5 @@ coverage/
 lcov.info
 dist/
 
-# skills:start
-/.agents/skills/apple-design
-# skills:end
+# Project-scoped agent skill bodies (tracked via skills-lock.json only)
+/.agents/skills/

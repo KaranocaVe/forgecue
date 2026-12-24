@@ -29,7 +29,7 @@
 <!-- Describe exact commands executed and new unit / property / contract / concurrency / Swift tests added. -->
 
 - [ ] `cargo fmt --all -- --check`
-- [ ] `cargo clippy --workspace --all-targets -- -D warnings`
+- [ ] `cargo clippy --workspace --all-targets -- -D warnings -W clippy::cognitive_complexity`
 - [ ] `cargo test --workspace --exclude forgecue-benchmarks && cargo test --doc -p forgecue`
 - [ ] `swift test --package-path bindings/swift` (if FFI changed)
 - [ ] `swift test --package-path apps/macos` (if macOS app changed)

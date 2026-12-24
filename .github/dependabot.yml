@@ -24,13 +24,3 @@ updates:
     labels:
       - "dependencies"
       - "ci"
-
-  - package-ecosystem: "swift"
-    directory: "/apps/macos"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-    open-pull-requests-limit: 5
-    labels:
-      - "dependencies"
-      - "macos"

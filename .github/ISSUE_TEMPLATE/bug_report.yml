@@ -7,7 +7,7 @@ body:
       value: |
         **Security Reminder:** Before pasting logs, config snippets, or HTTP traces, remove all Personal Access Tokens, `Authorization` / `PRIVATE-TOKEN` headers, Basic Auth strings, and private enterprise URLs.
 
-        For security vulnerabilities, **do not open a public issue** — follow [SECURITY.md](../../SECURITY.md).
+        For security vulnerabilities, **do not open a public issue** — follow [SECURITY.md](https://github.com/KaranocaVe/forgecue/blob/main/SECURITY.md).
 
   - type: dropdown
     id: component
