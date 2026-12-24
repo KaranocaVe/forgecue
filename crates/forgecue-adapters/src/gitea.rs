@@ -550,6 +550,7 @@ fn transform_gitea_notification(account: &Account, dto: GiteaNotificationDto) ->
             let stype = match sub.subject_type.as_str() {
                 "Pull" => SubjectType::PullRequest,
                 "Commit" => SubjectType::Commit,
+                "Release" => SubjectType::Release,
                 _ => SubjectType::Issue,
             };
             let mut s = Subject::base(
@@ -581,6 +582,7 @@ fn transform_gitea_notification(account: &Account, dto: GiteaNotificationDto) ->
         && let Some(num) = subject
             .api_url
             .as_ref()
+            .or(subject.html_url.as_ref())
             .and_then(|u| u.path_segments()?.next_back()?.parse::<u64>().ok())
     {
         subject.number = Some(num);

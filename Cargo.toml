@@ -97,3 +97,8 @@ uniffi = { version = "0.33.0", features = ["tokio"] }
 wiremock = "0.6.5"
 proptest = "1.12.0"
 criterion = { version = "0.8.2", features = ["async_tokio", "html_reports"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

@@ -18,6 +18,7 @@ forgecue-core.workspace = true
 forgecue-models.workspace = true
 forgecue-platform.workspace = true
 tokio.workspace = true
+url.workspace = true
 
 [[bench]]
 name = "core_bench"

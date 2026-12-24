@@ -357,10 +357,19 @@ public struct SettingsView: View {
                 .foregroundStyle(.secondary)
             content()
                 .font(.caption)
+                .toggleStyle(.switch)
+                .controlSize(.small)
         }
-        .padding(10)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .forgeCueSurface(useGlass: model.useGlassDesign, cornerRadius: 10)
+        .background(
+            Color(nsColor: .controlBackgroundColor).opacity(0.75),
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.75)
+        )
     }
 
     private func pickGitifyConfigFile() {

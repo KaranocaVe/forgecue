@@ -148,7 +148,14 @@ public struct AccountsView: View {
             }
         }
         .padding(10)
-        .forgeCueSurface(useGlass: model.useGlassDesign, cornerRadius: 10)
+        .background(
+            Color(nsColor: .controlBackgroundColor).opacity(0.75),
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.75)
+        )
     }
 }
 

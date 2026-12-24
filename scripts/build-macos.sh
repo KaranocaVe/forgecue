@@ -39,6 +39,9 @@ rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/ForgeCue"
+if [[ "$BUILD_PROFILE" == "release" ]]; then
+  strip -x "$APP_BUNDLE/Contents/MacOS/ForgeCue" || true
+fi
 
 # Copy SwiftPM resource bundle if generated alongside executable
 RES_BUNDLE="$(dirname "$BIN_PATH")/ForgeCueMacOS_ForgeCueAppCore.bundle"
