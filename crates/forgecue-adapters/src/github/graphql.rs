@@ -637,13 +637,10 @@ mod tests {
 
     #[test]
     fn gated_capabilities_strip_unsupported_fields_for_ghes_311() {
-        let caps = GitHubGraphQlCapabilities {
-            stacked_pull_requests: false,
-            answered_discussion: false,
-            sub_issues: false,
-            issue_fields: false,
-            issue_statuses: false,
-        };
+        let caps = GitHubGraphQlCapabilities::for_github(
+            &forgecue_models::PlatformKind::GitHubEnterpriseServer,
+            Some("3.11.0"),
+        );
         let targets = vec![
             GraphQlNodeTarget {
                 notification_id: "1".to_string(),
@@ -679,8 +676,10 @@ mod tests {
 
     #[test]
     fn merged_query_declares_only_variables_and_fragments_used_by_batch() {
-        let caps =
-            GitHubGraphQlCapabilities::for_github(forgecue_models::PlatformKind::GitHubCloud, None);
+        let caps = GitHubGraphQlCapabilities::for_github(
+            &forgecue_models::PlatformKind::GitHubCloud,
+            None,
+        );
 
         let issue_only = vec![GraphQlNodeTarget {
             notification_id: "1".to_string(),

@@ -326,7 +326,7 @@ impl ForgeAdapter for GiteeAdapter {
                 name: user_dto.name.filter(|s| !s.trim().is_empty()),
                 avatar_url: user_dto.avatar_url.as_deref().and_then(parse_safe_web_url),
             },
-            platform: PlatformKind::detect(ForgeKind::Gitee, &host),
+            platform: PlatformKind::detect(&ForgeKind::Gitee, &host),
             version: None,
             scopes: Vec::new(),
             resolved_cli_identity: None,
@@ -461,21 +461,33 @@ impl ForgeAdapter for GiteeAdapter {
         }
 
         for chunk in valid_entries.chunks(GITEE_BATCH_SIZE) {
+            if cancel.is_cancelled() {
+                for (idx, _) in chunk {
+                    results[*idx] = Some(Err(CoreError::cancelled()));
+                }
+                break;
+            }
             let chunk_ids: Vec<String> = chunk.iter().map(|(_, id)| id.clone()).collect();
             let chunk_res = self
                 .mark_batch_read(&base, &headers, &chunk_ids, cancel)
                 .await;
+            let was_cancelled = chunk_res.as_ref().is_err_and(CoreError::is_cancelled);
             for (idx, _) in chunk {
                 results[*idx] = Some(chunk_res.clone());
+            }
+            if was_cancelled {
+                break;
             }
         }
 
         notification_ids
             .iter()
             .zip(results)
-            .map(|(id, res)| ActionOutcome {
-                notification_id: id.clone(),
-                result: res.unwrap_or(Ok(())),
+            .filter_map(|(id, res)| {
+                res.map(|result| ActionOutcome {
+                    notification_id: id.clone(),
+                    result,
+                })
             })
             .collect()
     }

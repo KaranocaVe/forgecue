@@ -333,7 +333,7 @@ impl ForgeAdapter for NtfyAdapter {
                 name: None,
                 avatar_url: None,
             },
-            platform: PlatformKind::detect(ForgeKind::Ntfy, &origin),
+            platform: PlatformKind::detect(&ForgeKind::Ntfy, &origin),
             version: None,
             scopes: Vec::new(),
             resolved_cli_identity: None,

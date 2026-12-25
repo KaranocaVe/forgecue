@@ -1,6 +1,6 @@
 [package]
 name = "forgecue-adapters"
-description = "HTTP client and Git forge adapters (GitHub, GitLab, Gitea/Forgejo, Bitbucket) for ForgeCue."
+description = "Internal HTTP transport and notification source adapters crate for the ForgeCue Rust SDK (use the `forgecue` crate directly)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,18 +10,27 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["all-adapters", "github-cli"]
+all-adapters = ["git-forges", "trackers", "push-relays", "feed"]
+git-forges = []
+trackers = []
+push-relays = []
+feed = ["dep:feed-rs"]
+github-cli = ["tokio/process"]
+
 [dependencies]
 async-trait.workspace = true
 base64.workspace = true
 chrono.workspace = true
-feed-rs.workspace = true
-forgecue-models.workspace = true
+feed-rs = { workspace = true, optional = true }
+forgecue-models = { workspace = true, default-features = false }
 regex.workspace = true
 reqwest.workspace = true
 secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["macros", "process", "rt"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
 tokio-util.workspace = true
 tracing.workspace = true
 url.workspace = true

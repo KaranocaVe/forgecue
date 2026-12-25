@@ -54,7 +54,7 @@ fn make_account(
     user: AuthenticatedUser,
 ) -> Account {
     Account {
-        id: AccountId::generate(forge, hostname, &user.id, AuthMethod::PersonalAccessToken),
+        id: AccountId::generate(&forge, hostname, &user.id, AuthMethod::PersonalAccessToken),
         forge,
         method: AuthMethod::PersonalAccessToken,
         platform,
@@ -75,14 +75,14 @@ fn make_account(
 
 #[test]
 fn default_registry_registers_all_four_tracker_adapters() {
-    let reg = default_registry(fast_http());
+    let reg = default_registry(&fast_http());
     for kind in [
         ForgeKind::Linear,
         ForgeKind::Discourse,
         ForgeKind::BitbucketDataCenter,
         ForgeKind::Sentry,
     ] {
-        let adapter = reg.get(kind).expect("adapter registered");
+        let adapter = reg.get(&kind).expect("adapter registered");
         assert_eq!(adapter.forge_kind(), kind);
     }
 }
@@ -275,6 +275,7 @@ async fn linear_raw_api_key_viewer_pagination_loop_guard_subtypes_and_mutations(
     let notifications = match outcome {
         ListNotificationsOutcome::Fetched { notifications, .. } => notifications,
         ListNotificationsOutcome::NotModified { .. } => panic!("expected Fetched"),
+        _ => panic!("unexpected ListNotificationsOutcome"),
     };
 
     // Read item filtered out because fetch_read == false; 3 unread items remain
@@ -528,6 +529,7 @@ async fn linear_fetch_read_and_all_issue_state_mappings() {
     let notifs = match outcome {
         ListNotificationsOutcome::Fetched { notifications, .. } => notifications,
         ListNotificationsOutcome::NotModified { .. } => panic!("expected Fetched"),
+        _ => panic!("unexpected ListNotificationsOutcome"),
     };
     assert_eq!(notifs.len(), 4);
     assert!(!notifs[0].unread);
@@ -686,6 +688,7 @@ async fn discourse_user_api_key_auth_notifications_url_building_and_single_id_ma
     let notifs = match outcome {
         ListNotificationsOutcome::Fetched { notifications, .. } => notifications,
         ListNotificationsOutcome::NotModified { .. } => panic!("expected Fetched"),
+        _ => panic!("unexpected ListNotificationsOutcome"),
     };
     assert_eq!(notifs.len(), 3);
 
@@ -949,6 +952,7 @@ async fn discourse_load_more_pagination_and_cross_origin_ssrf_guard() {
     let notifs = match outcome {
         ListNotificationsOutcome::Fetched { notifications, .. } => notifications,
         ListNotificationsOutcome::NotModified { .. } => panic!("expected Fetched"),
+        _ => panic!("unexpected ListNotificationsOutcome"),
     };
     assert_eq!(notifs.len(), 2);
     assert_eq!(notifs[0].reason, NotificationReason::Mention);
@@ -1183,6 +1187,7 @@ async fn bitbucket_dc_bearer_basic_headers_context_path_pagination_and_reviewers
     let notifs = match fetched {
         ListNotificationsOutcome::Fetched { notifications, .. } => notifications,
         ListNotificationsOutcome::NotModified { .. } => panic!("expected Fetched"),
+        _ => panic!("unexpected ListNotificationsOutcome"),
     };
     assert_eq!(notifs.len(), 2);
 
@@ -1477,6 +1482,7 @@ async fn sentry_users_me_multi_org_link_pagination_fields_and_resolve_done() {
     let notifs = match fetched {
         ListNotificationsOutcome::Fetched { notifications, .. } => notifications,
         ListNotificationsOutcome::NotModified { .. } => panic!("expected Fetched"),
+        _ => panic!("unexpected ListNotificationsOutcome"),
     };
     assert_eq!(notifs.len(), 3);
 

@@ -208,7 +208,7 @@ impl ForgeAdapter for GiteaAdapter {
             _ => None,
         };
 
-        let mut platform = PlatformKind::detect(ForgeKind::Gitea, &origin);
+        let mut platform = PlatformKind::detect(&ForgeKind::Gitea, &origin);
         if version
             .as_deref()
             .is_some_and(|v| v.to_ascii_lowercase().contains("forgejo"))
@@ -371,6 +371,13 @@ impl ForgeAdapter for GiteaAdapter {
 
         let mut outcomes = Vec::with_capacity(notification_ids.len());
         for id in notification_ids {
+            if cancel.is_cancelled() {
+                outcomes.push(ActionOutcome {
+                    notification_id: id.clone(),
+                    result: Err(CoreError::cancelled()),
+                });
+                break;
+            }
             let res = async {
                 let mut url = append_path_segments(&base, &["notifications", "threads", id])?;
                 url.query_pairs_mut().append_pair("to-status", "read");
@@ -389,10 +396,14 @@ impl ForgeAdapter for GiteaAdapter {
                 Ok(())
             }
             .await;
+            let was_cancelled = res.as_ref().is_err_and(CoreError::is_cancelled);
             outcomes.push(ActionOutcome {
                 notification_id: id.clone(),
                 result: res,
             });
+            if was_cancelled {
+                break;
+            }
         }
         outcomes
     }

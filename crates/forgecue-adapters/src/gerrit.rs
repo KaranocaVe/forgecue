@@ -131,6 +131,13 @@ impl GerritAdapter {
 
         let mut outcomes = Vec::with_capacity(notification_ids.len());
         for id in notification_ids {
+            if cancel.is_cancelled() {
+                outcomes.push(ActionOutcome {
+                    notification_id: id.clone(),
+                    result: Err(CoreError::cancelled()),
+                });
+                break;
+            }
             let res = async {
                 let clean_id = validate_path_segment(id)?;
                 let url = append_path_segments(
@@ -158,10 +165,14 @@ impl GerritAdapter {
                 Ok(())
             }
             .await;
+            let was_cancelled = res.as_ref().is_err_and(CoreError::is_cancelled);
             outcomes.push(ActionOutcome {
                 notification_id: id.clone(),
                 result: res,
             });
+            if was_cancelled {
+                break;
+            }
         }
         outcomes
     }

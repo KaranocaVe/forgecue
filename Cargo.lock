@@ -1285,16 +1285,13 @@ dependencies = [
 name = "forgecue-ffi"
 version = "0.3.1"
 dependencies = [
- "chrono",
  "forgecue",
  "serde",
  "serde_json",
  "thiserror",
  "tokio",
- "tokio-util",
  "tracing",
  "uniffi",
- "url",
 ]
 
 [[package]]

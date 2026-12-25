@@ -160,6 +160,13 @@ impl GotifyAdapter {
 
         let mut outcomes = Vec::with_capacity(notification_ids.len());
         for id in notification_ids {
+            if cancel.is_cancelled() {
+                outcomes.push(ActionOutcome {
+                    notification_id: id.clone(),
+                    result: Err(CoreError::cancelled()),
+                });
+                break;
+            }
             let res = async {
                 let url = append_path_segments(&base, &["message", id])?;
                 let resp = self
@@ -177,10 +184,14 @@ impl GotifyAdapter {
                 Ok(())
             }
             .await;
+            let was_cancelled = res.as_ref().is_err_and(CoreError::is_cancelled);
             outcomes.push(ActionOutcome {
                 notification_id: id.clone(),
                 result: res,
             });
+            if was_cancelled {
+                break;
+            }
         }
         outcomes
     }
@@ -322,7 +333,7 @@ impl ForgeAdapter for GotifyAdapter {
                 name: None,
                 avatar_url: None,
             },
-            platform: PlatformKind::detect(ForgeKind::Gotify, &normalized),
+            platform: PlatformKind::detect(&ForgeKind::Gotify, &normalized),
             version,
             scopes: Vec::new(),
             resolved_cli_identity: None,

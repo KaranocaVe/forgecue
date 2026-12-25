@@ -1,6 +1,6 @@
 [package]
 name = "forgecue-models"
-description = "Pure domain models, configuration schema, filtering, sorting, and grouping for ForgeCue."
+description = "Internal domain models crate for the ForgeCue Rust SDK (use the `forgecue` crate directly)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,9 +10,13 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["schema"]
+schema = ["dep:schemars"]
+
 [dependencies]
 chrono.workspace = true
-schemars.workspace = true
+schemars = { workspace = true, optional = true }
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true

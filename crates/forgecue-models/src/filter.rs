@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::str::FromStr;
 
+#[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -26,7 +27,9 @@ use crate::notification::{
 };
 
 /// Search qualifier prefix supported by Gitify and ForgeCue.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum SearchQualifier {
     Author,
@@ -39,15 +42,18 @@ pub enum SearchQualifier {
 }
 
 impl SearchQualifier {
-    pub const BASE: [Self; 5] = [
+    /// Qualifiers that execute pre-enrichment against base notification fields.
+    pub const BASE: &'static [Self] = &[
         Self::Org,
         Self::Repo,
         Self::Title,
         Self::Source,
         Self::Urgency,
     ];
-    pub const DETAILED: [Self; 2] = [Self::Author, Self::Commenter];
-    pub const ALL: [Self; 7] = [
+    /// Qualifiers requiring enriched or natively populated actor details.
+    pub const DETAILED: &'static [Self] = &[Self::Author, Self::Commenter];
+    /// All supported search token qualifiers.
+    pub const ALL: &'static [Self] = &[
         Self::Org,
         Self::Repo,
         Self::Title,
@@ -75,7 +81,8 @@ impl SearchQualifier {
 }
 
 /// Validated search token (e.g., `org:gitify-app`, `repo:"Release notes from forgecue"`, `source:sentry`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(try_from = "String", into = "String")]
 pub struct SearchToken {
     qualifier: SearchQualifier,
@@ -90,7 +97,7 @@ impl SearchToken {
         let trimmed = raw.trim();
         let lower = trimmed.to_ascii_lowercase();
         let mut matched = None;
-        for q in SearchQualifier::ALL {
+        for &q in SearchQualifier::ALL {
             if lower.starts_with(q.prefix()) {
                 matched = Some((q, &trimmed[q.prefix().len()..]));
                 break;
@@ -134,6 +141,7 @@ impl SearchToken {
         if qualifier == SearchQualifier::Source
             && ForgeKind::from_str(normalized).is_err()
             && SourceCategory::from_str(normalized).is_err()
+            && ForgeKind::custom(normalized).is_err()
         {
             return Err(format!("unknown source qualifier value '{normalized}'"));
         }
@@ -165,6 +173,16 @@ impl SearchToken {
 
     /// Evaluate whether a notification matches this token (zero-allocation for exact qualifiers).
     pub fn matches(&self, n: &Notification) -> bool {
+        self.matches_with_providers::<std::collections::hash_map::RandomState>(n, None)
+    }
+
+    /// Evaluate this search token with optional registered provider metadata (so custom
+    /// [`ForgeKind::Custom`] sources resolve their true [`SourceCategory`]).
+    pub fn matches_with_providers<S: std::hash::BuildHasher>(
+        &self,
+        n: &Notification,
+        providers: Option<&HashMap<ForgeKind, crate::forge::ProviderDescriptor, S>>,
+    ) -> bool {
         match self.qualifier {
             SearchQualifier::Org => n.repository.owner.login.eq_ignore_ascii_case(&self.value),
             SearchQualifier::Repo => {
@@ -175,8 +193,12 @@ impl SearchToken {
                 contains_ascii_case_insensitive(&n.subject.title, &self.value)
             }
             SearchQualifier::Source => {
-                ForgeKind::from_str(&self.value).is_ok_and(|k| k == n.forge)
-                    || SourceCategory::from_str(&self.value).is_ok_and(|c| c == n.forge.category())
+                let effective_cat = providers
+                    .and_then(|map| map.get(&n.forge))
+                    .map_or_else(|| n.forge.category(), |d| d.category);
+                n.forge.as_str().eq_ignore_ascii_case(&self.value)
+                    || ForgeKind::from_str(&self.value).is_ok_and(|k| k == n.forge)
+                    || SourceCategory::from_str(&self.value).is_ok_and(|c| c == effective_cat)
             }
             SearchQualifier::Urgency => {
                 Urgency::from_str(&self.value).is_ok_and(|u| u == n.effective_urgency())
@@ -248,7 +270,9 @@ impl From<SearchToken> for String {
 }
 
 /// User type filter bucket (matches `subject.author.user_type`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub enum UserTypeFilter {
     User,
     Bot,
@@ -269,7 +293,9 @@ impl UserTypeFilter {
 }
 
 /// Unified subject state filter bucket.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum StateFilter {
     Open,
@@ -298,7 +324,9 @@ impl StateFilter {
 }
 
 /// Issue status filter bucket (workflow order preserved).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum IssueStatusFilter {
     Backlog,
@@ -327,7 +355,9 @@ impl IssueStatusFilter {
 }
 
 /// Review request filter bucket.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum ReviewRequestFilter {
     Direct,
@@ -360,7 +390,8 @@ impl ReviewRequestFilter {
 }
 
 /// Portable filter configuration stored in `config.json`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "camelCase", default)]
 pub struct PortableFilters {
     pub include_search_tokens: Vec<SearchToken>,
@@ -414,8 +445,10 @@ impl PortableFilters {
     }
 }
 
-/// High-level semantic inbox category spanning all 15 heterogeneous notification sources.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+/// High-level semantic inbox category spanning all heterogeneous notification sources.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum InboxCategory {
     All,
@@ -429,7 +462,8 @@ pub enum InboxCategory {
 }
 
 impl InboxCategory {
-    pub const ALL: [Self; 7] = [
+    /// All built-in inbox categories in display order.
+    pub const ALL: &'static [Self] = &[
         Self::All,
         Self::Unread,
         Self::Reviews,
@@ -512,21 +546,56 @@ impl InboxCategory {
                         SubjectType::Task | SubjectType::Issue | SubjectType::ProjectUpdate
                     )
             }
-            Self::Feeds => {
-                n.forge.category() == SourceCategory::Feed
-                    || ((n.reason == NotificationReason::Broadcast
-                        || matches!(
-                            n.subject.subject_type,
-                            SubjectType::FeedEntry
-                                | SubjectType::Release
-                                | SubjectType::Message
-                                | SubjectType::Topic
-                        ))
-                        && !Self::Alerts.matches(n)
-                        && !Self::Mentions.matches(n))
-            }
+            Self::Feeds => Self::matches_feeds_with_category(n, n.forge.category()),
         }
     }
+
+    /// Evaluate category membership with optional registered provider metadata.
+    pub fn matches_with_providers<S: std::hash::BuildHasher>(
+        self,
+        n: &Notification,
+        providers: Option<&HashMap<ForgeKind, crate::forge::ProviderDescriptor, S>>,
+    ) -> bool {
+        if self == Self::Feeds {
+            let cat = providers
+                .and_then(|map| map.get(&n.forge))
+                .map_or_else(|| n.forge.category(), |d| d.category);
+            return Self::matches_feeds_with_category(n, cat);
+        }
+        self.matches(n)
+    }
+
+    fn matches_feeds_with_category(n: &Notification, source_category: SourceCategory) -> bool {
+        source_category == SourceCategory::Feed
+            || ((n.reason == NotificationReason::Broadcast
+                || matches!(
+                    n.subject.subject_type,
+                    SubjectType::FeedEntry
+                        | SubjectType::Release
+                        | SubjectType::Message
+                        | SubjectType::Topic
+                ))
+                && !Self::Alerts.matches(n)
+                && !Self::Mentions.matches(n))
+    }
+}
+
+fn effective_source_category<S: std::hash::BuildHasher>(
+    forge: &ForgeKind,
+    providers: Option<&HashMap<ForgeKind, crate::forge::ProviderDescriptor, S>>,
+) -> SourceCategory {
+    providers
+        .and_then(|map| map.get(forge))
+        .map_or_else(|| forge.category(), |d| d.category)
+}
+
+fn effective_display_name<'a, S: std::hash::BuildHasher>(
+    forge: &'a ForgeKind,
+    providers: Option<&'a HashMap<ForgeKind, crate::forge::ProviderDescriptor, S>>,
+) -> &'a str {
+    providers
+        .and_then(|map| map.get(forge))
+        .map_or_else(|| forge.display_name(), |d| d.display_name.as_str())
 }
 
 /// Full runtime filter specification combining portable filters, device-local account filters,
@@ -581,18 +650,19 @@ impl FilterSet {
     }
 }
 
-fn passes_search_for_qualifier(
+fn passes_search_for_qualifier<S: std::hash::BuildHasher>(
     n: &Notification,
     qualifier: SearchQualifier,
     includes: &[SearchToken],
     excludes: &[SearchToken],
+    providers: Option<&HashMap<ForgeKind, crate::forge::ProviderDescriptor, S>>,
 ) -> bool {
     let mut has_inc = false;
     let mut matched_inc = false;
     for tok in includes {
         if tok.qualifier() == qualifier {
             has_inc = true;
-            if !matched_inc && tok.matches(n) {
+            if !matched_inc && tok.matches_with_providers(n, providers) {
                 matched_inc = true;
             }
         }
@@ -602,7 +672,7 @@ fn passes_search_for_qualifier(
     }
 
     for tok in excludes {
-        if tok.qualifier() == qualifier && tok.matches(n) {
+        if tok.qualifier() == qualifier && tok.matches_with_providers(n, providers) {
             return false;
         }
     }
@@ -612,12 +682,22 @@ fn passes_search_for_qualifier(
 /// Evaluate base (pre-enrichment) filters: `org:`, `repo:`, `title:`, `source:`, `urgency:`,
 /// `subject_types`, `reasons`, `forges`, `source_categories`, `urgencies`, and `hide_bots`.
 pub fn matches_base_filters(n: &Notification, filters: &PortableFilters) -> bool {
-    for q in SearchQualifier::BASE {
+    matches_base_filters_with_providers::<std::collections::hash_map::RandomState>(n, filters, None)
+}
+
+/// Evaluate base filters with optional registered provider metadata for custom sources.
+pub fn matches_base_filters_with_providers<S: std::hash::BuildHasher>(
+    n: &Notification,
+    filters: &PortableFilters,
+    providers: Option<&HashMap<ForgeKind, crate::forge::ProviderDescriptor, S>>,
+) -> bool {
+    for &q in SearchQualifier::BASE {
         if !passes_search_for_qualifier(
             n,
             q,
             &filters.include_search_tokens,
             &filters.exclude_search_tokens,
+            providers,
         ) {
             return false;
         }
@@ -628,7 +708,9 @@ pub fn matches_base_filters(n: &Notification, filters: &PortableFilters) -> bool
     }
 
     if !filters.source_categories.is_empty()
-        && !filters.source_categories.contains(&n.forge.category())
+        && !filters
+            .source_categories
+            .contains(&effective_source_category(&n.forge, providers))
     {
         return false;
     }
@@ -667,12 +749,13 @@ pub fn matches_detailed_filters(
         return true;
     }
 
-    for q in SearchQualifier::DETAILED {
-        if !passes_search_for_qualifier(
+    for &q in SearchQualifier::DETAILED {
+        if !passes_search_for_qualifier::<std::collections::hash_map::RandomState>(
             n,
             q,
             &filters.include_search_tokens,
             &filters.exclude_search_tokens,
+            None,
         ) {
             return false;
         }
@@ -711,15 +794,22 @@ enum ParsedSearchTerm<'a> {
 }
 
 impl ParsedSearchTerm<'_> {
-    fn matches(&self, n: &Notification) -> bool {
+    fn matches<S: std::hash::BuildHasher>(
+        &self,
+        n: &Notification,
+        providers: Option<&HashMap<ForgeKind, crate::forge::ProviderDescriptor, S>>,
+    ) -> bool {
         match self {
-            Self::Qualifier(token) => token.matches(n),
+            Self::Qualifier(token) => token.matches_with_providers(n, providers),
             Self::Text(needle) => {
                 contains_ascii_case_insensitive(&n.subject.title, needle)
                     || contains_ascii_case_insensitive(&n.repository.full_name, needle)
                     || contains_ascii_case_insensitive(&n.repository.owner.login, needle)
                     || contains_ascii_case_insensitive(n.forge.as_str(), needle)
-                    || contains_ascii_case_insensitive(n.forge.display_name(), needle)
+                    || contains_ascii_case_insensitive(
+                        effective_display_name(&n.forge, providers),
+                        needle,
+                    )
                     || n.subject
                         .excerpt
                         .as_deref()
@@ -766,7 +856,9 @@ pub fn matches_free_text(n: &Notification, query: &str) -> bool {
         return true;
     }
     let terms = parse_free_text_terms(trimmed);
-    terms.iter().all(|term| term.matches(n))
+    terms
+        .iter()
+        .all(|term| term.matches::<std::collections::hash_map::RandomState>(n, None))
 }
 
 /// Evaluate all filters (account + base + detailed + unread + free-text search).
@@ -782,21 +874,23 @@ pub fn matches_filter_set(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(parse_free_text_terms);
-    matches_filter_set_with_terms(
+    matches_filter_set_with_terms::<std::collections::hash_map::RandomState>(
         n,
         filters,
         pre_parsed.as_deref(),
         detailed_enabled,
         apply_account_filter,
+        None,
     )
 }
 
-fn matches_filter_set_with_terms(
+fn matches_filter_set_with_terms<S: std::hash::BuildHasher>(
     n: &Notification,
     filters: &FilterSet,
     pre_parsed_terms: Option<&[ParsedSearchTerm<'_>]>,
     detailed_enabled: bool,
     apply_account_filter: bool,
+    providers: Option<&HashMap<ForgeKind, crate::forge::ProviderDescriptor, S>>,
 ) -> bool {
     if apply_account_filter
         && !filters.accounts.is_empty()
@@ -820,7 +914,9 @@ fn matches_filter_set_with_terms(
     }
 
     if !filters.source_categories.is_empty()
-        && !filters.source_categories.contains(&n.forge.category())
+        && !filters
+            .source_categories
+            .contains(&effective_source_category(&n.forge, providers))
     {
         return false;
     }
@@ -836,12 +932,12 @@ fn matches_filter_set_with_terms(
     }
 
     if let Some(cat) = filters.category
-        && !cat.matches(n)
+        && !cat.matches_with_providers(n, providers)
     {
         return false;
     }
 
-    if !matches_base_filters(n, &filters.portable) {
+    if !matches_base_filters_with_providers(n, &filters.portable, providers) {
         return false;
     }
 
@@ -850,7 +946,7 @@ fn matches_filter_set_with_terms(
     }
 
     if let Some(terms) = pre_parsed_terms
-        && !terms.iter().all(|term| term.matches(n))
+        && !terms.iter().all(|term| term.matches(n, providers))
     {
         return false;
     }
@@ -864,6 +960,24 @@ pub fn filter_notifications(
     filters: &FilterSet,
     detailed_enabled: bool,
     apply_account_filter: bool,
+) -> Vec<Notification> {
+    filter_notifications_with_providers::<std::collections::hash_map::RandomState>(
+        notifications,
+        filters,
+        detailed_enabled,
+        apply_account_filter,
+        None,
+    )
+}
+
+/// Filter notifications using registered provider descriptors so custom [`ForgeKind::Custom`]
+/// sources resolve their true [`SourceCategory`] and display name.
+pub fn filter_notifications_with_providers<S: std::hash::BuildHasher>(
+    notifications: &[Notification],
+    filters: &FilterSet,
+    detailed_enabled: bool,
+    apply_account_filter: bool,
+    providers: Option<&HashMap<ForgeKind, crate::forge::ProviderDescriptor, S>>,
 ) -> Vec<Notification> {
     let pre_parsed = filters
         .search_query
@@ -880,6 +994,7 @@ pub fn filter_notifications(
                 pre_parsed.as_deref(),
                 detailed_enabled,
                 apply_account_filter,
+                providers,
             )
         })
         .cloned()
@@ -887,6 +1002,7 @@ pub fn filter_notifications(
 }
 
 /// Facet counts computed across notifications for authoritative UI/CLI badges.
+#[non_exhaustive]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FilterFacetCounts {
     pub subject_types: HashMap<SubjectType, usize>,
@@ -908,6 +1024,17 @@ pub struct FilterFacetCounts {
 
 /// Compute facet counts over a collection of notifications.
 pub fn compute_facet_counts(notifications: &[Notification]) -> FilterFacetCounts {
+    compute_facet_counts_with_providers::<std::collections::hash_map::RandomState>(
+        notifications,
+        None,
+    )
+}
+
+/// Compute facet counts using registered provider metadata for custom [`ForgeKind::Custom`] sources.
+pub fn compute_facet_counts_with_providers<S: std::hash::BuildHasher>(
+    notifications: &[Notification],
+    providers: Option<&HashMap<ForgeKind, crate::forge::ProviderDescriptor, S>>,
+) -> FilterFacetCounts {
     let mut counts = FilterFacetCounts::default();
     for n in notifications {
         *counts
@@ -929,14 +1056,14 @@ pub fn compute_facet_counts(notifications: &[Notification]) -> FilterFacetCounts
             .entry(ReviewRequestFilter::classify(n))
             .or_insert(0) += 1;
         *counts.accounts.entry(n.account_id.clone()).or_insert(0) += 1;
-        *counts.forges.entry(n.forge).or_insert(0) += 1;
+        *counts.forges.entry(n.forge.clone()).or_insert(0) += 1;
         *counts
             .source_categories
-            .entry(n.forge.category())
+            .entry(effective_source_category(&n.forge, providers))
             .or_insert(0) += 1;
         *counts.urgencies.entry(n.effective_urgency()).or_insert(0) += 1;
-        for cat in InboxCategory::ALL {
-            if cat.matches(n) {
+        for &cat in InboxCategory::ALL {
+            if cat.matches_with_providers(n, providers) {
                 *counts.categories.entry(cat).or_insert(0) += 1;
             }
         }

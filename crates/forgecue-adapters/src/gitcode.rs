@@ -348,7 +348,7 @@ impl ForgeAdapter for GitCodeAdapter {
                 name: user_dto.name.filter(|s| !s.trim().is_empty()),
                 avatar_url: user_dto.avatar_url.as_deref().and_then(parse_safe_web_url),
             },
-            platform: PlatformKind::detect(ForgeKind::GitCode, &host),
+            platform: PlatformKind::detect(&ForgeKind::GitCode, &host),
             version: None,
             scopes: Vec::new(),
             resolved_cli_identity: None,
@@ -506,14 +506,24 @@ impl ForgeAdapter for GitCodeAdapter {
             }
         }
 
-        for ((owner, repo), items) in grouped {
+        'outer: for ((owner, repo), items) in grouped {
             for chunk in items.chunks(GITCODE_BATCH_SIZE) {
+                if cancel.is_cancelled() {
+                    for (idx, _) in chunk {
+                        results[*idx] = Some(Err(CoreError::cancelled()));
+                    }
+                    break 'outer;
+                }
                 let chunk_ids: Vec<String> = chunk.iter().map(|(_, id)| id.clone()).collect();
                 let res = self
                     .mark_repo_chunk_read(&base, &headers, &owner, &repo, &chunk_ids, cancel)
                     .await;
+                let was_cancelled = res.as_ref().is_err_and(CoreError::is_cancelled);
                 for (idx, _) in chunk {
                     results[*idx] = Some(res.clone());
+                }
+                if was_cancelled {
+                    break 'outer;
                 }
             }
         }
@@ -521,9 +531,11 @@ impl ForgeAdapter for GitCodeAdapter {
         notifications
             .iter()
             .zip(results)
-            .map(|(n, res)| ActionOutcome {
-                notification_id: n.id.clone(),
-                result: res.unwrap_or(Ok(())),
+            .filter_map(|(n, res)| {
+                res.map(|result| ActionOutcome {
+                    notification_id: n.id.clone(),
+                    result,
+                })
             })
             .collect()
     }

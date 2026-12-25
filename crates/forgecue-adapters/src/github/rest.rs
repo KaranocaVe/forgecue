@@ -21,8 +21,8 @@ use crate::http::{
     MAX_ERROR_JSON_BYTES, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
     classify_http_error, ensure_same_origin, extract_trailing_number, insert_auth_header,
     insert_header, parse_exhausted_rate_limit_reset, parse_next_link_header_with_base,
-    parse_poll_interval_secs, parse_rfc3339_or_epoch, parse_safe_web_url, read_json_bounded,
-    static_url,
+    parse_poll_interval_secs, parse_rfc3339_or_epoch, parse_safe_web_url,
+    read_error_json_or_cancel, read_json_bounded, static_url,
 };
 use crate::traits::{
     ActionOutcome, ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth,
@@ -111,14 +111,13 @@ impl GitHubAdapter {
         let status = resp.status();
         let resp_headers = resp.headers().clone();
         if !status.is_success() {
-            let reason = read_json_bounded::<GitHubApiErrorBody>(
+            let reason = read_error_json_or_cancel::<GitHubApiErrorBody>(
                 resp,
                 MAX_ERROR_JSON_BYTES,
                 "GitHub error",
                 cancel,
             )
-            .await
-            .ok()
+            .await?
             .and_then(|b| b.message);
             return Err(classify_http_error(
                 "GitHub",
@@ -246,14 +245,13 @@ impl GitHubAdapter {
                 let sso_req = is_pat
                     && status == StatusCode::FORBIDDEN
                     && parse_sso_directive(&resp_headers).as_deref() == Some("required");
-                let reason = read_json_bounded::<GitHubApiErrorBody>(
+                let reason = read_error_json_or_cancel::<GitHubApiErrorBody>(
                     resp,
                     MAX_ERROR_JSON_BYTES,
                     "GitHub error",
                     cancel,
                 )
-                .await
-                .ok()
+                .await?
                 .and_then(|b| b.message);
                 let mut err =
                     classify_http_error("GitHub", status, &resp_headers, reason.as_deref());
@@ -339,6 +337,13 @@ impl GitHubAdapter {
 
         let mut outcomes = Vec::with_capacity(notification_ids.len());
         for id in notification_ids {
+            if cancel.is_cancelled() {
+                outcomes.push(ActionOutcome {
+                    notification_id: id.clone(),
+                    result: Err(CoreError::cancelled()),
+                });
+                break;
+            }
             let res = async {
                 let url = append_path_segments(&rest_base, &["notifications", "threads", id])?;
                 let mut headers = HeaderMap::new();
@@ -354,14 +359,13 @@ impl GitHubAdapter {
                 if !resp.status().is_success() {
                     let status = resp.status();
                     let resp_headers = resp.headers().clone();
-                    let reason = read_json_bounded::<GitHubApiErrorBody>(
+                    let reason = read_error_json_or_cancel::<GitHubApiErrorBody>(
                         resp,
                         MAX_ERROR_JSON_BYTES,
                         "GitHub error",
                         cancel,
                     )
-                    .await
-                    .ok()
+                    .await?
                     .and_then(|b| b.message);
                     return Err(classify_http_error(
                         "GitHub",
@@ -373,10 +377,14 @@ impl GitHubAdapter {
                 Ok(())
             }
             .await;
+            let was_cancelled = res.as_ref().is_err_and(CoreError::is_cancelled);
             outcomes.push(ActionOutcome {
                 notification_id: id.clone(),
                 result: res,
             });
+            if was_cancelled {
+                break;
+            }
         }
         outcomes
     }

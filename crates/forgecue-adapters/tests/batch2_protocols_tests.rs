@@ -50,7 +50,7 @@ fn make_account(
     user: AuthenticatedUser,
 ) -> Account {
     Account {
-        id: AccountId::generate(forge, hostname, &user.id, method),
+        id: AccountId::generate(&forge, hostname, &user.id, method),
         forge,
         method,
         platform,
@@ -71,9 +71,9 @@ fn make_account(
 
 #[test]
 fn default_registry_includes_gotify_ntfy_and_feed() {
-    let reg = default_registry(fast_http());
+    let reg = default_registry(&fast_http());
     for kind in [ForgeKind::Gotify, ForgeKind::Ntfy, ForgeKind::Feed] {
-        let adapter = reg.get(kind).expect("registered adapter");
+        let adapter = reg.get(&kind).expect("registered adapter");
         assert_eq!(adapter.forge_kind(), kind);
     }
 }
@@ -240,6 +240,7 @@ async fn gotify_adapter_full_contract_subpath_pagination_apps_click_url_and_dele
     let notifications = match outcome {
         ListNotificationsOutcome::Fetched { notifications, .. } => notifications,
         ListNotificationsOutcome::NotModified { .. } => panic!("expected Fetched"),
+        _ => panic!("unexpected ListNotificationsOutcome"),
     };
     assert_eq!(notifications.len(), 3);
 
@@ -449,6 +450,7 @@ async fn gotify_rejects_cross_origin_paging_next_and_handles_failed_application_
             assert_eq!(notifications[0].repository.name, "app-4");
         }
         ListNotificationsOutcome::NotModified { .. } => panic!("expected Fetched"),
+        _ => panic!("unexpected ListNotificationsOutcome"),
     }
 }
 
@@ -513,6 +515,7 @@ async fn gotify_since_fallback_loop_guard_stops_on_repeated_cursor() {
             assert_eq!(notifications[1].id, "41");
         }
         ListNotificationsOutcome::NotModified { .. } => panic!("expected Fetched"),
+        _ => panic!("unexpected ListNotificationsOutcome"),
     }
 }
 
@@ -618,6 +621,7 @@ async fn ntfy_public_multi_topic_ndjson_parsing_tags_priority_and_click_urls() {
     let notifications = match outcome {
         ListNotificationsOutcome::Fetched { notifications, .. } => notifications,
         ListNotificationsOutcome::NotModified { .. } => panic!("expected Fetched"),
+        _ => panic!("unexpected ListNotificationsOutcome"),
     };
     assert_eq!(notifications.len(), 2);
 
@@ -923,6 +927,7 @@ async fn feed_atom_releases_etag_304_and_last_modified_304() {
             ..
         } => (notifications, etag, last_modified),
         ListNotificationsOutcome::NotModified { .. } => panic!("expected Fetched"),
+        _ => panic!("unexpected ListNotificationsOutcome"),
     };
     assert_eq!(etag.as_deref(), Some("\"atom-v1\""));
     assert_eq!(
@@ -1109,6 +1114,7 @@ async fn feed_rss2_json_feed_auth_410_gone_and_javascript_link_sanitization() {
     let rss_items = match rss_outcome {
         ListNotificationsOutcome::Fetched { notifications, .. } => notifications,
         ListNotificationsOutcome::NotModified { .. } => panic!("expected Fetched"),
+        _ => panic!("unexpected ListNotificationsOutcome"),
     };
     assert_eq!(rss_items.len(), 2);
     // Malicious `javascript:` link MUST be rejected (`html_url == None`, safe fallback to channel site)
@@ -1183,6 +1189,7 @@ async fn feed_rss2_json_feed_auth_410_gone_and_javascript_link_sanitization() {
     let json_items = match json_outcome {
         ListNotificationsOutcome::Fetched { notifications, .. } => notifications,
         ListNotificationsOutcome::NotModified { .. } => panic!("expected Fetched"),
+        _ => panic!("unexpected ListNotificationsOutcome"),
     };
     assert_eq!(json_items.len(), 1);
     assert_eq!(json_items[0].id, "post-42");
@@ -1278,5 +1285,6 @@ async fn feed_rss2_json_feed_auth_410_gone_and_javascript_link_sanitization() {
             );
         }
         ListNotificationsOutcome::NotModified { .. } => panic!("expected Fetched"),
+        _ => panic!("unexpected ListNotificationsOutcome"),
     }
 }

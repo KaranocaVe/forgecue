@@ -64,7 +64,7 @@ async fn live_atom_and_rss_feeds_with_conditional_304() {
         assert_ne!(info.user.login, "");
 
         let acct = Account {
-            id: AccountId::generate(ForgeKind::Feed, feed_url, &info.user.id, AuthMethod::None),
+            id: AccountId::generate(&ForgeKind::Feed, feed_url, &info.user.id, AuthMethod::None),
             forge: ForgeKind::Feed,
             method: AuthMethod::None,
             platform: info.platform,
@@ -175,7 +175,12 @@ async fn live_ntfy_public_topic_publish_verify_and_ndjson_poll() {
         .expect("ntfy auth verify");
 
     let acct = Account {
-        id: AccountId::generate(ForgeKind::Ntfy, &topic_url, &info.user.id, AuthMethod::None),
+        id: AccountId::generate(
+            &ForgeKind::Ntfy,
+            &topic_url,
+            &info.user.id,
+            AuthMethod::None,
+        ),
         forge: ForgeKind::Ntfy,
         method: AuthMethod::None,
         platform: info.platform,
@@ -460,7 +465,7 @@ async fn live_huggingface_authenticated_readonly_sync_when_env_present() {
 
     let acct = Account {
         id: AccountId::generate(
-            ForgeKind::HuggingFace,
+            &ForgeKind::HuggingFace,
             "huggingface.co",
             &info.user.id,
             AuthMethod::PersonalAccessToken,
@@ -503,5 +508,6 @@ async fn live_huggingface_authenticated_readonly_sync_when_env_present() {
             );
         }
         Err(err) => panic!("unexpected live HF error: {err}"),
+        Ok(_) => panic!("unexpected ListNotificationsOutcome"),
     }
 }

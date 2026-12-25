@@ -87,7 +87,7 @@ async fn github_adapter_full_contract_rest_graphql_etag_sso_actions_and_urls() {
 
     let account = Account {
         id: AccountId::generate(
-            ForgeKind::GitHub,
+            &ForgeKind::GitHub,
             "github.com",
             &info.user.id,
             AuthMethod::PersonalAccessToken,
@@ -167,6 +167,7 @@ async fn github_adapter_full_contract_rest_graphql_etag_sso_actions_and_urls() {
             (notifications, etag)
         }
         ListNotificationsOutcome::NotModified { .. } => panic!("expected Fetched"),
+        _ => panic!("unexpected ListNotificationsOutcome"),
     };
     assert_eq!(etag.as_deref(), Some("\"v1-etag\""));
 
@@ -385,6 +386,7 @@ async fn github_device_flow_handles_pending_slow_down_and_authorization() {
             assert_eq!(scopes, vec!["notifications", "read:user", "repo"]);
         }
         DeviceFlowPollOutcome::Pending { .. } => panic!("expected Authorized"),
+        _ => panic!("unexpected DeviceFlowPollOutcome"),
     }
 }
 
@@ -436,7 +438,7 @@ async fn gitlab_adapter_contract_todos_actions_and_error_classification() {
 
     let account = Account {
         id: AccountId::generate(
-            ForgeKind::GitLab,
+            &ForgeKind::GitLab,
             "gitlab.com",
             &info.user.id,
             AuthMethod::PersonalAccessToken,
@@ -502,7 +504,7 @@ async fn gitlab_adapter_contract_todos_actions_and_error_classification() {
     assert_eq!(
         notifications[0]
             .subject
-            .identifier(ForgeKind::GitLab)
+            .identifier(&ForgeKind::GitLab)
             .as_deref(),
         Some("!12")
     );
@@ -564,7 +566,7 @@ async fn gitea_adapter_contract_forgejo_detection_html_url_and_read() {
 
     let account = Account {
         id: AccountId::generate(
-            ForgeKind::Gitea,
+            &ForgeKind::Gitea,
             "https://git.example.org",
             &info.user.id,
             AuthMethod::PersonalAccessToken,
@@ -682,7 +684,7 @@ async fn bitbucket_adapter_contract_product_filter_batch_read_and_ssrf_guard() {
 
     let account = Account {
         id: AccountId::generate(
-            ForgeKind::Bitbucket,
+            &ForgeKind::Bitbucket,
             "bitbucket.org",
             &info.user.id,
             AuthMethod::PersonalAccessToken,
@@ -804,11 +806,12 @@ async fn bitbucket_adapter_contract_product_filter_batch_read_and_ssrf_guard() {
 }
 
 fn sample_account(forge: ForgeKind, hostname: &str) -> Account {
+    let platform = PlatformKind::detect(&forge, hostname);
     Account {
-        id: AccountId::generate(forge, hostname, "42", AuthMethod::PersonalAccessToken),
+        id: AccountId::generate(&forge, hostname, "42", AuthMethod::PersonalAccessToken),
         forge,
         method: AuthMethod::PersonalAccessToken,
-        platform: PlatformKind::detect(forge, hostname),
+        platform,
         hostname: hostname.to_string(),
         version: None,
         client_id: None,

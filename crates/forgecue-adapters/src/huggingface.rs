@@ -105,6 +105,12 @@ impl HuggingFaceAdapter {
         req_headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
 
         for chunk in valid_entries.chunks(HF_BATCH_SIZE) {
+            if cancel.is_cancelled() {
+                for (idx, _) in chunk {
+                    results[*idx] = Some(Err(CoreError::cancelled()));
+                }
+                break;
+            }
             let ids: Vec<&str> = chunk.iter().map(|(_, id)| id.as_str()).collect();
             let payload = if include_read_flag {
                 json!({ "discussionIds": ids, "read": true })
@@ -140,17 +146,23 @@ impl HuggingFaceAdapter {
             }
             .await;
 
+            let was_cancelled = chunk_res.as_ref().is_err_and(CoreError::is_cancelled);
             for (idx, _) in chunk {
                 results[*idx] = Some(chunk_res.clone());
+            }
+            if was_cancelled {
+                break;
             }
         }
 
         notification_ids
             .iter()
             .zip(results)
-            .map(|(id, res)| ActionOutcome {
-                notification_id: id.clone(),
-                result: res.unwrap_or(Ok(())),
+            .filter_map(|(id, res)| {
+                res.map(|result| ActionOutcome {
+                    notification_id: id.clone(),
+                    result,
+                })
             })
             .collect()
     }

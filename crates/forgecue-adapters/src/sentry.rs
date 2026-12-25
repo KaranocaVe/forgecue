@@ -588,7 +588,7 @@ impl ForgeAdapter for SentryAdapter {
                 name: non_empty(user_dto.name.as_deref()),
                 avatar_url: user_dto.avatar_url.as_deref().and_then(parse_safe_web_url),
             },
-            platform: PlatformKind::detect(ForgeKind::Sentry, &norm_host),
+            platform: PlatformKind::detect(&ForgeKind::Sentry, &norm_host),
             version: None,
             scopes: Vec::new(),
             resolved_cli_identity: None,
@@ -730,6 +730,13 @@ impl ForgeAdapter for SentryAdapter {
 
         let mut outcomes = Vec::with_capacity(notifications.len());
         for notif in notifications {
+            if cancel.is_cancelled() {
+                outcomes.push(ActionOutcome {
+                    notification_id: notif.id.clone(),
+                    result: Err(CoreError::cancelled()),
+                });
+                break;
+            }
             let res = async {
                 let meta = notif.forge_metadata.as_ref();
                 let org_slug = meta
@@ -772,10 +779,14 @@ impl ForgeAdapter for SentryAdapter {
             }
             .await;
 
+            let was_cancelled = res.as_ref().is_err_and(CoreError::is_cancelled);
             outcomes.push(ActionOutcome {
                 notification_id: notif.id.clone(),
                 result: res,
             });
+            if was_cancelled {
+                break;
+            }
         }
         outcomes
     }

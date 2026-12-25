@@ -173,7 +173,7 @@ impl ForgeAdapter for FeedAdapter {
 
         Ok(AuthenticatedAccountInfo {
             user: AuthenticatedUser {
-                id: normalized_url,
+                id: forgecue_models::redacted_url_identity(&normalized_url),
                 login,
                 name: Some(feed_title),
                 avatar_url,
@@ -307,7 +307,8 @@ impl ForgeAdapter for FeedAdapter {
     fn account_web_urls(&self, account: &Account) -> AccountWebUrls {
         let feed_url = normalize_http_resource_url(&account.hostname, "Feed")
             .ok()
-            .and_then(|s| Url::parse(&s).ok());
+            .and_then(|s| Url::parse(&s).ok())
+            .map(strip_url_secrets);
         AccountWebUrls {
             profile: None,
             settings: None,
@@ -649,7 +650,15 @@ fn pick_safe_feed_site_url(links: &[Link], canonical_feed_url: &Url) -> Url {
                 })
                 .find_map(|l| resolve_safe_feed_url(&l.href, canonical_feed_url))
         })
-        .unwrap_or_else(|| canonical_feed_url.clone())
+        .unwrap_or_else(|| strip_url_secrets(canonical_feed_url.clone()))
+}
+
+fn strip_url_secrets(mut url: Url) -> Url {
+    let _ = url.set_username("");
+    let _ = url.set_password(None);
+    url.set_query(None);
+    url.set_fragment(None);
+    url
 }
 
 fn resolve_safe_feed_url(raw: &str, base: &Url) -> Option<Url> {

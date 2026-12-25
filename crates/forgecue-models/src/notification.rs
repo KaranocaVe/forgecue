@@ -4,6 +4,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use chrono::{DateTime, Utc};
+#[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -14,9 +15,9 @@ use crate::forge::{ForgeKind, SourceCategory};
 
 /// Normalized urgency / severity tier shared across observability alerts, push relays,
 /// issue trackers, code review, and low-noise feeds.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
-)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Urgency {
     Low,
@@ -26,7 +27,8 @@ pub enum Urgency {
 }
 
 impl Urgency {
-    pub const ALL: [Self; 4] = [Self::Urgent, Self::High, Self::Normal, Self::Low];
+    /// All urgency tiers ordered from highest to lowest priority.
+    pub const ALL: &'static [Self] = &[Self::Urgent, Self::High, Self::Normal, Self::Low];
 
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -59,7 +61,9 @@ impl FromStr for Urgency {
 }
 
 /// Semantic kind of the parent container (`Notification.repository`) across heterogeneous sources.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ContainerKind {
     #[default]
@@ -93,7 +97,9 @@ impl fmt::Display for ContainerKind {
 }
 
 /// Actor / repository owner account classification.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub enum UserType {
     Bot,
     EnterpriseUserAccount,
@@ -181,7 +187,9 @@ pub struct NotificationUser {
 }
 
 /// Notification reasons covering GitHub/Gitify plus multi-source engineering inboxes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum NotificationReason {
     AgentSessionFinished,
@@ -271,7 +279,9 @@ impl fmt::Display for NotificationReason {
 
 /// Unified notification subject types across Git forges, code review, trackers,
 /// developer communities, observability alerts, push relays, and feeds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub enum SubjectType {
     AgentSessionThread,
     Alert,
@@ -355,7 +365,9 @@ impl SubjectType {
 }
 
 /// Unified subject state across Issues, Pull Requests, Discussions, and CheckSuites.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum SubjectState {
     Open,
@@ -418,7 +430,9 @@ impl SubjectState {
 }
 
 /// GitHub Issue workflow status category.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum IssueStatusKind {
     Backlog,
@@ -439,6 +453,7 @@ pub struct IssueStatus {
 }
 
 /// Semantic color hint for UI rendering (localization/theme independent).
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AccentColor {
@@ -477,7 +492,7 @@ pub struct ParentIssue {
 }
 
 /// Enriched sub-issue completion progress.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct SubIssueProgress {
     pub total: u32,
     pub completed: u32,
@@ -499,6 +514,7 @@ pub struct Milestone {
 }
 
 /// Overall CI check rollup status.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum CheckStatus {
@@ -508,7 +524,7 @@ pub enum CheckStatus {
 }
 
 /// Enriched CI check counts for a Pull Request.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CheckSummary {
     pub status: CheckStatus,
     pub passed: u32,
@@ -518,6 +534,7 @@ pub struct CheckSummary {
 }
 
 /// Pull request review state.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ReviewState {
@@ -529,6 +546,7 @@ pub enum ReviewState {
 }
 
 /// Pull request overall review decision.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ReviewDecision {
@@ -538,7 +556,9 @@ pub enum ReviewDecision {
 }
 
 /// How the authenticated user was requested to review a PR.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ReviewRequestType {
     Direct,
@@ -556,6 +576,7 @@ pub struct PullRequestReviewer {
 }
 
 /// Reaction emoji kind.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ReactionContent {
@@ -570,7 +591,7 @@ pub enum ReactionContent {
 }
 
 /// Grouped reaction count.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ReactionGroup {
     pub content: ReactionContent,
     pub count: u32,
@@ -712,18 +733,18 @@ impl Subject {
 
     /// Reference identifier formatted consistently (`ENG-142`, `#123`, `!123` on GitLab MR,
     /// `CL 1756` on Gerrit, tag, or 7-char SHA).
-    pub fn identifier(&self, forge: ForgeKind) -> Option<String> {
+    pub fn identifier(&self, forge: &ForgeKind) -> Option<String> {
         if let Some(key) = &self.key
             && !key.is_empty()
         {
             return Some(key.clone());
         }
         if let Some(num) = self.number {
-            if forge == ForgeKind::Gerrit {
+            if *forge == ForgeKind::Gerrit {
                 return Some(format!("CL {num}"));
             }
             let prefix =
-                if forge == ForgeKind::GitLab && self.subject_type == SubjectType::PullRequest {
+                if *forge == ForgeKind::GitLab && self.subject_type == SubjectType::PullRequest {
                     '!'
                 } else {
                     '#'
@@ -877,7 +898,10 @@ impl Notification {
 }
 
 /// Notifications and error/SSO state bucket for a single enrolled account.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// `Debug` redacts URL credentials and query strings in `hostname`.
+#[non_exhaustive]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountNotifications {
     pub account_id: AccountId,
     pub forge: ForgeKind,
@@ -893,4 +917,75 @@ pub struct AccountNotifications {
     pub transport_failure: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub synced_at: Option<DateTime<Utc>>,
+}
+
+impl std::fmt::Debug for AccountNotifications {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AccountNotifications")
+            .field("account_id", &self.account_id)
+            .field("forge", &self.forge)
+            .field(
+                "hostname",
+                &crate::account::redact_hostname_for_display(&self.hostname),
+            )
+            .field("account_login", &self.account_login)
+            .field("notifications_len", &self.notifications.len())
+            .field("error", &self.error)
+            .field("sso_required", &self.sso_required)
+            .field("transport_failure", &self.transport_failure)
+            .field("synced_at", &self.synced_at)
+            .finish()
+    }
+}
+
+impl AccountNotifications {
+    /// Create a new empty bucket for an enrolled account.
+    pub fn new(
+        account_id: AccountId,
+        forge: ForgeKind,
+        hostname: impl Into<String>,
+        account_login: impl Into<String>,
+    ) -> Self {
+        Self {
+            account_id,
+            forge,
+            hostname: hostname.into(),
+            account_login: account_login.into(),
+            notifications: Vec::new(),
+            error: None,
+            sso_required: false,
+            transport_failure: false,
+            synced_at: None,
+        }
+    }
+
+    /// Attach notification records to this bucket.
+    pub fn with_notifications(mut self, notifications: Vec<Notification>) -> Self {
+        self.notifications = notifications;
+        self
+    }
+
+    /// Attach optional account sync error metadata.
+    pub fn with_error(mut self, error: Option<ErrorInfo>) -> Self {
+        self.error = error;
+        self
+    }
+
+    /// Mark whether SSO authorization is required.
+    pub const fn with_sso_required(mut self, sso_required: bool) -> Self {
+        self.sso_required = sso_required;
+        self
+    }
+
+    /// Mark whether page-1 transport failed.
+    pub const fn with_transport_failure(mut self, transport_failure: bool) -> Self {
+        self.transport_failure = transport_failure;
+        self
+    }
+
+    /// Attach the timestamp of the last sync attempt.
+    pub const fn with_synced_at(mut self, synced_at: Option<DateTime<Utc>>) -> Self {
+        self.synced_at = synced_at;
+        self
+    }
 }

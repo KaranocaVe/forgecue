@@ -40,10 +40,13 @@ const MAX_REMOTE_ERROR_CHARS: usize = 256;
 static JITTER_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 /// Retry policy for transient transport / 5xx responses on idempotent operations.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RetryPolicy {
+    /// Maximum retry attempts after the initial request.
     pub max_retries: u32,
+    /// Initial exponential backoff delay.
     pub base_delay: Duration,
+    /// Upper cap on computed backoff and respected `Retry-After` delays.
     pub max_delay: Duration,
 }
 
@@ -57,6 +60,98 @@ impl Default for RetryPolicy {
     }
 }
 
+/// Configuration for [`ForgeHttpClient`] (timeouts, retries, proxy, corporate root CA certs).
+///
+/// TLS verification is ALWAYS enabled; use `extra_root_certs_pem` to trust enterprise CAs.
+#[non_exhaustive]
+#[derive(Clone, PartialEq, Eq)]
+pub struct HttpClientConfig {
+    /// Per-request total timeout.
+    pub timeout: Duration,
+    /// TCP + TLS connection setup timeout.
+    pub connect_timeout: Duration,
+    /// Retry/backoff policy for idempotent `GET`/`HEAD` requests.
+    pub retry_policy: RetryPolicy,
+    /// Custom `User-Agent` header value.
+    pub user_agent: String,
+    /// Optional explicit HTTP/HTTPS proxy URL overriding system proxy settings.
+    pub proxy_url: Option<String>,
+    /// Additional PEM-encoded X.509 root CA certificates (for enterprise self-hosted instances).
+    pub extra_root_certs_pem: Vec<Vec<u8>>,
+}
+
+impl std::fmt::Debug for HttpClientConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HttpClientConfig")
+            .field("timeout", &self.timeout)
+            .field("connect_timeout", &self.connect_timeout)
+            .field("retry_policy", &self.retry_policy)
+            .field("user_agent", &self.user_agent)
+            .field(
+                "proxy_url",
+                &self.proxy_url.as_ref().map(|_| "[CONFIGURED]"),
+            )
+            .field("extra_root_certs_count", &self.extra_root_certs_pem.len())
+            .finish()
+    }
+}
+
+impl Default for HttpClientConfig {
+    fn default() -> Self {
+        Self {
+            timeout: DEFAULT_TIMEOUT,
+            connect_timeout: DEFAULT_CONNECT_TIMEOUT,
+            retry_policy: RetryPolicy::default(),
+            user_agent: FORGECUE_USER_AGENT.to_string(),
+            proxy_url: None,
+            extra_root_certs_pem: Vec::new(),
+        }
+    }
+}
+
+impl HttpClientConfig {
+    /// Create a default hardened HTTP client configuration.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Set the overall request timeout.
+    pub const fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    /// Set the connection establishment timeout.
+    pub const fn with_connect_timeout(mut self, timeout: Duration) -> Self {
+        self.connect_timeout = timeout;
+        self
+    }
+
+    /// Set the idempotent retry/backoff policy.
+    pub const fn with_retry_policy(mut self, policy: RetryPolicy) -> Self {
+        self.retry_policy = policy;
+        self
+    }
+
+    /// Set a custom `User-Agent` header.
+    pub fn with_user_agent(mut self, ua: impl Into<String>) -> Self {
+        self.user_agent = ua.into();
+        self
+    }
+
+    /// Set an explicit HTTP/HTTPS proxy URL.
+    pub fn with_proxy_url(mut self, proxy_url: impl Into<String>) -> Self {
+        self.proxy_url = Some(proxy_url.into());
+        self
+    }
+
+    /// Trust an additional PEM-encoded root CA certificate.
+    pub fn with_extra_root_cert_pem(mut self, pem: impl Into<Vec<u8>>) -> Self {
+        self.extra_root_certs_pem.push(pem.into());
+        self
+    }
+}
+
 /// Shared, cheaply cloneable hardened HTTP client for forge adapters.
 #[derive(Debug, Clone)]
 pub struct ForgeHttpClient {
@@ -67,6 +162,12 @@ pub struct ForgeHttpClient {
 impl ForgeHttpClient {
     /// Construct a hardened HTTP client with strict TLS and cross-origin redirect blocking.
     pub fn new(retry: RetryPolicy) -> Result<Self, CoreError> {
+        let cfg = HttpClientConfig::default().with_retry_policy(retry);
+        Self::with_config(&cfg)
+    }
+
+    /// Construct a hardened HTTP client from an explicit [`HttpClientConfig`].
+    pub fn with_config(config: &HttpClientConfig) -> Result<Self, CoreError> {
         let redirect_policy = redirect::Policy::custom(|attempt| {
             if attempt.previous().len() >= MAX_REDIRECTS {
                 return attempt.error("too many HTTP redirects");
@@ -87,25 +188,41 @@ impl ForgeHttpClient {
         });
 
         let mut default_headers = HeaderMap::new();
-        if let Ok(ua) = HeaderValue::from_str(FORGECUE_USER_AGENT) {
-            default_headers.insert(USER_AGENT, ua);
+        let ua = HeaderValue::from_str(&config.user_agent)
+            .map_err(|e| CoreError::validation(format!("invalid User-Agent header: {e}")))?;
+        default_headers.insert(USER_AGENT, ua);
+
+        let mut builder = Client::builder()
+            .default_headers(default_headers)
+            .connect_timeout(config.connect_timeout)
+            .timeout(config.timeout)
+            .redirect(redirect_policy)
+            .pool_idle_timeout(Duration::from_secs(60));
+
+        if let Some(proxy_raw) = &config.proxy_url {
+            let proxy = reqwest::Proxy::all(proxy_raw)
+                .map_err(|_| CoreError::validation("invalid HTTP proxy URL"))?;
+            builder = builder.proxy(proxy);
         }
 
-        let client = Client::builder()
-            .default_headers(default_headers)
-            .connect_timeout(DEFAULT_CONNECT_TIMEOUT)
-            .timeout(DEFAULT_TIMEOUT)
-            .redirect(redirect_policy)
-            .pool_idle_timeout(Duration::from_secs(60))
-            .build()
-            .map_err(|e| {
-                CoreError::new(
-                    ErrorKind::Network,
-                    format!("failed to build HTTP client: {e}"),
-                )
+        for pem in &config.extra_root_certs_pem {
+            let cert = reqwest::Certificate::from_pem(pem).map_err(|e| {
+                CoreError::validation(format!("invalid PEM root CA certificate: {e}"))
             })?;
+            builder = builder.add_root_certificate(cert);
+        }
 
-        Ok(Self { client, retry })
+        let client = builder.build().map_err(|e| {
+            CoreError::new(
+                ErrorKind::Network,
+                format!("failed to build HTTP client: {e}"),
+            )
+        })?;
+
+        Ok(Self {
+            client,
+            retry: config.retry_policy,
+        })
     }
 
     pub fn inner(&self) -> &Client {
@@ -258,6 +375,20 @@ pub async fn read_json_bounded<T: DeserializeOwned>(
             format!("invalid {label} JSON payload: {e}"),
         )
     })
+}
+
+/// Read an optional JSON error body without swallowing cooperative cancellation.
+pub async fn read_error_json_or_cancel<T: DeserializeOwned>(
+    resp: Response,
+    max_bytes: usize,
+    label: &str,
+    cancel: &CancellationToken,
+) -> Result<Option<T>, CoreError> {
+    match read_json_bounded::<T>(resp, max_bytes, label, cancel).await {
+        Ok(val) => Ok(Some(val)),
+        Err(err) if err.is_cancelled() => Err(err),
+        Err(_) => Ok(None),
+    }
 }
 
 /// Conditionally strip Gerrit's XSSI protection magic line (`)]}'\n` or `)]}'\r\n`) before JSON parsing.

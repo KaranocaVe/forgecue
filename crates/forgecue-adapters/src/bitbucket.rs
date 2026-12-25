@@ -422,6 +422,15 @@ impl ForgeAdapter for BitbucketAdapter {
         }
         let mut outcomes = Vec::with_capacity(notification_ids.len());
         for chunk in notification_ids.chunks(BITBUCKET_MUTATION_BATCH_SIZE) {
+            if cancel.is_cancelled() {
+                if let Some(first_id) = chunk.first() {
+                    outcomes.push(ActionOutcome {
+                        notification_id: first_id.clone(),
+                        result: Err(CoreError::cancelled()),
+                    });
+                }
+                break;
+            }
             let batch_res = match self
                 .execute_graphql(
                     auth_val,
@@ -448,11 +457,15 @@ impl ForgeAdapter for BitbucketAdapter {
                 }
                 Err(e) => Err(e),
             };
+            let was_cancelled = batch_res.as_ref().is_err_and(CoreError::is_cancelled);
             for id in chunk {
                 outcomes.push(ActionOutcome {
                     notification_id: id.clone(),
                     result: batch_res.clone(),
                 });
+            }
+            if was_cancelled {
+                break;
             }
         }
         outcomes
@@ -503,20 +516,28 @@ impl ForgeAdapter for BitbucketAdapter {
                 .await;
             match resp {
                 Ok(r) if r.status().is_success() => {
-                    if let Ok(val) = read_json_bounded::<Value>(
+                    match read_json_bounded::<Value>(
                         r,
                         MAX_METADATA_JSON_BYTES,
                         "Bitbucket resource",
                         cancel,
                     )
                     .await
-                        && let Some(u) = val
-                            .pointer("/links/html/href")
-                            .or_else(|| val.get("html_url"))
-                            .and_then(Value::as_str)
-                            .and_then(parse_safe_web_url)
                     {
-                        return Ok(u);
+                        Ok(val) => {
+                            if let Some(u) = val
+                                .pointer("/links/html/href")
+                                .or_else(|| val.get("html_url"))
+                                .and_then(Value::as_str)
+                                .and_then(parse_safe_web_url)
+                            {
+                                return Ok(u);
+                            }
+                        }
+                        Err(e) if e.is_cancelled() || intent == UrlResolveIntent::Copy => {
+                            return Err(e);
+                        }
+                        Err(_) => {}
                     }
                 }
                 Ok(r) if intent == UrlResolveIntent::Copy => {
@@ -527,7 +548,7 @@ impl ForgeAdapter for BitbucketAdapter {
                         None,
                     ));
                 }
-                Err(e) if intent == UrlResolveIntent::Copy => return Err(e),
+                Err(e) if e.is_cancelled() || intent == UrlResolveIntent::Copy => return Err(e),
                 _ => {}
             }
         }

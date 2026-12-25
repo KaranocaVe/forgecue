@@ -337,7 +337,7 @@ impl ForgeAdapter for GitLabAdapter {
                 name: user_dto.name.filter(|s| !s.trim().is_empty()),
                 avatar_url: user_dto.avatar_url.as_deref().and_then(parse_safe_web_url),
             },
-            platform: PlatformKind::detect(ForgeKind::GitLab, &host),
+            platform: PlatformKind::detect(&ForgeKind::GitLab, &host),
             version,
             scopes,
             resolved_cli_identity: None,
@@ -422,6 +422,13 @@ impl ForgeAdapter for GitLabAdapter {
 
         let mut outcomes = Vec::with_capacity(notification_ids.len());
         for id in notification_ids {
+            if cancel.is_cancelled() {
+                outcomes.push(ActionOutcome {
+                    notification_id: id.clone(),
+                    result: Err(CoreError::cancelled()),
+                });
+                break;
+            }
             let res = async {
                 let url = append_path_segments(&base, &["todos", id, "mark_as_done"])?;
                 let resp = self
@@ -439,10 +446,14 @@ impl ForgeAdapter for GitLabAdapter {
                 Ok(())
             }
             .await;
+            let was_cancelled = res.as_ref().is_err_and(CoreError::is_cancelled);
             outcomes.push(ActionOutcome {
                 notification_id: id.clone(),
                 result: res,
             });
+            if was_cancelled {
+                break;
+            }
         }
         outcomes
     }

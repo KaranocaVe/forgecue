@@ -454,6 +454,13 @@ impl ForgeAdapter for LinearAdapter {
         let read_at = Utc::now().to_rfc3339();
         let mut outcomes = Vec::with_capacity(notification_ids.len());
         for id in notification_ids {
+            if cancel.is_cancelled() {
+                outcomes.push(ActionOutcome {
+                    notification_id: id.clone(),
+                    result: Err(CoreError::cancelled()),
+                });
+                break;
+            }
             let res = match self
                 .execute_graphql(
                     auth_val,
@@ -480,10 +487,14 @@ impl ForgeAdapter for LinearAdapter {
                 }
                 Err(e) => Err(e),
             };
+            let was_cancelled = res.as_ref().is_err_and(CoreError::is_cancelled);
             outcomes.push(ActionOutcome {
                 notification_id: id.clone(),
                 result: res,
             });
+            if was_cancelled {
+                break;
+            }
         }
         outcomes
     }
@@ -500,6 +511,13 @@ impl ForgeAdapter for LinearAdapter {
         }
         let mut outcomes = Vec::with_capacity(notification_ids.len());
         for id in notification_ids {
+            if cancel.is_cancelled() {
+                outcomes.push(ActionOutcome {
+                    notification_id: id.clone(),
+                    result: Err(CoreError::cancelled()),
+                });
+                break;
+            }
             let res = match self
                 .execute_graphql(
                     auth_val,
@@ -526,10 +544,14 @@ impl ForgeAdapter for LinearAdapter {
                 }
                 Err(e) => Err(e),
             };
+            let was_cancelled = res.as_ref().is_err_and(CoreError::is_cancelled);
             outcomes.push(ActionOutcome {
                 notification_id: id.clone(),
                 result: res,
             });
+            if was_cancelled {
+                break;
+            }
         }
         outcomes
     }

@@ -1,6 +1,8 @@
 //! Pure, zero-I/O domain models, configuration schema, filtering, sorting, grouping,
 //! error taxonomy, and event types for ForgeCue.
 
+#![forbid(unsafe_code)]
+
 pub mod account;
 pub mod config;
 pub mod error;
@@ -12,7 +14,7 @@ pub mod query;
 
 pub use account::{
     Account, AccountDeliveryPolicy, AccountId, AuthenticatedUser, GitHubCliIdentity,
-    OAuthScopeStatus,
+    OAuthScopeStatus, redact_hostname_for_display, redacted_url_identity,
 };
 pub use config::{
     AutomaticUpdates, CONFIG_SCHEMA_VERSION, CrossPlatformSettings, DEFAULT_FETCH_INTERVAL_MS,
@@ -27,8 +29,9 @@ pub use events::{
 pub use filter::{
     FilterFacetCounts, FilterSet, InboxCategory, IssueStatusFilter, PortableFilters,
     ReviewRequestFilter, SearchQualifier, SearchToken, StateFilter, UserTypeFilter,
-    compute_facet_counts, filter_notifications, matches_base_filters, matches_detailed_filters,
-    matches_filter_set, matches_free_text,
+    compute_facet_counts, compute_facet_counts_with_providers, filter_notifications,
+    filter_notifications_with_providers, matches_base_filters, matches_base_filters_with_providers,
+    matches_detailed_filters, matches_filter_set, matches_free_text,
 };
 pub use forge::{
     AuthMethod, CredentialRequirement, DoneSemantics, ForgeCapabilities, ForgeKind,
@@ -45,10 +48,11 @@ pub use notification::{
 pub use query::{
     ContainerSummary, GroupBy, InboxStatusInput, NotificationGroup, NotificationQuery,
     RepositoryGroup, SortOrder, all_accounts_have_errors, all_accounts_lost_connection,
-    compute_container_summaries, deduplicate_by_canonical_url, deduplicate_notifications,
-    derive_global_error, derive_inbox_status, diff_cleared_notification_keys,
-    diff_new_notifications, group_by_repository, group_notifications, sort_notifications,
-    stabilize_order,
+    compute_container_summaries, deduplicate_by_canonical_url,
+    deduplicate_by_canonical_url_with_providers, deduplicate_notifications, derive_global_error,
+    derive_inbox_status, diff_cleared_notification_keys, diff_new_notifications,
+    group_by_repository, group_notifications, group_notifications_with_providers,
+    sort_notifications, stabilize_order,
 };
 
 /// Domain schema version constant.

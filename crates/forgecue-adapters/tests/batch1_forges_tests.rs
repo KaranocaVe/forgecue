@@ -48,7 +48,7 @@ fn make_account(
 ) -> Account {
     Account {
         id: AccountId::generate(
-            forge,
+            &forge,
             hostname,
             &info.user.id,
             AuthMethod::PersonalAccessToken,
@@ -73,14 +73,14 @@ fn make_account(
 
 #[test]
 fn default_registry_registers_batch1_forge_adapters() {
-    let reg = default_registry(fast_http());
+    let reg = default_registry(&fast_http());
     for kind in [
         ForgeKind::Gitee,
         ForgeKind::GitCode,
         ForgeKind::HuggingFace,
         ForgeKind::Gerrit,
     ] {
-        let adapter = reg.get(kind).expect("registered adapter");
+        let adapter = reg.get(&kind).expect("registered adapter");
         assert_eq!(adapter.forge_kind(), kind);
     }
 }
@@ -228,6 +228,7 @@ async fn gitee_adapter_auth_pagination_mark_read_205_errors_and_security() {
     let notifications = match outcome {
         ListNotificationsOutcome::Fetched { notifications, .. } => notifications,
         ListNotificationsOutcome::NotModified { .. } => panic!("expected fetched"),
+        _ => panic!("unexpected ListNotificationsOutcome"),
     };
     assert_eq!(notifications.len(), 2);
     assert_eq!(notifications[0].id, "101");
@@ -512,6 +513,7 @@ async fn gitcode_adapter_auth_pagination_html_strip_local_read_only_and_repo_bat
     let items = match fetched {
         ListNotificationsOutcome::Fetched { notifications, .. } => notifications,
         ListNotificationsOutcome::NotModified { .. } => panic!("expected fetched"),
+        _ => panic!("unexpected ListNotificationsOutcome"),
     };
     assert_eq!(items.len(), 4);
 
@@ -783,6 +785,7 @@ async fn huggingface_adapter_whoami_variants_pagination_read_and_done() {
     let items = match fetched {
         ListNotificationsOutcome::Fetched { notifications, .. } => notifications,
         ListNotificationsOutcome::NotModified { .. } => panic!("expected fetched"),
+        _ => panic!("unexpected ListNotificationsOutcome"),
     };
     assert_eq!(items.len(), 6);
 
@@ -1126,6 +1129,7 @@ async fn gerrit_adapter_xssi_pagination_timestamps_attention_delete_auth_and_con
     let items = match fetched {
         ListNotificationsOutcome::Fetched { notifications, .. } => notifications,
         ListNotificationsOutcome::NotModified { .. } => panic!("expected fetched"),
+        _ => panic!("unexpected ListNotificationsOutcome"),
     };
     assert_eq!(items.len(), 2);
 
@@ -1133,7 +1137,7 @@ async fn gerrit_adapter_xssi_pagination_timestamps_attention_delete_auth_and_con
     assert_eq!(items[0].subject.subject_type, SubjectType::ChangeList);
     assert_eq!(items[0].subject.number, Some(1756));
     assert_eq!(
-        items[0].subject.identifier(ForgeKind::Gerrit).as_deref(),
+        items[0].subject.identifier(&ForgeKind::Gerrit).as_deref(),
         Some("CL 1756")
     );
     assert_eq!(items[0].subject.state, Some(SubjectState::Open));

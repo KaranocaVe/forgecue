@@ -25,7 +25,7 @@ pub use urls::notification_referrer_id;
 use crate::http::{
     ForgeHttpClient, MAX_ERROR_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
     classify_http_error, insert_auth_header, normalize_base_url, parse_safe_web_url,
-    read_json_bounded,
+    read_error_json_or_cancel, read_json_bounded,
 };
 use crate::traits::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
@@ -95,14 +95,13 @@ impl GitHubAdapter {
                     let status = resp.status();
                     let resp_headers = resp.headers().clone();
                     if !status.is_success() {
-                        let reason = read_json_bounded::<GitHubApiErrorBody>(
+                        let reason = read_error_json_or_cancel::<GitHubApiErrorBody>(
                             resp,
                             MAX_ERROR_JSON_BYTES,
                             "GitHub error",
                             cancel,
                         )
-                        .await
-                        .ok()
+                        .await?
                         .and_then(|b| b.message);
                         return Err(classify_http_error(
                             "GitHub",
@@ -136,6 +135,18 @@ impl GitHubAdapter {
 impl ForgeAdapter for GitHubAdapter {
     fn forge_kind(&self) -> ForgeKind {
         ForgeKind::GitHub
+    }
+
+    fn descriptor(&self) -> forgecue_models::ProviderDescriptor {
+        let mut desc = ForgeKind::GitHub.descriptor();
+        desc.supports_cli_auth = cfg!(feature = "github-cli");
+        desc
+    }
+
+    fn capabilities(&self, account: &Account) -> forgecue_models::ForgeCapabilities {
+        let mut caps = account.capabilities();
+        caps.cli_auth = cfg!(feature = "github-cli");
+        caps
     }
 
     fn validate_hostname(&self, hostname: &str) -> Result<String, CoreError> {
@@ -177,14 +188,13 @@ impl ForgeAdapter for GitHubAdapter {
         let resp_headers = resp.headers().clone();
 
         if !status.is_success() {
-            let reason = read_json_bounded::<GitHubApiErrorBody>(
+            let reason = read_error_json_or_cancel::<GitHubApiErrorBody>(
                 resp,
                 MAX_ERROR_JSON_BYTES,
                 "GitHub error",
                 cancel,
             )
-            .await
-            .ok()
+            .await?
             .and_then(|b| b.message);
             return Err(classify_http_error(
                 "GitHub",
@@ -217,7 +227,7 @@ impl ForgeAdapter for GitHubAdapter {
         let dto: GitHubUserDto =
             read_json_bounded(resp, MAX_METADATA_JSON_BYTES, "GitHub /user", cancel).await?;
 
-        let platform = PlatformKind::detect(ForgeKind::GitHub, &host);
+        let platform = PlatformKind::detect(&ForgeKind::GitHub, &host);
         let resolved_cli_identity = match &req.auth {
             ResolvedAuth::GitHubCli { identity } => identity.clone().or_else(|| {
                 if cli::has_host_env_token(&host) {
@@ -272,7 +282,7 @@ impl ForgeAdapter for GitHubAdapter {
             .await?;
         let gql_url = self.graphql_url(&account.hostname)?;
         let caps =
-            GitHubGraphQlCapabilities::for_github(account.platform, account.version.as_deref());
+            GitHubGraphQlCapabilities::for_github(&account.platform, account.version.as_deref());
 
         // 1. Collect all GraphQL-eligible notifications (`Issue`, `PullRequest`, `Discussion`)
         let targets: Vec<graphql::GraphQlNodeTarget> = notifications
@@ -324,15 +334,21 @@ impl ForgeAdapter for GitHubAdapter {
                         {
                             Ok(commit_json) => {
                                 let comment_json = match &n.subject.latest_comment_api_url {
-                                    Some(curl) if curl != &api_url => self
-                                        .follow_json(
-                                            account,
-                                            auth_header.expose_secret(),
-                                            curl,
-                                            cancel,
-                                        )
-                                        .await
-                                        .ok(),
+                                    Some(curl) if curl != &api_url => {
+                                        match self
+                                            .follow_json(
+                                                account,
+                                                auth_header.expose_secret(),
+                                                curl,
+                                                cancel,
+                                            )
+                                            .await
+                                        {
+                                            Ok(v) => Some(v),
+                                            Err(err) if err.is_cancelled() => return Err(err),
+                                            Err(_) => None,
+                                        }
+                                    }
                                     _ => None,
                                 };
                                 handlers::apply_commit_rest(
@@ -448,14 +464,13 @@ impl ForgeAdapter for GitHubAdapter {
         if !resp.status().is_success() {
             let status = resp.status();
             let resp_headers = resp.headers().clone();
-            let reason = read_json_bounded::<GitHubApiErrorBody>(
+            let reason = read_error_json_or_cancel::<GitHubApiErrorBody>(
                 resp,
                 MAX_ERROR_JSON_BYTES,
                 "GitHub error",
                 cancel,
             )
-            .await
-            .ok()
+            .await?
             .and_then(|b| b.message);
             return Err(classify_http_error(
                 "GitHub",

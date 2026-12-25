@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 
 use chrono::{DateTime, Utc};
+#[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -15,7 +16,9 @@ use crate::forge::{ForgeKind, ReadStateOwnership, SourceCategory};
 use crate::notification::{AccountNotifications, ContainerKind, Notification, Urgency};
 
 /// Inbox grouping mode supporting both Gitify modes and heterogeneous multi-source aggregation.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum GroupBy {
     /// Group by parent container (repository, project, team, forum, app, topic, or feed).
@@ -60,7 +63,9 @@ impl FromStr for GroupBy {
 }
 
 /// Deterministic notification sort mode.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum SortOrder {
     /// Preserve stabilized order (or API response order).
@@ -105,8 +110,11 @@ impl FromStr for SortOrder {
     }
 }
 
-/// Query specification passed to `engine.notifications().query(...)`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Query specification passed to `engine.notifications().query(...)` and `query_groups(...)`.
+///
+/// `Default` sets `apply_account_filter = true` to match Serde's default and respect
+/// `filters.accounts` out of the box.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotificationQuery {
     #[serde(default)]
     pub filters: FilterSet,
@@ -128,11 +136,131 @@ pub struct NotificationQuery {
     pub offset: usize,
 }
 
+impl Default for NotificationQuery {
+    fn default() -> Self {
+        Self {
+            filters: FilterSet::default(),
+            group_by: GroupBy::default(),
+            sort_order: SortOrder::default(),
+            apply_account_filter: true,
+            deduplicate_by_url: false,
+            limit: None,
+            offset: 0,
+        }
+    }
+}
+
+impl NotificationQuery {
+    /// Construct a default query (`apply_account_filter = true`).
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Filter by free-text search query.
+    pub fn with_search(mut self, query: impl Into<String>) -> Self {
+        self.filters.search_query = Some(query.into());
+        self
+    }
+
+    /// Restrict results to a single enrolled account.
+    pub fn with_account(mut self, account_id: AccountId) -> Self {
+        self.filters.accounts.push(account_id);
+        self.apply_account_filter = true;
+        self
+    }
+
+    /// Restrict results to the specified enrolled accounts.
+    pub fn with_accounts(mut self, account_ids: impl IntoIterator<Item = AccountId>) -> Self {
+        self.filters.accounts.extend(account_ids);
+        self.apply_account_filter = true;
+        self
+    }
+
+    /// Filter to a semantic [`crate::InboxCategory`].
+    pub const fn with_category(mut self, category: crate::filter::InboxCategory) -> Self {
+        self.filters.category = Some(category);
+        self
+    }
+
+    /// Filter to notifications from a specific provider.
+    pub fn with_forge(mut self, forge: ForgeKind) -> Self {
+        self.filters.forges.push(forge);
+        self
+    }
+
+    /// Filter to notifications from a specific [`SourceCategory`].
+    pub fn with_source_category(mut self, category: SourceCategory) -> Self {
+        self.filters.source_categories.push(category);
+        self
+    }
+
+    /// Filter to notifications matching a specific [`Urgency`] tier.
+    pub fn with_urgency(mut self, urgency: Urgency) -> Self {
+        self.filters.urgencies.push(urgency);
+        self
+    }
+
+    /// Filter to a specific repository / container (`owner/repo`).
+    pub fn with_repository(mut self, repository: impl Into<String>) -> Self {
+        self.filters.repository = Some(repository.into());
+        self
+    }
+
+    /// Apply portable configuration filters.
+    pub fn with_portable_filters(mut self, portable: crate::filter::PortableFilters) -> Self {
+        self.filters.portable = portable;
+        self
+    }
+
+    /// Restrict results to unread notifications only.
+    pub const fn unread_only(mut self) -> Self {
+        self.filters.unread_only = Some(true);
+        self
+    }
+
+    /// Choose grouping dimension for [`group_notifications`] / `query_groups`.
+    pub const fn with_group_by(mut self, group_by: GroupBy) -> Self {
+        self.group_by = group_by;
+        self
+    }
+
+    /// Choose deterministic sort order.
+    pub const fn with_sort(mut self, sort_order: SortOrder) -> Self {
+        self.sort_order = sort_order;
+        self
+    }
+
+    /// Control whether `filters.accounts` is applied.
+    pub const fn with_apply_account_filter(mut self, apply: bool) -> Self {
+        self.apply_account_filter = apply;
+        self
+    }
+
+    /// Enable cross-source deduplication by canonical external URL.
+    pub const fn deduplicate_by_url(mut self) -> Self {
+        self.deduplicate_by_url = true;
+        self
+    }
+
+    /// Set optional result limit.
+    pub const fn with_limit(mut self, limit: usize) -> Self {
+        self.limit = Some(limit);
+        self
+    }
+
+    /// Set pagination offset.
+    pub const fn with_offset(mut self, offset: usize) -> Self {
+        self.offset = offset;
+        self
+    }
+}
+
 const fn default_true() -> bool {
     true
 }
 
 /// Repository bucket preserving insertion order (backwards-compatible container group).
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RepositoryGroup {
     pub account_id: AccountId,
@@ -142,6 +270,7 @@ pub struct RepositoryGroup {
 }
 
 /// Generalized aggregation group produced by [`group_notifications`] for any [`GroupBy`] mode.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotificationGroup {
     pub key: String,
@@ -165,6 +294,7 @@ pub struct NotificationGroup {
 }
 
 /// Account-scoped container summary for sidebar navigation (prevents cross-account name collisions).
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContainerSummary {
     pub account_id: AccountId,
@@ -210,6 +340,17 @@ pub fn deduplicate_notifications(items: Vec<Notification>) -> Vec<Notification> 
 /// 3. Newer `updated_at`;
 /// 4. Unread over read.
 pub fn deduplicate_by_canonical_url(items: Vec<Notification>) -> Vec<Notification> {
+    deduplicate_by_canonical_url_with_providers::<std::collections::hash_map::RandomState>(
+        items, None,
+    )
+}
+
+/// Collapse cross-source duplicate notifications sharing the same canonical external URL,
+/// honoring custom [`crate::ProviderDescriptor`] read-state ownership metadata.
+pub fn deduplicate_by_canonical_url_with_providers<S: std::hash::BuildHasher>(
+    items: Vec<Notification>,
+    providers: Option<&HashMap<ForgeKind, crate::forge::ProviderDescriptor, S>>,
+) -> Vec<Notification> {
     let mut index_by_url: HashMap<String, usize> = HashMap::with_capacity(items.len());
     let mut result: Vec<Notification> = Vec::with_capacity(items.len());
 
@@ -219,7 +360,9 @@ pub fn deduplicate_by_canonical_url(items: Vec<Notification>) -> Vec<Notificatio
             continue;
         };
         if let Some(&idx) = index_by_url.get(&url_key) {
-            if notification_richness_rank(&item) > notification_richness_rank(&result[idx]) {
+            if notification_richness_rank(&item, providers)
+                > notification_richness_rank(&result[idx], providers)
+            {
                 result[idx] = item;
             }
         } else {
@@ -232,8 +375,15 @@ pub fn deduplicate_by_canonical_url(items: Vec<Notification>) -> Vec<Notificatio
     result
 }
 
-fn notification_richness_rank(n: &Notification) -> (u8, Urgency, DateTime<Utc>, u8) {
-    let ownership_score = u8::from(n.forge.read_state_ownership() == ReadStateOwnership::Server);
+fn notification_richness_rank<S: std::hash::BuildHasher>(
+    n: &Notification,
+    providers: Option<&HashMap<ForgeKind, crate::forge::ProviderDescriptor, S>>,
+) -> (u8, Urgency, DateTime<Utc>, u8) {
+    let ownership = providers.and_then(|map| map.get(&n.forge)).map_or_else(
+        || n.forge.read_state_ownership(),
+        |d| d.read_state_ownership,
+    );
+    let ownership_score = u8::from(ownership == ReadStateOwnership::Server);
     let unread_score = u8::from(n.unread);
     (
         ownership_score,
@@ -249,10 +399,12 @@ pub fn group_by_repository(notifications: &[Notification]) -> Vec<RepositoryGrou
     let mut group_idx: HashMap<(AccountId, String), usize> = HashMap::new();
 
     for n in notifications {
-        if n.repository.full_name.is_empty() {
-            continue;
-        }
-        let key = (n.account_id.clone(), n.repository.full_name.clone());
+        let repo_name = if n.repository.full_name.is_empty() {
+            n.forge.display_name().to_string()
+        } else {
+            n.repository.full_name.clone()
+        };
+        let key = (n.account_id.clone(), repo_name.clone());
         if let Some(&idx) = group_idx.get(&key) {
             groups[idx].notifications.push(n.clone());
         } else {
@@ -260,7 +412,7 @@ pub fn group_by_repository(notifications: &[Notification]) -> Vec<RepositoryGrou
             group_idx.insert(key, idx);
             groups.push(RepositoryGroup {
                 account_id: n.account_id.clone(),
-                repository_full_name: n.repository.full_name.clone(),
+                repository_full_name: repo_name,
                 repository_html_url: n.repository.html_url.to_string(),
                 notifications: vec![n.clone()],
             });
@@ -276,25 +428,43 @@ pub fn group_notifications(
     notifications: &[Notification],
     group_by: GroupBy,
 ) -> Vec<NotificationGroup> {
+    group_notifications_with_providers::<std::collections::hash_map::RandomState>(
+        notifications,
+        group_by,
+        None,
+    )
+}
+
+/// Group notifications according to any [`GroupBy`] mode using registered provider descriptors so
+/// custom [`ForgeKind::Custom`] sources use their true [`SourceCategory`] and display name.
+pub fn group_notifications_with_providers<S: std::hash::BuildHasher>(
+    notifications: &[Notification],
+    group_by: GroupBy,
+    providers: Option<&HashMap<ForgeKind, crate::forge::ProviderDescriptor, S>>,
+) -> Vec<NotificationGroup> {
     let mut groups: Vec<NotificationGroup> = Vec::new();
     let mut idx_by_key: HashMap<String, usize> = HashMap::new();
 
     for n in notifications {
+        let desc = providers.and_then(|map| map.get(&n.forge));
+        let display_name = desc.map_or_else(|| n.forge.display_name(), |d| d.display_name.as_str());
+        let src_category = desc.map_or_else(|| n.forge.category(), |d| d.category);
+
         let (key, title, subtitle, acct, forge, src_cat, container_kind, html_url) = match group_by
         {
             GroupBy::Repository => {
                 let repo_name = if n.repository.full_name.is_empty() {
-                    n.forge.display_name().to_string()
+                    display_name.to_string()
                 } else {
                     n.repository.full_name.clone()
                 };
                 (
                     format!("{}:{}", n.account_id.as_str(), repo_name),
                     repo_name,
-                    Some(n.forge.display_name().to_string()),
+                    Some(display_name.to_string()),
                     Some(n.account_id.clone()),
-                    Some(n.forge),
-                    Some(n.forge.category()),
+                    Some(n.forge.clone()),
+                    Some(src_category),
                     Some(n.repository.kind),
                     Some(n.repository.html_url.to_string()),
                 )
@@ -315,15 +485,15 @@ pub fn group_notifications(
             GroupBy::Account => (
                 format!("account:{}", n.account_id.as_str()),
                 n.account_id.as_str().to_string(),
-                Some(n.forge.display_name().to_string()),
+                Some(display_name.to_string()),
                 Some(n.account_id.clone()),
-                Some(n.forge),
-                Some(n.forge.category()),
+                Some(n.forge.clone()),
+                Some(src_category),
                 None,
                 None,
             ),
             GroupBy::SourceCategory => {
-                let cat = n.forge.category();
+                let cat = src_category;
                 (
                     format!("category:{}", cat.as_str()),
                     cat.display_name().to_string(),
@@ -422,7 +592,7 @@ pub fn compute_container_summaries(notifications: &[Notification]) -> Vec<Contai
             idx_by_key.insert(key, idx);
             summaries.push(ContainerSummary {
                 account_id: n.account_id.clone(),
-                forge: n.forge,
+                forge: n.forge.clone(),
                 container_kind: n.repository.kind,
                 full_name: n.repository.full_name.clone(),
                 display_name: n.repository.full_name.clone(),

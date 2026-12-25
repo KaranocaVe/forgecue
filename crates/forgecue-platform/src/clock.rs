@@ -6,6 +6,7 @@ use chrono::{DateTime, Duration, Utc};
 
 /// Abstract wall-clock provider.
 pub trait Clock: Send + Sync {
+    /// Return the current UTC timestamp.
     fn now(&self) -> DateTime<Utc>;
 }
 
@@ -26,17 +27,26 @@ pub struct MockClock {
 }
 
 impl MockClock {
+    /// Create a mock clock initialized at `initial`.
     pub fn new(initial: DateTime<Utc>) -> Self {
         Self {
             epoch_ms: AtomicI64::new(initial.timestamp_millis()),
         }
     }
 
+    /// Advance the mock clock by a `chrono::Duration`.
     pub fn advance(&self, delta: Duration) {
         self.epoch_ms
             .fetch_add(delta.num_milliseconds(), Ordering::SeqCst);
     }
 
+    /// Advance the mock clock by a `std::time::Duration`.
+    pub fn advance_std(&self, delta: std::time::Duration) {
+        let millis = i64::try_from(delta.as_millis()).unwrap_or(i64::MAX);
+        self.epoch_ms.fetch_add(millis, Ordering::SeqCst);
+    }
+
+    /// Set the mock clock directly to `time`.
     pub fn set(&self, time: DateTime<Utc>) {
         self.epoch_ms
             .store(time.timestamp_millis(), Ordering::SeqCst);

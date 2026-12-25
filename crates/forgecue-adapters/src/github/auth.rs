@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use forgecue_models::{CoreError, ErrorKind};
 use reqwest::Method;
 use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
-use secrecy::SecretString;
+use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -20,7 +20,8 @@ use crate::http::{
 };
 
 /// OAuth scope preset matching Gitify's device flow tiers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GitHubScopePreset {
     /// `notifications read:user repo` (full private + public enrichment)
@@ -40,16 +41,46 @@ impl GitHubScopePreset {
 
 /// Active GitHub OAuth Device Flow session returned by [`start_device_flow`].
 ///
-/// Implements a custom `Debug` formatter redacting `device_code` (RFC 8628 bearer secret).
-#[derive(Clone, Serialize, Deserialize)]
+/// The RFC 8628 `device_code` bearer secret is held privately in a zeroizing [`SecretString`],
+/// redacted in `Debug`, and intentionally non-serializable so it cannot leak into logs or JSON.
+#[non_exhaustive]
+#[derive(Clone)]
 pub struct DeviceFlowSession {
     pub hostname: String,
     pub client_id: String,
-    pub device_code: String,
+    device_code: SecretString,
     pub user_code: String,
     pub verification_uri: Url,
     pub interval_secs: u64,
     pub expires_at: DateTime<Utc>,
+}
+
+impl DeviceFlowSession {
+    /// Construct a session for testing or custom OAuth orchestration.
+    pub fn new(
+        hostname: impl Into<String>,
+        client_id: impl Into<String>,
+        device_code: SecretString,
+        user_code: impl Into<String>,
+        verification_uri: Url,
+        interval_secs: u64,
+        expires_at: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            hostname: hostname.into(),
+            client_id: client_id.into(),
+            device_code,
+            user_code: user_code.into(),
+            verification_uri,
+            interval_secs,
+            expires_at,
+        }
+    }
+
+    /// Borrow the private RFC 8628 device code secret (never serialize or log).
+    pub fn device_code_secret(&self) -> &SecretString {
+        &self.device_code
+    }
 }
 
 impl std::fmt::Debug for DeviceFlowSession {
@@ -67,6 +98,7 @@ impl std::fmt::Debug for DeviceFlowSession {
 }
 
 /// Result of a single device flow poll step.
+#[non_exhaustive]
 #[derive(Debug)]
 pub enum DeviceFlowPollOutcome {
     /// User has not yet approved; keep polling after `next_interval`.
@@ -161,7 +193,7 @@ pub fn device_flow_base_url(hostname: &str, override_base: Option<&Url>) -> Resu
         .map_err(|e| CoreError::validation(format!("invalid OAuth base URL: {e}")))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 struct DeviceCodeResponse {
     device_code: Option<String>,
     user_code: Option<String>,
@@ -172,7 +204,7 @@ struct DeviceCodeResponse {
     error_description: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 struct TokenExchangeResponse {
     access_token: Option<String>,
     scope: Option<String>,
@@ -292,7 +324,7 @@ pub async fn start_device_flow(
     Ok(DeviceFlowSession {
         hostname: host,
         client_id: cid,
-        device_code,
+        device_code: SecretString::from(device_code),
         user_code,
         verification_uri,
         interval_secs,
@@ -307,6 +339,9 @@ pub async fn poll_device_flow_once(
     override_base: Option<&Url>,
     cancel: &CancellationToken,
 ) -> Result<DeviceFlowPollOutcome, CoreError> {
+    if cancel.is_cancelled() {
+        return Err(CoreError::cancelled());
+    }
     if Utc::now() >= session.expires_at {
         return Err(CoreError::new(
             ErrorKind::BadCredentials,
@@ -321,7 +356,7 @@ pub async fn poll_device_flow_once(
 
     let body = serde_json::json!({
         "client_id": session.client_id,
-        "device_code": session.device_code,
+        "device_code": session.device_code.expose_secret(),
         "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
     });
     let payload = serde_json::to_vec(&body)
