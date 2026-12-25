@@ -2,16 +2,15 @@ import AppKit
 import ForgeCueFFI
 import SwiftUI
 
-// MARK: - macOS 26+ Liquid Glass & Scroll Edge Primitives
+// MARK: - macOS 26/27 Liquid Glass & Scroll Edge Primitives
 
 public extension View {
-    /// Applies Apple's recommended `.automatic` scroll edge effect strictly to scroll views
-    /// that genuinely pass beneath floating bars (`scroll-views.md › Scroll edge effects`).
+    /// Applies Apple's native macOS 26/27 scroll edge effect to scroll views adjacent to chrome.
     @ViewBuilder
-    func forgeCueScrollEdge(_ edges: Edge.Set = .top) -> some View {
+    func forgeCueScrollEdge(_ edges: Edge.Set = .top, soft: Bool = false) -> some View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
-            self.scrollEdgeEffectStyle(.automatic, for: edges)
+            self.scrollEdgeEffectStyle(soft ? .soft : .automatic, for: edges)
         } else {
             self
         }
@@ -21,8 +20,8 @@ public extension View {
     }
 
     /// Applies genuine macOS 26+ Liquid Glass `.regular` capsule material strictly to
-    /// standalone floating functional overlays (such as floating toasts and active filter ribbons),
-    /// with opaque/material fallbacks for Reduce Transparency and macOS 15 (`liquid-glass.md`).
+    /// standalone floating functional overlays (toasts, active filter ribbons), with opaque/material
+    /// fallbacks for Reduce Transparency and macOS 15 (`liquid-glass.md`).
     @ViewBuilder
     func forgeCueGlassCapsule(
         interactive: Bool = false,
@@ -70,7 +69,7 @@ public extension View {
     }
 }
 
-// MARK: - Native Menu Bar Popover Shell & Apple Control Center Grouped Modules
+// MARK: - Native Menu Bar Popover Shell & Borderless Soft Apple Modules
 
 /// Preserves macOS 26/27 `MenuBarExtra(.window)`'s pure native Liquid Glass popover surface
 /// without fighting the system's adaptive glass luminosity (`materials.md › Liquid Glass`).
@@ -96,38 +95,33 @@ public struct MenuBarShellBackground: View {
     }
 }
 
-/// Authentic Apple Control Center / Notification Center translucent grouped container
-/// for organizing notification lists inside the Menu Bar popover (`materials.md › Standard materials`).
-///
-/// Uses a clean translucent surface with an ultra-fine hairline edge — zero opaque paper drop
-/// shadows and zero nested Liquid Glass.
+/// Borderless translucent Apple module surface modeled on macOS 26/27 Calendar Info Popover
+/// and Control Center (`16pt` concentric corners, luminous soft fill, zero grey outline box,
+/// zero heavy drop shadow; reveals crisp border only under Increase Contrast).
 public struct InsetSurfaceCard<Content: View>: View {
     private let cornerRadius: CGFloat
-    private let content: () -> Content
+    private let content: Content
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    public init(cornerRadius: CGFloat = 12, @ViewBuilder content: @escaping () -> Content) {
+    public init(cornerRadius: CGFloat = 16, @ViewBuilder content: () -> Content) {
         self.cornerRadius = cornerRadius
-        self.content = content
+        self.content = content()
     }
 
     public var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let increased = (contrast == .increased)
 
-        content()
+        content
             .background(cardFill, in: shape)
-            .overlay(
-                shape.strokeBorder(
-                    increased
-                        ? Color.primary.opacity(0.36)
-                        : (colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.065)),
-                    lineWidth: increased ? 1 : 0.5
-                )
-            )
+            .overlay {
+                if increased {
+                    shape.strokeBorder(Color.primary.opacity(0.38), lineWidth: 1)
+                }
+            }
     }
 
     private var cardFill: Color {
@@ -135,105 +129,266 @@ public struct InsetSurfaceCard<Content: View>: View {
             return Color(nsColor: .controlBackgroundColor)
         }
         return colorScheme == .light
-            ? Color.white.opacity(0.68)
-            : Color.white.opacity(0.085)
+            ? Color.white.opacity(0.76)
+            : Color.white.opacity(0.09)
     }
 }
 
-// MARK: - Full-Width Native AppKit Segmented Control (macOS Tahoe Liquid Glass)
+/// Borderless soft grouped surface modeled on macOS 26/27 Apple Passwords and System Settings
+/// (`#F5F5F7` soft fill on `#FFFFFF` canvas in Light Mode; subtle elevated slate in Dark Mode).
+public struct AppleDetailGroupSurface<Content: View>: View {
+    private let cornerRadius: CGFloat
+    private let content: Content
 
-/// Genuine AppKit `NSSegmentedControl` configured with `.segmentDistribution = .fillEqually`
-/// so the native macOS 26/27 Liquid Glass segmented control spans the full popover width
-/// cleanly without hand-drawing any custom track or pill (`segmented-controls.md › Best practices`).
-public struct NativeFullWidthSegmentedControl<Option: Identifiable & Hashable>: NSViewRepresentable {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    public init(cornerRadius: CGFloat = 14, @ViewBuilder content: () -> Content) {
+        self.cornerRadius = cornerRadius
+        self.content = content()
+    }
+
+    public var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let increased = (contrast == .increased)
+
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(surfaceFill, in: shape)
+            .overlay {
+                if increased {
+                    shape.strokeBorder(Color.primary.opacity(0.32), lineWidth: 1)
+                }
+            }
+    }
+
+    private var surfaceFill: Color {
+        colorScheme == .light
+            ? Color.primary.opacity(0.042)
+            : Color.white.opacity(0.06)
+    }
+}
+
+// MARK: - Apple Mail macOS 26/27 Category Capsule Bar (Zero Big Sur Rectangular Chrome)
+
+/// Semantic capsule category bar modeled directly on macOS 26/27 Apple Mail (`Primary / ...`).
+///
+/// Active capsule lights up in solid system Accent Blue with white icon, label, and tabular count;
+/// inactive capsules stay calm soft translucent pills. Zero global animation leakage into lists.
+public struct MailCategoryCapsuleBar<Option: Identifiable & Hashable>: View {
     let options: [Option]
     @Binding var selection: Option
+    let symbol: (Option) -> String
     let title: (Option) -> String
+    let count: (Option) -> Int
+
+    @State private var hoveredOption: Option?
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     public init(
         options: [Option],
         selection: Binding<Option>,
-        title: @escaping (Option) -> String
+        symbol: @escaping (Option) -> String,
+        title: @escaping (Option) -> String,
+        count: @escaping (Option) -> Int
     ) {
         self.options = options
         self._selection = selection
+        self.symbol = symbol
         self.title = title
+        self.count = count
     }
 
-    public func makeCoordinator() -> Coordinator {
-        Coordinator(parent: self)
-    }
+    public var body: some View {
+        let increased = (contrast == .increased)
 
-    public func makeNSView(context: Context) -> NSSegmentedControl {
-        let labels = options.map(title)
-        let control = NSSegmentedControl(
-            labels: labels,
-            trackingMode: .selectOne,
-            target: context.coordinator,
-            action: #selector(Coordinator.selectionChanged(_:))
-        )
-        control.segmentStyle = .automatic
-        control.segmentDistribution = .fillEqually
-        control.controlSize = .regular
-        control.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        control.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        syncSelection(on: control)
-        return control
-    }
+        HStack(spacing: 7) {
+            ForEach(options) { option in
+                let isSelected = (selection == option)
+                let isHovered = (hoveredOption == option)
+                let itemCount = count(option)
 
-    public func updateNSView(_ control: NSSegmentedControl, context: Context) {
-        context.coordinator.parent = self
-        if control.segmentCount != options.count {
-            control.segmentCount = options.count
-        }
-        for (index, option) in options.enumerated() {
-            let expected = title(option)
-            if control.label(forSegment: index) != expected {
-                control.setLabel(expected, forSegment: index)
+                Button {
+                    selection = option
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: symbol(option))
+                            .font(.system(size: 11.5, weight: .semibold))
+
+                        Text(title(option))
+                            .font(.callout.weight(isSelected ? .semibold : .medium))
+                            .lineLimit(1)
+
+                        if itemCount > 0 {
+                            Text("\(itemCount)")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(
+                                    isSelected
+                                        ? Color.white.opacity(0.86)
+                                        : Color.secondary
+                                )
+                        }
+                    }
+                    .foregroundStyle(isSelected ? Color.white : (isHovered ? Color.primary : Color.primary.opacity(0.82)))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 30)
+                    .padding(.horizontal, 8)
+                    .background(
+                        pillBackground(isSelected: isSelected, isHovered: isHovered),
+                        in: Capsule()
+                    )
+                    .overlay {
+                        if increased && !isSelected {
+                            Capsule()
+                                .strokeBorder(Color.primary.opacity(0.30), lineWidth: 1)
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(TactilePressButtonStyle())
+                .onHover { hovering in
+                    hoveredOption = hovering ? option : (hoveredOption == option ? nil : hoveredOption)
+                }
+                .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             }
         }
-        syncSelection(on: control)
     }
 
-    private func syncSelection(on control: NSSegmentedControl) {
-        if let idx = options.firstIndex(of: selection), control.selectedSegment != idx {
-            control.selectedSegment = idx
+    private func pillBackground(isSelected: Bool, isHovered: Bool) -> Color {
+        if isSelected {
+            return .accentColor
         }
-    }
-
-    @MainActor
-    public final class Coordinator: NSObject {
-        var parent: NativeFullWidthSegmentedControl
-
-        init(parent: NativeFullWidthSegmentedControl) {
-            self.parent = parent
+        if isHovered {
+            return Color.primary.opacity(colorScheme == .dark ? 0.16 : 0.11)
         }
-
-        @objc func selectionChanged(_ sender: NSSegmentedControl) {
-            let idx = sender.selectedSegment
-            guard parent.options.indices.contains(idx) else { return }
-            let next = parent.options[idx]
-            if parent.selection != next {
-                parent.selection = next
-            }
-        }
+        return Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.065)
     }
 }
 
-// MARK: - Tactile Press Feedback & Consistent Hover Bar Controls
+// MARK: - Apple Reminders / Passwords Sidebar Smart Tile
 
-/// Crisp, zero-bounce press state for custom borderless macOS controls (`buttons.md › Best practices`).
+/// Signature macOS 26/27 Reminders & Passwords sidebar smart tile (`14pt` continuous corners).
+///
+/// Unselected: soft surface tile with solid system-color icon circle + bold rounded count + label.
+/// Selected: full tile illuminates in the tile's Apple system color while the leading circle
+/// inverts to crisp white with a tinted glyph (matching Apple Passwords `Security` & Reminders).
+public struct SidebarSmartTile: View {
+    let title: String
+    let symbolName: String
+    let tint: Color
+    let count: Int
+    let isSelected: Bool
+    let action: () -> Void
+
+    @State private var isHovered: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    public init(
+        title: String,
+        symbolName: String,
+        tint: Color,
+        count: Int,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) {
+        self.title = title
+        self.symbolName = symbolName
+        self.tint = tint
+        self.count = count
+        self.isSelected = isSelected
+        self.action = action
+    }
+
+    public var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let increased = (contrast == .increased)
+
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(alignment: .center) {
+                    ZStack {
+                        Circle()
+                            .fill(isSelected ? Color.white : tint)
+                        Image(systemName: symbolName)
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(isSelected ? tint : Color.white)
+                    }
+                    .frame(width: 24, height: 24)
+
+                    Spacer(minLength: 4)
+
+                    Text("\(count)")
+                        .font(.system(size: 17, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(countColor)
+                        .lineLimit(1)
+                }
+
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.78))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                if isSelected {
+                    shape.fill(
+                        LinearGradient(
+                            colors: [tint.opacity(0.86), tint],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                } else {
+                    shape.fill(unselectedFill)
+                }
+            }
+            .overlay {
+                if increased && !isSelected {
+                    shape.strokeBorder(Color.primary.opacity(0.32), lineWidth: 1)
+                }
+            }
+            .contentShape(shape)
+        }
+        .buttonStyle(TactilePressButtonStyle())
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .accessibilityLabel("\(title), \(count)")
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+
+    private var unselectedFill: Color {
+        if isHovered {
+            return Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.09)
+        }
+        return Color.primary.opacity(colorScheme == .dark ? 0.085 : 0.055)
+    }
+
+    private var countColor: Color {
+        if isSelected { return .white }
+        return count > 0 ? .primary : Color(nsColor: .tertiaryLabelColor)
+    }
+}
+
+// MARK: - Tactile Press Feedback & Apple Popover Circular / Capsule Controls
+
+/// Crisp, zero-bounce press state for custom macOS controls (`buttons.md › Best practices`).
 public struct TactilePressButtonStyle: ButtonStyle {
     public init() {}
 
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(configuration.isPressed ? 0.65 : 1.0)
+            .opacity(configuration.isPressed ? 0.68 : 1.0)
     }
 }
 
-/// Crisp macOS toolbar/header icon button with 28×28pt target, instant hover circle, and press state.
-public struct TactileIconButton: View {
+/// Circular macOS 26/27 popover icon button (`28×28pt`) with a soft translucent circle plate
+/// matching Control Center & Calendar popovers (zero bare hairline floating glyphs).
+public struct PopoverCircleActionButton: View {
     let systemImage: String
     let isActive: Bool
     let isDisabled: Bool
@@ -260,15 +415,15 @@ public struct TactileIconButton: View {
     public var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(foregroundStyle)
                 .frame(width: 28, height: 28)
-                .background(hoverBackground, in: Circle())
+                .background(circleFill, in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(TactilePressButtonStyle())
         .disabled(isDisabled)
-        .opacity(isDisabled ? 0.4 : 1.0)
+        .opacity(isDisabled ? 0.42 : 1.0)
         .onHover { hovering in
             isHovered = hovering
         }
@@ -277,51 +432,130 @@ public struct TactileIconButton: View {
     }
 
     private var foregroundStyle: Color {
-        if isActive { return .accentColor }
-        return isHovered ? .primary : .secondary
+        if isActive { return .white }
+        return isHovered ? .primary : Color.primary.opacity(0.76)
     }
 
-    private var hoverBackground: Color {
-        if isActive {
-            return Color.accentColor.opacity(colorScheme == .dark ? 0.20 : 0.14)
+    private var circleFill: Color {
+        if isActive { return .accentColor }
+        if isHovered && !isDisabled {
+            return Color.primary.opacity(colorScheme == .dark ? 0.18 : 0.12)
         }
-        guard isHovered, !isDisabled else { return .clear }
-        return Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08)
+        return Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.065)
     }
 }
 
-/// Matching 28×28pt hover-circle label for borderless `Menu` triggers so every bar icon
-/// responds identically to pointer hover (`pointing-devices.md › Customizing pointers`).
-public struct HoverCircleMenuLabel: View {
+/// Wrapper around borderless `Menu` so the `28×28pt` soft circular macOS 26/27 popover button
+/// plate sits *outside* the `Menu` label (AppKit `.borderlessButton` strips backgrounds placed
+/// inside `Menu`'s label view).
+public struct PopoverCircleMenuButton<MenuContent: View>: View {
     let systemImage: String
     let isActive: Bool
+    let helpText: String
+    private let menuContent: MenuContent
 
     @State private var isHovered: Bool = false
     @Environment(\.colorScheme) private var colorScheme
 
-    public init(systemImage: String, isActive: Bool = false) {
+    public init(
+        systemImage: String,
+        isActive: Bool = false,
+        helpText: String,
+        @ViewBuilder content: () -> MenuContent
+    ) {
         self.systemImage = systemImage
         self.isActive = isActive
+        self.helpText = helpText
+        self.menuContent = content()
     }
 
     public var body: some View {
-        Image(systemName: systemImage)
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(isActive ? Color.accentColor : (isHovered ? Color.primary : Color.secondary))
-            .frame(width: 28, height: 28)
-            .background(backgroundFill, in: Circle())
-            .contentShape(Circle())
-            .onHover { hovering in
-                isHovered = hovering
-            }
+        Menu {
+            menuContent
+        } label: {
+            Image(systemName: systemImage)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(isActive ? Color.white : (isHovered ? Color.primary : Color.primary.opacity(0.76)))
+                .frame(width: 28, height: 28)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .frame(width: 28, height: 28)
+        .background(circleFill, in: Circle())
+        .contentShape(Circle())
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .help(helpText)
+        .accessibilityLabel(helpText)
+    }
+
+    private var circleFill: Color {
+        if isActive { return .accentColor }
+        if isHovered {
+            return Color.primary.opacity(colorScheme == .dark ? 0.18 : 0.12)
+        }
+        return Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.065)
+    }
+}
+
+/// Soft capsule button modeled on macOS 26/27 Calendar Info Popover (`Show` / `Send`)
+/// and Apple Passwords action pills (`Change Password on Website…`).
+public struct AppleCapsuleActionButton<LabelContent: View>: View {
+    let prominent: Bool
+    let compact: Bool
+    let isDisabled: Bool
+    let action: () -> Void
+    private let label: LabelContent
+
+    @State private var isHovered: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    public init(
+        prominent: Bool = false,
+        compact: Bool = false,
+        isDisabled: Bool = false,
+        action: @escaping () -> Void,
+        @ViewBuilder label: () -> LabelContent
+    ) {
+        self.prominent = prominent
+        self.compact = compact
+        self.isDisabled = isDisabled
+        self.action = action
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            label
+                .font(compact ? .system(size: 11.5, weight: .medium) : .callout.weight(.medium))
+                .foregroundStyle(foregroundStyle)
+                .padding(.horizontal, compact ? 9 : 11)
+                .frame(height: compact ? 24 : 28)
+                .background(backgroundFill, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(TactilePressButtonStyle())
+        .disabled(isDisabled)
+        .opacity(isDisabled ? 0.45 : 1.0)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+    }
+
+    private var foregroundStyle: Color {
+        if prominent { return .white }
+        return isHovered ? .primary : Color.primary.opacity(0.84)
     }
 
     private var backgroundFill: Color {
-        if isActive {
-            return Color.accentColor.opacity(colorScheme == .dark ? 0.20 : 0.14)
+        if prominent {
+            return isHovered ? Color.accentColor.opacity(0.88) : Color.accentColor
         }
-        guard isHovered else { return .clear }
-        return Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08)
+        if isHovered && !isDisabled {
+            return Color.primary.opacity(colorScheme == .dark ? 0.18 : 0.12)
+        }
+        return Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.068)
     }
 }
 
@@ -359,7 +593,7 @@ public struct CompactHoverIconButton: View {
                 .frame(width: 24, height: 24)
                 .background(
                     isHovered
-                        ? Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.09)
+                        ? Color.primary.opacity(colorScheme == .dark ? 0.15 : 0.09)
                         : Color.clear,
                     in: Circle()
                 )
@@ -387,7 +621,7 @@ public struct SubjectIconBadge: View {
     let state: String?
     let unread: Bool
     let monochrome: Bool
-    var size: CGFloat = 26
+    var size: CGFloat = 28
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.backgroundProminence) private var backgroundProminence
@@ -397,7 +631,7 @@ public struct SubjectIconBadge: View {
         state: String?,
         unread: Bool,
         monochrome: Bool,
-        size: CGFloat = 26
+        size: CGFloat = 28
     ) {
         self.subjectType = subjectType
         self.state = state
@@ -456,9 +690,9 @@ public struct SubjectIconBadge: View {
     }
 }
 
-// MARK: - Apple System Settings / Internet Accounts Rounded Badge
+// MARK: - Apple System Settings / Passwords Rounded-Square Icon Badge
 
-/// Crisp macOS 26/27 rounded-square tinted SF Symbol badge.
+/// Crisp macOS 26/27 rounded-square tinted SF Symbol badge (System Settings & Passwords Hero).
 public struct CategoryIconBadge: View {
     let symbolName: String
     let tint: Color
@@ -482,10 +716,6 @@ public struct CategoryIconBadge: View {
                         startPoint: .top,
                         endPoint: .bottom
                     )
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .strokeBorder(.white.opacity(0.18), lineWidth: 0.5)
                 )
 
             Image(systemName: symbolName)
@@ -549,7 +779,7 @@ public struct CircularAvatarView: View {
         .clipShape(Circle())
         .overlay(
             Circle()
-                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
         )
         .task(id: urlString) {
             guard let url = validatedUrl else {
@@ -589,9 +819,9 @@ public struct CircularAvatarView: View {
     }
 }
 
-// MARK: - Native macOS Grouped Contextual Banner (Replaces Web-Style Left-Bar Cards)
+// MARK: - Native macOS Grouped Contextual Status Banner (Borderless Soft Surface)
 
-/// Calm, native macOS status banner for SSO prompts, errors, CI checks, and PR review status.
+/// Calm, native macOS status card for SSO prompts, errors, CI checks, and PR review status.
 public struct NativeStatusBanner<TrailingContent: View, BottomContent: View>: View {
     let symbolName: String
     let tint: Color
@@ -599,9 +829,6 @@ public struct NativeStatusBanner<TrailingContent: View, BottomContent: View>: Vi
     let subtitle: String?
     private let trailing: () -> TrailingContent
     private let bottom: () -> BottomContent
-
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
 
     public init(
         symbolName: String,
@@ -620,54 +847,42 @@ public struct NativeStatusBanner<TrailingContent: View, BottomContent: View>: Vi
     }
 
     public var body: some View {
-        let increased = (contrast == .increased)
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 10) {
-                ZStack {
-                    Circle()
-                        .fill(tint)
-                    Image(systemName: symbolName)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
-                }
-                .frame(width: 26, height: 26)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    if let subtitle, !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+        AppleDetailGroupSurface(cornerRadius: 14) {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(alignment: .center, spacing: 11) {
+                    ZStack {
+                        Circle()
+                            .fill(tint)
+                        Image(systemName: symbolName)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
                     }
+                    .frame(width: 28, height: 28)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        if let subtitle, !subtitle.isEmpty {
+                            Text(subtitle)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+
+                    Spacer(minLength: 8)
+
+                    trailing()
                 }
 
-                Spacer(minLength: 8)
-
-                trailing()
+                bottom()
             }
-
-            bottom()
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            Color(nsColor: .controlBackgroundColor),
-            in: shape
-        )
-        .overlay(
-            shape.strokeBorder(
-                increased ? tint.opacity(0.6) : Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08),
-                lineWidth: increased ? 1 : 0.5
-            )
-        )
     }
 }
 
@@ -724,7 +939,6 @@ public struct FlowLayout: Layout {
             }
             subview.place(
                 at: CGPoint(x: currentX, y: currentY),
-                anchor: .topLeading,
                 proposal: ProposedViewSize(width: clampedW, height: natural.height)
             )
             currentX += clampedW + spacing

@@ -2,29 +2,24 @@ import AppKit
 import ForgeCueFFI
 import SwiftUI
 
-/// Native macOS Menu Bar popover (`MenuBarExtra(..., style: .window)`).
+/// Native macOS 26/27 Menu Bar popover (`MenuBarExtra(..., style: .window)`).
 ///
-/// Designed strictly in Apple's first-party macOS 26/27 popover idiom (Control Center,
-/// Wi-Fi, Focus, Reminders):
-/// - Pure native `MenuBarExtra(.window)` Liquid Glass popover surface — zero glass-on-glass
-///   nested capsules and zero artificial gradient scrims.
-/// - Clean top header with native borderless vibrant controls + authentic system
-///   `Picker(.segmented)` scope switcher.
-/// - Calm translucent Control Center-style grouped plates (`InsetSurfaceCard`) with Apple
-///   solid-circle SF Symbol badges (`SubjectIconBadge`) and pure SF Pro typographic hierarchy.
-/// - Clean inset hairline divider above a calm native popover footer — zero floating bars
-///   colliding with scrolling cards.
+/// Modeled directly on Apple's macOS Tahoe/27 Calendar Info Popover, Control Center, and Mail:
+/// - Pure native `MenuBarExtra(.window)` Liquid Glass container with concentric geometry
+///   (`16pt` borderless translucent modules, `12pt` row highlights, `Capsule` controls).
+/// - Apple Mail-style semantic Category Capsule bar (`All`, `Unread`, `Reviews`) replacing
+///   legacy rectangular `NSSegmentedControl` chrome.
+/// - Calendar / Notification Center capsule footer row (`[● @account]  [Mark All Read] (⚙) (•••)`)
+///   with native `.scrollEdgeEffectStyle(.soft)` transition — zero hard edge-to-edge `Divider()`.
+/// - Complete keyboard navigation (`↑`/`↓`, `Return`, `Space`, `⌘F`, `⌘R`, `⌘D`, `⇧⌘R`, `Esc`).
 public struct MenuBarInboxView: View {
     @Bindable var store: AppStore
 
     @State private var isSearchExpanded: Bool = false
     @State private var hoveredRepoKey: String?
-    @State private var isMarkAllHovered: Bool = false
-    @State private var isFooterStatusHovered: Bool = false
     @FocusState private var isSearchFocused: Bool
 
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -42,19 +37,16 @@ public struct MenuBarInboxView: View {
                 contentScrollArea(lang: lang)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                Divider()
-                    .padding(.horizontal, 12)
-
-                popoverFooter(lang: lang)
+                capsuleFooter(lang: lang)
             }
 
             if let message = store.transientStatusMessage {
                 TransientToastPill(message: message)
-                    .padding(.bottom, 48)
+                    .padding(.bottom, 54)
                     .transition(.opacity)
             }
         }
-        .frame(width: 420, height: 560)
+        .frame(width: 420, height: 580)
         .background(MenuBarShellBackground())
         .focusable()
         .focusEffectDisabled()
@@ -106,25 +98,48 @@ public struct MenuBarInboxView: View {
         }
     }
 
-    // MARK: - Top Chrome (Native Apple Popover Header + System Segmented Control)
+    // MARK: - Top Header + Apple Mail Category Capsules
 
     private func headerChrome(lang: AppLanguage) -> some View {
-        VStack(spacing: 10) {
-            headerRow(lang: lang)
+        VStack(spacing: 11) {
+            HStack(spacing: 8) {
+                Text(L10n.t("nav.inbox", language: lang))
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.primary)
+
+                if store.syncProgress.inProgress {
+                    ProgressView()
+                        .controlSize(.small)
+                        .scaleEffect(0.8)
+                        .accessibilityLabel(L10n.t("status.syncing", language: lang))
+                }
+
+                Spacer(minLength: 8)
+
+                headerActionCluster(lang: lang)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 14)
 
             if !store.snapshot.accounts.isEmpty {
-                NativeFullWidthSegmentedControl(
+                MailCategoryCapsuleBar(
                     options: PopoverScope.allCases,
                     selection: $store.popoverScope,
-                    title: { $0.title(language: lang) }
+                    symbol: { $0.symbolName },
+                    title: { $0.title(language: lang) },
+                    count: { scope in
+                        switch scope {
+                        case .all: return Int(store.snapshot.totalCount)
+                        case .unread: return Int(store.snapshot.unreadCount)
+                        case .reviews: return store.reviewRequestsCount
+                        }
+                    }
                 )
-                .frame(maxWidth: .infinity)
-                .frame(height: 24)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 14)
 
                 if isSearchExpanded {
                     inlineSearchField(lang: lang)
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, 14)
                         .transition(.opacity)
                 }
             }
@@ -137,40 +152,10 @@ public struct MenuBarInboxView: View {
         .padding(.bottom, 10)
     }
 
-    private func headerRow(lang: AppLanguage) -> some View {
-        HStack(spacing: 7) {
-            Text(L10n.t("nav.inbox", language: lang))
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.primary)
-
-            if store.snapshot.unreadCount > 0 {
-                Text("\(store.snapshot.unreadCount)")
-                    .font(.callout.weight(.medium).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel(
-                        L10n.f("menubar.a11y.unread_count", language: lang, Int(store.snapshot.unreadCount))
-                    )
-            }
-
-            if store.syncProgress.inProgress {
-                ProgressView()
-                    .controlSize(.small)
-                    .scaleEffect(0.8)
-                    .accessibilityLabel(L10n.t("status.syncing", language: lang))
-            }
-
-            Spacer(minLength: 8)
-
-            headerActionCluster(lang: lang)
-        }
-        .padding(.horizontal, 14)
-        .padding(.top, 12)
-    }
-
     private func headerActionCluster(lang: AppLanguage) -> some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 6) {
             if !store.snapshot.accounts.isEmpty {
-                TactileIconButton(
+                PopoverCircleActionButton(
                     systemImage: "magnifyingglass",
                     isActive: isSearchExpanded || !store.searchText.isEmpty,
                     helpText: L10n.t("action.search", language: lang)
@@ -182,23 +167,15 @@ public struct MenuBarInboxView: View {
                     }
                 }
 
-                Menu {
+                PopoverCircleMenuButton(
+                    systemImage: "line.3.horizontal.decrease",
+                    isActive: store.hasActiveFilters,
+                    helpText: L10n.t("nav.filters", language: lang)
+                ) {
                     InboxFilterMenuContent(store: store, language: lang)
-                } label: {
-                    HoverCircleMenuLabel(
-                        systemImage: store.hasActiveFilters
-                            ? "line.3.horizontal.decrease.circle.fill"
-                            : "line.3.horizontal.decrease",
-                        isActive: store.hasActiveFilters
-                    )
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help(L10n.t("nav.filters", language: lang))
-                .accessibilityLabel(L10n.t("nav.filters", language: lang))
 
-                TactileIconButton(
+                PopoverCircleActionButton(
                     systemImage: "arrow.clockwise",
                     isDisabled: store.syncProgress.inProgress,
                     helpText: L10n.t("action.refresh", language: lang)
@@ -207,7 +184,7 @@ public struct MenuBarInboxView: View {
                 }
             }
 
-            TactileIconButton(
+            PopoverCircleActionButton(
                 systemImage: "macwindow",
                 helpText: L10n.t("action.open_window", language: lang)
             ) {
@@ -242,27 +219,24 @@ public struct MenuBarInboxView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(L10n.t("action.dismiss", language: lang))
         }
-        .padding(.leading, 10)
-        .padding(.trailing, 4)
-        .padding(.vertical, 3)
+        .padding(.leading, 11)
+        .padding(.trailing, 5)
+        .frame(height: 30)
         .background(
             reduceTransparency
                 ? Color(nsColor: .textBackgroundColor)
-                : Color(nsColor: .textBackgroundColor).opacity(colorScheme == .dark ? 0.55 : 0.78),
+                : Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.065),
             in: Capsule()
         )
-        .overlay(
-            Capsule()
-                .strokeBorder(
-                    isSearchFocused
-                        ? Color.accentColor.opacity(0.75)
-                        : Color(nsColor: .separatorColor).opacity(0.65),
-                    lineWidth: isSearchFocused ? 1.5 : 0.5
-                )
-        )
+        .overlay {
+            if isSearchFocused {
+                Capsule()
+                    .strokeBorder(Color.accentColor.opacity(0.75), lineWidth: 1.5)
+            }
+        }
     }
 
-    // MARK: - Scrollable Inset Card Stream
+    // MARK: - Scrollable Translucent Module Stream
 
     @ViewBuilder
     private func contentScrollArea(lang: AppLanguage) -> some View {
@@ -288,11 +262,11 @@ public struct MenuBarInboxView: View {
                             )
                         }
                     }
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 14)
                     .padding(.top, 2)
-                    .padding(.bottom, 12)
+                    .padding(.bottom, 10)
                 }
-                .forgeCueScrollEdge([.top, .bottom])
+                .forgeCueScrollEdge([.top, .bottom], soft: true)
                 .onChange(of: store.popoverSelectedKey) { _, newKey in
                     guard let newKey else { return }
                     if reduceMotion {
@@ -322,7 +296,7 @@ public struct MenuBarInboxView: View {
 
             if !store.collapsedAccountIds.contains(account.id) {
                 if let acctErr = acctSection.error {
-                    InsetSurfaceCard(cornerRadius: 12) {
+                    InsetSurfaceCard(cornerRadius: 16) {
                         HStack(spacing: 8) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundStyle(.red)
@@ -331,7 +305,7 @@ public struct MenuBarInboxView: View {
                                 .foregroundStyle(.primary)
                             Spacer(minLength: 0)
                         }
-                        .padding(12)
+                        .padding(14)
                     }
                 } else if store.config.ui.groupBy == "REPOSITORY" {
                     ForEach(acctSection.repoSections) { repoSection in
@@ -342,7 +316,7 @@ public struct MenuBarInboxView: View {
                         )
                     }
                 } else {
-                    InsetSurfaceCard(cornerRadius: 12) {
+                    InsetSurfaceCard(cornerRadius: 16) {
                         notificationCardBody(
                             notifications: acctSection.notifications,
                             account: account,
@@ -395,8 +369,7 @@ public struct MenuBarInboxView: View {
         let hasUnread = repoSection.notifications.contains(where: \.unread)
         let isRepoHovered = hoveredRepoKey == repoSection.id
 
-        return VStack(alignment: .leading, spacing: 5) {
-            // Calm Apple section title sitting cleanly above the grouped plate
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
                 Button {
                     toggleCollapse(&store.collapsedRepoKeys, id: repoSection.id)
@@ -424,7 +397,7 @@ public struct MenuBarInboxView: View {
                 Spacer(minLength: 6)
 
                 if hasUnread {
-                    HStack(spacing: 1) {
+                    HStack(spacing: 2) {
                         if account.capabilities.markAsDone {
                             CompactHoverIconButton(
                                 systemImage: "checkmark",
@@ -456,10 +429,10 @@ public struct MenuBarInboxView: View {
                             }
                         }
                     }
-                    .opacity(isRepoHovered ? 1.0 : 0.45)
+                    .opacity(isRepoHovered ? 1.0 : 0.0)
                 }
             }
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 4)
             .onHover { hovering in
                 hoveredRepoKey = hovering ? repoSection.id : (hoveredRepoKey == repoSection.id ? nil : hoveredRepoKey)
             }
@@ -493,7 +466,7 @@ public struct MenuBarInboxView: View {
             }
 
             if !collapsed {
-                InsetSurfaceCard(cornerRadius: 12) {
+                InsetSurfaceCard(cornerRadius: 16) {
                     notificationCardBody(
                         notifications: repoSection.notifications,
                         account: account,
@@ -529,11 +502,11 @@ public struct MenuBarInboxView: View {
 
                 if idx < notifications.count - 1 {
                     Rectangle()
-                        .fill(Color(nsColor: .separatorColor).opacity(0.55))
+                        .fill(Color(nsColor: .separatorColor).opacity(0.45))
                         .frame(height: 0.5)
                         // Pixel-exact leading alignment beneath Title text:
-                        // 4pt row pad + 10pt inner leading + 6pt dot + 5pt gap + 26pt badge + 10pt gap = 61pt
-                        .padding(.leading, 61)
+                        // 4pt row pad + 10pt inner leading + 6pt dot + 5pt gap + 28pt badge + 10pt gap = 63pt
+                        .padding(.leading, 63)
                         .padding(.trailing, 14)
                 }
             }
@@ -541,111 +514,78 @@ public struct MenuBarInboxView: View {
         .padding(.vertical, 4)
     }
 
-    // MARK: - Native Apple Popover Footer (Calm, Clean, Zero Card Collision)
+    // MARK: - Calendar / Notification Center Capsule Footer Row (Zero Hard Divider)
 
-    private func popoverFooter(lang: AppLanguage) -> some View {
+    private func capsuleFooter(lang: AppLanguage) -> some View {
         let canRefresh = !store.snapshot.accounts.isEmpty && !store.syncProgress.inProgress
 
         return HStack(spacing: 6) {
-            Button {
+            AppleCapsuleActionButton(prominent: false, isDisabled: !canRefresh) {
                 Task { await store.refreshNow(force: true) }
             } label: {
                 HStack(spacing: 6) {
                     Circle()
                         .fill(footerStatusColor)
-                        .frame(width: 6.5, height: 6.5)
+                        .frame(width: 7, height: 7)
                     Text(footerStatusText(lang: lang))
-                        .font(.callout)
-                        .foregroundStyle(isFooterStatusHovered && canRefresh ? .primary : .secondary)
                         .lineLimit(1)
                 }
-                .padding(.horizontal, 6)
-                .frame(height: 26)
-                .background(
-                    isFooterStatusHovered && canRefresh
-                        ? Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06)
-                        : Color.clear,
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                )
-            }
-            .buttonStyle(TactilePressButtonStyle())
-            .disabled(!canRefresh)
-            .onHover { hovering in
-                isFooterStatusHovered = hovering
             }
             .help(L10n.t("action.refresh", language: lang))
 
             Spacer(minLength: 4)
 
             if store.snapshot.unreadCount > 0 {
-                Button {
+                AppleCapsuleActionButton(prominent: false) {
                     Task { await store.markAllRead() }
                 } label: {
                     Text(L10n.t("action.mark_all_read", language: lang))
-                        .font(.callout)
-                        .foregroundStyle(isMarkAllHovered ? .primary : .secondary)
-                        .padding(.horizontal, 8)
-                        .frame(height: 26)
-                        .background(
-                            isMarkAllHovered
-                                ? Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06)
-                                : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        )
-                }
-                .buttonStyle(TactilePressButtonStyle())
-                .onHover { hovering in
-                    isMarkAllHovered = hovering
+                        .lineLimit(1)
                 }
             }
 
-            HStack(spacing: 2) {
-                TactileIconButton(
-                    systemImage: "gearshape",
-                    helpText: L10n.t("menu.settings", language: lang)
-                ) {
-                    store.openSettings(pane: nil)
-                }
+            PopoverCircleActionButton(
+                systemImage: "gearshape",
+                helpText: L10n.t("menu.settings", language: lang)
+            ) {
+                store.openSettings(pane: nil)
+            }
 
-                Menu {
-                    if !store.snapshot.accounts.isEmpty {
-                        Button {
-                            store.openAccountWebShortcut("notifications")
-                        } label: {
-                            Label(L10n.t("menu.open_web_notifications", language: lang), systemImage: "globe")
-                        }
-
-                        Button {
-                            store.openSettings(pane: .accounts)
-                        } label: {
-                            Label(L10n.t("settings.pane.accounts", language: lang), systemImage: "person.crop.circle")
-                        }
-
-                        Divider()
-                    } else {
-                        Button {
-                            store.presentAddAccountSheet(forge: "github", host: .settings)
-                        } label: {
-                            Label(L10n.t("accounts.add_button", language: lang), systemImage: "person.badge.plus")
-                        }
-                        Divider()
+            PopoverCircleMenuButton(
+                systemImage: "ellipsis",
+                helpText: L10n.t("menu.more", language: lang)
+            ) {
+                if !store.snapshot.accounts.isEmpty {
+                    Button {
+                        store.openAccountWebShortcut("notifications")
+                    } label: {
+                        Label(L10n.t("menu.open_web_notifications", language: lang), systemImage: "globe")
                     }
 
-                    Button(L10n.t("menu.quit", language: lang)) {
-                        NSApp.terminate(nil)
+                    Button {
+                        store.openSettings(pane: .accounts)
+                    } label: {
+                        Label(L10n.t("settings.pane.accounts", language: lang), systemImage: "person.crop.circle")
                     }
-                } label: {
-                    HoverCircleMenuLabel(systemImage: "ellipsis")
+
+                    Divider()
+                } else {
+                    Button {
+                        store.presentAddAccountSheet(forge: "github", host: .settings)
+                    } label: {
+                        Label(L10n.t("accounts.add_button", language: lang), systemImage: "person.badge.plus")
+                    }
+                    Divider()
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help(L10n.t("menu.more", language: lang))
-                .accessibilityLabel(L10n.t("menu.more", language: lang))
+
+                Button(L10n.t("menu.quit", language: lang)) {
+                    NSApp.terminate(nil)
+                }
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
+        .padding(.bottom, 14)
     }
 
     private var footerStatusColor: Color {
@@ -721,7 +661,6 @@ public struct MenuBarInboxView: View {
         let key = press.characters.lowercased()
         let hasShift = press.modifiers.contains(.shift)
 
-        // Global popover shortcuts that must also work in `.accessory` menu bar mode
         if key == "f" && !hasShift && !store.snapshot.accounts.isEmpty {
             openSearch()
             return .handled
@@ -767,23 +706,28 @@ public struct MenuBarInboxView: View {
             Task { await store.copyShareableLink(accountId: notif.accountId, notificationId: notif.id) }
             return .handled
         }
+
         return .ignored
     }
 
     private func movePopoverSelection(delta: Int) {
         let items = store.popoverItems
         guard !items.isEmpty else { return }
-        guard let currentKey = store.popoverSelectedKey,
-              let currentIdx = items.firstIndex(where: { $0.compositeKey == currentKey })
-        else {
+        if let current = store.popoverSelectedKey,
+           let idx = items.firstIndex(where: { $0.compositeKey == current })
+        {
+            let next = max(0, min(items.count - 1, idx + delta))
+            store.popoverSelectedKey = items[next].compositeKey
+        } else {
             store.popoverSelectedKey = delta > 0 ? items.first?.compositeKey : items.last?.compositeKey
-            return
         }
-        let nextIdx = max(0, min(items.count - 1, currentIdx + delta))
-        store.popoverSelectedKey = items[nextIdx].compositeKey
     }
 
     private func toggleCollapse(_ set: inout Set<String>, id: String) {
-        if set.contains(id) { set.remove(id) } else { set.insert(id) }
+        if set.contains(id) {
+            set.remove(id)
+        } else {
+            set.insert(id)
+        }
     }
 }

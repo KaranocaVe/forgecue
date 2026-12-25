@@ -167,6 +167,12 @@ public final class AppStore {
         facetCounts.reasons["assign"] ?? 0
     }
 
+    public var alertsCount: Int {
+        (facetCounts.reasons["ci_activity"] ?? 0)
+            + (facetCounts.reasons["security_alert"] ?? 0)
+            + (facetCounts.reasons["security_advisory_credit"] ?? 0)
+    }
+
     public var primaryAccount: FfiAccount? {
         snapshot.accounts.first(where: \.isPrimary) ?? snapshot.accounts.first
     }
@@ -428,6 +434,8 @@ public final class AppStore {
             reasons = ["mention", "team_mention"]
         case .assigned:
             reasons = ["assign"]
+        case .alerts:
+            reasons = ["ci_activity", "security_alert", "security_advisory_credit"]
         case .account(let aid):
             queryAccountIds = [aid]
         case .repository(let repoFullName):

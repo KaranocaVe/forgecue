@@ -1,15 +1,14 @@
 import ForgeCueFFI
 import SwiftUI
 
-/// Redesigned pure SwiftUI 3-column Main Inbox Window modeled on macOS 26/27 Apple Mail.
-///
-/// Key Apple HIG corrections over v0.3.1:
-/// - Leading title + subtitle sit in their canonical position (no controls wedged before title).
-/// - Clean customizable `.toolbar(id:)` with 3 distinct logical groups and `.menuIndicator(.hidden)`
-///   (eliminating the 5-icon fused capsule and `••• v` double-caret).
-/// - Removed redundant neon-blue `MailCategoryPillBar` so the list scrolls cleanly underneath
-///   the floating Liquid Glass toolbar (`.scrollEdgeEffectStyle(.automatic)`).
-/// - Native single-line Sidebar rows without hard-coded accent colors breaking inactive-window dimming.
+/// Native macOS 26/27 3-column Main Inbox Window modeled directly on Apple Reminders,
+/// Apple Passwords, and Apple Mail:
+/// - Column 1: 2×3 Reminders/Passwords Smart Tile Grid (`Inbox`, `Unread`, `Reviews`, `Mentions`,
+///   `Assigned`, `Alerts`) above Reminders-style `Accounts` and `Repositories` lists with solid
+///   circular icons.
+/// - Column 2: Clean Apple Mail list with bold Reminders-style repository section headers,
+///   separated floating Liquid Glass toolbar, and zero metadata truncation.
+/// - Column 3: Apple Passwords-style centered Hero Detail Reader with borderless soft grouped cards.
 public struct MainInboxView: View {
     @Bindable var store: AppStore
     @State private var isSearchPresented: Bool = false
@@ -27,10 +26,10 @@ public struct MainInboxView: View {
 
         NavigationSplitView {
             sidebar(lang: lang)
-                .navigationSplitViewColumnWidth(min: 204, ideal: 232, max: 280)
+                .navigationSplitViewColumnWidth(min: 224, ideal: 248, max: 296)
         } content: {
             contentColumn(lang: lang)
-                .navigationSplitViewColumnWidth(min: 330, ideal: 390, max: 520)
+                .navigationSplitViewColumnWidth(min: 340, ideal: 396, max: 520)
                 .toolbar {
                     ToolbarItemGroup(placement: .primaryAction) {
                         Button {
@@ -58,7 +57,6 @@ public struct MainInboxView: View {
         } detail: {
             detailColumn(lang: lang)
                 .toolbar {
-                    // Triage pill (Mark Done, Mark Read, Unsubscribe)
                     ToolbarItemGroup(placement: .primaryAction) {
                         let selected = store.selectedNotification
                         let selectedAccount = selected.flatMap { store.account(for: $0.accountId) }
@@ -94,7 +92,6 @@ public struct MainInboxView: View {
                     }
                     #endif
 
-                    // External open + overflow pill
                     ToolbarItemGroup(placement: .primaryAction) {
                         Button {
                             store.openSelectedNotification()
@@ -190,6 +187,7 @@ public struct MainInboxView: View {
         case .reviewRequests: return L10n.t("sidebar.review_requests", language: lang)
         case .mentions: return L10n.t("sidebar.mentions", language: lang)
         case .assigned: return L10n.t("sidebar.assigned", language: lang)
+        case .alerts: return L10n.t("sidebar.alerts", language: lang)
         case .account(let aid):
             return store.account(for: aid).map { "@\($0.login)" } ?? L10n.t("settings.pane.accounts", language: lang)
         case .repository(let repo):
@@ -197,30 +195,82 @@ public struct MainInboxView: View {
         }
     }
 
-    // MARK: - Column 1: Whisper-Quiet Native Floating Sidebar
+    // MARK: - Column 1: Apple Reminders / Passwords Smart Tile Sidebar
 
     private func sidebar(lang: AppLanguage) -> some View {
         List(selection: $store.sidebarSelection) {
-            Section(L10n.t("sidebar.section.favorites", language: lang)) {
-                Label(L10n.t("nav.inbox", language: lang), systemImage: "tray")
-                    .badge(Int(store.snapshot.totalCount))
-                    .tag(SidebarDestination.inbox)
+            // 2×3 Smart Tile Grid modeled directly on macOS 26/27 Reminders & Passwords
+            Section {
+                LazyVGrid(
+                    columns: [
+                        GridItem(.flexible(), spacing: 8),
+                        GridItem(.flexible(), spacing: 8),
+                    ],
+                    spacing: 8
+                ) {
+                    SidebarSmartTile(
+                        title: L10n.t("nav.inbox", language: lang),
+                        symbolName: "tray.fill",
+                        tint: .blue,
+                        count: Int(store.snapshot.totalCount),
+                        isSelected: store.sidebarSelection == .inbox
+                    ) {
+                        store.sidebarSelection = .inbox
+                    }
 
-                Label(L10n.t("sidebar.unread", language: lang), systemImage: "envelope.badge")
-                    .badge(Int(store.snapshot.unreadCount))
-                    .tag(SidebarDestination.unread)
+                    SidebarSmartTile(
+                        title: L10n.t("sidebar.unread", language: lang),
+                        symbolName: "envelope.badge.fill",
+                        tint: .cyan,
+                        count: Int(store.snapshot.unreadCount),
+                        isSelected: store.sidebarSelection == .unread
+                    ) {
+                        store.sidebarSelection = .unread
+                    }
 
-                Label(L10n.t("sidebar.review_requests", language: lang), systemImage: "eye")
-                    .badge(store.reviewRequestsCount)
-                    .tag(SidebarDestination.reviewRequests)
+                    SidebarSmartTile(
+                        title: L10n.t("sidebar.reviews_short", language: lang),
+                        symbolName: "eye.fill",
+                        tint: .orange,
+                        count: store.reviewRequestsCount,
+                        isSelected: store.sidebarSelection == .reviewRequests
+                    ) {
+                        store.sidebarSelection = .reviewRequests
+                    }
 
-                Label(L10n.t("sidebar.mentions", language: lang), systemImage: "at")
-                    .badge(store.mentionsCount)
-                    .tag(SidebarDestination.mentions)
+                    SidebarSmartTile(
+                        title: L10n.t("sidebar.mentions", language: lang),
+                        symbolName: "at",
+                        tint: .indigo,
+                        count: store.mentionsCount,
+                        isSelected: store.sidebarSelection == .mentions
+                    ) {
+                        store.sidebarSelection = .mentions
+                    }
 
-                Label(L10n.t("sidebar.assigned", language: lang), systemImage: "person.badge.checkmark")
-                    .badge(store.assignedCount)
-                    .tag(SidebarDestination.assigned)
+                    SidebarSmartTile(
+                        title: L10n.t("sidebar.assigned", language: lang),
+                        symbolName: "person.badge.checkmark",
+                        tint: .green,
+                        count: store.assignedCount,
+                        isSelected: store.sidebarSelection == .assigned
+                    ) {
+                        store.sidebarSelection = .assigned
+                    }
+
+                    SidebarSmartTile(
+                        title: L10n.t("sidebar.alerts", language: lang),
+                        symbolName: "exclamationmark.triangle.fill",
+                        tint: .red,
+                        count: store.alertsCount,
+                        isSelected: store.sidebarSelection == .alerts
+                    ) {
+                        store.sidebarSelection = .alerts
+                    }
+                }
+                .listRowInsets(EdgeInsets(top: 6, leading: 2, bottom: 10, trailing: 2))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
 
             if !store.snapshot.accounts.isEmpty {
@@ -229,16 +279,15 @@ public struct MainInboxView: View {
                         let bucket = store.bucket(for: account.id)
                         let hasIssue = bucket?.error != nil || bucket?.ssoRequired == true
 
-                        Label {
+                        HStack(spacing: 9) {
+                            SidebarListIconCircle(
+                                symbolName: hasIssue
+                                    ? "exclamationmark.triangle.fill"
+                                    : PresentationMapping.forgeSymbol(account.forge),
+                                tint: hasIssue ? .orange : .blue
+                            )
                             Text("@\(account.login)")
                                 .lineLimit(1)
-                        } icon: {
-                            if hasIssue {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(.orange)
-                            } else {
-                                Image(systemName: PresentationMapping.forgeSymbol(account.forge))
-                            }
                         }
                         .help("@\(account.login) · \(PresentationMapping.displayHost(account.hostname))")
                         .badge(bucket?.notifications.count ?? 0)
@@ -251,12 +300,18 @@ public struct MainInboxView: View {
             if !repos.isEmpty {
                 Section(L10n.t("sidebar.section.repositories", language: lang)) {
                     ForEach(repos, id: \.name) { entry in
-                        Label(entry.name, systemImage: "folder")
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .help(entry.name)
-                            .badge(entry.count)
-                            .tag(SidebarDestination.repository(entry.name))
+                        HStack(spacing: 9) {
+                            SidebarListIconCircle(
+                                symbolName: "folder.fill",
+                                tint: PresentationMapping.avatarTint(for: entry.name)
+                            )
+                            Text(entry.name)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        .help(entry.name)
+                        .badge(entry.count)
+                        .tag(SidebarDestination.repository(entry.name))
                     }
                 }
             }
@@ -264,7 +319,7 @@ public struct MainInboxView: View {
         .listStyle(.sidebar)
     }
 
-    // MARK: - Column 2: Pure Scroll-Under Notification List
+    // MARK: - Column 2: Apple Mail + Reminders Notification List
 
     private func contentColumn(lang: AppLanguage) -> some View {
         ZStack(alignment: .bottom) {
@@ -373,59 +428,66 @@ public struct MainInboxView: View {
         let hasUnread = section.notifications.contains(where: \.unread)
         let isHovered = (hoveredRepoSectionId == section.id)
 
-        return HStack(spacing: 6) {
-            Text(section.repoFullName)
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text(section.repoFullName)
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
 
-            Text("\(section.notifications.count)")
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(.tertiary)
+                Text("\(section.notifications.count)")
+                    .font(.callout.weight(.medium).monospacedDigit())
+                    .foregroundStyle(.tertiary)
 
-            Spacer(minLength: 6)
+                Spacer(minLength: 6)
 
-            if hasUnread {
-                HStack(spacing: 1) {
-                    if account?.capabilities.markAsDone == true {
+                if hasUnread {
+                    HStack(spacing: 1) {
+                        if account?.capabilities.markAsDone == true {
+                            CompactHoverIconButton(
+                                systemImage: "checkmark",
+                                helpText: L10n.t("action.mark_repo_done", language: lang),
+                                symbolSize: 11.5,
+                                symbolWeight: .semibold
+                            ) {
+                                Task {
+                                    await store.markRepository(
+                                        accountId: section.accountId,
+                                        repoFullName: section.repoFullName,
+                                        asDone: true
+                                    )
+                                }
+                            }
+                        }
+
                         CompactHoverIconButton(
-                            systemImage: "checkmark",
-                            helpText: L10n.t("action.mark_repo_done", language: lang),
-                            symbolSize: 11.5,
-                            symbolWeight: .semibold
+                            systemImage: "envelope.open",
+                            helpText: L10n.t("action.mark_repo_read", language: lang),
+                            symbolSize: 11.5
                         ) {
                             Task {
                                 await store.markRepository(
                                     accountId: section.accountId,
                                     repoFullName: section.repoFullName,
-                                    asDone: true
+                                    asDone: false
                                 )
                             }
                         }
                     }
-
-                    CompactHoverIconButton(
-                        systemImage: "envelope.open",
-                        helpText: L10n.t("action.mark_repo_read", language: lang),
-                        symbolSize: 11.5
-                    ) {
-                        Task {
-                            await store.markRepository(
-                                accountId: section.accountId,
-                                repoFullName: section.repoFullName,
-                                asDone: false
-                            )
-                        }
-                    }
+                    .opacity(isHovered ? 1.0 : 0.0)
                 }
-                .opacity(isHovered ? 1.0 : 0.0)
             }
+
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor).opacity(0.55))
+                .frame(height: 0.5)
         }
-        .padding(.vertical, 5)
+        .padding(.top, 8)
+        .padding(.bottom, 2)
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(.background)
         .contentShape(Rectangle())
         .onHover { hovering in
             hoveredRepoSectionId = hovering ? section.id : (hoveredRepoSectionId == section.id ? nil : hoveredRepoSectionId)
@@ -476,5 +538,27 @@ public struct MainInboxView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(nsColor: .textBackgroundColor))
         }
+    }
+}
+
+/// Reminders `My Lists`-style 22pt solid circular list icon for Sidebar rows.
+private struct SidebarListIconCircle: View {
+    let symbolName: String
+    let tint: Color
+
+    @Environment(\.backgroundProminence) private var backgroundProminence
+
+    var body: some View {
+        let isProminent = (backgroundProminence == .increased)
+
+        ZStack {
+            Circle()
+                .fill(isProminent ? Color.white : tint)
+            Image(systemName: symbolName)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(isProminent ? tint : Color.white)
+        }
+        .frame(width: 22, height: 22)
+        .accessibilityHidden(true)
     }
 }

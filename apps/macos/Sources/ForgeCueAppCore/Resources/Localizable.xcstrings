@@ -5483,6 +5483,23 @@
         }
       }
     },
+    "sidebar.alerts": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alerts"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "告警"
+          }
+        }
+      }
+    },
     "sidebar.assigned": {
       "extractionState": "manual",
       "localizations": {

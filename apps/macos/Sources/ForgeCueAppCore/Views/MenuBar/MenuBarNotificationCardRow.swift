@@ -1,13 +1,12 @@
 import ForgeCueFFI
 import SwiftUI
 
-/// High-craft Menu Bar notification row rendered inside an `InsetSurfaceCard`.
+/// Concentric macOS 26/27 Menu Bar notification row rendered inside a `16pt` `InsetSurfaceCard`.
 ///
 /// Design invariants:
-/// - Zero repo-name repetition when already grouped under a repository card header.
-/// - Zero permanent accordion chevrons: clean right-aligned compact timestamp (`8h`) at rest;
-///   hover or keyboard selection reveals quick triage controls (`Done`, `Read`, `Inspect`),
-///   mirrored completely in context menu and keyboard shortcuts.
+/// - Concentric inner selection/hover corner radius (`12pt` inside `16pt` card with `4pt` inset).
+/// - Apple solid-circle status badge (`28×28pt`) + pure SF Pro typography (zero CSS boxes).
+/// - Layout-invariant hover quick actions (collapsed only) + soft capsule detail tray when expanded.
 public struct MenuBarNotificationCardRow: View {
     let store: AppStore
     let notification: FfiNotification
@@ -22,7 +21,6 @@ public struct MenuBarNotificationCardRow: View {
     @State private var isHovered: Bool = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init(
         store: AppStore,
@@ -49,13 +47,11 @@ public struct MenuBarNotificationCardRow: View {
     public var body: some View {
         let lang = store.effectiveLanguage
         let monochrome = !store.config.ui.showStatusIconColors
-        // Only reveal floating quick triage controls when collapsed (never float a stray circle
-        // over the metadata line when the inline detail tray is already open).
         let showQuickActions = (isHovered || isSelected) && !isExpanded
 
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 10) {
-                // Leading unread dot + Apple solid-circle status badge
+                // Leading unread dot + 28pt Apple Control Center solid-circle badge
                 HStack(spacing: 5) {
                     Circle()
                         .fill(notification.unread ? Color.accentColor : Color.clear)
@@ -67,21 +63,18 @@ public struct MenuBarNotificationCardRow: View {
                         state: notification.state,
                         unread: notification.unread,
                         monochrome: monochrome,
-                        size: 26
+                        size: 28
                     )
                     .accessibilityLabel(L10n.subjectTypeLabel(notification.subjectType, language: lang))
                 }
-                .padding(.top, 2)
+                .padding(.top, 1)
 
-                // Center editorial text stack (100% layout-invariant on hover: title AND timestamp
-                // stay completely untouched while quick actions float cleanly at `.bottomTrailing`
-                // over the open metadata trailing area, eliminating both reflow and title slicing).
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 3.5) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(PresentationMapping.formattedTitle(
                             notification.title,
-                            baseFont: .system(size: 13, weight: notification.unread ? .medium : .regular),
-                            codeFont: .system(size: 11.5, weight: notification.unread ? .medium : .regular, design: .monospaced)
+                            baseFont: .system(size: 13, weight: notification.unread ? .semibold : .regular),
+                            codeFont: .system(size: 11.5, weight: notification.unread ? .semibold : .regular, design: .monospaced)
                         ))
                         .foregroundStyle(notification.unread ? .primary : .secondary)
                         .lineSpacing(1.5)
@@ -129,7 +122,7 @@ public struct MenuBarNotificationCardRow: View {
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 9)
+            .padding(.vertical, 10)
             .contentShape(Rectangle())
             .onTapGesture {
                 onOpen()
@@ -137,27 +130,29 @@ public struct MenuBarNotificationCardRow: View {
             .overlay(alignment: .bottomTrailing) {
                 if showQuickActions {
                     quickActionCluster(lang: lang)
-                        .padding(.bottom, 5)
-                        .padding(.trailing, 7)
+                        .padding(.bottom, 6)
+                        .padding(.trailing, 8)
                 }
             }
 
             if isExpanded {
                 expandedDetailTray(lang: lang)
-                    // 10pt inner leading + 6pt dot + 5pt gap + 26pt badge + 10pt gap = 57pt
-                    .padding(.leading, 57)
+                    // 10pt inner leading + 6pt dot + 5pt gap + 28pt badge + 10pt gap = 59pt
+                    .padding(.leading, 59)
                     .padding(.trailing, 10)
                     .padding(.bottom, 10)
             }
         }
-        .background(rowBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(
-                    isSelected ? Color.accentColor.opacity(colorScheme == .dark ? 0.35 : 0.25) : Color.clear,
-                    lineWidth: 0.75
-                )
-        )
+        .background(rowBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        Color.accentColor.opacity(colorScheme == .dark ? 0.36 : 0.24),
+                        lineWidth: 0.75
+                    )
+            }
+        }
         .padding(.horizontal, 4)
         .padding(.vertical, 2)
         .onHover { hovering in
@@ -176,7 +171,7 @@ public struct MenuBarNotificationCardRow: View {
 
     private var rowBackground: Color {
         if isSelected {
-            return Color.accentColor.opacity(colorScheme == .dark ? 0.14 : 0.10)
+            return Color.accentColor.opacity(colorScheme == .dark ? 0.16 : 0.10)
         }
         if isHovered {
             return Color.primary.opacity(colorScheme == .dark ? 0.065 : 0.045)
@@ -184,7 +179,7 @@ public struct MenuBarNotificationCardRow: View {
         return .clear
     }
 
-    // MARK: - Calm Single-Line Metadata (Zero Repo Duplication)
+    // MARK: - Pure SF Pro Single-Line Metadata
 
     @ViewBuilder
     private func metadataLine(lang: AppLanguage) -> some View {
@@ -214,6 +209,7 @@ public struct MenuBarNotificationCardRow: View {
                     }
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
+                    .fixedSize()
                 }
 
                 if let decision = notification.reviewDecision {
@@ -236,6 +232,7 @@ public struct MenuBarNotificationCardRow: View {
                     }
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
+                    .fixedSize()
                 }
             }
         }
@@ -256,13 +253,13 @@ public struct MenuBarNotificationCardRow: View {
         return parts
     }
 
-    // MARK: - Content-Layer Hover / Selection Quick Triage Pill (Zero Glass-in-Content)
+    // MARK: - Quiet Hover Quick Triage Capsule (Zero Heavy Shadow, Zero Glass-on-Glass)
 
     private func quickActionCluster(lang: AppLanguage) -> some View {
         let increased = (contrast == .increased)
 
         return HStack(spacing: 1) {
-            if notification.unread && !isExpanded {
+            if notification.unread {
                 if account?.capabilities.markAsDone == true {
                     CompactHoverIconButton(
                         systemImage: "checkmark",
@@ -282,36 +279,30 @@ public struct MenuBarNotificationCardRow: View {
             }
 
             CompactHoverIconButton(
-                systemImage: isExpanded ? "info.circle.fill" : "info.circle",
-                helpText: L10n.t(isExpanded ? "action.hide_details" : "action.inspect", language: lang)
+                systemImage: "info.circle",
+                helpText: L10n.t("action.inspect", language: lang)
             ) {
                 onToggleExpand()
             }
         }
         .padding(.horizontal, 3)
         .padding(.vertical, 2)
-        .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
-        .overlay(
-            Capsule()
-                .strokeBorder(
-                    increased
-                        ? Color.primary.opacity(0.42)
-                        : Color(nsColor: .separatorColor).opacity(0.75),
-                    lineWidth: increased ? 1 : 0.5
-                )
+        .background(
+            colorScheme == .light ? Color.white.opacity(0.94) : Color(nsColor: .controlBackgroundColor),
+            in: Capsule()
         )
-        .shadow(
-            color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.08),
-            radius: 2.5,
-            x: 0,
-            y: 1
-        )
+        .overlay {
+            if increased {
+                Capsule()
+                    .strokeBorder(Color.primary.opacity(0.40), lineWidth: 1)
+            }
+        }
     }
 
-    // MARK: - On-Demand Inline Detail Tray
+    // MARK: - Calendar-Style Soft Capsule Inline Detail Tray
 
     private func expandedDetailTray(lang: AppLanguage) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 9) {
             if !notification.labels.isEmpty {
                 FlowLayout(spacing: 5, lineSpacing: 5) {
                     ForEach(Array(notification.labels.enumerated()), id: \.offset) { _, label in
@@ -320,14 +311,14 @@ public struct MenuBarNotificationCardRow: View {
                                 .fill(PresentationMapping.labelSwatchColor(label.colorHex))
                                 .frame(width: 6.5, height: 6.5)
                             Text(label.name)
-                                .font(.caption)
+                                .font(.caption.weight(.medium))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                         }
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2.5)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
                         .background(
-                            Color.primary.opacity(colorScheme == .dark ? 0.09 : 0.055),
+                            Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.06),
                             in: Capsule()
                         )
                     }
@@ -339,78 +330,83 @@ public struct MenuBarNotificationCardRow: View {
                     ForEach(Array(notification.reactions.enumerated()), id: \.offset) { _, rx in
                         Text("\(PresentationMapping.reactionEmoji(for: rx.content)) \(rx.count)")
                             .font(.caption.monospacedDigit())
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2.5)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
                             .background(
-                                Color.primary.opacity(colorScheme == .dark ? 0.09 : 0.055),
+                                Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.06),
                                 in: Capsule()
                             )
                     }
                 }
             }
 
-            HStack(spacing: 6) {
-                Button {
+            HStack(spacing: 5) {
+                AppleCapsuleActionButton(prominent: true, compact: true) {
                     onOpen()
                 } label: {
-                    Label(L10n.t("action.open", language: lang), systemImage: "arrow.up.right.square")
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.up.right.square")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text(L10n.t("action.open", language: lang))
+                    }
+                    .fixedSize()
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
 
                 if notification.unread {
                     if account?.capabilities.markAsDone == true {
-                        Button {
+                        AppleCapsuleActionButton(prominent: false, compact: true) {
                             Task { await store.markAsDone(accountId: notification.accountId, ids: [notification.id]) }
                         } label: {
-                            Label(L10n.t("action.done", language: lang), systemImage: "checkmark")
+                            HStack(spacing: 4) {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                Text(L10n.t("action.done", language: lang))
+                            }
+                            .fixedSize()
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
                     }
 
-                    Button {
+                    AppleCapsuleActionButton(prominent: false, compact: true) {
                         Task { await store.markAsRead(accountId: notification.accountId, ids: [notification.id]) }
                     } label: {
-                        Label(L10n.t("action.read", language: lang), systemImage: "envelope.open")
+                        HStack(spacing: 4) {
+                            Image(systemName: "envelope.open")
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Text(L10n.t("action.read", language: lang))
+                        }
+                        .fixedSize()
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
                 }
 
                 Spacer(minLength: 4)
 
-                if account?.capabilities.unsubscribeThread == true {
-                    Button {
-                        Task { await store.unsubscribe(accountId: notification.accountId, notificationId: notification.id) }
-                    } label: {
-                        Image(systemName: "bell.slash")
+                HStack(spacing: 3) {
+                    if account?.capabilities.unsubscribeThread == true {
+                        CompactHoverIconButton(
+                            systemImage: "bell.slash",
+                            helpText: L10n.t("action.unsubscribe", language: lang)
+                        ) {
+                            Task { await store.unsubscribe(accountId: notification.accountId, notificationId: notification.id) }
+                        }
+                        .background(Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.068), in: Circle())
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .help(L10n.t("action.unsubscribe", language: lang))
-                    .accessibilityLabel(L10n.t("action.unsubscribe", language: lang))
-                }
 
-                Button {
-                    Task { await store.copyShareableLink(accountId: notification.accountId, notificationId: notification.id) }
-                } label: {
-                    Image(systemName: "link")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help(L10n.t("action.copy_link", language: lang))
-                .accessibilityLabel(L10n.t("action.copy_link", language: lang))
+                    CompactHoverIconButton(
+                        systemImage: "link",
+                        helpText: L10n.t("action.copy_link", language: lang)
+                    ) {
+                        Task { await store.copyShareableLink(accountId: notification.accountId, notificationId: notification.id) }
+                    }
+                    .background(Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.068), in: Circle())
 
-                Button {
-                    onToggleExpand()
-                } label: {
-                    Image(systemName: "chevron.up")
+                    CompactHoverIconButton(
+                        systemImage: "chevron.up",
+                        helpText: L10n.t("action.hide_details", language: lang)
+                    ) {
+                        onToggleExpand()
+                    }
+                    .background(Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.068), in: Circle())
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help(L10n.t("action.hide_details", language: lang))
-                .accessibilityLabel(L10n.t("action.hide_details", language: lang))
             }
         }
         .padding(.top, 2)

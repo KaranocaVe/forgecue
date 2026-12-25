@@ -8,6 +8,7 @@ public enum SidebarDestination: Hashable, Sendable {
     case reviewRequests
     case mentions
     case assigned
+    case alerts
     case account(String)
     case repository(String)
 }
@@ -60,6 +61,14 @@ public enum PopoverScope: String, CaseIterable, Identifiable, Sendable {
     case reviews
 
     public var id: String { rawValue }
+
+    public var symbolName: String {
+        switch self {
+        case .all: return "tray.fill"
+        case .unread: return "envelope.badge.fill"
+        case .reviews: return "eye.fill"
+        }
+    }
 
     public func title(language: AppLanguage) -> String {
         L10n.t("popover.scope.\(rawValue)", language: language)

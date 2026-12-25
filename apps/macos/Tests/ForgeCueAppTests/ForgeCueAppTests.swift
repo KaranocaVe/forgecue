@@ -17,6 +17,8 @@ struct ForgeCueAppTests {
         #expect(L10n.t("settings.update_policy.default", language: .simplifiedChinese) == "跟随默认")
         #expect(L10n.t("category.reviews", language: .english) == "Reviews")
         #expect(L10n.t("category.reviews", language: .simplifiedChinese) == "评审")
+        #expect(L10n.t("sidebar.alerts", language: .english) == "Alerts")
+        #expect(L10n.t("sidebar.alerts", language: .simplifiedChinese) == "告警")
         #expect(L10n.reasonTitle("review_requested", language: .english) == "Review requested")
         #expect(L10n.reasonTitle("review_requested", language: .simplifiedChinese) == "请求评审")
         #expect(L10n.errorTitle("BAD_CREDENTIALS", language: .simplifiedChinese) == "凭据无效或已过期")
@@ -147,6 +149,9 @@ struct ForgeCueAppTests {
         }
         for pane in SettingsPane.allCases {
             #expect(NSImage(systemSymbolName: pane.symbolName, accessibilityDescription: nil) != nil, "Invalid pane SF Symbol: \(pane.symbolName)")
+        }
+        for scope in PopoverScope.allCases {
+            #expect(NSImage(systemSymbolName: scope.symbolName, accessibilityDescription: nil) != nil, "Invalid scope SF Symbol: \(scope.symbolName)")
         }
 
         let formatted = PresentationMapping.formattedTitle("Fix `Engine::shutdown` panic")

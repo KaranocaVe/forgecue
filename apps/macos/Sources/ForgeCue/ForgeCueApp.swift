@@ -59,7 +59,7 @@ struct ForgeCueApp: App {
                 MainInboxView(store: store)
             }
         }
-        .defaultSize(width: 1160, height: 720)
+        .defaultSize(width: 1180, height: 740)
         .windowToolbarStyle(.unified)
         .commands {
             ForgeCueCommands(
