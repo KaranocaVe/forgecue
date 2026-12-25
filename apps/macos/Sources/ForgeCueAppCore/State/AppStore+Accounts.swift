@@ -138,9 +138,32 @@ public extension AppStore {
     func removeAccount(_ accountId: String) async {
         do {
             _ = try await engine.removeAccount(accountId: accountId)
-            if case .account(let aid) = sidebarSelection, aid == accountId {
+            switch sidebarSelection {
+            case .account(let aid) where aid == accountId,
+                 .container(let aid, _) where aid == accountId:
                 sidebarSelection = .inbox
+            default:
+                break
             }
+            refreshSnapshotFromCore()
+        } catch {
+            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
+        }
+    }
+
+    func setAccountDeliveryPolicy(
+        accountId: String,
+        includeInBadge: Bool,
+        notifyOs: Bool,
+        minNotifyUrgency: String?
+    ) async {
+        do {
+            _ = try await engine.setAccountDeliveryPolicy(
+                accountId: accountId,
+                includeInBadge: includeInBadge,
+                notifyOs: notifyOs,
+                minNotifyUrgency: minNotifyUrgency
+            )
             refreshSnapshotFromCore()
         } catch {
             self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)

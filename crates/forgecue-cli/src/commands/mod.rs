@@ -26,8 +26,11 @@ pub(crate) async fn dispatch(
                 revision: snap.revision,
                 is_online: snap.is_online,
                 accounts: snap.accounts.len(),
+                failed_accounts: snap.failed_account_count,
                 total_notifications: snap.total_count,
                 unread_notifications: snap.unread_count,
+                badge_notifications: snap.badge_count,
+                urgent_unread_notifications: snap.urgent_unread_count,
                 config_valid: snap.config_status.valid,
                 config_read_only: snap.config_status.read_only,
                 config_path: snap.config_status.path,
@@ -36,12 +39,15 @@ pub(crate) async fn dispatch(
                 print_json(&out)?;
             } else {
                 println!(
-                    "Status: {:?} | Online: {} | Accounts: {} | Unread: {}/{} | Config: {}",
+                    "Status: {:?} | Online: {} | Accounts: {} (failed: {}) | Unread: {}/{} (badge: {}, urgent: {}) | Config: {}",
                     out.status,
                     out.is_online,
                     out.accounts,
+                    out.failed_accounts,
                     out.unread_notifications,
                     out.total_notifications,
+                    out.badge_notifications,
+                    out.urgent_unread_notifications,
                     out.config_path
                 );
             }

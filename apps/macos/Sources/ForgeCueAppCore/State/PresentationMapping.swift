@@ -356,6 +356,37 @@ public enum PresentationMapping {
         }
     }
 
+    /// SF Symbol representing the semantic kind of container (repo, project, team, forum, app, topic, feed).
+    public static func containerSymbol(_ kind: String) -> String {
+        switch kind.lowercased() {
+        case "repository": return "folder"
+        case "project": return "cube"
+        case "team": return "person.2"
+        case "forum": return "bubble.left.and.bubble.right"
+        case "application": return "app.badge"
+        case "topic": return "antenna.radiowaves.left.and.right"
+        case "feed": return "dot.radiowaves.up.forward"
+        default: return "folder"
+        }
+    }
+
+    public static func urgencySymbol(_ urgency: String) -> String {
+        switch urgency.lowercased() {
+        case "urgent": return "exclamationmark.2"
+        case "high": return "exclamationmark"
+        case "low": return "arrow.down"
+        default: return "minus"
+        }
+    }
+
+    public static func urgencyColor(_ urgency: String) -> Color {
+        switch urgency.lowercased() {
+        case "urgent": return .red
+        case "high": return .orange
+        default: return .secondary
+        }
+    }
+
     /// Clean user-facing hostname stripping redundant `http://` or `https://` prefixes.
     public static func displayHost(_ hostname: String) -> String {
         var host = hostname.trimmingCharacters(in: .whitespacesAndNewlines)

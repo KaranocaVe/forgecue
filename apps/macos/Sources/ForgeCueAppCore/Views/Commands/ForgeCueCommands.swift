@@ -68,8 +68,11 @@ public struct ForgeCueCommands: Commands {
                     set: { val in store.updateConfig { $0.ui.groupBy = val } }
                 )
             ) {
-                Text(L10n.t("menu.group_by_repo", language: lang)).tag("REPOSITORY")
-                Text(L10n.t("menu.group_by_date", language: lang)).tag("DATE")
+                Text(L10n.t("grouping.repository", language: lang)).tag("REPOSITORY")
+                Text(L10n.t("grouping.date", language: lang)).tag("DATE")
+                Text(L10n.t("grouping.account", language: lang)).tag("ACCOUNT")
+                Text(L10n.t("grouping.source_category", language: lang)).tag("SOURCE_CATEGORY")
+                Text(L10n.t("grouping.urgency", language: lang)).tag("URGENCY")
             }
             .disabled(store.snapshot.configStatus.readOnly)
 
@@ -132,6 +135,13 @@ public struct ForgeCueCommands: Commands {
             }
             .keyboardShortcut("u", modifiers: [.command, .shift])
             .disabled(selected == nil || selectedAccount?.capabilities.unsubscribeThread != true)
+
+            if selectedAccount?.capabilities.remoteResolve == true {
+                Button(L10n.t("action.resolve_remote", language: lang)) {
+                    store.resolveSelectedNotification()
+                }
+                .disabled(selected == nil)
+            }
 
             Divider()
 

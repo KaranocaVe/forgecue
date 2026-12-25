@@ -161,8 +161,8 @@ public struct MenuBarInboxView: View {
                 .font(.system(size: 14.5, weight: .semibold))
                 .foregroundStyle(.primary)
 
-            if store.snapshot.unreadCount > 0 {
-                Text("\(store.snapshot.unreadCount)")
+            if store.snapshot.badgeCount > 0 {
+                Text("\(store.snapshot.badgeCount)")
                     .font(.system(size: 11, weight: .semibold).monospacedDigit())
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 7)
@@ -172,7 +172,7 @@ public struct MenuBarInboxView: View {
                         in: Capsule()
                     )
                     .accessibilityLabel(
-                        L10n.f("menubar.a11y.unread_count", language: lang, Int(store.snapshot.unreadCount))
+                        L10n.f("menubar.a11y.unread_count", language: lang, Int(store.snapshot.badgeCount))
                     )
             }
 
@@ -351,7 +351,7 @@ public struct MenuBarInboxView: View {
                         }
                         .padding(12)
                     }
-                } else if store.config.ui.groupBy == "REPOSITORY" {
+                } else if store.config.ui.groupBy != "DATE" && !acctSection.repoSections.isEmpty {
                     ForEach(acctSection.repoSections) { repoSection in
                         repositoryCardGroup(
                             account: account,
@@ -697,6 +697,9 @@ public struct MenuBarInboxView: View {
         if store.snapshot.status == "error" || store.lastErrorMessage != nil {
             return .red
         }
+        if store.snapshot.failedAccountCount > 0 {
+            return .orange
+        }
         if store.syncProgress.inProgress {
             return .orange
         }
@@ -712,6 +715,9 @@ public struct MenuBarInboxView: View {
         }
         if store.snapshot.status == "error" {
             return L10n.t("status.error_short", language: lang)
+        }
+        if store.snapshot.failedAccountCount > 0 {
+            return L10n.f("status.partial_failure", language: lang, Int(store.snapshot.failedAccountCount))
         }
         let count = store.snapshot.accounts.count
         if count == 0 {

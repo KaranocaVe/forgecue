@@ -79,22 +79,23 @@ pub use forgecue_core::{
     BulkActionReport as ActionReport, ConfigCheckReport as ConfigCheck, EventSubscription,
 };
 pub use forgecue_models::{
-    AccentColor, Account, AccountId, AccountNotifications, ActionFailure, AuthMethod,
-    AuthenticatedUser, AutomaticUpdates, CONFIG_SCHEMA_VERSION, CheckStatus, CheckSummary,
-    ConfigStatus, CoreError as ForgeCueError, CredentialRequirement, CrossPlatformSettings,
-    DEFAULT_FETCH_INTERVAL_MS, DOMAIN_SCHEMA_VERSION, DesignLanguage, EngineStateSnapshot,
-    ErrorInfo, ErrorKind, EventStreamItem, FETCH_INTERVAL_STEP_MS, FilterFacetCounts, FilterSet,
-    ForgeCapabilities, ForgeCueConfig, ForgeKind, GitHubCliIdentity, GitHubGraphQlCapabilities,
-    GroupBy, InboxCategory, InboxStatus, IssueField, IssueStatus, IssueStatusKind, IssueType,
-    Label, Language, LinkedIssue, MAX_CONFIG_FILE_BYTES, MAX_FETCH_INTERVAL_MS,
-    MIN_FETCH_INTERVAL_MS, Milestone, Notification, NotificationActionKind, NotificationQuery,
-    NotificationReason, NotificationUser, OAuthScopeStatus, OpenPreference, ParentIssue,
-    PlatformKind, PlatformSettings, PortableFilters, ProviderDescriptor, PullRequestReviewer,
-    ReactionContent, ReactionGroup, ReadStateOwnership, Repository, RepositoryGroup,
-    RepositoryOwner, ReviewDecision, ReviewRequestFilter, ReviewRequestType, ReviewState,
-    SearchQualifier, SearchToken, SortOrder, SourceCategory, StateEvent, StateFilter,
-    SubIssueProgress, Subject, SubjectState, SubjectType, SyncProgress, Theme, TrayIconAppearance,
-    UiPreferences, UserType, UserTypeFilter,
+    AccentColor, Account, AccountDeliveryPolicy, AccountId, AccountNotifications, ActionFailure,
+    AuthMethod, AuthenticatedUser, AutomaticUpdates, CONFIG_SCHEMA_VERSION, CheckStatus,
+    CheckSummary, ConfigStatus, ContainerKind, ContainerSummary, CoreError as ForgeCueError,
+    CredentialRequirement, CrossPlatformSettings, DEFAULT_FETCH_INTERVAL_MS, DOMAIN_SCHEMA_VERSION,
+    DesignLanguage, DoneSemantics, EngineStateSnapshot, ErrorInfo, ErrorKind, EventStreamItem,
+    FETCH_INTERVAL_STEP_MS, FilterFacetCounts, FilterSet, ForgeCapabilities, ForgeCueConfig,
+    ForgeKind, GitHubCliIdentity, GitHubGraphQlCapabilities, GroupBy, InboxCategory, InboxStatus,
+    IssueField, IssueStatus, IssueStatusKind, IssueType, Label, Language, LinkedIssue,
+    MAX_CONFIG_FILE_BYTES, MAX_FETCH_INTERVAL_MS, MIN_FETCH_INTERVAL_MS, Milestone, Notification,
+    NotificationActionKind, NotificationGroup, NotificationQuery, NotificationReason,
+    NotificationUser, OAuthScopeStatus, OpenPreference, ParentIssue, PlatformKind,
+    PlatformSettings, PortableFilters, ProviderDescriptor, PullRequestReviewer, ReactionContent,
+    ReactionGroup, ReadStateOwnership, Repository, RepositoryGroup, RepositoryOwner,
+    ReviewDecision, ReviewRequestFilter, ReviewRequestType, ReviewState, SearchQualifier,
+    SearchToken, SortOrder, SourceCategory, StateEvent, StateFilter, SubIssueProgress, Subject,
+    SubjectState, SubjectType, SyncProgress, Theme, TrayIconAppearance, UiPreferences, Urgency,
+    UserType, UserTypeFilter,
 };
 pub use forgecue_platform::{
     AppPaths as EnginePaths, AtomicNetworkMonitor, Clock, CredentialStore,
@@ -486,6 +487,17 @@ impl AccountsApi<'_> {
         self.inner.set_primary_account(account_id).await
     }
 
+    /// Update per-account badge inclusion & OS alert delivery policy (`None` restores defaults).
+    pub async fn set_delivery_policy(
+        &self,
+        account_id: &AccountId,
+        policy: Option<AccountDeliveryPolicy>,
+    ) -> Result<Account, ForgeCueError> {
+        self.inner
+            .set_account_delivery_policy(account_id, policy)
+            .await
+    }
+
     /// Refresh user profile, server version, and granted OAuth scopes for an account.
     pub async fn refresh_metadata(
         &self,
@@ -517,6 +529,7 @@ impl NotificationsApi<'_> {
             group_by: cfg.ui.group_by,
             sort_order: SortOrder::Stabilized,
             apply_account_filter: true,
+            deduplicate_by_url: false,
             limit: None,
             offset: 0,
         };
@@ -533,6 +546,18 @@ impl NotificationsApi<'_> {
     #[must_use]
     pub fn query_grouped(&self, query: &NotificationQuery) -> Vec<RepositoryGroup> {
         self.inner.query_grouped_notifications(query)
+    }
+
+    /// Query notifications grouped by any [`GroupBy`] mode (Container, Date, Account, SourceCategory, Urgency).
+    #[must_use]
+    pub fn query_groups(&self, query: &NotificationQuery) -> Vec<NotificationGroup> {
+        self.inner.query_groups(query)
+    }
+
+    /// Compute account-scoped container summaries for navigation without cross-account collisions.
+    #[must_use]
+    pub fn container_summaries(&self) -> Vec<ContainerSummary> {
+        self.inner.container_summaries()
     }
 
     /// Compute mutually exclusive filter facet counts for UI filter panels.
@@ -574,7 +599,8 @@ impl NotificationsApi<'_> {
             .await
     }
 
-    /// Mark one or more notifications as done (falls back to read if unsupported by forge/GHES).
+    /// Mark one or more notifications as done (non-destructive inbox archive or local dismiss;
+    /// explicit delete for destructive relays).
     pub async fn mark_as_done(
         &self,
         account_id: &AccountId,
@@ -583,6 +609,18 @@ impl NotificationsApi<'_> {
     ) -> Result<BulkActionReport, ForgeCueError> {
         self.inner
             .mark_as_done(account_id, notification_ids, cancel)
+            .await
+    }
+
+    /// Explicitly resolve one or more remote issues/alerts on supported providers (e.g., Sentry).
+    pub async fn resolve(
+        &self,
+        account_id: &AccountId,
+        notification_ids: &[String],
+        cancel: Option<&CancellationToken>,
+    ) -> Result<BulkActionReport, ForgeCueError> {
+        self.inner
+            .resolve_notifications(account_id, notification_ids, cancel)
             .await
     }
 

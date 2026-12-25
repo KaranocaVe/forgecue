@@ -9,7 +9,7 @@ ForgeCue embeds the Rust Core directly inside native frontends via **UniFFI 0.33
 3. **Zero panics across FFI:** `#![deny(clippy::panic)]` is enforced at crate level. Errors are translated into the structured `FfiError` enum; JSON encoders are fallible; production code forbids `unwrap()` and unguarded indexing.
 4. **Non-blocking async bridge:** Exported async methods use `#[uniffi::export(async_runtime = "tokio")]`, bridging Tokio futures onto Swift `async`/`await` without ever blocking Swift's `@MainActor`. Foreign Swift observer callbacks are dispatched via `tokio::task::spawn_blocking` so slow UI observers can never starve Tokio runtime workers.
 5. **Explicit cooperative cancellation:** Long-running operations accept an `FfiCancelToken` wrapping `tokio_util::sync::CancellationToken`.
-6. **Push events & Core-side queries:** Swift registers an `FfiEventObserver` foreign callback interface (backpressure and lag trigger `on_resync_required(latest_revision)`). All filtering, category, reason, repository, and search queries execute inside Rust Core via `FfiQueryParams`, returning typed `FfiNotification`, `FfiRepositoryGroup`, and `FfiFacetCounts` records with `updated_at_epoch_ms` timestamps.
+6. **Push events & Core-side queries:** Swift registers an `FfiEventObserver` foreign callback interface (backpressure and lag trigger `on_resync_required(latest_revision)`). All filtering, category, reason, forge, source category, urgency, repository, deduplication, grouping, and search queries execute inside Rust Core via `FfiQueryParams`, returning typed `FfiNotification`, `FfiNotificationGroup`, `FfiContainerSummary`, and `FfiFacetCounts` records with `updated_at_epoch_ms` timestamps.
 7. **Deterministic generation and XCFramework packaging:** `./scripts/generate-swift-bindings.sh` builds `libforgecue_ffi.a`, runs the in-workspace `uniffi-bindgen` binary, and packages `bindings/swift/Frameworks/ForgeCueFFI.xcframework` consumed by `bindings/swift/Package.swift` without `unsafeFlags`.
 
 ## Ownership & Memory Management
@@ -22,8 +22,9 @@ ForgeCue embeds the Rust Core directly inside native frontends via **UniFFI 0.33
 
 ## Compatibility Policy
 
-- Binary FFI ABI compatibility is versioned independently via `ffi_contract_version()` (currently `0.3.0`).
-- `FfiEngine::list_providers()` exposes self-describing `FfiProviderDescriptor` records (category, `read_state_ownership`, `credential_requirement`, default/placeholder hostnames, and capability flags) so native frontends drive enrollment forms and menus directly from Core without hardcoding provider lists.
+- Binary FFI ABI compatibility is versioned independently via `ffi_contract_version()` (currently `0.4.0`).
+- `FfiEngine::list_providers()` exposes self-describing `FfiProviderDescriptor` records (category, `read_state_ownership`, `done_semantics`, `supports_remote_resolve`, `credential_requirement`, default/placeholder hostnames, and capability flags) so native frontends drive enrollment forms, destructive-action guardrails, and menus directly from Core without hardcoding provider lists.
+- Generalized Core aggregation and safety primitives (`query_groups`, `container_summaries`, `resolve_notifications`, and `set_account_delivery_policy`) keep every native frontend free of duplicated grouping, badge counting, or delivery-policy business logic.
 - `FfiAccountWebUrls` uses optional URL fields so non-Git sources cleanly omit inapplicable views.
 - During `0.x`, regenerated Swift bindings must always match the compiled `ForgeCueFFI.xcframework` produced from the same commit.
 

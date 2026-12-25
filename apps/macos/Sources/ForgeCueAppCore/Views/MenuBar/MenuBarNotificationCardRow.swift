@@ -167,6 +167,17 @@ public struct MenuBarNotificationCardRow: View {
         let tokens = metadataTextSegments(lang: lang)
 
         HStack(spacing: 5) {
+            if notification.urgency == "urgent" || notification.urgency == "high" {
+                HStack(spacing: 2) {
+                    Image(systemName: PresentationMapping.urgencySymbol(notification.urgency))
+                        .font(.system(size: 9.5, weight: .bold))
+                    Text(L10n.urgencyLabel(notification.urgency, language: lang))
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .foregroundStyle(PresentationMapping.urgencyColor(notification.urgency))
+                .fixedSize()
+            }
+
             if !tokens.isEmpty {
                 Text(tokens.joined(separator: " · "))
                     .font(.system(size: 11.5))
@@ -296,6 +307,16 @@ public struct MenuBarNotificationCardRow: View {
 
     private func expandedDetailTray(lang: AppLanguage) -> some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let excerpt = notification.excerpt?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !excerpt.isEmpty
+            {
+                Text(excerpt)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             if !notification.labels.isEmpty {
                 FlowLayout(spacing: 5, lineSpacing: 5) {
                     ForEach(Array(notification.labels.enumerated()), id: \.offset) { _, label in
@@ -361,6 +382,17 @@ public struct MenuBarNotificationCardRow: View {
                 }
 
                 Spacer(minLength: 4)
+
+                if account?.capabilities.remoteResolve == true {
+                    Button {
+                        Task { await store.resolveNotifications(accountId: notification.accountId, ids: [notification.id]) }
+                    } label: {
+                        Image(systemName: "checkmark.shield")
+                    }
+                    .controlSize(.small)
+                    .help(L10n.t("action.resolve_remote", language: lang))
+                    .accessibilityLabel(L10n.t("action.resolve_remote", language: lang))
+                }
 
                 if account?.capabilities.unsubscribeThread == true {
                     Button {
@@ -436,6 +468,15 @@ public struct MenuBarNotificationCardRow: View {
                 Task { await store.unsubscribe(accountId: notification.accountId, notificationId: notification.id) }
             } label: {
                 Label(L10n.t("action.unsubscribe", language: lang), systemImage: "bell.slash")
+            }
+        }
+
+        if account?.capabilities.remoteResolve == true {
+            Divider()
+            Button {
+                Task { await store.resolveNotifications(accountId: notification.accountId, ids: [notification.id]) }
+            } label: {
+                Label(L10n.t("action.resolve_remote", language: lang), systemImage: "checkmark.shield")
             }
         }
     }

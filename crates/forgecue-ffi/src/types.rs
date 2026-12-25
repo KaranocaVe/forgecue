@@ -2,10 +2,10 @@
 
 use forgecue::{
     Account, AccountNotifications, ActionFailure, ActionReport, CheckStatus, ConfigStatus,
-    EngineStateSnapshot, FilterFacetCounts, ForgeCapabilities, InboxStatus, IssueStatusKind,
-    Notification, NotificationActionKind, OAuthScopeStatus, ProviderDescriptor, ReactionContent,
-    RepositoryGroup, ReviewDecision, ReviewRequestType, ReviewState, SubjectState, SyncProgress,
-    UserType,
+    ContainerSummary, EngineStateSnapshot, FilterFacetCounts, ForgeCapabilities, InboxStatus,
+    IssueStatusKind, Notification, NotificationActionKind, NotificationGroup, OAuthScopeStatus,
+    ProviderDescriptor, ReactionContent, RepositoryGroup, ReviewDecision, ReviewRequestType,
+    ReviewState, SubjectState, SyncProgress, UserType,
 };
 
 use crate::error::FfiErrorInfo;
@@ -55,6 +55,8 @@ pub struct FfiProviderDescriptor {
     pub supports_device_flow: bool,
     pub supports_cli_auth: bool,
     pub supports_mark_as_done: bool,
+    pub done_semantics: String,
+    pub supports_remote_resolve: bool,
     pub supports_unsubscribe: bool,
     pub identifier_prefix: Option<String>,
 }
@@ -74,6 +76,8 @@ impl From<&ProviderDescriptor> for FfiProviderDescriptor {
             supports_device_flow: d.supports_device_flow,
             supports_cli_auth: d.supports_cli_auth,
             supports_mark_as_done: d.supports_mark_as_done,
+            done_semantics: d.done_semantics.as_str().to_string(),
+            supports_remote_resolve: d.supports_remote_resolve,
             supports_unsubscribe: d.supports_unsubscribe,
             identifier_prefix: d.identifier_prefix.clone(),
         }
@@ -84,6 +88,8 @@ impl From<&ProviderDescriptor> for FfiProviderDescriptor {
 pub struct FfiCapabilities {
     pub read_state_ownership: String,
     pub mark_as_done: bool,
+    pub done_semantics: String,
+    pub remote_resolve: bool,
     pub unsubscribe_thread: bool,
     pub detailed_enrichment: bool,
     pub participating_filter: bool,
@@ -97,6 +103,8 @@ impl From<ForgeCapabilities> for FfiCapabilities {
         Self {
             read_state_ownership: c.read_state_ownership.as_str().to_string(),
             mark_as_done: c.mark_as_done,
+            done_semantics: c.done_semantics.as_str().to_string(),
+            remote_resolve: c.remote_resolve,
             unsubscribe_thread: c.unsubscribe_thread,
             detailed_enrichment: c.detailed_enrichment,
             participating_filter: c.participating_filter,
@@ -159,12 +167,16 @@ pub struct FfiAccount {
     pub avatar_url: Option<String>,
     pub scopes: Vec<String>,
     pub is_primary: bool,
+    pub include_in_badge: bool,
+    pub notify_os: bool,
+    pub min_notify_urgency: Option<String>,
     pub capabilities: FfiCapabilities,
     pub scope_status: FfiScopeStatus,
 }
 
 impl From<&Account> for FfiAccount {
     fn from(a: &Account) -> Self {
+        let policy = a.effective_delivery_policy();
         Self {
             id: a.id.as_str().to_string(),
             forge: a.forge.as_str().to_string(),
@@ -179,6 +191,9 @@ impl From<&Account> for FfiAccount {
             avatar_url: a.user.avatar_url.as_ref().map(ToString::to_string),
             scopes: a.scopes.clone(),
             is_primary: a.position == 0,
+            include_in_badge: policy.include_in_badge,
+            notify_os: policy.notify_os,
+            min_notify_urgency: policy.min_notify_urgency.map(|u| u.as_str().to_string()),
             capabilities: a.capabilities().into(),
             scope_status: a.scope_status().into(),
         }
@@ -218,6 +233,10 @@ pub struct FfiNotification {
     pub composite_key: String,
     pub account_id: String,
     pub forge: String,
+    pub source_category: String,
+    pub container_kind: String,
+    pub urgency: String,
+    pub excerpt: Option<String>,
     pub unread: bool,
     pub updated_at_iso: String,
     /// Unix timestamp in milliseconds for zero-parse native date rendering.
@@ -286,6 +305,10 @@ impl From<&Notification> for FfiNotification {
             composite_key: n.composite_key(),
             account_id: n.account_id.as_str().to_string(),
             forge: n.forge.as_str().to_string(),
+            source_category: n.forge.category().as_str().to_string(),
+            container_kind: n.repository.kind.as_str().to_string(),
+            urgency: n.effective_urgency().as_str().to_string(),
+            excerpt: n.subject.excerpt.clone(),
             unread: n.unread,
             updated_at_iso: n.updated_at.to_rfc3339(),
             updated_at_epoch_ms: n.updated_at.timestamp_millis(),
@@ -414,6 +437,68 @@ impl From<&RepositoryGroup> for FfiRepositoryGroup {
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiNotificationGroup {
+    pub key: String,
+    pub group_by: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub account_id: Option<String>,
+    pub forge: Option<String>,
+    pub source_category: Option<String>,
+    pub container_kind: Option<String>,
+    pub html_url: Option<String>,
+    pub unread_count: u64,
+    pub latest_updated_at_epoch_ms: i64,
+    pub notifications: Vec<FfiNotification>,
+}
+
+impl From<&NotificationGroup> for FfiNotificationGroup {
+    fn from(g: &NotificationGroup) -> Self {
+        Self {
+            key: g.key.clone(),
+            group_by: g.group_by.as_str().to_string(),
+            title: g.title.clone(),
+            subtitle: g.subtitle.clone(),
+            account_id: g.account_id.as_ref().map(|a| a.as_str().to_string()),
+            forge: g.forge.map(|f| f.as_str().to_string()),
+            source_category: g.source_category.map(|c| c.as_str().to_string()),
+            container_kind: g.container_kind.map(|k| k.as_str().to_string()),
+            html_url: g.html_url.clone(),
+            unread_count: g.unread_count as u64,
+            latest_updated_at_epoch_ms: g.latest_updated_at.timestamp_millis(),
+            notifications: g.notifications.iter().map(FfiNotification::from).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiContainerSummary {
+    pub account_id: String,
+    pub forge: String,
+    pub container_kind: String,
+    pub full_name: String,
+    pub display_name: String,
+    pub html_url: String,
+    pub total_count: u64,
+    pub unread_count: u64,
+}
+
+impl From<&ContainerSummary> for FfiContainerSummary {
+    fn from(c: &ContainerSummary) -> Self {
+        Self {
+            account_id: c.account_id.as_str().to_string(),
+            forge: c.forge.as_str().to_string(),
+            container_kind: c.container_kind.as_str().to_string(),
+            full_name: c.full_name.clone(),
+            display_name: c.display_name.clone(),
+            html_url: c.html_url.clone(),
+            total_count: c.total_count as u64,
+            unread_count: c.unread_count as u64,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiAccountNotifications {
     pub account_id: String,
     pub forge: String,
@@ -455,6 +540,7 @@ impl From<&ActionFailure> for FfiActionFailure {
         let action = match f.action {
             NotificationActionKind::MarkAsRead => "mark_as_read",
             NotificationActionKind::MarkAsDone => "mark_as_done",
+            NotificationActionKind::Resolve => "resolve",
             NotificationActionKind::Unsubscribe => "unsubscribe",
         };
         Self {
@@ -478,6 +564,9 @@ pub struct FfiStateSnapshot {
     pub account_notifications: Vec<FfiAccountNotifications>,
     pub total_count: u64,
     pub unread_count: u64,
+    pub badge_count: u64,
+    pub urgent_unread_count: u64,
+    pub failed_account_count: u64,
     pub action_failures: Vec<FfiActionFailure>,
     pub config_status: FfiConfigStatus,
     pub last_sync_at_iso: Option<String>,
@@ -500,6 +589,9 @@ impl From<&EngineStateSnapshot> for FfiStateSnapshot {
                 .collect(),
             total_count: s.total_count as u64,
             unread_count: s.unread_count as u64,
+            badge_count: s.badge_count as u64,
+            urgent_unread_count: s.urgent_unread_count as u64,
+            failed_account_count: s.failed_account_count as u64,
             action_failures: s
                 .action_failures
                 .iter()
@@ -537,12 +629,21 @@ pub struct FfiQueryParams {
     pub unread_only: Option<bool>,
     /// Optional view-level reason codes (e.g., `["mention", "team_mention"]`).
     pub reasons: Vec<String>,
-    /// Optional exact case-insensitive repository filter (`owner/repo`).
+    /// Optional view-level provider IDs (e.g., `["github", "sentry"]`).
+    pub forges: Vec<String>,
+    /// Optional view-level source domain categories (e.g., `["observability", "feed"]`).
+    pub source_categories: Vec<String>,
+    /// Optional view-level urgency tiers (e.g., `["urgent", "high"]`).
+    pub urgencies: Vec<String>,
+    /// Optional exact case-insensitive repository/container filter (`owner/repo`).
     pub repository: Option<String>,
-    /// Optional inbox category (`all`, `reviews`, `mentions`, `checks`, `unread`).
+    /// Optional inbox category (`all`, `unread`, `reviews`, `mentions`, `alerts`, `tasks`, `feeds`).
     pub category: Option<String>,
+    /// Optional grouping override (`REPOSITORY`, `DATE`, `ACCOUNT`, `SOURCE_CATEGORY`, `URGENCY`).
+    pub group_by: Option<String>,
     pub sort_order: String,
     pub apply_account_filter: bool,
+    pub deduplicate_by_url: bool,
     pub limit: Option<u32>,
 }
 
@@ -560,6 +661,10 @@ pub struct FfiFacetCounts {
     pub issue_statuses: Vec<FfiFacetEntry>,
     pub reasons: Vec<FfiFacetEntry>,
     pub review_request_types: Vec<FfiFacetEntry>,
+    pub categories: Vec<FfiFacetEntry>,
+    pub forges: Vec<FfiFacetEntry>,
+    pub source_categories: Vec<FfiFacetEntry>,
+    pub urgencies: Vec<FfiFacetEntry>,
 }
 
 impl From<&FilterFacetCounts> for FfiFacetCounts {
@@ -589,6 +694,10 @@ impl From<&FilterFacetCounts> for FfiFacetCounts {
             issue_statuses: map_entries(&f.issue_statuses),
             reasons: map_entries(&f.reasons),
             review_request_types: map_entries(&f.review_request_types),
+            categories: map_entries(&f.categories),
+            forges: map_entries(&f.forges),
+            source_categories: map_entries(&f.source_categories),
+            urgencies: map_entries(&f.urgencies),
         }
     }
 }

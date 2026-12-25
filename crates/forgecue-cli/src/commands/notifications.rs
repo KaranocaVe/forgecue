@@ -3,8 +3,9 @@
 use std::process::ExitCode;
 
 use forgecue::{
-    AccountId, CancellationToken, Engine, FilterSet, ForgeCueError, GroupBy, Notification,
-    NotificationQuery, PortableFilters, SearchToken, auth::UrlResolveIntent,
+    AccountId, CancellationToken, Engine, FilterSet, ForgeCueError, ForgeKind, GroupBy,
+    Notification, NotificationQuery, PortableFilters, SearchToken, SourceCategory, Urgency,
+    auth::UrlResolveIntent,
 };
 
 use crate::cli::NotificationsCmd;
@@ -22,10 +23,15 @@ pub(super) async fn handle(
             include_tokens,
             exclude_tokens,
             account,
+            forges,
+            source_categories,
+            urgencies,
             unread_only,
             category,
             ignore_config_filters,
+            deduplicate_url,
             by_date,
+            group_by,
             sort,
             limit,
         } => handle_list(
@@ -35,10 +41,15 @@ pub(super) async fn handle(
                 include_tokens,
                 exclude_tokens,
                 account,
+                forges: forges.into_iter().map(Into::into).collect(),
+                source_categories: source_categories.into_iter().map(Into::into).collect(),
+                urgencies: urgencies.into_iter().map(Into::into).collect(),
                 unread_only,
                 category,
                 ignore_config_filters,
+                deduplicate_url,
                 by_date,
+                group_by: group_by.map(Into::into),
                 sort,
                 limit,
                 as_json,
@@ -59,6 +70,31 @@ pub(super) async fn handle(
             all,
             ids,
         } => handle_bulk_mark(engine, account, repo, all, ids, true, as_json, cancel).await,
+        NotificationsCmd::Resolve { account, ids } => {
+            let aid = resolve_target_account(engine, account)?;
+            let report = engine
+                .notifications()
+                .resolve(&aid, &ids, Some(cancel))
+                .await?;
+            if as_json {
+                print_json(&serde_json::json!({
+                    "action": "resolve",
+                    "succeeded": report.succeeded_ids,
+                    "failed": report.failed,
+                }))?;
+            } else {
+                println!(
+                    "Resolved {} item(s) ({} failed)",
+                    report.succeeded_ids.len(),
+                    report.failed.len()
+                );
+            }
+            Ok(if report.failed.is_empty() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            })
+        }
         NotificationsCmd::Unsubscribe {
             account,
             notification_id,
@@ -126,10 +162,15 @@ struct ListArgs {
     include_tokens: Vec<String>,
     exclude_tokens: Vec<String>,
     account: Option<String>,
+    forges: Vec<ForgeKind>,
+    source_categories: Vec<SourceCategory>,
+    urgencies: Vec<Urgency>,
     unread_only: bool,
     category: Option<crate::cli::CliCategory>,
     ignore_config_filters: bool,
+    deduplicate_url: bool,
     by_date: bool,
+    group_by: Option<GroupBy>,
     sort: crate::cli::CliSort,
     limit: Option<usize>,
     as_json: bool,
@@ -159,29 +200,37 @@ fn handle_list(engine: &Engine, args: ListArgs) -> Result<ExitCode, ForgeCueErro
         engine.config().local_account_filters()
     };
 
+    let effective_group_by = if let Some(g) = args.group_by {
+        g
+    } else if args.by_date {
+        GroupBy::Date
+    } else {
+        GroupBy::Repository
+    };
+
     let query = NotificationQuery {
         filters: FilterSet {
             portable,
             accounts,
             search_query: args.search,
             unread_only: args.unread_only.then_some(true),
+            forges: args.forges,
+            source_categories: args.source_categories,
+            urgencies: args.urgencies,
             category: args.category.map(Into::into),
             ..FilterSet::default()
         },
-        group_by: if args.by_date {
-            GroupBy::Date
-        } else {
-            GroupBy::Repository
-        },
+        group_by: effective_group_by,
         sort_order: args.sort.into(),
         apply_account_filter: true,
+        deduplicate_by_url: args.deduplicate_url,
         limit: args.limit,
         offset: 0,
     };
 
     if args.as_json {
         print_json(&engine.notifications().query(&query))?;
-    } else if args.by_date {
+    } else if args.by_date && args.group_by.is_none() {
         let items = engine.notifications().query(&query);
         if items.is_empty() {
             println!("No matching notifications.");
@@ -191,7 +240,7 @@ fn handle_list(engine: &Engine, args: ListArgs) -> Result<ExitCode, ForgeCueErro
             }
         }
     } else {
-        let groups = engine.notifications().query_grouped(&query);
+        let groups = engine.notifications().query_groups(&query);
         if groups.is_empty() {
             println!("No matching notifications.");
         } else {
@@ -199,7 +248,22 @@ fn handle_list(engine: &Engine, args: ListArgs) -> Result<ExitCode, ForgeCueErro
                 if idx > 0 {
                     println!();
                 }
-                println!("{} ({})", g.repository_full_name, g.notifications.len());
+                if let Some(sub) = &g.subtitle {
+                    println!(
+                        "{} [{}] ({} / {} unread)",
+                        g.title,
+                        sub,
+                        g.notifications.len(),
+                        g.unread_count
+                    );
+                } else {
+                    println!(
+                        "{} ({} / {} unread)",
+                        g.title,
+                        g.notifications.len(),
+                        g.unread_count
+                    );
+                }
                 for n in &g.notifications {
                     print_notification_line(n, true);
                 }
@@ -241,6 +305,11 @@ async fn handle_refresh(
 
 fn print_notification_line(n: &Notification, grouped: bool) {
     let marker = if n.unread { "*" } else { " " };
+    let urgency_tag = match n.effective_urgency() {
+        Urgency::Urgent => "[URGENT] ",
+        Urgency::High => "[HIGH] ",
+        Urgency::Normal | Urgency::Low => "",
+    };
     let ident = n
         .subject
         .identifier(n.forge)
@@ -248,7 +317,9 @@ fn print_notification_line(n: &Notification, grouped: bool) {
         .unwrap_or_default();
     if grouped {
         println!(
-            "  {marker} [{}] {}{} ({})",
+            "  {marker} {}[{}|{}] {}{} ({})",
+            urgency_tag,
+            n.forge.as_str(),
             n.id,
             n.subject.title,
             ident,
@@ -256,7 +327,9 @@ fn print_notification_line(n: &Notification, grouped: bool) {
         );
     } else {
         println!(
-            "{marker} [{}] {} | {}{} ({})",
+            "{marker} {}[{}|{}] {} | {}{} ({})",
+            urgency_tag,
+            n.forge.as_str(),
             n.id,
             n.repository.full_name,
             n.subject.title,

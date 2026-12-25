@@ -5,8 +5,8 @@ use std::sync::Arc;
 use chrono::Utc;
 use forgecue::{
     Account, AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo,
-    AuthenticatedUser, CancellationToken, Engine, EngineConfig, ForgeAdapter, ForgeCueError,
-    ForgeKind, ListNotificationsOptions, ListNotificationsOutcome, Notification,
+    AuthenticatedUser, CancellationToken, ContainerKind, Engine, EngineConfig, ForgeAdapter,
+    ForgeCueError, ForgeKind, ListNotificationsOptions, ListNotificationsOutcome, Notification,
     NotificationReason, PlatformKind, Repository, RepositoryOwner, ResolvedAuth, SecretToken,
     Subject, SubjectType, UserType, auth::UrlResolveIntent,
 };
@@ -78,6 +78,7 @@ impl ForgeAdapter for DemoCustomAdapter {
                     avatar_url: None,
                     user_type: UserType::User,
                 },
+                kind: ContainerKind::Repository,
             },
             order: 0,
             forge_metadata: None,

@@ -27,7 +27,7 @@ public final class AppStore {
     public internal(set) var groupedVisibleSections: [RepoNotificationSection] = []
     public internal(set) var popoverItems: [FfiNotification] = []
     public internal(set) var popoverAccountSections: [AccountPopoverSection] = []
-    public internal(set) var availableRepositories: [(name: String, count: Int)] = []
+    public internal(set) var availableContainers: [FfiContainerSummary] = []
     public internal(set) var syncProgress: FfiSyncProgress = .init(
         inProgress: false,
         completedAccounts: 0,
@@ -156,15 +156,23 @@ public final class AppStore {
     }
 
     public var reviewRequestsCount: Int {
-        (facetCounts.reasons["review_requested"] ?? 0)
-            + (facetCounts.reasons["approval_requested"] ?? 0)
-            + (facetCounts.reasons["attention_requested"] ?? 0)
+        facetCounts.categories["reviews"] ?? 0
     }
 
     public var mentionsCount: Int {
-        (facetCounts.reasons["mention"] ?? 0)
-            + (facetCounts.reasons["team_mention"] ?? 0)
-            + (facetCounts.reasons["reply"] ?? 0)
+        facetCounts.categories["mentions"] ?? 0
+    }
+
+    public var alertsCount: Int {
+        facetCounts.categories["alerts"] ?? 0
+    }
+
+    public var tasksCount: Int {
+        facetCounts.categories["tasks"] ?? 0
+    }
+
+    public var feedsCount: Int {
+        facetCounts.categories["feeds"] ?? 0
     }
 
     public func provider(for id: String) -> FfiProviderDescriptor? {
@@ -191,7 +199,7 @@ public final class AppStore {
         PresentationMapping.menuBarPresentation(
             status: snapshot.status,
             isOnline: snapshot.isOnline,
-            unreadCount: snapshot.unreadCount,
+            unreadCount: snapshot.badgeCount,
             showCount: config.platform.showNotificationsCountInTray,
             useUnreadActiveIcon: config.platform.useUnreadActiveIcon,
             language: effectiveLanguage
@@ -388,19 +396,11 @@ public final class AppStore {
 
         var bucketMap: [String: FfiAccountNotifications] = [:]
         bucketMap.reserveCapacity(snapshot.accountNotifications.count)
-        var repoCounts: [String: Int] = [:]
-        var repoOrder: [String] = []
         for bucket in snapshot.accountNotifications {
             bucketMap[bucket.accountId] = bucket
-            for n in bucket.notifications {
-                if repoCounts[n.repoFullName] == nil {
-                    repoOrder.append(n.repoFullName)
-                }
-                repoCounts[n.repoFullName, default: 0] += 1
-            }
         }
         bucketsByAccountId = bucketMap
-        availableRepositories = repoOrder.map { ($0, repoCounts[$0] ?? 0) }
+        availableContainers = engine.containerSummaries()
 
         var failMap: [String: FfiActionFailure] = [:]
         failMap.reserveCapacity(snapshot.actionFailures.count)
@@ -426,8 +426,10 @@ public final class AppStore {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         var queryAccountIds = localAccountFilters
         var unreadOnly: Bool? = (activeCategory == .unread) ? true : nil
-        var reasons: [String] = []
         var repository: String? = nil
+        var categorySlug: String? = (activeCategory == .all || activeCategory == .unread)
+            ? nil
+            : activeCategory.rawValue
 
         switch sidebarSelection {
         case .inbox:
@@ -435,41 +437,55 @@ public final class AppStore {
         case .unread:
             unreadOnly = true
         case .reviewRequests:
-            reasons = ["review_requested", "approval_requested", "attention_requested"]
+            categorySlug = "reviews"
         case .mentions:
-            reasons = ["mention", "team_mention", "reply"]
-        case .assigned:
-            reasons = ["assign"]
+            categorySlug = "mentions"
+        case .alerts:
+            categorySlug = "alerts"
+        case .tasks:
+            categorySlug = "tasks"
+        case .feeds:
+            categorySlug = "feeds"
         case .account(let aid):
             queryAccountIds = [aid]
-        case .repository(let repoFullName):
-            repository = repoFullName
+        case .container(let aid, let fullName):
+            queryAccountIds = [aid]
+            repository = fullName
         }
 
-        let categorySlug: String? = (activeCategory == .all || activeCategory == .unread)
-            ? nil
-            : activeCategory.rawValue
+        let sortOrder: String = switch config.ui.groupBy {
+        case "DATE": "updated_desc"
+        case "URGENCY": "urgency_desc"
+        default: "stabilized"
+        }
 
         let params = FfiQueryParams(
             searchQuery: trimmed.isEmpty ? nil : trimmed,
             accountIds: queryAccountIds,
             unreadOnly: unreadOnly,
-            reasons: reasons,
+            reasons: [],
+            forges: [],
+            sourceCategories: [],
+            urgencies: [],
             repository: repository,
             category: categorySlug,
-            sortOrder: config.ui.groupBy == "DATE" ? "updated_desc" : "stabilized",
+            groupBy: config.ui.groupBy,
+            sortOrder: sortOrder,
             applyAccountFilter: true,
+            deduplicateByUrl: false,
             limit: nil
         )
 
-        let results = engine.queryNotifications(params: params)
-        self.visibleNotifications = results
-
-        if config.ui.groupBy == "REPOSITORY" {
-            self.groupedVisibleSections = buildRepoSections(from: results)
-        } else {
+        if config.ui.groupBy == "DATE" {
+            let results = engine.queryNotifications(params: params)
+            self.visibleNotifications = results
             self.groupedVisibleSections = []
+        } else {
+            let coreGroups = engine.queryGroups(params: params)
+            self.groupedVisibleSections = coreGroups.map(RepoNotificationSection.init(group:))
+            self.visibleNotifications = coreGroups.flatMap(\.notifications)
         }
+        let results = self.visibleNotifications
 
         if let sel = selectedNotificationKey,
            !results.contains(where: { $0.compositeKey == sel })
@@ -490,28 +506,45 @@ public final class AppStore {
         }
 
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sortOrder: String = switch config.ui.groupBy {
+        case "DATE": "updated_desc"
+        case "URGENCY": "urgency_desc"
+        default: "stabilized"
+        }
         let params = FfiQueryParams(
             searchQuery: trimmed.isEmpty ? nil : trimmed,
             accountIds: localAccountFilters,
             unreadOnly: popoverScope == .unread ? true : nil,
-            reasons: popoverScope == .reviews ? ["review_requested", "approval_requested", "attention_requested"] : [],
+            reasons: [],
+            forges: [],
+            sourceCategories: [],
+            urgencies: [],
             repository: nil,
-            category: nil,
-            sortOrder: config.ui.groupBy == "DATE" ? "updated_desc" : "stabilized",
+            category: popoverScope == .reviews ? "reviews" : nil,
+            groupBy: "REPOSITORY",
+            sortOrder: sortOrder,
             applyAccountFilter: true,
+            deduplicateByUrl: false,
             limit: nil
         )
-        let results = engine.queryNotifications(params: params)
+        let coreRepoGroups = engine.queryGroups(params: params)
+        let results = config.ui.groupBy == "DATE"
+            ? engine.queryNotifications(params: params)
+            : coreRepoGroups.flatMap(\.notifications)
         self.popoverItems = results
 
         let groupedByAccount = Dictionary(grouping: results, by: \.accountId)
+        let repoSectionsByAccount = Dictionary(
+            grouping: coreRepoGroups.map(RepoNotificationSection.init(group:)),
+            by: { $0.accountId ?? "" }
+        )
         var sections: [AccountPopoverSection] = []
         sections.reserveCapacity(snapshot.accounts.count)
         for account in snapshot.accounts {
             let acctItems = groupedByAccount[account.id] ?? []
             let bucketErr = bucketsByAccountId[account.id]?.error
             guard !acctItems.isEmpty || bucketErr != nil else { continue }
-            let repos = config.ui.groupBy == "REPOSITORY" ? buildRepoSections(from: acctItems) : []
+            let repos = config.ui.groupBy == "DATE" ? [] : (repoSectionsByAccount[account.id] ?? [])
             sections.append(AccountPopoverSection(
                 id: account.id,
                 account: account,
@@ -535,27 +568,6 @@ public final class AppStore {
             } else {
                 popoverSelectedKey = nil
             }
-        }
-    }
-
-    private func buildRepoSections(from items: [FfiNotification]) -> [RepoNotificationSection] {
-        var order: [String] = []
-        var grouped: [String: [FfiNotification]] = [:]
-        for item in items {
-            let key = "\(item.accountId):\(item.repoFullName)"
-            if grouped[key] == nil {
-                order.append(key)
-            }
-            grouped[key, default: []].append(item)
-        }
-        return order.compactMap { key in
-            guard let list = grouped[key], let first = list.first else { return nil }
-            return RepoNotificationSection(
-                id: key,
-                accountId: first.accountId,
-                repoFullName: first.repoFullName,
-                notifications: list
-            )
         }
     }
 

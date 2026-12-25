@@ -23,6 +23,9 @@ public struct InboxFilterMenuContent: View {
         ) {
             Text(L10n.t("grouping.repository", language: language)).tag("REPOSITORY")
             Text(L10n.t("grouping.date", language: language)).tag("DATE")
+            Text(L10n.t("grouping.account", language: language)).tag("ACCOUNT")
+            Text(L10n.t("grouping.source_category", language: language)).tag("SOURCE_CATEGORY")
+            Text(L10n.t("grouping.urgency", language: language)).tag("URGENCY")
         }
         .disabled(readOnly)
 
@@ -33,6 +36,15 @@ public struct InboxFilterMenuContent: View {
             isOn: Binding(
                 get: { store.config.settings.participating },
                 set: { _ in store.toggleParticipating() }
+            )
+        )
+        .disabled(readOnly)
+
+        Toggle(
+            L10n.t("filters.hide_bots", language: language),
+            isOn: Binding(
+                get: { store.config.filters.hideBots },
+                set: { val in store.updateConfig { $0.filters.hideBots = val } }
             )
         )
         .disabled(readOnly)

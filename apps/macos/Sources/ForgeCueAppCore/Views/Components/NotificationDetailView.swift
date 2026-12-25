@@ -28,9 +28,13 @@ public struct NotificationDetailView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                // 1. Subject Type + State Eyebrow Pill & Identifier
+                // 1. Subject Type + State Eyebrow Pill, Urgency Pill & Identifier
                 HStack(spacing: 8) {
                     subjectStateBadge(monochrome: monochrome, lang: lang)
+
+                    if notification.urgency == "urgent" || notification.urgency == "high" {
+                        urgencyBadge(lang: lang)
+                    }
 
                     if let ident = notification.identifier {
                         Text(ident)
@@ -89,7 +93,22 @@ public struct NotificationDetailView: View {
                     }
                 }
 
-                // 3. Native Grouped Contextual Status Banners (Error / CI Checks / PR Review)
+                // 3. Excerpt Summary (Sentry culprits, Gotify/ntfy bodies, Gerrit reasons, Feed summaries)
+                if let excerpt = notification.excerpt?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !excerpt.isEmpty
+                {
+                    detailCardContainer(title: L10n.t("detail.summary", language: lang)) {
+                        Text(excerpt)
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                            .lineSpacing(3)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(14)
+                    }
+                }
+
+                // 4. Native Grouped Contextual Status Banners (Error / CI Checks / PR Review)
                 if let failure {
                     NativeStatusBanner(
                         symbolName: "exclamationmark.triangle.fill",
@@ -107,7 +126,19 @@ public struct NotificationDetailView: View {
                     reviewBanner(lang: lang)
                 }
 
-                // 4. Compact Grouped Information Card (13pt body typography)
+                if account?.capabilities.remoteResolve == true {
+                    HStack {
+                        Button {
+                            Task { await store.resolveNotifications(accountId: notification.accountId, ids: [notification.id]) }
+                        } label: {
+                            Label(L10n.t("action.resolve_remote", language: lang), systemImage: "checkmark.shield")
+                        }
+                        .controlSize(.regular)
+                        Spacer()
+                    }
+                }
+
+                // 5. Compact Grouped Information Card (13pt body typography)
                 informationCard(account: account, lang: lang)
 
                 // 5. Reviewers Card
@@ -177,6 +208,22 @@ public struct NotificationDetailView: View {
                     lineWidth: increased ? 1 : 0
                 )
         )
+    }
+
+    private func urgencyBadge(lang: AppLanguage) -> some View {
+        let tint = PresentationMapping.urgencyColor(notification.urgency)
+        let fg: Color = colorScheme == .light ? tint.mix(with: .black, by: 0.14) : tint
+
+        return HStack(spacing: 4) {
+            Image(systemName: PresentationMapping.urgencySymbol(notification.urgency))
+                .font(.system(size: 10.5, weight: .bold))
+            Text(L10n.urgencyLabel(notification.urgency, language: lang))
+                .font(.callout.weight(.semibold))
+        }
+        .foregroundStyle(contrast == .increased ? Color.primary : fg)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(tint.opacity(colorScheme == .dark ? 0.20 : 0.12), in: Capsule())
     }
 
     // MARK: - Native Status Banners
@@ -294,6 +341,9 @@ public struct NotificationDetailView: View {
         var rows: [(String, String)] = [
             (L10n.t("detail.type", language: lang), L10n.subjectTypeLabel(notification.subjectType, language: lang)),
         ]
+        if notification.urgency != "normal" {
+            rows.append((L10n.t("detail.urgency", language: lang), L10n.urgencyLabel(notification.urgency, language: lang)))
+        }
         if let account {
             rows.append((L10n.t("detail.account", language: lang), "@\(account.login) · \(PresentationMapping.displayHost(account.hostname))"))
         }

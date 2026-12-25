@@ -242,4 +242,10 @@ public enum L10n {
         let val = t(key, language: language)
         return val == key ? category.replacingOccurrences(of: "_", with: " ").capitalized : val
     }
+
+    public static func urgencyLabel(_ urgency: String, language: AppLanguage) -> String {
+        let key = "urgency.\(urgency.lowercased())"
+        let val = t(key, language: language)
+        return val == key ? urgency.capitalized : val
+    }
 }

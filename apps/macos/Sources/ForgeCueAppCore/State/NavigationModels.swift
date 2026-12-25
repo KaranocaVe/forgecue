@@ -7,48 +7,58 @@ public enum SidebarDestination: Hashable, Sendable {
     case unread
     case reviewRequests
     case mentions
-    case assigned
+    case alerts
+    case tasks
+    case feeds
     case account(String)
-    case repository(String)
+    case container(accountId: String, fullName: String)
 }
 
-/// Apple Mail-style Category Capsule filter bar at the top of the Inbox list column.
+/// Semantic multi-source inbox category aligned 1:1 with Rust Core `InboxCategory`.
 public enum InboxCategory: String, CaseIterable, Identifiable, Sendable {
     case all
+    case unread
     case reviews
     case mentions
-    case checks
-    case unread
+    case alerts
+    case tasks
+    case feeds
 
     public var id: String { rawValue }
 
     public var symbolName: String {
         switch self {
         case .all: return "tray.fill"
+        case .unread: return "envelope.badge.fill"
         case .reviews: return "eye"
         case .mentions: return "at"
-        case .checks: return "checkmark.shield.fill"
-        case .unread: return "envelope.badge.fill"
+        case .alerts: return "exclamationmark.shield.fill"
+        case .tasks: return "checklist"
+        case .feeds: return "dot.radiowaves.up.forward"
         }
     }
 
     public var tint: Color {
         switch self {
         case .all: return .accentColor
+        case .unread: return .blue
         case .reviews: return .orange
         case .mentions: return .indigo
-        case .checks: return .green
-        case .unread: return .blue
+        case .alerts: return .red
+        case .tasks: return .teal
+        case .feeds: return .green
         }
     }
 
     public func title(language: AppLanguage) -> String {
         switch self {
         case .all: return L10n.t("category.all", language: language)
+        case .unread: return L10n.t("category.unread", language: language)
         case .reviews: return L10n.t("category.reviews", language: language)
         case .mentions: return L10n.t("category.mentions", language: language)
-        case .checks: return L10n.t("category.ci", language: language)
-        case .unread: return L10n.t("category.unread", language: language)
+        case .alerts: return L10n.t("category.alerts", language: language)
+        case .tasks: return L10n.t("category.tasks", language: language)
+        case .feeds: return L10n.t("category.feeds", language: language)
         }
     }
 }
@@ -97,15 +107,44 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Pre-grouped repository section cached by `AppStore` to avoid O(N) re-grouping during SwiftUI renders.
+/// Thin SwiftUI view model wrapping Core's authoritative `FfiNotificationGroup` (zero Swift re-grouping).
 public struct RepoNotificationSection: Identifiable, Sendable {
     public let id: String
-    public let accountId: String
+    public let accountId: String?
     public let repoFullName: String
+    public let subtitle: String?
+    public let groupBy: String
+    public let sourceCategory: String?
+    public let containerKind: String?
+    public let unreadCount: Int
     public let notifications: [FfiNotification]
+
+    public init(group: FfiNotificationGroup) {
+        self.id = group.key
+        self.accountId = group.accountId
+        self.repoFullName = group.title
+        self.subtitle = group.subtitle
+        self.groupBy = group.groupBy
+        self.sourceCategory = group.sourceCategory
+        self.containerKind = group.containerKind
+        self.unreadCount = Int(group.unreadCount)
+        self.notifications = group.notifications
+    }
+
+    public init(id: String, accountId: String, repoFullName: String, notifications: [FfiNotification]) {
+        self.id = id
+        self.accountId = accountId
+        self.repoFullName = repoFullName
+        self.subtitle = nil
+        self.groupBy = "REPOSITORY"
+        self.sourceCategory = nil
+        self.containerKind = nil
+        self.unreadCount = notifications.filter(\.unread).count
+        self.notifications = notifications
+    }
 }
 
-/// Per-account pre-grouped popover section cached by `AppStore`.
+/// Per-account pre-grouped popover section backed by Core-computed groups.
 public struct AccountPopoverSection: Identifiable, Sendable {
     public let id: String
     public let account: FfiAccount

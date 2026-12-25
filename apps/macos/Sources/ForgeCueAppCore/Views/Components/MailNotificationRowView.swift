@@ -176,6 +176,15 @@ public struct MailNotificationRowView: View {
                     Label(L10n.t("action.unsubscribe", language: lang), systemImage: "bell.slash")
                 }
             }
+
+            if account?.capabilities.remoteResolve == true {
+                Divider()
+                Button {
+                    Task { await store.resolveNotifications(accountId: notification.accountId, ids: [notification.id]) }
+                } label: {
+                    Label(L10n.t("action.resolve_remote", language: lang), systemImage: "checkmark.shield")
+                }
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(notification.repoFullName), \(notification.title)")
@@ -203,6 +212,18 @@ public struct MailNotificationRowView: View {
         let showRich = store.config.ui.showPills && store.config.settings.detailedNotifications
 
         HStack(spacing: 6) {
+            if notification.urgency == "urgent" || notification.urgency == "high" {
+                let uColor = PresentationMapping.urgencyColor(notification.urgency)
+                HStack(spacing: 2) {
+                    Image(systemName: PresentationMapping.urgencySymbol(notification.urgency))
+                        .font(.system(size: 10, weight: .bold))
+                    Text(L10n.urgencyLabel(notification.urgency, language: lang))
+                        .font(.caption.weight(.semibold))
+                }
+                .foregroundStyle(isProminent ? AnyShapeStyle(.primary) : AnyShapeStyle(uColor))
+                .fixedSize()
+            }
+
             if showInlineRepo, let actor = notification.actorLogin {
                 Text("@\(actor)")
                     .lineLimit(1)

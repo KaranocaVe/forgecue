@@ -42,6 +42,19 @@ public extension AppStore {
         }
     }
 
+    /// Explicitly resolve remote issues/alerts on providers that support remote resolve (e.g., Sentry).
+    func resolveNotifications(accountId: String, ids: [String]) async {
+        do {
+            let report = try await engine.resolveNotifications(accountId: accountId, notificationIds: ids, cancel: nil)
+            if let err = report.firstError {
+                self.lastErrorMessage = L10n.errorDescription(err.kind, language: effectiveLanguage)
+            }
+            refreshSnapshotFromCore()
+        } catch {
+            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
+        }
+    }
+
     func markRepository(accountId: String, repoFullName: String, asDone: Bool) async {
         do {
             let report = try await engine.markRepository(
@@ -151,5 +164,12 @@ public extension AppStore {
               account(for: item.accountId)?.capabilities.unsubscribeThread == true
         else { return }
         Task { await unsubscribe(accountId: item.accountId, notificationId: item.id) }
+    }
+
+    func resolveSelectedNotification() {
+        guard let item = selectedNotification,
+              account(for: item.accountId)?.capabilities.remoteResolve == true
+        else { return }
+        Task { await resolveNotifications(accountId: item.accountId, ids: [item.id]) }
     }
 }

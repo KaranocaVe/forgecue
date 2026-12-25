@@ -7,8 +7,9 @@ ForgeCue Core implements a **Command + Immutable Snapshot + Revisioned Event** a
 - `StateStore` is the sole runtime owner of accounts, notification buckets, action failures, config state, and online/paused/loading/recovering flags.
 - Every visible state change increments a monotonic `revision: u64` and dispatches its event to the non-blocking `broadcast` channel while still holding the write lock, guaranteeing strict FIFO revision order across concurrent writers.
 - Internal `RwLock` guards are strictly synchronous and never held across `.await`.
-- Read queries (`query_notifications`, `query_grouped_notifications`, `facet_counts`) read directly under a short shared lock without cloning the entire state snapshot.
-- Transient account sync errors (`commit_account_error`) preserve previously cached notifications for that account instead of blanking the inbox during outages.
+- Read queries (`query_notifications`, `query_groups`, `query_grouped_notifications`, `container_summaries`, `facet_counts`) read directly under a short shared lock without cloning the entire state snapshot.
+- `EngineStateSnapshot` computes authoritative cross-source telemetry (`total_count`, `unread_count`, `badge_count` respecting per-account `include_in_badge` and `local_account_filters`, `urgent_unread_count`, `failed_account_count`, and `per_account_unread`), while `NewNotificationsArrived` filters arrivals through each account's effective `AccountDeliveryPolicy` (`notify_os`, `min_notify_urgency`).
+- Transient account sync errors (`commit_account_error`) preserve previously cached notifications for that account instead of blanking the inbox during outages, while surfacing partial failures via `failed_account_count`.
 
 ## Race Protection
 

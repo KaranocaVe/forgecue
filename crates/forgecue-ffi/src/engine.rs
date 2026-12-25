@@ -1,14 +1,16 @@
 //! Primary UniFFI object wrapping [`forgecue::Engine`].
 
 use std::path::PathBuf;
+use std::str::FromStr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use forgecue::auth::{DeviceFlowSession, GitHubScopePreset, UrlResolveIntent};
 use forgecue::{
-    AccountId, Engine, EngineConfig, FilterSet, ForgeCueConfig, ForgeKind, GitHubCliIdentity,
-    InboxCategory, NotificationQuery, NotificationReason, SearchToken, SecretToken, SortOrder,
+    AccountDeliveryPolicy, AccountId, Engine, EngineConfig, FilterSet, ForgeCueConfig, ForgeKind,
+    GitHubCliIdentity, GroupBy, InboxCategory, NotificationQuery, NotificationReason, SearchToken,
+    SecretToken, SortOrder, SourceCategory, Urgency,
 };
 use tokio::sync::Mutex;
 use tokio::task::JoinSet;
@@ -18,9 +20,10 @@ use tracing::warn;
 use crate::error::{FfiError, encode_json};
 use crate::events::{FfiCancelToken, FfiEventObserver, FfiSubscription, run_observer_loop};
 use crate::types::{
-    FfiAccount, FfiAccountWebUrls, FfiBulkActionReport, FfiDeviceFlowPollResult,
-    FfiDeviceFlowSession, FfiEngineConfig, FfiFacetCounts, FfiGhCliAccount, FfiNotification,
-    FfiProviderDescriptor, FfiQueryParams, FfiRepositoryGroup, FfiStateSnapshot,
+    FfiAccount, FfiAccountWebUrls, FfiBulkActionReport, FfiContainerSummary,
+    FfiDeviceFlowPollResult, FfiDeviceFlowSession, FfiEngineConfig, FfiFacetCounts,
+    FfiGhCliAccount, FfiNotification, FfiNotificationGroup, FfiProviderDescriptor, FfiQueryParams,
+    FfiRepositoryGroup, FfiStateSnapshot,
 };
 
 const OBSERVER_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
@@ -343,6 +346,34 @@ impl FfiEngine {
             .map_err(FfiError::from)
     }
 
+    pub async fn set_account_delivery_policy(
+        &self,
+        account_id: String,
+        include_in_badge: bool,
+        notify_os: bool,
+        min_notify_urgency: Option<String>,
+    ) -> Result<FfiAccount, FfiError> {
+        let min_u = match min_notify_urgency.as_deref().map(str::trim) {
+            Some(s) if !s.is_empty() => {
+                Some(Urgency::from_str(s).map_err(|msg| FfiError::InvalidInput { message: msg })?)
+            }
+            _ => None,
+        };
+        let acct = self
+            .engine
+            .accounts()
+            .set_delivery_policy(
+                &AccountId::from_raw(account_id),
+                Some(AccountDeliveryPolicy {
+                    include_in_badge,
+                    notify_os,
+                    min_notify_urgency: min_u,
+                }),
+            )
+            .await?;
+        Ok(FfiAccount::from(&acct))
+    }
+
     pub async fn refresh_account_metadata(
         &self,
         account_id: String,
@@ -394,6 +425,25 @@ impl FfiEngine {
             .collect()
     }
 
+    pub fn query_groups(&self, params: FfiQueryParams) -> Vec<FfiNotificationGroup> {
+        let query = self.build_query(params);
+        self.engine
+            .notifications()
+            .query_groups(&query)
+            .iter()
+            .map(FfiNotificationGroup::from)
+            .collect()
+    }
+
+    pub fn container_summaries(&self) -> Vec<FfiContainerSummary> {
+        self.engine
+            .notifications()
+            .container_summaries()
+            .iter()
+            .map(FfiContainerSummary::from)
+            .collect()
+    }
+
     pub fn facet_counts(&self) -> FfiFacetCounts {
         FfiFacetCounts::from(&self.engine.notifications().facet_counts())
     }
@@ -438,6 +488,21 @@ impl FfiEngine {
             .engine
             .notifications()
             .mark_as_done(&AccountId::from_raw(account_id), &notification_ids, tok)
+            .await?;
+        Ok(report.into())
+    }
+
+    pub async fn resolve_notifications(
+        &self,
+        account_id: String,
+        notification_ids: Vec<String>,
+        cancel: Option<Arc<FfiCancelToken>>,
+    ) -> Result<FfiBulkActionReport, FfiError> {
+        let tok = cancel.as_ref().map(|c| &c.token);
+        let report = self
+            .engine
+            .notifications()
+            .resolve(&AccountId::from_raw(account_id), &notification_ids, tok)
             .await?;
         Ok(report.into())
     }
@@ -624,16 +689,31 @@ impl FfiEngine {
             .iter()
             .map(|code| NotificationReason::from_code(code))
             .collect();
+        let forges: Vec<ForgeKind> = params
+            .forges
+            .iter()
+            .filter_map(|raw| ForgeKind::from_str(raw).ok())
+            .collect();
+        let source_categories: Vec<SourceCategory> = params
+            .source_categories
+            .iter()
+            .filter_map(|raw| SourceCategory::from_str(raw).ok())
+            .collect();
+        let urgencies: Vec<Urgency> = params
+            .urgencies
+            .iter()
+            .filter_map(|raw| Urgency::from_str(raw).ok())
+            .collect();
         let category = params
             .category
             .as_deref()
             .and_then(InboxCategory::from_slug);
-        let sort_order = match params.sort_order.as_str() {
-            "updated_desc" => SortOrder::UpdatedDesc,
-            "updated_asc" => SortOrder::UpdatedAsc,
-            "repository" => SortOrder::RepositoryAlpha,
-            _ => SortOrder::Stabilized,
-        };
+        let group_by = params
+            .group_by
+            .as_deref()
+            .and_then(|s| GroupBy::from_str(s).ok())
+            .unwrap_or(cfg.ui.group_by);
+        let sort_order = SortOrder::from_str(&params.sort_order).unwrap_or(SortOrder::Stabilized);
         NotificationQuery {
             filters: FilterSet {
                 portable: cfg.filters,
@@ -641,12 +721,16 @@ impl FfiEngine {
                 search_query: params.search_query,
                 unread_only: params.unread_only,
                 extra_reasons,
+                forges,
+                source_categories,
+                urgencies,
                 repository: params.repository,
                 category,
             },
-            group_by: cfg.ui.group_by,
+            group_by,
             sort_order,
             apply_account_filter: params.apply_account_filter,
+            deduplicate_by_url: params.deduplicate_by_url,
             limit: params.limit.map(|v| v as usize),
             offset: 0,
         }

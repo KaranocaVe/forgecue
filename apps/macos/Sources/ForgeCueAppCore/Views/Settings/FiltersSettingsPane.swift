@@ -48,9 +48,17 @@ public struct FiltersSettingsPane: View {
             }
 
             Section(L10n.t("filters.search_tokens", language: lang)) {
+                Toggle(
+                    L10n.t("filters.hide_bots", language: lang),
+                    isOn: Binding(
+                        get: { store.config.filters.hideBots },
+                        set: { val in store.updateConfig { $0.filters.hideBots = val } }
+                    )
+                )
+
                 tokenEditorRow(
                     label: L10n.t("filters.include_tokens", language: lang),
-                    placeholder: "org:name, repo:owner/name, author:user",
+                    placeholder: "org:name, source:sentry, urgency:high, repo:\"Release notes\"",
                     input: $includeTokenInput,
                     tokens: store.config.filters.includeSearchTokens,
                     exclude: false,
@@ -59,7 +67,7 @@ public struct FiltersSettingsPane: View {
 
                 tokenEditorRow(
                     label: L10n.t("filters.exclude_tokens", language: lang),
-                    placeholder: "author:dependabot[bot], org:noisy",
+                    placeholder: "author:dependabot[bot], source:feed, org:noisy",
                     input: $excludeTokenInput,
                     tokens: store.config.filters.excludeSearchTokens,
                     exclude: true,
@@ -75,6 +83,52 @@ public struct FiltersSettingsPane: View {
             .disabled(readOnly)
 
             Section(L10n.t("settings.filters.advanced_facets", language: lang)) {
+                facetDisclosure(
+                    title: L10n.t("filters.urgencies", language: lang),
+                    selectedCount: store.config.filters.urgencies.count
+                ) {
+                    filterToggleGrid(
+                        values: ["urgent", "high", "normal", "low"],
+                        selected: store.config.filters.urgencies,
+                        counts: store.facetCounts.urgencies,
+                        labelFor: { L10n.urgencyLabel($0, language: lang) },
+                        keyPath: \.filters.urgencies
+                    )
+                }
+
+                facetDisclosure(
+                    title: L10n.t("filters.source_categories", language: lang),
+                    selectedCount: store.config.filters.sourceCategories.count
+                ) {
+                    filterToggleGrid(
+                        values: [
+                            "git_forge", "code_review", "issue_tracker",
+                            "community", "observability", "push_relay", "feed",
+                        ],
+                        selected: store.config.filters.sourceCategories,
+                        counts: store.facetCounts.sourceCategories,
+                        labelFor: { L10n.sourceCategoryTitle($0, language: lang) },
+                        keyPath: \.filters.sourceCategories
+                    )
+                }
+
+                facetDisclosure(
+                    title: L10n.t("filters.forges", language: lang),
+                    selectedCount: store.config.filters.forges.count
+                ) {
+                    filterToggleGrid(
+                        values: [
+                            "github", "gitlab", "gitea", "bitbucket", "bitbucket_dc",
+                            "gitee", "gitcode", "huggingface", "gerrit", "linear",
+                            "discourse", "sentry", "gotify", "ntfy", "feed",
+                        ],
+                        selected: store.config.filters.forges,
+                        counts: store.facetCounts.forges,
+                        labelFor: { PresentationMapping.forgeDisplayName($0) },
+                        keyPath: \.filters.forges
+                    )
+                }
+
                 facetDisclosure(
                     title: L10n.t("filters.user_types", language: lang),
                     selectedCount: store.config.filters.userTypes.count
@@ -135,6 +189,8 @@ public struct FiltersSettingsPane: View {
                         values: [
                             "Issue", "PullRequest", "Discussion", "Release", "Commit",
                             "CheckSuite", "WorkflowRun", "AgentSessionThread",
+                            "ChangeList", "Task", "Topic", "Alert", "Message",
+                            "FeedEntry", "ProjectUpdate",
                             "RepositoryAdvisory", "RepositoryDependabotAlertsThread",
                             "RepositoryInvitation", "RepositoryVulnerabilityAlert",
                             "GitLabTodo", "BitbucketNotification", "Other",
@@ -152,10 +208,11 @@ public struct FiltersSettingsPane: View {
                 ) {
                     filterToggleGrid(
                         values: [
-                            "review_requested", "mention", "assign", "author", "comment",
-                            "ci_activity", "security_alert", "approval_requested", "subscribed",
-                            "team_mention", "state_change", "invitation", "manual",
-                            "agent_session_finished", "member_feature_requested",
+                            "review_requested", "attention_requested", "mention", "assign",
+                            "author", "comment", "reply", "ci_activity", "alert",
+                            "security_alert", "approval_requested", "subscribed",
+                            "team_mention", "state_change", "invitation", "broadcast",
+                            "manual", "agent_session_finished", "member_feature_requested",
                             "security_advisory_credit", "other",
                         ],
                         selected: store.config.filters.reasons,

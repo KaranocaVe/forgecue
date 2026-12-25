@@ -172,6 +172,31 @@ struct ForgeCueAppTests {
                 #expect(!title.isEmpty && !title.hasPrefix("source_category."), "Missing category title for \(cat) (\(lang))")
             }
         }
+        for kind in ["repository", "project", "team", "forum", "application", "topic", "feed"] {
+            let sym = PresentationMapping.containerSymbol(kind)
+            #expect(NSImage(systemSymbolName: sym, accessibilityDescription: nil) != nil, "Invalid container SF Symbol: \(sym)")
+        }
+        for urgency in ["urgent", "high", "normal", "low"] {
+            let sym = PresentationMapping.urgencySymbol(urgency)
+            #expect(NSImage(systemSymbolName: sym, accessibilityDescription: nil) != nil, "Invalid urgency SF Symbol: \(sym)")
+            for lang in [AppLanguage.english, AppLanguage.simplifiedChinese] {
+                let label = L10n.urgencyLabel(urgency, language: lang)
+                #expect(!label.isEmpty && !label.hasPrefix("urgency."), "Missing urgency label for \(urgency) (\(lang))")
+            }
+        }
+        for key in [
+            "category.alerts", "category.tasks", "category.feeds",
+            "sidebar.alerts", "sidebar.tasks", "sidebar.feeds", "sidebar.section.containers",
+            "grouping.account", "grouping.source_category", "grouping.urgency",
+            "filters.hide_bots", "filters.forges", "filters.source_categories", "filters.urgencies",
+            "action.resolve_remote", "detail.summary", "detail.urgency",
+            "accounts.section.delivery", "accounts.delivery.include_in_badge", "accounts.delivery.notify_os",
+        ] {
+            for lang in [AppLanguage.english, AppLanguage.simplifiedChinese] {
+                let resolved = L10n.t(key, language: lang)
+                #expect(!resolved.isEmpty && resolved != key, "Missing localization for \(key) (\(lang))")
+            }
+        }
         for pane in SettingsPane.allCases {
             #expect(NSImage(systemSymbolName: pane.symbolName, accessibilityDescription: nil) != nil, "Invalid pane SF Symbol: \(pane.symbolName)")
         }
@@ -223,12 +248,16 @@ struct ForgeCueAppTests {
         cfg.platform.notificationVolume = 40
         cfg.filters.includeSearchTokens = ["org:forgecue"]
         cfg.filters.reasons = ["review_requested"]
+        cfg.filters.forges = ["sentry"]
+        cfg.filters.sourceCategories = ["observability"]
+        cfg.filters.urgencies = ["urgent", "high"]
+        cfg.filters.hideBots = true
 
         let encoded = cfg.encodePretty()
         #expect(encoded.contains("\"$schema\""))
         let decoded = AppConfigModel.decode(from: encoded)
         #expect(decoded == cfg)
-        #expect(decoded.filters.activeCount == 2)
+        #expect(decoded.filters.activeCount == 7)
         #expect(decoded.filters.hasActivePortableFilters)
 
         // Partial JSON must keep remaining defaults intact rather than failing entire decode
@@ -237,15 +266,20 @@ struct ForgeCueAppTests {
         #expect(partial.settings.fetchIntervalMs == 60_000)
         #expect(partial.ui.groupBy == "REPOSITORY")
 
-        let facets = FacetCountsModel.decode(from: #"{"reasons":{"review_requested":3,"mention":2},"states":{"open":5}}"#)
+        let facets = FacetCountsModel.decode(
+            from: #"{"reasons":{"review_requested":3,"mention":2},"states":{"open":5},"categories":{"alerts":4,"tasks":2},"forges":{"sentry":4},"urgencies":{"urgent":1}}"#
+        )
         #expect(facets.reasons["review_requested"] == 3)
         #expect(facets.states["open"] == 5)
+        #expect(facets.categories["alerts"] == 4)
+        #expect(facets.forges["sentry"] == 4)
+        #expect(facets.urgencies["urgent"] == 1)
     }
 
     @Test("SettingsPane, InboxCategory, and PopoverScope expose complete HIG navigation")
     func navigationEnumsCompleteness() {
         #expect(SettingsPane.allCases == [.general, .notifications, .filters, .accounts, .advanced])
-        #expect(InboxCategory.allCases == [.all, .reviews, .mentions, .checks, .unread])
+        #expect(InboxCategory.allCases == [.all, .unread, .reviews, .mentions, .alerts, .tasks, .feeds])
         #expect(PopoverScope.allCases == [.all, .unread, .reviews])
     }
 
@@ -265,7 +299,13 @@ struct ForgeCueAppTests {
         #expect(store.snapshot.accounts.isEmpty)
         #expect(store.providers.count == 15)
         #expect(store.provider(for: "linear")?.readStateOwnership == "server")
+        #expect(store.provider(for: "sentry")?.doneSemantics == "local_dismiss")
+        #expect(store.provider(for: "sentry")?.supportsRemoteResolve == true)
+        #expect(store.provider(for: "gotify")?.doneSemantics == "delete_remote")
         #expect(store.provider(for: "feed")?.credentialRequirement == "optional")
+        #expect(store.availableContainers.isEmpty)
+        #expect(store.groupedVisibleSections.isEmpty)
+        #expect(store.alertsCount == 0 && store.tasksCount == 0 && store.feedsCount == 0)
         #expect(store.visibleNotifications.isEmpty)
         #expect(store.selectedNotification == nil)
         #expect(store.currentWindowSubtitle(language: .english) == "No notifications")

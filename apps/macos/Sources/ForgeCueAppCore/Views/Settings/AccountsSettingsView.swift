@@ -239,6 +239,66 @@ public struct AccountsSettingsView: View {
                 }
             }
 
+            Section(L10n.t("accounts.section.delivery", language: lang)) {
+                Toggle(
+                    L10n.t("accounts.delivery.include_in_badge", language: lang),
+                    isOn: Binding(
+                        get: { account.includeInBadge },
+                        set: { val in
+                            Task {
+                                await store.setAccountDeliveryPolicy(
+                                    accountId: account.id,
+                                    includeInBadge: val,
+                                    notifyOs: account.notifyOs,
+                                    minNotifyUrgency: account.minNotifyUrgency
+                                )
+                            }
+                        }
+                    )
+                )
+
+                Toggle(
+                    L10n.t("accounts.delivery.notify_os", language: lang),
+                    isOn: Binding(
+                        get: { account.notifyOs },
+                        set: { val in
+                            Task {
+                                await store.setAccountDeliveryPolicy(
+                                    accountId: account.id,
+                                    includeInBadge: account.includeInBadge,
+                                    notifyOs: val,
+                                    minNotifyUrgency: account.minNotifyUrgency
+                                )
+                            }
+                        }
+                    )
+                )
+
+                if account.notifyOs {
+                    Picker(
+                        L10n.t("accounts.delivery.min_urgency", language: lang),
+                        selection: Binding(
+                            get: { account.minNotifyUrgency ?? "any" },
+                            set: { val in
+                                Task {
+                                    await store.setAccountDeliveryPolicy(
+                                        accountId: account.id,
+                                        includeInBadge: account.includeInBadge,
+                                        notifyOs: account.notifyOs,
+                                        minNotifyUrgency: val == "any" ? nil : val
+                                    )
+                                }
+                            }
+                        )
+                    ) {
+                        Text(L10n.t("accounts.delivery.min_urgency.any", language: lang)).tag("any")
+                        Text(L10n.urgencyLabel("normal", language: lang)).tag("normal")
+                        Text(L10n.urgencyLabel("high", language: lang)).tag("high")
+                        Text(L10n.urgencyLabel("urgent", language: lang)).tag("urgent")
+                    }
+                }
+            }
+
             if bucket?.ssoRequired == true {
                 Section(L10n.t("accounts.section.sso", language: lang)) {
                     Label(L10n.t("banner.sso_required", language: lang), systemImage: "lock.shield")
