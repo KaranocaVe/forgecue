@@ -40,7 +40,7 @@ async fn main() -> Result<(), forgecue::ForgeCueError> {
 | Configuration | `engine.config()` | `get()`, `path()`, `schema_json()` *(feature `schema`)*, `check_strict() -> ConfigCheck`, `update()`, `modify(\|cfg\| ...)`, `reload()`, `local_account_filters()`, `set_local_account_filters()`, `import_gitify()`, `reset_settings()`, `reset_file()`, `full_reset()` |
 | Events | `engine.events()` | `subscribe_with_snapshot() -> (EngineStateSnapshot, EventSubscription)`, `subscribe_progress() -> ProgressSubscription` |
 | Capabilities | `engine.capabilities()` | `providers()`, `provider(&ForgeKind)`, `for_account()`, `scope_status()`, `web_urls()` |
-| Custom Adapters | `forgecue::adapter_kit` | Open third-party `ForgeKind::custom("slug")` / `PlatformKind::custom("slug")` support with HTTP client, SSRF same-origin guards, URL normalizers, and HTTP error classifiers |
+| Custom Adapters | `forgecue::adapter_kit` | Open third-party `ForgeKind::custom("slug")` / `PlatformKind::custom("slug")` support with HTTP client, re-exported HTTP types (`Method`, `Response`, `StatusCode`, `header`, `HeaderMap`, `HeaderName`, `HeaderValue`), SSRF same-origin guards, URL normalizers, and HTTP error classifiers |
 
 ## Cargo Feature Flags
 

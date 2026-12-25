@@ -31,7 +31,7 @@ Each `Engine` instance is strictly single-use: once shut down, `start()` returns
    - `config_lock` serializes all configuration writes (`update`, `modify`, `reload`, `import_gitify`, resets) to prevent lost updates.
    - `account_write_lock` serializes account enrollment, metadata refresh, primary reordering, removal, and `full_reset`, persisting SQLite before updating in-memory state so concurrent removals cannot wipe re-enrolled credentials.
    - Per-account `persistence_locks` serialize SQLite notification writes between sync completions and action mutations.
-   - Single-mutex `in_flight_syncs` with `Notify` coalesces concurrent per-account syncs while guaranteeing a forced refresh waits for the forced rerun to finish before returning.
+   - Single-mutex `in_flight_syncs` with a level-triggered `tokio::sync::watch` channel coalesces concurrent per-account syncs while guaranteeing a forced refresh waits for the forced rerun to finish before returning.
 6. **System sleep / wake:**
    - `notify_system_sleep()` sets `is_paused = true` and suspends background polling immediately.
    - `notify_system_wake()` deduplicates bursts (e.g. `resume` + `unlock`) within a 30-second window, resumes polling, opens a 30-second recovery window, and wakes the scheduler immediately.

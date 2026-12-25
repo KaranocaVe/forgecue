@@ -40,6 +40,14 @@ test:
     cargo test --workspace --exclude forgecue-benchmarks
     cargo test --doc -p forgecue
 
+# Verify Cargo feature isolation (--no-default-features and subset builds)
+test-features:
+    cargo clippy -p forgecue --no-default-features -- -D warnings -W clippy::cognitive_complexity
+    cargo test -p forgecue --no-default-features
+    cargo test -p forgecue-adapters --no-default-features
+    cargo test -p forgecue-adapters --no-default-features --features git-forges
+    cargo test -p forgecue-core --no-default-features
+
 # Run dependency license, ban, and RustSec security audits
 security:
     cargo deny check
@@ -75,7 +83,7 @@ docs:
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 
 # Run complete local Rust verification suite
-verify-rust: fmt-check lint test examples docs security
+verify-rust: fmt-check lint test test-features examples docs security
 
 # Restore project-scoped agent skills from skills-lock.json (gitignored locally)
 skills-install:

@@ -22,4 +22,4 @@ Use **SQLite** via `rusqlite` (`bundled` feature) in **WAL mode** with `foreign_
 ## Consequences
 
 - Blocking SQLite I/O is isolated off Tokio's async worker threads (`tokio::task::spawn_blocking` or dedicated storage executor) so async networking never stalls.
-- Every schema change increments `LATEST_SCHEMA_VERSION` and adds an automated upgrade migration test.
+- Every schema change increments `LATEST_DB_SCHEMA_VERSION` and adds an automated upgrade migration test.

@@ -10,7 +10,7 @@ Forge access tokens (GitHub PAT/OAuth, GitLab PAT, Gitea PAT, Bitbucket Atlassia
 ## Decision
 
 Define a `CredentialStore` trait in `forgecue-platform` with:
-- **Native OS implementation (`OsCredentialStore`)** backed by `keyring` (`apple-native` macOS Keychain, `windows-native` Windows Credential Manager, Linux `sync-secret-service` with pure-Rust crypto).
+- **Native OS implementation (`OsCredentialStore`)** backed by `keyring` (`apple-native` macOS Keychain, `windows-native` Windows Credential Manager, Linux `async-secret-service` with pure-Rust crypto + Tokio).
 - **Explicit non-persistent test/headless implementation (`InMemoryCredentialStore`)** and support for caller-provided custom `CredentialStore` via `EngineBuilder::credential_store(...)`.
 - **Fail-closed policy:** If the OS credential vault is unavailable (e.g., headless server without Secret Service), `OsCredentialStore` returns a structured `CredentialStoreUnavailable` error rather than silently degrading to plaintext disk storage.
 - **Zero-secret exposure:** Tokens are wrapped in `secrecy::SecretString`, omitted from `Debug` output and tracing logs, and never stored in `config.json` or SQLite.

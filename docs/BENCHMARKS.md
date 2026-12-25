@@ -23,7 +23,9 @@ Executed via:
 cargo bench -p forgecue-benchmarks --bench core_bench -- --warm-up-time 1 --measurement-time 2 --sample-size 30
 ```
 
-Workload generator simulates 4 accounts across all 4 forges (`GitHub`, `GitLab`, `Gitea`, `Bitbucket`) spanning 25 repositories, mixed PR/Issue states, bots, review requests, include/exclude search tokens (`org:`, `author:`), facet filters, and free-text query matching.
+Workload generator for the baseline `0.1.0` table below simulated 4 accounts across the original 4 forges (`GitHub`, `GitLab`, `Gitea`, `Bitbucket`) spanning 25 repositories, mixed PR/Issue states, bots, review requests, include/exclude search tokens (`org:`, `author:`), facet filters, and free-text query matching.
+
+*(Note: `benchmarks/benches/core_bench.rs` has since been expanded to cover all 15 built-in `ForgeKind::ALL` sources plus generalized 5-mode grouping, urgency sorting, URL deduplication, and `InboxCategory` filtering; run `just benchmark` to collect updated numbers on your hardware.)*
 
 ### Query Pipeline Latencies (Median)
 

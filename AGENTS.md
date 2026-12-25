@@ -15,8 +15,8 @@ This guide defines the architectural invariants, build commands, and verificatio
 ## Repository Layout
 
 - `crates/forgecue-models/` — Domain models, filter/query engines, versioned config schema, error taxonomy.
-- `crates/forgecue-platform/` — Cross-platform traits & OS adapters (`CredentialStore`, `AppDirectories`, `Clock`, `UrlOpener`, `NetworkMonitor`).
-- `crates/forgecue-adapters/` — Hardened HTTP client + GitHub, GitLab, Gitea/Forgejo, Bitbucket adapters & wiremock contract tests.
+- `crates/forgecue-platform/` — Cross-platform traits & OS adapters (`CredentialStore`, `AppPaths`, `Clock`, `UrlOpener`, `NetworkMonitor`).
+- `crates/forgecue-adapters/` — Hardened HTTP client + 15 built-in source adapters (`git-forges`, `trackers`, `push-relays`, `feed`), `adapter_kit`, & `wiremock` contract tests.
 - `crates/forgecue-core/` — SQLite WAL storage + migrations, atomic `ConfigService`, authoritative `StateStore`, `CoreEngine`, scheduler & concurrency tests.
 - `crates/forgecue/` — Public top-level Rust SDK facade, Rustdoc, doctests, and runnable examples.
 - `crates/forgecue-cli/` — Standalone CLI consumer of the public SDK.
@@ -41,7 +41,7 @@ cargo test --doc -p forgecue
 # Run SDK examples & verify Rustdoc cleanly
 cargo run -p forgecue --example quickstart
 cargo run -p forgecue --example custom_adapter
-RUSTDOCFLAGS="-D warnings" cargo doc -p forgecue --no-deps
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 
 # Run Criterion benchmarks
 cargo bench -p forgecue-benchmarks --bench core_bench
@@ -77,7 +77,7 @@ npx skills install
 ## App Icon Pipeline
 
 - The authoritative macOS app icon is an Apple Icon Composer layered bundle at `apps/macos/Assets/AppIcon.icon/` (full-bleed 1024×1024 vector SVG layers + `icon.json`, supporting macOS 26+ Liquid Glass Default/Dark/Clear/Tinted appearances).
-- `scripts/build-macos.sh` compiles `AppIcon.icon` via `xcrun actool` into `Assets.car` + `AppIcon.icns` on Xcode 26+, falling back cleanly to `xcrun actool` on `apps/macos/Assets/Assets.xcassets` on Xcode 16 (`macos-15` CI).
+- `scripts/build-macos.sh` compiles `AppIcon.icon` via `xcrun actool` into `Assets.car` + `AppIcon.icns` on Xcode 26+ (used in `ci-macos.yml` on `macos-26` with `MACOSX_DEPLOYMENT_TARGET=15.0`), falling back cleanly to `xcrun actool` on `apps/macos/Assets/Assets.xcassets` when building locally with Xcode 16.
 
 ## Coding & Security Rules
 

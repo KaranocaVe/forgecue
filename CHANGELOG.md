@@ -4,6 +4,25 @@ All notable changes to **ForgeCue** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While in `0.x`, breaking changes to the Rust SDK or UniFFI contract are documented explicitly before `1.0.0`.
 
+## [Unreleased]
+
+### Fixed & Hardened
+
+- **Core `DoneSemantics`, Custom Providers & HTTP 304 Watermarks (`forgecue-core`, `forgecue-models`, `forgecue-adapters`)**:
+  - Enforced `DoneSemantics` invariants across `mark_as_done`, `unsubscribe`, and `mark_repository(..., as_done: true)`: `DoneSemantics::None` reconciles as `MarkAsRead` (preventing ghost prune/reappear when `fetch_read_notifications = true`), and bulk/unsubscribe paths require `is_safe_for_auto_done()` so Gotify messages (`DeleteRemote`) are never silently deleted remotely.
+  - Threaded `provider_descriptors` into `compute_snapshot_metrics`, `count_filtered`, `enrich_with_cache`, `effective_urgency_with_providers`, and `group_by_repository_with_providers` so custom third-party adapters observe identical metrics, urgency, and grouping semantics.
+  - Re-applied `local_watermarks` during HTTP 304 (`NotModified`) polls and persisted changed state cleanly; preserved existing `delivery_policy` and `created_at` on re-authentication; added quote-aware free-text search, negated qualifiers (`-repo:"..."`), and provider-aware subject identifier search (`!42`, `CL 1756`).
+  - Re-exported `reqwest` HTTP helper types (`Method`, `Response`, `StatusCode`, `header`, `HeaderMap`, `HeaderName`, `HeaderValue`) in `forgecue::adapter_kit`, aligned `SortOrder::as_str()` with Serde, and isolated `--no-default-features` / `--features git-forges` builds and tests cleanly in CI.
+- **UniFFI Contract `v0.6.0` & CLI Parity (`forgecue-ffi`, `bindings/swift`, `forgecue-cli`)**:
+  - Bumped `ffi_contract_version()` to `0.6.0`; added `FfiAccount.method_slug`, `FfiStateSnapshot.per_account_unread`, `FfiFacetCounts.accounts`, and `FfiEngine::reset_account_delivery_policy`; enforced strict `FfiQueryParams` validation (rejecting invalid filter/grouping/sort strings with `FfiError::InvalidInput` instead of fail-open widening); routed all account/snapshot mappings through dynamic capability resolution.
+  - Redacted hostnames in `accounts refresh --json` and `notifications refresh --json`; added `accounts delivery-policy`, `accounts capabilities`, `accounts discover-gh`, `accounts login-github`, and `config account-filters`; mapped `ErrorKind::IpAllowlist` to exit code `3`; honored `--group-by` in `notifications list --json`.
+- **Native macOS GUI Safety, Consistency & Localization (`apps/macos/`, `scripts/build-macos.sh`)**:
+  - Enforced `doneSemantics` guardrails across rows, detail view, menu bar, commands, and `UNUserNotificationCenter` quick actions (3 distinct notification categories: `ARCHIVE`, `DISMISS`, `READ_ONLY`, plus confirmation alert before Gotify `DeleteRemote`).
+  - Added full 5-mode grouping (`Repository`, `Date`, `Account`, `SourceCategory`, `Urgency`) to the Menu Bar Popover; unified partial-failure inline error banners across Main Window, Menu Bar Popover, and Settings → Accounts (preserving `hostname` on re-auth and exposing `"low"` urgency + `"Use Source Default"` reset).
+  - Declared `CFBundleLocalizations` (`en`, `zh-Hans`) in `Info.plist`; removed 51 orphaned localization keys and unified English/Chinese terminology (429 clean bilingual keys, 0 missing, 0 unused).
+- **CI, Release & Documentation Hygiene**:
+  - Added Cargo feature-isolation CI job (`--no-default-features` and `--features git-forges`); stapled `ForgeCue.app` before packaging `.dmg` in `release.yml`; removed unused `CDLA-Permissive-2.0` from `deny.toml`; synced docs, ADRs, issue templates, and parity matrix.
+
 ## [0.4.0] — 2026-12-25
 
 Multi-source notification engine expansion (15 built-in adapters + custom SDK adapters), Rust Core & SDK hardening, UniFFI contract `v0.5.0`, and complete macOS 26/27 Apple first-party Liquid Glass GUI redesign.
@@ -12,14 +31,14 @@ Multi-source notification engine expansion (15 built-in adapters + custom SDK ad
 
 - **15 Built-In Notification Source Adapters (`forgecue-adapters`, `forgecue-models`)**:
   - Expanded beyond GitHub, GitLab, Gitea/Forgejo, and Bitbucket Cloud with 11 new adapters across 7 domain categories (`git_forge`, `code_review`, `issue_tracker`, `community`, `observability`, `push_relay`, `feed`): **Bitbucket Data Center**, **Gitee**, **GitCode**, **Hugging Face Hub**, **Gerrit**, **Linear**, **Discourse**, **Sentry** (Cloud & Self-Hosted), **Gotify**, **ntfy** (Cloud & Self-Hosted), and **Atom / RSS Feeds**.
-  - Added dynamic `ProviderDescriptor` discovery (`source_category`, `auth_methods`, `done_semantics`, `capabilities`, `read_state_mode`), per-account `AccountDeliveryPolicy` (`include_in_badge`, `notify_os`, `min_notify_urgency`), normalized `Urgency` tiers (`urgent`/`high`/`normal`/`low`), `ContainerKind` semantics (`repository`/`project`/`team`/`forum`/`application`/`topic`/`feed`), and notification `excerpt` summaries.
+  - Added dynamic `ProviderDescriptor` discovery (`category`, `auth_methods`, `credential_requirement`, `read_state_ownership`, `done_semantics`, `supports_*` capability flags), per-account `AccountDeliveryPolicy` (`include_in_badge`, `notify_os`, `min_notify_urgency`), normalized `Urgency` tiers (`urgent`/`high`/`normal`/`low`), `ContainerKind` semantics (`repository`/`project`/`team`/`forum`/`application`/`topic`/`feed`), and notification `excerpt` summaries.
   - Added safe explicit `remote_resolve` action (e.g., Sentry issue resolution) separated from non-destructive inbox triage (`DoneSemantics`: `ArchiveInbox` vs `LocalDismiss` vs `DeleteRemote`), preventing accidental alert resolution or destructive deletes on open/mark-all.
 - **SQLite Schema v4 & Local Watermarks (`forgecue-core`)**:
-  - Added `local_watermarks` persistence (migration `v3 → v4`, bounded per account) so sources without server-side read bits (Bitbucket DC, Sentry default Done, ntfy, Atom/RSS feeds) track read/dismiss state cleanly across syncs while resurfacing items on newer remote updates.
+  - Added `local_watermarks` persistence (migration `v3 → v4`, bounded per account) so sources without server-side read bits (Bitbucket DC, Sentry default Done, Gotify read state, ntfy, Atom/RSS feeds) track read/dismiss state cleanly across syncs while resurfacing items on newer remote updates.
 - **Generalized Grouping, Facets & Categories (`forgecue-models`, `forgecue-core`, `forgecue-cli`)**:
   - Added 5 grouping modes (`REPOSITORY`, `DATE`, `ACCOUNT`, `SOURCE_CATEGORY`, `URGENCY`), 7 semantic inbox categories (`all`, `unread`, `reviews`, `mentions`, `alerts`, `tasks`, `feeds`), and per-account badge filtering (`snapshot.badge_count`).
 - **Modular & Extensible Rust SDK (`forgecue`)**:
-  - Added open `ForgeKind::Custom` / `PlatformKind::Custom` support, dynamic `AdapterRegistry` routing, configurable `HttpClientConfig` (custom timeouts, TLS roots, User-Agent), and modular Cargo feature flags (`--no-default-features`, `git-forges`, `all-sources`, `keychain`, `schema`).
+  - Added open `ForgeKind::Custom` / `PlatformKind::Custom` support, dynamic `AdapterRegistry` routing, configurable `HttpClientConfig` (custom timeouts, TLS roots, User-Agent), and modular Cargo feature flags (`--no-default-features`, `all-adapters`, `git-forges`, `trackers`, `push-relays`, `feed`, `os-keyring`, `browser-open`, `github-cli`, `schema`).
 - **macOS 26/27 Apple First-Party GUI Redesign (`apps/macos/`)**:
   - **Menu Bar Popover**: Pure native `MenuBarExtra(.window)` Liquid Glass with `16pt` borderless translucent modules, Apple Mail-style category capsule bar (`All`/`Unread`/`Reviews`), unified `28×28pt` circular icon controls, Calendar-style capsule footer with `.scrollEdgeEffectStyle(.soft)`, high-contrast `Urgent`/`High` badges, 3-line excerpts, explicit `Resolve` shield control, and zero hover reflow or button truncation.
   - **Main 3-Column Window**: Apple Reminders/Passwords-inspired `2×3` Smart Tiles (`Inbox`, `Unread`, `Reviews`, `Mentions`, `Alerts`, `Tasks`) + `Feeds` row, source-colored circular `Accounts` badges, generalized `Sources & Projects` container list, Reminders-style bold section headers, and an Apple Passwords-style centered Hero Detail Card with borderless grouped `Summary`, `Information` (semantic container label: `Project`/`Team`/`Forum`/`Repository`), `Labels & Fields`, and `Reactions` cards.

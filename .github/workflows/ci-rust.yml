@@ -34,6 +34,25 @@ jobs:
           RUSTDOCFLAGS: "-D warnings"
         run: cargo doc --workspace --no-deps
 
+  feature-isolation:
+    name: Cargo Feature Isolation
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy minimal SDK (--no-default-features)
+        run: cargo clippy -p forgecue --no-default-features -- -D warnings -W clippy::cognitive_complexity
+      - name: Test minimal headless & feature-subset builds
+        run: |
+          cargo test -p forgecue --no-default-features
+          cargo test -p forgecue-adapters --no-default-features
+          cargo test -p forgecue-adapters --no-default-features --features git-forges
+          cargo test -p forgecue-core --no-default-features
+
   msrv:
     name: MSRV Check (Rust 1.89)
     runs-on: ubuntu-latest

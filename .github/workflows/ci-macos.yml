@@ -43,6 +43,8 @@ jobs:
           test -f dist/ForgeCue.app/Contents/Resources/LICENSE
           test -f dist/ForgeCue.app/Contents/Resources/THIRD_PARTY_NOTICES.md
           test -d dist/ForgeCue.app/Contents/Resources/ForgeCueMacOS_ForgeCueAppCore.bundle
+          plutil -extract CFBundleLocalizations xml1 -o - dist/ForgeCue.app/Contents/Info.plist | grep -Fq '<string>en</string>'
+          plutil -extract CFBundleLocalizations xml1 -o - dist/ForgeCue.app/Contents/Info.plist | grep -Fq '<string>zh-Hans</string>'
           # Ensure production binary never retains SwiftPM's build-path-bound Bundle.module fatalError
           if strings dist/ForgeCue.app/Contents/MacOS/ForgeCue | grep -Fq 'could not load resource bundle'; then
             echo "error: binary embeds SwiftPM resource_bundle_accessor (crashes outside build dir)" >&2

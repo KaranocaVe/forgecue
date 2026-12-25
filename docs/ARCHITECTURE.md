@@ -42,8 +42,8 @@ ForgeCue follows a **Shared Core, Native Frontends** architecture. All Git forge
 | `forgecue-cli` | **Public Binary** | Standalone CLI client (`forgecue`) depending strictly on the public `forgecue` SDK. |
 | `forgecue-ffi` | **FFI Adapter** | Thin UniFFI 0.33 adapter crate depending strictly on `forgecue`; packaged as `ForgeCueFFI.xcframework` for SwiftPM/Xcode. |
 | `forgecue-core` | Internal | Stateful `Engine`, SQLite WAL persistence & migrations, configuration file service, sync scheduler, state owner, and event bus. |
-| `forgecue-adapters` | Internal | Shared HTTP transport (TLS strict, redirect auth stripping, SSRF guard, ETag/Last-Modified, Retry-After) + `ForgeAdapter` trait & GitHub, GitLab, Gitea/Forgejo, Bitbucket implementations. |
-| `forgecue-platform` | Internal | Cross-platform traits (`CredentialStore`, `AppDirectories`, `Clock`, `UrlOpener`, `NetworkMonitor`) + OS Keychain/Credential Manager/Secret Service and testable mocks. |
+| `forgecue-adapters` | Internal | Shared HTTP transport (TLS strict, redirect auth stripping, SSRF guard, ETag/Last-Modified, Retry-After) + `ForgeAdapter` trait, `adapter_kit`, and 15 built-in source adapters (`git-forges`, `trackers`, `push-relays`, `feed`). |
+| `forgecue-platform` | Internal | Cross-platform traits (`CredentialStore`, `AppPaths`, `Clock`, `UrlOpener`, `NetworkMonitor`) + OS Keychain/Credential Manager/Secret Service and testable mocks. |
 | `forgecue-models` | Internal (re-exported via SDK) | Pure, zero-IO domain models, errors, config schema, filtering, searching, sorting, and grouping. |
 
 ## Strict Layering Invariants

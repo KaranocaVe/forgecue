@@ -1,17 +1,17 @@
-name: Forge Adapter Request
-description: Request support for a new Git forge or self-hosted deployment variant.
+name: Source / Forge Adapter Request
+description: Request support for a new Git forge, notification source, or self-hosted deployment variant.
 labels: ["forge-adapter", "enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        ForgeCue supports new forges via independent `ForgeAdapter` implementations in `crates/forgecue-adapters/` (see [docs/ADDING_A_FORGE.md](https://github.com/KaranocaVe/forgecue/blob/main/docs/ADDING_A_FORGE.md)).
+        ForgeCue supports new notification sources via independent `ForgeAdapter` implementations in `crates/forgecue-adapters/` or custom SDK adapters (see [docs/ADDING_A_FORGE.md](https://github.com/KaranocaVe/forgecue/blob/main/docs/ADDING_A_FORGE.md)).
 
   - type: input
     id: forge_name
     attributes:
-      label: Forge Name & Homepage
-      placeholder: "e.g., SourceHut, Azure DevOps, Radicle, Phabricator"
+      label: Source / Forge Name & Homepage
+      placeholder: "e.g., SourceHut, Azure DevOps, Radicle, PagerDuty, Phabricator"
     validations:
       required: true
 

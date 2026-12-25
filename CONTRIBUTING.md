@@ -23,7 +23,7 @@ You do **not** need Xcode to build or test Rust Core or the CLI.
 ```bash
 cargo test --workspace --exclude forgecue-benchmarks
 cargo test --doc -p forgecue
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings -W clippy::cognitive_complexity
 cargo fmt --all -- --check
 ```
 
@@ -41,7 +41,7 @@ swift test --package-path apps/macos
 
 ## Contribution Guides by Area
 
-- **Adding a new Git forge** (e.g., Azure DevOps, SourceHut): see [docs/ADDING_A_FORGE.md](docs/ADDING_A_FORGE.md). Include `wiremock` contract tests covering identity, notifications, actions, URL safety, and HTTP 401/403/429/5xx error mapping.
+- **Adding a new notification source / Git forge** (e.g., Azure DevOps, SourceHut): see [docs/ADDING_A_FORGE.md](docs/ADDING_A_FORGE.md). Include `wiremock` contract tests covering identity, notifications, actions, URL safety, and HTTP 401/403/429/5xx error mapping.
 - **Building a new native frontend** (Windows WinUI 3, Linux GTK/Qt, iOS, Android, TUI): see [docs/ADDING_A_FRONTEND.md](docs/ADDING_A_FRONTEND.md) and [docs/FFI.md](docs/FFI.md).
 - **Changing Core architecture or public SDK contracts**: open an issue first and include an ADR under `docs/adr/` if introducing a new architectural decision.
 

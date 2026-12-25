@@ -56,10 +56,10 @@ Instead of bundling Chromium and Node.js inside Electron, ForgeCue implements al
 
 ## Supported Platforms
 
-| Component | macOS (`arm64` / `x86_64`) | Linux (`x86_64` / `aarch64`) | Windows (`x86_64`) |
+| Component | macOS (`arm64` / `x86_64`) | Linux (`x86_64`; `aarch64` from source) | Windows (`x86_64`) |
 | --- | --- | --- | --- |
-| Rust Core & Public SDK (`forgecue`) | Verified (CI + Local) | Verified (CI + Docker) | Verified (CI `windows-latest` MSVC) |
-| Standalone CLI (`forgecue`) | Verified (CI + Local) | Verified (CI + Docker) | Verified (CI `windows-latest` MSVC) |
+| Rust Core & Public SDK (`forgecue`) | Verified (CI + Local) | Verified (CI `ubuntu-latest` `x86_64`) | Verified (CI `windows-latest` MSVC) |
+| Standalone CLI (`forgecue`) | Verified (CI + Local) | Verified (CI `ubuntu-latest` `x86_64`) | Verified (CI `windows-latest` MSVC) |
 | Swift Bindings (`ForgeCueFFI.xcframework`) | Verified (Universal `arm64+x86_64`) | N/A | N/A |
 | Native Desktop GUI | **macOS 15+ (Verified in CI + Local)** | Planned (GTK / Qt) | Planned (WinUI 3) |
 
@@ -83,8 +83,8 @@ Instead of bundling Chromium and Node.js inside Electron, ForgeCue implements al
                │    ForgeCue Core      │  (StateStore, Sync Engine, Scheduler, SQLite WAL)
                └───────────┬───────────┘
          ┌─────────────────┼─────────────────┐
-   Forge Adapters     Hardened HTTP     Platform Traits
- (GitHub/GL/GT/BB)   (rustls/ETag)     (Keychain/Clock/Net)
+   Source Adapters    Hardened HTTP     Platform Traits
+ (15 Built-In+Custom) (rustls/ETag)     (Keychain/Clock/Net)
 ```
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/adr/](docs/adr/) for detailed design records.
@@ -141,7 +141,7 @@ FORGECUE_UNIVERSAL=1 FORGECUE_CREATE_DMG=1 ./scripts/build-macos.sh
 open dist/ForgeCue.app
 ```
 
-*(Pre-built ad-hoc signed macOS Universal DMGs and multi-platform CLI archives are published on [GitHub Releases](https://github.com/KaranocaVe/forgecue/releases). If macOS Gatekeeper warns on an ad-hoc signed build, run `xattr -cr /Applications/ForgeCue.app` or right-click → Open.)*
+*(Pre-built ad-hoc signed macOS Universal DMGs and multi-platform CLI archives are published on [GitHub Releases](https://github.com/KaranocaVe/forgecue/releases). If macOS Gatekeeper warns on an ad-hoc signed build, run `xattr -dr com.apple.quarantine /Applications/ForgeCue.app` or right-click → Open.)*
 
 ## Public Rust SDK Example
 
@@ -203,7 +203,7 @@ Actual measurements collected on the same Apple Silicon machine (Apple M5, 32 Gi
 
 ## Roadmap
 
-- **Current (`0.4.x`)**: Cross-platform Rust Core with 15 built-in notification sources + open custom `ForgeAdapter` support, Public Rust SDK with modular Cargo feature flags, standalone CLI, UniFFI Swift bindings (`0.5.0`), pure SwiftUI macOS 15+/26+ Liquid Glass menu bar & 3-column inbox app, Homebrew tap (`karanocave/forgecue`), Gitify v8.4.0 feature parity, open-source engineering infrastructure.
+- **Current (`0.4.x`)**: Cross-platform Rust Core with 15 built-in notification sources + open custom `ForgeAdapter` support, Public Rust SDK with modular Cargo feature flags, standalone CLI, UniFFI Swift bindings (`0.6.0`), pure SwiftUI macOS 15+/26+ Liquid Glass menu bar & 3-column inbox app, Homebrew tap (`karanocave/forgecue`), Gitify v8.4.0 feature parity, open-source engineering infrastructure.
 - **Planned**: Native Windows GUI (WinUI 3), native Linux GUI (GTK / Qt), additional forge adapters (e.g., Azure DevOps, SourceHut), signed/notarized releases + Homebrew/crates.io distribution, Sparkle 2 auto-update feed.
 - **Potential**: Native iOS & Android apps, terminal UI (TUI), optional headless sync daemon, third-party ecosystem integrations.
 

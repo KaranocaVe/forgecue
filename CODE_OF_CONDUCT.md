@@ -36,7 +36,7 @@ This Code of Conduct applies within all ForgeCue community spaces (GitHub issues
 
 ## Reporting & Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior should be reported directly to the repository maintainers via the private maintainer contact channel configured on the GitHub repository once published. *(A dedicated Code of Conduct contact address will be added here upon public repository launch.)*
+Instances of abusive, harassing, or otherwise unacceptable behavior should be reported privately to the repository maintainer via [GitHub Private Reporting](https://github.com/KaranocaVe/forgecue/security/advisories/new) or by contacting the repository owner (`@KaranocaVe`) on GitHub.
 
 All complaints will be reviewed and investigated promptly and fairly. Maintainers are obligated to respect the privacy and security of the reporter of any incident.
 

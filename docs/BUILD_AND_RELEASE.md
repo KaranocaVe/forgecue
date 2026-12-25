@@ -5,7 +5,7 @@
 ### Rust Core & SDK (No Xcode Required)
 ```bash
 cargo build -p forgecue --release
-cargo test --workspace --exclude forgecue-ffi
+cargo test --workspace --exclude forgecue-ffi --exclude forgecue-benchmarks
 ```
 
 ### Standalone CLI
@@ -35,14 +35,14 @@ Outputs `dist/ForgeCue.app` (including `LICENSE` and `THIRD_PARTY_NOTICES.md` un
 ## Versioning Policy
 
 - **Workspace crates, CLI, and macOS app** initially share a unified `0.x` SemVer (`0.4.0`) for low maintenance overhead, while remaining structurally decoupled for independent versioning if required later.
-- **FFI ABI Contract** is tracked separately via `ffi_contract_version()` (`0.5.0`). Binary ABI compatibility is not promised across `0.x` minor bumps; regenerated Swift bindings must match the compiled XCFramework from the same commit.
+- **FFI ABI Contract** is tracked separately via `ffi_contract_version()` (`0.6.0`). Binary ABI compatibility is not promised across `0.x` minor bumps; regenerated Swift bindings must match the compiled XCFramework from the same commit.
 
 ## Release Automation & Signing Requirements
 
 GitHub Actions (`.github/workflows/release.yml`) triggers on `v*` Git tags and produces:
 - macOS Universal `.app` archive & `.dmg`
 - CLI binaries for macOS (arm64/x86_64), Linux (x86_64), and Windows (x86_64)
-- `SHA256SUMS.txt` checksums and Cargo dependency inventory (`cargo-metadata.json`)
+- `SHA256SUMS.txt` checksums and Cargo dependency inventory (`cargo-metadata-sbom.json`)
 
 Optional production signing & publishing steps run **only** when their corresponding GitHub Secrets exist (never faked):
 - **Developer ID Signing & Apple Notarization:** requires `APPLE_CODESIGN_IDENTITY`, `APPLE_DEVELOPER_CERT_P12`, `APPLE_DEVELOPER_CERT_PASSWORD`, `APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER_ID`, and `APPLE_NOTARY_KEY_P8` (signs with hardened runtime, notarizes & staples `.app` before archiving, and notarizes & staples `.dmg`).

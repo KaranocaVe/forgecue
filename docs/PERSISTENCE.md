@@ -23,7 +23,7 @@ Tracked in `schema_migrations(version, applied_at)` (`storage/migrations.rs`):
   - Adds `idx_notifications_account_order` composite index on `notifications(account_id, sort_order ASC, updated_at DESC)`.
 - **v4:**
   - Adds `local_watermarks` (`account_id`, `notification_id`, `read_updated_at`, `dismissed_updated_at`, `recorded_at`, `PRIMARY KEY (account_id, notification_id)`, `ON DELETE CASCADE`) plus `idx_local_watermarks_account_recorded` index.
-  - Powers monotonic local read/dismiss tracking for `ReadStateOwnership::LocalWatermark` sources (Bitbucket Data Center, Sentry read state, ntfy, Atom/RSS Feeds) and hybrid local-only items (GitCode non-repo system notices), automatically resurfacing items whenever remote `updated_at` advances strictly past the stored watermark. Retained rows per account are bounded at 5,000 most recent entries.
+  - Powers monotonic local read/dismiss tracking for `ReadStateOwnership::LocalWatermark` sources (Bitbucket Data Center, Sentry read state, Gotify read state, ntfy, Atom/RSS Feeds) and hybrid local-only items (GitCode non-repo system notices), automatically resurfacing items whenever remote `updated_at` advances strictly past the stored watermark. Retained rows per account are bounded at 5,000 most recent entries.
 
 ## Corruption Recovery & Crash Safety
 

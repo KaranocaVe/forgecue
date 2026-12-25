@@ -102,33 +102,49 @@ jobs:
           rm -f "$CERT_PATH"
           echo "signed=true" >> "$GITHUB_OUTPUT"
 
-      - name: Build Universal ForgeCue.app and DMG
+      - name: Build & verify Universal ForgeCue.app
         env:
           FORGECUE_VERSION: ${{ github.ref_name }}
           FORGECUE_BUILD_PROFILE: release
           FORGECUE_UNIVERSAL: "1"
-          FORGECUE_CREATE_DMG: "1"
+          FORGECUE_CREATE_DMG: "0"
           APPLE_CODESIGN_IDENTITY: ${{ secrets.APPLE_CODESIGN_IDENTITY }}
         run: |
           VERSION_CLEAN="${FORGECUE_VERSION#v}"
           FORGECUE_VERSION="$VERSION_CLEAN" ./scripts/build-macos.sh
           plutil -lint dist/ForgeCue.app/Contents/Info.plist
           codesign --verify --strict dist/ForgeCue.app
+          test -f dist/ForgeCue.app/Contents/Resources/LICENSE
+          test -f dist/ForgeCue.app/Contents/Resources/THIRD_PARTY_NOTICES.md
+          test -d dist/ForgeCue.app/Contents/Resources/ForgeCueMacOS_ForgeCueAppCore.bundle
+          plutil -extract CFBundleLocalizations xml1 -o - dist/ForgeCue.app/Contents/Info.plist | grep -Fq '<string>en</string>'
+          plutil -extract CFBundleLocalizations xml1 -o - dist/ForgeCue.app/Contents/Info.plist | grep -Fq '<string>zh-Hans</string>'
+          if strings dist/ForgeCue.app/Contents/MacOS/ForgeCue | grep -Fq 'could not load resource bundle'; then
+            echo "error: binary embeds SwiftPM resource_bundle_accessor (crashes outside build dir)" >&2
+            exit 1
+          fi
 
-      - name: Notarize & staple App + DMG (only when signing + Apple Notary secrets exist)
+      - name: Notarize, staple & package App + DMG (notarizes only when signing + Apple Notary secrets exist)
         id: notarize
         env:
           SIGNED: ${{ steps.signing.outputs.signed }}
           FORGECUE_VERSION: ${{ github.ref_name }}
+          APPLE_CODESIGN_IDENTITY: ${{ secrets.APPLE_CODESIGN_IDENTITY }}
           APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
           APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
         run: |
           VERSION_CLEAN="${FORGECUE_VERSION#v}"
           APP_ZIP="dist/ForgeCue-${VERSION_CLEAN}-macos-universal.app.zip"
+          DMG_OUT="dist/ForgeCue-${VERSION_CLEAN}-macos.dmg"
           if [[ "${SIGNED}" != "true" || -z "${APPLE_NOTARY_KEY_ID}" || -z "${APPLE_NOTARY_ISSUER_ID}" || -z "${APPLE_NOTARY_KEY_P8}" ]]; then
-            echo "Notarization prerequisites not configured — packaging ad-hoc/unsigned archive."
+            echo "Notarization prerequisites not configured — packaging ad-hoc/unsigned archives."
             ditto -c -k --sequesterRsrc --keepParent dist/ForgeCue.app "$APP_ZIP"
+            rm -f "$DMG_OUT"
+            hdiutil create -volname "ForgeCue" -srcfolder dist/ForgeCue.app -ov -format UDZO "$DMG_OUT"
+            if [[ "${SIGNED}" == "true" ]]; then
+              codesign --force --timestamp --sign "${APPLE_CODESIGN_IDENTITY}" "$DMG_OUT"
+            fi
             echo "notarized=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -138,7 +154,7 @@ jobs:
           printf '%s' "${APPLE_NOTARY_KEY_P8}" > "$KEY_PATH"
           chmod 600 "$KEY_PATH"
 
-          # Notarize and staple the .app FIRST so the published .app.zip carries the staple ticket
+          # Notarize and staple the .app FIRST so both .app.zip and the .app inside .dmg carry the staple ticket
           ditto -c -k --sequesterRsrc --keepParent dist/ForgeCue.app "$APP_ZIP"
           xcrun notarytool submit "$APP_ZIP" \
             --key "$KEY_PATH" \
@@ -149,14 +165,15 @@ jobs:
           rm -f "$APP_ZIP"
           ditto -c -k --sequesterRsrc --keepParent dist/ForgeCue.app "$APP_ZIP"
 
-          for dmg in dist/*.dmg; do
-            xcrun notarytool submit "$dmg" \
-              --key "$KEY_PATH" \
-              --key-id "${APPLE_NOTARY_KEY_ID}" \
-              --issuer "${APPLE_NOTARY_ISSUER_ID}" \
-              --wait
-            xcrun stapler staple "$dmg"
-          done
+          rm -f "$DMG_OUT"
+          hdiutil create -volname "ForgeCue" -srcfolder dist/ForgeCue.app -ov -format UDZO "$DMG_OUT"
+          codesign --force --timestamp --sign "${APPLE_CODESIGN_IDENTITY}" "$DMG_OUT"
+          xcrun notarytool submit "$DMG_OUT" \
+            --key "$KEY_PATH" \
+            --key-id "${APPLE_NOTARY_KEY_ID}" \
+            --issuer "${APPLE_NOTARY_ISSUER_ID}" \
+            --wait
+          xcrun stapler staple "$DMG_OUT"
           echo "notarized=true" >> "$GITHUB_OUTPUT"
 
       - name: Clean up ephemeral signing keychain
@@ -209,7 +226,7 @@ jobs:
           if [[ "${NOTARIZED}" == "true" ]]; then
             SIGN_NOTE="This macOS release is **Developer ID signed and Apple notarized**."
           else
-            SIGN_NOTE="This macOS release is **ad-hoc signed** (\`codesign --sign -\`). If macOS Gatekeeper warns when opening for the first time, drag \`ForgeCue.app\` to \`/Applications\` and run \`xattr -cr /Applications/ForgeCue.app\` (or right-click -> Open)."
+            SIGN_NOTE="This macOS release is **ad-hoc signed** (\`codesign --sign -\`). If macOS Gatekeeper warns when opening for the first time, drag \`ForgeCue.app\` to \`/Applications\` and run \`xattr -dr com.apple.quarantine /Applications/ForgeCue.app\` (or right-click -> Open)."
           fi
           {
             echo "body<<EOF"
