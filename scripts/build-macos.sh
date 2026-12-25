@@ -4,7 +4,7 @@ shopt -s nullglob
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEFAULT_VERSION="$(awk -F'"' '/^version[[:space:]]*=[[:space:]]*"/ { print $2; exit }' "$ROOT_DIR/Cargo.toml")"
-VERSION="${FORGECUE_VERSION:-${DEFAULT_VERSION:-0.4.0}}"
+VERSION="${FORGECUE_VERSION:-${DEFAULT_VERSION:-0.4.1}}"
 BUILD_PROFILE="${FORGECUE_BUILD_PROFILE:-release}"
 UNIVERSAL="${FORGECUE_UNIVERSAL:-0}"
 CREATE_DMG="${FORGECUE_CREATE_DMG:-0}"

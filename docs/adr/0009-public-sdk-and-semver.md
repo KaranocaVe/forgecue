@@ -11,7 +11,7 @@ ForgeCue Core must serve not only our own macOS app and CLI, but also third-part
 
 Expose a single top-level facade crate `forgecue` with clean, domain-focused sub-APIs (`Engine`, `EngineBuilder`, `AccountsApi`, `NotificationsApi`, `ConfigApi`, `EventsApi`, `CapabilitiesApi`) and re-exported stable models and error types. Internal workspace crates (`forgecue-core`, `forgecue-adapters`, `forgecue-platform`) are implementation modules and not promised as independent stable public SDKs.
 
-Use **0.x SemVer** (currently `0.4.0`) until real-world adoption validates API ergonomics:
+Use **0.x SemVer** (currently `0.4.1`) until real-world adoption validates API ergonomics:
 - During `0.x`, minor bumps (`0.2.0`) may include breaking API changes documented in `CHANGELOG.md`; patch bumps (`0.2.1`) are backwards-compatible fixes.
 - Experimental interfaces are annotated clearly in Rustdoc.
 - Rust source API compatibility is tracked separately from binary FFI ABI compatibility (`ffi_contract_version()`).

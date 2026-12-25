@@ -4,7 +4,9 @@ All notable changes to **ForgeCue** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While in `0.x`, breaking changes to the Rust SDK or UniFFI contract are documented explicitly before `1.0.0`.
 
-## [Unreleased]
+## [0.4.1] — 2026-12-25
+
+Repository-wide consistency, safety, and polish release hardening `DoneSemantics` invariants, custom provider metrics, HTTP 304 watermark reconciliation, UniFFI contract `v0.6.0`, CLI parity & hostname redaction, macOS 5-mode popover grouping & unified error surfaces, localization cleanup, and CI/release pipelines.
 
 ### Fixed & Hardened
 
