@@ -852,6 +852,30 @@ async fn discourse_admin_api_key_fallback_and_unauthenticated_404_mapping() {
             "https://forum.example.com/community/user_avatar/forum.example.com/moderator/120/5.png"
         )
     );
+
+    // Case C: Token auth gets 403 Forbidden on /session/current.json (live users.rust-lang.org behavior) -> BadCredentials
+    Mock::given(method("GET"))
+        .and(path("/session/current.json"))
+        .and(header("user-api-key", "revoked_user_api_key"))
+        .respond_with(ResponseTemplate::new(403))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let forbidden_err = adapter
+        .fetch_authenticated_user(
+            &AuthVerifyRequest {
+                forge: ForgeKind::Discourse,
+                hostname: "https://forum.example.com/community".to_string(),
+                method: AuthMethod::PersonalAccessToken,
+                auth: ResolvedAuth::Token(SecretString::from("revoked_user_api_key")),
+                client_id: None,
+            },
+            &cancel,
+        )
+        .await
+        .expect_err("403 on /session/current.json maps to BadCredentials");
+    assert_eq!(forbidden_err.kind, ErrorKind::BadCredentials);
 }
 
 #[tokio::test]

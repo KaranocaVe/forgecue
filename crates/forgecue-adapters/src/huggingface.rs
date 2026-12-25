@@ -225,6 +225,22 @@ struct HfWhoAmIDto {
     fullname: Option<String>,
     #[serde(rename = "avatarUrl", default)]
     avatar_url: Option<String>,
+    #[serde(default)]
+    auth: Option<HfAuthDto>,
+}
+
+#[derive(Debug, Deserialize)]
+struct HfAuthDto {
+    #[serde(rename = "type", default)]
+    auth_type: Option<String>,
+    #[serde(rename = "accessToken", default)]
+    access_token: Option<HfAccessTokenDto>,
+}
+
+#[derive(Debug, Deserialize)]
+struct HfAccessTokenDto {
+    #[serde(default)]
+    role: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -397,6 +413,51 @@ impl ForgeAdapter for HuggingFaceAdapter {
         )
         .await?;
 
+        let mut scopes = Vec::new();
+        if let Some(auth_meta) = &dto.auth {
+            if let Some(kind) = auth_meta.auth_type.as_deref().filter(|s| !s.is_empty()) {
+                scopes.push(format!("auth:{kind}"));
+            }
+            if let Some(role) = auth_meta
+                .access_token
+                .as_ref()
+                .and_then(|t| t.role.as_deref())
+                .filter(|s| !s.is_empty())
+            {
+                scopes.push(format!("role:{role}"));
+            }
+        }
+
+        // Hugging Face OAuth CLI tokens authenticate against `/api/whoami-v2` yet are rejected by
+        // `/api/notifications` with HTTP 401. Probe read-only `/api/notifications?p=0` when an
+        // OAuth token is detected so users get a clear MissingScopes diagnostic at enrollment time.
+        let is_oauth = dto
+            .auth
+            .as_ref()
+            .and_then(|a| a.auth_type.as_deref())
+            .is_some_and(|t| t.eq_ignore_ascii_case("oauth"));
+        if is_oauth {
+            let mut probe_url = base.join("notifications").map_err(|e| {
+                CoreError::validation(format!("invalid Hugging Face notifications URL: {e}"))
+            })?;
+            probe_url.query_pairs_mut().append_pair("p", "0");
+            let probe_headers = Self::build_headers(&req.auth)?;
+            let probe_resp = self
+                .http
+                .send(Method::GET, probe_url, probe_headers, None, cancel)
+                .await?;
+            if matches!(probe_resp.status().as_u16(), 401 | 403) {
+                return Err(CoreError::new(
+                    ErrorKind::MissingScopes,
+                    format!(
+                        "Hugging Face OAuth token for @{} cannot access /api/notifications; create a User Access Token (hf_...) at https://huggingface.co/settings/tokens",
+                        dto.name
+                    ),
+                )
+                .with_status(probe_resp.status().as_u16()));
+            }
+        }
+
         Ok(AuthenticatedAccountInfo {
             user: AuthenticatedUser {
                 id: dto.id,
@@ -406,7 +467,7 @@ impl ForgeAdapter for HuggingFaceAdapter {
             },
             platform: PlatformKind::HuggingFaceHub,
             version: None,
-            scopes: Vec::new(),
+            scopes,
             resolved_cli_identity: None,
         })
     }

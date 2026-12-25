@@ -22,7 +22,9 @@ ForgeCue embeds the Rust Core directly inside native frontends via **UniFFI 0.33
 
 ## Compatibility Policy
 
-- Binary FFI ABI compatibility is versioned independently via `ffi_contract_version()` (currently `0.2.0`).
+- Binary FFI ABI compatibility is versioned independently via `ffi_contract_version()` (currently `0.3.0`).
+- `FfiEngine::list_providers()` exposes self-describing `FfiProviderDescriptor` records (category, `read_state_ownership`, `credential_requirement`, default/placeholder hostnames, and capability flags) so native frontends drive enrollment forms and menus directly from Core without hardcoding provider lists.
+- `FfiAccountWebUrls` uses optional URL fields so non-Git sources cleanly omit inapplicable views.
 - During `0.x`, regenerated Swift bindings must always match the compiled `ForgeCueFFI.xcframework` produced from the same commit.
 
 ## Extending to Other Languages

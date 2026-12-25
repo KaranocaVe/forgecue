@@ -280,6 +280,13 @@ impl ForgeAdapter for DiscourseAdapter {
                     .with_status(404));
                 }
             },
+            StatusCode::FORBIDDEN if !resp.headers().contains_key(reqwest::header::RETRY_AFTER) => {
+                return Err(CoreError::new(
+                    ErrorKind::BadCredentials,
+                    "Discourse rejected API key (HTTP 403 on /session/current.json)",
+                )
+                .with_status(403));
+            }
             status => {
                 return Err(classify_http_error(
                     "Discourse",

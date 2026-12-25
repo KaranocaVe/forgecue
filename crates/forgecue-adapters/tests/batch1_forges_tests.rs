@@ -1240,3 +1240,47 @@ async fn gerrit_adapter_xssi_pagination_timestamps_attention_delete_auth_and_con
         Some("https://gerrit.corp.example/r/settings/#HTTPCredentials")
     );
 }
+
+#[tokio::test]
+async fn huggingface_oauth_token_without_notification_access_returns_missing_scopes() {
+    let server = MockServer::start().await;
+    let base = Url::parse(&format!("{}/api/", server.uri())).expect("base url");
+    let adapter = HuggingFaceAdapter::with_base_url_override(fast_http(), base);
+    let cancel = CancellationToken::new();
+    let auth = ResolvedAuth::Token(SecretString::from("hf_oauth_cli_token"));
+
+    Mock::given(method("GET"))
+        .and(path("/api/whoami-v2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "6656bb14db76d607b9791d98",
+            "name": "researcher",
+            "fullname": "Researcher",
+            "auth": { "type": "oauth" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/notifications"))
+        .and(query_param("p", "0"))
+        .respond_with(ResponseTemplate::new(401).set_body_json(json!({
+            "error": "Invalid username or password."
+        })))
+        .mount(&server)
+        .await;
+
+    let err = adapter
+        .fetch_authenticated_user(
+            &AuthVerifyRequest {
+                forge: ForgeKind::HuggingFace,
+                hostname: "huggingface.co".to_string(),
+                method: AuthMethod::PersonalAccessToken,
+                auth,
+                client_id: None,
+            },
+            &cancel,
+        )
+        .await
+        .expect_err("oauth token lacking notifications scope must fail fast");
+    assert_eq!(err.kind, ErrorKind::MissingScopes);
+    assert!(err.message.contains("hf_..."));
+}
