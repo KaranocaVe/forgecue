@@ -1,0 +1,240 @@
+#include "core/AccountListModel.h"
+#include "core/ContainerListModel.h"
+#include "core/CoreBridge.h"
+#include "core/NotificationListModel.h"
+#include "core/ProviderListModel.h"
+#include "demo/DemoMockServer.h"
+#include "platform/I18nHelper.h"
+
+#include <forgecue_cabi.h>
+
+#include <QJsonObject>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest/QtTest>
+
+using namespace forgecue;
+
+class CoreBridgeTest : public QObject {
+    Q_OBJECT
+
+private Q_SLOTS:
+    void testEngineLifecycleAndZeroLeaks() {
+        const uint64_t before = forgecue_cabi_active_engine_count();
+        {
+            CoreBridge bridge;
+            QCOMPARE(bridge.contractVersion(), QStringLiteral("0.6.0"));
+
+            QJsonObject cfg{
+                {QStringLiteral("inMemoryStorage"), true},
+                {QStringLiteral("inMemoryCredentials"), true},
+                {QStringLiteral("enableBackgroundScheduler"), false},
+            };
+            QVERIFY2(bridge.initialize(cfg), qPrintable(bridge.lastInitError()));
+            QVERIFY(bridge.isInitialized());
+            QCOMPARE(forgecue_cabi_active_engine_count(), before + 1);
+
+            QSignalSpy startedSpy(&bridge, &CoreBridge::engineStarted);
+            bridge.start();
+            QTRY_VERIFY_WITH_TIMEOUT(startedSpy.count() >= 1, 5000);
+            QVERIFY(bridge.isRunning());
+
+            QSignalSpy stoppedSpy(&bridge, &CoreBridge::engineStopped);
+            bridge.shutdown();
+            QTRY_VERIFY_WITH_TIMEOUT(stoppedSpy.count() >= 1, 5000);
+            QVERIFY(!bridge.isRunning());
+        }
+        // Engine handle must be freed cleanly on CoreBridge destruction
+        QCOMPARE(forgecue_cabi_active_engine_count(), before);
+    }
+
+    void testProviderListModelHasAll15ProvidersAndFiltering() {
+        CoreBridge bridge;
+        QJsonObject cfg{
+            {QStringLiteral("inMemoryStorage"), true},
+            {QStringLiteral("inMemoryCredentials"), true},
+            {QStringLiteral("enableBackgroundScheduler"), false},
+        };
+        QVERIFY(bridge.initialize(cfg));
+
+        auto *providers = bridge.providers();
+        QCOMPARE(providers->totalCount(), 15);
+        QCOMPARE(providers->rowCount(), 15);
+        QVERIFY(!providers->categories().isEmpty());
+
+        const auto gh = providers->findById(QStringLiteral("github"));
+        QCOMPARE(gh.value(QStringLiteral("displayName")).toString(), QStringLiteral("GitHub"));
+        QCOMPARE(gh.value(QStringLiteral("doneSemantics")).toString(), QStringLiteral("archive_inbox"));
+        QVERIFY(gh.value(QStringLiteral("supportsDeviceFlow")).toBool());
+
+        const auto gotify = providers->findById(QStringLiteral("gotify"));
+        QCOMPARE(gotify.value(QStringLiteral("doneSemantics")).toString(), QStringLiteral("delete_remote"));
+
+        const auto sentry = providers->findById(QStringLiteral("sentry"));
+        QCOMPARE(sentry.value(QStringLiteral("doneSemantics")).toString(), QStringLiteral("local_dismiss"));
+        QVERIFY(sentry.value(QStringLiteral("supportsRemoteResolve")).toBool());
+
+        providers->setCategoryFilter(QStringLiteral("observability"));
+        QCOMPARE(providers->rowCount(), 1);
+        QCOMPARE(providers->get(0).value(QStringLiteral("id")).toString(), QStringLiteral("sentry"));
+
+        providers->setCategoryFilter({});
+        providers->setSearchFilter(QStringLiteral("gotify"));
+        QCOMPARE(providers->rowCount(), 1);
+        QCOMPARE(providers->get(0).value(QStringLiteral("id")).toString(), QStringLiteral("gotify"));
+    }
+
+    void testConfigRoundtripAndStrictValidation() {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+
+        CoreBridge bridge;
+        QJsonObject initCfg{
+            {QStringLiteral("storageDir"), tempDir.path()},
+            {QStringLiteral("configPath"), tempDir.filePath(QStringLiteral("config.json"))},
+            {QStringLiteral("inMemoryStorage"), false},
+            {QStringLiteral("inMemoryCredentials"), true},
+            {QStringLiteral("enableBackgroundScheduler"), false},
+        };
+        QVERIFY(bridge.initialize(initCfg));
+        QVERIFY(bridge.configValid());
+
+        QVariantMap cfg = bridge.config();
+        QVariantMap settings = cfg.value(QStringLiteral("settings")).toMap();
+        settings.insert(QStringLiteral("fetchIntervalMs"), 180000);
+        settings.insert(QStringLiteral("participating"), true);
+        cfg.insert(QStringLiteral("settings"), settings);
+
+        QVariantMap ui = cfg.value(QStringLiteral("ui")).toMap();
+        ui.insert(QStringLiteral("theme"), QStringLiteral("DARK"));
+        ui.insert(QStringLiteral("groupBy"), QStringLiteral("URGENCY"));
+        cfg.insert(QStringLiteral("ui"), ui);
+
+        QVERIFY(bridge.updateConfig(cfg));
+        QCOMPARE(bridge.groupBy(), QStringLiteral("URGENCY"));
+
+        // Invalid config rejected strictly (fetchIntervalMs = 500ms < 60,000ms)
+        QVariantMap badCfg = bridge.config();
+        QVariantMap badSettings = badCfg.value(QStringLiteral("settings")).toMap();
+        badSettings.insert(QStringLiteral("fetchIntervalMs"), 500);
+        badCfg.insert(QStringLiteral("settings"), badSettings);
+        QVERIFY(!bridge.updateConfig(badCfg));
+
+        // Search token validation via core
+        const auto validTok = bridge.validateSearchToken(QStringLiteral("org:kde"));
+        QVERIFY(validTok.value(QStringLiteral("ok")).toBool());
+        QCOMPARE(validTok.value(QStringLiteral("canonical")).toString(), QStringLiteral("org:kde"));
+
+        const auto invalidTok = bridge.validateSearchToken(QStringLiteral("bogus:value"));
+        QVERIFY(!invalidTok.value(QStringLiteral("ok")).toBool());
+        QVERIFY(!invalidTok.value(QStringLiteral("error")).toString().isEmpty());
+
+        // Reset settings restores defaults cleanly
+        QVERIFY(bridge.resetSettings());
+        QCOMPARE(bridge.config().value(QStringLiteral("settings")).toMap().value(QStringLiteral("fetchIntervalMs")).toInt(), 60000);
+    }
+
+    void testEndToEndMockServerModelsAndErrorHandling() {
+        DemoMockServer server;
+        QVERIFY(server.start());
+
+        CoreBridge bridge;
+        QJsonObject initCfg{
+            {QStringLiteral("inMemoryStorage"), true},
+            {QStringLiteral("inMemoryCredentials"), true},
+            {QStringLiteral("enableBackgroundScheduler"), false},
+        };
+        QVERIFY(bridge.initialize(initCfg));
+
+        QSignalSpy startedSpy(&bridge, &CoreBridge::engineStarted);
+        bridge.start();
+        QTRY_VERIFY_WITH_TIMEOUT(startedSpy.count() >= 1, 5000);
+
+        // Strict error handling: invalid empty token must emit accountOperationError
+        QSignalSpy errSpy(&bridge, &CoreBridge::accountOperationError);
+        bridge.addAccountPat(QStringLiteral("gitlab"), server.baseUrl(), QStringLiteral(""));
+        QTRY_VERIFY_WITH_TIMEOUT(errSpy.count() >= 1, 5000);
+
+        // Enroll real GitLab, Sentry, Gotify, and public Feed accounts against local mock server
+        QSignalSpy addedSpy(&bridge, &CoreBridge::accountAdded);
+        bridge.addAccountPat(QStringLiteral("gitlab"), server.baseUrl(), QStringLiteral("glpat-test-token-123456"));
+        QTRY_VERIFY_WITH_TIMEOUT(addedSpy.count() == 1, 5000);
+
+        bridge.addAccountPat(QStringLiteral("sentry"), server.baseUrl(), QStringLiteral("sntrys-test-token-123456"));
+        QTRY_VERIFY_WITH_TIMEOUT(addedSpy.count() == 2, 5000);
+
+        bridge.addAccountPat(QStringLiteral("gotify"), server.baseUrl() + QStringLiteral("/gotify"), QStringLiteral("C_test_gotify_token"));
+        QTRY_VERIFY_WITH_TIMEOUT(addedSpy.count() == 3, 5000);
+
+        bridge.addAccountPublic(QStringLiteral("feed"), server.baseUrl() + QStringLiteral("/feed.xml"));
+        QTRY_VERIFY_WITH_TIMEOUT(addedSpy.count() == 4, 5000);
+
+        QCOMPARE(bridge.accounts()->rowCount(), 4);
+
+        // Real sync populates NotificationListModel with group roles & Account capabilities
+        QSignalSpy syncSpy(&bridge, &CoreBridge::syncCompleted);
+        bridge.refresh(true);
+        QTRY_VERIFY_WITH_TIMEOUT(syncSpy.count() >= 1, 10000);
+        QVERIFY(syncSpy.first().first().toBool());
+
+        QVERIFY(bridge.notifications()->rowCount() >= 8);
+        QVERIFY(bridge.containers()->rowCount() >= 4);
+        QVERIFY(bridge.unreadCount() >= 8);
+
+        // Verify group roles and joined capabilities on NotificationListModel rows
+        bool sawSentryResolve = false;
+        bool sawGotifyDelete = false;
+        for (int i = 0; i < bridge.notifications()->rowCount(); ++i) {
+            const auto row = bridge.notifications()->get(i);
+            QVERIFY(!row.value(QStringLiteral("groupTitle")).toString().isEmpty());
+            QVERIFY(!row.value(QStringLiteral("groupKey")).toString().isEmpty());
+            const auto grp = bridge.notifications()->groupInfoForTitle(row.value(QStringLiteral("groupTitle")).toString());
+            QVERIFY(!grp.isEmpty());
+
+            const QString forge = row.value(QStringLiteral("forge")).toString();
+            if (forge == QStringLiteral("sentry")) {
+                QVERIFY(row.value(QStringLiteral("canResolve")).toBool());
+                QCOMPARE(row.value(QStringLiteral("doneSemantics")).toString(), QStringLiteral("local_dismiss"));
+                sawSentryResolve = true;
+            }
+            if (forge == QStringLiteral("gotify")) {
+                QCOMPARE(row.value(QStringLiteral("doneSemantics")).toString(), QStringLiteral("delete_remote"));
+                sawGotifyDelete = true;
+            }
+        }
+        QVERIFY(sawSentryResolve);
+        QVERIFY(sawGotifyDelete);
+
+        // Verify Smart View filtering delegates cleanly to Rust core
+        bridge.setActiveCategory(QStringLiteral("alerts"));
+        QVERIFY(bridge.notifications()->rowCount() >= 2);
+        bridge.setActiveCategory(QStringLiteral("feeds"));
+        QVERIFY(bridge.notifications()->rowCount() >= 2);
+        bridge.clearFilters();
+
+        // Network & sleep hooks update status reactively
+        bridge.notifyNetworkChange(false);
+        bridge.refreshSnapshotSync();
+        QVERIFY(!bridge.isOnline());
+        QCOMPARE(bridge.status(), QStringLiteral("offline"));
+        bridge.notifyNetworkChange(true);
+        bridge.notifySystemSleep();
+        bridge.refreshSnapshotSync();
+        QVERIFY(bridge.isPaused());
+        bridge.notifySystemWake();
+        bridge.refreshSnapshotSync();
+        QVERIFY(!bridge.isPaused());
+    }
+
+    void testI18nLanguageSwitching() {
+        I18nHelper i18n;
+        i18n.setLanguage(QStringLiteral("en"));
+        QCOMPARE(i18n.trKey(QStringLiteral("settings")), QStringLiteral("Settings"));
+
+        i18n.setLanguage(QStringLiteral("zh-Hans"));
+        QCOMPARE(i18n.trKey(QStringLiteral("settings")), QStringLiteral("设置"));
+    }
+};
+
+QTEST_MAIN(CoreBridgeTest)
+#include "test_core_bridge.moc"

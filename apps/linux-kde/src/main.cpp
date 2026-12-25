@@ -1,0 +1,189 @@
+#include "core/CoreBridge.h"
+#include "demo/ScreenshotRunner.h"
+#include "platform/I18nHelper.h"
+#include "platform/NotificationController.h"
+#include "platform/SystemMonitor.h"
+#include "platform/ThemeController.h"
+#include "platform/TrayController.h"
+
+#include <KAboutData>
+#include <KIconTheme>
+#include <KLocalizedString>
+
+#include <QApplication>
+#include <QCommandLineOption>
+#include <QCommandLineParser>
+#include <QIcon>
+#include <QJsonObject>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QWindow>
+
+#include <cstdio>
+
+int main(int argc, char *argv[]) {
+    // CRITICAL KF6 startup order: initialize KDE icon theme BEFORE constructing QApplication
+    KIconTheme::initTheme();
+
+    // Must be QApplication (not QGuiApplication) so Breeze QStyle & QMenu render natively
+    QApplication app(argc, argv);
+
+    KLocalizedString::setApplicationDomain(QByteArrayLiteral("forgecue-kde"));
+
+    QApplication::setStyle(QStringLiteral("breeze"));
+    if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) {
+        QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
+    }
+
+    KAboutData aboutData(
+        QStringLiteral("forgecue-kde"),
+        i18n("ForgeCue"),
+        QStringLiteral("0.4.2"),
+        i18n("Unified native developer notification hub for KDE Plasma"),
+        KAboutLicense::MIT,
+        i18n("© 2026 ForgeCue Contributors (upstream Gitify attribution)"),
+        i18n("Monitors Git forges, issue trackers, observability alerts, push relays, and feeds."),
+        QStringLiteral("https://github.com/forgecue/forgecue")
+    );
+    aboutData.setOrganizationDomain(QByteArrayLiteral("forgecue.org"));
+    aboutData.setDesktopFileName(QStringLiteral("org.forgecue.kde"));
+    KAboutData::setApplicationData(aboutData);
+
+    QApplication::setApplicationName(QStringLiteral("forgecue-kde"));
+    QApplication::setApplicationDisplayName(QStringLiteral("ForgeCue"));
+    QApplication::setApplicationVersion(QStringLiteral("0.4.2"));
+    QApplication::setOrganizationDomain(QStringLiteral("forgecue.org"));
+    QApplication::setDesktopFileName(QStringLiteral("org.forgecue.kde"));
+    QApplication::setWindowIcon(QIcon::fromTheme(
+        QStringLiteral("org.forgecue.kde"),
+        QIcon(QStringLiteral(":/qt/qml/io/forgecue/kde/data/icons/hicolor/scalable/apps/org.forgecue.kde.svg"))
+    ));
+
+    QCommandLineParser parser;
+    aboutData.setupCommandLine(&parser);
+    QCommandLineOption screenshotOption(
+        QStringLiteral("screenshot-demo"),
+        QStringLiteral("Run real-engine demo server and capture Breeze QA screenshots to <dir>."),
+        QStringLiteral("dir")
+    );
+    QCommandLineOption inMemoryOption(
+        QStringLiteral("in-memory"),
+        QStringLiteral("Use ephemeral in-memory storage and credentials.")
+    );
+    parser.addOption(screenshotOption);
+    parser.addOption(inMemoryOption);
+    parser.process(app);
+    aboutData.processCommandLine(&parser);
+
+    const bool screenshotDemo = parser.isSet(screenshotOption);
+    const bool inMemory = screenshotDemo || parser.isSet(inMemoryOption);
+
+    forgecue::CoreBridge bridge;
+    QJsonObject engineCfg;
+    engineCfg.insert(QStringLiteral("inMemoryStorage"), inMemory);
+    engineCfg.insert(QStringLiteral("inMemoryCredentials"), inMemory);
+    engineCfg.insert(QStringLiteral("enableBackgroundScheduler"), !screenshotDemo);
+
+    if (!bridge.initialize(engineCfg)) {
+        std::fprintf(stderr, "Failed to initialize ForgeCue core engine: %s\n",
+                     qPrintable(bridge.lastInitError()));
+        return 1;
+    }
+
+    forgecue::ThemeController themeController;
+    forgecue::I18nHelper i18nHelper;
+
+    // Apply persisted theme & language preferences from core config
+    auto syncAppearanceFromConfig = [&]() {
+        const auto ui = bridge.config().value(QStringLiteral("ui")).toMap();
+        if (!screenshotDemo) {
+            themeController.applyTheme(ui.value(QStringLiteral("theme"), QStringLiteral("SYSTEM")).toString());
+        }
+        i18nHelper.setLanguage(ui.value(QStringLiteral("language")).toString());
+    };
+    QObject::connect(&bridge, &forgecue::CoreBridge::configChanged, &app, syncAppearanceFromConfig);
+    syncAppearanceFromConfig();
+
+    forgecue::NotificationController notifController(&bridge);
+    notifController.setEnabled(!screenshotDemo);
+
+    forgecue::SystemMonitor systemMonitor(&bridge);
+
+    std::unique_ptr<forgecue::TrayController> trayController;
+    if (!screenshotDemo) {
+        trayController = std::make_unique<forgecue::TrayController>(&bridge);
+    }
+
+    qmlRegisterUncreatableType<forgecue::CoreBridge>(
+        "io.forgecue.kde", 1, 0, "CoreBridge", QStringLiteral("CoreBridge is provided by context")
+    );
+    qmlRegisterUncreatableType<forgecue::NotificationListModel>(
+        "io.forgecue.kde", 1, 0, "NotificationListModel", QStringLiteral("Model owned by CoreBridge")
+    );
+    qmlRegisterUncreatableType<forgecue::AccountListModel>(
+        "io.forgecue.kde", 1, 0, "AccountListModel", QStringLiteral("Model owned by CoreBridge")
+    );
+    qmlRegisterUncreatableType<forgecue::ProviderListModel>(
+        "io.forgecue.kde", 1, 0, "ProviderListModel", QStringLiteral("Model owned by CoreBridge")
+    );
+    qmlRegisterUncreatableType<forgecue::ContainerListModel>(
+        "io.forgecue.kde", 1, 0, "ContainerListModel", QStringLiteral("Model owned by CoreBridge")
+    );
+
+    QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("Core"), &bridge);
+    engine.rootContext()->setContextProperty(QStringLiteral("ThemeCtrl"), &themeController);
+    engine.rootContext()->setContextProperty(QStringLiteral("I18n"), &i18nHelper);
+    engine.rootContext()->setContextProperty(QStringLiteral("DemoMode"), screenshotDemo);
+
+    QObject::connect(
+        &engine,
+        &QQmlApplicationEngine::objectCreationFailed,
+        &app,
+        []() { QCoreApplication::exit(1); },
+        Qt::QueuedConnection
+    );
+
+    engine.loadFromModule(QStringLiteral("io.forgecue.kde"), QStringLiteral("Main"));
+
+    if (engine.rootObjects().isEmpty()) {
+        return 1;
+    }
+
+    auto *mainWindow = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+
+    if (trayController && mainWindow != nullptr) {
+        trayController->attachWindow(mainWindow);
+        QObject::connect(trayController.get(), &forgecue::TrayController::showWindowRequested, mainWindow, [mainWindow, &bridge]() {
+            mainWindow->show();
+            mainWindow->raise();
+            mainWindow->requestActivate();
+            bridge.notifyWindowFocused();
+        });
+        QObject::connect(trayController.get(), &forgecue::TrayController::settingsRequested, mainWindow, [mainWindow]() {
+            mainWindow->show();
+            mainWindow->raise();
+            mainWindow->requestActivate();
+            QMetaObject::invokeMethod(mainWindow, "openSettings");
+        });
+        QObject::connect(trayController.get(), &forgecue::TrayController::quitRequested, &app, &QCoreApplication::quit);
+    }
+
+    std::unique_ptr<forgecue::ScreenshotRunner> screenshotRunner;
+    if (screenshotDemo) {
+        screenshotRunner = std::make_unique<forgecue::ScreenshotRunner>(
+            &bridge,
+            &themeController,
+            mainWindow,
+            parser.value(screenshotOption)
+        );
+        screenshotRunner->start();
+    } else {
+        bridge.start();
+    }
+
+    const int rc = app.exec();
+    return rc;
+}
