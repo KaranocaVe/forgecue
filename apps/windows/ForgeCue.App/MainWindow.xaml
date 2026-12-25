@@ -1,0 +1,194 @@
+<Window
+    x:Class="ForgeCue.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="ForgeCue">
+
+    <Window.SystemBackdrop>
+        <MicaBackdrop Kind="Base" />
+    </Window.SystemBackdrop>
+
+    <Grid x:Name="ShellRootGrid" Background="Transparent">
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="K" Modifiers="Control" Invoked="SearchAccelerator_Invoked" />
+            <KeyboardAccelerator Key="R" Modifiers="Control" Invoked="RefreshAccelerator_Invoked" />
+        </Grid.KeyboardAccelerators>
+
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Native Windows 11 TitleBar (Windows App SDK 1.8) -->
+        <TitleBar
+            x:Name="AppTitleBar"
+            Grid.Row="0"
+            Title="ForgeCue"
+            IsPaneToggleButtonVisible="True"
+            IsBackButtonVisible="False"
+            PaneToggleRequested="AppTitleBar_PaneToggleRequested">
+            <TitleBar.IconSource>
+                <ImageIconSource ImageSource="ms-appx:///Assets/ForgeCue-48.png" />
+            </TitleBar.IconSource>
+
+            <TitleBar.Content>
+                <AutoSuggestBox
+                    x:Name="TitleSearchBox"
+                    MaxWidth="420"
+                    MinWidth="240"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Center"
+                    QueryIcon="Find"
+                    PlaceholderText="Search notifications, repos, authors (Ctrl+K)"
+                    TextChanged="TitleSearchBox_TextChanged"
+                    QuerySubmitted="TitleSearchBox_QuerySubmitted" />
+            </TitleBar.Content>
+
+            <TitleBar.RightHeader>
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,8,0">
+                    <Border
+                        x:Name="SyncStatusPill"
+                        Padding="9,4"
+                        CornerRadius="12"
+                        Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                        VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <ProgressRing
+                                x:Name="SyncProgressRing"
+                                Width="12"
+                                Height="12"
+                                IsActive="False"
+                                Visibility="Collapsed" />
+                            <Ellipse
+                                x:Name="SyncStatusDot"
+                                Width="7"
+                                Height="7"
+                                Fill="{ThemeResource SystemFillColorSuccessBrush}"
+                                VerticalAlignment="Center" />
+                            <TextBlock
+                                x:Name="SyncStatusText"
+                                Text="Up to date"
+                                FontSize="11.5"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+
+                    <Button
+                        x:Name="TitleRefreshButton"
+                        Padding="7,5"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Click="TitleRefreshButton_Click"
+                        ToolTipService.ToolTip="Refresh now (Ctrl+R)">
+                        <FontIcon Glyph="&#xE72C;" FontSize="13" />
+                    </Button>
+                </StackPanel>
+            </TitleBar.RightHeader>
+        </TitleBar>
+
+        <!-- Fluent 2 Mica NavigationView + Elevated Content Layer -->
+        <NavigationView
+            x:Name="NavView"
+            Grid.Row="1"
+            Background="Transparent"
+            PaneDisplayMode="Left"
+            OpenPaneLength="260"
+            CompactPaneLength="48"
+            IsPaneToggleButtonVisible="False"
+            IsBackButtonVisible="Collapsed"
+            IsSettingsVisible="True"
+            SelectionChanged="NavView_SelectionChanged"
+            ItemInvoked="NavView_ItemInvoked">
+
+            <NavigationView.MenuItems>
+                <NavigationViewItem x:Name="NavAllItem" Content="All Inbox" Tag="category:all" IsSelected="True">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE715;" />
+                    </NavigationViewItem.Icon>
+                    <NavigationViewItem.InfoBadge>
+                        <InfoBadge x:Name="BadgeAll" Style="{ThemeResource AttentionValueInfoBadgeStyle}" Visibility="Collapsed" />
+                    </NavigationViewItem.InfoBadge>
+                </NavigationViewItem>
+
+                <NavigationViewItem x:Name="NavUnreadItem" Content="Unread" Tag="category:unread">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE8C3;" />
+                    </NavigationViewItem.Icon>
+                    <NavigationViewItem.InfoBadge>
+                        <InfoBadge x:Name="BadgeUnread" Style="{ThemeResource AttentionValueInfoBadgeStyle}" Visibility="Collapsed" />
+                    </NavigationViewItem.InfoBadge>
+                </NavigationViewItem>
+
+                <NavigationViewItem x:Name="NavReviewsItem" Content="Reviews" Tag="category:reviews">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE8AB;" />
+                    </NavigationViewItem.Icon>
+                    <NavigationViewItem.InfoBadge>
+                        <InfoBadge x:Name="BadgeReviews" Style="{ThemeResource AttentionValueInfoBadgeStyle}" Visibility="Collapsed" />
+                    </NavigationViewItem.InfoBadge>
+                </NavigationViewItem>
+
+                <NavigationViewItem x:Name="NavMentionsItem" Content="Mentions" Tag="category:mentions">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE910;" />
+                    </NavigationViewItem.Icon>
+                    <NavigationViewItem.InfoBadge>
+                        <InfoBadge x:Name="BadgeMentions" Style="{ThemeResource AttentionValueInfoBadgeStyle}" Visibility="Collapsed" />
+                    </NavigationViewItem.InfoBadge>
+                </NavigationViewItem>
+
+                <NavigationViewItem x:Name="NavAlertsItem" Content="Alerts" Tag="category:alerts">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE7BA;" />
+                    </NavigationViewItem.Icon>
+                    <NavigationViewItem.InfoBadge>
+                        <InfoBadge x:Name="BadgeAlerts" Style="{ThemeResource CriticalValueInfoBadgeStyle}" Visibility="Collapsed" />
+                    </NavigationViewItem.InfoBadge>
+                </NavigationViewItem>
+
+                <NavigationViewItem x:Name="NavTasksItem" Content="Tasks" Tag="category:tasks">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE73A;" />
+                    </NavigationViewItem.Icon>
+                    <NavigationViewItem.InfoBadge>
+                        <InfoBadge x:Name="BadgeTasks" Style="{ThemeResource AttentionValueInfoBadgeStyle}" Visibility="Collapsed" />
+                    </NavigationViewItem.InfoBadge>
+                </NavigationViewItem>
+
+                <NavigationViewItem x:Name="NavFeedsItem" Content="Feeds" Tag="category:feeds">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE7F4;" />
+                    </NavigationViewItem.Icon>
+                    <NavigationViewItem.InfoBadge>
+                        <InfoBadge x:Name="BadgeFeeds" Style="{ThemeResource AttentionValueInfoBadgeStyle}" Visibility="Collapsed" />
+                    </NavigationViewItem.InfoBadge>
+                </NavigationViewItem>
+
+                <NavigationViewItemHeader x:Name="AccountsNavHeader" Content="Accounts" />
+                <NavigationViewItemHeader x:Name="SourcesNavHeader" Content="Sources" />
+            </NavigationView.MenuItems>
+
+            <NavigationView.FooterMenuItems>
+                <NavigationViewItem
+                    x:Name="AddAccountNavItem"
+                    Content="Add Account"
+                    Tag="action:add_account"
+                    SelectsOnInvoked="False">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE710;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.FooterMenuItems>
+
+            <!-- Elevated Fluent 2 Content Surface -->
+            <Border
+                Background="{ThemeResource LayerFillColorDefaultBrush}"
+                CornerRadius="8,0,0,0"
+                BorderThickness="1,1,0,0"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                <Frame x:Name="ContentFrame" />
+            </Border>
+        </NavigationView>
+    </Grid>
+</Window>

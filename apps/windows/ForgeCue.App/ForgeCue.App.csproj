@@ -1,0 +1,77 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.22621.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <RootNamespace>ForgeCue.App</RootNamespace>
+    <AssemblyName>ForgeCue</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\ForgeCue.ico</ApplicationIcon>
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <PublishProfile>win-$(Platform).pubxml</PublishProfile>
+    <UseWinUI>true</UseWinUI>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>12.0</LangVersion>
+    <DefaultLanguage>en-US</DefaultLanguage>
+    <EnableDefaultPageItems>true</EnableDefaultPageItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.9457" />
+    <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
+    <PackageReference Include="CommunityToolkit.WinUI.Controls.Primitives" Version="8.2.251219" />
+    <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.382">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ForgeCue.Core\ForgeCue.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="Assets\ForgeCue.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="Assets\ForgeCue-48.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="Assets\ForgeCue-256.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+
+  <!-- Stage forgecue_cabi.dll alongside ForgeCue.exe from explicit env var, staged native dir, or cargo target -->
+  <PropertyGroup>
+    <_AppCabiDllPath Condition="'$(FORGECUE_CABI_DLL)' != '' and Exists('$(FORGECUE_CABI_DLL)')">$(FORGECUE_CABI_DLL)</_AppCabiDllPath>
+    <_AppCabiDllPath Condition="'$(_AppCabiDllPath)' == '' and '$(FORGECUE_CABI_DIR)' != '' and Exists('$(FORGECUE_CABI_DIR)\forgecue_cabi.dll')">$(FORGECUE_CABI_DIR)\forgecue_cabi.dll</_AppCabiDllPath>
+    <_AppCabiDllPath Condition="'$(_AppCabiDllPath)' == '' and '$(RuntimeIdentifier)' != '' and Exists('$(MSBuildThisFileDirectory)..\native\$(RuntimeIdentifier)\forgecue_cabi.dll')">$(MSBuildThisFileDirectory)..\native\$(RuntimeIdentifier)\forgecue_cabi.dll</_AppCabiDllPath>
+    <_AppCabiDllPath Condition="'$(_AppCabiDllPath)' == '' and '$(Platform)' == 'ARM64' and Exists('$(MSBuildThisFileDirectory)..\native\win-arm64\forgecue_cabi.dll')">$(MSBuildThisFileDirectory)..\native\win-arm64\forgecue_cabi.dll</_AppCabiDllPath>
+    <_AppCabiDllPath Condition="'$(_AppCabiDllPath)' == '' and '$(Platform)' == 'x64' and Exists('$(MSBuildThisFileDirectory)..\native\win-x64\forgecue_cabi.dll')">$(MSBuildThisFileDirectory)..\native\win-x64\forgecue_cabi.dll</_AppCabiDllPath>
+    <_AppCabiDllPath Condition="'$(_AppCabiDllPath)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\..\target\release\forgecue_cabi.dll')">$(MSBuildThisFileDirectory)..\..\..\target\release\forgecue_cabi.dll</_AppCabiDllPath>
+    <_AppCabiDllPath Condition="'$(_AppCabiDllPath)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\..\target\debug\forgecue_cabi.dll')">$(MSBuildThisFileDirectory)..\..\..\target\debug\forgecue_cabi.dll</_AppCabiDllPath>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(_AppCabiDllPath)' != ''">
+    <Content Include="$(_AppCabiDllPath)" Link="forgecue_cabi.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Manifest Include="$(ApplicationManifest)" />
+  </ItemGroup>
+</Project>

@@ -19,6 +19,7 @@ DerivedData/
 *.dSYM.zip
 *.dmg
 *.app
+!apps/windows/ForgeCue.App/
 *.xcframework/
 bindings/swift/Sources/ForgeCueFFI/Generated/
 bindings/swift/Sources/ForgeCueFFI/libforgecue_ffi.*

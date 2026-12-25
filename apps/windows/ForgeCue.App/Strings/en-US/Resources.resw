@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+              <xsd:attribute name="type" type="xsd:string" />
+              <xsd:attribute name="mimetype" type="xsd:string" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="resheader">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+
+  <data name="AppTitle" xml:space="preserve"><value>ForgeCue</value></data>
+  <data name="SearchPlaceholder" xml:space="preserve"><value>Search notifications, repos, authors (Ctrl+K)</value></data>
+  <data name="Nav_All" xml:space="preserve"><value>All Inbox</value></data>
+  <data name="Nav_Unread" xml:space="preserve"><value>Unread</value></data>
+  <data name="Nav_Reviews" xml:space="preserve"><value>Reviews</value></data>
+  <data name="Nav_Mentions" xml:space="preserve"><value>Mentions</value></data>
+  <data name="Nav_Alerts" xml:space="preserve"><value>Alerts</value></data>
+  <data name="Nav_Tasks" xml:space="preserve"><value>Tasks</value></data>
+  <data name="Nav_Feeds" xml:space="preserve"><value>Feeds</value></data>
+  <data name="Nav_AccountsHeader" xml:space="preserve"><value>Accounts</value></data>
+  <data name="Nav_SourcesHeader" xml:space="preserve"><value>Sources</value></data>
+  <data name="Nav_AddAccount" xml:space="preserve"><value>Add Account</value></data>
+  <data name="Nav_Settings" xml:space="preserve"><value>Settings</value></data>
+
+  <data name="Action_Refresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Action_GroupBy" xml:space="preserve"><value>Group</value></data>
+  <data name="Action_SortBy" xml:space="preserve"><value>Sort</value></data>
+  <data name="Action_ShowRead" xml:space="preserve"><value>Show Read</value></data>
+  <data name="Action_MarkRead" xml:space="preserve"><value>Mark as Read</value></data>
+  <data name="Action_MarkAllRead" xml:space="preserve"><value>Mark All Read</value></data>
+  <data name="Action_MarkAllDone" xml:space="preserve"><value>Mark All Done</value></data>
+  <data name="Action_MarkDone" xml:space="preserve"><value>Mark as Done</value></data>
+  <data name="Action_Dismiss" xml:space="preserve"><value>Dismiss</value></data>
+  <data name="Action_DeleteMessage" xml:space="preserve"><value>Delete Message</value></data>
+  <data name="Action_Resolve" xml:space="preserve"><value>Resolve</value></data>
+  <data name="Action_Unsubscribe" xml:space="preserve"><value>Unsubscribe</value></data>
+  <data name="Action_OpenInBrowser" xml:space="preserve"><value>Open in Browser</value></data>
+  <data name="Action_CopyLink" xml:space="preserve"><value>Copy Link</value></data>
+  <data name="Action_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Action_Retry" xml:space="preserve"><value>Retry</value></data>
+  <data name="Action_OpenSettings" xml:space="preserve"><value>Open Settings</value></data>
+  <data name="Action_OpenForgeCue" xml:space="preserve"><value>Open ForgeCue</value></data>
+  <data name="Action_Exit" xml:space="preserve"><value>Exit</value></data>
+
+  <data name="Status_Synced" xml:space="preserve"><value>Up to date</value></data>
+  <data name="Status_Syncing" xml:space="preserve"><value>Syncing…</value></data>
+  <data name="Status_Offline" xml:space="preserve"><value>Offline</value></data>
+  <data name="Status_Paused" xml:space="preserve"><value>Paused</value></data>
+  <data name="Status_Error" xml:space="preserve"><value>Sync error</value></data>
+
+  <data name="Empty_NoAccountsTitle" xml:space="preserve"><value>Connect your first source</value></data>
+  <data name="Empty_NoAccountsSubtitle" xml:space="preserve"><value>Aggregate pull requests, issues, Sentry alerts, Gotify relays, and Atom/RSS feeds in one native Windows inbox.</value></data>
+  <data name="Empty_AllCaughtUpTitle" xml:space="preserve"><value>All caught up</value></data>
+  <data name="Empty_AllCaughtUpSubtitle" xml:space="preserve"><value>No notifications match your active filters.</value></data>
+  <data name="Empty_SelectNotification" xml:space="preserve"><value>Select a notification to inspect details, CI checks, and actions.</value></data>
+
+  <data name="Confirm_DeleteGotifyTitle" xml:space="preserve"><value>Delete message from Gotify server?</value></data>
+  <data name="Confirm_DeleteGotifyBody" xml:space="preserve"><value>This permanently deletes the message on the remote Gotify server and cannot be undone.</value></data>
+  <data name="Confirm_FullResetTitle" xml:space="preserve"><value>Reset all accounts, cache, and settings?</value></data>
+  <data name="Confirm_FullResetBody" xml:space="preserve"><value>All enrolled accounts, local watermarks, and configuration preferences will be permanently cleared.</value></data>
+
+  <data name="Settings_Title" xml:space="preserve"><value>Settings</value></data>
+  <data name="Settings_General" xml:space="preserve"><value>General</value></data>
+  <data name="Settings_Notifications" xml:space="preserve"><value>Notifications</value></data>
+  <data name="Settings_Filters" xml:space="preserve"><value>Filters</value></data>
+  <data name="Settings_Accounts" xml:space="preserve"><value>Accounts</value></data>
+  <data name="Settings_Advanced" xml:space="preserve"><value>Advanced</value></data>
+
+  <data name="AddAccount_Title" xml:space="preserve"><value>Add Account or Source</value></data>
+  <data name="AddAccount_Subtitle" xml:space="preserve"><value>Choose from 15 built-in forges, issue trackers, observability queues, push relays, and feeds.</value></data>
+  <data name="LocalWatermark_Tooltip" xml:space="preserve"><value>Tracked locally via ForgeCue read watermark (resurfaces automatically on new remote activity).</value></data>
+</root>
