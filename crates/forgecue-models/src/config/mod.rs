@@ -10,8 +10,10 @@
 
 mod gitify_import;
 
+#[cfg(feature = "schema")]
 use schemars::{JsonSchema, schema_for};
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "schema")]
 use serde_json::Value;
 
 use crate::error::{CoreError, ErrorKind};
@@ -31,7 +33,9 @@ pub const MAX_FETCH_INTERVAL_MS: u64 = 3_600_000;
 pub const FETCH_INTERVAL_STEP_MS: u64 = 60_000;
 
 /// Supported UI localization languages.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub enum Language {
     #[serde(rename = "en")]
     En,
@@ -83,7 +87,9 @@ impl Language {
 }
 
 /// Visual design language (Glass leverages native Liquid Glass on macOS 26+).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum DesignLanguage {
     Classic,
@@ -92,7 +98,9 @@ pub enum DesignLanguage {
 }
 
 /// Theme preference (aligned with Gitify theme variants).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Theme {
     #[default]
@@ -107,7 +115,9 @@ pub enum Theme {
 }
 
 /// Idle menu bar / tray icon appearance.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum TrayIconAppearance {
     #[default]
@@ -117,7 +127,9 @@ pub enum TrayIconAppearance {
 }
 
 /// Link activation behavior.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum OpenPreference {
     #[default]
@@ -126,7 +138,9 @@ pub enum OpenPreference {
 }
 
 /// Automatic application update policy.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum AutomaticUpdates {
     #[default]
@@ -136,7 +150,8 @@ pub enum AutomaticUpdates {
 }
 
 /// Cross-platform synchronization and notification business settings.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "camelCase", default)]
 pub struct CrossPlatformSettings {
     /// Base polling interval in milliseconds (60,000..=3,600,000, multiple of 60,000).
@@ -179,7 +194,8 @@ impl Default for CrossPlatformSettings {
 }
 
 /// User interface presentation preferences (shared across frontends where applicable).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "camelCase", default)]
 pub struct UiPreferences {
     /// Optional explicit language override (`None` follows OS locale).
@@ -219,7 +235,8 @@ impl Default for UiPreferences {
 }
 
 /// Platform and OS integration settings (alerts, tray, shortcuts, window focus, updater).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "camelCase", default)]
 pub struct PlatformSettings {
     pub show_notifications: bool,
@@ -257,7 +274,8 @@ impl Default for PlatformSettings {
 }
 
 /// Complete portable ForgeCue configuration document persisted as `config.json`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "camelCase", default)]
 pub struct ForgeCueConfig {
     /// Optional editor JSON Schema URL hint.
@@ -285,7 +303,8 @@ impl Default for ForgeCueConfig {
 }
 
 impl ForgeCueConfig {
-    /// Generate the Draft JSON Schema for `ForgeCueConfig`.
+    /// Generate the Draft JSON Schema for `ForgeCueConfig` (requires the `schema` feature).
+    #[cfg(feature = "schema")]
     pub fn json_schema() -> Value {
         serde_json::to_value(schema_for!(Self)).unwrap_or(Value::Null)
     }
@@ -468,6 +487,7 @@ mod tests {
         assert!(warnings.iter().any(|w| w.contains("states")));
     }
 
+    #[cfg(feature = "schema")]
     #[test]
     fn generated_json_schema_validates_default_config() {
         let schema = ForgeCueConfig::json_schema();

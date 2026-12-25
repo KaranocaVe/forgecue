@@ -102,6 +102,17 @@ public struct MainInboxView: View {
                         .help(L10n.t("action.open_in_browser", language: lang))
 
                         Menu {
+                            if let selected = store.selectedNotification,
+                               store.account(for: selected.accountId)?.capabilities.remoteResolve == true
+                            {
+                                Button {
+                                    store.resolveSelectedNotification()
+                                } label: {
+                                    Label(L10n.t("action.resolve_remote", language: lang), systemImage: "checkmark.shield")
+                                }
+                                Divider()
+                            }
+
                             Button {
                                 store.copySelectedNotificationLink()
                             } label: {
@@ -186,12 +197,13 @@ public struct MainInboxView: View {
         case .unread: return L10n.t("sidebar.unread", language: lang)
         case .reviewRequests: return L10n.t("sidebar.review_requests", language: lang)
         case .mentions: return L10n.t("sidebar.mentions", language: lang)
-        case .assigned: return L10n.t("sidebar.assigned", language: lang)
         case .alerts: return L10n.t("sidebar.alerts", language: lang)
+        case .tasks: return L10n.t("sidebar.tasks", language: lang)
+        case .feeds: return L10n.t("sidebar.feeds", language: lang)
         case .account(let aid):
             return store.account(for: aid).map { "@\($0.login)" } ?? L10n.t("settings.pane.accounts", language: lang)
-        case .repository(let repo):
-            return repo
+        case .container(_, let fullName):
+            return fullName
         }
     }
 
@@ -249,28 +261,39 @@ public struct MainInboxView: View {
                     }
 
                     SidebarSmartTile(
-                        title: L10n.t("sidebar.assigned", language: lang),
-                        symbolName: "person.badge.checkmark",
-                        tint: .green,
-                        count: store.assignedCount,
-                        isSelected: store.sidebarSelection == .assigned
-                    ) {
-                        store.sidebarSelection = .assigned
-                    }
-
-                    SidebarSmartTile(
                         title: L10n.t("sidebar.alerts", language: lang),
-                        symbolName: "exclamationmark.triangle.fill",
+                        symbolName: "exclamationmark.shield.fill",
                         tint: .red,
                         count: store.alertsCount,
                         isSelected: store.sidebarSelection == .alerts
                     ) {
                         store.sidebarSelection = .alerts
                     }
+
+                    SidebarSmartTile(
+                        title: L10n.t("sidebar.tasks", language: lang),
+                        symbolName: "checklist",
+                        tint: .teal,
+                        count: store.tasksCount,
+                        isSelected: store.sidebarSelection == .tasks
+                    ) {
+                        store.sidebarSelection = .tasks
+                    }
                 }
-                .listRowInsets(EdgeInsets(top: 6, leading: 2, bottom: 10, trailing: 2))
+                .listRowInsets(EdgeInsets(top: 6, leading: 2, bottom: 8, trailing: 2))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
+
+                HStack(spacing: 9) {
+                    SidebarListIconCircle(
+                        symbolName: "dot.radiowaves.up.forward",
+                        tint: .green
+                    )
+                    Text(L10n.t("sidebar.feeds", language: lang))
+                        .lineLimit(1)
+                }
+                .badge(store.feedsCount)
+                .tag(SidebarDestination.feeds)
             }
 
             if !store.snapshot.accounts.isEmpty {
@@ -284,7 +307,7 @@ public struct MainInboxView: View {
                                 symbolName: hasIssue
                                     ? "exclamationmark.triangle.fill"
                                     : PresentationMapping.forgeSymbol(account.forge),
-                                tint: hasIssue ? .orange : .blue
+                                tint: hasIssue ? .orange : PresentationMapping.forgeTint(account.forge)
                             )
                             Text("@\(account.login)")
                                 .lineLimit(1)
@@ -296,22 +319,22 @@ public struct MainInboxView: View {
                 }
             }
 
-            let repos = store.availableRepositories
-            if !repos.isEmpty {
-                Section(L10n.t("sidebar.section.repositories", language: lang)) {
-                    ForEach(repos, id: \.name) { entry in
+            let containers = store.availableContainers
+            if !containers.isEmpty {
+                Section(L10n.t("sidebar.section.containers", language: lang)) {
+                    ForEach(containers, id: \.self) { entry in
                         HStack(spacing: 9) {
                             SidebarListIconCircle(
-                                symbolName: "folder.fill",
-                                tint: PresentationMapping.avatarTint(for: entry.name)
+                                symbolName: PresentationMapping.containerSymbol(entry.containerKind),
+                                tint: PresentationMapping.avatarTint(for: entry.fullName)
                             )
-                            Text(entry.name)
+                            Text(entry.displayName)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                         }
-                        .help(entry.name)
-                        .badge(entry.count)
-                        .tag(SidebarDestination.repository(entry.name))
+                        .help(entry.fullName)
+                        .badge(Int(entry.totalCount))
+                        .tag(SidebarDestination.container(accountId: entry.accountId, fullName: entry.fullName))
                     }
                 }
             }
@@ -382,7 +405,7 @@ public struct MainInboxView: View {
             )
         } else {
             List(selection: $store.selectedNotificationKey) {
-                if store.config.ui.groupBy == "REPOSITORY" {
+                if store.config.ui.groupBy != "DATE" {
                     ForEach(store.groupedVisibleSections) { section in
                         Section {
                             ForEach(section.notifications, id: \.compositeKey) { notif in
@@ -391,7 +414,7 @@ public struct MainInboxView: View {
                                     notification: notif,
                                     account: store.account(for: notif.accountId),
                                     actionFailure: store.actionFailure(for: notif.compositeKey),
-                                    showInlineRepo: false
+                                    showInlineRepo: section.groupBy != "REPOSITORY"
                                 )
                                 .tag(notif.compositeKey)
                             }
@@ -423,18 +446,45 @@ public struct MainInboxView: View {
         }
     }
 
+    private func sectionDisplayTitle(_ section: RepoNotificationSection, lang: AppLanguage) -> String {
+        switch section.groupBy {
+        case "URGENCY":
+            return L10n.urgencyLabel(section.repoFullName, language: lang)
+        case "SOURCE_CATEGORY":
+            if let cat = section.sourceCategory {
+                return L10n.sourceCategoryTitle(cat, language: lang)
+            }
+            return section.repoFullName
+        case "ACCOUNT":
+            if let aid = section.accountId, let acct = store.account(for: aid) {
+                return "@\(acct.login)"
+            }
+            return section.repoFullName
+        default:
+            return section.repoFullName
+        }
+    }
+
     private func mainRepoSectionHeader(section: RepoNotificationSection, lang: AppLanguage) -> some View {
-        let account = store.account(for: section.accountId)
-        let hasUnread = section.notifications.contains(where: \.unread)
+        let account = section.accountId.flatMap { store.account(for: $0) }
+        let hasUnread = section.unreadCount > 0
         let isHovered = (hoveredRepoSectionId == section.id)
+        let supportsRepoActions = (section.groupBy == "REPOSITORY" && section.accountId != nil)
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Text(section.repoFullName)
+                Text(sectionDisplayTitle(section, lang: lang))
                     .font(.system(size: 13.5, weight: .bold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+
+                if let subtitle = section.subtitle, !subtitle.isEmpty, section.groupBy != "REPOSITORY" {
+                    Text("· \(subtitle)")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
 
                 Text("\(section.notifications.count)")
                     .font(.callout.weight(.medium).monospacedDigit())
@@ -442,7 +492,7 @@ public struct MainInboxView: View {
 
                 Spacer(minLength: 6)
 
-                if hasUnread {
+                if hasUnread, supportsRepoActions, let aid = section.accountId {
                     HStack(spacing: 1) {
                         if account?.capabilities.markAsDone == true {
                             CompactHoverIconButton(
@@ -453,7 +503,7 @@ public struct MainInboxView: View {
                             ) {
                                 Task {
                                     await store.markRepository(
-                                        accountId: section.accountId,
+                                        accountId: aid,
                                         repoFullName: section.repoFullName,
                                         asDone: true
                                     )
@@ -468,7 +518,7 @@ public struct MainInboxView: View {
                         ) {
                             Task {
                                 await store.markRepository(
-                                    accountId: section.accountId,
+                                    accountId: aid,
                                     repoFullName: section.repoFullName,
                                     asDone: false
                                 )
@@ -493,12 +543,12 @@ public struct MainInboxView: View {
             hoveredRepoSectionId = hovering ? section.id : (hoveredRepoSectionId == section.id ? nil : hoveredRepoSectionId)
         }
         .contextMenu {
-            if hasUnread {
+            if hasUnread, supportsRepoActions, let aid = section.accountId {
                 if account?.capabilities.markAsDone == true {
                     Button {
                         Task {
                             await store.markRepository(
-                                accountId: section.accountId,
+                                accountId: aid,
                                 repoFullName: section.repoFullName,
                                 asDone: true
                             )
@@ -511,7 +561,7 @@ public struct MainInboxView: View {
                 Button {
                     Task {
                         await store.markRepository(
-                            accountId: section.accountId,
+                            accountId: aid,
                             repoFullName: section.repoFullName,
                             asDone: false
                         )

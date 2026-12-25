@@ -1,7 +1,7 @@
 import ForgeCueFFI
 import SwiftUI
 
-/// Serene macOS 26/27 modal sheet for enrolling a GitHub, GitLab, Gitea/Forgejo, or Bitbucket account.
+/// Descriptor-driven macOS sheet for enrolling any of ForgeCue's 15 built-in notification sources.
 public struct AddAccountSheet: View {
     @Bindable var store: AppStore
     @Environment(\.dismiss) private var dismiss
@@ -10,7 +10,7 @@ public struct AddAccountSheet: View {
     @State private var githubMethod: String = "pat"
     @State private var hostname: String
     @State private var token: String = ""
-    @State private var email: String = ""
+    @State private var username: String = ""
     @State private var clientId: String = ""
     @State private var fullScopes: Bool = true
     @State private var discoveredCliAccounts: [FfiGhCliAccount] = []
@@ -21,16 +21,50 @@ public struct AddAccountSheet: View {
     public init(store: AppStore, initialForge: String = "github") {
         self.store = store
         self._selectedForge = State(initialValue: initialForge)
-        self._hostname = State(initialValue: Self.defaultHost(for: initialForge))
+        let defaultHost = store.provider(for: initialForge)?.defaultHostname ?? ""
+        self._hostname = State(initialValue: defaultHost)
     }
 
-    private static func defaultHost(for forge: String) -> String {
-        switch forge {
-        case "github": return "github.com"
-        case "gitlab": return "gitlab.com"
-        case "bitbucket": return "bitbucket.org"
-        default: return ""
+    private var selectedProvider: FfiProviderDescriptor? {
+        store.provider(for: selectedForge)
+    }
+
+    private var groupedCategories: [(category: String, providers: [FfiProviderDescriptor])] {
+        var order: [String] = []
+        var grouped: [String: [FfiProviderDescriptor]] = [:]
+        for p in store.providers {
+            if grouped[p.category] == nil {
+                order.append(p.category)
+            }
+            grouped[p.category, default: []].append(p)
         }
+        return order.compactMap { cat in
+            guard let items = grouped[cat], !items.isEmpty else { return nil }
+            return (cat, items)
+        }
+    }
+
+    private var requiresToken: Bool {
+        selectedProvider?.credentialRequirement != "optional"
+    }
+
+    private var showsUsernameField: Bool {
+        guard let req = selectedProvider?.credentialRequirement else { return false }
+        return req == "basic_required" || req == "token_with_optional_username" || req == "optional"
+    }
+
+    private var requiresUsername: Bool {
+        selectedProvider?.credentialRequirement == "basic_required"
+    }
+
+    private var canSubmitPat: Bool {
+        let hasHost = (selectedProvider?.hostnameEditable == false)
+            || !hostname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasToken = !requiresToken
+            || !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasUser = !requiresUsername
+            || !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return !isSubmitting && hasHost && hasToken && hasUser
     }
 
     public var body: some View {
@@ -54,23 +88,6 @@ public struct AddAccountSheet: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-
-                Picker(L10n.t("accounts.field.forge", language: lang), selection: $selectedForge) {
-                    Text("GitHub").tag("github")
-                    Text("GitLab").tag("gitlab")
-                    Text("Gitea / Forgejo").tag("gitea")
-                    Text("Bitbucket").tag("bitbucket")
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .padding(.top, 4)
-                .onChange(of: selectedForge) { _, newValue in
-                    pendingTask?.cancel()
-                    hostname = Self.defaultHost(for: newValue)
-                    errorMessage = nil
-                    discoveredCliAccounts = []
-                    store.cancelDeviceFlow()
-                }
             }
             .padding(.horizontal, 24)
             .padding(.top, 22)
@@ -79,12 +96,47 @@ public struct AddAccountSheet: View {
             Divider()
 
             Form {
-                if selectedForge == "github" {
+                Section(L10n.t("accounts.field.forge", language: lang)) {
+                    Picker(L10n.t("accounts.field.forge", language: lang), selection: $selectedForge) {
+                        ForEach(groupedCategories, id: \.category) { group in
+                            Section(L10n.sourceCategoryTitle(group.category, language: lang)) {
+                                ForEach(group.providers, id: \.id) { provider in
+                                    Text(provider.displayName).tag(provider.id)
+                                }
+                            }
+                        }
+                    }
+                    .onChange(of: selectedForge) { _, newValue in
+                        pendingTask?.cancel()
+                        githubMethod = "pat"
+                        hostname = store.provider(for: newValue)?.defaultHostname ?? ""
+                        username = ""
+                        token = ""
+                        errorMessage = nil
+                        discoveredCliAccounts = []
+                        store.cancelDeviceFlow()
+                    }
+
+                    if selectedProvider?.readStateOwnership == "local_watermark" {
+                        Label(
+                            L10n.t("login.local_watermark_hint", language: lang),
+                            systemImage: "info.circle"
+                        )
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    }
+                }
+
+                if selectedProvider?.supportsDeviceFlow == true || selectedProvider?.supportsCliAuth == true {
                     Section {
                         Picker(L10n.t("login.section.method", language: lang), selection: $githubMethod) {
                             Text(L10n.t("login.method.pat", language: lang)).tag("pat")
-                            Text(L10n.t("login.method.device", language: lang)).tag("device")
-                            Text(L10n.t("login.method.cli", language: lang)).tag("cli")
+                            if selectedProvider?.supportsDeviceFlow == true {
+                                Text(L10n.t("login.method.device", language: lang)).tag("device")
+                            }
+                            if selectedProvider?.supportsCliAuth == true {
+                                Text(L10n.t("login.method.cli", language: lang)).tag("cli")
+                            }
                         }
                         .onChange(of: githubMethod) { _, _ in
                             pendingTask?.cancel()
@@ -94,12 +146,12 @@ public struct AddAccountSheet: View {
                     }
                 }
 
-                if selectedForge != "bitbucket" {
+                if selectedProvider?.hostnameEditable ?? true {
                     Section(L10n.t("login.section.server", language: lang)) {
                         TextField(
                             L10n.t("login.hostname", language: lang),
                             text: $hostname,
-                            prompt: Text(selectedForge == "gitea" ? "https://codeberg.org" : Self.defaultHost(for: selectedForge))
+                            prompt: Text(selectedProvider?.hostnamePlaceholder ?? "")
                         )
                     }
                 }
@@ -144,7 +196,7 @@ public struct AddAccountSheet: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 14)
         }
-        .frame(width: 480, height: 500)
+        .frame(width: 500, height: 540)
         .onDisappear {
             pendingTask?.cancel()
             store.cancelDeviceFlow()
@@ -154,18 +206,26 @@ public struct AddAccountSheet: View {
     @ViewBuilder
     private func patSection(lang: AppLanguage) -> some View {
         Section(L10n.t("login.section.credentials", language: lang)) {
-            if selectedForge == "bitbucket" {
+            if showsUsernameField {
                 TextField(
-                    L10n.t("login.email", language: lang),
-                    text: $email,
-                    prompt: Text("name@example.com")
+                    requiresUsername
+                        ? L10n.t("login.email", language: lang)
+                        : L10n.t("login.username_optional", language: lang),
+                    text: $username,
+                    prompt: Text(requiresUsername ? "name@example.com" : L10n.t("login.optional_placeholder", language: lang))
                 )
             }
 
             SecureField(
-                L10n.t("login.token", language: lang),
+                requiresToken
+                    ? L10n.t("login.token", language: lang)
+                    : L10n.t("login.token_optional", language: lang),
                 text: $token,
-                prompt: Text(L10n.t("login.token_placeholder", language: lang))
+                prompt: Text(
+                    requiresToken
+                        ? L10n.t("login.token_placeholder", language: lang)
+                        : L10n.t("login.optional_placeholder", language: lang)
+                )
             )
         }
     }
@@ -186,7 +246,7 @@ public struct AddAccountSheet: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                     HStack {
-                        Text(session.userCode)
+                        Text(session.userCode())
                             .font(.title2.monospaced().bold())
                             .textSelection(.enabled)
                         Spacer()
@@ -280,7 +340,7 @@ public struct AddAccountSheet: View {
             }
             .buttonStyle(.borderedProminent)
             .keyboardShortcut(.defaultAction)
-            .disabled(isSubmitting || token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(!canSubmitPat)
         }
     }
 
@@ -289,11 +349,14 @@ public struct AddAccountSheet: View {
         errorMessage = nil
         defer { isSubmitting = false }
         do {
+            let effectiveHost = hostname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? (selectedProvider?.defaultHostname ?? "")
+                : hostname
             try await store.addAccountPAT(
                 forge: selectedForge,
-                hostname: hostname,
+                hostname: effectiveHost,
                 token: token,
-                username: selectedForge == "bitbucket" ? email : nil
+                username: showsUsernameField ? username : nil
             )
             token = ""
             dismiss()

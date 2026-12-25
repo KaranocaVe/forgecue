@@ -39,7 +39,7 @@ fn generate_workload(count: usize, account_count: usize) -> Vec<Notification> {
     (0..count)
         .map(|i| {
             let acct_idx = i % account_count.max(1);
-            let forge = forges[acct_idx % forges.len()];
+            let forge = forges[acct_idx % forges.len()].clone();
             let repo_idx = i % 25;
             let org = format!("org-{}", acct_idx % 4);
             let repo = format!("service-{repo_idx}");
@@ -94,6 +94,7 @@ fn generate_workload(count: usize, account_count: usize) -> Vec<Notification> {
                         avatar_url: None,
                         user_type: UserType::Organization,
                     },
+                    kind: forgecue_models::ContainerKind::Repository,
                 },
                 order: i as u64,
                 forge_metadata: None,
@@ -136,6 +137,7 @@ fn sample_account() -> Account {
         position: 0,
         created_at: Utc::now(),
         last_refreshed_at: None,
+        delivery_policy: None,
     }
 }
 
@@ -237,17 +239,16 @@ fn bench_filter_sort_group(c: &mut Criterion) {
             |b, data| {
                 b.iter_batched(
                     || {
-                        vec![AccountNotifications {
-                            account_id: AccountId::from_raw("github:host:0:pat"),
-                            forge: ForgeKind::GitHub,
-                            hostname: "github.com".to_string(),
-                            account_login: "bench".to_string(),
-                            notifications: data.clone(),
-                            error: None,
-                            sso_required: false,
-                            transport_failure: false,
-                            synced_at: Some(Utc::now()),
-                        }]
+                        vec![
+                            AccountNotifications::new(
+                                AccountId::from_raw("github:host:0:pat"),
+                                ForgeKind::GitHub,
+                                "github.com",
+                                "bench",
+                            )
+                            .with_notifications(data.clone())
+                            .with_synced_at(Some(Utc::now())),
+                        ]
                     },
                     |mut buckets| {
                         stabilize_order(&mut buckets, GroupBy::Repository);
@@ -269,13 +270,7 @@ fn bench_state_reconciliation(c: &mut Criterion) {
         let acct = sample_account();
         let store = StateStore::new(
             ForgeCueConfig::default(),
-            ConfigStatus {
-                path: String::new(),
-                valid: true,
-                read_only: false,
-                newer_schema: false,
-                error: None,
-            },
+            ConfigStatus::ok(String::new()),
             vec![acct.clone()],
             vec![],
             vec![],
@@ -288,16 +283,15 @@ fn bench_state_reconciliation(c: &mut Criterion) {
             &items,
             |b, data| {
                 b.iter_batched(
-                    || AccountNotifications {
-                        account_id: acct.id.clone(),
-                        forge: ForgeKind::GitHub,
-                        hostname: "github.com".to_string(),
-                        account_login: "bench".to_string(),
-                        notifications: data.clone(),
-                        error: None,
-                        sso_required: false,
-                        transport_failure: false,
-                        synced_at: Some(Utc::now()),
+                    || {
+                        AccountNotifications::new(
+                            acct.id.clone(),
+                            ForgeKind::GitHub,
+                            "github.com",
+                            "bench",
+                        )
+                        .with_notifications(data.clone())
+                        .with_synced_at(Some(Utc::now()))
                     },
                     |bucket| {
                         let out = store.commit_account_sync(acct.credential_generation, 0, bucket);

@@ -12,9 +12,9 @@ use std::collections::HashSet;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use forgecue_models::{
-    Account, AuthenticatedUser, CoreError, ForgeKind, Notification, NotificationReason,
-    NotificationUser, PlatformKind, Repository, RepositoryOwner, Subject, SubjectState,
-    SubjectType, UserType,
+    Account, AuthenticatedUser, ContainerKind, CoreError, ForgeKind, Notification,
+    NotificationReason, NotificationUser, PlatformKind, Repository, RepositoryOwner, Subject,
+    SubjectState, SubjectType, UserType,
 };
 use reqwest::Method;
 use reqwest::header::{ACCEPT, HeaderMap, HeaderName, HeaderValue};
@@ -337,7 +337,7 @@ impl ForgeAdapter for GitLabAdapter {
                 name: user_dto.name.filter(|s| !s.trim().is_empty()),
                 avatar_url: user_dto.avatar_url.as_deref().and_then(parse_safe_web_url),
             },
-            platform: PlatformKind::detect(ForgeKind::GitLab, &host),
+            platform: PlatformKind::detect(&ForgeKind::GitLab, &host),
             version,
             scopes,
             resolved_cli_identity: None,
@@ -422,6 +422,13 @@ impl ForgeAdapter for GitLabAdapter {
 
         let mut outcomes = Vec::with_capacity(notification_ids.len());
         for id in notification_ids {
+            if cancel.is_cancelled() {
+                outcomes.push(ActionOutcome {
+                    notification_id: id.clone(),
+                    result: Err(CoreError::cancelled()),
+                });
+                break;
+            }
             let res = async {
                 let url = append_path_segments(&base, &["todos", id, "mark_as_done"])?;
                 let resp = self
@@ -439,10 +446,14 @@ impl ForgeAdapter for GitLabAdapter {
                 Ok(())
             }
             .await;
+            let was_cancelled = res.as_ref().is_err_and(CoreError::is_cancelled);
             outcomes.push(ActionOutcome {
                 notification_id: id.clone(),
                 result: res,
             });
+            if was_cancelled {
+                break;
+            }
         }
         outcomes
     }
@@ -529,12 +540,12 @@ impl ForgeAdapter for GitLabAdapter {
             .append_pair("assignee_username", &account.user.login);
         let pat_settings = mk(&["-", "user_settings", "personal_access_tokens"]);
         AccountWebUrls {
-            profile: mk(&[account.user.login.as_str()]),
-            settings: pat_settings.clone(),
-            issues,
-            pull_requests: mk(&["dashboard", "merge_requests"]),
-            notifications: mk(&["dashboard", "todos"]),
-            pat_settings,
+            profile: Some(mk(&[account.user.login.as_str()])),
+            settings: Some(pat_settings.clone()),
+            issues: Some(issues),
+            pull_requests: Some(mk(&["dashboard", "merge_requests"])),
+            notifications: Some(mk(&["dashboard", "todos"])),
+            pat_settings: Some(pat_settings),
         }
     }
 }
@@ -575,6 +586,7 @@ fn transform_gitlab_todo(account: &Account, dto: GitLabTodoDto) -> Notification 
                     avatar_url: None,
                     user_type: UserType::User,
                 },
+                kind: ContainerKind::Repository,
             }
         }
         None => Repository {
@@ -586,6 +598,7 @@ fn transform_gitlab_todo(account: &Account, dto: GitLabTodoDto) -> Notification 
                 avatar_url: None,
                 user_type: UserType::User,
             },
+            kind: ContainerKind::Repository,
         },
     };
 
@@ -596,14 +609,25 @@ fn transform_gitlab_todo(account: &Account, dto: GitLabTodoDto) -> Notification 
         _ => SubjectType::GitLabTodo,
     };
 
+    let body_excerpt = dto
+        .body
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
     let title = dto
         .target
         .as_ref()
         .and_then(|t| t.title.clone())
-        .or(dto.body)
+        .or_else(|| body_excerpt.clone())
         .unwrap_or_default();
 
-    let mut subject = Subject::base(title, subject_type, None, None);
+    let mut subject = Subject::base(title.clone(), subject_type, None, None);
+    if let Some(excerpt) = body_excerpt
+        && excerpt != title
+    {
+        subject.excerpt = Some(excerpt);
+    }
     subject.html_url = dto
         .target_url
         .as_deref()
@@ -648,11 +672,12 @@ fn transform_gitlab_todo(account: &Account, dto: GitLabTodoDto) -> Notification 
 }
 
 fn map_gitlab_actor(a: GitLabActorDto) -> NotificationUser {
+    let user_type = UserType::infer_from_login(&a.username, None);
     NotificationUser {
         login: a.username,
         name: a.name.filter(|s| !s.trim().is_empty()),
         avatar_url: a.avatar_url.as_deref().and_then(parse_safe_web_url),
         html_url: a.web_url.as_deref().and_then(parse_safe_web_url),
-        user_type: UserType::User,
+        user_type,
     }
 }

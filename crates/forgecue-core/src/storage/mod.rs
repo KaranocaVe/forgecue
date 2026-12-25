@@ -28,6 +28,24 @@ pub struct SyncCheckpoint {
     pub last_synced_at: Option<DateTime<Utc>>,
 }
 
+/// Per-item local read/dismiss watermarks for sources without server-side read bits.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LocalWatermark {
+    pub read_updated_at: Option<DateTime<Utc>>,
+    pub dismissed_updated_at: Option<DateTime<Utc>>,
+}
+
+/// Monotonic update record applied to a single item's [`LocalWatermark`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalWatermarkUpdate {
+    pub notification_id: String,
+    pub read_updated_at: Option<DateTime<Utc>>,
+    pub dismissed_updated_at: Option<DateTime<Utc>>,
+}
+
+/// Maximum number of local watermark entries retained per account.
+const MAX_LOCAL_WATERMARKS_PER_ACCOUNT: i64 = 5_000;
+
 /// Thread-safe handle to ForgeCue's local SQLite store.
 ///
 /// Blocking SQLite operations execute inside `tokio::task::spawn_blocking` when
@@ -567,6 +585,135 @@ impl Storage {
         Ok(map)
     }
 
+    // ---- Local read/dismiss watermarks (for LocalWatermark & hybrid sources) ----
+
+    pub fn load_local_watermarks(
+        &self,
+        account_id: &AccountId,
+    ) -> Result<HashMap<String, LocalWatermark>, CoreError> {
+        let raw_rows: Vec<(String, Option<String>, Option<String>)> = {
+            let conn = self.lock_conn()?;
+            let mut stmt = conn
+                .prepare(
+                    "SELECT notification_id, read_updated_at, dismissed_updated_at
+                     FROM local_watermarks
+                     WHERE account_id = ?1",
+                )
+                .map_err(map_sql_err)?;
+            let rows = stmt
+                .query_map(params![account_id.as_str()], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                    ))
+                })
+                .map_err(map_sql_err)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(map_sql_err)?
+        };
+
+        let mut map = HashMap::with_capacity(raw_rows.len());
+        for (nid, read_raw, dismissed_raw) in raw_rows {
+            let read_updated_at = read_raw
+                .as_deref()
+                .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+                .map(|dt| dt.with_timezone(&Utc));
+            let dismissed_updated_at = dismissed_raw
+                .as_deref()
+                .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+                .map(|dt| dt.with_timezone(&Utc));
+            map.insert(
+                nid,
+                LocalWatermark {
+                    read_updated_at,
+                    dismissed_updated_at,
+                },
+            );
+        }
+        Ok(map)
+    }
+
+    /// Monotonically advance local read/dismiss watermarks for an account (never moves backward).
+    pub fn upsert_local_watermarks(
+        &self,
+        account_id: &AccountId,
+        updates: &[LocalWatermarkUpdate],
+        recorded_at: DateTime<Utc>,
+    ) -> Result<(), CoreError> {
+        if updates.is_empty() {
+            return Ok(());
+        }
+        let recorded_str = recorded_at.to_rfc3339();
+        let mut conn = self.lock_conn()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sql_err)?;
+
+        for update in updates {
+            let nid = update.notification_id.as_str();
+            let existing: Option<(Option<String>, Option<String>)> = tx
+                .query_row(
+                    "SELECT read_updated_at, dismissed_updated_at
+                     FROM local_watermarks
+                     WHERE account_id = ?1 AND notification_id = ?2",
+                    params![account_id.as_str(), nid],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()
+                .map_err(map_sql_err)?;
+
+            let (prev_read, prev_dismissed) = match existing {
+                Some((r, d)) => (
+                    r.as_deref()
+                        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+                        .map(|dt| dt.with_timezone(&Utc)),
+                    d.as_deref()
+                        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+                        .map(|dt| dt.with_timezone(&Utc)),
+                ),
+                None => (None, None),
+            };
+
+            let merged_read = max_opt_dt(prev_read, update.read_updated_at);
+            let merged_dismissed = max_opt_dt(prev_dismissed, update.dismissed_updated_at);
+
+            tx.execute(
+                "INSERT INTO local_watermarks (
+                    account_id, notification_id, read_updated_at, dismissed_updated_at, recorded_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(account_id, notification_id) DO UPDATE SET
+                    read_updated_at = excluded.read_updated_at,
+                    dismissed_updated_at = excluded.dismissed_updated_at,
+                    recorded_at = excluded.recorded_at",
+                params![
+                    account_id.as_str(),
+                    nid,
+                    merged_read.map(|d| d.to_rfc3339()),
+                    merged_dismissed.map(|d| d.to_rfc3339()),
+                    &recorded_str,
+                ],
+            )
+            .map_err(map_sql_err)?;
+        }
+
+        // Keep per-account watermark table bounded to prevent unbounded growth on noisy feeds.
+        tx.execute(
+            "DELETE FROM local_watermarks
+             WHERE account_id = ?1
+               AND notification_id NOT IN (
+                   SELECT notification_id FROM local_watermarks
+                   WHERE account_id = ?1
+                   ORDER BY recorded_at DESC
+                   LIMIT ?2
+               )",
+            params![account_id.as_str(), MAX_LOCAL_WATERMARKS_PER_ACCOUNT],
+        )
+        .map_err(map_sql_err)?;
+
+        tx.commit().map_err(map_sql_err)?;
+        Ok(())
+    }
+
     // ---- Device-local account filter ----
 
     pub fn load_local_account_filters(&self) -> Result<Vec<AccountId>, CoreError> {
@@ -608,6 +755,8 @@ impl Storage {
         let mut conn = self.lock_conn()?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sql_err)?;
+        tx.execute("DELETE FROM local_watermarks", [])
             .map_err(map_sql_err)?;
         tx.execute("DELETE FROM local_account_filters", [])
             .map_err(map_sql_err)?;
@@ -662,8 +811,33 @@ fn configure_connection(conn: &Connection, enable_wal: bool) -> Result<(), OpenD
     conn.pragma_update(None, "foreign_keys", "ON")
         .map_err(|e| classify_open_sql_err("pragma foreign_keys", e))?;
     if enable_wal {
-        conn.pragma_update(None, "journal_mode", "WAL")
-            .map_err(|e| classify_open_sql_err("pragma journal_mode", e))?;
+        // SQLite may return SQLITE_BUSY immediately (bypassing busy_timeout) when two
+        // connections concurrently transition a brand-new DB into WAL mode.
+        let mut last_err = None;
+        for attempt in 0..25 {
+            match conn.pragma_update(None, "journal_mode", "WAL") {
+                Ok(()) => {
+                    last_err = None;
+                    break;
+                }
+                Err(e)
+                    if matches!(
+                        e.sqlite_error_code(),
+                        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+                    ) && attempt < 24 =>
+                {
+                    last_err = Some(e);
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(e) => {
+                    last_err = Some(e);
+                    break;
+                }
+            }
+        }
+        if let Some(e) = last_err {
+            return Err(classify_open_sql_err("pragma journal_mode", e));
+        }
         conn.pragma_update(None, "synchronous", "NORMAL")
             .map_err(|e| classify_open_sql_err("pragma synchronous", e))?;
     }
@@ -686,6 +860,15 @@ pub(super) fn map_sql_err(err: rusqlite::Error) -> CoreError {
     CoreError::persistence(format!("sqlite error: {err}"))
 }
 
+fn max_opt_dt(a: Option<DateTime<Utc>>, b: Option<DateTime<Utc>>) -> Option<DateTime<Utc>> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(x.max(y)),
+        (Some(x), None) => Some(x),
+        (None, Some(y)) => Some(y),
+        (None, None) => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use forgecue_models::{
@@ -700,7 +883,7 @@ mod tests {
     fn sample_account(id_suffix: &str) -> Account {
         Account {
             id: AccountId::generate(
-                ForgeKind::GitHub,
+                &ForgeKind::GitHub,
                 "github.com",
                 id_suffix,
                 AuthMethod::PersonalAccessToken,
@@ -724,6 +907,7 @@ mod tests {
             position: 0,
             created_at: Utc::now(),
             last_refreshed_at: None,
+            delivery_policy: None,
         }
     }
 
@@ -878,6 +1062,7 @@ mod tests {
                     avatar_url: None,
                     user_type: UserType::Organization,
                 },
+                kind: forgecue_models::ContainerKind::Repository,
             },
             order: 0,
             forge_metadata: None,
@@ -923,6 +1108,69 @@ mod tests {
                 .expect("empty cp")
                 .etag
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn local_watermarks_advance_monotonically_and_cascade_on_account_delete() {
+        let storage = Storage::open_in_memory().expect("mem");
+        let acct = sample_account("wm1");
+        storage.upsert_account(&acct).expect("upsert");
+
+        let t1 = Utc::now();
+        let t2 = t1 + chrono::Duration::seconds(60);
+        let t0 = t1 - chrono::Duration::seconds(60);
+
+        storage
+            .upsert_local_watermarks(
+                &acct.id,
+                &[LocalWatermarkUpdate {
+                    notification_id: "item-1".to_string(),
+                    read_updated_at: Some(t1),
+                    dismissed_updated_at: None,
+                }],
+                t1,
+            )
+            .expect("write t1");
+        // Attempt backward update -> must NOT regress read_updated_at
+        storage
+            .upsert_local_watermarks(
+                &acct.id,
+                &[LocalWatermarkUpdate {
+                    notification_id: "item-1".to_string(),
+                    read_updated_at: Some(t0),
+                    dismissed_updated_at: None,
+                }],
+                t2,
+            )
+            .expect("attempt regress");
+        let loaded = storage.load_local_watermarks(&acct.id).expect("load");
+        assert_eq!(loaded["item-1"].read_updated_at, Some(t1));
+        assert_eq!(loaded["item-1"].dismissed_updated_at, None);
+
+        // Advance dismissed watermark to t2 -> read stays t1, dismissed becomes t2
+        storage
+            .upsert_local_watermarks(
+                &acct.id,
+                &[LocalWatermarkUpdate {
+                    notification_id: "item-1".to_string(),
+                    read_updated_at: None,
+                    dismissed_updated_at: Some(t2),
+                }],
+                t2,
+            )
+            .expect("advance dismissed");
+        let loaded2 = storage.load_local_watermarks(&acct.id).expect("load2");
+        assert_eq!(loaded2["item-1"].read_updated_at, Some(t1));
+        assert_eq!(loaded2["item-1"].dismissed_updated_at, Some(t2));
+
+        // Cascade delete on account removal
+        assert!(storage.delete_account(&acct.id).expect("delete"));
+        assert!(
+            storage
+                .load_local_watermarks(&acct.id)
+                .expect("empty wm")
+                .is_empty()
         );
     }
 }

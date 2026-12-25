@@ -1,6 +1,6 @@
 [package]
 name = "forgecue-platform"
-description = "Cross-platform OS abstractions (secure credentials, directories, browser, clock, network) for ForgeCue."
+description = "Internal OS abstractions crate for the ForgeCue Rust SDK (use the `forgecue` crate directly)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,12 +10,17 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["os-keyring", "browser-open"]
+os-keyring = ["dep:keyring"]
+browser-open = ["dep:open"]
+
 [dependencies]
 async-trait.workspace = true
 chrono.workspace = true
 directories.workspace = true
-forgecue-models.workspace = true
-open.workspace = true
+forgecue-models = { workspace = true, default-features = false }
+open = { workspace = true, optional = true }
 secrecy.workspace = true
 tokio = { workspace = true, features = ["rt"] }
 url.workspace = true
@@ -24,10 +29,10 @@ url.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-keyring = { workspace = true, features = ["apple-native"] }
+keyring = { workspace = true, features = ["apple-native"], optional = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-keyring = { workspace = true, features = ["windows-native"] }
+keyring = { workspace = true, features = ["windows-native"], optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-keyring = { workspace = true, features = ["async-secret-service", "crypto-rust", "tokio"] }
+keyring = { workspace = true, features = ["async-secret-service", "crypto-rust", "tokio"], optional = true }

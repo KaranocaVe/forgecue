@@ -37,7 +37,7 @@ private final class RecordingObserver: FfiEventObserver, @unchecked Sendable {
 struct FfiEngineTests {
     @Test("Full Engine lifecycle, config updates, queries, events, power states, errors, and ARC cleanup")
     func fullProductionFfiContract() async throws {
-        #expect(ffiContractVersion() == "0.2.0")
+        #expect(ffiContractVersion() == "0.5.0")
         let baseline = activeFfiEngineCount()
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("forgecue-swift-test-\(UUID().uuidString)")
@@ -59,6 +59,19 @@ struct FfiEngineTests {
             #expect(sub.initialSnapshot().accounts.isEmpty)
             #expect(sub.initialSnapshot().totalCount == 0)
 
+            let providers = engine.listProviders()
+            #expect(providers.count == 15)
+            let gitee = providers.first { $0.id == "gitee" }
+            #expect(gitee?.readStateOwnership == "server")
+            let sentry = providers.first { $0.id == "sentry" }
+            #expect(sentry?.readStateOwnership == "local_watermark")
+            #expect(sentry?.doneSemantics == "local_dismiss")
+            #expect(sentry?.supportsRemoteResolve == true)
+            let gotify = providers.first { $0.id == "gotify" }
+            #expect(gotify?.doneSemantics == "delete_remote")
+            let feed = providers.first { $0.id == "feed" }
+            #expect(feed?.credentialRequirement == "optional")
+
             try await engine.start()
             #expect(engine.isRunning())
 
@@ -71,21 +84,31 @@ struct FfiEngineTests {
             engine.notifySystemWake()
             #expect(!engine.snapshot().isPaused)
 
-            // Typed facets & Core-driven query parameters
+            // Typed facets & Core-driven generalized group/container queries
             let facets = engine.facetCounts()
             #expect(facets.reasons.isEmpty)
-            let grouped = engine.queryGroupedNotifications(params: FfiQueryParams(
+            #expect(facets.categories.isEmpty)
+            let params = FfiQueryParams(
                 searchQuery: nil,
                 accountIds: [],
                 unreadOnly: true,
                 reasons: ["review_requested"],
+                forges: [],
+                sourceCategories: [],
+                urgencies: [],
                 repository: nil,
                 category: "reviews",
-                sortOrder: "stabilized",
+                groupBy: "URGENCY",
+                sortOrder: "urgency_desc",
                 applyAccountFilter: true,
+                deduplicateByUrl: true,
                 limit: 50
-            ))
+            )
+            let grouped = engine.queryGroupedNotifications(params: params)
             #expect(grouped.isEmpty)
+            let groups = engine.queryGroups(params: params)
+            #expect(groups.isEmpty)
+            #expect(engine.containerSummaries().isEmpty)
 
             // Search token validation across FFI
             let canonical = try engine.validateSearchToken(raw: "ORG:ForgeCue")

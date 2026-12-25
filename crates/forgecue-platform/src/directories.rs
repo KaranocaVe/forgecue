@@ -6,11 +6,16 @@ use directories::ProjectDirs;
 use forgecue_models::{CoreError, ErrorKind};
 
 /// Resolved standard paths for ForgeCue configuration, SQLite database, and cache.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppPaths {
+    /// Path to `config.json`.
     pub config_file: PathBuf,
+    /// Path to `forgecue.sqlite`.
     pub database_file: PathBuf,
+    /// Directory for transient caches.
     pub cache_dir: PathBuf,
+    /// True when `config_file` was explicitly overridden by env var or caller config.
     pub config_path_overridden: bool,
 }
 

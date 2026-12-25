@@ -1,21 +1,42 @@
 [package]
 name = "forgecue"
-description = "Public Rust SDK for ForgeCue — a cross-platform Git forge notification engine."
+description = "Public Rust SDK for ForgeCue — a cross-platform multi-source Git forge & developer notification engine."
+readme = "../../README.md"
+homepage = "https://github.com/KaranocaVe/forgecue"
+documentation = "https://docs.rs/forgecue"
+keywords = ["github", "gitlab", "notifications", "forge", "sdk"]
+categories = ["api-bindings", "development-tools", "asynchronous"]
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[package.metadata.docs.rs]
+all-features = true
+
 [lints]
 workspace = true
 
+[features]
+default = ["schema", "os-keyring", "browser-open", "all-adapters", "github-cli"]
+schema = ["forgecue-models/schema", "forgecue-core/schema"]
+os-keyring = ["forgecue-platform/os-keyring", "forgecue-core/os-keyring"]
+browser-open = ["forgecue-platform/browser-open", "forgecue-core/browser-open"]
+all-adapters = ["git-forges", "trackers", "push-relays", "feed"]
+git-forges = ["forgecue-adapters/git-forges", "forgecue-core/git-forges"]
+trackers = ["forgecue-adapters/trackers", "forgecue-core/trackers"]
+push-relays = ["forgecue-adapters/push-relays", "forgecue-core/push-relays"]
+feed = ["forgecue-adapters/feed", "forgecue-core/feed"]
+github-cli = ["forgecue-adapters/github-cli", "forgecue-core/github-cli"]
+
 [dependencies]
 async-trait.workspace = true
-forgecue-adapters.workspace = true
-forgecue-core.workspace = true
-forgecue-models.workspace = true
-forgecue-platform.workspace = true
+chrono.workspace = true
+forgecue-adapters = { workspace = true, default-features = false }
+forgecue-core = { workspace = true, default-features = false }
+forgecue-models = { workspace = true, default-features = false }
+forgecue-platform = { workspace = true, default-features = false }
 secrecy.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
@@ -23,5 +44,4 @@ tokio-util.workspace = true
 url.workspace = true
 
 [dev-dependencies]
-chrono.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

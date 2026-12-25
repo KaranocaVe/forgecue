@@ -23,7 +23,7 @@ impl GitHubAdapter {
             return Ok(ov.clone());
         }
         let host = auth::validate_github_hostname(hostname)?;
-        let raw = match PlatformKind::detect(ForgeKind::GitHub, &host) {
+        let raw = match PlatformKind::detect(&ForgeKind::GitHub, &host) {
             PlatformKind::GitHubCloud => "https://api.github.com/".to_string(),
             PlatformKind::GitHubEnterpriseCloudDataResidency => format!("https://api.{host}/"),
             _ => format!("https://{host}/api/v3/"),
@@ -38,7 +38,7 @@ impl GitHubAdapter {
                 .map_err(|e| CoreError::validation(format!("invalid GraphQL URL: {e}")));
         }
         let host = auth::validate_github_hostname(hostname)?;
-        let raw = match PlatformKind::detect(ForgeKind::GitHub, &host) {
+        let raw = match PlatformKind::detect(&ForgeKind::GitHub, &host) {
             PlatformKind::GitHubCloud => "https://api.github.com/graphql".to_string(),
             PlatformKind::GitHubEnterpriseCloudDataResidency => {
                 format!("https://api.{host}/graphql")
@@ -56,6 +56,9 @@ impl GitHubAdapter {
         intent: UrlResolveIntent,
         cancel: &CancellationToken,
     ) -> Result<Url, CoreError> {
+        if cancel.is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
         let mut resolved = if let Some(html) = &notification.subject.html_url {
             Ok(html.clone())
         } else {
@@ -121,6 +124,9 @@ impl GitHubAdapter {
         };
 
         if let Err(err) = resolved {
+            if err.is_cancelled() {
+                return Err(err);
+            }
             match intent {
                 UrlResolveIntent::Open => resolved = Ok(notification.default_web_url()),
                 UrlResolveIntent::Copy => return Err(err),
@@ -145,15 +151,15 @@ impl GitHubAdapter {
             AuthMethod::GitHubCli | AuthMethod::OAuthDeviceFlow => {
                 mk(&["settings", "applications"])
             }
-            AuthMethod::PersonalAccessToken => mk(&["settings", "tokens"]),
+            AuthMethod::PersonalAccessToken | AuthMethod::None | _ => mk(&["settings", "tokens"]),
         };
         AccountWebUrls {
-            profile: mk(&[account.user.login.as_str()]),
-            settings,
-            issues: mk(&["issues"]),
-            pull_requests: mk(&["pulls"]),
-            notifications: mk(&["notifications"]),
-            pat_settings: mk(&["settings", "tokens"]),
+            profile: Some(mk(&[account.user.login.as_str()])),
+            settings: Some(settings),
+            issues: Some(mk(&["issues"])),
+            pull_requests: Some(mk(&["pulls"])),
+            notifications: Some(mk(&["notifications"])),
+            pat_settings: Some(mk(&["settings", "tokens"])),
         }
     }
 }

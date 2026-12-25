@@ -236,4 +236,22 @@ public enum L10n {
         let val = t(key, language: language)
         return val == key ? state.replacingOccurrences(of: "_", with: " ").capitalized : val
     }
+
+    public static func sourceCategoryTitle(_ category: String, language: AppLanguage) -> String {
+        let key = "source_category.\(category.lowercased())"
+        let val = t(key, language: language)
+        return val == key ? category.replacingOccurrences(of: "_", with: " ").capitalized : val
+    }
+
+    public static func urgencyLabel(_ urgency: String, language: AppLanguage) -> String {
+        let key = "urgency.\(urgency.lowercased())"
+        let val = t(key, language: language)
+        return val == key ? urgency.capitalized : val
+    }
+
+    public static func containerKindLabel(_ kind: String, language: AppLanguage) -> String {
+        let key = "container.\(kind.lowercased())"
+        let val = t(key, language: language)
+        return val == key ? t("detail.repository", language: language) : val
+    }
 }

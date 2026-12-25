@@ -86,6 +86,74 @@
         }
       }
     },
+    "accounts.delivery.include_in_badge": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Include in menu bar badge"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "计入菜单栏未读角标"
+          }
+        }
+      }
+    },
+    "accounts.delivery.min_urgency": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Minimum alert urgency"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统通知最低紧急度"
+          }
+        }
+      }
+    },
+    "accounts.delivery.min_urgency.any": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Any"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部级别"
+          }
+        }
+      }
+    },
+    "accounts.delivery.notify_os": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deliver macOS notifications"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送系统通知提醒"
+          }
+        }
+      }
+    },
     "accounts.detail.sign_out_section": {
       "extractionState": "manual",
       "localizations": {
@@ -222,6 +290,57 @@
         }
       }
     },
+    "accounts.read_state.label": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read State"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已读同步"
+          }
+        }
+      }
+    },
+    "accounts.read_state.local_watermark": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tracked locally (watermark)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地水位线追踪"
+          }
+        }
+      }
+    },
+    "accounts.read_state.server": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synced with server"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与服务端双向同步"
+          }
+        }
+      }
+    },
     "accounts.reauthenticate": {
       "extractionState": "manual",
       "localizations": {
@@ -337,6 +456,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "已具备所需的通知读取权限"
+          }
+        }
+      }
+    },
+    "accounts.section.delivery": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delivery Policy"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通知送达策略"
           }
         }
       }
@@ -817,6 +953,40 @@
         }
       }
     },
+    "action.resolve_remote": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resolve Remote Issue"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远程解决此问题"
+          }
+        }
+      }
+    },
+    "action.resolve_remote_short": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resolve"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远程解决"
+          }
+        }
+      }
+    },
     "action.retry": {
       "extractionState": "manual",
       "localizations": {
@@ -1021,6 +1191,23 @@
         }
       }
     },
+    "category.alerts": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alerts"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "告警"
+          }
+        }
+      }
+    },
     "category.all": {
       "extractionState": "manual",
       "localizations": {
@@ -1051,6 +1238,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "检查与警报"
+          }
+        }
+      }
+    },
+    "category.feeds": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feeds"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅"
           }
         }
       }
@@ -1089,6 +1293,23 @@
         }
       }
     },
+    "category.tasks": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasks"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任务"
+          }
+        }
+      }
+    },
     "category.unread": {
       "extractionState": "manual",
       "localizations": {
@@ -1102,6 +1323,125 @@
           "stringUnit": {
             "state": "translated",
             "value": "未读"
+          }
+        }
+      }
+    },
+    "container.application": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Application"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用"
+          }
+        }
+      }
+    },
+    "container.feed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅源"
+          }
+        }
+      }
+    },
+    "container.forum": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forum"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "社区"
+          }
+        }
+      }
+    },
+    "container.project": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "项目"
+          }
+        }
+      }
+    },
+    "container.repository": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repository"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仓库"
+          }
+        }
+      }
+    },
+    "container.team": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Team"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "团队"
+          }
+        }
+      }
+    },
+    "container.topic": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Topic"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主题"
           }
         }
       }
@@ -1565,6 +1905,23 @@
         }
       }
     },
+    "detail.summary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Summary"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "摘要"
+          }
+        }
+      }
+    },
     "detail.type": {
       "extractionState": "manual",
       "localizations": {
@@ -1595,6 +1952,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "更新时间"
+          }
+        }
+      }
+    },
+    "detail.urgency": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Urgency"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "紧急度"
           }
         }
       }
@@ -2359,6 +2733,40 @@
         }
       }
     },
+    "filters.forges": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Providers"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "消息源"
+          }
+        }
+      }
+    },
+    "filters.hide_bots": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide Bots"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐藏机器人"
+          }
+        }
+      }
+    },
     "filters.include_tokens": {
       "extractionState": "manual",
       "localizations": {
@@ -2444,6 +2852,23 @@
         }
       }
     },
+    "filters.source_categories": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source Categories"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "来源类别"
+          }
+        }
+      }
+    },
     "filters.states": {
       "extractionState": "manual",
       "localizations": {
@@ -2478,6 +2903,23 @@
         }
       }
     },
+    "filters.urgencies": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Urgency"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "紧急度"
+          }
+        }
+      }
+    },
     "filters.user_types": {
       "extractionState": "manual",
       "localizations": {
@@ -2491,6 +2933,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "作者类型"
+          }
+        }
+      }
+    },
+    "grouping.account": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按账户"
           }
         }
       }
@@ -2529,6 +2988,40 @@
         }
       }
     },
+    "grouping.source_category": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source Category"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按来源类别"
+          }
+        }
+      }
+    },
+    "grouping.urgency": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Urgency"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按紧急度"
+          }
+        }
+      }
+    },
     "inbox.subtitle_all_read": {
       "extractionState": "manual",
       "localizations": {
@@ -2536,6 +3029,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "%d notifications"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d 条通知"
+          }
+        }
+      }
+    },
+    "inbox.subtitle_all_read_one": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d notification"
           }
         },
         "zh-Hans": {
@@ -2563,6 +3073,23 @@
         }
       }
     },
+    "inbox.subtitle_counts_one": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d notification, %d unread"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d 条通知，%d 条未读"
+          }
+        }
+      }
+    },
     "inbox.subtitle_filtered": {
       "extractionState": "manual",
       "localizations": {
@@ -2570,6 +3097,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Filtered · %d notifications"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已筛选 · %d 条通知"
+          }
+        }
+      }
+    },
+    "inbox.subtitle_filtered_one": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filtered · %d notification"
           }
         },
         "zh-Hans": {
@@ -2885,6 +3429,23 @@
         }
       }
     },
+    "login.local_watermark_hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This source does not expose server-side read flags. ForgeCue tracks read state locally and resurfaces items automatically when updated."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该消息源不提供服务端已读状态，ForgeCue 将在本地记录已读水位线，并在远端条目更新时自动重新提醒。"
+          }
+        }
+      }
+    },
     "login.method.cli": {
       "extractionState": "manual",
       "localizations": {
@@ -2932,6 +3493,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "访问令牌"
+          }
+        }
+      }
+    },
+    "login.optional_placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optional"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可选"
           }
         }
       }
@@ -3072,6 +3650,23 @@
         }
       }
     },
+    "login.token_optional": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token / Password (Optional)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "令牌 / 密码（可选）"
+          }
+        }
+      }
+    },
     "login.token_placeholder": {
       "extractionState": "manual",
       "localizations": {
@@ -3102,6 +3697,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "使用 GitHub CLI 登录"
+          }
+        }
+      }
+    },
+    "login.username_optional": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Username (Optional)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用户名（可选）"
           }
         }
       }
@@ -3939,6 +4551,23 @@
         }
       }
     },
+    "reason.alert": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alert triggered"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "告警触发"
+          }
+        }
+      }
+    },
     "reason.approval_requested": {
       "extractionState": "manual",
       "localizations": {
@@ -3973,6 +4602,23 @@
         }
       }
     },
+    "reason.attention_requested": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attention requested"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求关注"
+          }
+        }
+      }
+    },
     "reason.author": {
       "extractionState": "manual",
       "localizations": {
@@ -3986,6 +4632,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "你是作者"
+          }
+        }
+      }
+    },
+    "reason.broadcast": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New message"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新消息"
           }
         }
       }
@@ -4105,6 +4768,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "通知"
+          }
+        }
+      }
+    },
+    "reason.reply": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replied"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回复"
           }
         }
       }
@@ -5495,7 +6175,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "告警"
+            "value": "告警与检查"
           }
         }
       }
@@ -5513,6 +6193,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "指派给我"
+          }
+        }
+      }
+    },
+    "sidebar.feeds": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feeds"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅更新"
           }
         }
       }
@@ -5568,6 +6265,23 @@
         }
       }
     },
+    "sidebar.section.containers": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sources & Projects"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "来源与项目"
+          }
+        }
+      }
+    },
     "sidebar.section.favorites": {
       "extractionState": "manual",
       "localizations": {
@@ -5619,6 +6333,23 @@
         }
       }
     },
+    "sidebar.tasks": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasks"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待办任务"
+          }
+        }
+      }
+    },
     "sidebar.unread": {
       "extractionState": "manual",
       "localizations": {
@@ -5632,6 +6363,125 @@
           "stringUnit": {
             "state": "translated",
             "value": "未读"
+          }
+        }
+      }
+    },
+    "source_category.code_review": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code Review"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代码评审"
+          }
+        }
+      }
+    },
+    "source_category.community": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Developer Communities"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开发者社区"
+          }
+        }
+      }
+    },
+    "source_category.feed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feeds"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅源"
+          }
+        }
+      }
+    },
+    "source_category.git_forge": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git Forges"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代码托管平台"
+          }
+        }
+      }
+    },
+    "source_category.issue_tracker": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Issue Trackers"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "研发协作与追踪"
+          }
+        }
+      }
+    },
+    "source_category.observability": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Observability & Alerts"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可观测性与告警"
+          }
+        }
+      }
+    },
+    "source_category.push_relay": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Push Relays"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推送中继"
           }
         }
       }
@@ -6205,6 +7055,23 @@
         }
       }
     },
+    "status.partial_failure": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d source error(s)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d 个来源异常"
+          }
+        }
+      }
+    },
     "status.settings_reset": {
       "extractionState": "manual",
       "localizations": {
@@ -6273,6 +7140,23 @@
         }
       }
     },
+    "subject.Alert": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alert"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "告警"
+          }
+        }
+      }
+    },
     "subject.BitbucketNotification": {
       "extractionState": "manual",
       "localizations": {
@@ -6286,6 +7170,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bitbucket 通知"
+          }
+        }
+      }
+    },
+    "subject.ChangeList": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change List"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "变更评审"
           }
         }
       }
@@ -6341,6 +7242,23 @@
         }
       }
     },
+    "subject.FeedEntry": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feed Entry"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅条目"
+          }
+        }
+      }
+    },
     "subject.GitLabTodo": {
       "extractionState": "manual",
       "localizations": {
@@ -6375,6 +7293,23 @@
         }
       }
     },
+    "subject.Message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Message"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "消息"
+          }
+        }
+      }
+    },
     "subject.Other": {
       "extractionState": "manual",
       "localizations": {
@@ -6388,6 +7323,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "其他"
+          }
+        }
+      }
+    },
+    "subject.ProjectUpdate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project Update"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "项目更新"
           }
         }
       }
@@ -6494,6 +7446,40 @@
         }
       }
     },
+    "subject.Task": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Task"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任务"
+          }
+        }
+      }
+    },
+    "subject.Topic": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Topic"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主题"
+          }
+        }
+      }
+    },
     "subject.WorkflowRun": {
       "extractionState": "manual",
       "localizations": {
@@ -6507,6 +7493,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "工作流运行"
+          }
+        }
+      }
+    },
+    "urgency.high": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "High"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高"
+          }
+        }
+      }
+    },
+    "urgency.low": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Low"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "低"
+          }
+        }
+      }
+    },
+    "urgency.normal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Normal"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "普通"
+          }
+        }
+      }
+    },
+    "urgency.urgent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Urgent"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "紧急"
           }
         }
       }

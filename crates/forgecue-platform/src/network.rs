@@ -4,7 +4,9 @@ use tokio::sync::watch;
 
 /// Abstract network availability provider.
 pub trait NetworkMonitor: Send + Sync {
+    /// Return current online status.
     fn is_online(&self) -> bool;
+    /// Subscribe to online/offline state transitions.
     fn subscribe(&self) -> watch::Receiver<bool>;
     /// Update connectivity state; returns `true` if the online state actually transitioned.
     fn set_online(&self, online: bool) -> bool;
@@ -21,6 +23,7 @@ pub struct AtomicNetworkMonitor {
 }
 
 impl AtomicNetworkMonitor {
+    /// Create a monitor initialized with `initially_online`.
     pub fn new(initially_online: bool) -> Self {
         let (tx, _) = watch::channel(initially_online);
         Self { tx }

@@ -10,8 +10,9 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use forgecue_models::{
-    Account, AuthenticatedUser, CoreError, ForgeKind, Notification, NotificationReason,
-    PlatformKind, Repository, RepositoryOwner, Subject, SubjectState, SubjectType, UserType,
+    Account, AuthenticatedUser, ContainerKind, CoreError, ForgeKind, Notification,
+    NotificationReason, PlatformKind, Repository, RepositoryOwner, Subject, SubjectState,
+    SubjectType, UserType,
 };
 use reqwest::Method;
 use reqwest::header::{ACCEPT, HeaderMap, HeaderValue};
@@ -207,7 +208,7 @@ impl ForgeAdapter for GiteaAdapter {
             _ => None,
         };
 
-        let mut platform = PlatformKind::detect(ForgeKind::Gitea, &origin);
+        let mut platform = PlatformKind::detect(&ForgeKind::Gitea, &origin);
         if version
             .as_deref()
             .is_some_and(|v| v.to_ascii_lowercase().contains("forgejo"))
@@ -370,6 +371,13 @@ impl ForgeAdapter for GiteaAdapter {
 
         let mut outcomes = Vec::with_capacity(notification_ids.len());
         for id in notification_ids {
+            if cancel.is_cancelled() {
+                outcomes.push(ActionOutcome {
+                    notification_id: id.clone(),
+                    result: Err(CoreError::cancelled()),
+                });
+                break;
+            }
             let res = async {
                 let mut url = append_path_segments(&base, &["notifications", "threads", id])?;
                 url.query_pairs_mut().append_pair("to-status", "read");
@@ -388,10 +396,14 @@ impl ForgeAdapter for GiteaAdapter {
                 Ok(())
             }
             .await;
+            let was_cancelled = res.as_ref().is_err_and(CoreError::is_cancelled);
             outcomes.push(ActionOutcome {
                 notification_id: id.clone(),
                 result: res,
             });
+            if was_cancelled {
+                break;
+            }
         }
         outcomes
     }
@@ -493,12 +505,12 @@ impl ForgeAdapter for GiteaAdapter {
             |segs: &[&str]| append_path_segments(&origin, segs).unwrap_or_else(|_| origin.clone());
         let apps = mk(&["user", "settings", "applications"]);
         AccountWebUrls {
-            profile: mk(&[account.user.login.as_str()]),
-            settings: apps.clone(),
-            issues: mk(&["issues"]),
-            pull_requests: mk(&["pulls"]),
-            notifications: mk(&["notifications"]),
-            pat_settings: apps,
+            profile: Some(mk(&[account.user.login.as_str()])),
+            settings: Some(apps.clone()),
+            issues: Some(mk(&["issues"])),
+            pull_requests: Some(mk(&["pulls"])),
+            notifications: Some(mk(&["notifications"])),
+            pat_settings: Some(apps),
         }
     }
 }
@@ -525,6 +537,7 @@ fn transform_gitea_notification(account: &Account, dto: GiteaNotificationDto) ->
                     .and_then(parse_safe_web_url),
                 user_type: UserType::User,
             },
+            kind: ContainerKind::Repository,
         },
         None => Repository {
             name: "unknown".to_string(),
@@ -535,6 +548,7 @@ fn transform_gitea_notification(account: &Account, dto: GiteaNotificationDto) ->
                 avatar_url: None,
                 user_type: UserType::User,
             },
+            kind: ContainerKind::Repository,
         },
     };
 

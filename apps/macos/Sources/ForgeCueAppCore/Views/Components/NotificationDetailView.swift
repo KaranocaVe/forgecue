@@ -34,7 +34,22 @@ public struct NotificationDetailView: View {
                 // 1. Centered Apple Passwords-style Hero Summary Card
                 heroSummaryCard(account: account, monochrome: monochrome, lang: lang)
 
-                // 2. Contextual Status Cards (Error / CI Checks / PR Review)
+                // 2. Excerpt Summary (Sentry culprits, Gotify/ntfy bodies, Gerrit reasons, Feed summaries)
+                if let excerpt = notification.excerpt?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !excerpt.isEmpty
+                {
+                    detailCardContainer(title: L10n.t("detail.summary", language: lang)) {
+                        Text(excerpt)
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                            .lineSpacing(3)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(16)
+                    }
+                }
+
+                // 3. Contextual Status Cards (Error / CI Checks / PR Review)
                 if let failure {
                     NativeStatusBanner(
                         symbolName: "exclamationmark.triangle.fill",
@@ -52,7 +67,7 @@ public struct NotificationDetailView: View {
                     reviewBanner(lang: lang)
                 }
 
-                // 3. Apple Passwords / System Settings Borderless Grouped Information Card
+                // 4. Apple Passwords / System Settings Borderless Grouped Information Card
                 informationCard(account: account, lang: lang)
 
                 // 4. Reviewers Card
@@ -131,13 +146,19 @@ public struct NotificationDetailView: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
 
-                    Text(subtitleParts.joined(separator: " · "))
-                        .font(.callout.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(
-                            (monochrome || !notification.unread)
-                                ? Color.secondary
-                                : (colorScheme == .light ? tint.mix(with: .black, by: 0.14) : tint)
-                        )
+                    HStack(spacing: 8) {
+                        Text(subtitleParts.joined(separator: " · "))
+                            .font(.callout.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(
+                                (monochrome || !notification.unread)
+                                    ? Color.secondary
+                                    : (colorScheme == .light ? tint.mix(with: .black, by: 0.14) : tint)
+                            )
+
+                        if notification.urgency == "urgent" || notification.urgency == "high" {
+                            urgencyBadge(lang: lang)
+                        }
+                    }
                 }
 
                 HStack(spacing: 7) {
@@ -210,6 +231,20 @@ public struct NotificationDetailView: View {
                             }
                         }
                     }
+
+                    if account?.capabilities.remoteResolve == true {
+                        AppleCapsuleActionButton(prominent: false) {
+                            Task {
+                                await store.resolveNotifications(
+                                    accountId: notification.accountId,
+                                    ids: [notification.id]
+                                )
+                            }
+                        } label: {
+                            Label(L10n.t("action.resolve_remote_short", language: lang), systemImage: "checkmark.shield")
+                        }
+                        .help(L10n.t("action.resolve_remote", language: lang))
+                    }
                 }
                 .padding(.top, 4)
             }
@@ -217,6 +252,22 @@ public struct NotificationDetailView: View {
             .padding(.vertical, 24)
             .frame(maxWidth: .infinity, alignment: .center)
         }
+    }
+
+    private func urgencyBadge(lang: AppLanguage) -> some View {
+        let tint = PresentationMapping.urgencyColor(notification.urgency)
+        let fg: Color = colorScheme == .light ? tint.mix(with: .black, by: 0.14) : tint
+
+        return HStack(spacing: 4) {
+            Image(systemName: PresentationMapping.urgencySymbol(notification.urgency))
+                .font(.system(size: 10, weight: .bold))
+            Text(L10n.urgencyLabel(notification.urgency, language: lang))
+                .font(.caption.weight(.semibold))
+        }
+        .foregroundStyle(contrast == .increased ? Color.primary : fg)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2.5)
+        .background(tint.opacity(colorScheme == .dark ? 0.22 : 0.13), in: Capsule())
     }
 
     // MARK: - Contextual Status Banners
@@ -335,13 +386,16 @@ public struct NotificationDetailView: View {
 
     private func informationCard(account: FfiAccount?, lang: AppLanguage) -> some View {
         var rows: [(String, String)] = [
-            (L10n.t("detail.repository", language: lang), notification.repoFullName),
+            (L10n.containerKindLabel(notification.containerKind, language: lang), notification.repoFullName),
             (L10n.t("detail.reason", language: lang), L10n.reasonTitle(notification.reason, language: lang)),
             (
                 L10n.t("detail.updated", language: lang),
                 PresentationMapping.formattedDateTime(fromEpochMs: notification.updatedAtEpochMs, language: lang)
             ),
         ]
+        if notification.urgency != "normal" {
+            rows.append((L10n.t("detail.urgency", language: lang), L10n.urgencyLabel(notification.urgency, language: lang)))
+        }
         if let account {
             rows.append((L10n.t("detail.account", language: lang), "@\(account.login) · \(PresentationMapping.displayHost(account.hostname))"))
         }

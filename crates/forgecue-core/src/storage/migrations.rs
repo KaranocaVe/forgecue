@@ -7,7 +7,7 @@ use rusqlite::{Connection, TransactionBehavior, params};
 use super::map_sql_err;
 
 /// Latest embedded SQLite schema version.
-pub const LATEST_DB_SCHEMA_VERSION: u32 = 3;
+pub const LATEST_DB_SCHEMA_VERSION: u32 = 4;
 
 pub(super) fn current_schema_version(conn: &Connection) -> Result<u32, CoreError> {
     let has_table: bool = conn
@@ -29,7 +29,14 @@ pub(super) fn current_schema_version(conn: &Connection) -> Result<u32, CoreError
 }
 
 pub(super) fn run_migrations(conn: &mut Connection) -> Result<(), CoreError> {
-    conn.execute_batch(
+    // Execute schema table bootstrap and all pending migration steps inside a single
+    // IMMEDIATE transaction so two Engine instances opening a fresh DB concurrently
+    // serialize cleanly without racing on `CREATE TABLE`.
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(map_sql_err)?;
+
+    tx.execute_batch(
         "CREATE TABLE IF NOT EXISTS schema_migrations (
             version INTEGER PRIMARY KEY NOT NULL,
             applied_at TEXT NOT NULL
@@ -37,7 +44,13 @@ pub(super) fn run_migrations(conn: &mut Connection) -> Result<(), CoreError> {
     )
     .map_err(map_sql_err)?;
 
-    let current = current_schema_version(conn)?;
+    let current: u32 = tx
+        .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| {
+            r.get::<_, Option<u32>>(0)
+        })
+        .map_err(map_sql_err)?
+        .unwrap_or(0);
+
     if current > LATEST_DB_SCHEMA_VERSION {
         return Err(CoreError::new(
             ErrorKind::Persistence,
@@ -47,29 +60,23 @@ pub(super) fn run_migrations(conn: &mut Connection) -> Result<(), CoreError> {
         ));
     }
 
-    if current < 1 {
-        apply_step(conn, 1, MIGRATION_V1)?;
-    }
-    if current < 2 {
-        apply_step(conn, 2, MIGRATION_V2)?;
-    }
-    if current < 3 {
-        apply_step(conn, 3, MIGRATION_V3)?;
+    let steps: [(u32, &str); 4] = [
+        (1, MIGRATION_V1),
+        (2, MIGRATION_V2),
+        (3, MIGRATION_V3),
+        (4, MIGRATION_V4),
+    ];
+    for (version, sql) in steps {
+        if current < version {
+            tx.execute_batch(sql).map_err(map_sql_err)?;
+            tx.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
+                params![version, Utc::now().to_rfc3339()],
+            )
+            .map_err(map_sql_err)?;
+        }
     }
 
-    Ok(())
-}
-
-fn apply_step(conn: &mut Connection, version: u32, sql: &str) -> Result<(), CoreError> {
-    let tx = conn
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(map_sql_err)?;
-    tx.execute_batch(sql).map_err(map_sql_err)?;
-    tx.execute(
-        "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
-        params![version, Utc::now().to_rfc3339()],
-    )
-    .map_err(map_sql_err)?;
     tx.commit().map_err(map_sql_err)?;
     Ok(())
 }
@@ -143,4 +150,19 @@ INSERT OR IGNORE INTO local_account_filters_v3 (account_id)
 
 DROP TABLE local_account_filters;
 ALTER TABLE local_account_filters_v3 RENAME TO local_account_filters;
+";
+
+const MIGRATION_V4: &str = r"
+CREATE TABLE local_watermarks (
+    account_id TEXT NOT NULL,
+    notification_id TEXT NOT NULL,
+    read_updated_at TEXT,
+    dismissed_updated_at TEXT,
+    recorded_at TEXT NOT NULL,
+    PRIMARY KEY (account_id, notification_id),
+    FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_local_watermarks_account_recorded
+    ON local_watermarks (account_id, recorded_at DESC);
 ";

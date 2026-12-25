@@ -1,36 +1,142 @@
 //! Account identity, authentication metadata, and OAuth scope validation.
 
 use std::fmt;
+use std::str::FromStr;
 
 use chrono::{DateTime, Utc};
+#[cfg(feature = "schema")]
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::forge::{AuthMethod, ForgeCapabilities, ForgeKind, PlatformKind, compute_capabilities};
+use crate::notification::Urgency;
+
+/// Strip embedded credentials, query strings, and fragments from HTTP(S) URLs so private
+/// feed/topic tokens or basic-auth passwords are never displayed in logs, debug dumps, or CLI summaries.
+pub fn redact_hostname_for_display(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if is_http_or_https(trimmed) {
+        if let Ok(mut parsed) = Url::parse(trimmed) {
+            let had_query = parsed.query().is_some();
+            let _ = parsed.set_username("");
+            let _ = parsed.set_password(None);
+            parsed.set_query(None);
+            parsed.set_fragment(None);
+            let mut out = parsed.to_string();
+            // Avoid adding a trailing slash when the original URL had none and path was empty.
+            if !trimmed.ends_with('/') && out.ends_with('/') && parsed.path() == "/" {
+                let without_scheme = trimmed.split_once("://").map_or("", |(_, rest)| rest);
+                let host_part = without_scheme
+                    .split(['/', '?', '#'])
+                    .next()
+                    .unwrap_or(without_scheme);
+                if !without_scheme[host_part.len()..].starts_with('/') {
+                    out.pop();
+                }
+            }
+            if had_query {
+                return format!("{out}?[REDACTED]");
+            }
+            return out;
+        }
+        let base_end = trimmed.find(['?', '#']).unwrap_or(trimmed.len());
+        let had_query = trimmed.contains('?');
+        let mut prefix = trimmed[..base_end].to_string();
+        if let Some(scheme_end) = prefix.find("://") {
+            let auth_start = scheme_end + 3;
+            let rest = &prefix[auth_start..];
+            let authority_end = rest.find('/').unwrap_or(rest.len());
+            if let Some(at_rel) = rest[..authority_end].rfind('@') {
+                prefix.replace_range(auth_start..=auth_start + at_rel, "");
+            }
+        }
+        if had_query {
+            return format!("{prefix}?[REDACTED]");
+        }
+        return prefix;
+    }
+    trimmed.to_string()
+}
+
+/// Produce a deterministic, secret-free identity string for an HTTP(S) resource URL
+/// (strips embedded credentials and replaces `?query`/`#fragment` with an FNV-1a hash).
+pub fn redacted_url_identity(raw: &str) -> String {
+    sanitize_id_url_component(raw, false)
+}
+
+fn is_http_or_https(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    (bytes.len() >= 7 && bytes[..7].eq_ignore_ascii_case(b"http://"))
+        || (bytes.len() >= 8 && bytes[..8].eq_ignore_ascii_case(b"https://"))
+}
+
+fn fnv1a_64_hex(input: &str) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in input.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
+fn sanitize_id_url_component(raw: &str, lowercase_base: bool) -> String {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if is_http_or_https(trimmed) {
+        let base_end = trimmed.find(['?', '#']).unwrap_or(trimmed.len());
+        let suffix = &trimmed[base_end..];
+        let mut base_raw = trimmed[..base_end].trim_end_matches('/').to_string();
+        if let Some(scheme_end) = base_raw.find("://") {
+            let auth_start = scheme_end + 3;
+            let rest = &base_raw[auth_start..];
+            let authority_end = rest.find('/').unwrap_or(rest.len());
+            if let Some(at_rel) = rest[..authority_end].rfind('@') {
+                base_raw.replace_range(auth_start..=auth_start + at_rel, "");
+            }
+        }
+        let base = if lowercase_base {
+            base_raw.to_ascii_lowercase()
+        } else {
+            base_raw
+        };
+        if !suffix.is_empty() {
+            let suffix_hash = fnv1a_64_hex(suffix);
+            return format!("{base}#q={suffix_hash}");
+        }
+        return base;
+    }
+    if lowercase_base {
+        trimmed.to_ascii_lowercase()
+    } else {
+        trimmed.to_string()
+    }
+}
 
 /// Opaque deterministic identifier for an enrolled account.
 ///
 /// Format: `<forge>:<normalized_origin_or_host>:<user_id>:<auth_method_slug>`
-/// (never contains secret tokens).
+/// (never contains secret tokens or raw URL query parameters).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct AccountId(String);
 
 impl AccountId {
     /// Construct a deterministic account identifier from stable identity components.
-    pub fn generate(forge: ForgeKind, hostname: &str, user_id: &str, method: AuthMethod) -> Self {
+    pub fn generate(forge: &ForgeKind, hostname: &str, user_id: &str, method: AuthMethod) -> Self {
         let method_slug = match method {
             AuthMethod::OAuthDeviceFlow => "oauth",
             AuthMethod::CustomOAuthApp => "custom_oauth",
             AuthMethod::GitHubCli => "gh_cli",
             AuthMethod::PersonalAccessToken => "pat",
+            AuthMethod::None => "public",
         };
-        let norm_host = hostname.trim().trim_end_matches('/').to_ascii_lowercase();
+        let norm_host = sanitize_id_url_component(hostname, true);
+        let norm_user = sanitize_id_url_component(user_id, false);
         Self(format!(
             "{}:{}:{}:{}",
             forge.as_str(),
             norm_host,
-            user_id.trim(),
+            norm_user,
             method_slug
         ))
     }
@@ -40,6 +146,7 @@ impl AccountId {
         Self(id.into())
     }
 
+    /// Borrow the canonical identifier string.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -69,6 +176,20 @@ impl From<String> for AccountId {
     }
 }
 
+impl From<&str> for AccountId {
+    fn from(value: &str) -> Self {
+        Self(value.to_string())
+    }
+}
+
+impl FromStr for AccountId {
+    type Err = std::convert::Infallible;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(Self(s.to_string()))
+    }
+}
+
 /// Authenticated user profile for an enrolled account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuthenticatedUser {
@@ -81,6 +202,7 @@ pub struct AuthenticatedUser {
 }
 
 /// Identity selector for GitHub CLI (`gh`) accounts.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum GitHubCliIdentity {
@@ -88,17 +210,86 @@ pub enum GitHubCliIdentity {
     Environment,
 }
 
+/// Per-account delivery and badge policy controlling signal-to-noise aggregation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(rename_all = "camelCase", default)]
+pub struct AccountDeliveryPolicy {
+    /// Include unread notifications from this account in global tray/badge counts.
+    pub include_in_badge: bool,
+    /// Emit OS desktop notifications & sound when new unread items arrive.
+    pub notify_os: bool,
+    /// Optional minimum urgency required to emit OS desktop notifications.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_notify_urgency: Option<Urgency>,
+}
+
+impl Default for AccountDeliveryPolicy {
+    fn default() -> Self {
+        Self {
+            include_in_badge: true,
+            notify_os: true,
+            min_notify_urgency: None,
+        }
+    }
+}
+
+impl AccountDeliveryPolicy {
+    /// Provider-aware default delivery policy (`Feed` enters inbox quietly without OS popups).
+    pub const fn default_for(forge: &ForgeKind) -> Self {
+        match forge {
+            ForgeKind::Feed => Self {
+                include_in_badge: true,
+                notify_os: false,
+                min_notify_urgency: None,
+            },
+            _ => Self {
+                include_in_badge: true,
+                notify_os: true,
+                min_notify_urgency: None,
+            },
+        }
+    }
+
+    /// Construct a quiet policy (counted in badge, no OS desktop alerts).
+    pub const fn quiet() -> Self {
+        Self {
+            include_in_badge: true,
+            notify_os: false,
+            min_notify_urgency: None,
+        }
+    }
+
+    /// Set whether unread notifications count toward the global badge.
+    pub const fn with_include_in_badge(mut self, include: bool) -> Self {
+        self.include_in_badge = include;
+        self
+    }
+
+    /// Set whether OS desktop alerts fire on new arrivals.
+    pub const fn with_notify_os(mut self, notify: bool) -> Self {
+        self.notify_os = notify;
+        self
+    }
+
+    /// Restrict OS desktop alerts to notifications at or above `urgency`.
+    pub const fn with_min_notify_urgency(mut self, urgency: Option<Urgency>) -> Self {
+        self.min_notify_urgency = urgency;
+        self
+    }
+}
+
 /// Metadata describing an enrolled forge account.
 ///
 /// Secrets are NEVER stored on `Account`; tokens live strictly in `CredentialStore`
-/// (or are resolved live via `gh` CLI).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// (or are resolved live via `gh` CLI). `Debug` redacts URL query strings in `hostname`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Account {
     pub id: AccountId,
     pub forge: ForgeKind,
     pub method: AuthMethod,
     pub platform: PlatformKind,
-    /// Hostname or origin (for Gitea/Forgejo self-hosted instances with scheme/port).
+    /// Hostname or origin (for Gitea/Forgejo/self-hosted/feed instances with scheme/port).
     pub hostname: String,
     /// Server version (e.g. GHES `"3.17.0"`, `"latest"`, GitLab `"17.4.0"`).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -124,6 +315,32 @@ pub struct Account {
     pub created_at: DateTime<Utc>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_refreshed_at: Option<DateTime<Utc>>,
+    /// Optional per-account override for badge inclusion and OS desktop alert delivery.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery_policy: Option<AccountDeliveryPolicy>,
+}
+
+impl fmt::Debug for Account {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Account")
+            .field("id", &self.id)
+            .field("forge", &self.forge)
+            .field("method", &self.method)
+            .field("platform", &self.platform)
+            .field("hostname", &redact_hostname_for_display(&self.hostname))
+            .field("version", &self.version)
+            .field("client_id", &self.client_id)
+            .field("username", &self.username)
+            .field("cli_identity", &self.cli_identity)
+            .field("user", &self.user)
+            .field("scopes", &self.scopes)
+            .field("credential_generation", &self.credential_generation)
+            .field("position", &self.position)
+            .field("created_at", &self.created_at)
+            .field("last_refreshed_at", &self.last_refreshed_at)
+            .field("delivery_policy", &self.delivery_policy)
+            .finish()
+    }
 }
 
 const fn default_generation() -> u64 {
@@ -131,20 +348,33 @@ const fn default_generation() -> u64 {
 }
 
 impl Account {
-    /// Compute capabilities for this account.
+    /// Compute capabilities for this account (built-in fallback; prefer `engine.capabilities().for_account(...)`
+    /// when custom adapters are registered).
     pub fn capabilities(&self) -> ForgeCapabilities {
-        compute_capabilities(self.forge, self.platform, self.version.as_deref())
+        compute_capabilities(&self.forge, &self.platform, self.version.as_deref())
+    }
+
+    /// Effective delivery & badge policy (falling back to provider-appropriate defaults).
+    pub fn effective_delivery_policy(&self) -> AccountDeliveryPolicy {
+        self.delivery_policy
+            .clone()
+            .unwrap_or_else(|| AccountDeliveryPolicy::default_for(&self.forge))
+    }
+
+    /// Display-safe hostname with URL query strings redacted (`?[REDACTED]`).
+    pub fn display_hostname(&self) -> String {
+        redact_hostname_for_display(&self.hostname)
     }
 
     /// Evaluate OAuth/token scope completeness matching Gitify's rules.
     pub fn scope_status(&self) -> OAuthScopeStatus {
-        evaluate_scopes(self.forge, self.method, &self.scopes)
+        evaluate_scopes(&self.forge, self.method, &self.scopes)
     }
 
-    /// Keyring key associated with this account's token (None for GitHub CLI accounts).
+    /// Keyring key associated with this account's token (`None` for GitHub CLI or public accounts).
     pub fn credential_key(&self) -> Option<String> {
         match self.method {
-            AuthMethod::GitHubCli => None,
+            AuthMethod::GitHubCli | AuthMethod::None => None,
             _ => Some(format!("account:{}", self.id.as_str())),
         }
     }
@@ -161,6 +391,7 @@ impl Account {
 }
 
 /// Evaluation of an account's granted API scopes.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OAuthScopeStatus {
     pub applicable: bool,
@@ -175,7 +406,7 @@ pub struct OAuthScopeStatus {
 
 /// Evaluate OAuth scope rules (exact Gitify semantics for GitHub PAT/OAuth/CLI + GitLab PAT).
 pub fn evaluate_scopes(
-    forge: ForgeKind,
+    forge: &ForgeKind,
     method: AuthMethod,
     granted: &[String],
 ) -> OAuthScopeStatus {
@@ -256,7 +487,7 @@ pub fn evaluate_scopes(
                 missing_recommended: Vec::new(),
             }
         }
-        ForgeKind::Gitea | ForgeKind::Bitbucket => OAuthScopeStatus {
+        _ => OAuthScopeStatus {
             applicable: false,
             has_required: true,
             has_recommended: true,
@@ -276,7 +507,7 @@ mod tests {
     #[test]
     fn github_cli_repo_scope_satisfies_required() {
         let scopes = vec!["repo".to_string(), "read:org".to_string()];
-        let status = evaluate_scopes(ForgeKind::GitHub, AuthMethod::GitHubCli, &scopes);
+        let status = evaluate_scopes(&ForgeKind::GitHub, AuthMethod::GitHubCli, &scopes);
         assert!(status.has_required);
         assert!(status.has_recommended);
         assert!(status.externally_managed_cli);
@@ -285,8 +516,28 @@ mod tests {
     #[test]
     fn github_pat_requires_notifications_and_read_user() {
         let scopes = vec!["notifications".to_string()];
-        let status = evaluate_scopes(ForgeKind::GitHub, AuthMethod::PersonalAccessToken, &scopes);
+        let status = evaluate_scopes(&ForgeKind::GitHub, AuthMethod::PersonalAccessToken, &scopes);
         assert!(!status.has_required);
         assert_eq!(status.missing_required, vec!["read:user"]);
+    }
+
+    #[test]
+    fn tokenized_feed_urls_are_redacted_in_account_id_and_display() {
+        let secret_url = "https://feeds.example.com/private.atom?token=supersecret123";
+        let id = AccountId::generate(&ForgeKind::Feed, secret_url, secret_url, AuthMethod::None);
+        assert!(!id.as_str().contains("supersecret123"));
+        assert!(id.as_str().contains("#q="));
+        assert_eq!(
+            redact_hostname_for_display(secret_url),
+            "https://feeds.example.com/private.atom?[REDACTED]"
+        );
+
+        let id_other = AccountId::generate(
+            &ForgeKind::Feed,
+            "https://feeds.example.com/private.atom?token=different456",
+            "https://feeds.example.com/private.atom?token=different456",
+            AuthMethod::None,
+        );
+        assert_ne!(id, id_other);
     }
 }

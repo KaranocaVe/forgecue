@@ -586,3 +586,1304 @@ async fn in_memory_ephemeral_engines_do_not_collide_on_config() {
     assert!(e1.config().settings.participating);
     assert!(!e2.config().settings.participating);
 }
+
+#[tokio::test]
+async fn local_watermark_read_resurfacing_hybrid_done_and_public_enrollment() {
+    use std::sync::Mutex as StdMutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use async_trait::async_trait;
+    use forgecue_adapters::{
+        AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
+        ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
+    };
+    use forgecue_models::{
+        AccountDeliveryPolicy, AuthMethod, AuthenticatedUser, ContainerKind, GroupBy,
+        InboxCategory, Notification, NotificationQuery, NotificationReason, PlatformKind,
+        Repository, RepositoryOwner, SortOrder, SourceCategory, Subject, SubjectType, Urgency,
+        UserType,
+    };
+
+    struct WatermarkTestAdapter {
+        forge: ForgeKind,
+        platform: PlatformKind,
+        items: StdMutex<Vec<(String, chrono::DateTime<Utc>)>>,
+        fail_sync: StdMutex<bool>,
+        remote_read_calls: AtomicUsize,
+        remote_done_calls: AtomicUsize,
+        remote_resolve_calls: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl ForgeAdapter for WatermarkTestAdapter {
+        fn forge_kind(&self) -> ForgeKind {
+            self.forge.clone()
+        }
+        fn validate_hostname(&self, hostname: &str) -> Result<String, forgecue_models::CoreError> {
+            Ok(hostname.trim().to_string())
+        }
+        fn validate_token(&self, _token: &str) -> Result<(), forgecue_models::CoreError> {
+            Ok(())
+        }
+        async fn fetch_authenticated_user(
+            &self,
+            _req: &AuthVerifyRequest,
+            _cancel: &CancellationToken,
+        ) -> Result<AuthenticatedAccountInfo, forgecue_models::CoreError> {
+            Ok(AuthenticatedAccountInfo {
+                user: AuthenticatedUser {
+                    id: "u1".to_string(),
+                    login: "tester".to_string(),
+                    name: Some("Tester".to_string()),
+                    avatar_url: None,
+                },
+                platform: self.platform.clone(),
+                version: None,
+                scopes: vec![],
+                resolved_cli_identity: None,
+            })
+        }
+        async fn list_notifications(
+            &self,
+            account: &forgecue_models::Account,
+            _auth: &ResolvedAuth,
+            _options: &ListNotificationsOptions,
+            _cancel: &CancellationToken,
+        ) -> Result<ListNotificationsOutcome, forgecue_models::CoreError> {
+            if *self.fail_sync.lock().expect("lock") {
+                return Err(forgecue_models::CoreError::new(
+                    ErrorKind::BadCredentials,
+                    "expired token",
+                ));
+            }
+            let items = self.items.lock().expect("lock").clone();
+            let notifications = items
+                .into_iter()
+                .map(|(id, updated_at)| {
+                    let mut subject = match self.forge {
+                        ForgeKind::Feed => {
+                            let mut s =
+                                Subject::base("Release v1.0", SubjectType::Release, None, None);
+                            s.urgency = Some(Urgency::Low);
+                            s.html_url = Some(
+                                Url::parse("https://example.com/shared/release/1").expect("url"),
+                            );
+                            s
+                        }
+                        ForgeKind::Gotify => {
+                            let mut s =
+                                Subject::base("Backup warning", SubjectType::Message, None, None);
+                            s.urgency = Some(Urgency::High);
+                            s
+                        }
+                        _ => {
+                            let mut s =
+                                Subject::base("Fatal crash", SubjectType::Alert, None, None);
+                            s.urgency = Some(Urgency::Urgent);
+                            s.html_url = Some(
+                                Url::parse("https://example.com/shared/release/1?utm_source=test")
+                                    .expect("url"),
+                            );
+                            s
+                        }
+                    };
+                    subject.enriched = true;
+                    let (reason, kind) = match self.forge {
+                        ForgeKind::Feed => (NotificationReason::Broadcast, ContainerKind::Feed),
+                        ForgeKind::Gotify => {
+                            (NotificationReason::Alert, ContainerKind::Application)
+                        }
+                        _ => (NotificationReason::Alert, ContainerKind::Project),
+                    };
+                    Notification {
+                        id,
+                        account_id: account.id.clone(),
+                        forge: self.forge.clone(),
+                        unread: true,
+                        updated_at,
+                        reason,
+                        subject,
+                        repository: Repository {
+                            name: "svc".to_string(),
+                            full_name: "org/svc".to_string(),
+                            html_url: Url::parse("https://example.com/org/svc").expect("url"),
+                            owner: RepositoryOwner {
+                                login: "org".to_string(),
+                                avatar_url: None,
+                                user_type: UserType::Organization,
+                            },
+                            kind,
+                        },
+                        order: 0,
+                        forge_metadata: None,
+                    }
+                })
+                .collect();
+            Ok(ListNotificationsOutcome::Fetched {
+                notifications,
+                etag: None,
+                last_modified: None,
+                poll_interval_secs: None,
+                rate_limit_reset_at: None,
+                sso_required: false,
+            })
+        }
+        async fn mark_as_read(
+            &self,
+            _account: &forgecue_models::Account,
+            _auth: &ResolvedAuth,
+            ids: &[String],
+            _cancel: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            self.remote_read_calls.fetch_add(1, Ordering::SeqCst);
+            ActionOutcome::all_ok(ids)
+        }
+        async fn mark_as_done(
+            &self,
+            _account: &forgecue_models::Account,
+            _auth: &ResolvedAuth,
+            ids: &[String],
+            _cancel: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            self.remote_done_calls.fetch_add(1, Ordering::SeqCst);
+            ActionOutcome::all_ok(ids)
+        }
+        async fn resolve_notifications(
+            &self,
+            _account: &forgecue_models::Account,
+            _auth: &ResolvedAuth,
+            notifications: &[Notification],
+            _cancel: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            self.remote_resolve_calls.fetch_add(1, Ordering::SeqCst);
+            let ids: Vec<String> = notifications.iter().map(|n| n.id.clone()).collect();
+            ActionOutcome::all_ok(&ids)
+        }
+        async fn unsubscribe(
+            &self,
+            _account: &forgecue_models::Account,
+            _auth: &ResolvedAuth,
+            _id: &str,
+            _cancel: &CancellationToken,
+        ) -> Result<(), forgecue_models::CoreError> {
+            Err(forgecue_models::CoreError::unsupported("unsupported"))
+        }
+        async fn resolve_notification_url(
+            &self,
+            _account: &forgecue_models::Account,
+            _auth: &ResolvedAuth,
+            notification: &Notification,
+            _intent: UrlResolveIntent,
+            _cancel: &CancellationToken,
+        ) -> Result<Url, forgecue_models::CoreError> {
+            Ok(notification.default_web_url())
+        }
+        fn account_web_urls(&self, _account: &forgecue_models::Account) -> AccountWebUrls {
+            AccountWebUrls::default()
+        }
+    }
+
+    let tmp = TempDir::new().expect("tmp");
+    let creds = Arc::new(InMemoryCredentialStore::new());
+    let t1 = Utc::now();
+    let t2 = t1 + chrono::Duration::seconds(120);
+
+    let feed_adapter = Arc::new(WatermarkTestAdapter {
+        forge: ForgeKind::Feed,
+        platform: PlatformKind::Feed,
+        items: StdMutex::new(vec![("entry-1".to_string(), t1)]),
+        fail_sync: StdMutex::new(false),
+        remote_read_calls: AtomicUsize::new(0),
+        remote_done_calls: AtomicUsize::new(0),
+        remote_resolve_calls: AtomicUsize::new(0),
+    });
+    let sentry_adapter = Arc::new(WatermarkTestAdapter {
+        forge: ForgeKind::Sentry,
+        platform: PlatformKind::SentryCloud,
+        items: StdMutex::new(vec![("err-1".to_string(), t1)]),
+        fail_sync: StdMutex::new(false),
+        remote_read_calls: AtomicUsize::new(0),
+        remote_done_calls: AtomicUsize::new(0),
+        remote_resolve_calls: AtomicUsize::new(0),
+    });
+    let gotify_adapter = Arc::new(WatermarkTestAdapter {
+        forge: ForgeKind::Gotify,
+        platform: PlatformKind::Gotify,
+        items: StdMutex::new(vec![("msg-1".to_string(), t1)]),
+        fail_sync: StdMutex::new(false),
+        remote_read_calls: AtomicUsize::new(0),
+        remote_done_calls: AtomicUsize::new(0),
+        remote_resolve_calls: AtomicUsize::new(0),
+    });
+
+    let mut reg = AdapterRegistry::new();
+    reg.register(Arc::clone(&feed_adapter) as Arc<dyn ForgeAdapter>);
+    reg.register(Arc::clone(&sentry_adapter) as Arc<dyn ForgeAdapter>);
+    reg.register(Arc::clone(&gotify_adapter) as Arc<dyn ForgeAdapter>);
+
+    let mut opts = CoreEngineOptions::with_paths(AppPaths::in_directory(tmp.path()));
+    opts.credential_store = Some(Arc::clone(&creds) as Arc<dyn forgecue_platform::CredentialStore>);
+    opts.registry = Some(reg);
+    opts.enable_background_scheduler = false;
+    let engine = CoreEngine::build(opts).expect("engine");
+    engine.start().await.expect("start");
+
+    // 1. Public Feed enrollment stores ZERO credentials and defaults to quiet OS alerts (notify_os = false)!
+    let feed_acct = engine
+        .add_account_public(ForgeKind::Feed, "https://example.com/releases.atom", None)
+        .await
+        .expect("add public feed");
+    assert_eq!(feed_acct.method, AuthMethod::None);
+    assert!(feed_acct.credential_key().is_none());
+    assert!(!feed_acct.effective_delivery_policy().notify_os);
+
+    // 2. Sentry (LocalDismiss Done + explicit remote Resolve) and Gotify (LocalWatermark Read + DeleteRemote Done)
+    let sentry_acct = engine
+        .add_account_pat(
+            ForgeKind::Sentry,
+            "sentry.io",
+            SecretString::from("sntryu_token"),
+            None,
+            None,
+        )
+        .await
+        .expect("add sentry");
+    let gotify_acct = engine
+        .add_account_pat(
+            ForgeKind::Gotify,
+            "https://push.example.com",
+            SecretString::from("C_gotify_token"),
+            None,
+            None,
+        )
+        .await
+        .expect("add gotify");
+
+    // Initial sync brings all 3 items across Feed, Sentry, and Gotify
+    let snap1 = engine.sync_all(true, None).await.expect("sync1");
+    assert_eq!(snap1.total_count, 3);
+    assert_eq!(snap1.unread_count, 3);
+    assert_eq!(snap1.badge_count, 3);
+    assert_eq!(snap1.urgent_unread_count, 2); // Sentry Urgent + Gotify High
+    assert_eq!(snap1.failed_account_count, 0);
+
+    // Facets expose authoritative categories, forges, source_categories, urgencies
+    let facets = engine.facet_counts();
+    assert_eq!(facets.categories.get(&InboxCategory::Alerts), Some(&2));
+    assert_eq!(facets.categories.get(&InboxCategory::Feeds), Some(&1));
+    assert_eq!(facets.forges.get(&ForgeKind::Sentry), Some(&1));
+    assert_eq!(
+        facets.source_categories.get(&SourceCategory::Observability),
+        Some(&1)
+    );
+    assert_eq!(facets.urgencies.get(&Urgency::Urgent), Some(&1));
+
+    // Generalized grouping by Urgency & cross-source canonical URL deduplication
+    let mut u_query = NotificationQuery {
+        group_by: GroupBy::Urgency,
+        sort_order: SortOrder::UrgencyThenUpdated,
+        ..NotificationQuery::default()
+    };
+    let u_groups = engine.query_groups(&u_query);
+    assert_eq!(u_groups[0].key, "urgency:urgent");
+    assert_eq!(u_groups[0].notifications[0].forge, ForgeKind::Sentry);
+
+    u_query.deduplicate_by_url = true;
+    let deduped = engine.query_notifications(&u_query);
+    // Feed and Sentry share canonical URL (ignoring utm_source); Sentry's higher urgency wins!
+    assert_eq!(deduped.len(), 2);
+    assert!(deduped.iter().any(|n| n.forge == ForgeKind::Sentry));
+    assert!(!deduped.iter().any(|n| n.forge == ForgeKind::Feed));
+
+    // Account-scoped container summaries keep 3 accounts distinct even with identical "org/svc" name!
+    let containers = engine.container_summaries();
+    assert_eq!(containers.len(), 3);
+
+    // Excluding Feed from badge updates badge_count without hiding it from unread_count
+    engine
+        .set_account_delivery_policy(
+            &feed_acct.id,
+            Some(AccountDeliveryPolicy {
+                include_in_badge: false,
+                notify_os: false,
+                min_notify_urgency: None,
+            }),
+        )
+        .await
+        .expect("set policy");
+    let snap_policy = engine.snapshot();
+    assert_eq!(snap_policy.unread_count, 3);
+    assert_eq!(snap_policy.badge_count, 2);
+
+    // Mark feed item as read -> NO remote call, hidden on re-sync at same timestamp t1
+    engine
+        .mark_as_read(&feed_acct.id, &["entry-1".to_string()], None)
+        .await
+        .expect("read feed");
+    assert_eq!(feed_adapter.remote_read_calls.load(Ordering::SeqCst), 0);
+    let snap2 = engine.sync_all(true, None).await.expect("sync2");
+    assert_eq!(snap2.total_count, 2);
+
+    // Subscribe to events, then advance Feed item to t2 -> resurfaces in inbox WITHOUT firing OS alert!
+    let (_s, mut sub) = engine.subscribe_with_snapshot();
+    feed_adapter.items.lock().expect("lock")[0].1 = t2;
+    let snap3 = engine.sync_all(true, None).await.expect("sync3");
+    assert_eq!(snap3.total_count, 3);
+    let mut saw_os_alert = false;
+    while let Ok(Some(forgecue_models::EventStreamItem::Event(ev))) =
+        tokio::time::timeout(std::time::Duration::from_millis(30), sub.recv()).await
+    {
+        if matches!(
+            ev,
+            forgecue_models::StateEvent::NewNotificationsArrived { .. }
+        ) {
+            saw_os_alert = true;
+        }
+    }
+    assert!(
+        !saw_os_alert,
+        "Feed account must not fire OS popup when notify_os=false"
+    );
+
+    // Global mark_all(done=true) MUST NOT call destructive remote resolve on Sentry OR remote DELETE on Gotify!
+    engine.mark_all(true, None).await.expect("mark all done");
+    assert_eq!(sentry_adapter.remote_done_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        sentry_adapter.remote_resolve_calls.load(Ordering::SeqCst),
+        0
+    );
+    assert_eq!(gotify_adapter.remote_done_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(gotify_adapter.remote_read_calls.load(Ordering::SeqCst), 0);
+
+    // Advance Sentry & Gotify to t2 to resurface them, then verify EXPLICIT resolve_notifications on Sentry
+    // and EXPLICIT mark_as_done on Gotify DO invoke remote endpoints!
+    let t3 = t2 + chrono::Duration::seconds(120);
+    sentry_adapter.items.lock().expect("lock")[0].1 = t3;
+    gotify_adapter.items.lock().expect("lock")[0].1 = t3;
+    engine.sync_all(true, None).await.expect("sync4");
+
+    engine
+        .resolve_notifications(&sentry_acct.id, &["err-1".to_string()], None)
+        .await
+        .expect("explicit sentry resolve");
+    assert_eq!(
+        sentry_adapter.remote_resolve_calls.load(Ordering::SeqCst),
+        1
+    );
+
+    // Explicit resolve on unsupported provider (Feed) returns UnsupportedCapability
+    let unsub_resolve = engine
+        .resolve_notifications(&feed_acct.id, &["entry-1".to_string()], None)
+        .await
+        .expect_err("feed cannot remote resolve");
+    assert_eq!(unsub_resolve.kind, ErrorKind::UnsupportedCapability);
+
+    // Explicit mark_as_done on Gotify calls DELETE /message/{id}
+    engine
+        .mark_as_done(&gotify_acct.id, &["msg-1".to_string()], None)
+        .await
+        .expect("explicit gotify delete");
+    assert_eq!(gotify_adapter.remote_done_calls.load(Ordering::SeqCst), 1);
+
+    // Partial failure visibility: when Sentry fails while Feed succeeds, failed_account_count == 1!
+    *sentry_adapter.fail_sync.lock().expect("lock") = true;
+    let snap_partial = engine.sync_all(true, None).await.expect("sync partial");
+    assert_eq!(snap_partial.failed_account_count, 1);
+
+    engine.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
+async fn p0_local_account_filters_preserve_watermarks_and_filter_containers() {
+    use forgecue_adapters::{
+        AccountWebUrls, ActionOutcome, AdapterRegistry, AuthVerifyRequest,
+        AuthenticatedAccountInfo, ForgeAdapter, ListNotificationsOptions, ListNotificationsOutcome,
+        ResolvedAuth, UrlResolveIntent,
+    };
+    use forgecue_models::{
+        AuthenticatedUser, ContainerKind, Notification, NotificationQuery, NotificationReason,
+        PlatformKind, Repository, RepositoryOwner, Subject, SubjectType, UserType,
+    };
+
+    struct FeedStub {
+        t: chrono::DateTime<Utc>,
+    }
+    #[async_trait::async_trait]
+    impl ForgeAdapter for FeedStub {
+        fn forge_kind(&self) -> ForgeKind {
+            ForgeKind::Feed
+        }
+        fn validate_hostname(&self, h: &str) -> Result<String, forgecue_models::CoreError> {
+            Ok(h.trim().to_string())
+        }
+        fn validate_token(&self, _: &str) -> Result<(), forgecue_models::CoreError> {
+            Ok(())
+        }
+        async fn fetch_authenticated_user(
+            &self,
+            req: &AuthVerifyRequest,
+            _: &CancellationToken,
+        ) -> Result<AuthenticatedAccountInfo, forgecue_models::CoreError> {
+            Ok(AuthenticatedAccountInfo {
+                user: AuthenticatedUser {
+                    id: req.hostname.clone(),
+                    login: req.hostname.clone(),
+                    name: None,
+                    avatar_url: None,
+                },
+                platform: PlatformKind::Feed,
+                version: None,
+                scopes: vec![],
+                resolved_cli_identity: None,
+            })
+        }
+        async fn list_notifications(
+            &self,
+            account: &forgecue_models::Account,
+            _: &ResolvedAuth,
+            _: &ListNotificationsOptions,
+            _: &CancellationToken,
+        ) -> Result<ListNotificationsOutcome, forgecue_models::CoreError> {
+            let repo_name = format!("feed/{}", account.user.id);
+            Ok(ListNotificationsOutcome::Fetched {
+                notifications: vec![Notification {
+                    id: format!("entry-{}", account.user.id),
+                    account_id: account.id.clone(),
+                    forge: ForgeKind::Feed,
+                    unread: true,
+                    updated_at: self.t,
+                    reason: NotificationReason::Broadcast,
+                    subject: Subject::base("Release", SubjectType::Release, None, None),
+                    repository: Repository {
+                        name: account.user.id.clone(),
+                        full_name: repo_name,
+                        html_url: Url::parse("https://example.com/feed").expect("url"),
+                        owner: RepositoryOwner {
+                            login: "feed".to_string(),
+                            avatar_url: None,
+                            user_type: UserType::User,
+                        },
+                        kind: ContainerKind::Feed,
+                    },
+                    order: 0,
+                    forge_metadata: None,
+                }],
+                etag: None,
+                last_modified: None,
+                poll_interval_secs: None,
+                rate_limit_reset_at: None,
+                sso_required: false,
+            })
+        }
+        async fn mark_as_read(
+            &self,
+            _: &forgecue_models::Account,
+            _: &ResolvedAuth,
+            ids: &[String],
+            _: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            ActionOutcome::all_ok(ids)
+        }
+        async fn mark_as_done(
+            &self,
+            _: &forgecue_models::Account,
+            _: &ResolvedAuth,
+            ids: &[String],
+            _: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            ActionOutcome::all_ok(ids)
+        }
+        async fn unsubscribe(
+            &self,
+            _: &forgecue_models::Account,
+            _: &ResolvedAuth,
+            _: &str,
+            _: &CancellationToken,
+        ) -> Result<(), forgecue_models::CoreError> {
+            Err(forgecue_models::CoreError::unsupported("unsupported"))
+        }
+        async fn resolve_notification_url(
+            &self,
+            _: &forgecue_models::Account,
+            _: &ResolvedAuth,
+            n: &Notification,
+            _: UrlResolveIntent,
+            _: &CancellationToken,
+        ) -> Result<Url, forgecue_models::CoreError> {
+            Ok(n.default_web_url())
+        }
+        fn account_web_urls(&self, _: &forgecue_models::Account) -> AccountWebUrls {
+            AccountWebUrls::default()
+        }
+    }
+
+    let tmp = TempDir::new().expect("tmp");
+    let mut reg = AdapterRegistry::new();
+    let t = Utc::now();
+    reg.register(Arc::new(FeedStub { t }));
+
+    let mut opts = CoreEngineOptions::with_paths(AppPaths::in_directory(tmp.path()));
+    opts.credential_store = Some(Arc::new(InMemoryCredentialStore::new()));
+    opts.registry = Some(reg);
+    opts.enable_background_scheduler = false;
+    let engine = CoreEngine::build(opts).expect("engine");
+    engine.start().await.expect("start");
+
+    let a1 = engine
+        .add_account_public(ForgeKind::Feed, "https://example.com/a.xml", None)
+        .await
+        .expect("a1");
+    let a2 = engine
+        .add_account_public(ForgeKind::Feed, "https://example.com/b.xml", None)
+        .await
+        .expect("a2");
+    engine.sync_all(true, None).await.expect("sync1");
+
+    // Mark a1's feed entry as read -> writes SQLite local_watermarks
+    engine
+        .mark_as_read(&a1.id, &[format!("entry-{}", a1.user.id)], None)
+        .await
+        .expect("mark read");
+
+    // P0-1 regression: setting local account filters MUST NOT delete local_watermarks!
+    engine
+        .set_local_account_filters(vec![a2.id.clone()])
+        .await
+        .expect("set filters");
+
+    // Container summaries must respect local_account_filters
+    let summaries = engine.container_summaries();
+    assert_eq!(summaries.len(), 1);
+    assert_eq!(summaries[0].account_id, a2.id);
+
+    // P0-3 regression: NotificationQuery::default() honors filters.accounts!
+    let mut q = NotificationQuery::default();
+    assert!(q.apply_account_filter);
+    q.filters.accounts = vec![a2.id.clone()];
+    let filtered = engine.query_notifications(&q);
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].account_id, a2.id);
+
+    // Clear filter and re-sync: a1's read watermark must still be intact!
+    engine
+        .set_local_account_filters(vec![])
+        .await
+        .expect("clear filters");
+    let snap = engine.sync_all(true, None).await.expect("sync2");
+    assert_eq!(
+        snap.total_count, 1,
+        "a1 watermark must survive set_local_account_filters"
+    );
+    assert_eq!(snap.account_notifications[0].notifications.len(), 0);
+
+    engine.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
+async fn p0_token_required_provider_rejects_username_and_cancelled_actions_stay_clean() {
+    use forgecue_platform::RecordingUrlOpener;
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/user"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": 99,
+            "login": "alice",
+            "name": "Alice"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/notifications"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!([{
+                "id": "t-1",
+                "unread": true,
+                "reason": "mention",
+                "updated_at": "2026-01-01T00:00:00Z",
+                "subject": {
+                    "title": "Cancel safety test",
+                    "type": "Issue",
+                    "url": null,
+                    "latest_comment_url": null
+                },
+                "repository": {
+                    "name": "repo",
+                    "full_name": "org/repo",
+                    "html_url": "https://github.com/org/repo",
+                    "owner": { "login": "org", "type": "Organization" }
+                }
+            }])),
+        )
+        .mount(&server)
+        .await;
+
+    let tmp = TempDir::new().expect("tmp");
+    let opener = Arc::new(RecordingUrlOpener::new());
+    let http = forgecue_adapters::ForgeHttpClient::new(forgecue_adapters::RetryPolicy::default())
+        .expect("http");
+    let mut reg = forgecue_adapters::AdapterRegistry::new();
+    reg.register(Arc::new(
+        forgecue_adapters::GitHubAdapter::with_base_url_override(
+            http,
+            Url::parse(&server.uri()).expect("uri"),
+        ),
+    ));
+    let mut opts = CoreEngineOptions::with_paths(AppPaths::in_directory(tmp.path()));
+    opts.credential_store = Some(Arc::new(InMemoryCredentialStore::new()));
+    opts.registry = Some(reg);
+    opts.url_opener = Some(Arc::clone(&opener) as Arc<dyn forgecue_platform::UrlOpener>);
+    opts.enable_background_scheduler = false;
+    let engine = CoreEngine::build(opts).expect("engine");
+    engine.start().await.expect("start");
+
+    // P0-2: TokenRequired provider (GitHub) rejects username on enrollment
+    let err = engine
+        .add_account_pat(
+            ForgeKind::GitHub,
+            "github.com",
+            SecretString::from("ghp_1234567890abcdef1234567890abcdef1234"),
+            Some("alice".to_string()),
+            None,
+        )
+        .await
+        .expect_err("username must be rejected for TokenRequired provider");
+    assert_eq!(err.kind, ErrorKind::Validation);
+    assert_eq!(engine.list_accounts().len(), 0);
+
+    // Valid enrollment without username succeeds
+    let acct = engine
+        .add_account_pat(
+            ForgeKind::GitHub,
+            "github.com",
+            SecretString::from("ghp_1234567890abcdef1234567890abcdef1234"),
+            None,
+            None,
+        )
+        .await
+        .expect("enroll");
+    engine.sync_all(true, None).await.expect("sync");
+    assert!(engine.get_notification(&acct.id, "t-1").is_some());
+
+    // P0-4 / P1-3: Pre-cancelled token on mark_as_read, mark_all, and open_notification
+    let cancelled = CancellationToken::new();
+    cancelled.cancel();
+
+    let err_read = engine
+        .mark_as_read(&acct.id, &["t-1".to_string()], Some(&cancelled))
+        .await
+        .expect_err("cancelled mark_as_read");
+    assert_eq!(err_read.kind, ErrorKind::Cancelled);
+
+    let err_all = engine
+        .mark_all(false, Some(&cancelled))
+        .await
+        .expect_err("cancelled mark_all");
+    assert_eq!(err_all.kind, ErrorKind::Cancelled);
+
+    let err_open = engine
+        .open_notification(&acct.id, "t-1", Some(&cancelled))
+        .await
+        .expect_err("cancelled open_notification");
+    assert_eq!(err_open.kind, ErrorKind::Cancelled);
+    assert!(
+        opener.opened().is_empty(),
+        "cancelled open_notification must not launch browser"
+    );
+    assert!(
+        engine.snapshot().action_failures.is_empty(),
+        "cancelled operations must never pollute action_failures"
+    );
+
+    // Unknown account sync returns NotFound
+    let missing_err = engine
+        .sync_account(
+            &forgecue_models::AccountId::from("missing-account"),
+            true,
+            None,
+        )
+        .await
+        .expect_err("missing account");
+    assert_eq!(missing_err.kind, ErrorKind::NotFound);
+
+    engine.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
+async fn p1_shutdown_delivers_engine_stopped_and_closes_progress_stream() {
+    let tmp = TempDir::new().expect("tmp");
+    let mut opts = CoreEngineOptions::with_paths(AppPaths::in_directory(tmp.path()));
+    opts.credential_store = Some(Arc::new(InMemoryCredentialStore::new()));
+    opts.enable_background_scheduler = false;
+    let engine = CoreEngine::build(opts).expect("engine");
+    engine.start().await.expect("start");
+
+    let (_snap, mut events) = engine.subscribe_with_snapshot();
+    let mut progress = engine.subscribe_progress();
+
+    engine.shutdown().await.expect("shutdown");
+
+    let first = tokio::time::timeout(std::time::Duration::from_secs(1), events.recv())
+        .await
+        .expect("timed out waiting for EngineStopped");
+    assert!(
+        matches!(
+            first,
+            Some(forgecue_models::EventStreamItem::Event(
+                forgecue_models::StateEvent::EngineStopped { .. }
+            ))
+        ),
+        "expected EngineStopped before stream close, got {first:?}"
+    );
+    let second = tokio::time::timeout(std::time::Duration::from_secs(1), events.recv())
+        .await
+        .expect("timed out waiting for stream close");
+    assert!(second.is_none(), "expected None after EngineStopped");
+
+    let prog_next = tokio::time::timeout(std::time::Duration::from_secs(1), progress.changed())
+        .await
+        .expect("progress stream must not hang after shutdown");
+    assert!(prog_next.is_none());
+}
+
+#[tokio::test]
+async fn p1_coalesced_forced_sync_waits_for_rerun_and_concurrent_config_modify_is_atomic() {
+    use forgecue_adapters::{
+        AccountWebUrls, ActionOutcome, AdapterRegistry, AuthVerifyRequest,
+        AuthenticatedAccountInfo, ForgeAdapter, ListNotificationsOptions, ListNotificationsOutcome,
+        ResolvedAuth, UrlResolveIntent,
+    };
+    use forgecue_models::{
+        AuthenticatedUser, ContainerKind, Notification, NotificationReason, PlatformKind,
+        Repository, RepositoryOwner, Subject, SubjectType, UserType,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct SlowCountingAdapter {
+        calls: AtomicUsize,
+        first_entered: tokio::sync::Notify,
+        release_first: tokio::sync::Notify,
+    }
+
+    #[async_trait::async_trait]
+    impl ForgeAdapter for SlowCountingAdapter {
+        fn forge_kind(&self) -> ForgeKind {
+            ForgeKind::Feed
+        }
+        fn validate_hostname(&self, h: &str) -> Result<String, forgecue_models::CoreError> {
+            Ok(h.trim().to_string())
+        }
+        fn validate_token(&self, _: &str) -> Result<(), forgecue_models::CoreError> {
+            Ok(())
+        }
+        async fn fetch_authenticated_user(
+            &self,
+            _: &AuthVerifyRequest,
+            _: &CancellationToken,
+        ) -> Result<AuthenticatedAccountInfo, forgecue_models::CoreError> {
+            Ok(AuthenticatedAccountInfo {
+                user: AuthenticatedUser {
+                    id: "slow".to_string(),
+                    login: "slow".to_string(),
+                    name: None,
+                    avatar_url: None,
+                },
+                platform: PlatformKind::Feed,
+                version: None,
+                scopes: vec![],
+                resolved_cli_identity: None,
+            })
+        }
+        async fn list_notifications(
+            &self,
+            account: &forgecue_models::Account,
+            _: &ResolvedAuth,
+            _: &ListNotificationsOptions,
+            _: &CancellationToken,
+        ) -> Result<ListNotificationsOutcome, forgecue_models::CoreError> {
+            let n = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
+            if n == 1 {
+                self.first_entered.notify_one();
+                self.release_first.notified().await;
+            }
+            Ok(ListNotificationsOutcome::Fetched {
+                notifications: vec![Notification {
+                    id: format!("sync-{n}"),
+                    account_id: account.id.clone(),
+                    forge: ForgeKind::Feed,
+                    unread: true,
+                    updated_at: Utc::now(),
+                    reason: NotificationReason::Broadcast,
+                    subject: Subject::base(format!("Sync #{n}"), SubjectType::Release, None, None),
+                    repository: Repository {
+                        name: "feed".to_string(),
+                        full_name: "org/feed".to_string(),
+                        html_url: Url::parse("https://example.com/feed").expect("url"),
+                        owner: RepositoryOwner {
+                            login: "org".to_string(),
+                            avatar_url: None,
+                            user_type: UserType::Organization,
+                        },
+                        kind: ContainerKind::Feed,
+                    },
+                    order: 0,
+                    forge_metadata: None,
+                }],
+                etag: None,
+                last_modified: None,
+                poll_interval_secs: None,
+                rate_limit_reset_at: None,
+                sso_required: false,
+            })
+        }
+        async fn mark_as_read(
+            &self,
+            _: &forgecue_models::Account,
+            _: &ResolvedAuth,
+            ids: &[String],
+            _: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            ActionOutcome::all_ok(ids)
+        }
+        async fn mark_as_done(
+            &self,
+            _: &forgecue_models::Account,
+            _: &ResolvedAuth,
+            ids: &[String],
+            _: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            ActionOutcome::all_ok(ids)
+        }
+        async fn unsubscribe(
+            &self,
+            _: &forgecue_models::Account,
+            _: &ResolvedAuth,
+            _: &str,
+            _: &CancellationToken,
+        ) -> Result<(), forgecue_models::CoreError> {
+            Err(forgecue_models::CoreError::unsupported("unsupported"))
+        }
+        async fn resolve_notification_url(
+            &self,
+            _: &forgecue_models::Account,
+            _: &ResolvedAuth,
+            n: &Notification,
+            _: UrlResolveIntent,
+            _: &CancellationToken,
+        ) -> Result<Url, forgecue_models::CoreError> {
+            Ok(n.default_web_url())
+        }
+        fn account_web_urls(&self, _: &forgecue_models::Account) -> AccountWebUrls {
+            AccountWebUrls::default()
+        }
+    }
+
+    let tmp = TempDir::new().expect("tmp");
+    let adapter = Arc::new(SlowCountingAdapter {
+        calls: AtomicUsize::new(0),
+        first_entered: tokio::sync::Notify::new(),
+        release_first: tokio::sync::Notify::new(),
+    });
+    let mut reg = AdapterRegistry::new();
+    reg.register(Arc::clone(&adapter) as Arc<dyn ForgeAdapter>);
+
+    let mut opts = CoreEngineOptions::with_paths(AppPaths::in_directory(tmp.path()));
+    opts.credential_store = Some(Arc::new(InMemoryCredentialStore::new()));
+    opts.registry = Some(reg);
+    opts.enable_background_scheduler = false;
+    let engine = CoreEngine::build(opts).expect("engine");
+    engine.start().await.expect("start");
+
+    let acct = engine
+        .add_account_public(ForgeKind::Feed, "https://example.com/slow.xml", None)
+        .await
+        .expect("add");
+
+    let e1 = Arc::clone(&engine);
+    let id1 = acct.id.clone();
+    let t1 = tokio::spawn(async move { e1.sync_account(&id1, false, None).await });
+    adapter.first_entered.notified().await;
+
+    // Issue a forced refresh while sync #1 is in flight
+    let e2 = Arc::clone(&engine);
+    let id2 = acct.id.clone();
+    let t2 = tokio::spawn(async move { e2.sync_account(&id2, true, None).await });
+    tokio::task::yield_now().await;
+
+    // Release sync #1 -> forced sync #2 MUST execute before t2 returns!
+    adapter.release_first.notify_one();
+    t1.await.expect("join1").expect("sync1");
+    t2.await.expect("join2").expect("sync2");
+
+    assert_eq!(adapter.calls.load(Ordering::SeqCst), 2);
+    assert!(
+        engine.get_notification(&acct.id, "sync-2").is_some(),
+        "coalesced forced refresh must wait for rerun and observe fresh state"
+    );
+
+    // P1-1: 8 concurrent modify_config calls preserve every added search token!
+    let mut handles = Vec::new();
+    for idx in 0..8 {
+        let e = Arc::clone(&engine);
+        handles.push(tokio::task::spawn_blocking(move || {
+            e.modify_config(|cfg| {
+                cfg.filters.exclude_search_tokens.push(
+                    forgecue_models::SearchToken::parse(&format!("repo:org/r{idx}"))
+                        .expect("search token"),
+                );
+            })
+        }));
+    }
+    for h in handles {
+        h.await.expect("join").expect("modify");
+    }
+    let final_cfg = engine.config();
+    assert_eq!(final_cfg.filters.exclude_search_tokens.len(), 8);
+
+    // P1-5: Concurrent Storage::open on a fresh SQLite DB succeeds without migration races
+    let db_dir = TempDir::new().expect("db tmp");
+    let db_path = db_dir.path().join("concurrent.sqlite");
+    let mut open_handles = Vec::new();
+    for _ in 0..4 {
+        let p = db_path.clone();
+        open_handles.push(std::thread::spawn(move || {
+            forgecue_core::Storage::open(&p).expect("concurrent Storage::open must succeed")
+        }));
+    }
+    for h in open_handles {
+        h.join().expect("thread join");
+    }
+
+    engine.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
+async fn phase_c_custom_forge_adapter_dynamic_capabilities_enrichment_and_resolve() {
+    use forgecue_adapters::{
+        AccountWebUrls, ActionOutcome, AdapterRegistry, AuthVerifyRequest,
+        AuthenticatedAccountInfo, ForgeAdapter, ListNotificationsOptions, ListNotificationsOutcome,
+        ResolvedAuth, UrlResolveIntent,
+    };
+    use forgecue_models::{
+        AccountDeliveryPolicy, AuthenticatedUser, ContainerKind, CredentialRequirement,
+        DoneSemantics, ForgeCapabilities, Notification, NotificationReason, PlatformKind,
+        ProviderDescriptor, ReadStateOwnership, Repository, RepositoryOwner, SourceCategory,
+        Subject, SubjectType, Urgency, UserType,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct JiraCustomAdapter {
+        kind: ForgeKind,
+        enrich_calls: AtomicUsize,
+        resolve_calls: AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl ForgeAdapter for JiraCustomAdapter {
+        fn forge_kind(&self) -> ForgeKind {
+            self.kind.clone()
+        }
+        fn descriptor(&self) -> ProviderDescriptor {
+            ProviderDescriptor::custom(self.kind.clone(), "Jira", SourceCategory::IssueTracker)
+                .with_credential_requirement(CredentialRequirement::TokenRequired)
+                .with_read_state_ownership(ReadStateOwnership::LocalWatermark)
+                .with_default_hostname("jira.example.com", true)
+                .with_done_semantics(DoneSemantics::LocalDismiss)
+                .with_remote_resolve(true)
+        }
+        fn capabilities(&self, _account: &forgecue_models::Account) -> ForgeCapabilities {
+            ForgeCapabilities::for_local_watermark()
+                .with_done_semantics(DoneSemantics::LocalDismiss)
+                .with_remote_resolve(true)
+                .with_detailed_enrichment(true)
+        }
+        fn default_delivery_policy(&self) -> AccountDeliveryPolicy {
+            AccountDeliveryPolicy::default().with_min_notify_urgency(Some(Urgency::High))
+        }
+        fn validate_hostname(&self, hostname: &str) -> Result<String, forgecue_models::CoreError> {
+            Ok(hostname.trim().to_ascii_lowercase())
+        }
+        fn validate_token(&self, token: &str) -> Result<(), forgecue_models::CoreError> {
+            if token.trim().is_empty() {
+                return Err(forgecue_models::CoreError::validation("empty jira token"));
+            }
+            Ok(())
+        }
+        async fn fetch_authenticated_user(
+            &self,
+            _: &AuthVerifyRequest,
+            _: &CancellationToken,
+        ) -> Result<AuthenticatedAccountInfo, forgecue_models::CoreError> {
+            Ok(AuthenticatedAccountInfo {
+                user: AuthenticatedUser {
+                    id: "jira-42".to_string(),
+                    login: "jdoe".to_string(),
+                    name: Some("Jane Doe".to_string()),
+                    avatar_url: None,
+                },
+                platform: PlatformKind::custom("jira-cloud").expect("custom platform"),
+                version: Some("9.12".to_string()),
+                scopes: vec![],
+                resolved_cli_identity: None,
+            })
+        }
+        async fn list_notifications(
+            &self,
+            account: &forgecue_models::Account,
+            _: &ResolvedAuth,
+            _: &ListNotificationsOptions,
+            _: &CancellationToken,
+        ) -> Result<ListNotificationsOutcome, forgecue_models::CoreError> {
+            let mut subj = Subject::base("Fix checkout race", SubjectType::Issue, None, None);
+            subj.key = Some("PLAT-101".to_string());
+            subj.urgency = Some(Urgency::High);
+            Ok(ListNotificationsOutcome::Fetched {
+                notifications: vec![Notification {
+                    id: "PLAT-101".to_string(),
+                    account_id: account.id.clone(),
+                    forge: self.kind.clone(),
+                    unread: true,
+                    updated_at: Utc::now(),
+                    reason: NotificationReason::Assign,
+                    subject: subj,
+                    repository: Repository {
+                        name: "PLAT".to_string(),
+                        full_name: "Platform".to_string(),
+                        html_url: Url::parse("https://jira.example.com/browse/PLAT").expect("url"),
+                        owner: RepositoryOwner {
+                            login: "acme".to_string(),
+                            avatar_url: None,
+                            user_type: UserType::Organization,
+                        },
+                        kind: ContainerKind::Project,
+                    },
+                    order: 0,
+                    forge_metadata: None,
+                }],
+                etag: None,
+                last_modified: None,
+                poll_interval_secs: None,
+                rate_limit_reset_at: None,
+                sso_required: false,
+            })
+        }
+        async fn enrich_notifications(
+            &self,
+            _: &forgecue_models::Account,
+            _: &ResolvedAuth,
+            mut notifications: Vec<Notification>,
+            _: &CancellationToken,
+        ) -> Result<Vec<Notification>, forgecue_models::CoreError> {
+            self.enrich_calls.fetch_add(1, Ordering::SeqCst);
+            for n in &mut notifications {
+                n.subject.excerpt = Some("Enriched by Jira custom adapter".to_string());
+                n.subject.enriched = true;
+            }
+            Ok(notifications)
+        }
+        async fn mark_as_read(
+            &self,
+            _: &forgecue_models::Account,
+            _: &ResolvedAuth,
+            ids: &[String],
+            _: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            ActionOutcome::all_ok(ids)
+        }
+        async fn mark_as_done(
+            &self,
+            _: &forgecue_models::Account,
+            _: &ResolvedAuth,
+            ids: &[String],
+            _: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            ActionOutcome::all_ok(ids)
+        }
+        async fn resolve_notifications(
+            &self,
+            _: &forgecue_models::Account,
+            _: &ResolvedAuth,
+            notifications: &[Notification],
+            _: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            self.resolve_calls.fetch_add(1, Ordering::SeqCst);
+            let ids: Vec<String> = notifications.iter().map(|n| n.id.clone()).collect();
+            ActionOutcome::all_ok(&ids)
+        }
+        async fn unsubscribe(
+            &self,
+            _: &forgecue_models::Account,
+            _: &ResolvedAuth,
+            _: &str,
+            _: &CancellationToken,
+        ) -> Result<(), forgecue_models::CoreError> {
+            Err(forgecue_models::CoreError::unsupported("unsupported"))
+        }
+        async fn resolve_notification_url(
+            &self,
+            _: &forgecue_models::Account,
+            _: &ResolvedAuth,
+            n: &Notification,
+            _: UrlResolveIntent,
+            _: &CancellationToken,
+        ) -> Result<Url, forgecue_models::CoreError> {
+            Ok(Url::parse(&format!("https://jira.example.com/browse/{}", n.id)).expect("url"))
+        }
+        fn account_web_urls(&self, _: &forgecue_models::Account) -> AccountWebUrls {
+            AccountWebUrls::default()
+        }
+    }
+
+    let jira_kind = ForgeKind::custom("jira").expect("valid custom slug");
+    let adapter = Arc::new(JiraCustomAdapter {
+        kind: jira_kind.clone(),
+        enrich_calls: AtomicUsize::new(0),
+        resolve_calls: AtomicUsize::new(0),
+    });
+
+    let mut reg = AdapterRegistry::new();
+    reg.register(Arc::clone(&adapter) as Arc<dyn ForgeAdapter>);
+
+    let tmp = TempDir::new().expect("tmp");
+    let mut opts = CoreEngineOptions::with_paths(AppPaths::in_directory(tmp.path()));
+    opts.credential_store = Some(Arc::new(InMemoryCredentialStore::new()));
+    opts.registry = Some(reg);
+    opts.enable_background_scheduler = false;
+    let engine = CoreEngine::build(opts).expect("engine");
+    engine.start().await.expect("start");
+
+    // Provider discovery surfaces our custom Jira adapter dynamically!
+    let desc = engine
+        .provider(&jira_kind)
+        .expect("custom jira descriptor registered");
+    assert_eq!(desc.display_name, "Jira");
+    assert!(desc.supports_remote_resolve);
+
+    // Enrollment + dynamic default_delivery_policy + dynamic capabilities!
+    let acct = engine
+        .add_account_pat(
+            jira_kind.clone(),
+            "jira.example.com",
+            SecretString::from("jira-secret-token"),
+            None,
+            None,
+        )
+        .await
+        .expect("enroll custom jira");
+    assert_eq!(
+        acct.effective_delivery_policy().min_notify_urgency,
+        Some(Urgency::High)
+    );
+    let caps = engine.account_capabilities(&acct.id).expect("caps");
+    assert!(caps.detailed_enrichment);
+    assert!(caps.remote_resolve);
+
+    // Sync runs custom adapter's enrich_notifications automatically!
+    engine.sync_all(true, None).await.expect("sync");
+    assert_eq!(adapter.enrich_calls.load(Ordering::SeqCst), 1);
+    let item = engine
+        .get_notification(&acct.id, "PLAT-101")
+        .expect("synced item");
+    assert_eq!(
+        item.subject.excerpt.as_deref(),
+        Some("Enriched by Jira custom adapter")
+    );
+
+    // P1-2 regressions: `source:jira`, `source_categories`, grouping, facets, and `set_delivery_policy(None)`!
+    let by_source = engine
+        .query_notifications(&forgecue_models::NotificationQuery::new().with_search("source:jira"));
+    assert_eq!(by_source.len(), 1);
+    let by_cat = engine.query_notifications(
+        &forgecue_models::NotificationQuery::new()
+            .with_source_category(SourceCategory::IssueTracker),
+    );
+    assert_eq!(by_cat.len(), 1);
+    let cat_groups = engine.query_groups(
+        &forgecue_models::NotificationQuery::new()
+            .with_group_by(forgecue_models::GroupBy::SourceCategory),
+    );
+    assert_eq!(cat_groups.len(), 1);
+    assert_eq!(cat_groups[0].title, "Issue Trackers");
+    let repo_groups = engine.query_groups(
+        &forgecue_models::NotificationQuery::new()
+            .with_group_by(forgecue_models::GroupBy::Repository),
+    );
+    assert_eq!(repo_groups[0].subtitle.as_deref(), Some("Jira"));
+    let facets = engine.facet_counts();
+    assert_eq!(
+        facets.source_categories.get(&SourceCategory::IssueTracker),
+        Some(&1)
+    );
+    let restored = engine
+        .set_account_delivery_policy(&acct.id, None)
+        .await
+        .expect("restore custom default delivery policy");
+    assert_eq!(
+        restored.effective_delivery_policy().min_notify_urgency,
+        Some(Urgency::High)
+    );
+    let scope_status = engine
+        .account_scope_status(&acct.id)
+        .expect("dynamic scope status");
+    assert!(!scope_status.applicable);
+
+    // Explicit resolve routes to custom adapter's resolve_notifications!
+    engine
+        .resolve_notifications(&acct.id, &["PLAT-101".to_string()], None)
+        .await
+        .expect("resolve");
+    assert_eq!(adapter.resolve_calls.load(Ordering::SeqCst), 1);
+
+    engine.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
+async fn p0_drop_without_shutdown_closes_subscriptions_and_redacts_url_secrets() {
+    let tmp = TempDir::new().expect("tmp");
+    let mut opts = CoreEngineOptions::with_paths(AppPaths::in_directory(tmp.path()));
+    opts.credential_store = Some(Arc::new(InMemoryCredentialStore::new()));
+    opts.enable_background_scheduler = false;
+    let engine = CoreEngine::build(opts).expect("engine");
+    engine.start().await.expect("start");
+
+    let (_snap, mut events) = engine.subscribe_with_snapshot();
+    let mut progress = engine.subscribe_progress();
+
+    // Drop engine WITHOUT calling shutdown().await -> subscriptions MUST NOT hang!
+    drop(engine);
+
+    let first = tokio::time::timeout(std::time::Duration::from_secs(1), events.recv())
+        .await
+        .expect("EventSubscription must not hang after Engine drop");
+    assert!(matches!(
+        first,
+        Some(forgecue_models::EventStreamItem::Event(
+            forgecue_models::StateEvent::EngineStopped { .. }
+        ))
+    ));
+    let second = tokio::time::timeout(std::time::Duration::from_secs(1), events.recv())
+        .await
+        .expect("EventSubscription must close after EngineStopped");
+    assert!(second.is_none());
+
+    let prog_next = tokio::time::timeout(std::time::Duration::from_secs(1), progress.changed())
+        .await
+        .expect("ProgressSubscription must close on Engine drop");
+    assert!(prog_next.is_none());
+
+    // P0-4 / P2-4 URL secret redaction checks (uppercase scheme + user:pass + ?token= + #frag)
+    let raw = "HTTPS://alice:superpass@feed.example.com/private.xml?token=secret123#frag";
+    let redacted = forgecue_models::redact_hostname_for_display(raw);
+    assert!(!redacted.contains("superpass"));
+    assert!(!redacted.contains("secret123"));
+    assert!(!redacted.contains("frag"));
+    let bucket = forgecue_models::AccountNotifications::new(
+        forgecue_models::AccountId::from("feed:id"),
+        ForgeKind::Feed,
+        raw,
+        "feed",
+    );
+    let bucket_dbg = format!("{bucket:?}");
+    assert!(!bucket_dbg.contains("superpass"));
+    assert!(!bucket_dbg.contains("secret123"));
+}

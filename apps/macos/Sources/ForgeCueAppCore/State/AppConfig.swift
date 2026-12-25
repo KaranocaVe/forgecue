@@ -174,6 +174,10 @@ public struct PortableFiltersModel: Codable, Equatable, Sendable {
     public var issueStatuses: [String] = []
     public var reasons: [String] = []
     public var reviewRequestTypes: [String] = []
+    public var forges: [String] = []
+    public var sourceCategories: [String] = []
+    public var urgencies: [String] = []
+    public var hideBots: Bool = false
 
     public init() {}
 
@@ -187,6 +191,10 @@ public struct PortableFiltersModel: Codable, Equatable, Sendable {
         issueStatuses = try c.decodeIfPresent([String].self, forKey: .issueStatuses) ?? []
         reasons = try c.decodeIfPresent([String].self, forKey: .reasons) ?? []
         reviewRequestTypes = try c.decodeIfPresent([String].self, forKey: .reviewRequestTypes) ?? []
+        forges = try c.decodeIfPresent([String].self, forKey: .forges) ?? []
+        sourceCategories = try c.decodeIfPresent([String].self, forKey: .sourceCategories) ?? []
+        urgencies = try c.decodeIfPresent([String].self, forKey: .urgencies) ?? []
+        hideBots = try c.decodeIfPresent(Bool.self, forKey: .hideBots) ?? false
     }
 
     public var activeCount: Int {
@@ -198,6 +206,10 @@ public struct PortableFiltersModel: Codable, Equatable, Sendable {
             + issueStatuses.count
             + reasons.count
             + reviewRequestTypes.count
+            + forges.count
+            + sourceCategories.count
+            + urgencies.count
+            + (hideBots ? 1 : 0)
     }
 
     public var hasActivePortableFilters: Bool {
@@ -215,6 +227,10 @@ public struct FacetCountsModel: Codable, Equatable, Sendable {
     public var issueStatuses: [String: Int]
     public var reviewRequestTypes: [String: Int]
     public var accounts: [String: Int]
+    public var categories: [String: Int]
+    public var forges: [String: Int]
+    public var sourceCategories: [String: Int]
+    public var urgencies: [String: Int]
 
     public init(
         subjectTypes: [String: Int] = [:],
@@ -223,7 +239,11 @@ public struct FacetCountsModel: Codable, Equatable, Sendable {
         states: [String: Int] = [:],
         issueStatuses: [String: Int] = [:],
         reviewRequestTypes: [String: Int] = [:],
-        accounts: [String: Int] = [:]
+        accounts: [String: Int] = [:],
+        categories: [String: Int] = [:],
+        forges: [String: Int] = [:],
+        sourceCategories: [String: Int] = [:],
+        urgencies: [String: Int] = [:]
     ) {
         self.subjectTypes = subjectTypes
         self.reasons = reasons
@@ -232,6 +252,10 @@ public struct FacetCountsModel: Codable, Equatable, Sendable {
         self.issueStatuses = issueStatuses
         self.reviewRequestTypes = reviewRequestTypes
         self.accounts = accounts
+        self.categories = categories
+        self.forges = forges
+        self.sourceCategories = sourceCategories
+        self.urgencies = urgencies
     }
 
     public init(ffi: FfiFacetCounts) {
@@ -242,6 +266,10 @@ public struct FacetCountsModel: Codable, Equatable, Sendable {
         self.issueStatuses = Dictionary(uniqueKeysWithValues: ffi.issueStatuses.map { ($0.key, Int($0.count)) })
         self.reviewRequestTypes = Dictionary(uniqueKeysWithValues: ffi.reviewRequestTypes.map { ($0.key, Int($0.count)) })
         self.accounts = [:]
+        self.categories = Dictionary(uniqueKeysWithValues: ffi.categories.map { ($0.key, Int($0.count)) })
+        self.forges = Dictionary(uniqueKeysWithValues: ffi.forges.map { ($0.key, Int($0.count)) })
+        self.sourceCategories = Dictionary(uniqueKeysWithValues: ffi.sourceCategories.map { ($0.key, Int($0.count)) })
+        self.urgencies = Dictionary(uniqueKeysWithValues: ffi.urgencies.map { ($0.key, Int($0.count)) })
     }
 
     enum CodingKeys: String, CodingKey {
@@ -252,6 +280,10 @@ public struct FacetCountsModel: Codable, Equatable, Sendable {
         case issueStatuses = "issue_statuses"
         case reviewRequestTypes = "review_request_types"
         case accounts
+        case categories
+        case forges
+        case sourceCategories = "source_categories"
+        case urgencies
     }
 
     public init(from decoder: Decoder) throws {
@@ -263,6 +295,10 @@ public struct FacetCountsModel: Codable, Equatable, Sendable {
         self.issueStatuses = try c.decodeIfPresent([String: Int].self, forKey: .issueStatuses) ?? [:]
         self.reviewRequestTypes = try c.decodeIfPresent([String: Int].self, forKey: .reviewRequestTypes) ?? [:]
         self.accounts = try c.decodeIfPresent([String: Int].self, forKey: .accounts) ?? [:]
+        self.categories = try c.decodeIfPresent([String: Int].self, forKey: .categories) ?? [:]
+        self.forges = try c.decodeIfPresent([String: Int].self, forKey: .forges) ?? [:]
+        self.sourceCategories = try c.decodeIfPresent([String: Int].self, forKey: .sourceCategories) ?? [:]
+        self.urgencies = try c.decodeIfPresent([String: Int].self, forKey: .urgencies) ?? [:]
     }
 
     public static func decode(from json: String) -> FacetCountsModel {

@@ -1,5 +1,7 @@
 //! Standalone ForgeCue CLI client built strictly on top of the public `forgecue` Rust SDK.
 
+#![forbid(unsafe_code)]
+
 mod cli;
 mod commands;
 mod output;
@@ -66,15 +68,15 @@ async fn run(cli: Cli) -> Result<ExitCode, ForgeCueError> {
 
     // `--data-dir` overrides only the SQLite database location, preserving default `config.json`
     // unless `--config-path` is also explicitly specified.
-    let cfg = EngineConfig {
-        storage_dir: None,
-        config_path: cli.config_path.clone(),
-        database_path: cli.data_dir.as_ref().map(|d| d.join("forgecue.sqlite")),
-        in_memory_storage: false,
-        in_memory_credentials: cli.memory_credentials,
-        enable_background_scheduler: false,
-        ..EngineConfig::default()
-    };
+    let mut cfg = EngineConfig::new()
+        .with_in_memory_credentials(cli.memory_credentials)
+        .with_background_scheduler(false);
+    if let Some(config_path) = cli.config_path.clone() {
+        cfg = cfg.with_config_path(config_path);
+    }
+    if let Some(data_dir) = &cli.data_dir {
+        cfg = cfg.with_database_path(data_dir.join("forgecue.sqlite"));
+    }
 
     let engine = Engine::builder().config(cfg).build()?;
 

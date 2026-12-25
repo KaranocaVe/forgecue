@@ -9,16 +9,19 @@
 //! - Never persists resolved tokens to disk
 
 use std::collections::HashMap;
+#[cfg(feature = "github-cli")]
 use std::time::Duration;
 
 use forgecue_models::{CoreError, ErrorKind, GitHubCliIdentity};
 use secrecy::SecretString;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+#[cfg(feature = "github-cli")]
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
 use super::auth::validate_github_hostname;
 
+#[cfg(feature = "github-cli")]
 const GH_CLI_TIMEOUT: Duration = Duration::from_secs(10);
 const CLOUD_ENV_TOKEN_VARS: [&str; 2] = ["GH_TOKEN", "GITHUB_TOKEN"];
 const ENTERPRISE_ENV_TOKEN_VARS: [&str; 2] = ["GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"];
@@ -30,7 +33,8 @@ const ALL_ENV_TOKEN_VARS: [&str; 4] = [
 ];
 
 /// Discovered `gh` CLI account entry returned by `list_gh_cli_accounts`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiscoveredGhCliAccount {
     pub identity: GitHubCliIdentity,
     pub active: bool,
@@ -196,6 +200,18 @@ pub async fn resolve_gh_cli_token(
     Ok(SecretString::from(token.to_string()))
 }
 
+#[cfg(not(feature = "github-cli"))]
+#[allow(clippy::unused_async)]
+async fn run_gh(_args: &[&str], cancel: &CancellationToken) -> Result<String, CoreError> {
+    if cancel.is_cancelled() {
+        return Err(CoreError::cancelled());
+    }
+    Err(CoreError::unsupported(
+        "GitHub CLI (`gh`) integration requires the `github-cli` Cargo feature",
+    ))
+}
+
+#[cfg(feature = "github-cli")]
 async fn run_gh(args: &[&str], cancel: &CancellationToken) -> Result<String, CoreError> {
     let mut cmd = Command::new("gh");
     cmd.args(args);

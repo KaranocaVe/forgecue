@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use clap_complete::Shell;
-use forgecue::{ForgeKind, InboxCategory, SortOrder};
+use forgecue::{ForgeKind, GroupBy, InboxCategory, SortOrder, SourceCategory, Urgency};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -90,6 +90,20 @@ pub(crate) enum CliForge {
     Gitlab,
     Gitea,
     Bitbucket,
+    #[value(name = "bitbucket-dc", alias = "bitbucket_dc", alias = "bbdc")]
+    BitbucketDc,
+    Gitee,
+    Gitcode,
+    #[value(name = "huggingface", alias = "hf")]
+    Huggingface,
+    Gerrit,
+    Linear,
+    Discourse,
+    Sentry,
+    Gotify,
+    Ntfy,
+    #[value(name = "feed", alias = "rss", alias = "atom")]
+    Feed,
 }
 
 impl From<CliForge> for ForgeKind {
@@ -99,31 +113,47 @@ impl From<CliForge> for ForgeKind {
             CliForge::Gitlab => Self::GitLab,
             CliForge::Gitea => Self::Gitea,
             CliForge::Bitbucket => Self::Bitbucket,
+            CliForge::BitbucketDc => Self::BitbucketDataCenter,
+            CliForge::Gitee => Self::Gitee,
+            CliForge::Gitcode => Self::GitCode,
+            CliForge::Huggingface => Self::HuggingFace,
+            CliForge::Gerrit => Self::Gerrit,
+            CliForge::Linear => Self::Linear,
+            CliForge::Discourse => Self::Discourse,
+            CliForge::Sentry => Self::Sentry,
+            CliForge::Gotify => Self::Gotify,
+            CliForge::Ntfy => Self::Ntfy,
+            CliForge::Feed => Self::Feed,
         }
     }
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Subcommand)]
 pub(crate) enum AccountsCmd {
+    /// List all supported notification source providers and their capabilities.
+    Providers,
     /// List enrolled accounts.
     List,
-    /// Enroll a new account via PAT, Atlassian API Token, or GitHub CLI.
+    /// Enroll a new account via PAT, Basic Auth, GitHub CLI, or public (unauthenticated) access.
     Add {
-        /// Forge type.
+        /// Source provider type.
         #[arg(long, value_enum)]
         forge: CliForge,
-        /// Instance hostname or origin (defaults to cloud host for github/gitlab/bitbucket).
+        /// Instance hostname, base URL, or feed/topic URL (defaults to cloud host where applicable).
         #[arg(long)]
         hostname: Option<String>,
-        /// Access token (prefer `--token-stdin` or `FORGECUE_TOKEN` env var to avoid shell history).
-        #[arg(long, env = "FORGECUE_TOKEN", conflicts_with_all = ["token_stdin", "github_cli"])]
+        /// Access token / API key (prefer `--token-stdin` or `FORGECUE_TOKEN` env var to avoid shell history).
+        #[arg(long, env = "FORGECUE_TOKEN", conflicts_with_all = ["token_stdin", "github_cli", "public"])]
         token: Option<String>,
         /// Read access token from standard input.
-        #[arg(long, conflicts_with_all = ["token", "github_cli"])]
+        #[arg(long, conflicts_with_all = ["token", "github_cli", "public"])]
         token_stdin: bool,
-        /// Email/username for Bitbucket Cloud Atlassian API Token.
+        /// Username/email (required for Bitbucket Cloud; optional for Gerrit, Discourse, Bitbucket DC, ntfy, Feed).
         #[arg(long, conflicts_with = "github_cli")]
         username: Option<String>,
+        /// Enroll a public unauthenticated source (supported for Atom/RSS feeds and public ntfy topics).
+        #[arg(long, conflicts_with_all = ["token", "token_stdin", "github_cli"])]
+        public: bool,
         /// Authenticate via installed GitHub CLI (`gh`) instead of storing a PAT.
         #[arg(long)]
         github_cli: bool,
@@ -141,12 +171,63 @@ pub(crate) enum AccountsCmd {
     Scopes { account_id: String },
 }
 
+impl std::fmt::Debug for AccountsCmd {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Providers => f.write_str("Providers"),
+            Self::List => f.write_str("List"),
+            Self::Add {
+                forge,
+                hostname,
+                token,
+                token_stdin,
+                username,
+                public,
+                github_cli,
+                cli_login,
+            } => f
+                .debug_struct("Add")
+                .field("forge", forge)
+                .field(
+                    "hostname",
+                    &hostname
+                        .as_deref()
+                        .map(forgecue::redact_hostname_for_display),
+                )
+                .field("token", &token.as_ref().map(|_| "[REDACTED]"))
+                .field("token_stdin", token_stdin)
+                .field("username", username)
+                .field("public", public)
+                .field("github_cli", github_cli)
+                .field("cli_login", cli_login)
+                .finish(),
+            Self::Remove { account_id } => f
+                .debug_struct("Remove")
+                .field("account_id", account_id)
+                .finish(),
+            Self::SetPrimary { account_id } => f
+                .debug_struct("SetPrimary")
+                .field("account_id", account_id)
+                .finish(),
+            Self::Refresh { account_id } => f
+                .debug_struct("Refresh")
+                .field("account_id", account_id)
+                .finish(),
+            Self::Scopes { account_id } => f
+                .debug_struct("Scopes")
+                .field("account_id", account_id)
+                .finish(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub(crate) enum CliSort {
     Stabilized,
     UpdatedDesc,
     UpdatedAsc,
     Repository,
+    Urgency,
 }
 
 impl From<CliSort> for SortOrder {
@@ -156,6 +237,74 @@ impl From<CliSort> for SortOrder {
             CliSort::UpdatedDesc => Self::UpdatedDesc,
             CliSort::UpdatedAsc => Self::UpdatedAsc,
             CliSort::Repository => Self::RepositoryAlpha,
+            CliSort::Urgency => Self::UrgencyThenUpdated,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub(crate) enum CliGroupBy {
+    #[value(name = "repository", alias = "container")]
+    Repository,
+    Date,
+    Account,
+    #[value(name = "source-category", alias = "domain")]
+    SourceCategory,
+    Urgency,
+}
+
+impl From<CliGroupBy> for GroupBy {
+    fn from(g: CliGroupBy) -> Self {
+        match g {
+            CliGroupBy::Repository => Self::Repository,
+            CliGroupBy::Date => Self::Date,
+            CliGroupBy::Account => Self::Account,
+            CliGroupBy::SourceCategory => Self::SourceCategory,
+            CliGroupBy::Urgency => Self::Urgency,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub(crate) enum CliSourceCategory {
+    GitForge,
+    CodeReview,
+    IssueTracker,
+    Community,
+    Observability,
+    PushRelay,
+    Feed,
+}
+
+impl From<CliSourceCategory> for SourceCategory {
+    fn from(c: CliSourceCategory) -> Self {
+        match c {
+            CliSourceCategory::GitForge => Self::GitForge,
+            CliSourceCategory::CodeReview => Self::CodeReview,
+            CliSourceCategory::IssueTracker => Self::IssueTracker,
+            CliSourceCategory::Community => Self::Community,
+            CliSourceCategory::Observability => Self::Observability,
+            CliSourceCategory::PushRelay => Self::PushRelay,
+            CliSourceCategory::Feed => Self::Feed,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub(crate) enum CliUrgency {
+    Urgent,
+    High,
+    Normal,
+    Low,
+}
+
+impl From<CliUrgency> for Urgency {
+    fn from(u: CliUrgency) -> Self {
+        match u {
+            CliUrgency::Urgent => Self::Urgent,
+            CliUrgency::High => Self::High,
+            CliUrgency::Normal => Self::Normal,
+            CliUrgency::Low => Self::Low,
         }
     }
 }
@@ -163,32 +312,37 @@ impl From<CliSort> for SortOrder {
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub(crate) enum CliCategory {
     All,
+    Unread,
     Reviews,
     Mentions,
-    Checks,
-    Unread,
+    #[value(name = "alerts", alias = "checks")]
+    Alerts,
+    Tasks,
+    Feeds,
 }
 
 impl From<CliCategory> for InboxCategory {
     fn from(c: CliCategory) -> Self {
         match c {
             CliCategory::All => Self::All,
+            CliCategory::Unread => Self::Unread,
             CliCategory::Reviews => Self::Reviews,
             CliCategory::Mentions => Self::Mentions,
-            CliCategory::Checks => Self::Checks,
-            CliCategory::Unread => Self::Unread,
+            CliCategory::Alerts => Self::Alerts,
+            CliCategory::Tasks => Self::Tasks,
+            CliCategory::Feeds => Self::Feeds,
         }
     }
 }
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum NotificationsCmd {
-    /// List cached notifications with optional filters and search.
+    /// List cached notifications with optional filters, search, and multi-source grouping.
     List {
-        /// Free-text search query (or qualifier terms like `org:foo`).
+        /// Free-text search query (or qualifier terms like `org:foo`, `source:sentry`, `urgency:high`).
         #[arg(long)]
         search: Option<String>,
-        /// Include search tokens (`org:`, `repo:`, `title:`, `author:`, `commenter:`).
+        /// Include search tokens (`org:`, `repo:`, `title:`, `source:`, `urgency:`, `author:`, `commenter:`).
         #[arg(long = "include")]
         include_tokens: Vec<String>,
         /// Exclude search tokens.
@@ -197,18 +351,33 @@ pub(crate) enum NotificationsCmd {
         /// Restrict to a specific account ID.
         #[arg(long)]
         account: Option<String>,
+        /// Filter by source provider (repeatable).
+        #[arg(long = "forge", value_enum)]
+        forges: Vec<CliForge>,
+        /// Filter by functional source domain category (repeatable).
+        #[arg(long = "source-category", value_enum)]
+        source_categories: Vec<CliSourceCategory>,
+        /// Filter by normalized urgency tier (repeatable).
+        #[arg(long = "urgency", value_enum)]
+        urgencies: Vec<CliUrgency>,
         /// Show only unread notifications.
         #[arg(long)]
         unread_only: bool,
-        /// Filter by high-level inbox category.
+        /// Filter by high-level inbox category (`all`, `unread`, `reviews`, `mentions`, `alerts`, `tasks`, `feeds`).
         #[arg(long, value_enum)]
         category: Option<CliCategory>,
         /// Ignore portable filters saved in `config.json` for this query.
         #[arg(long)]
         ignore_config_filters: bool,
-        /// List chronologically instead of grouping by repository.
+        /// Collapse cross-source duplicate items sharing the same canonical URL.
         #[arg(long)]
+        deduplicate_url: bool,
+        /// List chronologically instead of grouping by container.
+        #[arg(long, conflicts_with = "group_by")]
         by_date: bool,
+        /// Grouping dimension for human-readable output (`repository`, `date`, `account`, `source-category`, `urgency`).
+        #[arg(long, value_enum)]
+        group_by: Option<CliGroupBy>,
         /// Sort order.
         #[arg(long, value_enum, default_value_t = CliSort::UpdatedDesc)]
         sort: CliSort,
@@ -235,7 +404,7 @@ pub(crate) enum NotificationsCmd {
         all: bool,
         ids: Vec<String>,
     },
-    /// Mark notifications as done (falls back to read when forge lacks mark-as-done).
+    /// Mark notifications as done (non-destructive local dismiss or inbox archive; explicit for destructive relays).
     Done {
         #[arg(long, conflicts_with = "all")]
         account: Option<String>,
@@ -243,6 +412,15 @@ pub(crate) enum NotificationsCmd {
         repo: Option<String>,
         #[arg(long, conflicts_with_all = ["account", "repo", "ids"])]
         all: bool,
+        ids: Vec<String>,
+    },
+    /// Explicitly resolve remote issues/alerts on supported providers (e.g., Sentry Resolve).
+    Resolve {
+        /// Account ID (optional when only one account is enrolled).
+        #[arg(long)]
+        account: Option<String>,
+        /// One or more remote notification/issue IDs to resolve.
+        #[arg(required = true)]
         ids: Vec<String>,
     },
     /// Unsubscribe from a notification thread.

@@ -13,8 +13,9 @@ use async_trait::async_trait;
 use base64::Engine as _;
 use chrono::{DateTime, Utc};
 use forgecue_models::{
-    Account, AuthenticatedUser, CoreError, ErrorKind, ForgeKind, Notification, NotificationReason,
-    NotificationUser, PlatformKind, Repository, RepositoryOwner, Subject, SubjectType, UserType,
+    Account, AuthenticatedUser, ContainerKind, CoreError, ErrorKind, ForgeKind, Notification,
+    NotificationReason, NotificationUser, PlatformKind, Repository, RepositoryOwner, Subject,
+    SubjectType, UserType,
 };
 use reqwest::Method;
 use reqwest::header::{ACCEPT, CACHE_CONTROL, CONTENT_TYPE, HeaderMap, HeaderValue};
@@ -421,6 +422,15 @@ impl ForgeAdapter for BitbucketAdapter {
         }
         let mut outcomes = Vec::with_capacity(notification_ids.len());
         for chunk in notification_ids.chunks(BITBUCKET_MUTATION_BATCH_SIZE) {
+            if cancel.is_cancelled() {
+                if let Some(first_id) = chunk.first() {
+                    outcomes.push(ActionOutcome {
+                        notification_id: first_id.clone(),
+                        result: Err(CoreError::cancelled()),
+                    });
+                }
+                break;
+            }
             let batch_res = match self
                 .execute_graphql(
                     auth_val,
@@ -447,11 +457,15 @@ impl ForgeAdapter for BitbucketAdapter {
                 }
                 Err(e) => Err(e),
             };
+            let was_cancelled = batch_res.as_ref().is_err_and(CoreError::is_cancelled);
             for id in chunk {
                 outcomes.push(ActionOutcome {
                     notification_id: id.clone(),
                     result: batch_res.clone(),
                 });
+            }
+            if was_cancelled {
+                break;
             }
         }
         outcomes
@@ -502,20 +516,28 @@ impl ForgeAdapter for BitbucketAdapter {
                 .await;
             match resp {
                 Ok(r) if r.status().is_success() => {
-                    if let Ok(val) = read_json_bounded::<Value>(
+                    match read_json_bounded::<Value>(
                         r,
                         MAX_METADATA_JSON_BYTES,
                         "Bitbucket resource",
                         cancel,
                     )
                     .await
-                        && let Some(u) = val
-                            .pointer("/links/html/href")
-                            .or_else(|| val.get("html_url"))
-                            .and_then(Value::as_str)
-                            .and_then(parse_safe_web_url)
                     {
-                        return Ok(u);
+                        Ok(val) => {
+                            if let Some(u) = val
+                                .pointer("/links/html/href")
+                                .or_else(|| val.get("html_url"))
+                                .and_then(Value::as_str)
+                                .and_then(parse_safe_web_url)
+                            {
+                                return Ok(u);
+                            }
+                        }
+                        Err(e) if e.is_cancelled() || intent == UrlResolveIntent::Copy => {
+                            return Err(e);
+                        }
+                        Err(_) => {}
                     }
                 }
                 Ok(r) if intent == UrlResolveIntent::Copy => {
@@ -526,7 +548,7 @@ impl ForgeAdapter for BitbucketAdapter {
                         None,
                     ));
                 }
-                Err(e) if intent == UrlResolveIntent::Copy => return Err(e),
+                Err(e) if e.is_cancelled() || intent == UrlResolveIntent::Copy => return Err(e),
                 _ => {}
             }
         }
@@ -535,12 +557,16 @@ impl ForgeAdapter for BitbucketAdapter {
 
     fn account_web_urls(&self, _account: &Account) -> AccountWebUrls {
         AccountWebUrls {
-            profile: static_url("https://bitbucket.org/dashboard/overview"),
-            settings: static_url("https://id.atlassian.com/manage-profile/security/api-tokens"),
-            issues: static_url("https://bitbucket.org/dashboard/overview"),
-            pull_requests: static_url("https://bitbucket.org/dashboard/overview"),
-            notifications: static_url("https://bitbucket.org"),
-            pat_settings: static_url("https://id.atlassian.com/manage-profile/security/api-tokens"),
+            profile: Some(static_url("https://bitbucket.org/dashboard/overview")),
+            settings: Some(static_url(
+                "https://id.atlassian.com/manage-profile/security/api-tokens",
+            )),
+            issues: Some(static_url("https://bitbucket.org/dashboard/overview")),
+            pull_requests: Some(static_url("https://bitbucket.org/dashboard/overview")),
+            notifications: Some(static_url("https://bitbucket.org")),
+            pat_settings: Some(static_url(
+                "https://id.atlassian.com/manage-profile/security/api-tokens",
+            )),
         }
     }
 }
@@ -604,6 +630,7 @@ fn transform_bitbucket_notification(account: &Account, head: &Value) -> Option<N
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
     {
+        let user_type = UserType::infer_from_login(display_name, None);
         let user = NotificationUser {
             login: display_name.to_string(),
             name: Some(display_name.to_string()),
@@ -612,8 +639,9 @@ fn transform_bitbucket_notification(account: &Account, head: &Value) -> Option<N
                 .and_then(Value::as_str)
                 .and_then(parse_safe_web_url),
             html_url: None,
-            user_type: UserType::User,
+            user_type,
         };
+        subject.author = Some(user.clone());
         subject.user = Some(user);
     }
 
@@ -660,6 +688,7 @@ fn extract_bitbucket_repository(entity_url: Option<&Url>) -> Repository {
                     )),
                     user_type: UserType::Organization,
                 },
+                kind: ContainerKind::Repository,
             };
         }
     }
@@ -673,5 +702,6 @@ fn extract_bitbucket_repository(entity_url: Option<&Url>) -> Repository {
             avatar_url: None,
             user_type: UserType::Organization,
         },
+        kind: ContainerKind::Repository,
     }
 }

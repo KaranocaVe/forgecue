@@ -43,15 +43,15 @@ Instead of bundling Chromium and Node.js inside Electron, ForgeCue implements al
 
 ## Features
 
-- **Multi-Forge & Self-Hosted Coverage** — Full feature parity with upstream [Gitify](https://github.com/gitify-app/gitify) v8.4.0 (see [docs/FEATURE_PARITY.md](docs/FEATURE_PARITY.md)):
-  - **GitHub Cloud** (`github.com`), **GitHub Enterprise Cloud Data Residency** (`*.ghe.com`), and **GitHub Enterprise Server** (semver capability gating, GraphQL merged enrichment with adaptive 50→25 batch splitting, all 12 subject handlers, SSO header detection).
-  - **GitLab Cloud & Self-Managed** (To-Dos API, 11 action mappings, token scope inspection, uniform HTTP error classification).
-  - **Gitea, Forgejo & Codeberg** (flexible origin parser, Forgejo detection, direct `html_url`/`state` enrichment, bounded pagination).
-  - **Bitbucket Cloud** (Atlassian GraphQL API, cursor pagination, native batch `MarkAsRead`, SSRF origin guards).
-- **Secure Authentication & OS Keychains** — Personal Access Tokens, GitHub OAuth Device Flow & Custom OAuth Apps, native GitHub CLI (`gh`) integration, fail-closed OS credential vaults (macOS Keychain, Windows Credential Manager, Linux pure-Rust `zbus` Secret Service), cross-origin redirect auth stripping, and strict `rustls-platform-verifier` TLS.
-- **Reliable Synchronization & Offline Persistence** — Conditional `ETag` / `If-Modified-Since` (HTTP 304) requests, `X-Poll-Interval` and `Retry-After` respect, SQLite WAL storage with versioned schema migrations (`PRAGMA quick_check` corruption recovery), persistent enrichment caching, per-account credential generation epochs, and mutation-epoch race protection.
-- **Complete Filtering, Search & Actions** — All 8 Gitify portable filter dimensions (`org:`, `repo:`, `title:`, `author:`, `commenter:` include/exclude tokens, bot/user types, 14 subject types, 16 reasons, states, issue statuses, review request types) plus free-text search, repository/date grouping, single/repo/account/all bulk Mark as Read / Mark as Done / Unsubscribe, and shareable link resolution.
-- **Embeddable Public Rust SDK (`forgecue`) & Standalone CLI (`forgecue-cli`)** — Headless, multi-instance `Engine` with typed Command + State Snapshot + Bounded Event Stream API, strict JSON Schema config validation, and safe non-sensitive Gitify config import.
+- **15 Built-in Notification Sources + Open Custom Adapters** — Full feature parity with upstream [Gitify](https://github.com/gitify-app/gitify) v8.4.0 (see [docs/FEATURE_PARITY.md](docs/FEATURE_PARITY.md)) plus 11 additional developer notification sources and open third-party adapter extensibility:
+  - **Git Forges & Code Review:** GitHub (Cloud, Data Residency `*.ghe.com`, GHES with GraphQL enrichment & SSO detection), GitLab (Cloud & Self-Managed), Gitea / Forgejo / Codeberg, Bitbucket Cloud, Bitbucket Data Center, Gitee, GitCode, Hugging Face Hub, and Gerrit (Attention Set).
+  - **Issue Trackers, Observability & Community:** Linear, Sentry (local inbox dismiss + explicit remote Resolve), and Discourse.
+  - **Push Relays & Standard Feeds:** Gotify, ntfy (public or authenticated topics), and Atom / RSS / JSON Feeds.
+  - **Custom Third-Party Adapters:** Register any custom source via `ForgeKind::custom("slug")` + `ForgeAdapter` + `forgecue::adapter_kit` without modifying Core.
+- **Secure Authentication & OS Keychains** — Personal Access Tokens, GitHub OAuth Device Flow (with confidential `device_code` isolated inside Rust), Custom OAuth Apps, native GitHub CLI (`gh`) integration, public unauthenticated feeds/topics, fail-closed OS credential vaults with per-directory namespace isolation (macOS Keychain, Windows Credential Manager, Linux pure-Rust `zbus` Secret Service), cross-origin redirect auth stripping, custom root CA / proxy support (`HttpClientConfig`), and strict `rustls-platform-verifier` TLS.
+- **Reliable Synchronization & Offline Persistence** — Conditional `ETag` / `If-Modified-Since` (HTTP 304) requests, `X-Poll-Interval` and `Retry-After` respect, SQLite WAL storage with atomic transactional migrations (`PRAGMA quick_check` corruption recovery), local read/dismiss watermarks, persistent enrichment caching, per-account credential generation epochs, and mutation-epoch race protection.
+- **Complete Filtering, Grouping, Search & Actions** — All 8 Gitify portable filter dimensions plus multi-source facets (`source:`, `urgency:`, `InboxCategory`), generalized grouping (`Repository`, `Date`, `Account`, `SourceCategory`, `Urgency`), optional canonical URL deduplication, per-account delivery policies, single/repo/all bulk Mark as Read / Mark as Done, explicit Resolve, thread Unsubscribe, and shareable link resolution.
+- **Embeddable Public Rust SDK (`forgecue`) & Standalone CLI (`forgecue-cli`)** — Headless, multi-instance `Engine` with granular Cargo feature flags (`default-features = false` supported), zero extra consumer crate dependencies, typed Command + State Snapshot + Bounded Event & Progress Stream APIs, strict JSON Schema config validation, and safe non-sensitive Gitify config import.
 - **Native macOS Client (`apps/macos/`)** — Pure Swift 6 / SwiftUI (`MenuBarExtra`, 3-column `Window`, and native `Settings` scene) with minimal AppKit/Carbon system bridges, macOS 26+ native Liquid Glass with automatic macOS 15 material fallback, `UserNotifications`, `SMAppService` Launch at Login, Carbon global hotkeys, `NWPathMonitor`, sleep/wake recovery, VoiceOver / Reduce Motion / Reduce Transparency / Increase Contrast support, and `en` / `zh-Hans` localization.
 
 ## Supported Platforms
@@ -203,7 +203,7 @@ Actual measurements collected on the same Apple Silicon machine (Apple M5, 32 Gi
 
 ## Roadmap
 
-- **Current (`0.3.x`)**: Cross-platform Rust Core, Public Rust SDK, standalone CLI, UniFFI Swift bindings (`0.2.0`), pure SwiftUI macOS 15+/26+ Liquid Glass menu bar & 3-column inbox app, Homebrew tap (`karanocave/forgecue`), Gitify v8.4.0 feature parity, open-source engineering infrastructure.
+- **Current (`0.3.x`)**: Cross-platform Rust Core with 15 built-in notification sources + open custom `ForgeAdapter` support, Public Rust SDK with modular Cargo feature flags, standalone CLI, UniFFI Swift bindings (`0.5.0`), pure SwiftUI macOS 15+/26+ Liquid Glass menu bar & 3-column inbox app, Homebrew tap (`karanocave/forgecue`), Gitify v8.4.0 feature parity, open-source engineering infrastructure.
 - **Planned**: Native Windows GUI (WinUI 3), native Linux GUI (GTK / Qt), additional forge adapters (e.g., Azure DevOps, SourceHut), signed/notarized releases + Homebrew/crates.io distribution, Sparkle 2 auto-update feed.
 - **Potential**: Native iOS & Android apps, terminal UI (TUI), optional headless sync daemon, third-party ecosystem integrations.
 

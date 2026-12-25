@@ -83,6 +83,9 @@ public struct NotificationsSettingsPane: View {
                 )) {
                     Text(L10n.t("grouping.repository", language: lang)).tag("REPOSITORY")
                     Text(L10n.t("grouping.date", language: lang)).tag("DATE")
+                    Text(L10n.t("grouping.account", language: lang)).tag("ACCOUNT")
+                    Text(L10n.t("grouping.source_category", language: lang)).tag("SOURCE_CATEGORY")
+                    Text(L10n.t("grouping.urgency", language: lang)).tag("URGENCY")
                 }
 
                 Toggle(L10n.t("settings.show_account_header", language: lang), isOn: Binding(

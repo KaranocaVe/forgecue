@@ -72,8 +72,8 @@ public extension AppStore {
         self.deviceFlowPolling = true
 
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(session.userCode, forType: .string)
-        openExternalUrl(session.verificationUri)
+        NSPasteboard.general.setString(session.userCode(), forType: .string)
+        openExternalUrl(session.verificationUri())
 
         deviceFlowTask = Task { @MainActor [weak self] in
             await self?.pollDeviceFlowLoop(session: session, cancel: cancel)
@@ -91,14 +91,13 @@ public extension AppStore {
     }
 
     private func pollDeviceFlowLoop(session: FfiDeviceFlowSession, cancel: FfiCancelToken) async {
-        var current = session
-        var delaySecs = max(5, session.intervalSecs)
+        var delaySecs = max(5, session.intervalSecs())
         while !cancel.isCancelled() && !Task.isCancelled {
             try? await Task.sleep(for: .seconds(delaySecs))
             if cancel.isCancelled() || Task.isCancelled { break }
             do {
                 let res = try await engine.pollGithubDeviceFlow(
-                    session: current,
+                    session: session,
                     isCustomApp: true,
                     cancel: cancel
                 )
@@ -112,15 +111,6 @@ public extension AppStore {
                     return
                 }
                 delaySecs = max(5, res.nextIntervalSecs)
-                current = FfiDeviceFlowSession(
-                    hostname: current.hostname,
-                    clientId: current.clientId,
-                    deviceCode: current.deviceCode,
-                    userCode: current.userCode,
-                    verificationUri: current.verificationUri,
-                    intervalSecs: delaySecs,
-                    expiresAtIso: current.expiresAtIso
-                )
             } catch {
                 // Clear activeDeviceFlow so the sheet never traps the user in an infinite spinner
                 self.activeDeviceFlow = nil
@@ -138,9 +128,32 @@ public extension AppStore {
     func removeAccount(_ accountId: String) async {
         do {
             _ = try await engine.removeAccount(accountId: accountId)
-            if case .account(let aid) = sidebarSelection, aid == accountId {
+            switch sidebarSelection {
+            case .account(let aid) where aid == accountId,
+                 .container(let aid, _) where aid == accountId:
                 sidebarSelection = .inbox
+            default:
+                break
             }
+            refreshSnapshotFromCore()
+        } catch {
+            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
+        }
+    }
+
+    func setAccountDeliveryPolicy(
+        accountId: String,
+        includeInBadge: Bool,
+        notifyOs: Bool,
+        minNotifyUrgency: String?
+    ) async {
+        do {
+            _ = try await engine.setAccountDeliveryPolicy(
+                accountId: accountId,
+                includeInBadge: includeInBadge,
+                notifyOs: notifyOs,
+                minNotifyUrgency: minNotifyUrgency
+            )
             refreshSnapshotFromCore()
         } catch {
             self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
@@ -170,7 +183,7 @@ public extension AppStore {
         guard let targetId else { return }
         do {
             let urls = try engine.accountWebUrls(accountId: targetId)
-            let raw: String
+            let raw: String?
             switch kind {
             case "issues": raw = urls.issues
             case "pulls": raw = urls.pullRequests
@@ -179,6 +192,7 @@ public extension AppStore {
             case "pat": raw = urls.patSettings
             default: raw = urls.profile
             }
+            guard let raw else { return }
             openExternalUrl(raw)
         } catch {
             self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)

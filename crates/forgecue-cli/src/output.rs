@@ -12,8 +12,11 @@ pub(crate) struct StatusOutput {
     pub revision: u64,
     pub is_online: bool,
     pub accounts: usize,
+    pub failed_accounts: usize,
     pub total_notifications: usize,
     pub unread_notifications: usize,
+    pub badge_notifications: usize,
+    pub urgent_unread_notifications: usize,
     pub config_valid: bool,
     pub config_read_only: bool,
     pub config_path: String,
@@ -83,7 +86,7 @@ pub(crate) async fn read_token_securely(
             io::stdin().read_to_string(&mut buf).map_err(|e| {
                 ForgeCueError::validation(format!("failed reading token from stdin: {e}"))
             })?;
-            Ok(SecretToken::from(buf.trim().to_string()))
+            Ok(into_trimmed_secret(buf))
         })
         .await
         .map_err(|e| {
@@ -125,7 +128,19 @@ fn prompt_hidden_token() -> Result<SecretToken, ForgeCueError> {
     }
 
     res?;
-    Ok(SecretToken::from(buf.trim().to_string()))
+    Ok(into_trimmed_secret(buf))
+}
+
+/// Trim surrounding ASCII/Unicode whitespace in-place before moving the backing buffer into
+/// [`SecretToken`] so the original buffer is zeroized on drop without leaving an untracked copy.
+fn into_trimmed_secret(mut buf: String) -> SecretToken {
+    let end = buf.trim_end().len();
+    buf.truncate(end);
+    let start = buf.len() - buf.trim_start().len();
+    if start > 0 {
+        buf.drain(..start);
+    }
+    SecretToken::from(buf)
 }
 
 #[cfg(unix)]

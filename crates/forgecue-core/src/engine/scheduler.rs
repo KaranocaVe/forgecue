@@ -73,10 +73,11 @@ pub(super) async fn run_sync_scheduler(
     cancel: CancellationToken,
     notify: Arc<Notify>,
 ) {
-    // Trigger initial sync immediately upon start if accounts exist
+    // Trigger initial sync immediately upon start if accounts exist, online, and not paused
     if let Some(engine) = weak.upgrade() {
-        if engine.state.has_accounts() && engine.network.is_online() {
-            let _ = engine.sync_all(false, None).await;
+        let (is_paused, is_online, has_accounts) = engine.state.scheduler_flags();
+        if !is_paused && is_online && has_accounts && !cancel.is_cancelled() {
+            let _ = engine.sync_all(false, Some(&cancel)).await;
         }
     } else {
         return;

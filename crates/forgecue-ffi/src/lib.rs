@@ -19,10 +19,11 @@ pub use error::{FfiError, FfiErrorInfo};
 pub use events::{FfiCancelToken, FfiEventObserver, FfiStateEvent, FfiSubscription};
 pub use types::{
     FfiAccount, FfiAccountNotifications, FfiAccountWebUrls, FfiActionFailure, FfiBulkActionReport,
-    FfiCapabilities, FfiConfigStatus, FfiDeviceFlowPollResult, FfiDeviceFlowSession,
-    FfiEngineConfig, FfiFacetCounts, FfiFacetEntry, FfiGhCliAccount, FfiIssueField, FfiLabel,
-    FfiNotification, FfiQueryParams, FfiReaction, FfiRepositoryGroup, FfiReviewer, FfiScopeStatus,
-    FfiStateSnapshot, FfiSyncProgress,
+    FfiCapabilities, FfiConfigStatus, FfiContainerSummary, FfiDeviceFlowPollResult,
+    FfiDeviceFlowSession, FfiEngineConfig, FfiFacetCounts, FfiFacetEntry, FfiGhCliAccount,
+    FfiIssueField, FfiLabel, FfiNotification, FfiNotificationGroup, FfiProviderDescriptor,
+    FfiQueryParams, FfiReaction, FfiRepositoryGroup, FfiReviewer, FfiScopeStatus, FfiStateSnapshot,
+    FfiSyncProgress,
 };
 
 uniffi::setup_scaffolding!();
@@ -30,7 +31,7 @@ uniffi::setup_scaffolding!();
 /// Binary FFI contract version (tracked independently from Rust SDK source compatibility).
 #[uniffi::export]
 pub fn ffi_contract_version() -> String {
-    "0.2.0".to_string()
+    "0.5.0".to_string()
 }
 
 #[cfg(test)]
@@ -91,6 +92,26 @@ mod tests {
         let facets = engine.facet_counts();
         assert!(facets.reasons.is_empty());
 
+        let providers = engine.list_providers();
+        assert_eq!(providers.len(), 15);
+        assert!(
+            providers
+                .iter()
+                .any(|p| p.id == "gitee" && p.read_state_ownership == "server")
+        );
+        assert!(providers.iter().any(|p| p.id == "sentry"
+            && p.read_state_ownership == "local_watermark"
+            && p.done_semantics == "local_dismiss"
+            && p.supports_remote_resolve));
+        assert!(providers.iter().any(|p| p.id == "gotify"
+            && p.read_state_ownership == "local_watermark"
+            && p.done_semantics == "delete_remote"));
+        assert!(
+            providers
+                .iter()
+                .any(|p| p.id == "feed" && p.credential_requirement == "optional")
+        );
+
         engine.shutdown().await.expect("shutdown");
         assert!(!engine.is_running());
     }
@@ -145,5 +166,36 @@ mod tests {
 
         // Dropping FfiEngine must drop immediately with zero Arc cycles keeping it alive
         assert!(weak.upgrade().is_none());
+    }
+
+    #[tokio::test]
+    async fn shutdown_delivers_engine_stopped_to_ffi_observer() {
+        struct StoppedRecorder {
+            saw_stopped: std::sync::atomic::AtomicBool,
+        }
+        impl FfiEventObserver for StoppedRecorder {
+            fn on_event(&self, event: FfiStateEvent) {
+                if matches!(event, FfiStateEvent::EngineStopped { .. }) {
+                    self.saw_stopped.store(true, Ordering::SeqCst);
+                }
+            }
+            fn on_progress(&self, _progress: FfiSyncProgress) {}
+            fn on_resync_required(&self, _latest_revision: u64) {}
+        }
+
+        let engine = FfiEngine::new(ephemeral_cfg()).expect("new");
+        let obs = Arc::new(StoppedRecorder {
+            saw_stopped: std::sync::atomic::AtomicBool::new(false),
+        });
+        let _sub = engine
+            .subscribe(Arc::clone(&obs) as Arc<dyn FfiEventObserver>)
+            .await
+            .expect("subscribe");
+        engine.start().await.expect("start");
+        engine.shutdown().await.expect("shutdown");
+        assert!(
+            obs.saw_stopped.load(Ordering::SeqCst),
+            "FFI observer must receive EngineStopped during graceful shutdown"
+        );
     }
 }

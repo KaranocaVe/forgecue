@@ -148,10 +148,15 @@ public struct AccountsSettingsView: View {
 
             HStack(spacing: 0) {
                 Menu {
-                    Button("GitHub") { store.presentAddAccountSheet(forge: "github", host: .settings) }
-                    Button("GitLab") { store.presentAddAccountSheet(forge: "gitlab", host: .settings) }
-                    Button("Gitea / Forgejo / Codeberg") { store.presentAddAccountSheet(forge: "gitea", host: .settings) }
-                    Button("Bitbucket Cloud") { store.presentAddAccountSheet(forge: "bitbucket", host: .settings) }
+                    ForEach(providerGroups, id: \.category) { group in
+                        Section(L10n.sourceCategoryTitle(group.category, language: lang)) {
+                            ForEach(group.providers, id: \.id) { provider in
+                                Button(provider.displayName) {
+                                    store.presentAddAccountSheet(forge: provider.id, host: .settings)
+                                }
+                            }
+                        }
+                    }
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 12, weight: .medium))
@@ -187,6 +192,21 @@ public struct AccountsSettingsView: View {
             .padding(.horizontal, 4)
             .frame(height: 28)
             .background(Color(nsColor: .controlBackgroundColor))
+        }
+    }
+
+    private var providerGroups: [(category: String, providers: [FfiProviderDescriptor])] {
+        var order: [String] = []
+        var grouped: [String: [FfiProviderDescriptor]] = [:]
+        for p in store.providers {
+            if grouped[p.category] == nil {
+                order.append(p.category)
+            }
+            grouped[p.category, default: []].append(p)
+        }
+        return order.compactMap { cat in
+            guard let items = grouped[cat], !items.isEmpty else { return nil }
+            return (cat, items)
         }
     }
 
@@ -239,6 +259,14 @@ public struct AccountsSettingsView: View {
                     Text(account.methodCompact)
                         .foregroundStyle(.secondary)
                 }
+                LabeledContent(L10n.t("accounts.read_state.label", language: lang)) {
+                    Text(
+                        account.capabilities.readStateOwnership == "local_watermark"
+                            ? L10n.t("accounts.read_state.local_watermark", language: lang)
+                            : L10n.t("accounts.read_state.server", language: lang)
+                    )
+                    .foregroundStyle(.secondary)
+                }
 
                 HStack {
                     if account.isPrimary {
@@ -261,6 +289,66 @@ public struct AccountsSettingsView: View {
                             store.presentAddAccountSheet(forge: account.forge, host: .settings)
                         }
                         .buttonStyle(.borderedProminent)
+                    }
+                }
+            }
+
+            Section(L10n.t("accounts.section.delivery", language: lang)) {
+                Toggle(
+                    L10n.t("accounts.delivery.include_in_badge", language: lang),
+                    isOn: Binding(
+                        get: { account.includeInBadge },
+                        set: { val in
+                            Task {
+                                await store.setAccountDeliveryPolicy(
+                                    accountId: account.id,
+                                    includeInBadge: val,
+                                    notifyOs: account.notifyOs,
+                                    minNotifyUrgency: account.minNotifyUrgency
+                                )
+                            }
+                        }
+                    )
+                )
+
+                Toggle(
+                    L10n.t("accounts.delivery.notify_os", language: lang),
+                    isOn: Binding(
+                        get: { account.notifyOs },
+                        set: { val in
+                            Task {
+                                await store.setAccountDeliveryPolicy(
+                                    accountId: account.id,
+                                    includeInBadge: account.includeInBadge,
+                                    notifyOs: val,
+                                    minNotifyUrgency: account.minNotifyUrgency
+                                )
+                            }
+                        }
+                    )
+                )
+
+                if account.notifyOs {
+                    Picker(
+                        L10n.t("accounts.delivery.min_urgency", language: lang),
+                        selection: Binding(
+                            get: { account.minNotifyUrgency ?? "any" },
+                            set: { val in
+                                Task {
+                                    await store.setAccountDeliveryPolicy(
+                                        accountId: account.id,
+                                        includeInBadge: account.includeInBadge,
+                                        notifyOs: account.notifyOs,
+                                        minNotifyUrgency: val == "any" ? nil : val
+                                    )
+                                }
+                            }
+                        )
+                    ) {
+                        Text(L10n.t("accounts.delivery.min_urgency.any", language: lang)).tag("any")
+                        Text(L10n.urgencyLabel("normal", language: lang)).tag("normal")
+                        Text(L10n.urgencyLabel("high", language: lang)).tag("high")
+                        Text(L10n.urgencyLabel("urgent", language: lang)).tag("urgent")
                     }
                 }
             }
@@ -317,16 +405,26 @@ public struct AccountsSettingsView: View {
                 }
             }
 
-            Section(L10n.t("accounts.section.shortcuts", language: lang)) {
-                HStack(spacing: 8) {
-                    Button(L10n.t("menu.open_web_notifications", language: lang)) {
-                        store.openAccountWebShortcut("notifications", accountId: account.id)
-                    }
-                    Button(L10n.t("accounts.web_issues", language: lang)) {
-                        store.openAccountWebShortcut("issues", accountId: account.id)
-                    }
-                    Button(L10n.t("accounts.web_pulls", language: lang)) {
-                        store.openAccountWebShortcut("pulls", accountId: account.id)
+            if let webUrls = store.accountWebUrls(for: account.id),
+               webUrls.notifications != nil || webUrls.issues != nil || webUrls.pullRequests != nil
+            {
+                Section(L10n.t("accounts.section.shortcuts", language: lang)) {
+                    HStack(spacing: 8) {
+                        if webUrls.notifications != nil {
+                            Button(L10n.t("menu.open_web_notifications", language: lang)) {
+                                store.openAccountWebShortcut("notifications", accountId: account.id)
+                            }
+                        }
+                        if webUrls.issues != nil {
+                            Button(L10n.t("accounts.web_issues", language: lang)) {
+                                store.openAccountWebShortcut("issues", accountId: account.id)
+                            }
+                        }
+                        if webUrls.pullRequests != nil {
+                            Button(L10n.t("accounts.web_pulls", language: lang)) {
+                                store.openAccountWebShortcut("pulls", accountId: account.id)
+                            }
+                        }
                     }
                 }
             }

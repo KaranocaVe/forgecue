@@ -307,7 +307,7 @@ public struct MenuBarInboxView: View {
                         }
                         .padding(14)
                     }
-                } else if store.config.ui.groupBy == "REPOSITORY" {
+                } else if store.config.ui.groupBy != "DATE" && !acctSection.repoSections.isEmpty {
                     ForEach(acctSection.repoSections) { repoSection in
                         repositoryCardGroup(
                             account: account,
@@ -595,6 +595,9 @@ public struct MenuBarInboxView: View {
         if store.snapshot.status == "error" || store.lastErrorMessage != nil {
             return .red
         }
+        if store.snapshot.failedAccountCount > 0 {
+            return .orange
+        }
         if store.syncProgress.inProgress {
             return .orange
         }
@@ -610,6 +613,9 @@ public struct MenuBarInboxView: View {
         }
         if store.snapshot.status == "error" {
             return L10n.t("status.error_short", language: lang)
+        }
+        if store.snapshot.failedAccountCount > 0 {
+            return L10n.f("status.partial_failure", language: lang, Int(store.snapshot.failedAccountCount))
         }
         let count = store.snapshot.accounts.count
         if count == 0 {

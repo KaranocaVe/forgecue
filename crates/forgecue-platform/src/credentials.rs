@@ -3,15 +3,81 @@
 //! Never degrades silently to plaintext disk persistence.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::RwLock;
 
 use async_trait::async_trait;
 use forgecue_models::{CoreError, ErrorKind};
-use secrecy::{ExposeSecret, SecretString};
+#[cfg(feature = "os-keyring")]
+use secrecy::ExposeSecret;
+use secrecy::SecretString;
 
 /// Service namespace in OS credential vaults (macOS Keychain, Windows Credential Manager,
 /// Linux Secret Service).
 pub const DEFAULT_KEYRING_SERVICE: &str = "io.forgecue.credentials";
+
+/// Derive a deterministic, isolated OS keyring service namespace for a custom storage directory.
+///
+/// Uses ancestor-based canonicalization so the derived namespace is identical **both before and
+/// after** `dir` is created on disk (even through symlinks such as `/tmp` -> `/private/tmp` or
+/// relative paths like `./data`).
+pub fn derive_keyring_service_for_dir(dir: &Path) -> String {
+    let canonical = canonicalize_or_resolve_ancestor(dir);
+    let raw = canonical.to_string_lossy();
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in raw.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{DEFAULT_KEYRING_SERVICE}.dir-{hash:016x}")
+}
+
+fn canonicalize_or_resolve_ancestor(path: &Path) -> std::path::PathBuf {
+    use std::path::{Component, PathBuf};
+
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else if let Ok(cwd) = std::env::current_dir() {
+        cwd.join(path)
+    } else {
+        path.to_path_buf()
+    };
+
+    // Lexically normalize `.` and `..` before walking ancestors.
+    let mut normalized = PathBuf::new();
+    for comp in abs.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                normalized.pop();
+            }
+            other => normalized.push(other.as_os_str()),
+        }
+    }
+
+    if let Ok(canon) = std::fs::canonicalize(&normalized) {
+        return canon;
+    }
+
+    // Walk up until the longest existing ancestor, canonicalize it, then re-append tail segments.
+    let mut tail = Vec::new();
+    let mut cur = normalized.as_path();
+    while let Some(parent) = cur.parent() {
+        if let Some(name) = cur.file_name() {
+            tail.push(name.to_os_string());
+        }
+        if let Ok(canon_parent) = std::fs::canonicalize(parent) {
+            let mut out = canon_parent;
+            for seg in tail.into_iter().rev() {
+                out.push(seg);
+            }
+            return out;
+        }
+        cur = parent;
+    }
+
+    normalized
+}
 
 /// Abstract secure credential store.
 ///
@@ -32,6 +98,39 @@ pub trait CredentialStore: Send + Sync {
     fn backend_name(&self) -> &'static str;
 }
 
+/// Fail-closed credential store used when `os-keyring` support is disabled and no explicit
+/// store or in-memory mode was configured.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct UnavailableCredentialStore;
+
+#[async_trait]
+impl CredentialStore for UnavailableCredentialStore {
+    async fn set_secret(&self, _key: &str, _secret: SecretString) -> Result<(), CoreError> {
+        Err(CoreError::new(
+            ErrorKind::CredentialStoreUnavailable,
+            "OS credential store support is disabled; enable the `os-keyring` feature or configure an explicit CredentialStore",
+        ))
+    }
+
+    async fn get_secret(&self, _key: &str) -> Result<Option<SecretString>, CoreError> {
+        Err(CoreError::new(
+            ErrorKind::CredentialStoreUnavailable,
+            "OS credential store support is disabled; enable the `os-keyring` feature or configure an explicit CredentialStore",
+        ))
+    }
+
+    async fn delete_secret(&self, _key: &str) -> Result<(), CoreError> {
+        Err(CoreError::new(
+            ErrorKind::CredentialStoreUnavailable,
+            "OS credential store support is disabled; enable the `os-keyring` feature or configure an explicit CredentialStore",
+        ))
+    }
+
+    fn backend_name(&self) -> &'static str {
+        "unavailable"
+    }
+}
+
 /// Native OS credential vault backed by `keyring`:
 /// - macOS: Keychain Services (`security-framework`)
 /// - Windows: Windows Credential Manager
@@ -39,25 +138,40 @@ pub trait CredentialStore: Send + Sync {
 ///
 /// Fails closed with `ErrorKind::CredentialStoreUnavailable` if the OS keyring
 /// is inaccessible (e.g., headless servers without D-Bus/Secret Service).
+#[cfg(feature = "os-keyring")]
 #[derive(Debug, Clone)]
 pub struct OsCredentialStore {
     service: String,
 }
 
+#[cfg(feature = "os-keyring")]
 impl OsCredentialStore {
+    /// Create an OS credential store scoped to the given service namespace.
     pub fn new(service: impl Into<String>) -> Self {
         Self {
             service: service.into(),
         }
     }
+
+    /// Create an OS credential store isolated to a specific custom storage directory.
+    pub fn for_storage_dir(dir: &Path) -> Self {
+        Self::new(derive_keyring_service_for_dir(dir))
+    }
+
+    /// Return the active keyring service namespace.
+    pub fn service(&self) -> &str {
+        &self.service
+    }
 }
 
+#[cfg(feature = "os-keyring")]
 impl Default for OsCredentialStore {
     fn default() -> Self {
         Self::new(DEFAULT_KEYRING_SERVICE)
     }
 }
 
+#[cfg(feature = "os-keyring")]
 fn map_keyring_error(err: &keyring::Error) -> CoreError {
     match err {
         keyring::Error::NoStorageAccess(detail) | keyring::Error::PlatformFailure(detail) => {
@@ -79,6 +193,7 @@ fn map_keyring_error(err: &keyring::Error) -> CoreError {
     }
 }
 
+#[cfg(feature = "os-keyring")]
 #[async_trait]
 impl CredentialStore for OsCredentialStore {
     async fn set_secret(&self, key: &str, secret: SecretString) -> Result<(), CoreError> {
@@ -159,6 +274,7 @@ impl std::fmt::Debug for InMemoryCredentialStore {
 }
 
 impl InMemoryCredentialStore {
+    /// Construct an empty in-memory credential store.
     pub fn new() -> Self {
         Self::default()
     }
@@ -199,6 +315,8 @@ impl CredentialStore for InMemoryCredentialStore {
 
 #[cfg(test)]
 mod tests {
+    use secrecy::ExposeSecret;
+
     use super::*;
 
     #[tokio::test]
@@ -216,5 +334,35 @@ mod tests {
 
         store.delete_secret("k1").await.expect("delete");
         assert!(store.get_secret("k1").await.expect("get").is_none());
+    }
+
+    #[test]
+    fn storage_dir_derives_distinct_isolated_keyring_services() {
+        let s1 = derive_keyring_service_for_dir(Path::new("/tmp/forgecue-a"));
+        let s2 = derive_keyring_service_for_dir(Path::new("/tmp/forgecue-b"));
+        assert_ne!(s1, s2);
+        assert_ne!(s1, DEFAULT_KEYRING_SERVICE);
+        assert!(s1.starts_with(DEFAULT_KEYRING_SERVICE));
+    }
+
+    #[test]
+    fn keyring_service_hash_is_stable_before_and_after_dir_creation() {
+        let base =
+            std::env::temp_dir().join(format!("forgecue-keyring-stable-{}", std::process::id()));
+        let nested = base.join("nested").join("profile");
+        let _ = std::fs::remove_dir_all(&base);
+
+        // Run 1: directory does NOT exist yet on disk (even through /var -> /private/var symlink)
+        let before_create = derive_keyring_service_for_dir(&nested);
+
+        // Run 2: directory now exists on disk
+        std::fs::create_dir_all(&nested).expect("create nested dir");
+        let after_create = derive_keyring_service_for_dir(&nested);
+        let _ = std::fs::remove_dir_all(&base);
+
+        assert_eq!(
+            before_create, after_create,
+            "derived OS keyring namespace must stay identical across Run 1 (pre-create) and Run 2 (post-create)"
+        );
     }
 }

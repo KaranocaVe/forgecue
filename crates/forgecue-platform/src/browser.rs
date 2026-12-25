@@ -37,13 +37,30 @@ pub fn sanitize_external_url(raw: &str) -> Result<Url, CoreError> {
 
 /// Abstract browser URL opener.
 pub trait UrlOpener: Send + Sync {
+    /// Open `url` respecting `preference` (`Foreground` vs `Background`).
     fn open_url(&self, url: &Url, preference: OpenPreference) -> Result<(), CoreError>;
 }
 
-/// Native OS browser launcher (`open` crate / `NSWorkspace` on macOS).
+/// Headless no-op URL opener that validates URL safety without spawning a browser or retaining history.
+///
+/// Used as the default opener for `EngineConfig::ephemeral()` and when the `browser-open`
+/// Cargo feature is disabled.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NoopUrlOpener;
+
+impl UrlOpener for NoopUrlOpener {
+    fn open_url(&self, url: &Url, _preference: OpenPreference) -> Result<(), CoreError> {
+        let _ = sanitize_external_url(url.as_str())?;
+        Ok(())
+    }
+}
+
+/// Native OS browser launcher (`/usr/bin/open` on macOS, `open` crate on Linux/Windows).
+#[cfg(feature = "browser-open")]
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SystemUrlOpener;
 
+#[cfg(feature = "browser-open")]
 impl UrlOpener for SystemUrlOpener {
     fn open_url(&self, url: &Url, preference: OpenPreference) -> Result<(), CoreError> {
         let safe = sanitize_external_url(url.as_str())?;
@@ -88,10 +105,12 @@ pub struct RecordingUrlOpener {
 }
 
 impl RecordingUrlOpener {
+    /// Construct an empty recording URL opener.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Return all URLs opened so far in invocation order.
     pub fn opened(&self) -> Vec<(Url, OpenPreference)> {
         self.opened.lock().map(|g| g.clone()).unwrap_or_default()
     }

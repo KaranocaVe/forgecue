@@ -1,6 +1,6 @@
 [package]
 name = "forgecue-core"
-description = "Stateful synchronization engine, SQLite persistence, configuration service, and event bus for ForgeCue."
+description = "Internal synchronization engine, SQLite persistence, configuration service, and event bus crate for the ForgeCue Rust SDK (use the `forgecue` crate directly)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,11 +10,23 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["schema", "os-keyring", "browser-open", "all-adapters", "github-cli"]
+schema = ["forgecue-models/schema"]
+os-keyring = ["forgecue-platform/os-keyring"]
+browser-open = ["forgecue-platform/browser-open"]
+all-adapters = ["git-forges", "trackers", "push-relays", "feed"]
+git-forges = ["forgecue-adapters/git-forges"]
+trackers = ["forgecue-adapters/trackers"]
+push-relays = ["forgecue-adapters/push-relays"]
+feed = ["forgecue-adapters/feed"]
+github-cli = ["forgecue-adapters/github-cli"]
+
 [dependencies]
 chrono.workspace = true
-forgecue-adapters.workspace = true
-forgecue-models.workspace = true
-forgecue-platform.workspace = true
+forgecue-adapters = { workspace = true, default-features = false }
+forgecue-models = { workspace = true, default-features = false }
+forgecue-platform = { workspace = true, default-features = false }
 rusqlite.workspace = true
 secrecy.workspace = true
 serde.workspace = true
@@ -26,5 +38,6 @@ tracing.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+async-trait.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 wiremock.workspace = true

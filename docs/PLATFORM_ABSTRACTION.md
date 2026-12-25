@@ -1,14 +1,21 @@
 # Platform Abstraction (`forgecue-platform`)
 
-ForgeCue Core contains **zero Apple-specific or GUI-specific assumptions**. Every operating system capability sits behind explicit traits in `crates/forgecue-platform`:
+ForgeCue Core contains **zero Apple-specific or GUI-specific assumptions**. Every operating system capability sits behind explicit traits in `crates/forgecue-platform` (re-exported through `forgecue`):
 
 | Capability | Trait / Type | Default Implementation | Headless / Test Implementation |
 | --- | --- | --- | --- |
-| Secure Credential Storage | `CredentialStore` | `OsCredentialStore` (`keyring`: macOS Keychain, Windows Credential Manager, Linux Secret Service; fail-closed if unavailable) | `InMemoryCredentialStore` or caller-provided `Arc<dyn CredentialStore>` |
-| Application Directories | `AppPaths` | `directories::ProjectDirs` + `FORGECUE_CONFIG_PATH` / `FORGECUE_DATA_DIR` overrides | `AppPaths::in_directory(temp_dir)` |
-| Wall Clock | `Clock` | `SystemClock` (`Utc::now()`) | `MockClock` (deterministic advance/set for recovery & throttle tests) |
-| External Browser Launching | `UrlOpener` | `SystemUrlOpener` (`open` crate with `sanitize_external_url` guard) | `RecordingUrlOpener` |
+| Secure Credential Storage | `CredentialStore` | `OsCredentialStore` *(feature `os-keyring`)* — macOS Keychain, Windows Credential Manager, Linux Secret Service; `for_storage_dir()` isolates custom directories; fail-closed `UnavailableCredentialStore` when feature disabled | `InMemoryCredentialStore` or caller-provided `Arc<dyn CredentialStore>` |
+| Application Directories | `AppPaths` (`EnginePaths`) | `directories::ProjectDirs` + `FORGECUE_CONFIG_PATH` / `FORGECUE_DATA_DIR` overrides | `EnginePaths::in_directory(temp_dir)` |
+| Wall Clock | `Clock` | `SystemClock` (`Utc::now()`) | `MockClock` (`advance`, `advance_std`, `set`) |
+| External Browser Launching | `UrlOpener` | `SystemUrlOpener` *(feature `browser-open`)* — `open` crate / `/usr/bin/open` with `sanitize_external_url` guard | `NoopUrlOpener` (default for `EngineConfig::ephemeral()` & `--no-default-features`) or `RecordingUrlOpener` |
 | Network Availability | `NetworkMonitor` | `AtomicNetworkMonitor` (driven by frontend `NWPathMonitor` / OS network events) | `AtomicNetworkMonitor::new(bool)` |
+
+## Headless & Fail-Closed Security Guarantees
+
+- Disabling default features (`default-features = false`) strips OS keyring and browser crates cleanly for headless Linux servers, containers, and CI environments.
+- Without `os-keyring`, `EngineBuilder` defaults to `UnavailableCredentialStore` (returning `ErrorKind::CredentialStoreUnavailable`) rather than ever silently degrading to plaintext file storage. Callers explicitly opt into `InMemoryCredentialStore` or inject a custom `CredentialStore` (e.g., HashiCorp Vault, AWS Secrets Manager, encrypted keyring).
+- `OsCredentialStore::for_storage_dir(dir)` (and `derive_keyring_service_for_dir(dir)`) hash the canonical storage path into a distinct keyring service name so multiple concurrent `Engine` instances with separate `storage_dir`s never overwrite each other's secrets.
+- `EngineConfig::ephemeral()` defaults to `NoopUrlOpener`, validating URL safety (`http`/`https`, no embedded credentials) without launching a desktop browser.
 
 ## Capabilities Owned by Native Frontends
 
