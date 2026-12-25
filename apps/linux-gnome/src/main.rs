@@ -1,0 +1,222 @@
+//! ForgeCue native Linux GNOME (GTK 4 + Libadwaita) application entry point.
+//!
+//! Strictly enforces `#![forbid(unsafe_code)]`, runs `adw::Application::run` directly on the
+//! GLib main thread (NEVER inside `#[tokio::main]`), and delegates all business logic to
+//! `forgecue::Engine`.
+
+#![forbid(unsafe_code)]
+
+mod demo;
+mod i18n;
+mod icons;
+mod model;
+mod platform;
+mod runtime;
+mod state;
+mod style;
+mod views;
+mod window;
+
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use forgecue::{Engine, EngineConfig};
+use gtk4::gio;
+use gtk4::glib;
+use gtk4::prelude::*;
+use libadwaita as adw;
+use tracing::{error, info};
+
+use crate::state::AppController;
+use crate::window::ForgeCueWindow;
+
+const APP_ID: &str = "io.forgecue.Gnome";
+
+fn parse_screenshot_demo_dir(args: &[String]) -> Option<PathBuf> {
+    let mut iter = args.iter().skip(1);
+    while let Some(arg) = iter.next() {
+        if arg == "--screenshot-demo" {
+            return iter.next().map(PathBuf::from);
+        }
+        if let Some(val) = arg.strip_prefix("--screenshot-demo=") {
+            return Some(PathBuf::from(val));
+        }
+    }
+    None
+}
+
+fn main() -> glib::ExitCode {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+
+    let raw_args: Vec<String> = std::env::args().collect();
+    let demo_out_dir = parse_screenshot_demo_dir(&raw_args);
+
+    let flags = if demo_out_dir.is_some() {
+        gio::ApplicationFlags::NON_UNIQUE
+    } else {
+        gio::ApplicationFlags::FLAGS_NONE
+    };
+
+    let app = adw::Application::builder()
+        .application_id(APP_ID)
+        .flags(flags)
+        .build();
+
+    // Hold runtime icon theme RAII guard until after `app.run_with_args` exits so temp SVGs are cleaned up.
+    let icon_guard: Rc<RefCell<Option<icons::IconThemeGuard>>> = Rc::new(RefCell::new(None));
+    let active_engine: Rc<RefCell<Option<Engine>>> = Rc::new(RefCell::new(None));
+    let active_controller: Rc<RefCell<Option<AppController>>> = Rc::new(RefCell::new(None));
+
+    // Startup: install bundled symbolic icon theme, load Adwaita semantic CSS, register global shortcuts.
+    {
+        let guard_slot = Rc::clone(&icon_guard);
+        app.connect_startup(move |app| {
+            *guard_slot.borrow_mut() = Some(icons::install_icon_theme());
+            style::load_css();
+            register_app_actions_and_accels(app);
+        });
+    }
+
+    // Activate: either run deterministic `--screenshot-demo <out_dir>` or launch normal interactive inbox.
+    {
+        let engine_slot = Rc::clone(&active_engine);
+        let ctrl_slot = Rc::clone(&active_controller);
+        let demo_dir = demo_out_dir.clone();
+        app.connect_activate(move |app| {
+            if let Some(dir) = &demo_dir {
+                demo::run_screenshot_demo(app, dir.clone());
+                return;
+            }
+
+            if let Some(win) = app.active_window() {
+                win.present();
+                return;
+            }
+
+            let engine = match Engine::builder().config(EngineConfig::default()).build() {
+                Ok(e) => e,
+                Err(err) => {
+                    error!(error = %err, "failed to initialize ForgeCue Engine");
+                    return;
+                }
+            };
+
+            let controller = AppController::new(engine.clone(), app.clone(), false);
+            controller.start_event_bridge();
+            platform::attach_network_monitor(engine.clone());
+            platform::spawn_logind_sleep_monitor(engine.clone());
+
+            wire_desktop_notification_actions(app, controller.clone());
+
+            let main_win = ForgeCueWindow::build(controller.clone(), 1240, 800);
+            main_win.window.present();
+
+            *engine_slot.borrow_mut() = Some(engine.clone());
+            *ctrl_slot.borrow_mut() = Some(controller.clone());
+
+            // Start Engine background schedulers and initial sync on Tokio.
+            runtime::run_on_tokio_then_glib(
+                async move {
+                    engine.start().await?;
+                    if !engine.accounts().list().is_empty() {
+                        let _ = engine.notifications().refresh(false, None).await;
+                    }
+                    Ok::<(), forgecue::ForgeCueError>(())
+                },
+                move |res| match res {
+                    Ok(()) => {
+                        info!("ForgeCue Engine started");
+                        controller.notify_listeners();
+                    }
+                    Err(err) => {
+                        error!(error = %err, "ForgeCue Engine failed to start");
+                        controller.show_toast(err.message());
+                    }
+                },
+            );
+        });
+    }
+
+    // Shutdown: gracefully stop ForgeCue Engine and drop runtime icon theme guard.
+    {
+        let engine_slot = Rc::clone(&active_engine);
+        let guard_slot = Rc::clone(&icon_guard);
+        app.connect_shutdown(move |_| {
+            if let Some(engine) = engine_slot.borrow_mut().take() {
+                let _ = runtime::runtime().block_on(engine.shutdown());
+            }
+            let _ = guard_slot.borrow_mut().take();
+        });
+    }
+
+    // Pass only argv[0] to GTK so custom CLI flags like `--screenshot-demo` are handled cleanly.
+    let gtk_args: Vec<&str> = raw_args.first().map(String::as_str).into_iter().collect();
+    app.run_with_args(&gtk_args)
+}
+
+fn register_app_actions_and_accels(app: &adw::Application) {
+    let act_quit = gio::SimpleAction::new("quit", None);
+    {
+        let app_c = app.clone();
+        act_quit.connect_activate(move |_, _| app_c.quit());
+    }
+    app.add_action(&act_quit);
+
+    let act_present = gio::SimpleAction::new("present-window", None);
+    {
+        let app_c = app.clone();
+        act_present.connect_activate(move |_, _| {
+            if let Some(win) = app_c.active_window() {
+                win.present();
+            }
+        });
+    }
+    app.add_action(&act_present);
+
+    app.set_accels_for_action("app.quit", &["<Primary>q"]);
+    app.set_accels_for_action("win.refresh", &["<Primary>r"]);
+    app.set_accels_for_action("win.search", &["<Primary>f"]);
+    app.set_accels_for_action("win.preferences", &["<Primary>comma"]);
+    app.set_accels_for_action("win.shortcuts", &["<Primary>question"]);
+}
+
+fn wire_desktop_notification_actions(app: &adw::Application, controller: AppController) {
+    let str_param = Some(glib::VariantTy::STRING);
+
+    let act_open = gio::SimpleAction::new("open-notification", str_param);
+    {
+        let ctrl = controller.clone();
+        let app_c = app.clone();
+        act_open.connect_activate(move |_, param| {
+            if let Some(key) = param.and_then(|v| v.str())
+                && let Some((aid, nid)) = ctrl.find_account_and_id_by_composite_key(key)
+            {
+                ctrl.select_notification(Some(key.to_string()), true);
+                ctrl.open_notification(aid, nid);
+            }
+            if let Some(win) = app_c.active_window() {
+                win.present();
+            }
+        });
+    }
+    app.add_action(&act_open);
+
+    let act_mark_read = gio::SimpleAction::new("mark-read-notification", str_param);
+    {
+        let ctrl = controller;
+        act_mark_read.connect_activate(move |_, param| {
+            if let Some(key) = param.and_then(|v| v.str())
+                && let Some((aid, nid)) = ctrl.find_account_and_id_by_composite_key(key)
+            {
+                ctrl.mark_as_read(aid, vec![nid]);
+            }
+        });
+    }
+    app.add_action(&act_mark_read);
+}
