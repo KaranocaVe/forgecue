@@ -1,0 +1,265 @@
+//! Structured JSON errors, C string utilities, and panic-guard wrappers for `forgecue-cabi`.
+
+use std::ffi::{CStr, CString, c_char};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::ptr;
+
+use forgecue::{ErrorInfo, ErrorKind, ForgeCueError};
+use serde::Serialize;
+
+/// C-ABI result struct returned by synchronous JSON endpoints.
+#[repr(C)]
+pub struct ForgeCueJsonResult {
+    pub ok: i32,
+    pub data: *mut c_char,
+    pub error: *mut c_char,
+}
+
+impl ForgeCueJsonResult {
+    pub(crate) fn ok_str(json: String) -> Self {
+        Self {
+            ok: 1,
+            data: into_c_string(json),
+            error: ptr::null_mut(),
+        }
+    }
+
+    pub(crate) fn err(err: &CabiError) -> Self {
+        Self {
+            ok: 0,
+            data: ptr::null_mut(),
+            error: into_c_string(err.to_json()),
+        }
+    }
+
+    pub(crate) fn from_result<T: Serialize>(res: Result<T, CabiError>) -> Self {
+        match res {
+            Ok(val) => match serde_json::to_string(&val) {
+                Ok(s) => Self::ok_str(s),
+                Err(e) => Self::err(&CabiError::core(
+                    ErrorKind::Unknown,
+                    format!("failed to serialize response: {e}"),
+                )),
+            },
+            Err(e) => Self::err(&e),
+        }
+    }
+}
+
+/// Structured error serialized across the C99 boundary.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CabiError {
+    pub code: &'static str,
+    pub kind: String,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub http_status: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_after_secs: Option<u64>,
+    pub sso_required: bool,
+}
+
+impl CabiError {
+    pub(crate) fn core(kind: ErrorKind, message: impl Into<String>) -> Self {
+        Self {
+            code: "core",
+            kind: kind.to_string(),
+            message: message.into(),
+            http_status: None,
+            retry_after_secs: None,
+            sso_required: false,
+        }
+    }
+
+    pub(crate) fn invalid_input(message: impl Into<String>) -> Self {
+        Self {
+            code: "invalid_input",
+            kind: ErrorKind::Validation.to_string(),
+            message: message.into(),
+            http_status: None,
+            retry_after_secs: None,
+            sso_required: false,
+        }
+    }
+
+    pub(crate) fn not_running() -> Self {
+        Self {
+            code: "not_running",
+            kind: ErrorKind::NotRunning.to_string(),
+            message: "Engine is not running".to_string(),
+            http_status: None,
+            retry_after_secs: None,
+            sso_required: false,
+        }
+    }
+
+    pub(crate) fn internal_panic() -> Self {
+        Self {
+            code: "internal_panic",
+            kind: ErrorKind::Unknown.to_string(),
+            message: "Unexpected internal error across C ABI boundary".to_string(),
+            http_status: None,
+            retry_after_secs: None,
+            sso_required: false,
+        }
+    }
+
+    pub(crate) fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_else(|_| {
+            r#"{"code":"internal_panic","kind":"unknown","message":"serialization error","ssoRequired":false}"#.to_string()
+        })
+    }
+}
+
+impl From<ForgeCueError> for CabiError {
+    fn from(err: ForgeCueError) -> Self {
+        match err.kind {
+            ErrorKind::Cancelled => Self {
+                code: "cancelled",
+                kind: ErrorKind::Cancelled.to_string(),
+                message: err.message,
+                http_status: None,
+                retry_after_secs: None,
+                sso_required: false,
+            },
+            ErrorKind::NotRunning => Self {
+                code: "not_running",
+                kind: ErrorKind::NotRunning.to_string(),
+                message: err.message,
+                http_status: None,
+                retry_after_secs: None,
+                sso_required: false,
+            },
+            ErrorKind::Validation => Self::invalid_input(err.message),
+            kind => Self {
+                code: "core",
+                kind: kind.to_string(),
+                message: err.message,
+                http_status: err.http_status,
+                retry_after_secs: err.retry_after.map(|d| d.as_secs()),
+                sso_required: err.sso_required,
+            },
+        }
+    }
+}
+
+/// Embedded diagnostic error info inside snapshots and action reports.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CabiErrorInfo {
+    pub kind: String,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub http_status: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_after_secs: Option<u64>,
+    pub sso_required: bool,
+}
+
+impl From<&ErrorInfo> for CabiErrorInfo {
+    fn from(e: &ErrorInfo) -> Self {
+        Self {
+            kind: e.kind.to_string(),
+            message: e.message.clone(),
+            http_status: e.http_status,
+            retry_after_secs: e.retry_after_secs,
+            sso_required: e.sso_required,
+        }
+    }
+}
+
+/// Convert a Rust `String` to a NUL-terminated heap C string, stripping interior NUL bytes safely.
+pub(crate) fn into_c_string(s: String) -> *mut c_char {
+    match CString::new(s) {
+        Ok(c) => c.into_raw(),
+        Err(err) => {
+            let clean: Vec<u8> = err.into_vec().into_iter().filter(|&b| b != 0).collect();
+            CString::new(clean).map_or(ptr::null_mut(), CString::into_raw)
+        }
+    }
+}
+
+/// Convert a Rust `String` to a `CString` for borrowed callback delivery.
+pub(crate) fn to_c_string(s: String) -> CString {
+    match CString::new(s) {
+        Ok(c) => c,
+        Err(err) => {
+            let clean: Vec<u8> = err.into_vec().into_iter().filter(|&b| b != 0).collect();
+            CString::new(clean).unwrap_or_default()
+        }
+    }
+}
+
+/// Read a required non-null UTF-8 C string.
+///
+/// # Safety
+/// If `ptr` is non-null, it must point to a valid NUL-terminated C string for the call duration.
+pub(crate) unsafe fn read_required_str<'a>(
+    ptr: *const c_char,
+    name: &str,
+) -> Result<&'a str, CabiError> {
+    if ptr.is_null() {
+        return Err(CabiError::invalid_input(format!("{name} must not be null")));
+    }
+    // SAFETY: Caller guarantees `ptr` is a valid NUL-terminated C string when non-null.
+    let cstr = unsafe { CStr::from_ptr(ptr) };
+    cstr.to_str()
+        .map_err(|_| CabiError::invalid_input(format!("{name} is not valid UTF-8")))
+}
+
+/// Read an optional UTF-8 C string (`NULL` maps to `Ok(None)`).
+///
+/// # Safety
+/// If `ptr` is non-null, it must point to a valid NUL-terminated C string for the call duration.
+pub(crate) unsafe fn read_optional_str<'a>(
+    ptr: *const c_char,
+    name: &str,
+) -> Result<Option<&'a str>, CabiError> {
+    if ptr.is_null() {
+        return Ok(None);
+    }
+    // SAFETY: Caller guarantees `ptr` is a valid NUL-terminated C string when non-null.
+    let cstr = unsafe { CStr::from_ptr(ptr) };
+    cstr.to_str()
+        .map(Some)
+        .map_err(|_| CabiError::invalid_input(format!("{name} is not valid UTF-8")))
+}
+
+/// Write an owned error JSON string into an optional `char** out_error_json`.
+///
+/// # Safety
+/// If `out_error_json` is non-null, it must point to valid writable aligned memory.
+pub(crate) unsafe fn write_out_error(out_error_json: *mut *mut c_char, err: &CabiError) {
+    if !out_error_json.is_null() {
+        // SAFETY: Caller guarantees `out_error_json` is writable when non-null.
+        unsafe {
+            *out_error_json = into_c_string(err.to_json());
+        }
+    }
+}
+
+/// Catch any panic inside a synchronous JSON FFI entrypoint.
+pub(crate) fn guard_json<F>(f: F) -> ForgeCueJsonResult
+where
+    F: FnOnce() -> ForgeCueJsonResult,
+{
+    catch_unwind(AssertUnwindSafe(f))
+        .unwrap_or_else(|_| ForgeCueJsonResult::err(&CabiError::internal_panic()))
+}
+
+/// Catch any panic inside a void FFI entrypoint.
+pub(crate) fn guard_void<F>(f: F)
+where
+    F: FnOnce(),
+{
+    let _ = catch_unwind(AssertUnwindSafe(f));
+}
+
+/// Catch any panic inside an FFI entrypoint returning a value with a fallback.
+pub(crate) fn guard_value<T, F>(fallback: T, f: F) -> T
+where
+    F: FnOnce() -> T,
+{
+    catch_unwind(AssertUnwindSafe(f)).unwrap_or(fallback)
+}

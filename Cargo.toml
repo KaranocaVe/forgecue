@@ -8,6 +8,7 @@ members = [
     "crates/forgecue",
     "crates/forgecue-cli",
     "crates/forgecue-ffi",
+    "crates/forgecue-cabi",
     "benchmarks",
 ]
 

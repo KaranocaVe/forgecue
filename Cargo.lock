@@ -1247,6 +1247,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "forgecue-cabi"
+version = "0.4.2"
+dependencies = [
+ "forgecue",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "forgecue-cli"
 version = "0.4.2"
 dependencies = [
