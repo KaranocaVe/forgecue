@@ -22,6 +22,7 @@ use serde_json::Value;
 use tempfile::NamedTempFile;
 
 /// Result of strict configuration validation (exposed to CLI `--config-check`).
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigCheckReport {
@@ -84,16 +85,7 @@ impl ConfigService {
                 let cfg = stored
                     .lock()
                     .map_or_else(|_| ForgeCueConfig::default(), |g| g.clone());
-                return (
-                    cfg,
-                    ConfigStatus {
-                        path: virtual_path.display().to_string(),
-                        valid: true,
-                        read_only: false,
-                        newer_schema: false,
-                        error: None,
-                    },
-                );
+                return (cfg, ConfigStatus::ok(virtual_path.display().to_string()));
             }
         };
 
@@ -103,16 +95,7 @@ impl ConfigService {
             if fs::symlink_metadata(path).is_ok() {
                 return invalid_status(path_str, "unreadable: dangling symlink");
             }
-            return (
-                ForgeCueConfig::default(),
-                ConfigStatus {
-                    path: path_str,
-                    valid: true,
-                    read_only: false,
-                    newer_schema: false,
-                    error: None,
-                },
-            );
+            return (ForgeCueConfig::default(), ConfigStatus::ok(path_str));
         }
 
         let read_only_fs = is_file_read_only(path);
@@ -132,15 +115,15 @@ impl ConfigService {
         {
             return (
                 ForgeCueConfig::default(),
-                ConfigStatus {
-                    path: path_str,
-                    valid: true,
-                    read_only: true,
-                    newer_schema: true,
-                    error: Some(format!(
+                ConfigStatus::new(
+                    path_str,
+                    true,
+                    true,
+                    true,
+                    Some(format!(
                         "configuration schemaVersion {sv} is newer than supported version {CONFIG_SCHEMA_VERSION}"
                     )),
-                },
+                ),
             );
         }
 
@@ -156,25 +139,13 @@ impl ConfigService {
             let newer = e.kind == ErrorKind::ConfigReadOnly;
             return (
                 ForgeCueConfig::default(),
-                ConfigStatus {
-                    path: path_str,
-                    valid: newer,
-                    read_only: true,
-                    newer_schema: newer,
-                    error: Some(e.message),
-                },
+                ConfigStatus::new(path_str, newer, true, newer, Some(e.message)),
             );
         }
 
         (
             cfg,
-            ConfigStatus {
-                path: path_str,
-                valid: true,
-                read_only: read_only_fs,
-                newer_schema: false,
-                error: None,
-            },
+            ConfigStatus::new(path_str, true, read_only_fs, false, None),
         )
     }
 
@@ -317,18 +288,13 @@ impl ConfigService {
                 virtual_path,
                 stored,
             } => {
-                if let Ok(mut guard) = stored.lock() {
-                    *guard = normalized.clone();
-                }
+                let mut guard = stored
+                    .lock()
+                    .map_err(|_| CoreError::persistence("in-memory configuration lock poisoned"))?;
+                *guard = normalized.clone();
                 return Ok((
                     normalized,
-                    ConfigStatus {
-                        path: virtual_path.display().to_string(),
-                        valid: true,
-                        read_only: false,
-                        newer_schema: false,
-                        error: None,
-                    },
+                    ConfigStatus::ok(virtual_path.display().to_string()),
                 ));
             }
         };
@@ -428,16 +394,7 @@ impl ConfigService {
             CoreError::new(ErrorKind::Persistence, format!("atomic rename failed: {e}"))
         })?;
 
-        Ok((
-            normalized,
-            ConfigStatus {
-                path: path.display().to_string(),
-                valid: true,
-                read_only: false,
-                newer_schema: false,
-                error: None,
-            },
-        ))
+        Ok((normalized, ConfigStatus::ok(path.display().to_string())))
     }
 
     /// Reset configuration file to clean defaults (matching Gitify "Reset file").
@@ -461,13 +418,7 @@ impl ConfigService {
 fn invalid_status(path: String, message: impl Into<String>) -> (ForgeCueConfig, ConfigStatus) {
     (
         ForgeCueConfig::default(),
-        ConfigStatus {
-            path,
-            valid: false,
-            read_only: true,
-            newer_schema: false,
-            error: Some(message.into()),
-        },
+        ConfigStatus::new(path, false, true, false, Some(message.into())),
     )
 }
 

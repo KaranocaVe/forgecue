@@ -1,4 +1,7 @@
-//! Notification mutations (read, done, unsubscribe, bulk repo/all) and URL resolution/open.
+//! Notification mutations (read, done, resolve, unsubscribe, bulk repo/all) and URL resolution/open.
+
+use std::sync::Arc;
+use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use forgecue_adapters::{ActionOutcome, UrlResolveIntent};
@@ -31,6 +34,10 @@ impl CoreEngine {
         cancel: Option<&CancellationToken>,
     ) -> Result<BulkActionReport, CoreError> {
         self.ensure_not_shut_down()?;
+        let c = self.scoped_cancel(cancel);
+        if c.token().is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
         if notification_ids.is_empty() {
             return Ok(BulkActionReport {
                 succeeded_ids: Vec::new(),
@@ -41,7 +48,7 @@ impl CoreEngine {
             .state
             .find_account(account_id)
             .ok_or_else(|| CoreError::not_found(format!("account '{account_id}' not found")))?;
-        let caps = account.capabilities();
+        let caps = self.capabilities_for(&account);
         let now = self.clock.now();
 
         let mut local_updates: Vec<LocalWatermarkUpdate> = Vec::new();
@@ -71,7 +78,24 @@ impl CoreEngine {
             }
         }
 
+        let has_remote = !remote_notifications.is_empty() || !remote_unmatched_ids.is_empty();
+        // Resolve auth and adapter BEFORE writing any SQLite local watermarks on mixed batches
+        // so an auth failure never leaves partial local watermark writes behind.
+        let remote_ctx = if has_remote {
+            if c.token().is_cancelled() {
+                return Err(CoreError::cancelled());
+            }
+            let auth = self.resolve_account_auth(&account).await?;
+            let adapter = self.registry.get(&account.forge)?;
+            Some((auth, adapter))
+        } else {
+            None
+        };
+
         if !local_updates.is_empty() {
+            if c.token().is_cancelled() {
+                return Err(CoreError::cancelled());
+            }
             let aid = account_id.clone();
             self.storage
                 .run(move |s| s.upsert_local_watermarks(&aid, &local_updates, now))
@@ -79,10 +103,17 @@ impl CoreEngine {
         }
 
         let mut outcomes = local_outcomes;
-        if !remote_notifications.is_empty() || !remote_unmatched_ids.is_empty() {
-            let auth = self.resolve_account_auth(&account).await?;
-            let adapter = self.registry.get(account.forge)?;
-            let c = self.scoped_cancel(cancel);
+        if let Some((auth, adapter)) = remote_ctx {
+            if c.token().is_cancelled() {
+                return self
+                    .reconcile_action_outcomes(
+                        account_id,
+                        NotificationActionKind::MarkAsRead,
+                        outcomes,
+                        true,
+                    )
+                    .await;
+            }
 
             if !remote_notifications.is_empty() {
                 outcomes.extend(
@@ -91,7 +122,7 @@ impl CoreEngine {
                         .await,
                 );
             }
-            if !remote_unmatched_ids.is_empty() {
+            if !remote_unmatched_ids.is_empty() && !c.token().is_cancelled() {
                 outcomes.extend(
                     adapter
                         .mark_as_read(&account, &auth, &remote_unmatched_ids, c.token())
@@ -100,8 +131,13 @@ impl CoreEngine {
             }
         }
 
-        self.reconcile_action_outcomes(account_id, NotificationActionKind::MarkAsRead, outcomes)
-            .await
+        self.reconcile_action_outcomes(
+            account_id,
+            NotificationActionKind::MarkAsRead,
+            outcomes,
+            c.token().is_cancelled(),
+        )
+        .await
     }
 
     /// Mark one or more notifications as done (falls back to read/local dismiss when source
@@ -113,6 +149,10 @@ impl CoreEngine {
         cancel: Option<&CancellationToken>,
     ) -> Result<BulkActionReport, CoreError> {
         self.ensure_not_shut_down()?;
+        let c = self.scoped_cancel(cancel);
+        if c.token().is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
         if notification_ids.is_empty() {
             return Ok(BulkActionReport {
                 succeeded_ids: Vec::new(),
@@ -123,7 +163,7 @@ impl CoreEngine {
             .state
             .find_account(account_id)
             .ok_or_else(|| CoreError::not_found(format!("account '{account_id}' not found")))?;
-        let caps = account.capabilities();
+        let caps = self.capabilities_for(&account);
         let now = self.clock.now();
 
         let is_local_only_done = caps.done_semantics == DoneSemantics::LocalDismiss
@@ -164,8 +204,7 @@ impl CoreEngine {
         let mut outcomes = local_outcomes;
         if !remote_notifications.is_empty() || !remote_unmatched_ids.is_empty() {
             let auth = self.resolve_account_auth(&account).await?;
-            let adapter = self.registry.get(account.forge)?;
-            let c = self.scoped_cancel(cancel);
+            let adapter = self.registry.get(&account.forge)?;
 
             let mut remote_outcomes = Vec::new();
             if !remote_notifications.is_empty() {
@@ -175,7 +214,7 @@ impl CoreEngine {
                         .await,
                 );
             }
-            if !remote_unmatched_ids.is_empty() {
+            if !remote_unmatched_ids.is_empty() && !c.token().is_cancelled() {
                 remote_outcomes.extend(
                     adapter
                         .mark_as_done(&account, &auth, &remote_unmatched_ids, c.token())
@@ -183,9 +222,6 @@ impl CoreEngine {
                 );
             }
 
-            // For hybrid sources like Sentry (`LocalWatermark` + remote `mark_as_done`),
-            // also persist a local dismiss watermark for succeeded items so eventual-consistency
-            // search indexes never momentarily resurface a just-resolved alert.
             if caps.read_state_ownership == ReadStateOwnership::LocalWatermark {
                 for outcome in &remote_outcomes {
                     if outcome.result.is_ok() {
@@ -205,14 +241,23 @@ impl CoreEngine {
         }
 
         if !local_updates.is_empty() {
+            // If all items were local-only and cancelled before SQLite write, abort cleanly.
+            if outcomes.iter().all(|o| o.result.is_ok()) && c.token().is_cancelled() {
+                return Err(CoreError::cancelled());
+            }
             let aid = account_id.clone();
             self.storage
                 .run(move |s| s.upsert_local_watermarks(&aid, &local_updates, now))
                 .await?;
         }
 
-        self.reconcile_action_outcomes(account_id, NotificationActionKind::MarkAsDone, outcomes)
-            .await
+        self.reconcile_action_outcomes(
+            account_id,
+            NotificationActionKind::MarkAsDone,
+            outcomes,
+            c.token().is_cancelled(),
+        )
+        .await
     }
 
     /// Explicitly resolve one or more remote issues/alerts (e.g., Sentry `PUT .../issues/{id}/`
@@ -226,6 +271,10 @@ impl CoreEngine {
         cancel: Option<&CancellationToken>,
     ) -> Result<BulkActionReport, CoreError> {
         self.ensure_not_shut_down()?;
+        let c = self.scoped_cancel(cancel);
+        if c.token().is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
         if notification_ids.is_empty() {
             return Ok(BulkActionReport {
                 succeeded_ids: Vec::new(),
@@ -236,11 +285,14 @@ impl CoreEngine {
             .state
             .find_account(account_id)
             .ok_or_else(|| CoreError::not_found(format!("account '{account_id}' not found")))?;
-        let caps = account.capabilities();
+        let caps = self.capabilities_for(&account);
         if !caps.remote_resolve {
+            let label = self.registry.descriptor(&account.forge).map_or_else(
+                || account.forge.display_name().to_string(),
+                |d| d.display_name,
+            );
             return Err(CoreError::unsupported(format!(
-                "{} does not support explicit remote issue resolution",
-                account.forge.display_name()
+                "{label} does not support explicit remote issue resolution"
             )));
         }
 
@@ -267,8 +319,7 @@ impl CoreEngine {
         let mut outcomes = missing_outcomes;
         if !target_notifications.is_empty() {
             let auth = self.resolve_account_auth(&account).await?;
-            let adapter = self.registry.get(account.forge)?;
-            let c = self.scoped_cancel(cancel);
+            let adapter = self.registry.get(&account.forge)?;
             let remote_outcomes = adapter
                 .resolve_notifications(&account, &auth, &target_notifications, c.token())
                 .await;
@@ -296,8 +347,13 @@ impl CoreEngine {
             outcomes.extend(remote_outcomes);
         }
 
-        self.reconcile_action_outcomes(account_id, NotificationActionKind::Resolve, outcomes)
-            .await
+        self.reconcile_action_outcomes(
+            account_id,
+            NotificationActionKind::Resolve,
+            outcomes,
+            c.token().is_cancelled(),
+        )
+        .await
     }
 
     /// Unsubscribe from a thread, chaining mark-as-done or mark-as-read per configuration.
@@ -308,30 +364,38 @@ impl CoreEngine {
         cancel: Option<&CancellationToken>,
     ) -> Result<(), CoreError> {
         self.ensure_not_shut_down()?;
+        let c = self.scoped_cancel(cancel);
+        if c.token().is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
         let account = self
             .state
             .find_account(account_id)
             .ok_or_else(|| CoreError::not_found(format!("account '{account_id}' not found")))?;
-        if !account.capabilities().unsubscribe_thread {
+        if !self.capabilities_for(&account).unsubscribe_thread {
+            let label = self.registry.descriptor(&account.forge).map_or_else(
+                || account.forge.display_name().to_string(),
+                |d| d.display_name,
+            );
             return Err(CoreError::unsupported(format!(
-                "{} does not support thread unsubscribe",
-                account.forge.display_name()
+                "{label} does not support thread unsubscribe"
             )));
         }
         let auth = self.resolve_account_auth(&account).await?;
-        let adapter = self.registry.get(account.forge)?;
-        let c = self.scoped_cancel(cancel);
+        let adapter = self.registry.get(&account.forge)?;
 
         if let Err(err) = adapter
             .unsubscribe(&account, &auth, notification_id, c.token())
             .await
         {
-            self.state.record_action_failure(
-                account_id,
-                notification_id,
-                NotificationActionKind::Unsubscribe,
-                err.to_info(),
-            );
+            if !err.is_cancelled() {
+                self.state.record_action_failure(
+                    account_id,
+                    notification_id,
+                    NotificationActionKind::Unsubscribe,
+                    err.to_info(),
+                );
+            }
             return Err(err);
         }
 
@@ -342,7 +406,15 @@ impl CoreEngine {
             self.mark_as_read(account_id, &ids, cancel).await?
         };
         if let Some((_, fail)) = report.failed.into_iter().next() {
-            return Err(CoreError::new(fail.kind, fail.message));
+            let mut err =
+                CoreError::new(fail.kind, fail.message).with_sso_required(fail.sso_required);
+            if let Some(status) = fail.http_status {
+                err = err.with_status(status);
+            }
+            if let Some(secs) = fail.retry_after_secs {
+                err = err.with_retry_after(Duration::from_secs(secs));
+            }
+            return Err(err);
         }
         Ok(())
     }
@@ -356,6 +428,10 @@ impl CoreEngine {
         cancel: Option<&CancellationToken>,
     ) -> Result<BulkActionReport, CoreError> {
         self.ensure_not_shut_down()?;
+        let c = self.scoped_cancel(cancel);
+        if c.token().is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
         let ids = self
             .state
             .unread_ids_for_repo(account_id, repository_full_name);
@@ -367,13 +443,18 @@ impl CoreEngine {
     }
 
     /// Mark all unread notifications across all accounts as read (or done where supported).
-    /// Continues across remaining accounts if a single account fails with auth/network errors.
+    /// Continues across remaining accounts if a single account fails with auth/network errors,
+    /// and stops immediately on cooperative cancellation or shutdown.
     pub async fn mark_all(
         &self,
         as_done: bool,
         cancel: Option<&CancellationToken>,
     ) -> Result<BulkActionReport, CoreError> {
         self.ensure_not_shut_down()?;
+        let c = self.scoped_cancel(cancel);
+        if c.token().is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
         let per_account = self.state.unread_ids_by_account();
         let mut combined = BulkActionReport {
             succeeded_ids: Vec::new(),
@@ -386,17 +467,22 @@ impl CoreEngine {
         };
 
         for (account_id, ids) in per_account {
+            self.ensure_not_shut_down()?;
+            if c.token().is_cancelled() {
+                return Err(CoreError::cancelled());
+            }
             // Never trigger destructive remote mutations (e.g., Gotify DELETE) from global bulk Done;
             // safely degrade those accounts to non-destructive mark-as-read.
             let safe_for_done = as_done
-                && self
-                    .state
-                    .find_account(&account_id)
-                    .is_some_and(|a| a.capabilities().done_semantics.is_safe_for_auto_done());
+                && self.state.find_account(&account_id).is_some_and(|a| {
+                    self.capabilities_for(&a)
+                        .done_semantics
+                        .is_safe_for_auto_done()
+                });
             let res = if safe_for_done {
-                self.mark_as_done(&account_id, &ids, cancel).await
+                self.mark_as_done(&account_id, &ids, Some(c.token())).await
             } else {
-                self.mark_as_read(&account_id, &ids, cancel).await
+                self.mark_as_read(&account_id, &ids, Some(c.token())).await
             };
             match res {
                 Ok(rep) => {
@@ -428,13 +514,18 @@ impl CoreEngine {
         account_id: &AccountId,
         kind: NotificationActionKind,
         outcomes: Vec<ActionOutcome>,
+        token_cancelled: bool,
     ) -> Result<BulkActionReport, CoreError> {
         let mut succeeded_ids = Vec::new();
         let mut failed = Vec::new();
+        let mut saw_cancelled = token_cancelled;
 
         for o in outcomes {
             match o.result {
                 Ok(()) => succeeded_ids.push(o.notification_id),
+                Err(err) if err.is_cancelled() => {
+                    saw_cancelled = true;
+                }
                 Err(err) => {
                     let info = err.to_info();
                     self.state.record_action_failure(
@@ -448,20 +539,27 @@ impl CoreEngine {
             }
         }
 
-        if !succeeded_ids.is_empty()
-            && let Some(remaining) =
+        if !succeeded_ids.is_empty() {
+            let persist_lock = self.per_account_persist_lock(account_id);
+            let _persist_guard = persist_lock.lock().await;
+            if let Some(remaining) =
                 self.state
                     .apply_action_succeeded(account_id, &succeeded_ids, kind)
-        {
-            let aid = account_id.clone();
-            if let Err(err) = self
-                .storage
-                .run(move |s| s.replace_account_notifications(&aid, &remaining))
-                .await
             {
-                warn!(account = %account_id, error = %err, "failed to persist notifications after action");
-                return Err(err);
+                let aid = account_id.clone();
+                if let Err(err) = self
+                    .storage
+                    .run(move |s| s.replace_account_notifications(&aid, &remaining))
+                    .await
+                {
+                    warn!(account = %account_id, error = %err, "failed to persist notifications after action");
+                    return Err(err);
+                }
             }
+        }
+
+        if saw_cancelled {
+            return Err(CoreError::cancelled());
         }
 
         Ok(BulkActionReport {
@@ -481,6 +579,10 @@ impl CoreEngine {
         cancel: Option<&CancellationToken>,
     ) -> Result<Url, CoreError> {
         self.ensure_not_shut_down()?;
+        let c = self.scoped_cancel(cancel);
+        if c.token().is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
         let account = self
             .state
             .find_account(account_id)
@@ -492,14 +594,14 @@ impl CoreEngine {
                 CoreError::not_found(format!("notification '{notification_id}' not found"))
             })?;
         let auth = self.resolve_account_auth(&account).await?;
-        let adapter = self.registry.get(account.forge)?;
-        let c = self.scoped_cancel(cancel);
+        let adapter = self.registry.get(&account.forge)?;
         adapter
             .resolve_notification_url(&account, &auth, &notif, intent, c.token())
             .await
     }
 
-    /// Open a notification in the system browser and mark it read/done per settings.
+    /// Open a notification in the system browser (offloaded via `spawn_blocking`) and mark it
+    /// read/done per settings. Respects cooperative cancellation before launching the browser.
     pub async fn open_notification(
         &self,
         account_id: &AccountId,
@@ -507,25 +609,52 @@ impl CoreEngine {
         cancel: Option<&CancellationToken>,
     ) -> Result<Url, CoreError> {
         self.ensure_not_shut_down()?;
+        let c = self.scoped_cancel(cancel);
+        if c.token().is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
         let url = self
-            .resolve_notification_url(account_id, notification_id, UrlResolveIntent::Open, cancel)
+            .resolve_notification_url(
+                account_id,
+                notification_id,
+                UrlResolveIntent::Open,
+                Some(c.token()),
+            )
             .await?;
+        if c.token().is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
+
         let pref = self.state.config().platform.open_links;
-        self.url_opener.open_url(&url, pref)?;
+        let opener = Arc::clone(&self.url_opener);
+        let url_to_open = url.clone();
+        tokio::task::spawn_blocking(move || opener.open_url(&url_to_open, pref))
+            .await
+            .map_err(|e| {
+                CoreError::new(ErrorKind::Unknown, format!("browser open task failed: {e}"))
+            })??;
 
         let ids = vec![notification_id.to_string()];
         let safe_done_on_open = self.state.config().settings.mark_as_done_on_open
-            && self
-                .state
-                .find_account(account_id)
-                .is_some_and(|a| a.capabilities().done_semantics.is_safe_for_auto_done());
+            && self.state.find_account(account_id).is_some_and(|a| {
+                self.capabilities_for(&a)
+                    .done_semantics
+                    .is_safe_for_auto_done()
+            });
         let mark_res = if safe_done_on_open {
-            self.mark_as_done(account_id, &ids, cancel).await
+            self.mark_as_done(account_id, &ids, Some(c.token())).await
         } else {
-            self.mark_as_read(account_id, &ids, cancel).await
+            self.mark_as_read(account_id, &ids, Some(c.token())).await
         };
-        if let Err(err) = mark_res {
-            warn!(account = %account_id, notification = %notification_id, error = %err, "post-open mark failed");
+        match mark_res {
+            Ok(report) if !report.failed.is_empty() => {
+                warn!(account = %account_id, notification = %notification_id, failed = ?report.failed, "post-open mark reported item failure");
+            }
+            Ok(_) => {}
+            Err(err) if err.is_cancelled() => {}
+            Err(err) => {
+                warn!(account = %account_id, notification = %notification_id, error = %err, "post-open mark failed");
+            }
         }
         Ok(url)
     }

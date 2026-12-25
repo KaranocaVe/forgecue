@@ -4,19 +4,20 @@
 mod reconcile;
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, RwLock, Weak};
 
 use chrono::{DateTime, Utc};
 use forgecue_models::{
     Account, AccountDeliveryPolicy, AccountId, AccountNotifications, ActionFailure, ConfigStatus,
     ContainerSummary, EngineStateSnapshot, ErrorInfo, EventStreamItem, FilterFacetCounts,
-    ForgeCueConfig, GroupBy, InboxStatus, InboxStatusInput, Notification, NotificationActionKind,
-    NotificationGroup, NotificationQuery, RepositoryGroup, ReviewRequestType, StateEvent,
-    SyncProgress, all_accounts_lost_connection, compute_container_summaries, compute_facet_counts,
-    deduplicate_by_canonical_url, derive_global_error, derive_inbox_status,
-    diff_cleared_notification_keys, diff_new_notifications, filter_notifications,
-    group_by_repository, group_notifications, matches_base_filters, matches_detailed_filters,
-    sort_notifications, stabilize_order,
+    ForgeCueConfig, ForgeKind, GroupBy, InboxStatus, InboxStatusInput, Notification,
+    NotificationActionKind, NotificationGroup, NotificationQuery, ProviderDescriptor,
+    RepositoryGroup, ReviewRequestType, StateEvent, SyncProgress, all_accounts_lost_connection,
+    compute_container_summaries, compute_facet_counts_with_providers,
+    deduplicate_by_canonical_url_with_providers, derive_global_error, derive_inbox_status,
+    diff_cleared_notification_keys, diff_new_notifications, filter_notifications_with_providers,
+    group_by_repository, group_notifications_with_providers, matches_base_filters_with_providers,
+    matches_detailed_filters, sort_notifications, stabilize_order,
 };
 use tokio::sync::{broadcast, watch};
 use tokio_util::sync::CancellationToken;
@@ -27,39 +28,106 @@ use reconcile::{compute_snapshot_metrics, count_filtered, reconcile_incoming_not
 pub const DEFAULT_EVENT_CHANNEL_CAPACITY: usize = 256;
 
 /// Reliable subscriber stream paired with explicit lag -> `ResyncRequired` signaling.
+///
+/// Guarantees delivery of [`StateEvent::EngineStopped`] on graceful engine shutdown before
+/// terminating with `None`.
 pub struct EventSubscription {
     rx: broadcast::Receiver<StateEvent>,
-    state: Arc<StateStore>,
+    state: Weak<StateStore>,
     min_revision_exclusive: u64,
-    cancel: CancellationToken,
+    sub_cancel: CancellationToken,
+    shutdown_signal: CancellationToken,
+    ended: bool,
+}
+
+impl std::fmt::Debug for EventSubscription {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EventSubscription")
+            .field("min_revision_exclusive", &self.min_revision_exclusive)
+            .field("cancelled", &self.sub_cancel.is_cancelled())
+            .field("ended", &self.ended)
+            .finish_non_exhaustive()
+    }
 }
 
 impl EventSubscription {
     /// Receive the next state event (or `ResyncRequired` if consumer lagged behind the bounded queue).
     ///
     /// Automatically skips any buffered event with `revision <= initial_snapshot.revision`
-    /// so `subscribe_with_snapshot()` is race-free and duplicate-free.
+    /// so `subscribe_with_snapshot()` is race-free and duplicate-free. Upon graceful engine
+    /// shutdown, drains any queued events including [`StateEvent::EngineStopped`] before
+    /// returning `None`.
     pub async fn recv(&mut self) -> Option<EventStreamItem> {
+        if self.ended || self.sub_cancel.is_cancelled() {
+            return None;
+        }
         loop {
+            if self.shutdown_signal.is_cancelled() {
+                match self.rx.try_recv() {
+                    Ok(event) => {
+                        if event.revision() <= self.min_revision_exclusive {
+                            continue;
+                        }
+                        if matches!(event, StateEvent::EngineStopped { .. }) {
+                            self.ended = true;
+                        }
+                        return Some(EventStreamItem::Event(event));
+                    }
+                    Err(broadcast::error::TryRecvError::Lagged(_)) => {
+                        let latest = self
+                            .state
+                            .upgrade()
+                            .map_or(self.min_revision_exclusive, |s| s.revision());
+                        self.min_revision_exclusive = latest;
+                        return Some(EventStreamItem::ResyncRequired {
+                            latest_revision: latest,
+                        });
+                    }
+                    Err(
+                        broadcast::error::TryRecvError::Empty
+                        | broadcast::error::TryRecvError::Closed,
+                    ) => {
+                        self.ended = true;
+                        return None;
+                    }
+                }
+            }
+
             tokio::select! {
-                () = self.cancel.cancelled() => return None,
+                biased;
+                () = self.sub_cancel.cancelled() => {
+                    self.ended = true;
+                    return None;
+                }
                 msg = self.rx.recv() => {
                     match msg {
                         Ok(event) => {
                             if event.revision() <= self.min_revision_exclusive {
                                 continue;
                             }
+                            if matches!(event, StateEvent::EngineStopped { .. }) {
+                                self.ended = true;
+                            }
                             return Some(EventStreamItem::Event(event));
                         }
                         Err(broadcast::error::RecvError::Lagged(_)) => {
-                            let latest = self.state.revision();
+                            let latest = self
+                                .state
+                                .upgrade()
+                                .map_or(self.min_revision_exclusive, |s| s.revision());
                             self.min_revision_exclusive = latest;
                             return Some(EventStreamItem::ResyncRequired {
                                 latest_revision: latest,
                             });
                         }
-                        Err(broadcast::error::RecvError::Closed) => return None,
+                        Err(broadcast::error::RecvError::Closed) => {
+                            self.ended = true;
+                            return None;
+                        }
                     }
+                }
+                () = self.shutdown_signal.cancelled() => {
+                    // Loop once to drain buffered events (including `EngineStopped`) before closing.
                 }
             }
         }
@@ -67,7 +135,50 @@ impl EventSubscription {
 
     /// Cancel this subscription immediately.
     pub fn cancel(&self) {
-        self.cancel.cancel();
+        self.sub_cancel.cancel();
+    }
+}
+
+/// Latest-wins coalescing sync progress stream that terminates cleanly on engine shutdown.
+pub struct ProgressSubscription {
+    rx: watch::Receiver<SyncProgress>,
+    sub_cancel: CancellationToken,
+    shutdown_signal: CancellationToken,
+}
+
+impl std::fmt::Debug for ProgressSubscription {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProgressSubscription")
+            .field("current", &self.current())
+            .field("cancelled", &self.sub_cancel.is_cancelled())
+            .finish_non_exhaustive()
+    }
+}
+
+impl ProgressSubscription {
+    /// Read the most recent [`SyncProgress`] snapshot without waiting.
+    pub fn current(&self) -> SyncProgress {
+        self.rx.borrow().clone()
+    }
+
+    /// Wait for the next progress update, returning `None` if cancelled or after engine shutdown.
+    pub async fn changed(&mut self) -> Option<SyncProgress> {
+        if self.sub_cancel.is_cancelled() || self.shutdown_signal.is_cancelled() {
+            return None;
+        }
+        tokio::select! {
+            biased;
+            () = self.sub_cancel.cancelled() => None,
+            () = self.shutdown_signal.cancelled() => None,
+            res = self.rx.changed() => {
+                res.ok().map(|()| self.rx.borrow_and_update().clone())
+            }
+        }
+    }
+
+    /// Cancel this progress subscription immediately.
+    pub fn cancel(&self) {
+        self.sub_cancel.cancel();
     }
 }
 
@@ -95,6 +206,9 @@ struct InnerState {
     /// Per-account set tracking whether each account has completed its initial sync in this session.
     synced_accounts: HashSet<AccountId>,
     last_sync_at: Option<DateTime<Utc>>,
+    /// Registered provider descriptors (including custom third-party adapters) for accurate
+    /// category, ownership, and display-name resolution in filtering, grouping, and facets.
+    provider_descriptors: HashMap<ForgeKind, ProviderDescriptor>,
 }
 
 /// Authoritative in-memory state coordinator.
@@ -156,6 +270,7 @@ impl StateStore {
             global_mutation_seq: 0,
             synced_accounts: HashSet::new(),
             last_sync_at: None,
+            provider_descriptors: HashMap::new(),
         };
 
         Arc::new(Self {
@@ -163,6 +278,17 @@ impl StateStore {
             events_tx,
             progress_tx,
         })
+    }
+
+    /// Populate registered provider descriptors (including custom adapters) so queries, facets,
+    /// and grouping resolve custom [`ForgeKind::Custom`] metadata accurately.
+    pub fn set_provider_descriptors(&self, descriptors: Vec<ProviderDescriptor>) {
+        if let Ok(mut g) = self.inner.write() {
+            g.provider_descriptors = descriptors
+                .into_iter()
+                .map(|d| (d.forge.clone(), d))
+                .collect();
+        }
     }
 
     pub fn revision(&self) -> u64 {
@@ -245,12 +371,15 @@ impl StateStore {
         })
     }
 
-    /// Direct read-lock query avoiding full [`EngineStateSnapshot`] allocation.
-    pub fn query_notifications(&self, query: &NotificationQuery) -> Vec<Notification> {
+    fn query_unpaginated(
+        &self,
+        query: &NotificationQuery,
+    ) -> (Vec<Notification>, HashMap<ForgeKind, ProviderDescriptor>) {
         let Ok(g) = self.inner.read() else {
-            return Vec::new();
+            return (Vec::new(), HashMap::new());
         };
         let detailed = g.config.settings.detailed_notifications;
+        let providers = g.provider_descriptors.clone();
         let total_hint: usize = g
             .account_notifications
             .iter()
@@ -262,13 +391,24 @@ impl StateStore {
         }
         drop(g);
 
-        let mut filtered =
-            filter_notifications(&all, &query.filters, detailed, query.apply_account_filter);
+        let prov_ref = (!providers.is_empty()).then_some(&providers);
+        let mut filtered = filter_notifications_with_providers(
+            &all,
+            &query.filters,
+            detailed,
+            query.apply_account_filter,
+            prov_ref,
+        );
         if query.deduplicate_by_url {
-            filtered = deduplicate_by_canonical_url(filtered);
+            filtered = deduplicate_by_canonical_url_with_providers(filtered, prov_ref);
         }
         sort_notifications(&mut filtered, query.sort_order);
+        (filtered, providers)
+    }
 
+    /// Direct read-lock query avoiding full [`EngineStateSnapshot`] allocation.
+    pub fn query_notifications(&self, query: &NotificationQuery) -> Vec<Notification> {
+        let (mut filtered, _) = self.query_unpaginated(query);
         if query.offset > 0 {
             if query.offset >= filtered.len() {
                 return Vec::new();
@@ -281,16 +421,28 @@ impl StateStore {
         filtered
     }
 
-    /// Direct read-lock grouped repository query.
+    /// Direct read-lock grouped repository query (paginates by group, never splitting a group).
     pub fn query_grouped_notifications(&self, query: &NotificationQuery) -> Vec<RepositoryGroup> {
-        let items = self.query_notifications(query);
-        group_by_repository(&items)
+        let (items, _) = self.query_unpaginated(query);
+        let mut groups = group_by_repository(&items);
+        if query.offset > 0 {
+            if query.offset >= groups.len() {
+                return Vec::new();
+            }
+            groups = groups.split_off(query.offset);
+        }
+        if let Some(limit) = query.limit {
+            groups.truncate(limit);
+        }
+        groups
     }
 
-    /// Direct read-lock generalized grouping query supporting all [`GroupBy`] modes.
+    /// Direct read-lock generalized grouping query supporting all [`GroupBy`] modes
+    /// (paginates by group, never splitting a group across page boundaries).
     pub fn query_groups(&self, query: &NotificationQuery) -> Vec<NotificationGroup> {
-        let items = self.query_notifications(query);
-        let mut groups = group_notifications(&items, query.group_by);
+        let (items, providers) = self.query_unpaginated(query);
+        let prov_ref = (!providers.is_empty()).then_some(&providers);
+        let mut groups = group_notifications_with_providers(&items, query.group_by, prov_ref);
         if query.group_by == GroupBy::Account
             && let Ok(g) = self.inner.read()
         {
@@ -307,20 +459,36 @@ impl StateStore {
                 }
             }
         }
+        if query.offset > 0 {
+            if query.offset >= groups.len() {
+                return Vec::new();
+            }
+            groups = groups.split_off(query.offset);
+        }
+        if let Some(limit) = query.limit {
+            groups.truncate(limit);
+        }
         groups
     }
 
-    /// Account-scoped container summaries across cached notifications passing portable filters.
+    /// Account-scoped container summaries across cached notifications passing portable filters
+    /// and active device-local account filters.
     pub fn container_summaries(&self) -> Vec<ContainerSummary> {
         let Ok(g) = self.inner.read() else {
             return Vec::new();
         };
         let detailed = g.config.settings.detailed_notifications;
         let filters = g.config.filters.clone();
+        let account_filters = g.local_account_filters.clone();
+        let providers = g.provider_descriptors.clone();
+        let prov_ref = (!providers.is_empty()).then_some(&providers);
         let mut filtered = Vec::new();
         for b in &g.account_notifications {
+            if !account_filters.is_empty() && !account_filters.contains(&b.account_id) {
+                continue;
+            }
             for n in &b.notifications {
-                if matches_base_filters(n, &filters)
+                if matches_base_filters_with_providers(n, &filters, prov_ref)
                     && matches_detailed_filters(n, &filters, detailed)
                 {
                     filtered.push(n.clone());
@@ -336,6 +504,7 @@ impl StateStore {
         let Ok(g) = self.inner.read() else {
             return FilterFacetCounts::default();
         };
+        let providers = g.provider_descriptors.clone();
         let total_hint: usize = g
             .account_notifications
             .iter()
@@ -346,7 +515,8 @@ impl StateStore {
             all.extend(b.notifications.iter().cloned());
         }
         drop(g);
-        compute_facet_counts(&all)
+        let prov_ref = (!providers.is_empty()).then_some(&providers);
+        compute_facet_counts_with_providers(&all, prov_ref)
     }
 
     /// Collect unread notification IDs for a single repository without cloning full snapshots.
@@ -394,34 +564,23 @@ impl StateStore {
     /// Capture an immutable point-in-time snapshot of all engine state.
     pub fn snapshot(&self) -> EngineStateSnapshot {
         let Ok(g) = self.inner.read() else {
-            return EngineStateSnapshot {
-                revision: 0,
-                status: InboxStatus::Error,
-                is_online: false,
-                is_paused: false,
-                is_recovering: false,
-                global_error: Some(ErrorInfo::new(
-                    forgecue_models::ErrorKind::Unknown,
-                    "state lock poisoned",
-                )),
-                accounts: Vec::new(),
-                account_notifications: Vec::new(),
-                total_count: 0,
-                unread_count: 0,
-                badge_count: 0,
-                urgent_unread_count: 0,
-                failed_account_count: 0,
-                per_account_unread: HashMap::new(),
-                action_failures: Vec::new(),
-                config_status: ConfigStatus {
-                    path: String::new(),
-                    valid: false,
-                    read_only: true,
-                    newer_schema: false,
-                    error: Some("state lock poisoned".to_string()),
-                },
-                last_sync_at: None,
-            };
+            let mut snap = EngineStateSnapshot::empty(
+                0,
+                InboxStatus::Error,
+                ConfigStatus::new(
+                    String::new(),
+                    false,
+                    true,
+                    false,
+                    Some("state lock poisoned".to_string()),
+                ),
+            );
+            snap.is_online = false;
+            snap.global_error = Some(ErrorInfo::new(
+                forgecue_models::ErrorKind::Unknown,
+                "state lock poisoned",
+            ));
+            return snap;
         };
 
         let status = derive_inbox_status(
@@ -441,47 +600,51 @@ impl StateStore {
             &g.config,
         );
 
-        EngineStateSnapshot {
-            revision: g.revision,
-            status,
-            is_online: g.is_online,
-            is_paused: g.is_paused,
-            is_recovering: g.is_recovering,
-            global_error,
-            accounts: g.accounts.clone(),
-            account_notifications: g.account_notifications.clone(),
-            total_count: metrics.total_count,
-            unread_count: metrics.unread_count,
-            badge_count: metrics.badge_count,
-            urgent_unread_count: metrics.urgent_unread_count,
-            failed_account_count: metrics.failed_account_count,
-            per_account_unread: metrics.per_account_unread,
-            action_failures: g.action_failures.values().cloned().collect(),
-            config_status: g.config_status.clone(),
-            last_sync_at: g.last_sync_at,
-        }
+        let mut snap = EngineStateSnapshot::empty(g.revision, status, g.config_status.clone());
+        snap.is_online = g.is_online;
+        snap.is_paused = g.is_paused;
+        snap.is_recovering = g.is_recovering;
+        snap.global_error = global_error;
+        snap.accounts.clone_from(&g.accounts);
+        snap.account_notifications
+            .clone_from(&g.account_notifications);
+        snap.total_count = metrics.total_count;
+        snap.unread_count = metrics.unread_count;
+        snap.badge_count = metrics.badge_count;
+        snap.urgent_unread_count = metrics.urgent_unread_count;
+        snap.failed_account_count = metrics.failed_account_count;
+        snap.per_account_unread = metrics.per_account_unread;
+        snap.action_failures = g.action_failures.values().cloned().collect();
+        snap.last_sync_at = g.last_sync_at;
+        snap
     }
 
     /// Race-free handshake: subscribes BEFORE taking the initial snapshot so zero events
     /// can slip between snapshot capture and live delivery, and already-reflected events are skipped.
     pub fn subscribe_with_snapshot(
         self: &Arc<Self>,
-        cancel: CancellationToken,
+        shutdown_signal: CancellationToken,
     ) -> (EngineStateSnapshot, EventSubscription) {
         let rx = self.events_tx.subscribe();
         let snap = self.snapshot();
         let sub = EventSubscription {
             rx,
-            state: Arc::clone(self),
+            state: Arc::downgrade(self),
             min_revision_exclusive: snap.revision,
-            cancel,
+            sub_cancel: CancellationToken::new(),
+            shutdown_signal,
+            ended: false,
         };
         (snap, sub)
     }
 
-    /// Subscribe to latest-wins coalescing sync progress updates.
-    pub fn subscribe_progress(&self) -> watch::Receiver<SyncProgress> {
-        self.progress_tx.subscribe()
+    /// Subscribe to latest-wins coalescing sync progress updates that terminate cleanly on shutdown.
+    pub fn subscribe_progress(&self, shutdown_signal: CancellationToken) -> ProgressSubscription {
+        ProgressSubscription {
+            rx: self.progress_tx.subscribe(),
+            sub_cancel: CancellationToken::new(),
+            shutdown_signal,
+        }
     }
 
     pub fn update_progress(&self, progress: SyncProgress) {
@@ -611,6 +774,35 @@ impl StateStore {
         });
     }
 
+    /// Preview the `(position, credential_generation)` that `upsert_account` will assign so
+    /// SQLite can be persisted BEFORE mutating in-memory state.
+    pub fn preview_account_upsert(&self, account_id: &AccountId) -> (usize, u64) {
+        let Ok(g) = self.inner.read() else {
+            return (0, 1);
+        };
+        if let Some(existing) = g.accounts.iter().find(|a| &a.id == account_id) {
+            (existing.position, existing.credential_generation + 1)
+        } else {
+            let next_gen = g
+                .credential_generations
+                .get(account_id)
+                .copied()
+                .unwrap_or(0)
+                + 1;
+            (g.accounts.len(), next_gen)
+        }
+    }
+
+    /// Preview the reordered account ID list if `account_id` is promoted to primary (index 0).
+    pub fn preview_primary_order(&self, account_id: &AccountId) -> Option<Vec<AccountId>> {
+        let g = self.inner.read().ok()?;
+        let pos = g.accounts.iter().position(|a| &a.id == account_id)?;
+        let mut ids: Vec<AccountId> = g.accounts.iter().map(|a| a.id.clone()).collect();
+        let item = ids.remove(pos);
+        ids.insert(0, item);
+        Some(ids)
+    }
+
     /// Add or re-authenticate an enrolled account (bumping `credential_generation` so any
     /// in-flight sync from the old token is cleanly discarded).
     pub fn upsert_account(&self, mut account: Account) -> Account {
@@ -645,17 +837,12 @@ impl StateStore {
             bucket.transport_failure = false;
             bucket.account_login.clone_from(&account.user.login);
         } else {
-            g.account_notifications.push(AccountNotifications {
-                account_id: account.id.clone(),
-                forge: account.forge,
-                hostname: account.hostname.clone(),
-                account_login: account.user.login.clone(),
-                notifications: Vec::new(),
-                error: None,
-                sso_required: false,
-                transport_failure: false,
-                synced_at: None,
-            });
+            g.account_notifications.push(AccountNotifications::new(
+                account.id.clone(),
+                account.forge.clone(),
+                account.hostname.clone(),
+                account.user.login.clone(),
+            ));
         }
 
         g.revision += 1;
@@ -954,11 +1141,12 @@ impl StateStore {
             .find(|a| a.id == target_account_id)
             .map(Account::effective_delivery_policy)
             .unwrap_or_default();
+        let prov_ref = (!g.provider_descriptors.is_empty()).then_some(&g.provider_descriptors);
         let filtered_new: Vec<Notification> = if delivery_policy.notify_os {
             raw_new
                 .into_iter()
                 .filter(|n| {
-                    matches_base_filters(n, &g.config.filters)
+                    matches_base_filters_with_providers(n, &g.config.filters, prov_ref)
                         && matches_detailed_filters(
                             n,
                             &g.config.filters,
@@ -1149,12 +1337,7 @@ impl StateStore {
         if !g.credential_generations.contains_key(account_id) {
             return;
         }
-        let failure = ActionFailure {
-            account_id: account_id.as_str().to_string(),
-            notification_id: notification_id.to_string(),
-            action,
-            error,
-        };
+        let failure = ActionFailure::new(account_id.as_str(), notification_id, action, error);
         let key = format!("{}:{notification_id}", account_id.as_str());
         g.action_failures.insert(key, failure.clone());
         g.revision += 1;
@@ -1207,7 +1390,7 @@ mod tests {
     fn mk_account(uid: &str) -> Account {
         Account {
             id: AccountId::generate(
-                ForgeKind::GitHub,
+                &ForgeKind::GitHub,
                 "github.com",
                 uid,
                 AuthMethod::PersonalAccessToken,
@@ -1263,13 +1446,7 @@ mod tests {
     fn mk_store(cap: usize) -> Arc<StateStore> {
         StateStore::new(
             ForgeCueConfig::default(),
-            ConfigStatus {
-                path: String::new(),
-                valid: true,
-                read_only: false,
-                newer_schema: false,
-                error: None,
-            },
+            ConfigStatus::ok(String::new()),
             vec![],
             vec![],
             vec![],
@@ -1288,17 +1465,10 @@ mod tests {
         assert!(acct2.credential_generation > gen1);
 
         // Stale sync returning with gen1 MUST be rejected
-        let stale = AccountNotifications {
-            account_id: acct.id.clone(),
-            forge: ForgeKind::GitHub,
-            hostname: "github.com".to_string(),
-            account_login: "u1".to_string(),
-            notifications: vec![mk_notif(&acct.id, "t1")],
-            error: None,
-            sso_required: false,
-            transport_failure: false,
-            synced_at: Some(Utc::now()),
-        };
+        let stale =
+            AccountNotifications::new(acct.id.clone(), ForgeKind::GitHub, "github.com", "u1")
+                .with_notifications(vec![mk_notif(&acct.id, "t1")])
+                .with_synced_at(Some(Utc::now()));
         assert!(store.commit_account_sync(gen1, 0, stale.clone()).is_none());
         assert_eq!(store.snapshot().total_count, 0);
 
@@ -1312,17 +1482,10 @@ mod tests {
 
         // Delete account -> subsequent commit rejected
         assert!(store.remove_account(&acct.id));
-        let after_del = AccountNotifications {
-            account_id: acct.id.clone(),
-            forge: ForgeKind::GitHub,
-            hostname: "github.com".to_string(),
-            account_login: "u1".to_string(),
-            notifications: vec![mk_notif(&acct.id, "t2")],
-            error: None,
-            sso_required: false,
-            transport_failure: false,
-            synced_at: Some(Utc::now()),
-        };
+        let after_del =
+            AccountNotifications::new(acct.id.clone(), ForgeKind::GitHub, "github.com", "u1")
+                .with_notifications(vec![mk_notif(&acct.id, "t2")])
+                .with_synced_at(Some(Utc::now()));
         assert!(
             store
                 .commit_account_sync(acct2.credential_generation, 0, after_del)
@@ -1334,17 +1497,10 @@ mod tests {
     fn concurrent_user_mark_read_is_not_overwritten_by_older_sync() {
         let store = mk_store(32);
         let acct = store.upsert_account(mk_account("7"));
-        let bucket = AccountNotifications {
-            account_id: acct.id.clone(),
-            forge: ForgeKind::GitHub,
-            hostname: "github.com".to_string(),
-            account_login: "u7".to_string(),
-            notifications: vec![mk_notif(&acct.id, "t1"), mk_notif(&acct.id, "t2")],
-            error: None,
-            sso_required: false,
-            transport_failure: false,
-            synced_at: Some(Utc::now()),
-        };
+        let bucket =
+            AccountNotifications::new(acct.id.clone(), ForgeKind::GitHub, "github.com", "u7")
+                .with_notifications(vec![mk_notif(&acct.id, "t1"), mk_notif(&acct.id, "t2")])
+                .with_synced_at(Some(Utc::now()));
         store
             .commit_account_sync(acct.credential_generation, 0, bucket.clone())
             .expect("initial");
@@ -1377,17 +1533,10 @@ mod tests {
         store.commit_account_sync(
             gen1,
             0,
-            AccountNotifications {
-                account_id: acct.id.clone(),
-                forge: ForgeKind::GitHub,
-                hostname: "github.com".to_string(),
-                account_login: "u8".to_string(),
-                notifications: vec![mk_notif(&acct.id, "t1")],
-                error: None,
-                sso_required: true,
-                transport_failure: false,
-                synced_at: Some(Utc::now()),
-            },
+            AccountNotifications::new(acct.id.clone(), ForgeKind::GitHub, "github.com", "u8")
+                .with_notifications(vec![mk_notif(&acct.id, "t1")])
+                .with_sso_required(true)
+                .with_synced_at(Some(Utc::now())),
         );
 
         let mut refreshed = acct.clone();
@@ -1404,17 +1553,10 @@ mod tests {
     async fn transient_error_preserves_notifications_and_avoids_recovery_alert_flood() {
         let store = mk_store(32);
         let acct = store.upsert_account(mk_account("11"));
-        let bucket = AccountNotifications {
-            account_id: acct.id.clone(),
-            forge: ForgeKind::GitHub,
-            hostname: "github.com".to_string(),
-            account_login: "u11".to_string(),
-            notifications: vec![mk_notif(&acct.id, "t1")],
-            error: None,
-            sso_required: false,
-            transport_failure: false,
-            synced_at: Some(Utc::now()),
-        };
+        let bucket =
+            AccountNotifications::new(acct.id.clone(), ForgeKind::GitHub, "github.com", "u11")
+                .with_notifications(vec![mk_notif(&acct.id, "t1")])
+                .with_synced_at(Some(Utc::now()));
         store
             .commit_account_sync(acct.credential_generation, 0, bucket.clone())
             .expect("initial");

@@ -736,8 +736,6 @@ impl Storage {
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_sql_err)?;
-        tx.execute("DELETE FROM local_watermarks", [])
-            .map_err(map_sql_err)?;
         tx.execute("DELETE FROM local_account_filters", [])
             .map_err(map_sql_err)?;
         {
@@ -813,8 +811,33 @@ fn configure_connection(conn: &Connection, enable_wal: bool) -> Result<(), OpenD
     conn.pragma_update(None, "foreign_keys", "ON")
         .map_err(|e| classify_open_sql_err("pragma foreign_keys", e))?;
     if enable_wal {
-        conn.pragma_update(None, "journal_mode", "WAL")
-            .map_err(|e| classify_open_sql_err("pragma journal_mode", e))?;
+        // SQLite may return SQLITE_BUSY immediately (bypassing busy_timeout) when two
+        // connections concurrently transition a brand-new DB into WAL mode.
+        let mut last_err = None;
+        for attempt in 0..25 {
+            match conn.pragma_update(None, "journal_mode", "WAL") {
+                Ok(()) => {
+                    last_err = None;
+                    break;
+                }
+                Err(e)
+                    if matches!(
+                        e.sqlite_error_code(),
+                        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+                    ) && attempt < 24 =>
+                {
+                    last_err = Some(e);
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(e) => {
+                    last_err = Some(e);
+                    break;
+                }
+            }
+        }
+        if let Some(e) = last_err {
+            return Err(classify_open_sql_err("pragma journal_mode", e));
+        }
         conn.pragma_update(None, "synchronous", "NORMAL")
             .map_err(|e| classify_open_sql_err("pragma synchronous", e))?;
     }
@@ -860,7 +883,7 @@ mod tests {
     fn sample_account(id_suffix: &str) -> Account {
         Account {
             id: AccountId::generate(
-                ForgeKind::GitHub,
+                &ForgeKind::GitHub,
                 "github.com",
                 id_suffix,
                 AuthMethod::PersonalAccessToken,

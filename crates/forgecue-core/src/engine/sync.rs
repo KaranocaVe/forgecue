@@ -1,9 +1,9 @@
 //! Concurrent account synchronization, conditional HTTP caching, enrichment caching,
-//! and request deduplication with pending-force-refresh coalescing.
+//! and request deduplication with race-free pending-force-refresh coalescing.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex as StdMutex};
 
 use forgecue_adapters::{ListNotificationsOptions, ListNotificationsOutcome};
 use forgecue_models::{
@@ -15,7 +15,7 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
-use super::CoreEngine;
+use super::{CoreEngine, InFlightSyncEntry};
 use crate::storage::{LocalWatermark, SyncCheckpoint};
 
 impl CoreEngine {
@@ -26,6 +26,11 @@ impl CoreEngine {
         cancel: Option<&CancellationToken>,
     ) -> Result<EngineStateSnapshot, CoreError> {
         self.ensure_not_shut_down()?;
+        let c = self.scoped_cancel(cancel);
+        if c.token().is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
+
         if !self.network.is_online() {
             self.state.set_flags(Some(false), None, Some(false), None);
             return Ok(self.state.snapshot());
@@ -37,21 +42,11 @@ impl CoreEngine {
             return Ok(self.state.snapshot());
         }
 
-        let c = self.scoped_cancel(cancel);
-        if c.token().is_cancelled() {
-            return Err(CoreError::cancelled());
-        }
-
-        let sync_guard = ActiveSyncGuard::enter(self);
         let total = accounts.len();
+        let sync_guard = ActiveSyncGuard::enter(self, total);
         let completed = Arc::new(AtomicUsize::new(0));
-        self.state.update_progress(SyncProgress {
-            in_progress: true,
-            completed_accounts: 0,
-            total_accounts: total,
-            active_account: None,
-            updated_at: self.clock.now(),
-        });
+        self.state
+            .update_progress(SyncProgress::new(true, 0, total, None, self.clock.now()));
 
         let concurrency = self.state.config().settings.max_concurrent_requests.max(1);
         let sem = Arc::new(Semaphore::new(concurrency));
@@ -64,18 +59,30 @@ impl CoreEngine {
             let completed_ref = Arc::clone(&completed);
             let id = acct.id;
             join_set.spawn(async move {
-                let Ok(_permit) = sem.acquire_owned().await else {
-                    return;
+                let permit = tokio::select! {
+                    biased;
+                    () = token.cancelled() => return,
+                    p = sem.acquire_owned() => match p {
+                        Ok(p) => p,
+                        Err(_) => return,
+                    },
                 };
+                let _permit = permit;
+                if token.is_cancelled() {
+                    return;
+                }
                 let _ = engine.sync_single_account(&id, force_refresh, &token).await;
+                if token.is_cancelled() {
+                    return;
+                }
                 let done = completed_ref.fetch_add(1, Ordering::SeqCst) + 1;
-                engine.state.update_progress(SyncProgress {
-                    in_progress: done < total,
-                    completed_accounts: done,
-                    total_accounts: total,
-                    active_account: Some(id),
-                    updated_at: engine.clock.now(),
-                });
+                engine.state.update_progress(SyncProgress::new(
+                    done < total || engine.active_syncs.load(Ordering::SeqCst) > 1,
+                    done,
+                    total,
+                    Some(id),
+                    engine.clock.now(),
+                ));
             });
         }
 
@@ -91,13 +98,6 @@ impl CoreEngine {
         let still_recovering = self.evaluate_recovery_state();
         self.state
             .set_flags(None, None, None, Some(still_recovering));
-        self.state.update_progress(SyncProgress {
-            in_progress: false,
-            completed_accounts: total,
-            total_accounts: total,
-            active_account: None,
-            updated_at: self.clock.now(),
-        });
 
         if c.token().is_cancelled() {
             return Err(CoreError::cancelled());
@@ -116,6 +116,14 @@ impl CoreEngine {
     ) -> Result<(), CoreError> {
         self.ensure_not_shut_down()?;
         let c = self.scoped_cancel(cancel);
+        if c.token().is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
+        if self.state.find_account(account_id).is_none() {
+            return Err(CoreError::not_found(format!(
+                "account '{account_id}' not found"
+            )));
+        }
         self.sync_single_account(account_id, force_refresh, c.token())
             .await
     }
@@ -126,42 +134,108 @@ impl CoreEngine {
         force_refresh: bool,
         cancel: &CancellationToken,
     ) -> Result<(), CoreError> {
-        // Deduplicate concurrent sync requests for the same account; coalesce a forced refresh
-        // that arrives while an automatic poll is already in flight.
-        {
-            let Ok(mut inflight) = self.in_flight_accounts.lock() else {
-                return Ok(());
-            };
-            if !inflight.insert(account_id.clone()) {
-                if force_refresh && let Ok(mut pending) = self.pending_force_refresh.lock() {
-                    pending.insert(account_id.clone());
-                }
-                debug!(account = %account_id, force_refresh, "coalescing overlapping sync for account");
-                return Ok(());
-            }
-        }
-        let _guard = InFlightGuard {
-            set: &self.in_flight_accounts,
-            id: account_id.clone(),
-        };
-
-        let mut next_force = force_refresh;
         loop {
-            let res = self
-                .sync_single_account_once(account_id, next_force, cancel)
-                .await;
             if cancel.is_cancelled() {
+                return Err(CoreError::cancelled());
+            }
+
+            // Single-mutex race-free deduplication & forced-refresh coalescing using a
+            // level-triggered `watch` channel (immune to `Notify::notify_waiters()` lost wakes):
+            // if another sync is already running, subscribe while holding the mutex, then wait.
+            let waiter = {
+                let mut inflight = self
+                    .in_flight_syncs
+                    .lock()
+                    .map_err(|_| CoreError::new(ErrorKind::Unknown, "sync state lock poisoned"))?;
+                if let Some(entry) = inflight.get_mut(account_id) {
+                    if force_refresh {
+                        entry.pending_force = true;
+                    }
+                    debug!(account = %account_id, force_refresh, "coalescing overlapping sync for account");
+                    Some(entry.done_tx.subscribe())
+                } else {
+                    let (done_tx, _rx) = tokio::sync::watch::channel(None);
+                    inflight.insert(
+                        account_id.clone(),
+                        InFlightSyncEntry {
+                            pending_force: false,
+                            done_tx,
+                        },
+                    );
+                    None
+                }
+            };
+
+            if let Some(mut done_rx) = waiter {
+                let wait_res = tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => return Err(CoreError::cancelled()),
+                    res = done_rx.wait_for(Option::is_some) => res.ok().and_then(|g| g.clone()),
+                };
+                match wait_res {
+                    Some(Ok(())) => return Ok(()),
+                    // If the leader was cancelled or dropped early while we are NOT cancelled,
+                    // retry leadership so our sync (especially forced refresh) is never lost!
+                    Some(Err(err)) if err.is_cancelled() && !cancel.is_cancelled() => continue,
+                    None if !cancel.is_cancelled() => continue,
+                    Some(Err(err)) => return Err(err),
+                    None => return Err(CoreError::cancelled()),
+                }
+            }
+
+            let mut guard = InFlightSyncGuard {
+                engine: self,
+                id: account_id.clone(),
+                completed: false,
+            };
+
+            let mut next_force = force_refresh;
+            let final_res = loop {
+                let res = self
+                    .sync_single_account_once(account_id, next_force, cancel)
+                    .await;
+                if cancel.is_cancelled() {
+                    break Err(CoreError::cancelled());
+                }
+                let rerun_forced = {
+                    let Ok(mut inflight) = self.in_flight_syncs.lock() else {
+                        break res;
+                    };
+                    if let Some(entry) = inflight.get_mut(account_id) {
+                        if entry.pending_force {
+                            entry.pending_force = false;
+                            true
+                        } else {
+                            // Atomically remove and publish level-triggered result under the SAME lock.
+                            if let Some(done) = inflight.remove(account_id) {
+                                let _ = done.done_tx.send(Some(res.clone()));
+                            }
+                            guard.completed = true;
+                            false
+                        }
+                    } else {
+                        guard.completed = true;
+                        false
+                    }
+                };
+                if rerun_forced {
+                    next_force = true;
+                    continue;
+                }
                 return res;
+            };
+
+            // Leader aborted/cancelled before atomic removal: remove entry and notify waiters with
+            // `Err(Cancelled)` so non-cancelled waiters immediately re-acquire leadership.
+            if !guard.completed {
+                if let Ok(mut inflight) = self.in_flight_syncs.lock()
+                    && let Some(entry) = inflight.remove(account_id)
+                {
+                    let _ = entry.done_tx.send(Some(final_res.clone()));
+                }
+                guard.completed = true;
             }
-            let rerun_forced = self
-                .pending_force_refresh
-                .lock()
-                .is_ok_and(|mut pending| pending.remove(account_id));
-            if rerun_forced {
-                next_force = true;
-                continue;
-            }
-            return res;
+            return final_res;
         }
     }
 
@@ -171,6 +245,10 @@ impl CoreEngine {
         force_refresh: bool,
         cancel: &CancellationToken,
     ) -> Result<(), CoreError> {
+        self.ensure_not_shut_down()?;
+        if cancel.is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
         let Some(account) = self.state.find_account(account_id) else {
             return Ok(());
         };
@@ -193,6 +271,10 @@ impl CoreEngine {
             .await
             .unwrap_or_default();
 
+        if cancel.is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
+
         // Respect active rate-limit reset window unless forced manually
         if !force_refresh
             && let Some(reset_at) = checkpoint.rate_limit_reset_at
@@ -210,7 +292,7 @@ impl CoreEngine {
             }
         };
 
-        let adapter = self.registry.get(account.forge)?;
+        let adapter = self.registry.get(&account.forge)?;
         let list_opts = ListNotificationsOptions {
             fetch_all_pages: cfg.settings.fetch_all_notifications,
             fetch_read: cfg.settings.fetch_read_notifications,
@@ -253,6 +335,11 @@ impl CoreEngine {
             }
         };
 
+        self.ensure_not_shut_down()?;
+        if cancel.is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
+
         let now = self.clock.now();
         match outcome {
             ListNotificationsOutcome::NotModified {
@@ -294,7 +381,7 @@ impl CoreEngine {
                 self.record_poll_interval(&account.id, poll_interval_secs);
 
                 let enrichment_complete = if cfg.settings.detailed_notifications
-                    && account.capabilities().detailed_enrichment
+                    && adapter.capabilities(&account).detailed_enrichment
                     && !notifications.is_empty()
                 {
                     self.enrich_with_cache(
@@ -310,8 +397,11 @@ impl CoreEngine {
                     true
                 };
 
-                // Reconcile local read/dismiss watermarks (for LocalWatermark sources and any
-                // hybrid server sources with local-only items).
+                self.ensure_not_shut_down()?;
+                if cancel.is_cancelled() {
+                    return Err(CoreError::cancelled());
+                }
+
                 let aid_wm = account.id.clone();
                 let watermarks = self
                     .storage
@@ -326,26 +416,27 @@ impl CoreEngine {
                     );
                 }
 
-                let bucket = AccountNotifications {
-                    account_id: account.id.clone(),
-                    forge: account.forge,
-                    hostname: account.hostname.clone(),
-                    account_login: account.user.login.clone(),
-                    notifications,
-                    error: None,
-                    sso_required,
-                    transport_failure: false,
-                    synced_at: Some(now),
-                };
+                let bucket = AccountNotifications::new(
+                    account.id.clone(),
+                    account.forge.clone(),
+                    account.hostname.clone(),
+                    account.user.login.clone(),
+                )
+                .with_notifications(notifications)
+                .with_sso_required(sso_required)
+                .with_synced_at(Some(now));
 
-                // Atomic generation-checked commit into authoritative StateStore
+                // Serialize SQLite notification writes per account so older sync completions
+                // cannot overwrite newer action mutations out-of-order.
+                let persist_lock = self.per_account_persist_lock(&account.id);
+                let _persist_guard = persist_lock.lock().await;
+                self.ensure_not_shut_down()?;
+
                 if let Some(final_list) =
                     self.state
                         .commit_account_sync(captured_gen, sync_start_mutation_seq, bucket)
                 {
                     let aid = account.id.clone();
-                    // Omit conditional validators when enrichment failed or was incomplete so
-                    // the next sync retries enrichment instead of getting pinned on HTTP 304.
                     let new_cp = SyncCheckpoint {
                         etag: enrichment_complete.then_some(etag).flatten(),
                         last_modified: enrichment_complete.then_some(last_modified).flatten(),
@@ -375,6 +466,7 @@ impl CoreEngine {
 
                 Ok(())
             }
+            _ => Ok(()),
         }
     }
 
@@ -396,8 +488,6 @@ impl CoreEngine {
             .await
             .unwrap_or_default();
 
-        // Collect live keys over ALL fetched notifications so temporary filter toggles do not
-        // prematurely evict cached enrichment rows for filtered-out threads.
         let mut live_keys = Vec::with_capacity(notifications.len());
         let mut misses = Vec::new();
         for n in notifications.iter_mut() {
@@ -465,7 +555,7 @@ impl CoreEngine {
     }
 
     fn record_account_sync_error(&self, account: &Account, captured_gen: u64, err: &CoreError) {
-        let transport_failure = err.kind == ErrorKind::Network && !err.is_page_error;
+        let transport_failure = err.kind == ErrorKind::Network && !err.is_page_error();
         self.state.commit_account_error(
             captured_gen,
             &account.id,
@@ -478,12 +568,6 @@ impl CoreEngine {
 }
 
 /// Apply locally persisted read/dismiss watermarks to incoming notifications.
-///
-/// Rules:
-/// - If `dismissed_updated_at >= n.updated_at`: item remains dismissed and is excluded.
-/// - Else if `read_updated_at >= n.updated_at`: item is marked `unread = false` (and excluded
-///   unless `fetch_read_notifications` is enabled).
-/// - Else (`n.updated_at` advanced strictly past both watermarks, or unseen): item surfaces unread!
 pub(crate) fn apply_local_watermarks(
     notifications: Vec<Notification>,
     watermarks: &HashMap<String, LocalWatermark>,
@@ -507,31 +591,41 @@ pub(crate) fn apply_local_watermarks(
     out
 }
 
-struct InFlightGuard<'a> {
-    set: &'a StdMutex<HashSet<AccountId>>,
+struct InFlightSyncGuard<'a> {
+    engine: &'a CoreEngine,
     id: AccountId,
+    completed: bool,
 }
 
-impl Drop for InFlightGuard<'_> {
+impl Drop for InFlightSyncGuard<'_> {
     fn drop(&mut self) {
-        if let Ok(mut guard) = self.set.lock() {
-            guard.remove(&self.id);
+        if self.completed {
+            return;
+        }
+        if let Ok(mut inflight) = self.engine.in_flight_syncs.lock()
+            && let Some(entry) = inflight.remove(&self.id)
+        {
+            let _ = entry.done_tx.send(Some(Err(CoreError::cancelled())));
         }
     }
 }
 
-/// Refcounted loading-flag guard so overlapping `sync_all` calls never clear `is_loading` early
-/// and cancellation/panic always restores `is_loading = false`.
+/// Refcounted loading-flag and progress guard so overlapping `sync_all` calls never clear
+/// `is_loading` / `in_progress` prematurely and dropped/cancelled futures always reset cleanly.
 struct ActiveSyncGuard<'a> {
     engine: &'a CoreEngine,
+    total_accounts: usize,
 }
 
 impl<'a> ActiveSyncGuard<'a> {
-    fn enter(engine: &'a CoreEngine) -> Self {
+    fn enter(engine: &'a CoreEngine, total_accounts: usize) -> Self {
         if engine.active_syncs.fetch_add(1, Ordering::SeqCst) == 0 {
             engine.state.set_flags(None, None, Some(true), None);
         }
-        Self { engine }
+        Self {
+            engine,
+            total_accounts,
+        }
     }
 }
 
@@ -539,6 +633,13 @@ impl Drop for ActiveSyncGuard<'_> {
     fn drop(&mut self) {
         if self.engine.active_syncs.fetch_sub(1, Ordering::SeqCst) == 1 {
             self.engine.state.set_flags(None, None, Some(false), None);
+            self.engine.state.update_progress(SyncProgress::new(
+                false,
+                self.total_accounts,
+                self.total_accounts,
+                None,
+                self.engine.clock.now(),
+            ));
         }
     }
 }

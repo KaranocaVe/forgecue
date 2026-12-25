@@ -6,35 +6,78 @@ mod actions;
 mod scheduler;
 mod sync;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use forgecue_adapters::{AdapterRegistry, ForgeHttpClient, RetryPolicy, default_registry};
+use forgecue_adapters::{
+    AdapterRegistry, DiscoveredGhCliAccount, ForgeHttpClient, RetryPolicy, default_registry,
+    list_gh_cli_accounts,
+};
 use forgecue_models::{
     AccountId, AccountNotifications, ConfigStatus, ContainerSummary, CoreError,
     EngineStateSnapshot, ErrorKind, FilterFacetCounts, ForgeCueConfig, Notification,
-    NotificationGroup, NotificationQuery, RepositoryGroup, SyncProgress,
+    NotificationGroup, NotificationQuery, RepositoryGroup,
 };
+#[cfg(not(feature = "browser-open"))]
+use forgecue_platform::NoopUrlOpener;
+#[cfg(feature = "os-keyring")]
+use forgecue_platform::OsCredentialStore;
+#[cfg(feature = "browser-open")]
+use forgecue_platform::SystemUrlOpener;
+#[cfg(not(feature = "os-keyring"))]
+use forgecue_platform::UnavailableCredentialStore;
 use forgecue_platform::{
-    AppPaths, AtomicNetworkMonitor, Clock, CredentialStore, NetworkMonitor, OsCredentialStore,
-    SystemClock, SystemUrlOpener, UrlOpener,
+    AppPaths, AtomicNetworkMonitor, Clock, CredentialStore, NetworkMonitor, SystemClock, UrlOpener,
 };
-use tokio::sync::{Mutex, Notify, watch};
+use serde::{Deserialize, Serialize};
+use tokio::sync::{Mutex, Notify};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
 use crate::config_service::{ConfigCheckReport, ConfigService};
-use crate::state::{DEFAULT_EVENT_CHANNEL_CAPACITY, EventSubscription, StateStore};
+use crate::state::{
+    DEFAULT_EVENT_CHANNEL_CAPACITY, EventSubscription, ProgressSubscription, StateStore,
+};
 use crate::storage::Storage;
 
 pub(super) const RECOVERY_WINDOW: Duration = Duration::from_secs(30);
 pub(super) const RECOVERY_POLL_INTERVAL: Duration = Duration::from_secs(5);
 pub(super) const ACCOUNT_REFRESH_INTERVAL: Duration = Duration::from_secs(3600);
+const SHUTDOWN_JOIN_GRACE: Duration = Duration::from_secs(5);
+
+/// Explicit engine lifecycle phase.
+///
+/// An engine transitions monotonically `Created -> Running -> ShutDown` (or `Created -> ShutDown`)
+/// and is single-use: once shut down, construct a fresh [`CoreEngine`] to restart.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LifecycleState {
+    /// Built and hydrated from storage; background schedulers not yet started.
+    Created,
+    /// Started and actively running (with schedulers if enabled).
+    Running,
+    /// Shut down; mutating and network operations return [`ErrorKind::NotRunning`].
+    ShutDown,
+}
+
+/// Outcome of polling a GitHub OAuth Device Flow session once.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeviceFlowPollResult {
+    /// Authorization is still pending; wait at least `next_interval` before polling again.
+    Pending {
+        /// Minimum delay before the next poll attempt.
+        next_interval: Duration,
+    },
+    /// Authorization succeeded and the new account has been enrolled.
+    Authorized(Box<forgecue_models::Account>),
+}
 
 /// Builder options for constructing a [`CoreEngine`].
 pub struct CoreEngineOptions {
@@ -71,9 +114,12 @@ impl CoreEngineOptions {
 }
 
 /// Summary returned by bulk notification action operations.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BulkActionReport {
+    /// Notification IDs that settled successfully.
     pub succeeded_ids: Vec<String>,
+    /// Notification IDs that failed alongside sanitized error descriptors.
     pub failed: Vec<(String, forgecue_models::ErrorInfo)>,
 }
 
@@ -84,6 +130,13 @@ pub(super) struct PowerRecoveryState {
     pub last_wake_at: Option<DateTime<Utc>>,
     pub last_enrichment_invalidation: Option<DateTime<Utc>>,
     pub server_poll_intervals: HashMap<AccountId, u64>,
+}
+
+/// Single-mutex state tracking an active per-account sync, coalesced forced-refresh requests,
+/// and level-triggered completion signaling (eliminating lost-wake hangs and dropped forced reruns).
+pub(super) struct InFlightSyncEntry {
+    pub pending_force: bool,
+    pub done_tx: tokio::sync::watch::Sender<Option<Result<(), CoreError>>>,
 }
 
 /// RAII child cancellation token that aborts any external-token bridge task on drop.
@@ -111,21 +164,24 @@ pub struct CoreEngine {
     pub(super) state: Arc<StateStore>,
     pub(super) storage: Storage,
     pub(super) config_service: ConfigService,
+    pub(super) config_lock: Arc<StdMutex<()>>,
+    pub(super) account_write_lock: Mutex<()>,
+    pub(super) persistence_locks: StdMutex<HashMap<AccountId, Arc<Mutex<()>>>>,
     pub(super) credentials: Arc<dyn CredentialStore>,
     pub(super) registry: AdapterRegistry,
     pub(super) http: ForgeHttpClient,
     pub(super) clock: Arc<dyn Clock>,
     pub(super) url_opener: Arc<dyn UrlOpener>,
     pub(super) network: Arc<dyn NetworkMonitor>,
-    running: AtomicBool,
-    shut_down: AtomicBool,
+    lifecycle_phase: StdMutex<LifecycleState>,
+    stopped_emitted: AtomicBool,
     pub(super) active_syncs: AtomicUsize,
     pub(super) root_cancel: CancellationToken,
+    subscribers_shutdown: CancellationToken,
     lifecycle_lock: Mutex<()>,
     tasks: Mutex<JoinSet<()>>,
     pub(super) scheduler_notify: Arc<Notify>,
-    pub(super) in_flight_accounts: StdMutex<HashSet<AccountId>>,
-    pub(super) pending_force_refresh: StdMutex<HashSet<AccountId>>,
+    pub(super) in_flight_syncs: StdMutex<HashMap<AccountId, InFlightSyncEntry>>,
     pub(super) power: StdMutex<PowerRecoveryState>,
     enable_background_scheduler: bool,
 }
@@ -133,9 +189,9 @@ pub struct CoreEngine {
 impl std::fmt::Debug for CoreEngine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CoreEngine")
-            .field("running", &self.running.load(Ordering::SeqCst))
-            .field("shut_down", &self.shut_down.load(Ordering::SeqCst))
+            .field("lifecycle_state", &self.lifecycle_state())
             .field("revision", &self.state.revision())
+            .field("credential_backend", &self.credentials.backend_name())
             .finish_non_exhaustive()
     }
 }
@@ -157,15 +213,28 @@ impl CoreEngine {
             Some(c) => c,
             None => ForgeHttpClient::new(RetryPolicy::default())?,
         };
-        let registry = opts
-            .registry
-            .unwrap_or_else(|| default_registry(http.clone()));
-        let credentials: Arc<dyn CredentialStore> = opts
-            .credential_store
-            .unwrap_or_else(|| Arc::new(OsCredentialStore::default()));
+        let registry = opts.registry.unwrap_or_else(|| default_registry(&http));
+        let credentials: Arc<dyn CredentialStore> = opts.credential_store.unwrap_or_else(|| {
+            #[cfg(feature = "os-keyring")]
+            {
+                Arc::new(OsCredentialStore::default())
+            }
+            #[cfg(not(feature = "os-keyring"))]
+            {
+                Arc::new(UnavailableCredentialStore)
+            }
+        });
         let clock: Arc<dyn Clock> = opts.clock.unwrap_or_else(|| Arc::new(SystemClock));
-        let url_opener: Arc<dyn UrlOpener> =
-            opts.url_opener.unwrap_or_else(|| Arc::new(SystemUrlOpener));
+        let url_opener: Arc<dyn UrlOpener> = opts.url_opener.unwrap_or_else(|| {
+            #[cfg(feature = "browser-open")]
+            {
+                Arc::new(SystemUrlOpener)
+            }
+            #[cfg(not(feature = "browser-open"))]
+            {
+                Arc::new(NoopUrlOpener)
+            }
+        });
         let network: Arc<dyn NetworkMonitor> = opts
             .network_monitor
             .unwrap_or_else(|| Arc::new(AtomicNetworkMonitor::default()));
@@ -193,17 +262,15 @@ impl CoreEngine {
         let mut initial_buckets = Vec::with_capacity(accounts.len());
         for acct in &accounts {
             let notifs = storage.load_account_notifications(&acct.id)?;
-            initial_buckets.push(AccountNotifications {
-                account_id: acct.id.clone(),
-                forge: acct.forge,
-                hostname: acct.hostname.clone(),
-                account_login: acct.user.login.clone(),
-                notifications: notifs,
-                error: None,
-                sso_required: false,
-                transport_failure: false,
-                synced_at: None,
-            });
+            initial_buckets.push(
+                AccountNotifications::new(
+                    acct.id.clone(),
+                    acct.forge.clone(),
+                    acct.hostname.clone(),
+                    acct.user.login.clone(),
+                )
+                .with_notifications(notifs),
+            );
         }
 
         let state = StateStore::new(
@@ -214,6 +281,7 @@ impl CoreEngine {
             initial_buckets,
             opts.event_channel_capacity,
         );
+        state.set_provider_descriptors(registry.descriptors());
         state.set_flags(Some(network.is_online()), None, None, None);
 
         let power = PowerRecoveryState {
@@ -225,24 +293,49 @@ impl CoreEngine {
             state,
             storage,
             config_service,
+            config_lock: Arc::new(StdMutex::new(())),
+            account_write_lock: Mutex::new(()),
+            persistence_locks: StdMutex::new(HashMap::new()),
             credentials,
             registry,
             http,
             clock,
             url_opener,
             network,
-            running: AtomicBool::new(false),
-            shut_down: AtomicBool::new(false),
+            lifecycle_phase: StdMutex::new(LifecycleState::Created),
+            stopped_emitted: AtomicBool::new(false),
             active_syncs: AtomicUsize::new(0),
             root_cancel: CancellationToken::new(),
+            subscribers_shutdown: CancellationToken::new(),
             lifecycle_lock: Mutex::new(()),
             tasks: Mutex::new(JoinSet::new()),
             scheduler_notify: Arc::new(Notify::new()),
-            in_flight_accounts: StdMutex::new(HashSet::new()),
-            pending_force_refresh: StdMutex::new(HashSet::new()),
+            in_flight_syncs: StdMutex::new(HashMap::new()),
             power: StdMutex::new(power),
             enable_background_scheduler: opts.enable_background_scheduler,
         }))
+    }
+
+    pub(super) fn per_account_persist_lock(&self, account_id: &AccountId) -> Arc<Mutex<()>> {
+        if let Ok(mut map) = self.persistence_locks.lock() {
+            return Arc::clone(
+                map.entry(account_id.clone())
+                    .or_insert_with(|| Arc::new(Mutex::new(()))),
+            );
+        }
+        Arc::new(Mutex::new(()))
+    }
+
+    /// Return the human-readable identifier of the active credential store backend.
+    pub fn credential_backend_name(&self) -> &'static str {
+        self.credentials.backend_name()
+    }
+
+    /// Return the current [`LifecycleState`] (`Created`, `Running`, or `ShutDown`).
+    pub fn lifecycle_state(&self) -> LifecycleState {
+        self.lifecycle_phase
+            .lock()
+            .map_or(LifecycleState::ShutDown, |g| *g)
     }
 
     // ---- Lifecycle ----
@@ -251,19 +344,23 @@ impl CoreEngine {
     /// so dropping the last `Arc<CoreEngine>` never leaks tasks.
     pub async fn start(self: &Arc<Self>) -> Result<(), CoreError> {
         let _lifecycle = self.lifecycle_lock.lock().await;
-        if self.shut_down.load(Ordering::SeqCst) {
-            return Err(CoreError::not_running());
-        }
-        if self.running.swap(true, Ordering::SeqCst) {
-            return Ok(());
+        {
+            let mut phase = self
+                .lifecycle_phase
+                .lock()
+                .map_err(|_| CoreError::new(ErrorKind::Unknown, "lifecycle lock poisoned"))?;
+            match *phase {
+                LifecycleState::ShutDown => return Err(CoreError::not_running()),
+                LifecycleState::Running => return Ok(()),
+                LifecycleState::Created => *phase = LifecycleState::Running,
+            }
         }
 
         self.state.emit_started();
 
         if self.enable_background_scheduler {
             let mut tasks = self.tasks.lock().await;
-            if self.shut_down.load(Ordering::SeqCst) {
-                self.running.store(false, Ordering::SeqCst);
+            if self.lifecycle_state() == LifecycleState::ShutDown {
                 return Err(CoreError::not_running());
             }
 
@@ -286,6 +383,12 @@ impl CoreEngine {
             tasks.spawn(async move {
                 scheduler::watch_network_changes(weak_net, cancel_net, rx_net).await;
             });
+
+            // Guard against a concurrent `request_shutdown()` racing right before spawn finished.
+            if self.lifecycle_state() == LifecycleState::ShutDown {
+                tasks.abort_all();
+                return Err(CoreError::not_running());
+            }
         }
 
         info!("ForgeCue CoreEngine started");
@@ -294,47 +397,81 @@ impl CoreEngine {
 
     /// Synchronously signal shutdown and cancel all in-flight operations without blocking.
     /// Safe to invoke from `Drop` implementations (including FFI wrappers).
+    ///
+    /// Also emits [`forgecue_models::StateEvent::EngineStopped`] (at most once) and signals
+    /// active subscribers to drain and terminate so dropping an engine without `shutdown().await`
+    /// never hangs `EventSubscription` or `ProgressSubscription`.
     pub fn request_shutdown(&self) {
-        self.shut_down.store(true, Ordering::SeqCst);
-        self.running.store(false, Ordering::SeqCst);
+        if let Ok(mut phase) = self.lifecycle_phase.lock() {
+            *phase = LifecycleState::ShutDown;
+        }
         self.root_cancel.cancel();
         self.scheduler_notify.notify_one();
+        if !self.stopped_emitted.swap(true, Ordering::SeqCst) {
+            self.state.emit_stopped();
+        }
+        self.subscribers_shutdown.cancel();
     }
 
-    /// Gracefully stop all background tasks, cancel in-flight requests, and release resources.
+    /// Gracefully stop all background tasks, cancel in-flight requests, deliver
+    /// [`forgecue_models::StateEvent::EngineStopped`], and terminate active subscriptions.
     /// Idempotent; safe to call multiple times.
     pub async fn shutdown(&self) -> Result<(), CoreError> {
         let _lifecycle = self.lifecycle_lock.lock().await;
-        let already_down = self.shut_down.swap(true, Ordering::SeqCst);
-        self.running.store(false, Ordering::SeqCst);
+        if let Ok(mut phase) = self.lifecycle_phase.lock() {
+            *phase = LifecycleState::ShutDown;
+        }
         self.root_cancel.cancel();
         self.scheduler_notify.notify_one();
 
         let mut tasks = self.tasks.lock().await;
-        while let Some(res) = tasks.join_next().await {
-            if let Err(err) = res
-                && !err.is_cancelled()
-            {
-                warn!(error = %err, "background scheduler task exited with join error");
+        let join_fut = async {
+            while let Some(res) = tasks.join_next().await {
+                if let Err(err) = res
+                    && !err.is_cancelled()
+                {
+                    warn!(error = %err, "background scheduler task exited with join error");
+                }
             }
+        };
+        if tokio::time::timeout(SHUTDOWN_JOIN_GRACE, join_fut)
+            .await
+            .is_err()
+        {
+            warn!("shutdown grace window elapsed; aborting remaining background tasks");
+            tasks.abort_all();
         }
 
-        if !already_down {
+        // Emit `EngineStopped` BEFORE cancelling subscriber drain so active `EventSubscription`s
+        // reliably receive `EngineStopped` before closing with `None`.
+        if !self.stopped_emitted.swap(true, Ordering::SeqCst) {
             self.state.emit_stopped();
             info!("ForgeCue CoreEngine shut down cleanly");
         }
+        self.subscribers_shutdown.cancel();
         Ok(())
     }
 
     pub fn is_running(&self) -> bool {
-        self.running.load(Ordering::SeqCst) && !self.shut_down.load(Ordering::SeqCst)
+        self.lifecycle_state() == LifecycleState::Running
     }
 
     pub(super) fn ensure_not_shut_down(&self) -> Result<(), CoreError> {
-        if self.shut_down.load(Ordering::SeqCst) {
+        if self.lifecycle_state() == LifecycleState::ShutDown {
             return Err(CoreError::not_running());
         }
         Ok(())
+    }
+
+    /// Discover authenticated GitHub CLI (`gh`) accounts respecting engine lifecycle & shutdown.
+    pub async fn discover_github_cli_accounts(
+        &self,
+        hostname: &str,
+        cancel: Option<&CancellationToken>,
+    ) -> Result<Vec<DiscoveredGhCliAccount>, CoreError> {
+        self.ensure_not_shut_down()?;
+        let c = self.scoped_cancel(cancel);
+        list_gh_cli_accounts(hostname, c.token()).await
     }
 
     pub(super) fn scoped_cancel(&self, external: Option<&CancellationToken>) -> ScopedCancel {
@@ -367,16 +504,20 @@ impl CoreEngine {
 
     pub fn subscribe_with_snapshot(&self) -> (EngineStateSnapshot, EventSubscription) {
         self.state
-            .subscribe_with_snapshot(self.root_cancel.child_token())
+            .subscribe_with_snapshot(self.subscribers_shutdown.child_token())
     }
 
-    pub fn subscribe_progress(&self) -> watch::Receiver<SyncProgress> {
-        self.state.subscribe_progress()
+    pub fn subscribe_progress(&self) -> ProgressSubscription {
+        self.state
+            .subscribe_progress(self.subscribers_shutdown.child_token())
     }
 
     // ---- Power & Network Lifecycle Hooks (called by native frontend or tests) ----
 
     pub fn notify_system_sleep(&self) {
+        if self.lifecycle_state() == LifecycleState::ShutDown {
+            return;
+        }
         if let Ok(mut p) = self.power.lock() {
             p.recovering_since = None;
             p.last_wake_at = None;
@@ -386,6 +527,9 @@ impl CoreEngine {
     }
 
     pub fn notify_system_wake(&self) {
+        if self.lifecycle_state() == LifecycleState::ShutDown {
+            return;
+        }
         let now = self.clock.now();
         let should_trigger = if let Ok(mut p) = self.power.lock() {
             let dedup = p.last_wake_at.is_some_and(|prev| {
@@ -418,6 +562,9 @@ impl CoreEngine {
     }
 
     pub fn notify_network_change(&self, online: bool) {
+        if self.lifecycle_state() == LifecycleState::ShutDown {
+            return;
+        }
         if !self.network.set_online(online) {
             return;
         }
@@ -455,6 +602,15 @@ impl CoreEngine {
 
     // ---- Queries & Facets (zero snapshot clone) ----
 
+    /// Look up a single cached notification by account and notification ID.
+    pub fn get_notification(
+        &self,
+        account_id: &AccountId,
+        notification_id: &str,
+    ) -> Option<Notification> {
+        self.state.find_notification(account_id, notification_id)
+    }
+
     /// Query notifications applying portable filters, local account filters, search, sorting,
     /// and pagination.
     pub fn query_notifications(&self, query: &NotificationQuery) -> Vec<Notification> {
@@ -482,7 +638,7 @@ impl CoreEngine {
         self.state.facet_counts()
     }
 
-    // ---- Configuration & 3-Level Reset ----
+    // ---- Configuration & 3-Level Reset (strictly serialized via `config_lock`) ----
 
     pub fn config(&self) -> ForgeCueConfig {
         self.state.config()
@@ -498,13 +654,50 @@ impl CoreEngine {
 
     pub fn update_config(&self, config: &ForgeCueConfig) -> Result<ForgeCueConfig, CoreError> {
         self.ensure_not_shut_down()?;
+        let _guard = self
+            .config_lock
+            .lock()
+            .map_err(|_| CoreError::persistence("configuration lock poisoned"))?;
+        self.ensure_not_shut_down()?;
         let (normalized, status) = self.config_service.save(config)?;
         self.state.set_config(normalized.clone(), status);
         self.scheduler_notify.notify_one();
         Ok(normalized)
     }
 
+    /// Atomically read-modify-validate-persist configuration under a single serialization lock,
+    /// eliminating lost-update races across concurrent writers.
+    pub fn modify_config<F>(&self, mutate: F) -> Result<ForgeCueConfig, CoreError>
+    where
+        F: FnOnce(&mut ForgeCueConfig),
+    {
+        self.ensure_not_shut_down()?;
+        let _guard = self
+            .config_lock
+            .lock()
+            .map_err(|_| CoreError::persistence("configuration lock poisoned"))?;
+        self.ensure_not_shut_down()?;
+        let mut next = self.state.config();
+        mutate(&mut next);
+        let (normalized, status) = self.config_service.save(&next)?;
+        self.state.set_config(normalized.clone(), status);
+        self.scheduler_notify.notify_one();
+        Ok(normalized)
+    }
+
     pub fn reload_config(&self) -> (ForgeCueConfig, ConfigStatus) {
+        if self.lifecycle_state() == LifecycleState::ShutDown {
+            let snap = self.state.snapshot();
+            return (self.state.config(), snap.config_status);
+        }
+        let Ok(_guard) = self.config_lock.lock() else {
+            let snap = self.state.snapshot();
+            return (self.state.config(), snap.config_status);
+        };
+        if self.lifecycle_state() == LifecycleState::ShutDown {
+            let snap = self.state.snapshot();
+            return (self.state.config(), snap.config_status);
+        }
         let (cfg, status) = self.config_service.load();
         if status.valid {
             self.state.set_config(cfg.clone(), status.clone());
@@ -522,6 +715,8 @@ impl CoreEngine {
 
     pub async fn set_local_account_filters(&self, ids: Vec<AccountId>) -> Result<(), CoreError> {
         self.ensure_not_shut_down()?;
+        let _acct_guard = self.account_write_lock.lock().await;
+        self.ensure_not_shut_down()?;
         let to_save = ids.clone();
         self.storage
             .run(move |s| s.save_local_account_filters(&to_save))
@@ -535,6 +730,11 @@ impl CoreEngine {
         gitify_config_path: &Path,
     ) -> Result<(ForgeCueConfig, Vec<String>), CoreError> {
         self.ensure_not_shut_down()?;
+        let _guard = self
+            .config_lock
+            .lock()
+            .map_err(|_| CoreError::persistence("configuration lock poisoned"))?;
+        self.ensure_not_shut_down()?;
         let (cfg, status, warnings) = self.config_service.import_gitify_file(gitify_config_path)?;
         self.state.set_config(cfg.clone(), status);
         self.scheduler_notify.notify_one();
@@ -543,14 +743,16 @@ impl CoreEngine {
 
     /// Level 1 Reset: resets preferences to defaults while keeping language, filters, and accounts.
     pub fn reset_settings(&self) -> Result<ForgeCueConfig, CoreError> {
-        self.ensure_not_shut_down()?;
-        let mut cfg = self.state.config();
-        cfg.reset_settings_preserving_language_and_filters();
-        self.update_config(&cfg)
+        self.modify_config(ForgeCueConfig::reset_settings_preserving_language_and_filters)
     }
 
     /// Level 2 Reset: resets `config.json` (settings, language, portable filters); keeps accounts.
     pub fn reset_config_file(&self) -> Result<ForgeCueConfig, CoreError> {
+        self.ensure_not_shut_down()?;
+        let _guard = self
+            .config_lock
+            .lock()
+            .map_err(|_| CoreError::persistence("configuration lock poisoned"))?;
         self.ensure_not_shut_down()?;
         let (cfg, status) = self.config_service.reset_file()?;
         self.state.set_config(cfg.clone(), status);
@@ -560,6 +762,8 @@ impl CoreEngine {
 
     /// Level 3 Full Reset: signs out all accounts, deletes secrets, wipes SQLite, resets writable config.
     pub async fn full_reset(&self) -> Result<(), CoreError> {
+        self.ensure_not_shut_down()?;
+        let _acct_guard = self.account_write_lock.lock().await;
         self.ensure_not_shut_down()?;
         let accounts = self.state.accounts();
         for acct in accounts {
@@ -575,15 +779,34 @@ impl CoreEngine {
             p.server_poll_intervals.clear();
             p.recovering_since = None;
         }
-
-        // Reset config file if writable; leave read-only dotfiles untouched (matching Gitify)
-        match self.config_service.reset_file() {
-            Ok((cfg, status)) => self.state.set_config(cfg, status),
-            Err(err) if err.kind == ErrorKind::ConfigReadOnly => {
-                debug!("full_reset preserved read-only configuration file");
-            }
-            Err(err) => return Err(err),
+        if let Ok(mut locks) = self.persistence_locks.lock() {
+            locks.clear();
         }
+
+        // Offload blocking filesystem `fsync` + atomic rename to Tokio blocking pool,
+        // updating StateStore WHILE `config_lock` is still held to prevent out-of-order overwrites.
+        let config_service = self.config_service.clone();
+        let config_lock = Arc::clone(&self.config_lock);
+        let state = Arc::clone(&self.state);
+        tokio::task::spawn_blocking(move || {
+            let _guard = config_lock
+                .lock()
+                .map_err(|_| CoreError::persistence("configuration lock poisoned"))?;
+            match config_service.reset_file() {
+                Ok((cfg, status)) => {
+                    state.set_config(cfg, status);
+                    Ok(())
+                }
+                Err(err) if err.kind == ErrorKind::ConfigReadOnly => {
+                    debug!("full_reset preserved read-only configuration file");
+                    Ok(())
+                }
+                Err(err) => Err(err),
+            }
+        })
+        .await
+        .map_err(|e| CoreError::persistence(format!("config reset task failed: {e}")))??;
+
         Ok(())
     }
 }

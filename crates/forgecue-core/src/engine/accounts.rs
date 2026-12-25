@@ -1,7 +1,5 @@
 //! Account enrollment, authentication flows, credential resolution, and metadata refresh.
 
-use std::time::Duration;
-
 use forgecue_adapters::{
     AccountWebUrls, AuthVerifyRequest, AuthenticatedAccountInfo, DeviceFlowPollOutcome,
     DeviceFlowSession, GitHubScopePreset, ResolvedAuth, poll_device_flow_once, start_device_flow,
@@ -14,7 +12,7 @@ use secrecy::{ExposeSecret, SecretString};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
-use super::CoreEngine;
+use super::{CoreEngine, DeviceFlowPollResult};
 
 struct EnrollAccountParams {
     forge: ForgeKind,
@@ -24,6 +22,7 @@ struct EnrollAccountParams {
     secret_token: Option<SecretString>,
     client_id: Option<String>,
     username: Option<String>,
+    default_delivery_policy: Option<AccountDeliveryPolicy>,
 }
 
 impl CoreEngine {
@@ -35,6 +34,13 @@ impl CoreEngine {
         self.state.find_account(account_id)
     }
 
+    /// Dynamically compute capabilities via the registered adapter (supports custom adapters).
+    pub(super) fn capabilities_for(&self, account: &Account) -> ForgeCapabilities {
+        self.registry
+            .get(&account.forge)
+            .map_or_else(|_| account.capabilities(), |a| a.capabilities(account))
+    }
+
     pub fn account_capabilities(
         &self,
         account_id: &AccountId,
@@ -43,11 +49,15 @@ impl CoreEngine {
             .state
             .find_account(account_id)
             .ok_or_else(|| CoreError::not_found(format!("account '{account_id}' not found")))?;
-        Ok(acct.capabilities())
+        Ok(self.capabilities_for(&acct))
     }
 
     pub fn providers(&self) -> Vec<ProviderDescriptor> {
         self.registry.descriptors()
+    }
+
+    pub fn provider(&self, forge: &ForgeKind) -> Option<ProviderDescriptor> {
+        self.registry.descriptor(forge)
     }
 
     pub fn account_web_urls(&self, account_id: &AccountId) -> Result<AccountWebUrls, CoreError> {
@@ -55,8 +65,23 @@ impl CoreEngine {
             .state
             .find_account(account_id)
             .ok_or_else(|| CoreError::not_found(format!("account '{account_id}' not found")))?;
-        let adapter = self.registry.get(acct.forge)?;
+        let adapter = self.registry.get(&acct.forge)?;
         Ok(adapter.account_web_urls(&acct))
+    }
+
+    /// Evaluate OAuth / API token scope sufficiency dynamically via the account's registered adapter.
+    pub fn account_scope_status(
+        &self,
+        account_id: &AccountId,
+    ) -> Result<forgecue_models::OAuthScopeStatus, CoreError> {
+        let acct = self
+            .state
+            .find_account(account_id)
+            .ok_or_else(|| CoreError::not_found(format!("account '{account_id}' not found")))?;
+        match self.registry.get(&acct.forge) {
+            Ok(adapter) => Ok(adapter.evaluate_scopes(&acct)),
+            Err(_) => Ok(acct.scope_status()),
+        }
     }
 
     /// Enroll or re-authenticate an account via token, Basic Auth, or public (no-auth) access
@@ -70,9 +95,10 @@ impl CoreEngine {
         cancel: Option<&CancellationToken>,
     ) -> Result<Account, CoreError> {
         self.ensure_not_shut_down()?;
-        let adapter = self.registry.get(forge)?;
+        let adapter = self.registry.get(&forge)?;
         let norm_host = adapter.validate_hostname(hostname)?;
-        let req_mode = adapter.descriptor().credential_requirement;
+        let desc = adapter.descriptor();
+        let req_mode = desc.credential_requirement;
         let token_non_empty = !token.expose_secret().trim().is_empty();
 
         let trimmed_username = username
@@ -81,30 +107,38 @@ impl CoreEngine {
             .filter(|s| !s.is_empty())
             .map(ToString::to_string);
 
-        let (method, auth, secret_to_store) = match req_mode {
+        let (method, auth, secret_to_store, persisted_username) = match req_mode {
             CredentialRequirement::BasicRequired => {
                 adapter.validate_token(token.expose_secret())?;
                 let user = trimmed_username.clone().ok_or_else(|| {
                     CoreError::validation(format!(
                         "{} requires a username/email address",
-                        forge.display_name()
+                        desc.display_name
                     ))
                 })?;
                 (
                     AuthMethod::PersonalAccessToken,
                     ResolvedAuth::Basic {
-                        username: user,
+                        username: user.clone(),
                         token: token.clone(),
                     },
                     Some(token),
+                    Some(user),
                 )
             }
             CredentialRequirement::TokenRequired => {
+                if trimmed_username.is_some() {
+                    return Err(CoreError::validation(format!(
+                        "{} uses token-only authentication and does not accept a username",
+                        desc.display_name
+                    )));
+                }
                 adapter.validate_token(token.expose_secret())?;
                 (
                     AuthMethod::PersonalAccessToken,
                     ResolvedAuth::Token(token.clone()),
                     Some(token),
+                    None,
                 )
             }
             CredentialRequirement::TokenWithOptionalUsername => {
@@ -117,7 +151,12 @@ impl CoreEngine {
                 } else {
                     ResolvedAuth::Token(token.clone())
                 };
-                (AuthMethod::PersonalAccessToken, resolved, Some(token))
+                (
+                    AuthMethod::PersonalAccessToken,
+                    resolved,
+                    Some(token),
+                    trimmed_username,
+                )
             }
             CredentialRequirement::Optional => {
                 if token_non_empty {
@@ -130,10 +169,24 @@ impl CoreEngine {
                     } else {
                         ResolvedAuth::Token(token.clone())
                     };
-                    (AuthMethod::PersonalAccessToken, resolved, Some(token))
+                    (
+                        AuthMethod::PersonalAccessToken,
+                        resolved,
+                        Some(token),
+                        trimmed_username,
+                    )
                 } else {
-                    (AuthMethod::None, ResolvedAuth::None, None)
+                    (AuthMethod::None, ResolvedAuth::None, None, None)
                 }
+            }
+            _ => {
+                adapter.validate_token(token.expose_secret())?;
+                (
+                    AuthMethod::PersonalAccessToken,
+                    ResolvedAuth::Token(token.clone()),
+                    Some(token),
+                    None,
+                )
             }
         };
 
@@ -141,7 +194,7 @@ impl CoreEngine {
         let info = adapter
             .fetch_authenticated_user(
                 &AuthVerifyRequest {
-                    forge,
+                    forge: forge.clone(),
                     hostname: norm_host.clone(),
                     method,
                     auth,
@@ -151,15 +204,26 @@ impl CoreEngine {
             )
             .await?;
 
-        self.persist_enrolled_account(EnrollAccountParams {
-            forge,
-            hostname: norm_host,
-            method,
-            info,
-            secret_token: secret_to_store,
-            client_id: None,
-            username: trimmed_username,
-        })
+        let custom_default_policy = if forge.is_custom() {
+            let p = adapter.default_delivery_policy();
+            (p != AccountDeliveryPolicy::default_for(&forge)).then_some(p)
+        } else {
+            None
+        };
+
+        self.persist_enrolled_account(
+            EnrollAccountParams {
+                forge,
+                hostname: norm_host,
+                method,
+                info,
+                secret_token: secret_to_store,
+                client_id: None,
+                username: persisted_username,
+                default_delivery_policy: custom_default_policy,
+            },
+            c.token(),
+        )
         .await
     }
 
@@ -170,11 +234,12 @@ impl CoreEngine {
         hostname: &str,
         cancel: Option<&CancellationToken>,
     ) -> Result<Account, CoreError> {
-        let adapter = self.registry.get(forge)?;
+        self.ensure_not_shut_down()?;
+        let adapter = self.registry.get(&forge)?;
         if adapter.descriptor().credential_requirement != CredentialRequirement::Optional {
             return Err(CoreError::validation(format!(
                 "{} requires authentication credentials",
-                forge.display_name()
+                adapter.descriptor().display_name
             )));
         }
         self.add_account_pat(
@@ -206,18 +271,20 @@ impl CoreEngine {
         session: &mut DeviceFlowSession,
         is_custom_app: bool,
         cancel: Option<&CancellationToken>,
-    ) -> Result<Result<Account, Duration>, CoreError> {
+    ) -> Result<DeviceFlowPollResult, CoreError> {
         self.ensure_not_shut_down()?;
         let c = self.scoped_cancel(cancel);
         match poll_device_flow_once(&self.http, session, None, c.token()).await? {
-            DeviceFlowPollOutcome::Pending { next_interval } => Ok(Err(next_interval)),
+            DeviceFlowPollOutcome::Pending { next_interval } => {
+                Ok(DeviceFlowPollResult::Pending { next_interval })
+            }
             DeviceFlowPollOutcome::Authorized { access_token, .. } => {
                 let method = if is_custom_app {
                     AuthMethod::CustomOAuthApp
                 } else {
                     AuthMethod::OAuthDeviceFlow
                 };
-                let adapter = self.registry.get(ForgeKind::GitHub)?;
+                let adapter = self.registry.get(&ForgeKind::GitHub)?;
                 let info = adapter
                     .fetch_authenticated_user(
                         &AuthVerifyRequest {
@@ -231,18 +298,26 @@ impl CoreEngine {
                     )
                     .await?;
                 let acct = self
-                    .persist_enrolled_account(EnrollAccountParams {
-                        forge: ForgeKind::GitHub,
-                        hostname: session.hostname.clone(),
-                        method,
-                        info,
-                        secret_token: Some(access_token),
-                        client_id: Some(session.client_id.clone()),
-                        username: None,
-                    })
+                    .persist_enrolled_account(
+                        EnrollAccountParams {
+                            forge: ForgeKind::GitHub,
+                            hostname: session.hostname.clone(),
+                            method,
+                            info,
+                            secret_token: Some(access_token),
+                            client_id: Some(session.client_id.clone()),
+                            username: None,
+                            default_delivery_policy: None,
+                        },
+                        c.token(),
+                    )
                     .await?;
-                Ok(Ok(acct))
+                Ok(DeviceFlowPollResult::Authorized(Box::new(acct)))
             }
+            _ => Err(CoreError::new(
+                ErrorKind::Unknown,
+                "unexpected GitHub OAuth device flow outcome",
+            )),
         }
     }
 
@@ -254,7 +329,7 @@ impl CoreEngine {
         cancel: Option<&CancellationToken>,
     ) -> Result<Account, CoreError> {
         self.ensure_not_shut_down()?;
-        let adapter = self.registry.get(ForgeKind::GitHub)?;
+        let adapter = self.registry.get(&ForgeKind::GitHub)?;
         let norm_host = adapter.validate_hostname(hostname)?;
         let c = self.scoped_cancel(cancel);
 
@@ -272,7 +347,7 @@ impl CoreEngine {
             .await?;
 
         let scopes = forgecue_models::account::evaluate_scopes(
-            ForgeKind::GitHub,
+            &ForgeKind::GitHub,
             AuthMethod::GitHubCli,
             &info.scopes,
         );
@@ -283,29 +358,41 @@ impl CoreEngine {
             ));
         }
 
-        self.persist_enrolled_account(EnrollAccountParams {
-            forge: ForgeKind::GitHub,
-            hostname: norm_host,
-            method: AuthMethod::GitHubCli,
-            info,
-            secret_token: None,
-            client_id: None,
-            username: None,
-        })
+        self.persist_enrolled_account(
+            EnrollAccountParams {
+                forge: ForgeKind::GitHub,
+                hostname: norm_host,
+                method: AuthMethod::GitHubCli,
+                info,
+                secret_token: None,
+                client_id: None,
+                username: None,
+                default_delivery_policy: None,
+            },
+            c.token(),
+        )
         .await
     }
 
     async fn persist_enrolled_account(
         &self,
         params: EnrollAccountParams,
+        cancel: &CancellationToken,
     ) -> Result<Account, CoreError> {
+        let _acct_guard = self.account_write_lock.lock().await;
+        self.ensure_not_shut_down()?;
+        if cancel.is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
+
         let now = self.clock.now();
         let id = AccountId::generate(
-            params.forge,
+            &params.forge,
             &params.hostname,
             &params.info.user.id,
             params.method,
         );
+        let (position, credential_generation) = self.state.preview_account_upsert(&id);
         let account = Account {
             id,
             forge: params.forge,
@@ -318,23 +405,24 @@ impl CoreEngine {
             cli_identity: params.info.resolved_cli_identity,
             user: params.info.user,
             scopes: params.info.scopes,
-            credential_generation: 1,
-            position: 0,
+            credential_generation,
+            position,
             created_at: now,
             last_refreshed_at: Some(now),
-            delivery_policy: None,
+            delivery_policy: params.default_delivery_policy,
         };
 
-        // Store secret first so SQLite never points to a missing credential
+        // Store secret first, then SQLite, then authoritative StateStore so failures never diverge.
         if let (Some(key), Some(token)) = (account.credential_key(), params.secret_token) {
             self.credentials.set_secret(&key, token).await?;
         }
 
-        let stored = self.state.upsert_account(account);
-        let to_save = stored.clone();
+        let to_save = account.clone();
         self.storage
             .run(move |s| s.upsert_account(&to_save))
             .await?;
+
+        let stored = self.state.upsert_account(account);
         self.scheduler_notify.notify_one();
         Ok(stored)
     }
@@ -342,14 +430,21 @@ impl CoreEngine {
     /// Remove an account, its cached notifications, local filters, and stored credential.
     pub async fn remove_account(&self, account_id: &AccountId) -> Result<bool, CoreError> {
         self.ensure_not_shut_down()?;
-        let existing = self.state.find_account(account_id);
-        let Some(existing_acct) = existing else {
+        let _acct_guard = self.account_write_lock.lock().await;
+        self.ensure_not_shut_down()?;
+        let Some(existing_acct) = self.state.find_account(account_id) else {
             return Ok(false);
         };
 
-        let aid = account_id.clone();
-        self.storage.run(move |s| s.delete_account(&aid)).await?;
-        self.state.remove_account(account_id);
+        // Strict lock hierarchy (`account_write_lock` -> `per_account_persist_lock`): ensures no
+        // overlapping sync/action SQLite write can race with `DELETE FROM accounts` FK cascade.
+        let persist_lock = self.per_account_persist_lock(account_id);
+        {
+            let _persist_guard = persist_lock.lock().await;
+            let aid = account_id.clone();
+            self.storage.run(move |s| s.delete_account(&aid)).await?;
+            self.state.remove_account(account_id);
+        }
 
         if let Some(key) = existing_acct.credential_key()
             && let Err(err) = self.credentials.delete_secret(&key).await
@@ -359,8 +454,13 @@ impl CoreEngine {
         if let Ok(mut p) = self.power.lock() {
             p.server_poll_intervals.remove(account_id);
         }
-        if let Ok(mut pending) = self.pending_force_refresh.lock() {
-            pending.remove(account_id);
+        if let Ok(mut inflight) = self.in_flight_syncs.lock()
+            && let Some(entry) = inflight.get_mut(account_id)
+        {
+            entry.pending_force = false;
+        }
+        if let Ok(mut locks) = self.persistence_locks.lock() {
+            locks.remove(account_id);
         }
         Ok(true)
     }
@@ -368,13 +468,17 @@ impl CoreEngine {
     /// Promote an account to primary (index 0).
     pub async fn set_primary_account(&self, account_id: &AccountId) -> Result<(), CoreError> {
         self.ensure_not_shut_down()?;
+        let _acct_guard = self.account_write_lock.lock().await;
+        self.ensure_not_shut_down()?;
         let ordered = self
             .state
-            .set_primary_account(account_id)
+            .preview_primary_order(account_id)
             .ok_or_else(|| CoreError::not_found(format!("account '{account_id}' not found")))?;
+        let to_save = ordered;
         self.storage
-            .run(move |s| s.reorder_accounts(&ordered))
+            .run(move |s| s.reorder_accounts(&to_save))
             .await?;
+        self.state.set_primary_account(account_id);
         Ok(())
     }
 
@@ -385,14 +489,30 @@ impl CoreEngine {
         policy: Option<AccountDeliveryPolicy>,
     ) -> Result<Account, CoreError> {
         self.ensure_not_shut_down()?;
-        let updated = self
+        let _acct_guard = self.account_write_lock.lock().await;
+        self.ensure_not_shut_down()?;
+        let mut to_save = self
             .state
-            .set_account_delivery_policy(account_id, policy)
+            .find_account(account_id)
             .ok_or_else(|| CoreError::not_found(format!("account '{account_id}' not found")))?;
-        let to_save = updated.clone();
+        // When `None` is passed to restore defaults, honor custom adapters' overridden
+        // `default_delivery_policy()` if it differs from the static fallback.
+        let effective_policy = match policy {
+            Some(p) => Some(p),
+            None => self.registry.get(&to_save.forge).ok().and_then(|adapter| {
+                let adapter_default = adapter.default_delivery_policy();
+                let static_default = AccountDeliveryPolicy::default_for(&to_save.forge);
+                (adapter_default != static_default).then_some(adapter_default)
+            }),
+        };
+        to_save.delivery_policy.clone_from(&effective_policy);
         self.storage
             .run(move |s| s.upsert_account(&to_save))
             .await?;
+        let updated = self
+            .state
+            .set_account_delivery_policy(account_id, effective_policy)
+            .ok_or_else(|| CoreError::not_found(format!("account '{account_id}' not found")))?;
         Ok(updated)
     }
 
@@ -404,18 +524,21 @@ impl CoreEngine {
         cancel: Option<&CancellationToken>,
     ) -> Result<Account, CoreError> {
         self.ensure_not_shut_down()?;
-        let mut acct = self
+        let acct = self
             .state
             .find_account(account_id)
             .ok_or_else(|| CoreError::not_found(format!("account '{account_id}' not found")))?;
-        let auth = self.resolve_account_auth(&acct).await?;
-        let adapter = self.registry.get(acct.forge)?;
         let c = self.scoped_cancel(cancel);
+        if c.token().is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
+        let auth = self.resolve_account_auth(&acct).await?;
+        let adapter = self.registry.get(&acct.forge)?;
 
         let info = adapter
             .fetch_authenticated_user(
                 &AuthVerifyRequest {
-                    forge: acct.forge,
+                    forge: acct.forge.clone(),
                     hostname: acct.hostname.clone(),
                     method: acct.method,
                     auth,
@@ -425,23 +548,32 @@ impl CoreEngine {
             )
             .await?;
 
-        acct.user = info.user;
-        acct.platform = info.platform;
-        acct.version = info.version;
-        acct.scopes = info.scopes;
-        if info.resolved_cli_identity.is_some() {
-            acct.cli_identity = info.resolved_cli_identity;
+        let _acct_guard = self.account_write_lock.lock().await;
+        self.ensure_not_shut_down()?;
+        if c.token().is_cancelled() {
+            return Err(CoreError::cancelled());
         }
-        acct.last_refreshed_at = Some(self.clock.now());
-
-        let updated = self
+        let mut latest = self
             .state
-            .update_account_metadata(acct)
+            .find_account(account_id)
             .ok_or_else(|| CoreError::not_found(format!("account '{account_id}' was removed")))?;
-        let to_save = updated.clone();
+        latest.user = info.user;
+        latest.platform = info.platform;
+        latest.version = info.version;
+        latest.scopes = info.scopes;
+        if info.resolved_cli_identity.is_some() {
+            latest.cli_identity = info.resolved_cli_identity;
+        }
+        latest.last_refreshed_at = Some(self.clock.now());
+
+        let to_save = latest.clone();
         self.storage
             .run(move |s| s.upsert_account(&to_save))
             .await?;
+        let updated = self
+            .state
+            .update_account_metadata(latest)
+            .ok_or_else(|| CoreError::not_found(format!("account '{account_id}' was removed")))?;
         Ok(updated)
     }
 
@@ -466,12 +598,21 @@ impl CoreEngine {
                 "stored credential not found; sign in again",
             )
         })?;
-        let needs_basic = account.forge.credential_requirement()
-            == CredentialRequirement::BasicRequired
-            || account
-                .username
-                .as_deref()
-                .is_some_and(|u| !u.trim().is_empty());
+        let req_mode = self.registry.get(&account.forge).map_or_else(
+            |_| account.forge.credential_requirement(),
+            |a| a.descriptor().credential_requirement,
+        );
+        let has_username = account
+            .username
+            .as_deref()
+            .is_some_and(|u| !u.trim().is_empty());
+        let needs_basic = match req_mode {
+            CredentialRequirement::BasicRequired => true,
+            CredentialRequirement::TokenWithOptionalUsername | CredentialRequirement::Optional => {
+                has_username
+            }
+            CredentialRequirement::TokenRequired | _ => false,
+        };
         if needs_basic {
             Ok(ResolvedAuth::Basic {
                 username: account.username.clone().unwrap_or_default(),
