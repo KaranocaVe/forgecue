@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use forgecue::{EventStreamItem, EventSubscription, StateEvent, SyncProgress};
-use tokio::sync::watch;
-use tokio_util::sync::CancellationToken;
+use forgecue::{
+    CancellationToken, EventStreamItem, EventSubscription, ProgressSubscription, StateEvent,
+};
 
 use crate::types::{
     FfiActionFailure, FfiConfigStatus, FfiNotification, FfiStateSnapshot, FfiSyncProgress,
@@ -54,9 +54,9 @@ pub enum FfiStateEvent {
     },
 }
 
-impl From<StateEvent> for FfiStateEvent {
-    fn from(e: StateEvent) -> Self {
-        match e {
+impl FfiStateEvent {
+    fn try_from_core(e: StateEvent) -> Option<Self> {
+        Some(match e {
             StateEvent::EngineStarted { revision } => Self::EngineStarted { revision },
             StateEvent::EngineStopped { revision } => Self::EngineStopped { revision },
             StateEvent::StatusChanged {
@@ -111,7 +111,8 @@ impl From<StateEvent> for FfiStateEvent {
                 revision,
                 status: FfiConfigStatus::from(&status),
             },
-        }
+            _ => return None,
+        })
     }
 }
 
@@ -177,7 +178,7 @@ impl Drop for FfiSubscription {
 ///   preserve strict FIFO order) so a slow foreign callback never starves Tokio worker threads.
 pub(crate) async fn run_observer_loop(
     mut sub: EventSubscription,
-    mut progress_rx: watch::Receiver<SyncProgress>,
+    mut progress_rx: ProgressSubscription,
     observer: Arc<dyn FfiEventObserver>,
     child_cancel: CancellationToken,
     shutdown: CancellationToken,
@@ -190,9 +191,10 @@ pub(crate) async fn run_observer_loop(
             item = sub.recv() => {
                 match item {
                     Some(EventStreamItem::Event(ev)) => {
-                        let obs = Arc::clone(&observer);
-                        let ffi_ev: FfiStateEvent = ev.into();
-                        let _ = tokio::task::spawn_blocking(move || obs.on_event(ffi_ev)).await;
+                        if let Some(ffi_ev) = FfiStateEvent::try_from_core(ev) {
+                            let obs = Arc::clone(&observer);
+                            let _ = tokio::task::spawn_blocking(move || obs.on_event(ffi_ev)).await;
+                        }
                     }
                     Some(EventStreamItem::ResyncRequired { latest_revision }) => {
                         let obs = Arc::clone(&observer);
@@ -200,17 +202,18 @@ pub(crate) async fn run_observer_loop(
                             obs.on_resync_required(latest_revision);
                         }).await;
                     }
+                    Some(_) => {}
                     None => break,
                 }
             }
             changed = progress_rx.changed(), if progress_open => {
                 match changed {
-                    Ok(()) => {
+                    Some(p) => {
                         let obs = Arc::clone(&observer);
-                        let p: FfiSyncProgress = progress_rx.borrow().clone().into();
-                        let _ = tokio::task::spawn_blocking(move || obs.on_progress(p)).await;
+                        let ffi_p: FfiSyncProgress = p.into();
+                        let _ = tokio::task::spawn_blocking(move || obs.on_progress(ffi_p)).await;
                     }
-                    Err(_) => {
+                    None => {
                         progress_open = false;
                     }
                 }

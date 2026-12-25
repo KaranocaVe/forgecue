@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 use forgecue::{
     AccountId, CancellationToken, CredentialRequirement, Engine, ForgeCueError, ForgeKind,
-    GitHubCliIdentity,
+    GitHubCliIdentity, redact_hostname_for_display,
 };
 
 use crate::cli::AccountsCmd;
@@ -41,7 +41,14 @@ pub(super) async fn handle(
         AccountsCmd::List => {
             let accounts = engine.accounts().list();
             if as_json {
-                print_json(&accounts)?;
+                let sanitized: Vec<_> = accounts
+                    .into_iter()
+                    .map(|mut a| {
+                        a.hostname = redact_hostname_for_display(&a.hostname);
+                        a
+                    })
+                    .collect();
+                print_json(&sanitized)?;
             } else if accounts.is_empty() {
                 println!("No accounts enrolled. Use `forgecue accounts add` to enroll one.");
             } else {
@@ -51,7 +58,7 @@ pub(super) async fn handle(
                         "{primary} {} | {} ({}) | @{} | {}",
                         acct.id,
                         acct.forge.display_name(),
-                        acct.hostname,
+                        redact_hostname_for_display(&acct.hostname),
                         acct.user.login,
                         acct.method.compact_label()
                     );
@@ -109,7 +116,9 @@ pub(super) async fn handle(
             };
 
             if as_json {
-                print_json(&acct)?;
+                let mut sanitized = acct;
+                sanitized.hostname = redact_hostname_for_display(&sanitized.hostname);
+                print_json(&sanitized)?;
             } else {
                 println!(
                     "Enrolled {} account @{} ({}) [id: {}]",
@@ -170,17 +179,13 @@ pub(super) async fn handle(
         }
         AccountsCmd::Scopes { account_id } => {
             let id = AccountId::from_raw(account_id);
-            let acct = engine
-                .accounts()
-                .get(&id)
-                .ok_or_else(|| ForgeCueError::not_found(format!("account '{id}' not found")))?;
-            let status = acct.scope_status();
+            let status = engine.capabilities().scope_status(&id)?;
             if as_json {
                 print_json(&status)?;
             } else {
                 println!(
                     "Account {} | Required OK: {} | Recommended OK: {} | Granted: {:?}",
-                    acct.id, status.has_required, status.has_recommended, status.granted
+                    id, status.has_required, status.has_recommended, status.granted
                 );
             }
             Ok(ExitCode::SUCCESS)

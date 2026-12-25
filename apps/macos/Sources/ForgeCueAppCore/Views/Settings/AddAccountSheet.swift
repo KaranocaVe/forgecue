@@ -245,7 +245,7 @@ public struct AddAccountSheet: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                     HStack {
-                        Text(session.userCode)
+                        Text(session.userCode())
                             .font(.title2.monospaced().bold())
                             .textSelection(.enabled)
                         Spacer()

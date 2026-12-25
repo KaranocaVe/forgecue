@@ -128,7 +128,7 @@ impl From<CliForge> for ForgeKind {
     }
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Subcommand)]
 pub(crate) enum AccountsCmd {
     /// List all supported notification source providers and their capabilities.
     Providers,
@@ -169,6 +169,56 @@ pub(crate) enum AccountsCmd {
     Refresh { account_id: Option<String> },
     /// Inspect OAuth/token scopes for an account.
     Scopes { account_id: String },
+}
+
+impl std::fmt::Debug for AccountsCmd {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Providers => f.write_str("Providers"),
+            Self::List => f.write_str("List"),
+            Self::Add {
+                forge,
+                hostname,
+                token,
+                token_stdin,
+                username,
+                public,
+                github_cli,
+                cli_login,
+            } => f
+                .debug_struct("Add")
+                .field("forge", forge)
+                .field(
+                    "hostname",
+                    &hostname
+                        .as_deref()
+                        .map(forgecue::redact_hostname_for_display),
+                )
+                .field("token", &token.as_ref().map(|_| "[REDACTED]"))
+                .field("token_stdin", token_stdin)
+                .field("username", username)
+                .field("public", public)
+                .field("github_cli", github_cli)
+                .field("cli_login", cli_login)
+                .finish(),
+            Self::Remove { account_id } => f
+                .debug_struct("Remove")
+                .field("account_id", account_id)
+                .finish(),
+            Self::SetPrimary { account_id } => f
+                .debug_struct("SetPrimary")
+                .field("account_id", account_id)
+                .finish(),
+            Self::Refresh { account_id } => f
+                .debug_struct("Refresh")
+                .field("account_id", account_id)
+                .finish(),
+            Self::Scopes { account_id } => f
+                .debug_struct("Scopes")
+                .field("account_id", account_id)
+                .finish(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]

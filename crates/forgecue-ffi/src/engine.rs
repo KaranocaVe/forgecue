@@ -3,18 +3,17 @@
 use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use forgecue::auth::{DeviceFlowSession, GitHubScopePreset, UrlResolveIntent};
 use forgecue::{
-    AccountDeliveryPolicy, AccountId, Engine, EngineConfig, FilterSet, ForgeCueConfig, ForgeKind,
-    GitHubCliIdentity, GroupBy, InboxCategory, NotificationQuery, NotificationReason, SearchToken,
-    SecretToken, SortOrder, SourceCategory, Urgency,
+    AccountDeliveryPolicy, AccountId, CancellationToken, DeviceFlowPollResult, Engine,
+    EngineConfig, FilterSet, ForgeCueConfig, ForgeKind, GitHubCliIdentity, GitHubScopePreset,
+    GroupBy, InboxCategory, NotificationQuery, NotificationReason, SearchToken, SecretToken,
+    SortOrder, SourceCategory, Urgency, UrlResolveIntent,
 };
 use tokio::sync::Mutex;
 use tokio::task::JoinSet;
-use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
 use crate::error::{FfiError, encode_json};
@@ -41,6 +40,7 @@ pub fn active_ffi_engine_count() -> u64 {
 pub struct FfiEngine {
     engine: Engine,
     observer_tasks: Mutex<JoinSet<()>>,
+    shutting_down: AtomicBool,
     shutdown_cancel: CancellationToken,
 }
 
@@ -48,20 +48,22 @@ pub struct FfiEngine {
 impl FfiEngine {
     #[uniffi::constructor]
     pub fn new(config: FfiEngineConfig) -> Result<Arc<Self>, FfiError> {
-        let sdk_cfg = EngineConfig {
-            storage_dir: config.storage_dir.map(PathBuf::from),
-            config_path: config.config_path.map(PathBuf::from),
-            database_path: None,
-            in_memory_storage: config.in_memory_storage,
-            in_memory_credentials: config.in_memory_credentials,
-            enable_background_scheduler: config.enable_background_scheduler,
-            ..EngineConfig::default()
-        };
+        let mut sdk_cfg = EngineConfig::new()
+            .with_in_memory_storage(config.in_memory_storage)
+            .with_in_memory_credentials(config.in_memory_credentials)
+            .with_background_scheduler(config.enable_background_scheduler);
+        if let Some(storage_dir) = config.storage_dir {
+            sdk_cfg = sdk_cfg.with_storage_dir(PathBuf::from(storage_dir));
+        }
+        if let Some(config_path) = config.config_path {
+            sdk_cfg = sdk_cfg.with_config_path(PathBuf::from(config_path));
+        }
         let engine = Engine::builder().config(sdk_cfg).build()?;
         ACTIVE_ENGINE_INSTANCES.fetch_add(1, Ordering::SeqCst);
         Ok(Arc::new(Self {
             engine,
             observer_tasks: Mutex::new(JoinSet::new()),
+            shutting_down: AtomicBool::new(false),
             shutdown_cancel: CancellationToken::new(),
         }))
     }
@@ -71,7 +73,10 @@ impl FfiEngine {
     }
 
     pub async fn shutdown(&self) -> Result<(), FfiError> {
-        self.shutdown_cancel.cancel();
+        // Reject new subscriptions first, then shut down Core so `EventSubscription` reliably
+        // drains and delivers `FfiStateEvent::EngineStopped` before closing observer loops.
+        self.shutting_down.store(true, Ordering::SeqCst);
+        let engine_res = self.engine.shutdown().await.map_err(FfiError::from);
         {
             let mut tasks = self.observer_tasks.lock().await;
             let drain = async {
@@ -90,10 +95,12 @@ impl FfiEngine {
                 warn!(
                     "timed out waiting for FFI observers during shutdown; aborting remaining tasks"
                 );
+                self.shutdown_cancel.cancel();
                 tasks.abort_all();
             }
         }
-        self.engine.shutdown().await.map_err(FfiError::from)
+        self.shutdown_cancel.cancel();
+        engine_res
     }
 
     pub fn is_running(&self) -> bool {
@@ -108,7 +115,7 @@ impl FfiEngine {
         &self,
         observer: Arc<dyn FfiEventObserver>,
     ) -> Result<Arc<FfiSubscription>, FfiError> {
-        if self.shutdown_cancel.is_cancelled() {
+        if self.shutting_down.load(Ordering::SeqCst) || self.shutdown_cancel.is_cancelled() {
             return Err(FfiError::NotRunning);
         }
 
@@ -122,7 +129,7 @@ impl FfiEngine {
         let mut tasks = self.observer_tasks.lock().await;
         // Reap finished observer handles to keep JoinSet bounded over long lifetimes.
         while tasks.try_join_next().is_some() {}
-        if self.shutdown_cancel.is_cancelled() {
+        if self.shutting_down.load(Ordering::SeqCst) || self.shutdown_cancel.is_cancelled() {
             return Err(FfiError::NotRunning);
         }
 
@@ -177,7 +184,7 @@ impl FfiEngine {
             .accounts()
             .list()
             .iter()
-            .map(FfiAccount::from)
+            .map(|a| self.map_account(a))
             .collect()
     }
 
@@ -189,9 +196,7 @@ impl FfiEngine {
         username: Option<String>,
         cancel: Option<Arc<FfiCancelToken>>,
     ) -> Result<FfiAccount, FfiError> {
-        let forge_kind: ForgeKind = forge
-            .parse()
-            .map_err(|msg| FfiError::InvalidInput { message: msg })?;
+        let forge_kind = self.parse_forge_kind(&forge)?;
         let tok = cancel.as_ref().map(|c| &c.token);
         let acct = self
             .engine
@@ -204,7 +209,7 @@ impl FfiEngine {
                 tok,
             )
             .await?;
-        Ok(FfiAccount::from(&acct))
+        Ok(self.map_account(&acct))
     }
 
     pub async fn start_github_device_flow(
@@ -213,7 +218,7 @@ impl FfiEngine {
         client_id: String,
         full_scopes: bool,
         cancel: Option<Arc<FfiCancelToken>>,
-    ) -> Result<FfiDeviceFlowSession, FfiError> {
+    ) -> Result<Arc<FfiDeviceFlowSession>, FfiError> {
         let preset = if full_scopes {
             GitHubScopePreset::Full
         } else {
@@ -225,57 +230,40 @@ impl FfiEngine {
             .accounts()
             .start_github_device_flow(&hostname, &client_id, preset, tok)
             .await?;
-        Ok(FfiDeviceFlowSession {
-            hostname: session.hostname,
-            client_id: session.client_id,
-            device_code: session.device_code,
-            user_code: session.user_code,
-            verification_uri: session.verification_uri.to_string(),
-            interval_secs: session.interval_secs,
-            expires_at_iso: session.expires_at.to_rfc3339(),
-        })
+        Ok(FfiDeviceFlowSession::from_core(session))
     }
 
     pub async fn poll_github_device_flow(
         &self,
-        session: FfiDeviceFlowSession,
+        session: Arc<FfiDeviceFlowSession>,
         is_custom_app: bool,
         cancel: Option<Arc<FfiCancelToken>>,
     ) -> Result<FfiDeviceFlowPollResult, FfiError> {
-        let verification_uri =
-            url::Url::parse(&session.verification_uri).map_err(|e| FfiError::InvalidInput {
-                message: format!("invalid verification_uri: {e}"),
-            })?;
-        let expires_at = chrono::DateTime::parse_from_rfc3339(&session.expires_at_iso)
-            .map(|d| d.with_timezone(&chrono::Utc))
-            .map_err(|e| FfiError::InvalidInput {
-                message: format!("invalid expires_at: {e}"),
-            })?;
-        let mut core_session = DeviceFlowSession {
-            hostname: session.hostname,
-            client_id: session.client_id,
-            device_code: session.device_code,
-            user_code: session.user_code,
-            verification_uri,
-            interval_secs: session.interval_secs,
-            expires_at,
-        };
         let tok = cancel.as_ref().map(|c| &c.token);
-        match self
+        let mut core_session = session.inner.lock().await;
+        let outcome = self
             .engine
             .accounts()
             .poll_github_device_flow(&mut core_session, is_custom_app, tok)
-            .await?
-        {
-            Ok(acct) => Ok(FfiDeviceFlowPollResult {
+            .await?;
+        session.update_interval_secs(core_session.interval_secs);
+        match outcome {
+            DeviceFlowPollResult::Authorized(acct) => Ok(FfiDeviceFlowPollResult {
                 authorized: true,
                 next_interval_secs: 0,
-                account: Some(FfiAccount::from(&acct)),
+                account: Some(FfiAccount::from(acct.as_ref())),
             }),
-            Err(delay) => Ok(FfiDeviceFlowPollResult {
+            DeviceFlowPollResult::Pending { next_interval } => Ok(FfiDeviceFlowPollResult {
                 authorized: false,
-                next_interval_secs: delay.as_secs(),
+                next_interval_secs: next_interval.as_secs(),
                 account: None,
+            }),
+            _ => Err(FfiError::Core {
+                kind: "unknown".to_string(),
+                message: "unexpected device flow poll outcome".to_string(),
+                http_status: None,
+                retry_after_secs: None,
+                sso_required: false,
             }),
         }
     }
@@ -302,6 +290,12 @@ impl FfiEngine {
                 },
                 GitHubCliIdentity::Environment => FfiGhCliAccount {
                     kind: "environment".to_string(),
+                    login: None,
+                    active: a.active,
+                    token_source: a.token_source,
+                },
+                _ => FfiGhCliAccount {
+                    kind: "unknown".to_string(),
                     login: None,
                     active: a.active,
                     token_source: a.token_source,
@@ -673,6 +667,31 @@ impl FfiEngine {
 }
 
 impl FfiEngine {
+    fn map_account(&self, a: &forgecue::Account) -> FfiAccount {
+        let mut dto = FfiAccount::from(a);
+        if let Ok(caps) = self.engine.capabilities().for_account(&a.id) {
+            dto.capabilities = caps.into();
+        }
+        if let Ok(scopes) = self.engine.capabilities().scope_status(&a.id) {
+            dto.scope_status = scopes.into();
+        }
+        dto
+    }
+
+    fn parse_forge_kind(&self, raw: &str) -> Result<ForgeKind, FfiError> {
+        if let Ok(kind) = ForgeKind::from_str(raw) {
+            return Ok(kind);
+        }
+        if let Ok(custom) = ForgeKind::custom(raw)
+            && self.engine.capabilities().provider(&custom).is_some()
+        {
+            return Ok(custom);
+        }
+        Err(FfiError::InvalidInput {
+            message: format!("unsupported forge '{raw}'"),
+        })
+    }
+
     fn build_query(&self, params: FfiQueryParams) -> NotificationQuery {
         let cfg = self.engine.config().get();
         let accounts = if params.account_ids.is_empty() {
@@ -692,7 +711,7 @@ impl FfiEngine {
         let forges: Vec<ForgeKind> = params
             .forges
             .iter()
-            .filter_map(|raw| ForgeKind::from_str(raw).ok())
+            .filter_map(|raw| self.parse_forge_kind(raw).ok())
             .collect();
         let source_categories: Vec<SourceCategory> = params
             .source_categories

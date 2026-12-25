@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use forgecue::{
     AccountId, CancellationToken, Engine, FilterSet, ForgeCueError, ForgeKind, GroupBy,
     Notification, NotificationQuery, PortableFilters, SearchToken, SourceCategory, Urgency,
-    auth::UrlResolveIntent,
+    UrlResolveIntent,
 };
 
 use crate::cli::NotificationsCmd;
@@ -308,11 +308,11 @@ fn print_notification_line(n: &Notification, grouped: bool) {
     let urgency_tag = match n.effective_urgency() {
         Urgency::Urgent => "[URGENT] ",
         Urgency::High => "[HIGH] ",
-        Urgency::Normal | Urgency::Low => "",
+        _ => "",
     };
     let ident = n
         .subject
-        .identifier(n.forge)
+        .identifier(&n.forge)
         .map(|s| format!(" {s}"))
         .unwrap_or_default();
     if grouped {

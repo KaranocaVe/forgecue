@@ -37,7 +37,7 @@ private final class RecordingObserver: FfiEventObserver, @unchecked Sendable {
 struct FfiEngineTests {
     @Test("Full Engine lifecycle, config updates, queries, events, power states, errors, and ARC cleanup")
     func fullProductionFfiContract() async throws {
-        #expect(ffiContractVersion() == "0.4.0")
+        #expect(ffiContractVersion() == "0.5.0")
         let baseline = activeFfiEngineCount()
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("forgecue-swift-test-\(UUID().uuidString)")

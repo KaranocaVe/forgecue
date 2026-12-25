@@ -1,11 +1,15 @@
 //! Thin UniFFI DTO records and pure conversions from `forgecue` public SDK domain models.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use forgecue::{
     Account, AccountNotifications, ActionFailure, ActionReport, CheckStatus, ConfigStatus,
-    ContainerSummary, EngineStateSnapshot, FilterFacetCounts, ForgeCapabilities, InboxStatus,
-    IssueStatusKind, Notification, NotificationActionKind, NotificationGroup, OAuthScopeStatus,
-    ProviderDescriptor, ReactionContent, RepositoryGroup, ReviewDecision, ReviewRequestType,
-    ReviewState, SubjectState, SyncProgress, UserType,
+    ContainerSummary, DeviceFlowSession, EngineStateSnapshot, FilterFacetCounts, ForgeCapabilities,
+    InboxStatus, IssueStatusKind, Notification, NotificationActionKind, NotificationGroup,
+    OAuthScopeStatus, ProviderDescriptor, ReactionContent, RepositoryGroup, ReviewDecision,
+    ReviewRequestType, ReviewState, SubjectState, SyncProgress, UserType,
+    redact_hostname_for_display,
 };
 
 use crate::error::FfiErrorInfo;
@@ -183,7 +187,7 @@ impl From<&Account> for FfiAccount {
             method: a.method.display_name().to_string(),
             method_compact: a.method.compact_label().to_string(),
             platform: a.platform.display_name().to_string(),
-            hostname: a.hostname.clone(),
+            hostname: redact_hostname_for_display(&a.hostname),
             version: a.version.clone(),
             user_id: a.user.id.clone(),
             login: a.user.login.clone(),
@@ -293,11 +297,13 @@ impl From<&Notification> for FfiNotification {
             CheckStatus::Success => "success".to_string(),
             CheckStatus::Failure => "failure".to_string(),
             CheckStatus::Pending => "pending".to_string(),
+            _ => "unknown".to_string(),
         });
         let review_decision = n.subject.review_decision.map(|d| match d {
             ReviewDecision::Approved => "approved".to_string(),
             ReviewDecision::ChangesRequested => "changes_requested".to_string(),
             ReviewDecision::ReviewRequired => "review_required".to_string(),
+            _ => "unknown".to_string(),
         });
 
         Self {
@@ -315,7 +321,7 @@ impl From<&Notification> for FfiNotification {
             reason: n.reason.as_code().to_string(),
             title: n.subject.title.clone(),
             subject_type: n.subject.subject_type.as_str().to_string(),
-            identifier: n.subject.identifier(n.forge),
+            identifier: n.subject.identifier(&n.forge),
             state: n.subject.state.map(state_slug),
             html_url: n.default_web_url().to_string(),
             repo_name: n.repository.name.clone(),
@@ -367,6 +373,7 @@ impl From<&Notification> for FfiNotification {
                 .map(|r| match r {
                     ReviewRequestType::Direct => "direct".to_string(),
                     ReviewRequestType::Team => "team".to_string(),
+                    _ => "unknown".to_string(),
                 })
                 .collect(),
             reviewers: n
@@ -381,6 +388,7 @@ impl From<&Notification> for FfiNotification {
                         ReviewState::Commented => "commented".to_string(),
                         ReviewState::Dismissed => "dismissed".to_string(),
                         ReviewState::Pending => "pending".to_string(),
+                        _ => "unknown".to_string(),
                     }),
                     resolved_threads: r.resolved_threads,
                     total_threads: r.total_threads,
@@ -460,7 +468,7 @@ impl From<&NotificationGroup> for FfiNotificationGroup {
             title: g.title.clone(),
             subtitle: g.subtitle.clone(),
             account_id: g.account_id.as_ref().map(|a| a.as_str().to_string()),
-            forge: g.forge.map(|f| f.as_str().to_string()),
+            forge: g.forge.as_ref().map(|f| f.as_str().to_string()),
             source_category: g.source_category.map(|c| c.as_str().to_string()),
             container_kind: g.container_kind.map(|k| k.as_str().to_string()),
             html_url: g.html_url.clone(),
@@ -516,7 +524,7 @@ impl From<&AccountNotifications> for FfiAccountNotifications {
         Self {
             account_id: b.account_id.as_str().to_string(),
             forge: b.forge.as_str().to_string(),
-            hostname: b.hostname.clone(),
+            hostname: redact_hostname_for_display(&b.hostname),
             account_login: b.account_login.clone(),
             notifications: b.notifications.iter().map(FfiNotification::from).collect(),
             error: b.error.as_ref().map(FfiErrorInfo::from),
@@ -542,6 +550,7 @@ impl From<&ActionFailure> for FfiActionFailure {
             NotificationActionKind::MarkAsDone => "mark_as_done",
             NotificationActionKind::Resolve => "resolve",
             NotificationActionKind::Unsubscribe => "unsubscribe",
+            _ => "unknown",
         };
         Self {
             account_id: f.account_id.clone(),
@@ -702,15 +711,83 @@ impl From<&FilterFacetCounts> for FfiFacetCounts {
     }
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+/// Opaque UniFFI handle wrapping a GitHub OAuth Device Flow session.
+///
+/// The confidential `device_code` stays strictly inside Rust memory and is never exposed
+/// across FFI or formatted in `Debug`.
+#[derive(uniffi::Object)]
 pub struct FfiDeviceFlowSession {
-    pub hostname: String,
-    pub client_id: String,
-    pub device_code: String,
-    pub user_code: String,
-    pub verification_uri: String,
-    pub interval_secs: u64,
-    pub expires_at_iso: String,
+    hostname: String,
+    client_id: String,
+    user_code: String,
+    verification_uri: String,
+    expires_at_iso: String,
+    interval_secs: AtomicU64,
+    pub(crate) inner: tokio::sync::Mutex<DeviceFlowSession>,
+}
+
+impl std::fmt::Debug for FfiDeviceFlowSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FfiDeviceFlowSession")
+            .field("hostname", &self.hostname)
+            .field("client_id", &self.client_id)
+            .field("user_code", &self.user_code)
+            .field("verification_uri", &self.verification_uri)
+            .field("interval_secs", &self.interval_secs.load(Ordering::SeqCst))
+            .field("expires_at_iso", &self.expires_at_iso)
+            .finish_non_exhaustive()
+    }
+}
+
+impl FfiDeviceFlowSession {
+    pub(crate) fn from_core(session: DeviceFlowSession) -> Arc<Self> {
+        let hostname = session.hostname.clone();
+        let client_id = session.client_id.clone();
+        let user_code = session.user_code.clone();
+        let verification_uri = session.verification_uri.to_string();
+        let expires_at_iso = session.expires_at.to_rfc3339();
+        let interval_secs = AtomicU64::new(session.interval_secs);
+        Arc::new(Self {
+            hostname,
+            client_id,
+            user_code,
+            verification_uri,
+            expires_at_iso,
+            interval_secs,
+            inner: tokio::sync::Mutex::new(session),
+        })
+    }
+
+    pub(crate) fn update_interval_secs(&self, secs: u64) {
+        self.interval_secs.store(secs, Ordering::SeqCst);
+    }
+}
+
+#[uniffi::export]
+impl FfiDeviceFlowSession {
+    pub fn hostname(&self) -> String {
+        self.hostname.clone()
+    }
+
+    pub fn client_id(&self) -> String {
+        self.client_id.clone()
+    }
+
+    pub fn user_code(&self) -> String {
+        self.user_code.clone()
+    }
+
+    pub fn verification_uri(&self) -> String {
+        self.verification_uri.clone()
+    }
+
+    pub fn interval_secs(&self) -> u64 {
+        self.interval_secs.load(Ordering::SeqCst)
+    }
+
+    pub fn expires_at_iso(&self) -> String {
+        self.expires_at_iso.clone()
+    }
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -753,6 +830,7 @@ pub(crate) fn inbox_status_slug(s: InboxStatus) -> String {
         InboxStatus::Paused => "paused",
         InboxStatus::Success => "success",
         InboxStatus::Error => "error",
+        _ => "unknown",
     }
     .to_string()
 }
@@ -783,6 +861,7 @@ fn state_slug(s: SubjectState) -> String {
         SubjectState::Success => "success",
         SubjectState::TimedOut => "timed_out",
         SubjectState::Waiting => "waiting",
+        _ => "unknown",
     }
     .to_string()
 }
@@ -796,7 +875,7 @@ fn issue_status_slug(k: IssueStatusKind) -> String {
         IssueStatusKind::Done => "done",
         IssueStatusKind::NotPlanned => "not_planned",
         IssueStatusKind::Duplicate => "duplicate",
-        IssueStatusKind::Unknown => "unknown",
+        IssueStatusKind::Unknown | _ => "unknown",
     }
     .to_string()
 }
@@ -811,6 +890,7 @@ fn reaction_slug(c: ReactionContent) -> String {
         ReactionContent::Heart => "heart",
         ReactionContent::Rocket => "rocket",
         ReactionContent::Eyes => "eyes",
+        _ => "unknown",
     }
     .to_string()
 }

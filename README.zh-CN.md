@@ -43,15 +43,15 @@ ForgeCue 不是 Electron 或 WebView 客户端。它将全部 Forge 适配、并
 
 ## 核心能力
 
-- **全量多 Forge 支持** — 完整对齐上游 [Gitify](https://github.com/gitify-app/gitify) v8.4.0 有效业务功能（详见 [docs/FEATURE_PARITY.md](docs/FEATURE_PARITY.md)）：
-  - **GitHub Cloud**（`github.com`）、**GitHub Enterprise Cloud 数据驻留**（`*.ghe.com`）与 **GitHub Enterprise Server**（Semver 能力门控、GraphQL 50→25 自适应批量合并详情拉取、全部 12 类主题处理器、SSO 检测）。
-  - **GitLab Cloud 与自托管实例**（`/todos` API、11 种动作映射、Token 权限范围查询、统一 HTTP 错误分类）。
-  - **Gitea、Forgejo 与 Codeberg**（灵活 Origin 解析、Forgejo 版本识别、直接利用列表 `html_url`/`state` 字段、有界分页保护）。
-  - **Bitbucket Cloud**（Atlassian GraphQL API、游标分页、原生批量 `MarkAsRead`、SSRF 同源防护）。
-- **安全认证与系统凭据库** — 支持 PAT、GitHub OAuth Device Flow / 自定义 OAuth App、原生 GitHub CLI（`gh`）集成；默认使用操作系统安全凭据库（macOS Keychain、Windows Credential Manager、Linux 纯 Rust `zbus` Secret Service），无头环境 fail-closed 绝不静默明文落盘；全局拦截跨源重定向凭据泄漏并强制使用 `rustls-platform-verifier`。
-- **可靠同步与 SQLite 持久化** — 支持 `ETag` / `If-Modified-Since` 条件请求（HTTP 304）、遵守 `X-Poll-Interval` 与 `Retry-After`、SQLite WAL 版本化迁移与 `PRAGMA quick_check` 损坏备份恢复、跨重启详情缓存、凭据代际（`credential_generation`）与操作纪元（`mutation_epochs`）并发防竞态保护。
-- **完整筛选、搜索与操作** — 支持全部 8 维可移植筛选条件（`org:`、`repo:`、`title:`、`author:`、`commenter:` 包含/排除令牌、作者/Bot 过滤、14 类主题、16 种原因、状态、议题状态、评审请求类型）、自由文本快搜、仓库/日期分组、单条/仓库/账户/全局已读/完成/取消订阅与分享链接解析。
-- **独立 Rust SDK（`forgecue`）与 CLI（`forgecue-cli`）** — 支持多实例、生命周期控制、命令+状态快照+有界事件流订阅、严格 JSON Schema 校验以及 Gitify 非敏感配置安全导入。
+- **15 类内置通知源 + 开放自定义适配器** — 完整对齐上游 [Gitify](https://github.com/gitify-app/gitify) v8.4.0 有效业务功能（详见 [docs/FEATURE_PARITY.md](docs/FEATURE_PARITY.md)），并扩展 11 类现代开发者通知源与第三方适配器扩展机制：
+  - **Git Forge 与代码评审**：GitHub（Cloud、数据驻留 `*.ghe.com`、GHES GraphQL 批量详情与 SSO 检测）、GitLab（Cloud 与自托管）、Gitea / Forgejo / Codeberg、Bitbucket Cloud、Bitbucket Data Center、Gitee、GitCode、Hugging Face Hub、Gerrit（Attention Set）。
+  - **议题追踪、可观测性与社区**：Linear、Sentry（本地归档与显式远程 Resolve）、Discourse。
+  - **推送中继与标准订阅源**：Gotify、ntfy（公开或认证主题）、Atom / RSS / JSON Feeds。
+  - **第三方自定义适配器**：通过 `ForgeKind::custom("slug")`、`ForgeAdapter` 与 `forgecue::adapter_kit` 零修改 Core 接入任意自定义源。
+- **安全认证与系统凭据库** — 支持 PAT、GitHub OAuth Device Flow（`device_code` 严格隔离于 Rust 内存，永不跨 FFI 暴露）、自定义 OAuth App、原生 GitHub CLI（`gh`）集成与免密公开源；默认使用按目录隔离命名空间的操作系统安全凭据库（macOS Keychain、Windows Credential Manager、Linux 纯 Rust `zbus` Secret Service），无头环境 fail-closed 绝不静默明文落盘；支持自定义根 CA 与代理（`HttpClientConfig`）、全局拦截跨源重定向凭据泄漏并强制使用 `rustls-platform-verifier`。
+- **可靠同步与 SQLite 持久化** — 支持 `ETag` / `If-Modified-Since` 条件请求（HTTP 304）、遵守 `X-Poll-Interval` 与 `Retry-After`、SQLite WAL 原子事务迁移与 `PRAGMA quick_check` 损坏备份恢复、本地已读/归档水位线、跨重启详情缓存、凭据代际（`credential_generation`）与操作纪元（`mutation_epochs`）并发防竞态保护。
+- **完整筛选、分组、搜索与操作** — 支持全部 8 维可移植筛选条件及多源分面（`source:`、`urgency:`、`InboxCategory`）、广义分组（仓库/日期/账户/源类别/紧急度）、跨源规范 URL 去重、分账户投递策略、单条/仓库/全局已读与完成、显式远程 Resolve、单条取消订阅与分享链接解析。
+- **独立 Rust SDK（`forgecue`）与 CLI（`forgecue-cli`）** — 支持细粒度 Cargo Feature Flags（支持 `--no-default-features` 无头裁剪）、下游零额外依赖重导出、多实例隔离、命令+状态快照+有界事件流与进度流订阅、严格 JSON Schema 校验以及 Gitify 非敏感配置安全导入。
 - **原生 macOS 客户端（`apps/macos/`）** — 纯 Swift 6 / SwiftUI 架构（`MenuBarExtra`、三栏 `Window` 与原生 `Settings` 场景），辅以最小 AppKit/Carbon 系统桥接；在 macOS 26+ 原生启用 Liquid Glass 并优雅降级至 macOS 15 系统材质；集成 `UserNotifications`、`SMAppService` 开机启动、Carbon 全局快捷键、`NWPathMonitor`、休眠/唤醒恢复、无障碍适配与英文/简体中文双语支持。
 
 ## 快速开始
@@ -113,7 +113,7 @@ open dist/ForgeCue.app
 
 ## 路线图
 
-- **当前阶段（`0.3.x`）**：跨平台 Rust Core、公共 Rust SDK、独立 CLI、Swift UniFFI 绑定（`0.2.0`）、纯 SwiftUI macOS 15+/26+ Liquid Glass 菜单栏与三栏收件箱客户端、Homebrew tap（`karanocave/forgecue`）、Gitify v8.4.0 功能对齐与开源工程基础设施。
+- **当前阶段（`0.3.x`）**：覆盖 15 类内置通知源与开放自定义适配器的跨平台 Rust Core、模块化公共 Rust SDK、独立 CLI、Swift UniFFI 绑定（`0.5.0`）、纯 SwiftUI macOS 15+/26+ Liquid Glass 菜单栏与三栏收件箱客户端、Homebrew tap（`karanocave/forgecue`）、Gitify v8.4.0 功能对齐与开源工程基础设施。
 - **规划中**：Windows 原生 GUI（WinUI 3）、Linux 原生 GUI（GTK / Qt）、更多 Forge 适配器、签名公证发行版与 Homebrew / crates.io 分发、Sparkle 2 自动更新源。
 - **潜在方向**：iOS / Android 原生客户端、终端 TUI、可选后台守护进程与第三方集成。
 

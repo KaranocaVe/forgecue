@@ -1,20 +1,29 @@
 //! # ForgeCue Rust SDK
 //!
-//! **Shared Core, Native Frontends** — a cross-platform, headless, embeddable Git forge
-//! notification engine supporting GitHub (Cloud, Data Residency, GHES), GitLab (Cloud &
-//! Self-Managed), Gitea/Forgejo/Codeberg, and Bitbucket Cloud.
+//! **Shared Core, Native Frontends** — a cross-platform, headless, embeddable notification
+//! engine covering 15 built-in developer & forge sources plus open third-party custom adapters:
+//!
+//! - **Git Forges & Code Review:** GitHub (Cloud, Data Residency, GHES), GitLab (Cloud &
+//!   Self-Managed), Gitea/Forgejo/Codeberg, Bitbucket Cloud, Bitbucket Data Center, Gitee,
+//!   GitCode, Hugging Face Hub, Gerrit.
+//! - **Issue Trackers, Observability & Community:** Linear, Sentry, Discourse.
+//! - **Push Relays & Feeds:** Gotify, ntfy, Atom/RSS/JSON Feeds.
+//! - **Custom Sources:** Register any third-party source via [`ForgeKind::custom`] and
+//!   [`ForgeAdapter`] using the helpers in [`adapter_kit`].
 //!
 //! ## Quick Start
 //!
 //! ```rust
 //! # async fn demo() -> Result<(), forgecue::ForgeCueError> {
-//! use forgecue::{Engine, EngineConfig};
+//! use forgecue::{Engine, EngineConfig, LifecycleState};
 //!
 //! let engine = Engine::builder()
 //!     .config(EngineConfig::ephemeral())
 //!     .build()?;
 //!
+//! assert_eq!(engine.lifecycle_state(), LifecycleState::Created);
 //! engine.start().await?;
+//! assert_eq!(engine.lifecycle_state(), LifecycleState::Running);
 //!
 //! let snapshot = engine.snapshot();
 //! assert_eq!(snapshot.total_count, 0);
@@ -23,24 +32,50 @@
 //! assert!(notifications.is_empty());
 //!
 //! engine.shutdown().await?;
+//! assert_eq!(engine.lifecycle_state(), LifecycleState::ShutDown);
 //! # Ok(())
 //! # }
 //! ```
+//!
+//! ## Cargo Feature Flags
+//!
+//! Default features enable all 15 built-in adapters, JSON Schema generation, native OS keyring
+//! integration, system browser launching, and GitHub CLI (`gh`) discovery:
+//!
+//! - `schema` — `ForgeCueConfig::json_schema()` and `ConfigApi::schema_json()`.
+//! - `os-keyring` — `OsCredentialStore` backed by macOS Keychain / Windows Credential Manager /
+//!   Linux Secret Service. Without this feature, headless deployments inject a custom
+//!   [`CredentialStore`] or use [`InMemoryCredentialStore`]; the default fails closed with
+//!   [`UnavailableCredentialStore`].
+//! - `browser-open` — `SystemUrlOpener`. Without this feature (or under [`EngineConfig::ephemeral`]),
+//!   [`NoopUrlOpener`] validates URL safety without spawning a browser process.
+//! - `all-adapters` (or individually `git-forges`, `trackers`, `push-relays`, `feed`) — built-in
+//!   source adapters. Disable default features for minimal custom-adapter-only embeddings.
+//! - `github-cli` — local `gh` CLI subprocess discovery and token resolution.
 //!
 //! ## Stability & Versioning Policy
 //!
 //! - **SemVer (`0.x`):** ForgeCue is currently in `0.x` pre-1.0 development. Minor bumps may
 //!   contain documented breaking changes; patch bumps remain backwards compatible.
-//! - **Public surface:** Only types re-exported from this `forgecue` crate are part of the
-//!   supported SDK contract. Internal workspace crates (`forgecue-core`, `forgecue-adapters`,
-//!   `forgecue-platform`) are implementation details and must not be depended upon directly.
-//! - **Experimental APIs:** Custom `ForgeAdapter` registration via [`EngineBuilder::with_adapter`]
-//!   is marked experimental during `0.x`.
+//! - **Stable surface (`0.x`):** [`Engine`], [`EngineBuilder`], [`EngineConfig`], domain models,
+//!   query/filter/grouping APIs, event/progress subscriptions, and error types re-exported at the
+//!   root of `forgecue`.
+//! - **Experimental surface (`0.x`):** Custom third-party [`ForgeAdapter`] implementations,
+//!   [`adapter_kit`], and [`EngineBuilder::with_adapter_factory`].
+//! - **Internal workspace crates:** `forgecue-core`, `forgecue-adapters`, `forgecue-models`,
+//!   `forgecue-platform`, and `forgecue-ffi` are internal implementation crates; downstream Rust
+//!   callers must depend solely on `forgecue`.
 //!
-//! ## Runtime, Thread Safety & Cancellation Contracts
+//! ## Runtime, Lifecycle, Thread Safety & Cancellation Contracts
 //!
 //! - **Async runtime:** Methods returning futures expect an active Tokio runtime (`rt-multi-thread`
-//!   or `current_thread`). Multiple independent [`Engine`] instances may coexist safely in one process.
+//!   or `current_thread`). Multiple independent [`Engine`] instances may coexist safely in one
+//!   process (custom `storage_dir` instances automatically isolate OS keyring namespaces).
+//! - **Single-use lifecycle:** Each [`Engine`] progresses strictly through
+//!   [`LifecycleState::Created`] → [`LifecycleState::Running`] → [`LifecycleState::ShutDown`].
+//!   Calling [`Engine::start`] twice is idempotent while running; calling [`Engine::start`] after
+//!   [`Engine::shutdown`] returns [`ErrorKind::NotRunning`]. Build a fresh [`Engine`] to restart.
+//!   Calling [`Engine::shutdown`] twice is idempotent and returns `Ok(())`.
 //! - **Thread safety:** [`Engine`] is `Clone + Send + Sync`. State snapshots never hold locks
 //!   across `.await` points.
 //! - **Cancellation:** Long-running network operations accept `Option<&CancellationToken>`.
@@ -51,33 +86,48 @@
 //! - **Event ordering:** Every state change increments a monotonic `revision: u64` and publishes
 //!   its [`StateEvent`] before releasing the state write lock, guaranteeing strict revision order.
 //!   Calling [`EventsApi::subscribe_with_snapshot`] subscribes before capturing the snapshot so no
-//!   events are lost; lagging consumers receive [`EventStreamItem::ResyncRequired`].
+//!   events are lost; lagging consumers receive [`EventStreamItem::ResyncRequired`]; on shutdown
+//!   subscribers reliably observe [`StateEvent::EngineStopped`] before receiving `None`.
 
+#![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
-use forgecue_adapters::{
-    AdapterRegistry, DeviceFlowSession, DiscoveredGhCliAccount, ForgeHttpClient, GitHubScopePreset,
-    RetryPolicy, default_registry, list_gh_cli_accounts,
-};
-use forgecue_core::{
-    BulkActionReport, ConfigCheckReport, CoreEngine, CoreEngineOptions,
-    DEFAULT_EVENT_CHANNEL_CAPACITY,
-};
-use secrecy::SecretString;
-use tokio::sync::watch;
-use url::Url;
+use forgecue_adapters::{AdapterRegistry, default_registry};
+use forgecue_core::{CoreEngine, CoreEngineOptions};
+
+// ---- Third-party contract re-exports (so downstream users need ZERO extra crates) ----
+
+pub use async_trait::async_trait;
+pub use chrono::{self, DateTime, Utc};
+pub use secrecy::{ExposeSecret, SecretString as SecretToken};
+pub use serde_json::{self, Value as JsonValue};
+pub use tokio::sync::watch;
+pub use tokio_util::sync::CancellationToken;
+pub use url::Url;
+
+// ---- Adapter traits, HTTP config & open custom adapter kit ----
 
 pub use forgecue_adapters::{
-    AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
-    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
+    AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, DeviceFlowSession,
+    DiscoveredGhCliAccount, ForgeAdapter, ForgeHttpClient, GitHubScopePreset, HttpClientConfig,
+    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, RetryPolicy,
+    UrlResolveIntent, adapter_kit,
 };
+
+// ---- Core lifecycle, reports & subscriptions ----
+
 pub use forgecue_core::{
-    BulkActionReport as ActionReport, ConfigCheckReport as ConfigCheck, EventSubscription,
+    BulkActionReport as ActionReport, ConfigCheckReport as ConfigCheck,
+    DEFAULT_EVENT_CHANNEL_CAPACITY, DeviceFlowPollResult, EventSubscription, LifecycleState,
+    ProgressSubscription,
 };
+
+// ---- Domain models ----
+
 pub use forgecue_models::{
     AccentColor, Account, AccountDeliveryPolicy, AccountId, AccountNotifications, ActionFailure,
     AuthMethod, AuthenticatedUser, AutomaticUpdates, CONFIG_SCHEMA_VERSION, CheckStatus,
@@ -86,29 +136,35 @@ pub use forgecue_models::{
     DesignLanguage, DoneSemantics, EngineStateSnapshot, ErrorInfo, ErrorKind, EventStreamItem,
     FETCH_INTERVAL_STEP_MS, FilterFacetCounts, FilterSet, ForgeCapabilities, ForgeCueConfig,
     ForgeKind, GitHubCliIdentity, GitHubGraphQlCapabilities, GroupBy, InboxCategory, InboxStatus,
-    IssueField, IssueStatus, IssueStatusKind, IssueType, Label, Language, LinkedIssue,
-    MAX_CONFIG_FILE_BYTES, MAX_FETCH_INTERVAL_MS, MIN_FETCH_INTERVAL_MS, Milestone, Notification,
-    NotificationActionKind, NotificationGroup, NotificationQuery, NotificationReason,
+    IssueField, IssueStatus, IssueStatusFilter, IssueStatusKind, IssueType, Label, Language,
+    LinkedIssue, MAX_CONFIG_FILE_BYTES, MAX_FETCH_INTERVAL_MS, MIN_FETCH_INTERVAL_MS, Milestone,
+    Notification, NotificationActionKind, NotificationGroup, NotificationQuery, NotificationReason,
     NotificationUser, OAuthScopeStatus, OpenPreference, ParentIssue, PlatformKind,
     PlatformSettings, PortableFilters, ProviderDescriptor, PullRequestReviewer, ReactionContent,
     ReactionGroup, ReadStateOwnership, Repository, RepositoryGroup, RepositoryOwner,
     ReviewDecision, ReviewRequestFilter, ReviewRequestType, ReviewState, SearchQualifier,
     SearchToken, SortOrder, SourceCategory, StateEvent, StateFilter, SubIssueProgress, Subject,
     SubjectState, SubjectType, SyncProgress, Theme, TrayIconAppearance, UiPreferences, Urgency,
-    UserType, UserTypeFilter,
+    UserType, UserTypeFilter, redact_hostname_for_display, redacted_url_identity,
 };
+
+// ---- Platform abstractions ----
+
+#[cfg(feature = "os-keyring")]
+pub use forgecue_platform::OsCredentialStore;
+#[cfg(feature = "browser-open")]
+pub use forgecue_platform::SystemUrlOpener;
 pub use forgecue_platform::{
-    AppPaths as EnginePaths, AtomicNetworkMonitor, Clock, CredentialStore,
-    CredentialStore as SecureCredentialStore, InMemoryCredentialStore,
-    InMemoryCredentialStore as MemoryCredentialStore, MockClock, NetworkMonitor, OsCredentialStore,
-    OsCredentialStore as NativeCredentialStore, RecordingUrlOpener, SystemClock, SystemUrlOpener,
-    UrlOpener,
+    AppPaths as EnginePaths, AtomicNetworkMonitor, Clock, CredentialStore, InMemoryCredentialStore,
+    MockClock, NetworkMonitor, NoopUrlOpener, RecordingUrlOpener, SystemClock,
+    UnavailableCredentialStore, UrlOpener, derive_keyring_service_for_dir, sanitize_external_url,
 };
-pub use secrecy::SecretString as SecretToken;
-pub use tokio_util::sync::CancellationToken;
+
+type AdapterFactory = Box<dyn FnOnce(&ForgeHttpClient) -> Arc<dyn ForgeAdapter> + Send>;
 
 /// High-level startup configuration for constructing an [`Engine`].
-#[derive(Debug, Clone)]
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EngineConfig {
     /// Custom directory for `config.json` and `forgecue.sqlite` (`None` uses OS standard paths).
     pub storage_dir: Option<PathBuf>,
@@ -118,12 +174,20 @@ pub struct EngineConfig {
     pub database_path: Option<PathBuf>,
     /// Keep SQLite purely in memory (useful for ephemeral runs & automated tests).
     pub in_memory_storage: bool,
+    /// Explicit override for keeping configuration in memory (`None` automatically enables
+    /// in-memory config when `in_memory_storage` is true and no disk path is configured).
+    pub in_memory_config: Option<bool>,
     /// Use an ephemeral in-memory credential store instead of the OS Keychain / Secret Service.
     pub in_memory_credentials: bool,
+    /// Optional explicit OS keyring service/namespace override for multi-instance isolation.
+    /// When `None` and `storage_dir` is set, an isolated namespace is derived automatically.
+    pub credential_namespace: Option<String>,
     /// Bounded capacity of reliable state-change broadcast queue.
     pub event_channel_capacity: usize,
     /// Spawn periodic background sync & account refresh timers upon [`Engine::start`].
     pub enable_background_scheduler: bool,
+    /// Outbound HTTP client configuration (timeouts, retries, proxy, custom root CA certificates).
+    pub http: HttpClientConfig,
 }
 
 impl Default for EngineConfig {
@@ -133,16 +197,29 @@ impl Default for EngineConfig {
             config_path: None,
             database_path: None,
             in_memory_storage: false,
+            in_memory_config: None,
             in_memory_credentials: false,
+            credential_namespace: None,
             event_channel_capacity: DEFAULT_EVENT_CHANNEL_CAPACITY,
             enable_background_scheduler: true,
+            http: HttpClientConfig::default(),
         }
     }
 }
 
 impl EngineConfig {
+    /// Construct a default persistent [`EngineConfig`].
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
     /// Ephemeral configuration (in-memory SQLite + in-memory config + in-memory credentials +
-    /// no background timers). Completely isolated from disk; ideal for embedded tests and scripts.
+    /// no background timers + [`NoopUrlOpener`] default). Completely isolated from disk and
+    /// OS keychains; ideal for embedded tests and scripts.
+    ///
+    /// Chaining `.with_config_path(...)` or `.with_storage_dir(...)` switches config persistence
+    /// to that path automatically unless `.with_in_memory_config(true)` is also called.
     #[must_use]
     pub fn ephemeral() -> Self {
         Self {
@@ -150,22 +227,102 @@ impl EngineConfig {
             config_path: None,
             database_path: None,
             in_memory_storage: true,
+            in_memory_config: None,
             in_memory_credentials: true,
+            credential_namespace: None,
             event_channel_capacity: DEFAULT_EVENT_CHANNEL_CAPACITY,
             enable_background_scheduler: false,
+            http: HttpClientConfig::default(),
         }
     }
 
+    /// Store both `config.json` and `forgecue.sqlite` inside `dir` (and isolate the default OS
+    /// keyring namespace for that directory).
+    #[must_use]
+    pub fn with_storage_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.storage_dir = Some(dir.into());
+        self
+    }
+
+    /// Override the `config.json` file path.
+    #[must_use]
+    pub fn with_config_path(mut self, path: impl Into<PathBuf>) -> Self {
+        self.config_path = Some(path.into());
+        self
+    }
+
+    /// Override the `forgecue.sqlite` database file path.
+    #[must_use]
+    pub fn with_database_path(mut self, path: impl Into<PathBuf>) -> Self {
+        self.database_path = Some(path.into());
+        self
+    }
+
+    /// Configure whether SQLite runs in memory.
+    #[must_use]
+    pub const fn with_in_memory_storage(mut self, in_memory: bool) -> Self {
+        self.in_memory_storage = in_memory;
+        self
+    }
+
+    /// Explicitly configure whether configuration is kept in memory rather than persisted to disk.
+    #[must_use]
+    pub const fn with_in_memory_config(mut self, in_memory: bool) -> Self {
+        self.in_memory_config = Some(in_memory);
+        self
+    }
+
+    /// Configure whether credentials are stored only in process memory.
+    #[must_use]
+    pub const fn with_in_memory_credentials(mut self, in_memory: bool) -> Self {
+        self.in_memory_credentials = in_memory;
+        self
+    }
+
+    /// Set an explicit OS keyring service/namespace string for multi-instance isolation.
+    #[must_use]
+    pub fn with_credential_namespace(mut self, namespace: impl Into<String>) -> Self {
+        self.credential_namespace = Some(namespace.into());
+        self
+    }
+
+    /// Configure the bounded capacity of the reliable state-change broadcast queue.
+    #[must_use]
+    pub const fn with_event_channel_capacity(mut self, capacity: usize) -> Self {
+        self.event_channel_capacity = capacity;
+        self
+    }
+
+    /// Enable or disable periodic background sync & metadata refresh schedulers.
+    #[must_use]
+    pub const fn with_background_scheduler(mut self, enabled: bool) -> Self {
+        self.enable_background_scheduler = enabled;
+        self
+    }
+
+    /// Configure outbound HTTP timeouts, retry policy, proxy, and custom root CA certificates.
+    #[must_use]
+    pub fn with_http(mut self, http: HttpClientConfig) -> Self {
+        self.http = http;
+        self
+    }
+
     fn uses_in_memory_config(&self) -> bool {
-        self.in_memory_storage && self.storage_dir.is_none() && self.config_path.is_none()
+        self.in_memory_config.unwrap_or_else(|| {
+            self.in_memory_storage && self.storage_dir.is_none() && self.config_path.is_none()
+        })
+    }
+
+    fn is_ephemeral_mode(&self) -> bool {
+        self.in_memory_storage && self.in_memory_credentials
     }
 
     /// Resolve final [`EnginePaths`] from this config.
     pub fn resolve_paths(&self) -> Result<EnginePaths, ForgeCueError> {
         let mut paths = if let Some(dir) = &self.storage_dir {
             EnginePaths::in_directory(dir)
-        } else if self.in_memory_storage {
-            EnginePaths::in_directory(std::env::temp_dir().join("forgecue-ephemeral"))
+        } else if self.in_memory_storage && self.uses_in_memory_config() {
+            EnginePaths::in_directory(PathBuf::from(":memory:"))
         } else {
             EnginePaths::resolve()?
         };
@@ -183,11 +340,36 @@ impl EngineConfig {
 /// Fluent builder for creating a configured [`Engine`].
 pub struct EngineBuilder {
     config: EngineConfig,
+    explicit_paths: Option<EnginePaths>,
     credential_store: Option<Arc<dyn CredentialStore>>,
+    include_default_adapters: bool,
     custom_adapters: Vec<Arc<dyn ForgeAdapter>>,
+    adapter_factories: Vec<AdapterFactory>,
     clock: Option<Arc<dyn Clock>>,
     url_opener: Option<Arc<dyn UrlOpener>>,
     network_monitor: Option<Arc<dyn NetworkMonitor>>,
+}
+
+impl fmt::Debug for EngineBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EngineBuilder")
+            .field("config", &self.config)
+            .field("explicit_paths", &self.explicit_paths)
+            .field("include_default_adapters", &self.include_default_adapters)
+            .field("custom_adapters_count", &self.custom_adapters.len())
+            .field("adapter_factories_count", &self.adapter_factories.len())
+            .field(
+                "has_custom_credential_store",
+                &self.credential_store.is_some(),
+            )
+            .field("has_custom_clock", &self.clock.is_some())
+            .field("has_custom_url_opener", &self.url_opener.is_some())
+            .field(
+                "has_custom_network_monitor",
+                &self.network_monitor.is_some(),
+            )
+            .finish_non_exhaustive()
+    }
 }
 
 impl Default for EngineBuilder {
@@ -202,8 +384,11 @@ impl EngineBuilder {
     pub fn new() -> Self {
         Self {
             config: EngineConfig::default(),
+            explicit_paths: None,
             credential_store: None,
+            include_default_adapters: true,
             custom_adapters: Vec::new(),
+            adapter_factories: Vec::new(),
             clock: None,
             url_opener: None,
             network_monitor: None,
@@ -217,6 +402,27 @@ impl EngineBuilder {
         self
     }
 
+    /// Override outbound HTTP client configuration (timeouts, retry policy, proxy, custom CA certs).
+    #[must_use]
+    pub fn http_config(mut self, http: HttpClientConfig) -> Self {
+        self.config.http = http;
+        self
+    }
+
+    /// Supply pre-resolved [`EnginePaths`] directly (bypasses `config.resolve_paths()`).
+    #[must_use]
+    pub fn paths(mut self, paths: EnginePaths) -> Self {
+        self.explicit_paths = Some(paths);
+        self
+    }
+
+    /// Override the OS keyring service/namespace used by the default credential store.
+    #[must_use]
+    pub fn credential_namespace(mut self, namespace: impl Into<String>) -> Self {
+        self.config.credential_namespace = Some(namespace.into());
+        self
+    }
+
     /// Provide a custom [`CredentialStore`] (recommended for headless environments without an OS keyring).
     #[must_use]
     pub fn credential_store(mut self, store: Arc<dyn CredentialStore>) -> Self {
@@ -224,10 +430,32 @@ impl EngineBuilder {
         self
     }
 
+    /// Start with an empty adapter registry instead of registering the compiled-in default adapters.
+    ///
+    /// Combine with [`Self::with_adapter`] or [`Self::with_adapter_factory`] to embed strictly the
+    /// exact sources your application needs.
+    #[must_use]
+    pub const fn without_default_adapters(mut self) -> Self {
+        self.include_default_adapters = false;
+        self
+    }
+
     /// Register or override a [`ForgeAdapter`] implementation (experimental during `0.x`).
     #[must_use]
     pub fn with_adapter(mut self, adapter: Arc<dyn ForgeAdapter>) -> Self {
         self.custom_adapters.push(adapter);
+        self
+    }
+
+    /// Register a [`ForgeAdapter`] constructed with the engine's configured [`ForgeHttpClient`]
+    /// so custom adapters automatically inherit proxy, TLS root CA, timeout, and retry settings
+    /// (experimental during `0.x`).
+    #[must_use]
+    pub fn with_adapter_factory<F>(mut self, factory: F) -> Self
+    where
+        F: FnOnce(&ForgeHttpClient) -> Arc<dyn ForgeAdapter> + Send + 'static,
+    {
+        self.adapter_factories.push(Box::new(factory));
         self
     }
 
@@ -254,12 +482,33 @@ impl EngineBuilder {
 
     /// Build the [`Engine`] (does not start background timers until [`Engine::start`] is called).
     pub fn build(self) -> Result<Engine, ForgeCueError> {
+        if let Some(ns) = &self.config.credential_namespace
+            && ns.trim().is_empty()
+        {
+            return Err(ForgeCueError::validation(
+                "credential_namespace must not be empty",
+            ));
+        }
+
         let in_memory_config = self.config.uses_in_memory_config();
-        let paths = self.config.resolve_paths()?;
-        let http = ForgeHttpClient::new(RetryPolicy::default())?;
-        let mut registry: AdapterRegistry = default_registry(http.clone());
+        let has_custom_data_dir = self.explicit_paths.is_some()
+            || self.config.storage_dir.is_some()
+            || self.config.database_path.is_some();
+        let paths = match self.explicit_paths {
+            Some(p) => p,
+            None => self.config.resolve_paths()?,
+        };
+        let http = ForgeHttpClient::with_config(&self.config.http)?;
+        let mut registry: AdapterRegistry = if self.include_default_adapters {
+            default_registry(&http)
+        } else {
+            AdapterRegistry::new()
+        };
         for adapter in self.custom_adapters {
             registry.register(adapter);
+        }
+        for factory in self.adapter_factories {
+            registry.register(factory(&http));
         }
 
         let credential_store: Arc<dyn CredentialStore> = if let Some(s) = self.credential_store {
@@ -267,7 +516,15 @@ impl EngineBuilder {
         } else if self.config.in_memory_credentials {
             Arc::new(InMemoryCredentialStore::new())
         } else {
-            Arc::new(OsCredentialStore::default())
+            default_persistent_credential_store(&self.config, &paths, has_custom_data_dir)
+        };
+
+        let url_opener: Arc<dyn UrlOpener> = if let Some(opener) = self.url_opener {
+            opener
+        } else if self.config.is_ephemeral_mode() {
+            Arc::new(NoopUrlOpener)
+        } else {
+            default_url_opener()
         };
 
         let mut opts = CoreEngineOptions::with_paths(paths);
@@ -277,7 +534,7 @@ impl EngineBuilder {
         opts.registry = Some(registry);
         opts.http_client = Some(http);
         opts.clock = Some(self.clock.unwrap_or_else(|| Arc::new(SystemClock)));
-        opts.url_opener = Some(self.url_opener.unwrap_or_else(|| Arc::new(SystemUrlOpener)));
+        opts.url_opener = Some(url_opener);
         opts.network_monitor = Some(
             self.network_monitor
                 .unwrap_or_else(|| Arc::new(AtomicNetworkMonitor::default())),
@@ -288,6 +545,50 @@ impl EngineBuilder {
         let inner = CoreEngine::build(opts)?;
         Ok(Engine { inner })
     }
+}
+
+#[cfg(feature = "os-keyring")]
+fn default_persistent_credential_store(
+    config: &EngineConfig,
+    paths: &EnginePaths,
+    has_custom_data_dir: bool,
+) -> Arc<dyn CredentialStore> {
+    if let Some(ns) = &config.credential_namespace {
+        Arc::new(OsCredentialStore::new(ns.trim().to_string()))
+    } else if has_custom_data_dir && !config.in_memory_storage {
+        let dir = config
+            .storage_dir
+            .as_deref()
+            .or_else(|| {
+                paths
+                    .database_file
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+            })
+            .unwrap_or(paths.cache_dir.as_path());
+        Arc::new(OsCredentialStore::for_storage_dir(dir))
+    } else {
+        Arc::new(OsCredentialStore::default())
+    }
+}
+
+#[cfg(not(feature = "os-keyring"))]
+fn default_persistent_credential_store(
+    _config: &EngineConfig,
+    _paths: &EnginePaths,
+    _has_custom_data_dir: bool,
+) -> Arc<dyn CredentialStore> {
+    Arc::new(UnavailableCredentialStore)
+}
+
+#[cfg(feature = "browser-open")]
+fn default_url_opener() -> Arc<dyn UrlOpener> {
+    Arc::new(SystemUrlOpener)
+}
+
+#[cfg(not(feature = "browser-open"))]
+fn default_url_opener() -> Arc<dyn UrlOpener> {
+    Arc::new(NoopUrlOpener)
 }
 
 /// Primary public handle to the ForgeCue notification engine.
@@ -307,6 +608,8 @@ impl Engine {
     }
 
     /// Start background synchronization and emit [`StateEvent::EngineStarted`].
+    ///
+    /// Idempotent while already running; returns [`ErrorKind::NotRunning`] once shut down.
     pub async fn start(&self) -> Result<(), ForgeCueError> {
         self.inner.start().await
     }
@@ -318,7 +621,8 @@ impl Engine {
         self.inner.request_shutdown();
     }
 
-    /// Gracefully stop all background tasks, cancel in-flight requests, and release resources.
+    /// Gracefully stop all background tasks, cancel in-flight requests, emit
+    /// [`StateEvent::EngineStopped`], and release resources. Idempotent.
     pub async fn shutdown(&self) -> Result<(), ForgeCueError> {
         self.inner.shutdown().await
     }
@@ -327,6 +631,18 @@ impl Engine {
     #[must_use]
     pub fn is_running(&self) -> bool {
         self.inner.is_running()
+    }
+
+    /// Return the current lifecycle state (`Created`, `Running`, or `ShutDown`).
+    #[must_use]
+    pub fn lifecycle_state(&self) -> LifecycleState {
+        self.inner.lifecycle_state()
+    }
+
+    /// Return the diagnostic name of the active [`CredentialStore`] backend (never exposes secrets).
+    #[must_use]
+    pub fn credential_backend_name(&self) -> &'static str {
+        self.inner.credential_backend_name()
     }
 
     /// Capture an immutable, point-in-time [`EngineStateSnapshot`].
@@ -387,6 +703,7 @@ impl Engine {
 }
 
 /// Account management & authentication API.
+#[derive(Debug, Clone, Copy)]
 pub struct AccountsApi<'a> {
     inner: &'a Arc<CoreEngine>,
 }
@@ -409,7 +726,7 @@ impl AccountsApi<'_> {
         &self,
         forge: ForgeKind,
         hostname: &str,
-        token: SecretString,
+        token: SecretToken,
         username: Option<String>,
         cancel: Option<&CancellationToken>,
     ) -> Result<Account, ForgeCueError> {
@@ -443,13 +760,14 @@ impl AccountsApi<'_> {
 
     /// Poll a GitHub OAuth Device Flow session once.
     ///
-    /// Returns `Ok(Ok(account))` once authorized, or `Ok(Err(next_poll_delay))` while pending.
+    /// Returns [`DeviceFlowPollResult::Authorized`] once authorized, or
+    /// [`DeviceFlowPollResult::Pending`] with the next polling delay while awaiting user approval.
     pub async fn poll_github_device_flow(
         &self,
         session: &mut DeviceFlowSession,
         is_custom_app: bool,
         cancel: Option<&CancellationToken>,
-    ) -> Result<Result<Account, Duration>, ForgeCueError> {
+    ) -> Result<DeviceFlowPollResult, ForgeCueError> {
         self.inner
             .poll_github_device_flow(session, is_custom_app, cancel)
             .await
@@ -461,8 +779,9 @@ impl AccountsApi<'_> {
         hostname: &str,
         cancel: Option<&CancellationToken>,
     ) -> Result<Vec<DiscoveredGhCliAccount>, ForgeCueError> {
-        let token = cancel.cloned().unwrap_or_default();
-        list_gh_cli_accounts(hostname, &token).await
+        self.inner
+            .discover_github_cli_accounts(hostname, cancel)
+            .await
     }
 
     /// Enroll an account authenticated dynamically via GitHub CLI (`gh`).
@@ -511,11 +830,18 @@ impl AccountsApi<'_> {
 }
 
 /// Notification querying, syncing, and mutation API.
+#[derive(Debug, Clone, Copy)]
 pub struct NotificationsApi<'a> {
     inner: &'a Arc<CoreEngine>,
 }
 
 impl NotificationsApi<'_> {
+    /// Look up a single cached notification by account and notification ID.
+    #[must_use]
+    pub fn get(&self, account_id: &AccountId, notification_id: &str) -> Option<Notification> {
+        self.inner.get_notification(account_id, notification_id)
+    }
+
     /// List all cached notifications matching active portable configuration filters.
     #[must_use]
     pub fn list(&self) -> Vec<Notification> {
@@ -593,7 +919,7 @@ impl NotificationsApi<'_> {
         account_id: &AccountId,
         notification_ids: &[String],
         cancel: Option<&CancellationToken>,
-    ) -> Result<BulkActionReport, ForgeCueError> {
+    ) -> Result<ActionReport, ForgeCueError> {
         self.inner
             .mark_as_read(account_id, notification_ids, cancel)
             .await
@@ -606,7 +932,7 @@ impl NotificationsApi<'_> {
         account_id: &AccountId,
         notification_ids: &[String],
         cancel: Option<&CancellationToken>,
-    ) -> Result<BulkActionReport, ForgeCueError> {
+    ) -> Result<ActionReport, ForgeCueError> {
         self.inner
             .mark_as_done(account_id, notification_ids, cancel)
             .await
@@ -618,7 +944,7 @@ impl NotificationsApi<'_> {
         account_id: &AccountId,
         notification_ids: &[String],
         cancel: Option<&CancellationToken>,
-    ) -> Result<BulkActionReport, ForgeCueError> {
+    ) -> Result<ActionReport, ForgeCueError> {
         self.inner
             .resolve_notifications(account_id, notification_ids, cancel)
             .await
@@ -643,7 +969,7 @@ impl NotificationsApi<'_> {
         repository_full_name: &str,
         as_done: bool,
         cancel: Option<&CancellationToken>,
-    ) -> Result<BulkActionReport, ForgeCueError> {
+    ) -> Result<ActionReport, ForgeCueError> {
         self.inner
             .mark_repository(account_id, repository_full_name, as_done, cancel)
             .await
@@ -654,7 +980,7 @@ impl NotificationsApi<'_> {
         &self,
         as_done: bool,
         cancel: Option<&CancellationToken>,
-    ) -> Result<BulkActionReport, ForgeCueError> {
+    ) -> Result<ActionReport, ForgeCueError> {
         self.inner.mark_all(as_done, cancel).await
     }
 
@@ -685,6 +1011,7 @@ impl NotificationsApi<'_> {
 }
 
 /// Configuration, schema validation, Gitify import, and reset API.
+#[derive(Debug, Clone, Copy)]
 pub struct ConfigApi<'a> {
     inner: &'a Arc<CoreEngine>,
 }
@@ -703,20 +1030,30 @@ impl ConfigApi<'_> {
     }
 
     /// Return the JSON Schema describing [`ForgeCueConfig`].
+    #[cfg(feature = "schema")]
     #[must_use]
-    pub fn schema_json(&self) -> serde_json::Value {
+    pub fn schema_json(&self) -> JsonValue {
         ForgeCueConfig::json_schema()
     }
 
     /// Run strict schema & unknown-key validation against the on-disk configuration file.
     #[must_use]
-    pub fn check_strict(&self) -> ConfigCheckReport {
+    pub fn check_strict(&self) -> ConfigCheck {
         self.inner.config_check_strict()
     }
 
     /// Normalize, validate, atomically persist, and apply `config`.
     pub fn update(&self, config: &ForgeCueConfig) -> Result<ForgeCueConfig, ForgeCueError> {
         self.inner.update_config(config)
+    }
+
+    /// Atomically read, mutate, validate, persist, and apply configuration under a single lock,
+    /// eliminating lost-update races across concurrent writers.
+    pub fn modify<F>(&self, mutate: F) -> Result<ForgeCueConfig, ForgeCueError>
+    where
+        F: FnOnce(&mut ForgeCueConfig),
+    {
+        self.inner.modify_config(mutate)
     }
 
     /// Reload configuration from disk, surfacing parse/validation errors in [`ConfigStatus`].
@@ -765,6 +1102,7 @@ impl ConfigApi<'_> {
 }
 
 /// Event subscription & progress stream API.
+#[derive(Debug, Clone, Copy)]
 pub struct EventsApi<'a> {
     inner: &'a Arc<CoreEngine>,
 }
@@ -778,13 +1116,16 @@ impl EventsApi<'_> {
     }
 
     /// Subscribe to latest-wins coalescing sync progress updates.
+    ///
+    /// [`ProgressSubscription::changed`] terminates cleanly with `None` upon [`Engine::shutdown`].
     #[must_use]
-    pub fn subscribe_progress(&self) -> watch::Receiver<SyncProgress> {
+    pub fn subscribe_progress(&self) -> ProgressSubscription {
         self.inner.subscribe_progress()
     }
 }
 
 /// Capability discovery & web shortcut URLs API.
+#[derive(Debug, Clone, Copy)]
 pub struct CapabilitiesApi<'a> {
     inner: &'a Arc<CoreEngine>,
 }
@@ -796,9 +1137,20 @@ impl CapabilitiesApi<'_> {
         self.inner.providers()
     }
 
+    /// Look up the [`ProviderDescriptor`] for a specific [`ForgeKind`] (built-in or custom).
+    #[must_use]
+    pub fn provider(&self, forge: &ForgeKind) -> Option<ProviderDescriptor> {
+        self.inner.provider(forge)
+    }
+
     /// Discover supported notification & enrichment capabilities for an enrolled account.
     pub fn for_account(&self, account_id: &AccountId) -> Result<ForgeCapabilities, ForgeCueError> {
         self.inner.account_capabilities(account_id)
+    }
+
+    /// Evaluate OAuth/API scope sufficiency dynamically via the account's registered adapter.
+    pub fn scope_status(&self, account_id: &AccountId) -> Result<OAuthScopeStatus, ForgeCueError> {
+        self.inner.account_scope_status(account_id)
     }
 
     /// Build forge web shortcut URLs (profile, settings, issues, PRs, notifications) for an account.
@@ -807,10 +1159,71 @@ impl CapabilitiesApi<'_> {
     }
 }
 
-/// Convenience re-export for CLI/SDK callers resolving OAuth device flow types.
+/// Convenience module re-exporting authentication and URL resolution types.
 pub mod auth {
     pub use forgecue_adapters::{
-        DeviceFlowPollOutcome, DeviceFlowSession, DiscoveredGhCliAccount, GitHubScopePreset,
-        UrlResolveIntent,
+        DeviceFlowSession, DiscoveredGhCliAccount, GitHubScopePreset, UrlResolveIntent,
     };
+    pub use forgecue_core::DeviceFlowPollResult;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn public_sdk_types_are_send_and_sync() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        fn assert_send<T: Send>() {}
+
+        assert_send_sync::<Engine>();
+        assert_send_sync::<EngineConfig>();
+        assert_send_sync::<EnginePaths>();
+        assert_send_sync::<HttpClientConfig>();
+        assert_send_sync::<ForgeHttpClient>();
+        assert_send_sync::<ForgeCueError>();
+        assert_send_sync::<Account>();
+        assert_send_sync::<AccountId>();
+        assert_send_sync::<Notification>();
+        assert_send_sync::<NotificationQuery>();
+        assert_send_sync::<ProviderDescriptor>();
+        assert_send_sync::<ForgeCapabilities>();
+        assert_send_sync::<EngineStateSnapshot>();
+        assert_send_sync::<ActionReport>();
+        assert_send_sync::<ConfigCheck>();
+        assert_send_sync::<DeviceFlowSession>();
+        assert_send_sync::<DeviceFlowPollResult>();
+        assert_send_sync::<LifecycleState>();
+        assert_send_sync::<CancellationToken>();
+        assert_send::<EngineBuilder>();
+        assert_send::<EventSubscription>();
+        assert_send::<ProgressSubscription>();
+    }
+
+    #[tokio::test]
+    async fn ephemeral_lifecycle_and_without_default_adapters_work() {
+        let engine = Engine::builder()
+            .config(EngineConfig::ephemeral())
+            .without_default_adapters()
+            .build()
+            .expect("build ephemeral");
+
+        assert_eq!(engine.lifecycle_state(), LifecycleState::Created);
+        assert_eq!(engine.credential_backend_name(), "in-memory");
+        assert_eq!(engine.capabilities().providers().len(), 0);
+
+        engine.start().await.expect("start");
+        assert_eq!(engine.lifecycle_state(), LifecycleState::Running);
+        assert!(engine.is_running());
+
+        engine.shutdown().await.expect("shutdown");
+        assert_eq!(engine.lifecycle_state(), LifecycleState::ShutDown);
+        assert!(!engine.is_running());
+
+        let err = engine
+            .start()
+            .await
+            .expect_err("cannot restart after shutdown");
+        assert_eq!(err.kind(), ErrorKind::NotRunning);
+    }
 }
