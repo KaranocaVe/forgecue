@@ -70,37 +70,100 @@ public struct InboxBannerStack: View {
     @Bindable var store: AppStore
     let language: AppLanguage
     var includeSso: Bool = true
+    var compact: Bool = false
 
-    public init(store: AppStore, language: AppLanguage, includeSso: Bool = true) {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    public init(
+        store: AppStore,
+        language: AppLanguage,
+        includeSso: Bool = true,
+        compact: Bool = false
+    ) {
         self.store = store
         self.language = language
         self.includeSso = includeSso
+        self.compact = compact
     }
 
     public var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             if includeSso && store.needsSsoBanner {
-                ContextualCapsuleBanner(
-                    symbolName: "lock.shield.fill",
+                compactBannerRow(
+                    symbol: "lock.shield.fill",
                     tint: .orange,
                     message: L10n.t("banner.sso_required", language: language),
                     actionTitle: L10n.t("settings.pane.accounts", language: language),
                     onAction: { store.openSettings(pane: .accounts) },
-                    onDismiss: { store.dismissedSsoBanner = true },
-                    dismissLabel: L10n.t("action.dismiss", language: language)
+                    onDismiss: { store.dismissedSsoBanner = true }
                 )
             }
 
             if let err = store.lastErrorMessage {
-                ContextualCapsuleBanner(
-                    symbolName: "exclamationmark.triangle.fill",
+                compactBannerRow(
+                    symbol: "exclamationmark.triangle.fill",
                     tint: .red,
                     message: err,
-                    onDismiss: { store.lastErrorMessage = nil },
-                    dismissLabel: L10n.t("action.dismiss", language: language)
+                    actionTitle: nil,
+                    onAction: nil,
+                    onDismiss: { store.lastErrorMessage = nil }
                 )
             }
         }
+    }
+
+    private func compactBannerRow(
+        symbol: String,
+        tint: Color,
+        message: String,
+        actionTitle: String?,
+        onAction: (() -> Void)?,
+        onDismiss: @escaping () -> Void
+    ) -> some View {
+        let increased = (contrast == .increased)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+
+        return HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(colorScheme == .light ? tint.mix(with: .black, by: 0.12) : tint)
+
+            Text(message)
+                .font(compact ? .callout : .callout.weight(.medium))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+
+            Spacer(minLength: 4)
+
+            if let actionTitle, let onAction {
+                Button(actionTitle, action: onAction)
+                    .controlSize(.small)
+            }
+
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.t("action.dismiss", language: language))
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 8)
+        .padding(.vertical, 7)
+        .background(
+            tint.opacity(colorScheme == .dark ? 0.16 : 0.11),
+            in: shape
+        )
+        .overlay(
+            shape.strokeBorder(
+                tint.opacity(increased ? 0.65 : 0.28),
+                lineWidth: increased ? 1 : 0.5
+            )
+        )
     }
 }
 
@@ -190,28 +253,36 @@ public struct InboxEmptyStateView: View {
     }
 }
 
-/// Shared bottom transient confirmation strip (e.g., "Link copied", "Configuration reloaded").
-public struct TransientStatusStrip: View {
+/// Shared floating transient toast pill (e.g., "Link copied", "Configuration reloaded").
+public struct TransientToastPill: View {
     let message: String
+
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(message: String) {
         self.message = message
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            Divider()
-                .opacity(0.6)
-            HStack(spacing: 6) {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-                Text(message)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Spacer()
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
+        HStack(spacing: 6) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(.green)
+            Text(message)
+                .font(.callout.weight(.medium))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(
+                    Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.10),
+                    lineWidth: 0.5
+                )
+        )
+        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.10), radius: 6, x: 0, y: 2)
     }
 }

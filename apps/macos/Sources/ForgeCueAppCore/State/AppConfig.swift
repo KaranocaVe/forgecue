@@ -104,7 +104,7 @@ public struct UiPreferencesModel: Codable, Equatable, Sendable {
     public var designLanguage: String = "glass"
     public var theme: String = "SYSTEM"
     public var increaseContrast: Bool = false
-    public var showStatusIconColors: Bool = false
+    public var showStatusIconColors: Bool = true
     public var zoomPercentage: Int = 100
     public var showAccountHeader: Bool = false
     public var wrapNotificationTitle: Bool = false
@@ -121,7 +121,7 @@ public struct UiPreferencesModel: Codable, Equatable, Sendable {
         designLanguage = try c.decodeIfPresent(String.self, forKey: .designLanguage) ?? "glass"
         theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? "SYSTEM"
         increaseContrast = try c.decodeIfPresent(Bool.self, forKey: .increaseContrast) ?? false
-        showStatusIconColors = try c.decodeIfPresent(Bool.self, forKey: .showStatusIconColors) ?? false
+        showStatusIconColors = try c.decodeIfPresent(Bool.self, forKey: .showStatusIconColors) ?? true
         zoomPercentage = try c.decodeIfPresent(Int.self, forKey: .zoomPercentage) ?? 100
         showAccountHeader = try c.decodeIfPresent(Bool.self, forKey: .showAccountHeader) ?? false
         wrapNotificationTitle = try c.decodeIfPresent(Bool.self, forKey: .wrapNotificationTitle) ?? false

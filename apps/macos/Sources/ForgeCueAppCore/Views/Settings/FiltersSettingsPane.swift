@@ -1,6 +1,9 @@
 import SwiftUI
 
-/// Portable & device-local notification filters pane (8 Gitify filter dimensions + local accounts).
+/// Portable & device-local notification filter rules pane (full 8-dimension Gitify parity).
+///
+/// Organizes secondary facet dimensions into clean collapsible `DisclosureGroup` rows
+/// with active-count badges so the pane stays serene instead of presenting a 45-checkbox wall.
 public struct FiltersSettingsPane: View {
     @Bindable var store: AppStore
     @State private var includeTokenInput = ""
@@ -71,86 +74,128 @@ public struct FiltersSettingsPane: View {
             }
             .disabled(readOnly)
 
-            Section(L10n.t("filters.user_types", language: lang)) {
-                filterToggleGrid(
-                    values: ["User", "Bot", "Organization", "other"],
-                    selected: store.config.filters.userTypes,
-                    counts: store.facetCounts.userTypes,
-                    labelFor: { L10n.userTypeLabel($0, language: lang) },
-                    keyPath: \.filters.userTypes
-                )
-            }
-            .disabled(readOnly)
+            Section(L10n.t("settings.filters.advanced_facets", language: lang)) {
+                facetDisclosure(
+                    title: L10n.t("filters.user_types", language: lang),
+                    selectedCount: store.config.filters.userTypes.count
+                ) {
+                    filterToggleGrid(
+                        values: ["User", "Bot", "Organization", "other"],
+                        selected: store.config.filters.userTypes,
+                        counts: store.facetCounts.userTypes,
+                        labelFor: { L10n.userTypeLabel($0, language: lang) },
+                        keyPath: \.filters.userTypes
+                    )
+                }
 
-            Section(L10n.t("filters.states", language: lang)) {
-                filterToggleGrid(
-                    values: ["open", "closed", "merged", "draft", "other"],
-                    selected: store.config.filters.states,
-                    counts: store.facetCounts.states,
-                    labelFor: { L10n.stateLabel($0, language: lang) },
-                    keyPath: \.filters.states
-                )
-            }
-            .disabled(readOnly)
+                facetDisclosure(
+                    title: L10n.t("filters.states", language: lang),
+                    selectedCount: store.config.filters.states.count
+                ) {
+                    filterToggleGrid(
+                        values: ["open", "closed", "merged", "draft", "other"],
+                        selected: store.config.filters.states,
+                        counts: store.facetCounts.states,
+                        labelFor: { L10n.stateLabel($0, language: lang) },
+                        keyPath: \.filters.states
+                    )
+                }
 
-            Section(L10n.t("filters.issue_statuses", language: lang)) {
-                filterToggleGrid(
-                    values: ["backlog", "todo", "in_progress", "in_review", "done", "not_planned", "duplicate", "other"],
-                    selected: store.config.filters.issueStatuses,
-                    counts: store.facetCounts.issueStatuses,
-                    labelFor: { L10n.issueStatusLabel($0, language: lang) },
-                    keyPath: \.filters.issueStatuses
-                )
-            }
-            .disabled(readOnly)
+                facetDisclosure(
+                    title: L10n.t("filters.review_requests", language: lang),
+                    selectedCount: store.config.filters.reviewRequestTypes.count
+                ) {
+                    filterToggleGrid(
+                        values: ["direct", "team", "other"],
+                        selected: store.config.filters.reviewRequestTypes,
+                        counts: store.facetCounts.reviewRequestTypes,
+                        labelFor: { L10n.reviewRequestLabel($0, language: lang) },
+                        keyPath: \.filters.reviewRequestTypes
+                    )
+                }
 
-            Section(L10n.t("filters.review_requests", language: lang)) {
-                filterToggleGrid(
-                    values: ["direct", "team", "other"],
-                    selected: store.config.filters.reviewRequestTypes,
-                    counts: store.facetCounts.reviewRequestTypes,
-                    labelFor: { L10n.reviewRequestLabel($0, language: lang) },
-                    keyPath: \.filters.reviewRequestTypes
-                )
-            }
-            .disabled(readOnly)
+                facetDisclosure(
+                    title: L10n.t("filters.issue_statuses", language: lang),
+                    selectedCount: store.config.filters.issueStatuses.count
+                ) {
+                    filterToggleGrid(
+                        values: ["backlog", "todo", "in_progress", "in_review", "done", "not_planned", "duplicate", "other"],
+                        selected: store.config.filters.issueStatuses,
+                        counts: store.facetCounts.issueStatuses,
+                        labelFor: { L10n.issueStatusLabel($0, language: lang) },
+                        keyPath: \.filters.issueStatuses
+                    )
+                }
 
-            Section(L10n.t("filters.subject_types", language: lang)) {
-                filterToggleGrid(
-                    values: [
-                        "Issue", "PullRequest", "Discussion", "Release", "Commit",
-                        "CheckSuite", "WorkflowRun", "AgentSessionThread",
-                        "RepositoryAdvisory", "RepositoryDependabotAlertsThread",
-                        "RepositoryInvitation", "RepositoryVulnerabilityAlert",
-                        "GitLabTodo", "BitbucketNotification", "Other",
-                    ],
-                    selected: store.config.filters.subjectTypes,
-                    counts: store.facetCounts.subjectTypes,
-                    labelFor: { L10n.subjectTypeLabel($0, language: lang) },
-                    keyPath: \.filters.subjectTypes
-                )
-            }
-            .disabled(readOnly)
+                facetDisclosure(
+                    title: L10n.t("filters.subject_types", language: lang),
+                    selectedCount: store.config.filters.subjectTypes.count
+                ) {
+                    filterToggleGrid(
+                        values: [
+                            "Issue", "PullRequest", "Discussion", "Release", "Commit",
+                            "CheckSuite", "WorkflowRun", "AgentSessionThread",
+                            "RepositoryAdvisory", "RepositoryDependabotAlertsThread",
+                            "RepositoryInvitation", "RepositoryVulnerabilityAlert",
+                            "GitLabTodo", "BitbucketNotification", "Other",
+                        ],
+                        selected: store.config.filters.subjectTypes,
+                        counts: store.facetCounts.subjectTypes,
+                        labelFor: { L10n.subjectTypeLabel($0, language: lang) },
+                        keyPath: \.filters.subjectTypes
+                    )
+                }
 
-            Section(L10n.t("filters.reasons", language: lang)) {
-                filterToggleGrid(
-                    values: [
-                        "review_requested", "mention", "assign", "author", "comment",
-                        "ci_activity", "security_alert", "approval_requested", "subscribed",
-                        "team_mention", "state_change", "invitation", "manual",
-                        "agent_session_finished", "member_feature_requested",
-                        "security_advisory_credit", "other",
-                    ],
-                    selected: store.config.filters.reasons,
-                    counts: store.facetCounts.reasons,
-                    labelFor: { L10n.reasonTitle($0, language: lang) },
-                    keyPath: \.filters.reasons
-                )
+                facetDisclosure(
+                    title: L10n.t("filters.reasons", language: lang),
+                    selectedCount: store.config.filters.reasons.count
+                ) {
+                    filterToggleGrid(
+                        values: [
+                            "review_requested", "mention", "assign", "author", "comment",
+                            "ci_activity", "security_alert", "approval_requested", "subscribed",
+                            "team_mention", "state_change", "invitation", "manual",
+                            "agent_session_finished", "member_feature_requested",
+                            "security_advisory_credit", "other",
+                        ],
+                        selected: store.config.filters.reasons,
+                        counts: store.facetCounts.reasons,
+                        labelFor: { L10n.reasonTitle($0, language: lang) },
+                        keyPath: \.filters.reasons
+                    )
+                }
             }
             .disabled(readOnly)
         }
         .formStyle(.grouped)
-        .frame(width: 580, height: 560)
+        .frame(width: 560)
+        .frame(minHeight: 500, idealHeight: 560)
+    }
+
+    private func facetDisclosure<Content: View>(
+        title: String,
+        selectedCount: Int,
+        @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        DisclosureGroup {
+            content()
+                .padding(.top, 6)
+                .padding(.bottom, 2)
+        } label: {
+            HStack {
+                Text(title)
+                    .font(.body)
+                Spacer()
+                if selectedCount > 0 {
+                    Text("\(selectedCount)")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 1.5)
+                        .background(Color.accentColor.opacity(0.14), in: Capsule())
+                }
+            }
+        }
     }
 
     private func tokenEditorRow(
@@ -224,7 +269,7 @@ public struct FiltersSettingsPane: View {
         keyPath: WritableKeyPath<AppConfigModel, [String]>
     ) -> some View {
         LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 155), spacing: 8, alignment: .leading)],
+            columns: [GridItem(.adaptive(minimum: 150), spacing: 8, alignment: .leading)],
             alignment: .leading,
             spacing: 6
         ) {

@@ -21,7 +21,6 @@ public struct AdvancedSettingsPane: View {
             }
 
             Section(L10n.t("settings.section.updates", language: lang)) {
-                // Tags strictly match Rust `AutomaticUpdates` enum: `default | enabled | disabled`.
                 Picker(L10n.t("settings.update_policy", language: lang), selection: Binding(
                     get: { store.config.platform.automaticUpdates },
                     set: { v in store.updateConfig { $0.platform.automaticUpdates = v } }
@@ -97,7 +96,8 @@ public struct AdvancedSettingsPane: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 580, height: 480)
+        .frame(width: 560)
+        .frame(minHeight: 460, idealHeight: 500)
         .alert(L10n.t("alert.full_reset.title", language: lang), isPresented: $confirmFullReset) {
             Button(L10n.t("action.cancel", language: lang), role: .cancel) {}
             Button(L10n.t("alert.full_reset.confirm", language: lang), role: .destructive) {

@@ -1,7 +1,15 @@
 import ForgeCueFFI
 import SwiftUI
 
-/// Full resizable pure SwiftUI 3-column Main Inbox Window modeled directly on macOS 27 Apple Mail.
+/// Redesigned pure SwiftUI 3-column Main Inbox Window modeled on macOS 26/27 Apple Mail.
+///
+/// Key Apple HIG corrections over v0.3.1:
+/// - Leading title + subtitle sit in their canonical position (no controls wedged before title).
+/// - Clean customizable `.toolbar(id:)` with 3 distinct logical groups and `.menuIndicator(.hidden)`
+///   (eliminating the 5-icon fused capsule and `••• v` double-caret).
+/// - Removed redundant neon-blue `MailCategoryPillBar` so the list scrolls cleanly underneath
+///   the floating Liquid Glass toolbar (`.scrollEdgeEffectStyle(.automatic)`).
+/// - Native single-line Sidebar rows without hard-coded accent colors breaking inactive-window dimming.
 public struct MainInboxView: View {
     @Bindable var store: AppStore
     @State private var isSearchPresented: Bool = false
@@ -15,7 +23,7 @@ public struct MainInboxView: View {
 
         NavigationSplitView {
             sidebar(lang: lang)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 280)
+                .navigationSplitViewColumnWidth(min: 200, ideal: 228, max: 280)
         } content: {
             contentColumn(lang: lang)
                 .navigationSplitViewColumnWidth(min: 320, ideal: 380, max: 520)
@@ -37,8 +45,8 @@ public struct MainInboxView: View {
             isSearchPresented = true
         }
         .toolbar {
-            // Group 1: Inbox Sync & Filter Controls
-            ToolbarItemGroup(placement: .navigation) {
+            // Group 1: Sync & Filter
+            ToolbarItemGroup(placement: .primaryAction) {
                 Button {
                     Task { await store.refreshNow(force: true) }
                 } label: {
@@ -56,12 +64,18 @@ public struct MainInboxView: View {
                             ? "line.3.horizontal.decrease.circle.fill"
                             : "line.3.horizontal.decrease"
                     )
-                    .foregroundStyle(store.hasActiveFilters ? Color.accentColor : Color.primary)
                 }
+                .menuIndicator(.hidden)
                 .help(L10n.t("nav.filters", language: lang))
             }
 
-            // Group 2: Selected Notification Triage Actions
+            #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+            }
+            #endif
+
+            // Group 2: Triage Actions (Selected Notification)
             ToolbarItemGroup(placement: .primaryAction) {
                 let selected = store.selectedNotification
                 let selectedAccount = selected.flatMap { store.account(for: $0.accountId) }
@@ -97,7 +111,7 @@ public struct MainInboxView: View {
             }
             #endif
 
-            // Group 3: Open / Copy Link
+            // Group 3: Canonical Open Action + Overflow More Menu
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
                     store.openSelectedNotification()
@@ -107,24 +121,14 @@ public struct MainInboxView: View {
                 .disabled(store.selectedNotification == nil)
                 .help(L10n.t("action.open_in_browser", language: lang))
 
-                Button {
-                    store.copySelectedNotificationLink()
-                } label: {
-                    Label(L10n.t("action.copy_link", language: lang), systemImage: "link")
-                }
-                .disabled(store.selectedNotification == nil)
-                .help(L10n.t("action.copy_link", language: lang))
-            }
-
-            #if compiler(>=6.2)
-            if #available(macOS 26.0, *) {
-                ToolbarSpacer(.fixed, placement: .primaryAction)
-            }
-            #endif
-
-            // Group 4: Overflow More Menu
-            ToolbarItem(placement: .primaryAction) {
                 Menu {
+                    Button {
+                        store.copySelectedNotificationLink()
+                    } label: {
+                        Label(L10n.t("action.copy_link", language: lang), systemImage: "link")
+                    }
+                    .disabled(store.selectedNotification == nil)
+
                     Button {
                         Task { await store.markAllRead() }
                     } label: {
@@ -156,6 +160,7 @@ public struct MainInboxView: View {
                 } label: {
                     Label(L10n.t("menu.more", language: lang), systemImage: "ellipsis")
                 }
+                .menuIndicator(.hidden)
                 .help(L10n.t("menu.more", language: lang))
             }
         }
@@ -178,7 +183,7 @@ public struct MainInboxView: View {
         }
     }
 
-    // MARK: - Window Title
+    // MARK: - Dynamic Window Title
 
     private func currentWindowTitle(lang: AppLanguage) -> String {
         switch store.sidebarSelection {
@@ -194,11 +199,11 @@ public struct MainInboxView: View {
         }
     }
 
-    // MARK: - Column 1: Whisper-Quiet Apple Mail Floating Sidebar
+    // MARK: - Column 1: Whisper-Quiet Native Floating Sidebar
 
     private func sidebar(lang: AppLanguage) -> some View {
         List(selection: $store.sidebarSelection) {
-            Section(L10n.t("sidebar.section.smart", language: lang)) {
+            Section(L10n.t("sidebar.section.favorites", language: lang)) {
                 Label(L10n.t("nav.inbox", language: lang), systemImage: "tray")
                     .badge(Int(store.snapshot.totalCount))
                     .tag(SidebarDestination.inbox)
@@ -207,14 +212,9 @@ public struct MainInboxView: View {
                     .badge(Int(store.snapshot.unreadCount))
                     .tag(SidebarDestination.unread)
 
-                Label {
-                    Text(L10n.t("sidebar.review_requests", language: lang))
-                } icon: {
-                    Image(systemName: "arrow.triangle.pull")
-                        .foregroundStyle(.orange)
-                }
-                .badge(store.reviewRequestsCount)
-                .tag(SidebarDestination.reviewRequests)
+                Label(L10n.t("sidebar.review_requests", language: lang), systemImage: "arrow.triangle.pull")
+                    .badge(store.reviewRequestsCount)
+                    .tag(SidebarDestination.reviewRequests)
 
                 Label(L10n.t("sidebar.mentions", language: lang), systemImage: "at")
                     .badge(store.mentionsCount)
@@ -232,20 +232,17 @@ public struct MainInboxView: View {
                         let hasIssue = bucket?.error != nil || bucket?.ssoRequired == true
 
                         Label {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text("@\(account.login)")
-                                    .lineLimit(1)
-                                Text(PresentationMapping.displayHost(account.hostname))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
+                            Text("@\(account.login)")
+                                .lineLimit(1)
                         } icon: {
-                            Image(systemName: hasIssue
-                                ? "exclamationmark.triangle.fill"
-                                : PresentationMapping.forgeSymbol(account.forge))
-                                .foregroundStyle(hasIssue ? Color.orange : Color.accentColor)
+                            if hasIssue {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(.orange)
+                            } else {
+                                Image(systemName: PresentationMapping.forgeSymbol(account.forge))
+                            }
                         }
+                        .help("@\(account.login) · \(PresentationMapping.displayHost(account.hostname))")
                         .badge(bucket?.notifications.count ?? 0)
                         .tag(SidebarDestination.account(account.id))
                     }
@@ -267,31 +264,51 @@ public struct MainInboxView: View {
         .listStyle(.sidebar)
     }
 
-    // MARK: - Column 2: Apple Mail Category Bar + Notification List
+    // MARK: - Column 2: Pure Scroll-Under Notification List
 
     private func contentColumn(lang: AppLanguage) -> some View {
-        VStack(spacing: 0) {
-            if !store.snapshot.accounts.isEmpty && store.sidebarSelection == .inbox {
-                MailCategoryPillBar(selection: $store.activeCategory, language: lang)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 10)
-                    .padding(.bottom, 8)
-                Divider()
-                    .opacity(0.45)
-            }
-
-            if store.needsSsoBanner || store.lastErrorMessage != nil {
-                InboxBannerStack(store: store, language: lang)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-            }
-
+        ZStack(alignment: .bottom) {
             listBody(lang: lang)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if store.needsSsoBanner || store.lastErrorMessage != nil || store.activeFilterCount > 0 {
+                        VStack(spacing: 6) {
+                            if store.activeFilterCount > 0 {
+                                activeFilterRibbon(lang: lang)
+                            }
+                            if store.needsSsoBanner || store.lastErrorMessage != nil {
+                                InboxBannerStack(store: store, language: lang, compact: true)
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                    }
+                }
+                .forgeCueScrollEdge(.top)
 
             if let message = store.transientStatusMessage {
-                TransientStatusStrip(message: message)
+                TransientToastPill(message: message)
+                    .padding(.bottom, 14)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+    }
+
+    private func activeFilterRibbon(lang: AppLanguage) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                .foregroundStyle(Color.accentColor)
+            Text(L10n.f("filters.active_summary", language: lang, store.activeFilterCount))
+                .font(.callout.weight(.medium))
+                .foregroundStyle(.primary)
+            Spacer()
+            Button(L10n.t("filters.clear_all", language: lang)) {
+                store.clearAllFilters()
+            }
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.regularMaterial, in: Capsule())
     }
 
     @ViewBuilder
@@ -309,21 +326,19 @@ public struct MainInboxView: View {
                     ForEach(store.groupedVisibleSections) { section in
                         Section {
                             ForEach(section.notifications, id: \.compositeKey) { notif in
-                                NotificationRowView(
+                                MailNotificationRowView(
                                     store: store,
                                     notification: notif,
                                     account: store.account(for: notif.accountId),
                                     actionFailure: store.actionFailure(for: notif.compositeKey),
-                                    showInlineRepo: false,
-                                    isCompactPopover: false,
-                                    isSelected: store.selectedNotificationKey == notif.compositeKey
+                                    showInlineRepo: false
                                 )
                                 .tag(notif.compositeKey)
                             }
                         } header: {
                             HStack(spacing: 6) {
                                 Text(section.repoFullName)
-                                    .font(.subheadline.weight(.semibold))
+                                    .font(.callout.weight(.semibold))
                                     .foregroundStyle(.secondary)
                                 Spacer()
                                 Text("\(section.notifications.count)")
@@ -335,21 +350,18 @@ public struct MainInboxView: View {
                     }
                 } else {
                     ForEach(store.visibleNotifications, id: \.compositeKey) { notif in
-                        NotificationRowView(
+                        MailNotificationRowView(
                             store: store,
                             notification: notif,
                             account: store.account(for: notif.accountId),
                             actionFailure: store.actionFailure(for: notif.compositeKey),
-                            showInlineRepo: true,
-                            isCompactPopover: false,
-                            isSelected: store.selectedNotificationKey == notif.compositeKey
+                            showInlineRepo: true
                         )
                         .tag(notif.compositeKey)
                     }
                 }
             }
             .listStyle(.inset)
-            .forgeCueScrollEdgeTop()
             .onKeyPress(.return) {
                 if store.selectedNotification != nil {
                     store.openSelectedNotification()

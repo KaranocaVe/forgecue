@@ -53,13 +53,13 @@ struct ForgeCueApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        // Scene 2: Full Resizable 3-Column Inbox Window
-        Window(L10n.t("app.name", language: store.effectiveLanguage), id: "inbox") {
+        // Scene 2: Full Resizable 3-Column Inbox Window (titled by view, never app name per `toolbars.md`)
+        Window(L10n.t("nav.inbox", language: store.effectiveLanguage), id: "inbox") {
             SceneActionBinder(store: store) {
                 MainInboxView(store: store)
             }
         }
-        .defaultSize(width: 1120, height: 700)
+        .defaultSize(width: 1160, height: 720)
         .windowToolbarStyle(.unified)
         .commands {
             ForgeCueCommands(

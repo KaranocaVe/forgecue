@@ -72,7 +72,18 @@ public final class AppStore {
             }
         }
     }
-    public var selectedSettingsPane: SettingsPane = .general
+    public var selectedSettingsPane: SettingsPane = {
+        if let raw = UserDefaults.standard.string(forKey: "forgecue.settings.selectedPane"),
+           let pane = SettingsPane(rawValue: raw)
+        {
+            return pane
+        }
+        return .general
+    }() {
+        didSet {
+            UserDefaults.standard.set(selectedSettingsPane.rawValue, forKey: "forgecue.settings.selectedPane")
+        }
+    }
     public var selectedNotificationKey: String?
     public var expandedPopoverNotificationKey: String?
     public var popoverSelectedKey: String?

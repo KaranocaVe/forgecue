@@ -206,7 +206,7 @@ impl Default for UiPreferences {
             design_language: DesignLanguage::Glass,
             theme: Theme::System,
             increase_contrast: false,
-            show_status_icon_colors: false,
+            show_status_icon_colors: true,
             zoom_percentage: 100,
             show_account_header: false,
             wrap_notification_title: false,

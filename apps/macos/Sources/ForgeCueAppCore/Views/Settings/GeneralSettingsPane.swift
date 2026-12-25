@@ -108,6 +108,7 @@ public struct GeneralSettingsPane: View {
             .disabled(readOnly)
         }
         .formStyle(.grouped)
-        .frame(width: 580, height: 500)
+        .frame(width: 560)
+        .frame(minHeight: 520, idealHeight: 560)
     }
 }

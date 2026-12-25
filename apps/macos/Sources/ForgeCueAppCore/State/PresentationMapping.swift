@@ -168,15 +168,13 @@ public enum PresentationMapping {
             return "tag.fill"
         case "Commit":
             return "point.topleft.down.to.point.bottomright.curvepath"
-        case "CheckSuite":
+        case "CheckSuite", "WorkflowRun":
             switch st {
             case "success": return "checkmark.seal.fill"
-            case "failure": return "xmark.seal.fill"
+            case "failure", "timed_out", "action_required": return "xmark.seal.fill"
             case "cancelled", "skipped": return "stop.circle"
-            default: return "gearshape.2"
+            default: return subjectType == "WorkflowRun" ? "play.circle.fill" : "gearshape.2"
             }
-        case "WorkflowRun":
-            return "play.circle.fill"
         case "AgentSessionThread":
             return "sparkles"
         case "RepositoryVulnerabilityAlert", "RepositoryDependabotAlertsThread", "RepositoryAdvisory":
@@ -226,16 +224,17 @@ public enum PresentationMapping {
             }
         case "Release":
             return .blue
-        case "CheckSuite":
+        case "CheckSuite", "WorkflowRun":
             switch st {
             case "success": return .green
-            case "failure": return .red
+            case "failure", "timed_out", "action_required": return .red
+            case "cancelled", "skipped": return .secondary
             default: return .orange
             }
-        case "WorkflowRun":
-            return .blue
         case "AgentSessionThread":
             return .indigo
+        case "RepositoryInvitation":
+            return .blue
         case "RepositoryVulnerabilityAlert", "RepositoryDependabotAlertsThread", "RepositoryAdvisory":
             return .orange
         default:
@@ -311,6 +310,26 @@ public enum PresentationMapping {
             return "\(a)\(b)".uppercased()
         }
         return String(cleaned.prefix(2)).uppercased()
+    }
+
+    /// Ultra-compact Linear/Apple-Mail style relative timestamp (`now`, `4m`, `8h`, `3d`, `2w`)
+    /// so trailing row columns stay narrow and scannable without `"8 hr. ago"` bloat.
+    public static func compactRelativeTime(fromEpochMs epochMs: Int64, language: AppLanguage, now: Date = Date()) -> String {
+        let elapsed = max(0, Int(now.timeIntervalSince1970 - Double(epochMs) / 1000.0))
+        let zh = (language == .simplifiedChinese)
+        if elapsed < 60 { return zh ? "刚刚" : "now" }
+        let mins = elapsed / 60
+        if mins < 60 { return zh ? "\(mins)分" : "\(mins)m" }
+        let hours = mins / 60
+        if hours < 24 { return zh ? "\(hours)时" : "\(hours)h" }
+        let days = hours / 24
+        if days < 14 { return zh ? "\(days)天" : "\(days)d" }
+        let weeks = days / 7
+        if weeks < 8 { return zh ? "\(weeks)周" : "\(weeks)w" }
+        let months = max(1, days / 30)
+        if months < 12 { return zh ? "\(months)月" : "\(months)mo" }
+        let years = max(1, days / 365)
+        return zh ? "\(years)年" : "\(years)y"
     }
 
     /// Zero-parse localized abbreviated relative time from Rust Unix epoch milliseconds.

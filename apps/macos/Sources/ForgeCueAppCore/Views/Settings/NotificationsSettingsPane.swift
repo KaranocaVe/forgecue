@@ -126,7 +126,8 @@ public struct NotificationsSettingsPane: View {
             .disabled(readOnly)
         }
         .formStyle(.grouped)
-        .frame(width: 580, height: 560)
+        .frame(width: 560)
+        .frame(minHeight: 520, idealHeight: 580)
         .onChange(of: store.config.platform.notificationVolume) { _, newValue in
             if !isDraggingVolume {
                 draftVolume = Double(newValue)

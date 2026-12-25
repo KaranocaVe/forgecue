@@ -138,10 +138,17 @@ struct ForgeCueAppTests {
         #expect(PresentationMapping.formattedShortcut("CommandOrControl+Shift+G") == "⇧⌘G")
         #expect(PresentationMapping.formattedShortcut("Control+Option+Shift+Command+K") == "⌃⌥⇧⌘K")
 
-        // Epoch-ms date formatting produces non-empty localized output without ISO parsing
-        let nowMs = Int64(Date().timeIntervalSince1970 * 1000) - 120_000
-        #expect(!PresentationMapping.relativeTime(fromEpochMs: nowMs, language: .english).isEmpty)
-        #expect(!PresentationMapping.formattedDateTime(fromEpochMs: nowMs, language: .simplifiedChinese).isEmpty)
+        // Epoch-ms & compact relative date formatting produce crisp output without ISO parsing
+        let now = Date()
+        let twoMinsAgoMs = Int64((now.timeIntervalSince1970 - 120) * 1000)
+        let eightHoursAgoMs = Int64((now.timeIntervalSince1970 - 8 * 3600) * 1000)
+        #expect(PresentationMapping.compactRelativeTime(fromEpochMs: twoMinsAgoMs, language: .english, now: now) == "2m")
+        #expect(PresentationMapping.compactRelativeTime(fromEpochMs: eightHoursAgoMs, language: .english, now: now) == "8h")
+        #expect(PresentationMapping.compactRelativeTime(fromEpochMs: eightHoursAgoMs, language: .simplifiedChinese, now: now) == "8时")
+        #expect(!PresentationMapping.relativeTime(fromEpochMs: twoMinsAgoMs, language: .english).isEmpty)
+        #expect(!PresentationMapping.formattedDateTime(fromEpochMs: twoMinsAgoMs, language: .simplifiedChinese).isEmpty)
+        #expect(PresentationMapping.subjectSymbol(subjectType: "WorkflowRun", state: "failure") == "xmark.seal.fill")
+        #expect(PresentationMapping.subjectColor(subjectType: "WorkflowRun", state: "failure", monochrome: false) == .red)
     }
 
     @Test("GlobalHotKeyManager parses modifiers case-insensitively and rejects unmodified keys")
@@ -156,7 +163,7 @@ struct ForgeCueAppTests {
     @Test("AppConfigModel decodes partial JSON resiliently, preserves $schema, and matches Rust defaults")
     func resilientConfigRoundTrip() {
         var cfg = AppConfigModel()
-        #expect(cfg.ui.showStatusIconColors == false)
+        #expect(cfg.ui.showStatusIconColors == true)
         cfg.schema = "https://forgecue.dev/schema/v1.json"
         cfg.settings.participating = true
         cfg.ui.language = "zh-Hans"

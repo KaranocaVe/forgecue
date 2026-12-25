@@ -1,10 +1,11 @@
 import ForgeCueFFI
 import SwiftUI
 
-/// Pure SwiftUI macOS Settings Window (`Settings` scene with `TabView`).
+/// Native macOS Settings window with `TabView` as the direct root view (`settings.md › Desktop (macOS)`).
 ///
-/// Surfaces errors and transient confirmation strips across all panes so configuration
-/// reloads, Gitify imports, and validation feedback are always visible.
+/// Using SwiftUI's modern `Tab` API directly at root lets AppKit's `NSTabViewController`
+/// manage the Liquid Glass top tab bar, pane-synced window titles, and smooth height
+/// transitions without ever clipping bottom cards.
 public struct SettingsWindowView: View {
     @Bindable var store: AppStore
 
@@ -15,48 +16,58 @@ public struct SettingsWindowView: View {
     public var body: some View {
         let lang = store.effectiveLanguage
 
-        VStack(spacing: 0) {
-            if store.lastErrorMessage != nil {
-                InboxBannerStack(store: store, language: lang, includeSso: false)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 10)
-            }
-
-            TabView(selection: $store.selectedSettingsPane) {
+        TabView(selection: $store.selectedSettingsPane) {
+            Tab(
+                SettingsPane.general.title(language: lang),
+                systemImage: SettingsPane.general.symbolName,
+                value: SettingsPane.general
+            ) {
                 GeneralSettingsPane(store: store)
-                    .tabItem {
-                        Label(SettingsPane.general.title(language: lang), systemImage: SettingsPane.general.symbolName)
-                    }
-                    .tag(SettingsPane.general)
+            }
 
+            Tab(
+                SettingsPane.notifications.title(language: lang),
+                systemImage: SettingsPane.notifications.symbolName,
+                value: SettingsPane.notifications
+            ) {
                 NotificationsSettingsPane(store: store)
-                    .tabItem {
-                        Label(SettingsPane.notifications.title(language: lang), systemImage: SettingsPane.notifications.symbolName)
-                    }
-                    .tag(SettingsPane.notifications)
+            }
 
+            Tab(
+                SettingsPane.filters.title(language: lang),
+                systemImage: SettingsPane.filters.symbolName,
+                value: SettingsPane.filters
+            ) {
                 FiltersSettingsPane(store: store)
-                    .tabItem {
-                        Label(SettingsPane.filters.title(language: lang), systemImage: SettingsPane.filters.symbolName)
-                    }
-                    .tag(SettingsPane.filters)
+            }
 
+            Tab(
+                SettingsPane.accounts.title(language: lang),
+                systemImage: SettingsPane.accounts.symbolName,
+                value: SettingsPane.accounts
+            ) {
                 AccountsSettingsView(store: store)
-                    .tabItem {
-                        Label(SettingsPane.accounts.title(language: lang), systemImage: SettingsPane.accounts.symbolName)
-                    }
-                    .tag(SettingsPane.accounts)
+            }
 
+            Tab(
+                SettingsPane.advanced.title(language: lang),
+                systemImage: SettingsPane.advanced.symbolName,
+                value: SettingsPane.advanced
+            ) {
                 AdvancedSettingsPane(store: store)
-                    .tabItem {
-                        Label(SettingsPane.advanced.title(language: lang), systemImage: SettingsPane.advanced.symbolName)
-                    }
-                    .tag(SettingsPane.advanced)
             }
-
-            if let message = store.transientStatusMessage {
-                TransientStatusStrip(message: message)
+        }
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 8) {
+                if store.lastErrorMessage != nil {
+                    InboxBannerStack(store: store, language: lang, includeSso: false, compact: true)
+                        .padding(.horizontal, 16)
+                }
+                if let message = store.transientStatusMessage {
+                    TransientToastPill(message: message)
+                }
             }
+            .padding(.bottom, 14)
         }
         .sheet(
             isPresented: Binding(

@@ -1,13 +1,13 @@
 import ForgeCueFFI
 import SwiftUI
 
-/// Serene macOS 27 modal sheet for enrolling a GitHub, GitLab, Gitea/Forgejo, or Bitbucket account.
+/// Serene macOS 26/27 modal sheet for enrolling a GitHub, GitLab, Gitea/Forgejo, or Bitbucket account.
 public struct AddAccountSheet: View {
     @Bindable var store: AppStore
     @Environment(\.dismiss) private var dismiss
 
     @State private var selectedForge: String
-    @State private var githubMethod: String = "pat" // "pat" | "device" | "cli"
+    @State private var githubMethod: String = "pat"
     @State private var hostname: String
     @State private var token: String = ""
     @State private var email: String = ""
@@ -38,7 +38,6 @@ public struct AddAccountSheet: View {
         let displayedError = errorMessage ?? store.deviceFlowErrorMessage
 
         VStack(spacing: 0) {
-            // Serene Apple Sign-In header
             VStack(spacing: 10) {
                 CategoryIconBadge(
                     symbolName: PresentationMapping.forgeSymbol(selectedForge),
@@ -124,7 +123,6 @@ public struct AddAccountSheet: View {
 
             Divider()
 
-            // Standard macOS sheet footer: Cancel (Esc) + single prominent CTA (Return)
             HStack {
                 Button(L10n.t("action.cancel", language: lang), role: .cancel) {
                     pendingTask?.cancel()
