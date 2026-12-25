@@ -32,6 +32,11 @@ public sealed partial class SettingsPage : Page
         PopulateAll();
     }
 
+    public void RefreshLocalizedView()
+    {
+        PopulateAll();
+    }
+
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
@@ -66,12 +71,189 @@ public sealed partial class SettingsPage : Page
         }
     }
 
+    private void ApplyLocalization()
+    {
+        if (_controller is null) return;
+        LocalizationService loc = _controller.Loc;
+
+        string onText = loc.Get("Toggle_On");
+        string offText = loc.Get("Toggle_Off");
+
+        // Header & SelectorBar tabs
+        SettingsHeaderText.Text = loc.Get("Settings_Title");
+        GeneralTabItem.Text = loc.Get("Settings_General");
+        NotificationsTabItem.Text = loc.Get("Settings_Notifications");
+        FiltersTabItem.Text = loc.Get("Settings_Filters");
+        AccountsTabItem.Text = loc.Get("Settings_Accounts");
+        AdvancedTabItem.Text = loc.Get("Settings_Advanced");
+
+        // General section
+        SecAppearanceText.Text = loc.Get("Settings_Sec_Appearance");
+        ThemeSettingsCard.Header = loc.Get("Settings_Theme_Header");
+        ThemeSettingsCard.Description = loc.Get("Settings_Theme_Desc");
+        ThemeSystemItem.Content = loc.Get("Theme_System");
+        ThemeLightItem.Content = loc.Get("Theme_Light");
+        ThemeDarkItem.Content = loc.Get("Theme_Dark");
+        ThemeDarkDimmedItem.Content = loc.Get("Theme_DarkDimmed");
+
+        LanguageSettingsCard.Header = loc.Get("Settings_Lang_Header");
+        LanguageSettingsCard.Description = loc.Get("Settings_Lang_Desc");
+        LangSystemItem.Content = loc.Get("Lang_System");
+
+        StartupSettingsCard.Header = loc.Get("Settings_Startup_Header");
+        StartupSettingsCard.Description = loc.Get("Settings_Startup_Desc");
+
+        SecInboxSyncText.Text = loc.Get("Settings_Sec_InboxSync");
+        GroupBySettingsCard.Header = loc.Get("Settings_GroupBy_Header");
+        GroupBySettingsCard.Description = loc.Get("Settings_GroupBy_Desc");
+        GroupRepoComboItem.Content = loc.Get("Group_Repository");
+        GroupDateComboItem.Content = loc.Get("Group_Date");
+        GroupAccountComboItem.Content = loc.Get("Group_Account");
+        GroupCategoryComboItem.Content = loc.Get("Group_Category");
+        GroupUrgencyComboItem.Content = loc.Get("Group_Urgency");
+
+        IntervalSettingsCard.Header = loc.Get("Settings_Interval_Header");
+        IntervalSettingsCard.Description = loc.Get("Settings_Interval_Desc");
+
+        OpenLinksSettingsCard.Header = loc.Get("Settings_OpenLinks_Header");
+        OpenLinksSettingsCard.Description = loc.Get("Settings_OpenLinks_Desc");
+        OpenLinksForegroundItem.Content = loc.Get("OpenLinks_Foreground");
+        OpenLinksBackgroundItem.Content = loc.Get("OpenLinks_Background");
+
+        SyncTriageExpander.Header = loc.Get("Settings_SyncTriage_Header");
+        SyncTriageExpander.Description = loc.Get("Settings_SyncTriage_Desc");
+        FetchAllCard.Header = loc.Get("Settings_FetchAll_Header");
+        FetchAllCard.Description = loc.Get("Settings_FetchAll_Desc");
+        DetailedEnrichmentCard.Header = loc.Get("Settings_Enrich_Header");
+        DetailedEnrichmentCard.Description = loc.Get("Settings_Enrich_Desc");
+        ParticipatingCard.Header = loc.Get("Settings_Participating_Header");
+        ParticipatingCard.Description = loc.Get("Settings_Participating_Desc");
+        FetchReadCard.Header = loc.Get("Settings_FetchRead_Header");
+        FetchReadCard.Description = loc.Get("Settings_FetchRead_Desc");
+        MarkDoneOnOpenCard.Header = loc.Get("Settings_MarkDoneOpen_Header");
+        MarkDoneOnOpenCard.Description = loc.Get("Settings_MarkDoneOpen_Desc");
+        MarkDoneOnUnsubCard.Header = loc.Get("Settings_MarkDoneUnsub_Header");
+        MarkDoneOnUnsubCard.Description = loc.Get("Settings_MarkDoneUnsub_Desc");
+        DelayStateCard.Header = loc.Get("Settings_DelayState_Header");
+        DelayStateCard.Description = loc.Get("Settings_DelayState_Desc");
+        WrapTitleCard.Header = loc.Get("Settings_WrapTitle_Header");
+        WrapTitleCard.Description = loc.Get("Settings_WrapTitle_Desc");
+
+        // About section
+        SecAboutText.Text = loc.Get("Settings_Sec_About");
+        AboutExpander.Header = loc.Get("Settings_About_Header");
+        AboutExpander.Description = loc.Get("Settings_About_Desc");
+        AboutVersionText.Text = loc.Get("Settings_About_Version");
+        AboutCoreCard.Header = loc.Get("Settings_About_CoreHeader");
+        AboutCoreCard.Description = loc.Get("Settings_About_CoreDesc");
+        try
+        {
+            AboutCoreVersionText.Text = $"v{ForgeCueClient.ContractVersion}";
+        }
+        catch
+        {
+            AboutCoreVersionText.Text = "v0.6.0";
+        }
+
+        // Notifications section
+        SecWinNotifText.Text = loc.Get("Settings_Sec_WinNotif");
+        ShowToastsCard.Header = loc.Get("Settings_ShowToasts_Header");
+        ShowToastsCard.Description = loc.Get("Settings_ShowToasts_Desc");
+        SoundExpander.Header = loc.Get("Settings_Sound_Header");
+        SoundExpander.Description = loc.Get("Settings_Sound_Desc");
+        VolumeCard.Header = loc.Get("Settings_Volume_Header");
+        TrayCountCard.Header = loc.Get("Settings_TrayCount_Header");
+        TrayCountCard.Description = loc.Get("Settings_TrayCount_Desc");
+        TrayAppearanceCard.Header = loc.Get("Settings_TrayAppearance_Header");
+        TrayAppearanceCard.Description = loc.Get("Settings_TrayAppearance_Desc");
+        TrayAutoItem.Content = loc.Get("TrayAppearance_Auto");
+        TrayLightItem.Content = loc.Get("Theme_Light");
+        TrayDarkItem.Content = loc.Get("Theme_Dark");
+        HotKeyExpander.Header = loc.Get("Settings_HotKey_Header");
+        HotKeyExpander.Description = loc.Get("Settings_HotKey_Desc");
+        HotKeyAccelCard.Header = loc.Get("Settings_HotKeyAccel_Header");
+        HotKeyAccelCard.Description = loc.Get("Settings_HotKeyAccel_Desc");
+        ApplyHotKeyButton.Content = loc.Get("Action_Apply");
+        KeepOnBlurCard.Header = loc.Get("Settings_KeepOnBlur_Header");
+        KeepOnBlurCard.Description = loc.Get("Settings_KeepOnBlur_Desc");
+
+        // Filters section
+        SecFiltersText.Text = loc.Get("Settings_Sec_Filters");
+        HideBotsCard.Header = loc.Get("Settings_HideBots_Header");
+        HideBotsCard.Description = loc.Get("Settings_HideBots_Desc");
+        IncludeTokensExpander.Header = loc.Get("Settings_IncludeTokens_Header");
+        IncludeTokensExpander.Description = loc.Get("Settings_IncludeTokens_Desc");
+        AddIncludeCard.Header = loc.Get("Settings_AddInclude_Header");
+        IncludeTokenInput.PlaceholderText = loc.Get("Settings_AddInclude_Placeholder");
+        AddIncludeButton.Content = loc.Get("Action_Add");
+        ActiveIncludeCard.Header = loc.Get("Settings_ActiveInclude_Header");
+        ExcludeTokensExpander.Header = loc.Get("Settings_ExcludeTokens_Header");
+        ExcludeTokensExpander.Description = loc.Get("Settings_ExcludeTokens_Desc");
+        AddExcludeCard.Header = loc.Get("Settings_AddExclude_Header");
+        ExcludeTokenInput.PlaceholderText = loc.Get("Settings_AddExclude_Placeholder");
+        AddExcludeButton.Content = loc.Get("Action_Add");
+        ActiveExcludeCard.Header = loc.Get("Settings_ActiveExclude_Header");
+
+        // Accounts section
+        SecAccountsText.Text = loc.Get("Settings_Sec_Accounts");
+        AccountsAddButtonText.Text = loc.Get("Nav_AddAccount");
+
+        // Advanced section
+        SecMaintenanceText.Text = loc.Get("Settings_Sec_Maintenance");
+        ConfigFileCard.Header = loc.Get("Settings_ConfigFile_Header");
+        ConfigFileCard.Description = loc.Get("Settings_ConfigFile_Desc");
+        ReloadConfigButton.Content = loc.Get("Action_Reload");
+        ConfigCheckCard.Header = loc.Get("Settings_ConfigCheck_Header");
+        ConfigCheckCard.Description = loc.Get("Settings_ConfigCheck_Desc");
+        RunConfigCheckButton.Content = loc.Get("Action_RunCheck");
+        ImportGitifyCard.Header = loc.Get("Settings_ImportGitify_Header");
+        ImportGitifyCard.Description = loc.Get("Settings_ImportGitify_Desc");
+        ImportGitifyButton.Content = loc.Get("Action_Import");
+        ResetForgeCueExpander.Header = loc.Get("Settings_Reset_Header");
+        ResetForgeCueExpander.Description = loc.Get("Settings_Reset_Desc");
+        ResetSettingsCard.Header = loc.Get("Settings_ResetSettings_Header");
+        ResetSettingsCard.Description = loc.Get("Settings_ResetSettings_Desc");
+        ResetSettingsButton.Content = loc.Get("Action_ResetSettings");
+        ResetConfigFileCard.Header = loc.Get("Settings_ResetConfig_Header");
+        ResetConfigFileCard.Description = loc.Get("Settings_ResetConfig_Desc");
+        ResetConfigFileButton.Content = loc.Get("Action_ResetConfigFile");
+        FullResetCard.Header = loc.Get("Settings_FullReset_Header");
+        FullResetCard.Description = loc.Get("Settings_FullReset_Desc");
+        FullResetButton.Content = loc.Get("Action_FullReset");
+
+        // Explicit localized On/Off labels on EVERY ToggleSwitch (prevents host OS locale bleed!)
+        ToggleSwitch[] allToggles =
+        [
+            LaunchAtLoginToggle,
+            FetchAllToggle,
+            DetailedEnrichmentToggle,
+            ParticipatingToggle,
+            FetchReadToggle,
+            MarkDoneOnOpenToggle,
+            MarkDoneOnUnsubscribeToggle,
+            DelayStateToggle,
+            WrapTitleToggle,
+            ShowToastsToggle,
+            PlaySoundToggle,
+            TrayCountToggle,
+            HotKeyEnabledToggle,
+            KeepOnBlurToggle,
+            HideBotsToggle,
+        ];
+        foreach (ToggleSwitch ts in allToggles)
+        {
+            ts.OnContent = onText;
+            ts.OffContent = offText;
+        }
+    }
+
     private void PopulateAll()
     {
         if (_controller is null) return;
         _loading = true;
         try
         {
+            ApplyLocalization();
             ForgeCueConfigDocument cfg = _controller.Config;
 
             SelectComboByTag(ThemeComboBox, cfg.Ui.Theme);
@@ -91,6 +273,8 @@ public sealed partial class SettingsPage : Page
             MarkDoneOnUnsubscribeToggle.IsOn = cfg.Settings.MarkAsDoneOnUnsubscribe;
             DelayStateToggle.IsOn = cfg.Settings.DelayNotificationState;
             WrapTitleToggle.IsOn = cfg.Ui.WrapNotificationTitle;
+
+            UpdateSyncTriageSummary(cfg);
 
             ShowToastsToggle.IsOn = cfg.Platform.ShowNotifications;
             PlaySoundToggle.IsOn = cfg.Platform.PlaySound;
@@ -121,6 +305,18 @@ public sealed partial class SettingsPage : Page
         }
     }
 
+    private void UpdateSyncTriageSummary(ForgeCueConfigDocument cfg)
+    {
+        if (_controller is null) return;
+        LocalizationService loc = _controller.Loc;
+        string onText = loc.Get("Toggle_On");
+        string offText = loc.Get("Toggle_Off");
+        SyncTriageSummaryText.Text = loc.Format(
+            "Settings_SyncTriage_SummaryOnOff",
+            cfg.Settings.DetailedNotifications ? onText : offText,
+            cfg.Settings.Participating ? onText : offText);
+    }
+
     private static void SelectComboByTag(ComboBox combo, string tag)
     {
         for (int i = 0; i < combo.Items.Count; i++)
@@ -142,11 +338,13 @@ public sealed partial class SettingsPage : Page
     private void RenderTokenChips(WrapPanel panel, List<string> tokens, bool isInclude)
     {
         panel.Children.Clear();
+        if (_controller is null) return;
+
         if (tokens.Count == 0)
         {
             panel.Children.Add(new TextBlock
             {
-                Text = "None configured",
+                Text = _controller.Loc.Get("Settings_TokensNone"),
                 Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
                 Opacity = 0.65,
             });
@@ -158,7 +356,7 @@ public sealed partial class SettingsPage : Page
             string captured = token;
             var btn = new Button
             {
-                Padding = new Thickness(8, 3, 6, 3),
+                Padding = new Thickness(10, 3, 8, 3),
                 CornerRadius = new CornerRadius(12),
                 Content = new StackPanel
                 {
@@ -166,8 +364,8 @@ public sealed partial class SettingsPage : Page
                     Spacing = 6,
                     Children =
                     {
-                        new TextBlock { Text = captured, FontSize = 12, VerticalAlignment = VerticalAlignment.Center },
-                        new FontIcon { Glyph = "\uE711", FontSize = 10, VerticalAlignment = VerticalAlignment.Center },
+                        new TextBlock { Text = captured, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center },
+                        new FontIcon { Glyph = "\uE711", FontSize = 12, VerticalAlignment = VerticalAlignment.Center },
                     },
                 },
             };
@@ -181,36 +379,41 @@ public sealed partial class SettingsPage : Page
         AccountsCardsPanel.Children.Clear();
         if (_controller is null) return;
 
+        LocalizationService loc = _controller.Loc;
+        string onText = loc.Get("Toggle_On");
+        string offText = loc.Get("Toggle_Off");
+
         List<CabiAccount> accounts = _controller.Snapshot.Accounts;
         AccountsSummaryText.Text = accounts.Count == 0
-            ? "No accounts connected yet."
-            : $"{accounts.Count} connected source(s) across {accounts.Select(a => a.Forge).Distinct().Count()} provider(s).";
+            ? loc.Get("Settings_Accounts_Empty")
+            : loc.Format("Settings_Accounts_Summary", accounts.Count, accounts.Select(a => a.Forge).Distinct().Count());
 
         foreach (CabiAccount acct in accounts)
         {
             CabiAccount captured = acct;
             string providerName = NotificationItemViewModel.FormatProviderName(acct.Forge);
-            string primaryTag = acct.IsPrimary ? " · Primary" : string.Empty;
+            string primaryTag = acct.IsPrimary ? loc.Get("Settings_Account_PrimaryTag") : string.Empty;
+            string cleanHost = FluentIconHelper.SanitizeHostnameForDisplay(acct.Hostname, acct.Forge);
             string scopeHint = string.Empty;
             if (acct.ScopeStatus.Applicable && (!acct.ScopeStatus.HasRequired || !acct.ScopeStatus.HasRecommended))
             {
                 var missing = acct.ScopeStatus.MissingRequired.Concat(acct.ScopeStatus.MissingRecommended).ToList();
                 string cliHint = acct.ScopeStatus.ExternallyManagedCli
-                    ? $" — Run: gh auth refresh -h {acct.Hostname} -s {string.Join(',', missing)}"
+                    ? $" — gh auth refresh -h {cleanHost} -s {string.Join(',', missing)}"
                     : string.Empty;
-                scopeHint = $" · Missing scopes: {string.Join(", ", missing)}{cliHint}";
+                scopeHint = $" · {string.Join(", ", missing)}{cliHint}";
             }
 
             var expander = new SettingsExpander
             {
                 Header = $"{providerName} — @{acct.Login}{primaryTag}",
-                Description = $"{acct.Hostname} · {acct.MethodCompact} · Done: {acct.Capabilities.DoneSemantics}{scopeHint}",
-                HeaderIcon = new FontIcon { Glyph = "\uE77B" },
-                IsExpanded = accounts.Count <= 3,
+                Description = $"{cleanHost} · {acct.MethodCompact}{scopeHint}",
+                HeaderIcon = FluentIconHelper.CreateProviderIconElement(acct.Forge, string.Empty),
+                IsExpanded = accounts.Count <= 2,
             };
 
             // Delivery policy: Include in Badge
-            var badgeToggle = new ToggleSwitch { IsOn = acct.IncludeInBadge };
+            var badgeToggle = new ToggleSwitch { IsOn = acct.IncludeInBadge, OnContent = onText, OffContent = offText };
             badgeToggle.Toggled += async (_, _) =>
             {
                 if (_loading) return;
@@ -218,12 +421,12 @@ public sealed partial class SettingsPage : Page
             };
             expander.Items.Add(new SettingsCard
             {
-                Header = "Include in unread badge count",
+                Header = loc.Get("Settings_Account_IncludeBadge"),
                 Content = badgeToggle,
             });
 
             // Delivery policy: OS Notifications
-            var notifyToggle = new ToggleSwitch { IsOn = acct.NotifyOs };
+            var notifyToggle = new ToggleSwitch { IsOn = acct.NotifyOs, OnContent = onText, OffContent = offText };
             notifyToggle.Toggled += async (_, _) =>
             {
                 if (_loading) return;
@@ -231,17 +434,17 @@ public sealed partial class SettingsPage : Page
             };
             expander.Items.Add(new SettingsCard
             {
-                Header = "Show Windows notifications",
+                Header = loc.Get("Settings_Account_ShowNotif"),
                 Content = notifyToggle,
             });
 
             // Delivery policy: Minimum Urgency
-            var urgencyCombo = new ComboBox { MinWidth = 150 };
-            urgencyCombo.Items.Add(new ComboBoxItem { Content = "Any urgency", Tag = "" });
-            urgencyCombo.Items.Add(new ComboBoxItem { Content = "Low+", Tag = "low" });
-            urgencyCombo.Items.Add(new ComboBoxItem { Content = "Normal+", Tag = "normal" });
-            urgencyCombo.Items.Add(new ComboBoxItem { Content = "High+", Tag = "high" });
-            urgencyCombo.Items.Add(new ComboBoxItem { Content = "Urgent only", Tag = "urgent" });
+            var urgencyCombo = new ComboBox { MinWidth = 160 };
+            urgencyCombo.Items.Add(new ComboBoxItem { Content = loc.Get("Urgency_Any"), Tag = "" });
+            urgencyCombo.Items.Add(new ComboBoxItem { Content = loc.Get("Urgency_LowPlus"), Tag = "low" });
+            urgencyCombo.Items.Add(new ComboBoxItem { Content = loc.Get("Urgency_NormalPlus"), Tag = "normal" });
+            urgencyCombo.Items.Add(new ComboBoxItem { Content = loc.Get("Urgency_HighPlus"), Tag = "high" });
+            urgencyCombo.Items.Add(new ComboBoxItem { Content = loc.Get("Urgency_UrgentOnly"), Tag = "urgent" });
             SelectComboByTag(urgencyCombo, acct.MinNotifyUrgency ?? string.Empty);
             urgencyCombo.SelectionChanged += async (_, _) =>
             {
@@ -255,7 +458,7 @@ public sealed partial class SettingsPage : Page
             };
             expander.Items.Add(new SettingsCard
             {
-                Header = "Minimum notification urgency",
+                Header = loc.Get("Settings_Account_MinUrgency"),
                 Content = urgencyCombo,
             });
 
@@ -264,7 +467,7 @@ public sealed partial class SettingsPage : Page
 
             if (!acct.IsPrimary)
             {
-                var setPrimaryBtn = new Button { Content = "Set Primary" };
+                var setPrimaryBtn = new Button { Content = loc.Get("Action_SetPrimary") };
                 setPrimaryBtn.Click += async (_, _) =>
                 {
                     await _controller.Client.SetPrimaryAccountAsync(captured.Id);
@@ -273,14 +476,14 @@ public sealed partial class SettingsPage : Page
                 actionPanel.Children.Add(setPrimaryBtn);
             }
 
-            var refreshMetaBtn = new Button { Content = "Refresh Metadata" };
+            var refreshMetaBtn = new Button { Content = loc.Get("Action_RefreshMetadata") };
             refreshMetaBtn.Click += async (_, _) =>
             {
                 try
                 {
                     await _controller.Client.RefreshAccountMetadataAsync(captured.Id);
                     _controller.ReloadFromEngine();
-                    ShowInfo(InfoBarSeverity.Success, "Account metadata refreshed.");
+                    ShowInfo(InfoBarSeverity.Success, loc.Get("Settings_Msg_MetaRefreshed"));
                 }
                 catch (Exception ex)
                 {
@@ -289,7 +492,7 @@ public sealed partial class SettingsPage : Page
             };
             actionPanel.Children.Add(refreshMetaBtn);
 
-            var resetPolicyBtn = new Button { Content = "Reset Policy" };
+            var resetPolicyBtn = new Button { Content = loc.Get("Action_ResetPolicy") };
             resetPolicyBtn.Click += async (_, _) =>
             {
                 await _controller.Client.ResetAccountDeliveryPolicyAsync(captured.Id);
@@ -302,13 +505,13 @@ public sealed partial class SettingsPage : Page
                 CabiAccountWebUrls urls = _controller.Client.GetAccountWebUrls(acct.Id);
                 if (!string.IsNullOrWhiteSpace(urls.Notifications))
                 {
-                    var webNotifBtn = new Button { Content = "Web Inbox" };
+                    var webNotifBtn = new Button { Content = loc.Get("Action_WebInbox") };
                     webNotifBtn.Click += (_, _) => AppStateController.OpenExternalUrl(urls.Notifications);
                     actionPanel.Children.Add(webNotifBtn);
                 }
                 if (!string.IsNullOrWhiteSpace(urls.Settings))
                 {
-                    var webSettingsBtn = new Button { Content = "Token Settings" };
+                    var webSettingsBtn = new Button { Content = loc.Get("Action_TokenSettings") };
                     webSettingsBtn.Click += (_, _) => AppStateController.OpenExternalUrl(urls.Settings);
                     actionPanel.Children.Add(webSettingsBtn);
                 }
@@ -318,7 +521,7 @@ public sealed partial class SettingsPage : Page
                 // Ignore if web URLs unavailable.
             }
 
-            var removeBtn = new Button { Content = "Remove" };
+            var removeBtn = new Button { Content = loc.Get("Action_Remove") };
             removeBtn.Click += async (_, _) =>
             {
                 await _controller.Client.RemoveAccountAsync(captured.Id);
@@ -328,7 +531,7 @@ public sealed partial class SettingsPage : Page
 
             expander.Items.Add(new SettingsCard
             {
-                Header = "Account actions & shortcuts",
+                Header = loc.Get("Settings_Account_Actions"),
                 Content = actionPanel,
             });
 
@@ -481,9 +684,10 @@ public sealed partial class SettingsPage : Page
 
     private void ApplyHotKey_Click(object sender, RoutedEventArgs e)
     {
+        if (_controller is null) return;
         string raw = HotKeyTextBox.Text.Trim();
         SaveCurrentConfig(cfg => cfg.Platform.OpenShortcut = raw);
-        ShowInfo(InfoBarSeverity.Success, $"Global shortcut updated to {raw}.");
+        ShowInfo(InfoBarSeverity.Success, _controller.Loc.Format("Settings_Msg_HotKeyUpdated", raw));
     }
 
     private void FilterToggle_Toggled(object sender, RoutedEventArgs e)
@@ -521,7 +725,7 @@ public sealed partial class SettingsPage : Page
             });
             input.Text = string.Empty;
             PopulateAll();
-            ShowInfo(InfoBarSeverity.Success, $"Added filter token '{canonical}'.");
+            ShowInfo(InfoBarSeverity.Success, _controller.Loc.Format("Settings_Msg_TokenAdded", canonical));
         }
         catch (ForgeCueException ex)
         {
@@ -549,7 +753,7 @@ public sealed partial class SettingsPage : Page
         if (_controller is null) return;
         _controller.Client.ReloadConfig();
         _controller.ReloadFromEngine();
-        ShowInfo(InfoBarSeverity.Success, "Configuration reloaded from disk.");
+        ShowInfo(InfoBarSeverity.Success, _controller.Loc.Get("Settings_Msg_ConfigReloaded"));
     }
 
     private void RunConfigCheck_Click(object sender, RoutedEventArgs e)
@@ -560,12 +764,12 @@ public sealed partial class SettingsPage : Page
             CabiConfigCheckReport report = _controller.Client.CheckConfigStrict();
             if (report.Valid)
             {
-                ShowInfo(InfoBarSeverity.Success, $"Configuration at {report.Path} is valid.");
+                ShowInfo(InfoBarSeverity.Success, _controller.Loc.Format("Settings_Msg_ConfigValid", report.Path));
             }
             else
             {
                 string detail = string.IsNullOrWhiteSpace(report.Detail)
-                    ? (report.Error ?? "Invalid configuration")
+                    ? (report.Error ?? _controller.Loc.Get("Banner_ConfigWarningTitle"))
                     : $"{report.Error}: {report.Detail}";
                 ShowInfo(InfoBarSeverity.Warning, detail);
             }
@@ -587,8 +791,8 @@ public sealed partial class SettingsPage : Page
             List<string> warnings = _controller.Client.ImportGitifyConfig(path);
             _controller.ReloadFromEngine();
             string summary = warnings.Count == 0
-                ? "Gitify configuration imported cleanly."
-                : $"Imported with notes: {string.Join("; ", warnings)}";
+                ? _controller.Loc.Get("Settings_Msg_GitifyImported")
+                : _controller.Loc.Format("Settings_Msg_GitifyImportedNotes", string.Join("; ", warnings));
             ShowInfo(InfoBarSeverity.Success, summary);
         }
         catch (Exception ex)
@@ -602,7 +806,7 @@ public sealed partial class SettingsPage : Page
         if (_controller is null) return;
         _controller.Client.ResetSettings();
         _controller.ReloadFromEngine();
-        ShowInfo(InfoBarSeverity.Success, "Settings reset to defaults (accounts and filters preserved).");
+        ShowInfo(InfoBarSeverity.Success, _controller.Loc.Get("Settings_Msg_SettingsReset"));
     }
 
     private void ResetConfigFile_Click(object sender, RoutedEventArgs e)
@@ -610,7 +814,7 @@ public sealed partial class SettingsPage : Page
         if (_controller is null) return;
         _controller.Client.ResetConfigFile();
         _controller.ReloadFromEngine();
-        ShowInfo(InfoBarSeverity.Success, "Configuration file reset to factory defaults.");
+        ShowInfo(InfoBarSeverity.Success, _controller.Loc.Get("Settings_Msg_ConfigReset"));
     }
 
     private async void FullReset_Click(object sender, RoutedEventArgs e)
@@ -623,7 +827,7 @@ public sealed partial class SettingsPage : Page
             RequestedTheme = ActualTheme,
             Title = _controller.Loc.Get("Confirm_FullResetTitle"),
             Content = _controller.Loc.Get("Confirm_FullResetBody"),
-            PrimaryButtonText = "Full Reset",
+            PrimaryButtonText = _controller.Loc.Get("Action_FullResetConfirm"),
             CloseButtonText = _controller.Loc.Get("Action_Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
@@ -633,7 +837,7 @@ public sealed partial class SettingsPage : Page
         {
             await _controller.Client.FullResetAsync();
             _controller.ReloadFromEngine();
-            ShowInfo(InfoBarSeverity.Informational, "All accounts, cache, and settings were cleared.");
+            ShowInfo(InfoBarSeverity.Informational, _controller.Loc.Get("Settings_Msg_FullResetDone"));
         }
     }
 }

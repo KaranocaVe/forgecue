@@ -12,407 +12,519 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Page Title & Section SelectorBar -->
-        <StackPanel Grid.Row="0" Margin="36,24,36,8" Spacing="10">
-            <TextBlock
-                x:Name="SettingsHeaderText"
-                Text="Settings"
-                Style="{StaticResource TitleTextBlockStyle}" />
+        <!-- Windows 11 24H2 Settings Header & Section SelectorBar -->
+        <Border
+            Grid.Row="0"
+            BorderThickness="0,0,0,1"
+            BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+            <Grid Margin="36,24,36,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MaxWidth="1000" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
 
-            <SelectorBar
-                x:Name="SettingsSelectorBar"
-                SelectionChanged="SettingsSelectorBar_SelectionChanged">
-                <SelectorBarItem x:Name="GeneralTabItem" Text="General" Tag="general" IsSelected="True">
-                    <SelectorBarItem.Icon>
-                        <FontIcon Glyph="&#xE713;" />
-                    </SelectorBarItem.Icon>
-                </SelectorBarItem>
-                <SelectorBarItem x:Name="NotificationsTabItem" Text="Notifications" Tag="notifications">
-                    <SelectorBarItem.Icon>
-                        <FontIcon Glyph="&#xEA8F;" />
-                    </SelectorBarItem.Icon>
-                </SelectorBarItem>
-                <SelectorBarItem x:Name="FiltersTabItem" Text="Filters" Tag="filters">
-                    <SelectorBarItem.Icon>
-                        <FontIcon Glyph="&#xE71C;" />
-                    </SelectorBarItem.Icon>
-                </SelectorBarItem>
-                <SelectorBarItem x:Name="AccountsTabItem" Text="Accounts" Tag="accounts">
-                    <SelectorBarItem.Icon>
-                        <FontIcon Glyph="&#xE77B;" />
-                    </SelectorBarItem.Icon>
-                </SelectorBarItem>
-                <SelectorBarItem x:Name="AdvancedTabItem" Text="Advanced" Tag="advanced">
-                    <SelectorBarItem.Icon>
-                        <FontIcon Glyph="&#xE90F;" />
-                    </SelectorBarItem.Icon>
-                </SelectorBarItem>
-            </SelectorBar>
-        </StackPanel>
+                <StackPanel Grid.Column="0" Spacing="10">
+                    <TextBlock
+                        x:Name="SettingsHeaderText"
+                        Text="Settings"
+                        Style="{StaticResource TitleTextBlockStyle}"
+                        AutomationProperties.HeadingLevel="Level1" />
+
+                    <SelectorBar
+                        x:Name="SettingsSelectorBar"
+                        SelectionChanged="SettingsSelectorBar_SelectionChanged">
+                        <SelectorBarItem x:Name="GeneralTabItem" Text="General" Tag="general" IsSelected="True">
+                            <SelectorBarItem.Icon>
+                                <FontIcon Glyph="&#xE713;" />
+                            </SelectorBarItem.Icon>
+                        </SelectorBarItem>
+                        <SelectorBarItem x:Name="NotificationsTabItem" Text="Notifications" Tag="notifications">
+                            <SelectorBarItem.Icon>
+                                <FontIcon Glyph="&#xEA8F;" />
+                            </SelectorBarItem.Icon>
+                        </SelectorBarItem>
+                        <SelectorBarItem x:Name="FiltersTabItem" Text="Filters" Tag="filters">
+                            <SelectorBarItem.Icon>
+                                <FontIcon Glyph="&#xE71C;" />
+                            </SelectorBarItem.Icon>
+                        </SelectorBarItem>
+                        <SelectorBarItem x:Name="AccountsTabItem" Text="Accounts" Tag="accounts">
+                            <SelectorBarItem.Icon>
+                                <FontIcon Glyph="&#xE716;" />
+                            </SelectorBarItem.Icon>
+                        </SelectorBarItem>
+                        <SelectorBarItem x:Name="AdvancedTabItem" Text="Advanced" Tag="advanced">
+                            <SelectorBarItem.Icon>
+                                <FontIcon Glyph="&#xEC7A;" />
+                            </SelectorBarItem.Icon>
+                        </SelectorBarItem>
+                    </SelectorBar>
+                </StackPanel>
+            </Grid>
+        </Border>
 
         <InfoBar
             x:Name="SettingsInfoBar"
             Grid.Row="1"
-            Margin="36,4,36,8"
+            Margin="36,10,36,0"
             IsOpen="False"
             IsClosable="True" />
 
         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
-            <StackPanel
-                Margin="36,8,36,36"
-                MaxWidth="1000"
-                HorizontalAlignment="Stretch"
-                Spacing="4">
+            <Grid Margin="36,12,36,36">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MaxWidth="1000" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
 
-                <!-- ============ GENERAL ============ -->
-                <StackPanel x:Name="GeneralSection" Spacing="4">
-                    <TextBlock Text="Appearance &amp; Startup" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,4,0,6" />
+                <StackPanel Grid.Column="0" Spacing="4">
+                    <StackPanel.ChildrenTransitions>
+                        <TransitionCollection>
+                            <RepositionThemeTransition />
+                        </TransitionCollection>
+                    </StackPanel.ChildrenTransitions>
 
-                    <controls:SettingsCard
-                        Header="App theme"
-                        Description="Select which Fluent color theme ForgeCue displays.">
-                        <controls:SettingsCard.HeaderIcon>
-                            <FontIcon Glyph="&#xE790;" />
-                        </controls:SettingsCard.HeaderIcon>
-                        <ComboBox x:Name="ThemeComboBox" MinWidth="180" SelectionChanged="GeneralSetting_Changed">
-                            <ComboBoxItem Content="Use system setting" Tag="SYSTEM" />
-                            <ComboBoxItem Content="Light" Tag="LIGHT" />
-                            <ComboBoxItem Content="Dark" Tag="DARK" />
-                            <ComboBoxItem Content="Dark Dimmed" Tag="DARK_DIMMED" />
-                        </ComboBox>
-                    </controls:SettingsCard>
+                    <!-- ============ GENERAL ============ -->
+                    <StackPanel x:Name="GeneralSection" Spacing="4">
+                        <TextBlock
+                            x:Name="SecAppearanceText"
+                            Text="Appearance &amp; startup"
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Margin="1,8,0,8" />
 
-                    <controls:SettingsCard
-                        Header="Language"
-                        Description="Choose display language (English or Simplified Chinese).">
-                        <controls:SettingsCard.HeaderIcon>
-                            <FontIcon Glyph="&#xF2B7;" />
-                        </controls:SettingsCard.HeaderIcon>
-                        <ComboBox x:Name="LanguageComboBox" MinWidth="180" SelectionChanged="GeneralSetting_Changed">
-                            <ComboBoxItem Content="System default" Tag="" />
-                            <ComboBoxItem Content="English" Tag="en" />
-                            <ComboBoxItem Content="简体中文" Tag="zh-Hans" />
-                        </ComboBox>
-                    </controls:SettingsCard>
+                        <controls:SettingsCard
+                            x:Name="ThemeSettingsCard"
+                            Header="App theme"
+                            Description="Select which Fluent color theme ForgeCue displays.">
+                            <controls:SettingsCard.HeaderIcon>
+                                <FontIcon Glyph="&#xE790;" />
+                            </controls:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="ThemeComboBox" MinWidth="188" SelectionChanged="GeneralSetting_Changed">
+                                <ComboBoxItem x:Name="ThemeSystemItem" Content="Use system setting" Tag="SYSTEM" />
+                                <ComboBoxItem x:Name="ThemeLightItem" Content="Light" Tag="LIGHT" />
+                                <ComboBoxItem x:Name="ThemeDarkItem" Content="Dark" Tag="DARK" />
+                                <ComboBoxItem x:Name="ThemeDarkDimmedItem" Content="Dark dimmed" Tag="DARK_DIMMED" />
+                            </ComboBox>
+                        </controls:SettingsCard>
 
-                    <controls:SettingsCard
-                        Header="Launch at sign-in"
-                        Description="Start ForgeCue minimized to the system tray when you sign in to Windows.">
-                        <controls:SettingsCard.HeaderIcon>
-                            <FontIcon Glyph="&#xE7E8;" />
-                        </controls:SettingsCard.HeaderIcon>
-                        <ToggleSwitch x:Name="LaunchAtLoginToggle" Toggled="LaunchAtLoginToggle_Toggled" />
-                    </controls:SettingsCard>
+                        <controls:SettingsCard
+                            x:Name="LanguageSettingsCard"
+                            Header="Language"
+                            Description="Choose display language (English or Simplified Chinese).">
+                            <controls:SettingsCard.HeaderIcon>
+                                <FontIcon Glyph="&#xF2B7;" />
+                            </controls:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="LanguageComboBox" MinWidth="188" SelectionChanged="GeneralSetting_Changed">
+                                <ComboBoxItem x:Name="LangSystemItem" Content="System default" Tag="" />
+                                <ComboBoxItem Content="English" Tag="en" />
+                                <ComboBoxItem Content="简体中文" Tag="zh-Hans" />
+                            </ComboBox>
+                        </controls:SettingsCard>
 
-                    <TextBlock Text="Inbox &amp; Sync" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,16,0,6" />
+                        <controls:SettingsCard
+                            x:Name="StartupSettingsCard"
+                            Header="Launch at sign-in"
+                            Description="Start ForgeCue minimized to the system tray when you sign in to Windows.">
+                            <controls:SettingsCard.HeaderIcon>
+                                <FontIcon Glyph="&#xE7E8;" />
+                            </controls:SettingsCard.HeaderIcon>
+                            <ToggleSwitch
+                                x:Name="LaunchAtLoginToggle"
+                                OnContent="On"
+                                OffContent="Off"
+                                Toggled="LaunchAtLoginToggle_Toggled" />
+                        </controls:SettingsCard>
 
-                    <controls:SettingsCard
-                        Header="Default grouping"
-                        Description="Choose how notifications are grouped in the main inbox.">
-                        <controls:SettingsCard.HeaderIcon>
-                            <FontIcon Glyph="&#xE8FD;" />
-                        </controls:SettingsCard.HeaderIcon>
-                        <ComboBox x:Name="GroupByComboBox" MinWidth="180" SelectionChanged="GeneralSetting_Changed">
-                            <ComboBoxItem Content="Repository / Container" Tag="REPOSITORY" />
-                            <ComboBoxItem Content="Date" Tag="DATE" />
-                            <ComboBoxItem Content="Account" Tag="ACCOUNT" />
-                            <ComboBoxItem Content="Source Category" Tag="SOURCE_CATEGORY" />
-                            <ComboBoxItem Content="Urgency" Tag="URGENCY" />
-                        </ComboBox>
-                    </controls:SettingsCard>
+                        <TextBlock
+                            x:Name="SecInboxSyncText"
+                            Text="Inbox &amp; sync"
+                            Style="{StaticResource SettingsSectionHeaderTextBlockStyle}" />
 
-                    <controls:SettingsCard
-                        Header="Sync interval (minutes)"
-                        Description="Polling cadence between 1 and 60 minutes. Conditional ETag headers minimize API quota usage.">
-                        <controls:SettingsCard.HeaderIcon>
-                            <FontIcon Glyph="&#xE72C;" />
-                        </controls:SettingsCard.HeaderIcon>
-                        <NumberBox
-                            x:Name="FetchIntervalBox"
-                            Minimum="1"
-                            Maximum="60"
-                            SmallChange="1"
-                            SpinButtonPlacementMode="Compact"
-                            Width="130"
-                            ValueChanged="FetchIntervalBox_ValueChanged" />
-                    </controls:SettingsCard>
+                        <controls:SettingsCard
+                            x:Name="GroupBySettingsCard"
+                            Header="Default grouping"
+                            Description="Choose how notifications are grouped in the main inbox.">
+                            <controls:SettingsCard.HeaderIcon>
+                                <FontIcon Glyph="&#xF168;" />
+                            </controls:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="GroupByComboBox" MinWidth="188" SelectionChanged="GeneralSetting_Changed">
+                                <ComboBoxItem x:Name="GroupRepoComboItem" Content="Repository / Container" Tag="REPOSITORY" />
+                                <ComboBoxItem x:Name="GroupDateComboItem" Content="Date" Tag="DATE" />
+                                <ComboBoxItem x:Name="GroupAccountComboItem" Content="Account" Tag="ACCOUNT" />
+                                <ComboBoxItem x:Name="GroupCategoryComboItem" Content="Source category" Tag="SOURCE_CATEGORY" />
+                                <ComboBoxItem x:Name="GroupUrgencyComboItem" Content="Urgency" Tag="URGENCY" />
+                            </ComboBox>
+                        </controls:SettingsCard>
 
-                    <controls:SettingsCard
-                        Header="Open links"
-                        Description="Choose whether opening a notification brings the browser to the foreground.">
-                        <controls:SettingsCard.HeaderIcon>
-                            <FontIcon Glyph="&#xE8A7;" />
-                        </controls:SettingsCard.HeaderIcon>
-                        <ComboBox x:Name="OpenLinksComboBox" MinWidth="180" SelectionChanged="GeneralSetting_Changed">
-                            <ComboBoxItem Content="Foreground" Tag="FOREGROUND" />
-                            <ComboBoxItem Content="Background" Tag="BACKGROUND" />
-                        </ComboBox>
-                    </controls:SettingsCard>
+                        <controls:SettingsCard
+                            x:Name="IntervalSettingsCard"
+                            Header="Sync interval (minutes)"
+                            Description="Polling cadence between 1 and 60 minutes. Conditional ETag headers minimize API quota usage.">
+                            <controls:SettingsCard.HeaderIcon>
+                                <FontIcon Glyph="&#xE72C;" />
+                            </controls:SettingsCard.HeaderIcon>
+                            <NumberBox
+                                x:Name="FetchIntervalBox"
+                                Minimum="1"
+                                Maximum="60"
+                                SmallChange="1"
+                                SpinButtonPlacementMode="Compact"
+                                Width="136"
+                                ValueChanged="FetchIntervalBox_ValueChanged" />
+                        </controls:SettingsCard>
 
-                    <controls:SettingsExpander
-                        Header="Sync &amp; triage behavior"
-                        Description="Pagination, enrichment, participating-only focus, and automatic read/done rules."
-                        IsExpanded="True">
-                        <controls:SettingsExpander.HeaderIcon>
-                            <FontIcon Glyph="&#xE895;" />
-                        </controls:SettingsExpander.HeaderIcon>
-                        <controls:SettingsExpander.Items>
-                            <controls:SettingsCard Header="Fetch all notification pages" Description="Paginate beyond the first page across enrolled providers.">
-                                <ToggleSwitch x:Name="FetchAllToggle" Toggled="GeneralToggle_Toggled" />
-                            </controls:SettingsCard>
-                            <controls:SettingsCard Header="Detailed notification enrichment" Description="Fetch GraphQL/REST metadata (CI checks, reviewers, labels, issue fields).">
-                                <ToggleSwitch x:Name="DetailedEnrichmentToggle" Toggled="GeneralToggle_Toggled" />
-                            </controls:SettingsCard>
-                            <controls:SettingsCard Header="Participating only (Focused mode)" Description="Limit to threads where you are directly participating or mentioned.">
-                                <ToggleSwitch x:Name="ParticipatingToggle" Toggled="GeneralToggle_Toggled" />
-                            </controls:SettingsCard>
-                            <controls:SettingsCard Header="Include read notifications" Description="Fetch recently read notifications alongside unread items.">
-                                <ToggleSwitch x:Name="FetchReadToggle" Toggled="GeneralToggle_Toggled" />
-                            </controls:SettingsCard>
-                            <controls:SettingsCard Header="Mark as done when opened" Description="Applies only to providers with non-destructive done semantics (never Gotify).">
-                                <ToggleSwitch x:Name="MarkDoneOnOpenToggle" Toggled="GeneralToggle_Toggled" />
-                            </controls:SettingsCard>
-                            <controls:SettingsCard Header="Mark as done on unsubscribe" Description="Archive threads locally or remotely after unsubscribing.">
-                                <ToggleSwitch x:Name="MarkDoneOnUnsubscribeToggle" Toggled="GeneralToggle_Toggled" />
-                            </controls:SettingsCard>
-                            <controls:SettingsCard Header="Delay notification state removal" Description="Keep actioned notifications visible as read until the next sync cycle.">
-                                <ToggleSwitch x:Name="DelayStateToggle" Toggled="GeneralToggle_Toggled" />
-                            </controls:SettingsCard>
-                            <controls:SettingsCard Header="Wrap long notification titles" Description="Display full titles across multiple lines instead of single-line truncation.">
-                                <ToggleSwitch x:Name="WrapTitleToggle" Toggled="GeneralToggle_Toggled" />
-                            </controls:SettingsCard>
-                        </controls:SettingsExpander.Items>
-                    </controls:SettingsExpander>
-                </StackPanel>
+                        <controls:SettingsCard
+                            x:Name="OpenLinksSettingsCard"
+                            Header="Open links"
+                            Description="Choose whether opening a notification brings the browser to the foreground.">
+                            <controls:SettingsCard.HeaderIcon>
+                                <FontIcon Glyph="&#xE8A7;" />
+                            </controls:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="OpenLinksComboBox" MinWidth="188" SelectionChanged="GeneralSetting_Changed">
+                                <ComboBoxItem x:Name="OpenLinksForegroundItem" Content="Foreground" Tag="FOREGROUND" />
+                                <ComboBoxItem x:Name="OpenLinksBackgroundItem" Content="Background" Tag="BACKGROUND" />
+                            </ComboBox>
+                        </controls:SettingsCard>
 
-                <!-- ============ NOTIFICATIONS ============ -->
-                <StackPanel x:Name="NotificationsSection" Visibility="Collapsed" Spacing="4">
-                    <TextBlock Text="Windows Notifications &amp; System Tray" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,4,0,6" />
-
-                    <controls:SettingsCard
-                        Header="Show Windows notifications"
-                        Description="Deliver native interactive Windows 11 toasts when new notifications arrive.">
-                        <controls:SettingsCard.HeaderIcon>
-                            <FontIcon Glyph="&#xEA8F;" />
-                        </controls:SettingsCard.HeaderIcon>
-                        <ToggleSwitch x:Name="ShowToastsToggle" Toggled="PlatformToggle_Toggled" />
-                    </controls:SettingsCard>
-
-                    <controls:SettingsExpander
-                        Header="Notification sound"
-                        Description="Play a sound alert when new notifications arrive."
-                        IsExpanded="True">
-                        <controls:SettingsExpander.HeaderIcon>
-                            <FontIcon Glyph="&#xE767;" />
-                        </controls:SettingsExpander.HeaderIcon>
-                        <ToggleSwitch x:Name="PlaySoundToggle" Toggled="PlatformToggle_Toggled" />
-                        <controls:SettingsExpander.Items>
-                            <controls:SettingsCard Header="Sound volume">
-                                <Slider
-                                    x:Name="VolumeSlider"
-                                    Minimum="0"
-                                    Maximum="100"
-                                    Width="200"
-                                    ValueChanged="VolumeSlider_ValueChanged" />
-                            </controls:SettingsCard>
-                        </controls:SettingsExpander.Items>
-                    </controls:SettingsExpander>
-
-                    <controls:SettingsCard
-                        Header="Show unread count in tray tooltip"
-                        Description="Display unread badge summary in the Windows notification area.">
-                        <controls:SettingsCard.HeaderIcon>
-                            <FontIcon Glyph="&#xE7E7;" />
-                        </controls:SettingsCard.HeaderIcon>
-                        <ToggleSwitch x:Name="TrayCountToggle" Toggled="PlatformToggle_Toggled" />
-                    </controls:SettingsCard>
-
-                    <controls:SettingsCard
-                        Header="Tray icon appearance"
-                        Description="Automatically match the Windows taskbar theme or force light/dark glyphs.">
-                        <controls:SettingsCard.HeaderIcon>
-                            <FontIcon Glyph="&#xE706;" />
-                        </controls:SettingsCard.HeaderIcon>
-                        <ComboBox x:Name="TrayAppearanceComboBox" MinWidth="180" SelectionChanged="PlatformSetting_Changed">
-                            <ComboBoxItem Content="Auto (match taskbar)" Tag="auto" />
-                            <ComboBoxItem Content="Light" Tag="light" />
-                            <ComboBoxItem Content="Dark" Tag="dark" />
-                        </ComboBox>
-                    </controls:SettingsCard>
-
-                    <controls:SettingsExpander
-                        Header="Global keyboard shortcut"
-                        Description="Toggle ForgeCue from any Windows application."
-                        IsExpanded="True">
-                        <controls:SettingsExpander.HeaderIcon>
-                            <FontIcon Glyph="&#xE765;" />
-                        </controls:SettingsExpander.HeaderIcon>
-                        <ToggleSwitch x:Name="HotKeyEnabledToggle" Toggled="PlatformToggle_Toggled" />
-                        <controls:SettingsExpander.Items>
-                            <controls:SettingsCard Header="Shortcut accelerator" Description="Example: CommandOrControl+Shift+G">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBox x:Name="HotKeyTextBox" Width="220" PlaceholderText="CommandOrControl+Shift+G" />
-                                    <Button Content="Apply" Click="ApplyHotKey_Click" />
-                                </StackPanel>
-                            </controls:SettingsCard>
-                            <controls:SettingsCard Header="Keep tray flyout open on blur" Description="Prevent automatic flyout dismissal when clicking outside.">
-                                <ToggleSwitch x:Name="KeepOnBlurToggle" Toggled="PlatformToggle_Toggled" />
-                            </controls:SettingsCard>
-                        </controls:SettingsExpander.Items>
-                    </controls:SettingsExpander>
-                </StackPanel>
-
-                <!-- ============ FILTERS ============ -->
-                <StackPanel x:Name="FiltersSection" Visibility="Collapsed" Spacing="4">
-                    <TextBlock Text="Portable Filters" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,4,0,6" />
-
-                    <controls:SettingsCard
-                        Header="Hide bot notifications"
-                        Description="Exclude bot-authored threads while preserving observability alerts and push relays.">
-                        <controls:SettingsCard.HeaderIcon>
-                            <FontIcon Glyph="&#xE99A;" />
-                        </controls:SettingsCard.HeaderIcon>
-                        <ToggleSwitch x:Name="HideBotsToggle" Toggled="FilterToggle_Toggled" />
-                    </controls:SettingsCard>
-
-                    <controls:SettingsExpander
-                        Header="Include search tokens"
-                        Description="Only show notifications matching these validated qualifiers (org:, repo:, title:, author:, source:, urgency:)."
-                        IsExpanded="True">
-                        <controls:SettingsExpander.HeaderIcon>
-                            <FontIcon Glyph="&#xE71C;" />
-                        </controls:SettingsExpander.HeaderIcon>
-                        <controls:SettingsExpander.Items>
-                            <controls:SettingsCard Header="Add include token">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBox x:Name="IncludeTokenInput" Width="260" PlaceholderText="e.g. org:forgecue or source:sentry" />
-                                    <Button Content="Add" Style="{StaticResource AccentButtonStyle}" Click="AddIncludeToken_Click" />
-                                </StackPanel>
-                            </controls:SettingsCard>
-                            <controls:SettingsCard Header="Active include tokens">
-                                <controls:WrapPanel x:Name="IncludeTokensPanel" HorizontalSpacing="6" VerticalSpacing="6" MaxWidth="520" />
-                            </controls:SettingsCard>
-                        </controls:SettingsExpander.Items>
-                    </controls:SettingsExpander>
-
-                    <controls:SettingsExpander
-                        Header="Exclude search tokens"
-                        Description="Hide notifications matching any of these validated qualifiers."
-                        IsExpanded="True">
-                        <controls:SettingsExpander.HeaderIcon>
-                            <FontIcon Glyph="&#xE711;" />
-                        </controls:SettingsExpander.HeaderIcon>
-                        <controls:SettingsExpander.Items>
-                            <controls:SettingsCard Header="Add exclude token">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBox x:Name="ExcludeTokenInput" Width="260" PlaceholderText="e.g. author:dependabot[bot]" />
-                                    <Button Content="Add" Click="AddExcludeToken_Click" />
-                                </StackPanel>
-                            </controls:SettingsCard>
-                            <controls:SettingsCard Header="Active exclude tokens">
-                                <controls:WrapPanel x:Name="ExcludeTokensPanel" HorizontalSpacing="6" VerticalSpacing="6" MaxWidth="520" />
-                            </controls:SettingsCard>
-                        </controls:SettingsExpander.Items>
-                    </controls:SettingsExpander>
-                </StackPanel>
-
-                <!-- ============ ACCOUNTS ============ -->
-                <StackPanel x:Name="AccountsSection" Visibility="Collapsed" Spacing="8">
-                    <Grid Margin="0,4,0,4">
-                        <StackPanel>
-                            <TextBlock Text="Connected Accounts &amp; Sources" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <!-- Progressive disclosure: collapsed by default with live summary text -->
+                        <controls:SettingsExpander
+                            x:Name="SyncTriageExpander"
+                            Header="Sync &amp; triage behavior"
+                            Description="Pagination, enrichment, participating-only focus, and automatic read/done rules."
+                            IsExpanded="False">
+                            <controls:SettingsExpander.HeaderIcon>
+                                <FontIcon Glyph="&#xE895;" />
+                            </controls:SettingsExpander.HeaderIcon>
                             <TextBlock
-                                x:Name="AccountsSummaryText"
-                                Text="Manage delivery policies, OAuth scopes, primary account, and web shortcuts."
-                                Style="{StaticResource CaptionTextBlockStyle}"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        </StackPanel>
-                        <Button
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Center"
-                            Style="{StaticResource AccentButtonStyle}"
-                            Click="AccountsAddButton_Click">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <FontIcon Glyph="&#xE710;" FontSize="13" />
-                                <TextBlock Text="Add Account" />
-                            </StackPanel>
-                        </Button>
-                    </Grid>
-
-                    <StackPanel x:Name="AccountsCardsPanel" Spacing="6" />
-                </StackPanel>
-
-                <!-- ============ ADVANCED ============ -->
-                <StackPanel x:Name="AdvancedSection" Visibility="Collapsed" Spacing="4">
-                    <TextBlock Text="Configuration &amp; Maintenance" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,4,0,6" />
-
-                    <controls:SettingsCard
-                        Header="Configuration file"
-                        Description="Portable JSON settings file shared across ForgeCue frontends.">
-                        <controls:SettingsCard.HeaderIcon>
-                            <FontIcon Glyph="&#xE8A5;" />
-                        </controls:SettingsCard.HeaderIcon>
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <TextBlock
-                                x:Name="ConfigPathText"
-                                MaxWidth="360"
-                                TextTrimming="CharacterEllipsis"
-                                VerticalAlignment="Center"
+                                x:Name="SyncTriageSummaryText"
                                 Style="{StaticResource CaptionTextBlockStyle}"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                IsTextSelectionEnabled="True" />
-                            <Button Content="Reload" Click="ReloadConfig_Click" />
-                        </StackPanel>
-                    </controls:SettingsCard>
+                                VerticalAlignment="Center" />
+                            <controls:SettingsExpander.Items>
+                                <controls:SettingsCard x:Name="FetchAllCard" Header="Fetch all notification pages" Description="Paginate beyond the first page across enrolled providers.">
+                                    <ToggleSwitch x:Name="FetchAllToggle" OnContent="On" OffContent="Off" Toggled="GeneralToggle_Toggled" />
+                                </controls:SettingsCard>
+                                <controls:SettingsCard x:Name="DetailedEnrichmentCard" Header="Detailed notification enrichment" Description="Fetch GraphQL/REST metadata (CI checks, reviewers, labels, issue fields).">
+                                    <ToggleSwitch x:Name="DetailedEnrichmentToggle" OnContent="On" OffContent="Off" Toggled="GeneralToggle_Toggled" />
+                                </controls:SettingsCard>
+                                <controls:SettingsCard x:Name="ParticipatingCard" Header="Participating only (Focused mode)" Description="Limit to threads where you are directly participating or mentioned.">
+                                    <ToggleSwitch x:Name="ParticipatingToggle" OnContent="On" OffContent="Off" Toggled="GeneralToggle_Toggled" />
+                                </controls:SettingsCard>
+                                <controls:SettingsCard x:Name="FetchReadCard" Header="Include read notifications" Description="Fetch recently read notifications alongside unread items.">
+                                    <ToggleSwitch x:Name="FetchReadToggle" OnContent="On" OffContent="Off" Toggled="GeneralToggle_Toggled" />
+                                </controls:SettingsCard>
+                                <controls:SettingsCard x:Name="MarkDoneOnOpenCard" Header="Mark as done when opened" Description="Applies only to providers with non-destructive done semantics (never Gotify).">
+                                    <ToggleSwitch x:Name="MarkDoneOnOpenToggle" OnContent="On" OffContent="Off" Toggled="GeneralToggle_Toggled" />
+                                </controls:SettingsCard>
+                                <controls:SettingsCard x:Name="MarkDoneOnUnsubCard" Header="Mark as done on unsubscribe" Description="Archive threads locally or remotely after unsubscribing.">
+                                    <ToggleSwitch x:Name="MarkDoneOnUnsubscribeToggle" OnContent="On" OffContent="Off" Toggled="GeneralToggle_Toggled" />
+                                </controls:SettingsCard>
+                                <controls:SettingsCard x:Name="DelayStateCard" Header="Delay notification state removal" Description="Keep actioned notifications visible as read until the next sync cycle.">
+                                    <ToggleSwitch x:Name="DelayStateToggle" OnContent="On" OffContent="Off" Toggled="GeneralToggle_Toggled" />
+                                </controls:SettingsCard>
+                                <controls:SettingsCard x:Name="WrapTitleCard" Header="Wrap long notification titles" Description="Display full titles across multiple lines instead of single-line truncation.">
+                                    <ToggleSwitch x:Name="WrapTitleToggle" OnContent="On" OffContent="Off" Toggled="GeneralToggle_Toggled" />
+                                </controls:SettingsCard>
+                            </controls:SettingsExpander.Items>
+                        </controls:SettingsExpander>
 
-                    <controls:SettingsCard
-                        Header="Strict configuration check"
-                        Description="Validate schema version, bounds, and search tokens via Rust Core.">
-                        <controls:SettingsCard.HeaderIcon>
-                            <FontIcon Glyph="&#xE9D5;" />
-                        </controls:SettingsCard.HeaderIcon>
-                        <Button Content="Run Check" Click="RunConfigCheck_Click" />
-                    </controls:SettingsCard>
+                        <!-- Windows 11 Settings / WinUI Gallery style About Expander -->
+                        <TextBlock
+                            x:Name="SecAboutText"
+                            Text="About"
+                            Style="{StaticResource SettingsSectionHeaderTextBlockStyle}" />
 
-                    <controls:SettingsCard
-                        Header="Import Gitify config.json"
-                        Description="Import portable non-sensitive settings and filters from an existing Gitify config file.">
-                        <controls:SettingsCard.HeaderIcon>
-                            <FontIcon Glyph="&#xE8B5;" />
-                        </controls:SettingsCard.HeaderIcon>
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <TextBox x:Name="GitifyImportPathBox" Width="260" PlaceholderText="C:\path\to\gitify-config.json" />
-                            <Button Content="Import" Click="ImportGitify_Click" />
-                        </StackPanel>
-                    </controls:SettingsCard>
+                        <controls:SettingsExpander
+                            x:Name="AboutExpander"
+                            Header="ForgeCue for Windows 11"
+                            Description="Unified developer notification inbox powered by shared Rust Core."
+                            IsExpanded="False">
+                            <controls:SettingsExpander.HeaderIcon>
+                                <ImageIcon Source="ms-appx:///Assets/ForgeCue-48.png" Width="20" Height="20" />
+                            </controls:SettingsExpander.HeaderIcon>
+                            <TextBlock
+                                x:Name="AboutVersionText"
+                                Text="Version 0.6.0"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                IsTextSelectionEnabled="True"
+                                VerticalAlignment="Center" />
+                            <controls:SettingsExpander.Items>
+                                <controls:SettingsCard
+                                    x:Name="AboutCoreCard"
+                                    Header="Rust Core C-ABI contract"
+                                    Description="All sync, capability enforcement, and query semantics execute inside forgecue_cabi.dll.">
+                                    <TextBlock
+                                        x:Name="AboutCoreVersionText"
+                                        FontFamily="Cascadia Mono, Consolas"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </controls:SettingsCard>
+                            </controls:SettingsExpander.Items>
+                        </controls:SettingsExpander>
+                    </StackPanel>
 
-                    <controls:SettingsExpander
-                        Header="Reset ForgeCue"
-                        Description="Three-level reset options from preferences-only to full factory wipe."
-                        IsExpanded="True">
-                        <controls:SettingsExpander.HeaderIcon>
-                            <FontIcon Glyph="&#xE777;" />
-                        </controls:SettingsExpander.HeaderIcon>
-                        <controls:SettingsExpander.Items>
-                            <controls:SettingsCard
-                                Header="Reset settings"
-                                Description="Restores defaults while preserving accounts, language, and filters.">
-                                <Button Content="Reset Settings" Click="ResetSettings_Click" />
-                            </controls:SettingsCard>
-                            <controls:SettingsCard
-                                Header="Reset configuration file"
-                                Description="Rewrites config.json to clean factory defaults (keeps enrolled accounts).">
-                                <Button Content="Reset Config File" Click="ResetConfigFile_Click" />
-                            </controls:SettingsCard>
-                            <controls:SettingsCard
-                                Header="Full reset"
-                                Description="Permanently removes all accounts, local watermarks, cache, and settings.">
-                                <Button x:Name="FullResetButton" Content="Full Reset…" Click="FullReset_Click" />
-                            </controls:SettingsCard>
-                        </controls:SettingsExpander.Items>
-                    </controls:SettingsExpander>
+                    <!-- ============ NOTIFICATIONS ============ -->
+                    <StackPanel x:Name="NotificationsSection" Visibility="Collapsed" Spacing="4">
+                        <TextBlock
+                            x:Name="SecWinNotifText"
+                            Text="Windows notifications &amp; system tray"
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Margin="1,8,0,8" />
+
+                        <controls:SettingsCard
+                            x:Name="ShowToastsCard"
+                            Header="Show Windows notifications"
+                            Description="Deliver native interactive Windows 11 toasts when new notifications arrive.">
+                            <controls:SettingsCard.HeaderIcon>
+                                <FontIcon Glyph="&#xEA8F;" />
+                            </controls:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="ShowToastsToggle" OnContent="On" OffContent="Off" Toggled="PlatformToggle_Toggled" />
+                        </controls:SettingsCard>
+
+                        <controls:SettingsExpander
+                            x:Name="SoundExpander"
+                            Header="Notification sound"
+                            Description="Play a sound alert when new notifications arrive."
+                            IsExpanded="False">
+                            <controls:SettingsExpander.HeaderIcon>
+                                <FontIcon Glyph="&#xE767;" />
+                            </controls:SettingsExpander.HeaderIcon>
+                            <ToggleSwitch x:Name="PlaySoundToggle" OnContent="On" OffContent="Off" Toggled="PlatformToggle_Toggled" />
+                            <controls:SettingsExpander.Items>
+                                <controls:SettingsCard x:Name="VolumeCard" Header="Sound volume">
+                                    <Slider
+                                        x:Name="VolumeSlider"
+                                        Minimum="0"
+                                        Maximum="100"
+                                        Width="200"
+                                        ValueChanged="VolumeSlider_ValueChanged" />
+                                </controls:SettingsCard>
+                            </controls:SettingsExpander.Items>
+                        </controls:SettingsExpander>
+
+                        <controls:SettingsCard
+                            x:Name="TrayCountCard"
+                            Header="Show unread count in tray tooltip"
+                            Description="Display unread badge summary in the Windows notification area.">
+                            <controls:SettingsCard.HeaderIcon>
+                                <FontIcon Glyph="&#xE7E7;" />
+                            </controls:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="TrayCountToggle" OnContent="On" OffContent="Off" Toggled="PlatformToggle_Toggled" />
+                        </controls:SettingsCard>
+
+                        <controls:SettingsCard
+                            x:Name="TrayAppearanceCard"
+                            Header="Tray icon appearance"
+                            Description="Automatically match the Windows taskbar theme or force light/dark glyphs.">
+                            <controls:SettingsCard.HeaderIcon>
+                                <FontIcon Glyph="&#xE706;" />
+                            </controls:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="TrayAppearanceComboBox" MinWidth="188" SelectionChanged="PlatformSetting_Changed">
+                                <ComboBoxItem x:Name="TrayAutoItem" Content="Auto (match taskbar)" Tag="auto" />
+                                <ComboBoxItem x:Name="TrayLightItem" Content="Light" Tag="light" />
+                                <ComboBoxItem x:Name="TrayDarkItem" Content="Dark" Tag="dark" />
+                            </ComboBox>
+                        </controls:SettingsCard>
+
+                        <controls:SettingsExpander
+                            x:Name="HotKeyExpander"
+                            Header="Global keyboard shortcut"
+                            Description="Toggle ForgeCue from any Windows application."
+                            IsExpanded="False">
+                            <controls:SettingsExpander.HeaderIcon>
+                                <FontIcon Glyph="&#xEDA7;" />
+                            </controls:SettingsExpander.HeaderIcon>
+                            <ToggleSwitch x:Name="HotKeyEnabledToggle" OnContent="On" OffContent="Off" Toggled="PlatformToggle_Toggled" />
+                            <controls:SettingsExpander.Items>
+                                <controls:SettingsCard x:Name="HotKeyAccelCard" Header="Shortcut accelerator" Description="Example: CommandOrControl+Shift+G">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBox x:Name="HotKeyTextBox" Width="220" PlaceholderText="CommandOrControl+Shift+G" />
+                                        <Button x:Name="ApplyHotKeyButton" Content="Apply" Click="ApplyHotKey_Click" />
+                                    </StackPanel>
+                                </controls:SettingsCard>
+                                <controls:SettingsCard x:Name="KeepOnBlurCard" Header="Keep tray flyout open on blur" Description="Prevent automatic flyout dismissal when clicking outside.">
+                                    <ToggleSwitch x:Name="KeepOnBlurToggle" OnContent="On" OffContent="Off" Toggled="PlatformToggle_Toggled" />
+                                </controls:SettingsCard>
+                            </controls:SettingsExpander.Items>
+                        </controls:SettingsExpander>
+                    </StackPanel>
+
+                    <!-- ============ FILTERS ============ -->
+                    <StackPanel x:Name="FiltersSection" Visibility="Collapsed" Spacing="4">
+                        <TextBlock
+                            x:Name="SecFiltersText"
+                            Text="Portable filters"
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Margin="1,8,0,8" />
+
+                        <controls:SettingsCard
+                            x:Name="HideBotsCard"
+                            Header="Hide bot notifications"
+                            Description="Exclude bot-authored threads while preserving observability alerts and push relays.">
+                            <controls:SettingsCard.HeaderIcon>
+                                <FontIcon Glyph="&#xE99A;" />
+                            </controls:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="HideBotsToggle" OnContent="On" OffContent="Off" Toggled="FilterToggle_Toggled" />
+                        </controls:SettingsCard>
+
+                        <controls:SettingsExpander
+                            x:Name="IncludeTokensExpander"
+                            Header="Include search tokens"
+                            Description="Only show notifications matching these validated qualifiers (org:, repo:, title:, author:, source:, urgency:)."
+                            IsExpanded="True">
+                            <controls:SettingsExpander.HeaderIcon>
+                                <FontIcon Glyph="&#xE71C;" />
+                            </controls:SettingsExpander.HeaderIcon>
+                            <controls:SettingsExpander.Items>
+                                <controls:SettingsCard x:Name="AddIncludeCard" Header="Add include token">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBox x:Name="IncludeTokenInput" Width="260" PlaceholderText="e.g. org:forgecue or source:sentry" />
+                                        <Button x:Name="AddIncludeButton" Content="Add" Style="{StaticResource AccentButtonStyle}" Click="AddIncludeToken_Click" />
+                                    </StackPanel>
+                                </controls:SettingsCard>
+                                <controls:SettingsCard x:Name="ActiveIncludeCard" Header="Active include tokens">
+                                    <controls:WrapPanel x:Name="IncludeTokensPanel" HorizontalSpacing="6" VerticalSpacing="6" MaxWidth="520" />
+                                </controls:SettingsCard>
+                            </controls:SettingsExpander.Items>
+                        </controls:SettingsExpander>
+
+                        <controls:SettingsExpander
+                            x:Name="ExcludeTokensExpander"
+                            Header="Exclude search tokens"
+                            Description="Hide notifications matching any of these validated qualifiers."
+                            IsExpanded="True">
+                            <controls:SettingsExpander.HeaderIcon>
+                                <FontIcon Glyph="&#xED1A;" />
+                            </controls:SettingsExpander.HeaderIcon>
+                            <controls:SettingsExpander.Items>
+                                <controls:SettingsCard x:Name="AddExcludeCard" Header="Add exclude token">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBox x:Name="ExcludeTokenInput" Width="260" PlaceholderText="e.g. author:dependabot[bot]" />
+                                        <Button x:Name="AddExcludeButton" Content="Add" Click="AddExcludeToken_Click" />
+                                    </StackPanel>
+                                </controls:SettingsCard>
+                                <controls:SettingsCard x:Name="ActiveExcludeCard" Header="Active exclude tokens">
+                                    <controls:WrapPanel x:Name="ExcludeTokensPanel" HorizontalSpacing="6" VerticalSpacing="6" MaxWidth="520" />
+                                </controls:SettingsCard>
+                            </controls:SettingsExpander.Items>
+                        </controls:SettingsExpander>
+                    </StackPanel>
+
+                    <!-- ============ ACCOUNTS ============ -->
+                    <StackPanel x:Name="AccountsSection" Visibility="Collapsed" Spacing="8">
+                        <Grid Margin="1,8,0,4">
+                            <StackPanel Spacing="2">
+                                <TextBlock x:Name="SecAccountsText" Text="Connected accounts &amp; sources" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock
+                                    x:Name="AccountsSummaryText"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <Button
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                Style="{StaticResource AccentButtonStyle}"
+                                Click="AccountsAddButton_Click">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE710;" FontSize="13" />
+                                    <TextBlock x:Name="AccountsAddButtonText" Text="Add account" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+
+                        <StackPanel x:Name="AccountsCardsPanel" Spacing="4" />
+                    </StackPanel>
+
+                    <!-- ============ ADVANCED ============ -->
+                    <StackPanel x:Name="AdvancedSection" Visibility="Collapsed" Spacing="4">
+                        <TextBlock
+                            x:Name="SecMaintenanceText"
+                            Text="Configuration &amp; maintenance"
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Margin="1,8,0,8" />
+
+                        <controls:SettingsCard
+                            x:Name="ConfigFileCard"
+                            Header="Configuration file"
+                            Description="Portable JSON settings file shared across ForgeCue frontends.">
+                            <controls:SettingsCard.HeaderIcon>
+                                <FontIcon Glyph="&#xE8A5;" />
+                            </controls:SettingsCard.HeaderIcon>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock
+                                    x:Name="ConfigPathText"
+                                    MaxWidth="360"
+                                    FontFamily="Cascadia Mono, Consolas"
+                                    TextTrimming="CharacterEllipsis"
+                                    VerticalAlignment="Center"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    IsTextSelectionEnabled="True" />
+                                <Button x:Name="ReloadConfigButton" Content="Reload" Click="ReloadConfig_Click" />
+                            </StackPanel>
+                        </controls:SettingsCard>
+
+                        <controls:SettingsCard
+                            x:Name="ConfigCheckCard"
+                            Header="Strict configuration check"
+                            Description="Validate schema version, bounds, and search tokens via Rust Core.">
+                            <controls:SettingsCard.HeaderIcon>
+                                <FontIcon Glyph="&#xE9D5;" />
+                            </controls:SettingsCard.HeaderIcon>
+                            <Button x:Name="RunConfigCheckButton" Content="Run check" Click="RunConfigCheck_Click" />
+                        </controls:SettingsCard>
+
+                        <controls:SettingsCard
+                            x:Name="ImportGitifyCard"
+                            Header="Import Gitify config.json"
+                            Description="Import portable non-sensitive settings and filters from an existing Gitify config file.">
+                            <controls:SettingsCard.HeaderIcon>
+                                <FontIcon Glyph="&#xE8B5;" />
+                            </controls:SettingsCard.HeaderIcon>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBox x:Name="GitifyImportPathBox" Width="260" PlaceholderText="C:\path\to\gitify-config.json" />
+                                <Button x:Name="ImportGitifyButton" Content="Import" Click="ImportGitify_Click" />
+                            </StackPanel>
+                        </controls:SettingsCard>
+
+                        <!-- Collapsed by default: destructive reset actions tucked cleanly inside progressive disclosure -->
+                        <controls:SettingsExpander
+                            x:Name="ResetForgeCueExpander"
+                            Header="Reset ForgeCue"
+                            Description="Three-level reset options from preferences-only to full factory wipe."
+                            IsExpanded="False">
+                            <controls:SettingsExpander.HeaderIcon>
+                                <FontIcon Glyph="&#xE777;" />
+                            </controls:SettingsExpander.HeaderIcon>
+                            <controls:SettingsExpander.Items>
+                                <controls:SettingsCard
+                                    x:Name="ResetSettingsCard"
+                                    Header="Reset settings"
+                                    Description="Restores defaults while preserving accounts, language, and filters.">
+                                    <Button x:Name="ResetSettingsButton" Content="Reset settings" Click="ResetSettings_Click" />
+                                </controls:SettingsCard>
+                                <controls:SettingsCard
+                                    x:Name="ResetConfigFileCard"
+                                    Header="Reset configuration file"
+                                    Description="Rewrites config.json to clean factory defaults (keeps enrolled accounts).">
+                                    <Button x:Name="ResetConfigFileButton" Content="Reset config file" Click="ResetConfigFile_Click" />
+                                </controls:SettingsCard>
+                                <controls:SettingsCard
+                                    x:Name="FullResetCard"
+                                    Header="Full reset"
+                                    Description="Permanently removes all accounts, local watermarks, cache, and settings.">
+                                    <Button
+                                        x:Name="FullResetButton"
+                                        Content="Full reset…"
+                                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                        Click="FullReset_Click" />
+                                </controls:SettingsCard>
+                            </controls:SettingsExpander.Items>
+                        </controls:SettingsExpander>
+                    </StackPanel>
                 </StackPanel>
-            </StackPanel>
+            </Grid>
         </ScrollViewer>
     </Grid>
 </Page>

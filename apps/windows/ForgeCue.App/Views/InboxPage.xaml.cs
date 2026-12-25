@@ -1,4 +1,5 @@
 using System.Globalization;
+using ForgeCue.App.Services;
 using ForgeCue.App.ViewModels;
 using ForgeCue.Core;
 using Microsoft.UI.Xaml;
@@ -6,8 +7,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
-
-using Windows.UI;
 
 namespace ForgeCue.App.Views;
 
@@ -91,16 +90,33 @@ public sealed partial class InboxPage : Page
         }
     }
 
+    public void SelectNotificationByIdentifier(string identifier)
+    {
+        if (GroupedNotificationsSource.Source is List<NotificationGroupViewModel> groups)
+        {
+            NotificationItemViewModel? match = groups
+                .SelectMany(g => g)
+                .FirstOrDefault(i => string.Equals(i.Identifier, identifier, StringComparison.OrdinalIgnoreCase));
+            if (match is not null)
+            {
+                NotificationListView.SelectedItem = match;
+                RenderDetail(match);
+            }
+        }
+    }
+
     public void RefreshView()
     {
         if (_controller is null) return;
 
         ApplyLocalizedChrome();
+        SyncMenuFlyoutCheckmarks();
         UpdateHeaderTitle();
         ShowReadToggleButton.IsChecked = _controller.ShowRead;
         UpdateStatusInfoBar();
 
-        List<NotificationGroupViewModel> groups = _controller.QueryCurrentGroups();
+        bool isDark = _controller.IsDarkTheme;
+        List<NotificationGroupViewModel> groups = _controller.QueryCurrentGroups(isDarkOverride: isDark);
         string? priorKey = _selectedItem?.CompositeKey;
 
         GroupedNotificationsSource.Source = groups;
@@ -121,7 +137,7 @@ public sealed partial class InboxPage : Page
             }
             else
             {
-                EmptyStateIcon.Glyph = "\uE73E";
+                EmptyStateIcon.Glyph = FluentIconHelper.GlyphStatusCheck;
                 EmptyStateTitle.Text = _controller.Loc.Get("Empty_AllCaughtUpTitle");
                 EmptyStateSubtitle.Text = _controller.Loc.Get("Empty_AllCaughtUpSubtitle");
                 EmptyStateCtaButton.Visibility = Visibility.Collapsed;
@@ -152,25 +168,67 @@ public sealed partial class InboxPage : Page
     private void ApplyLocalizedChrome()
     {
         if (_controller is null) return;
-        RefreshBarButton.Label = _controller.Loc.Get("Action_Refresh");
-        GroupByBarButton.Label = _controller.Loc.Get("Action_GroupBy");
-        SortByBarButton.Label = _controller.Loc.Get("Action_SortBy");
-        ShowReadToggleButton.Label = _controller.Loc.Get("Action_ShowRead");
-        MarkAllReadBarButton.Label = _controller.Loc.Get("Action_MarkAllRead");
-        MarkAllDoneBarButton.Label = _controller.Loc.Get("Action_MarkAllDone");
-        DetailOpenButtonText.Text = _controller.Loc.Get("Action_OpenInBrowser");
-        DetailMarkReadButtonText.Text = _controller.Loc.Get("Action_MarkRead");
-        DetailResolveButtonText.Text = _controller.Loc.Get("Action_Resolve");
-        DetailUnsubscribeButtonText.Text = _controller.Loc.Get("Action_Unsubscribe");
-        DetailCopyLinkButtonText.Text = _controller.Loc.Get("Action_CopyLink");
-        DetailExcerptHeading.Text = _controller.Loc.Get("Detail_Summary");
-        DetailChecksHeading.Text = _controller.Loc.Get("Detail_Checks");
-        DetailReviewersHeading.Text = _controller.Loc.Get("Detail_Reviewers");
-        DetailMetadataHeading.Text = _controller.Loc.Get("Detail_Metadata");
-        DetailLabelsHeading.Text = _controller.Loc.Get("Detail_Labels");
-        DetailReactionsHeading.Text = _controller.Loc.Get("Detail_Reactions");
-        NarrowBackButtonText.Text = _controller.Loc.Get("Detail_BackToList");
-        DetailEmptyText.Text = _controller.Loc.Get("Empty_SelectNotification");
+        LocalizationService loc = _controller.Loc;
+
+        GroupByBarButton.Label = loc.Get("Action_GroupBy");
+        SortByBarButton.Label = loc.Get("Action_SortBy");
+        ShowReadToggleButton.Label = loc.Get("Action_ShowRead");
+        MarkAllReadBarButton.Label = loc.Get("Action_MarkAllRead");
+        MarkAllDoneBarButton.Label = loc.Get("Action_MarkAllDone");
+        RefreshBarButton.Label = loc.Get("Action_Refresh");
+
+        GroupRepoMenuItem.Text = loc.Get("Group_Repository");
+        GroupDateMenuItem.Text = loc.Get("Group_Date");
+        GroupAccountMenuItem.Text = loc.Get("Group_Account");
+        GroupCategoryMenuItem.Text = loc.Get("Group_Category");
+        GroupUrgencyMenuItem.Text = loc.Get("Group_Urgency");
+
+        SortStabilizedMenuItem.Text = loc.Get("Sort_Stabilized");
+        SortNewestMenuItem.Text = loc.Get("Sort_Newest");
+        SortOldestMenuItem.Text = loc.Get("Sort_Oldest");
+        SortUrgencyMenuItem.Text = loc.Get("Sort_Urgency");
+
+        DetailOpenButtonText.Text = loc.Get("Action_OpenInBrowser");
+        DetailMarkReadButtonText.Text = loc.Get("Action_MarkRead");
+        DetailResolveButtonText.Text = loc.Get("Action_Resolve");
+        DetailUnsubscribeButtonText.Text = loc.Get("Action_Unsubscribe");
+        DetailCopyLinkButtonText.Text = loc.Get("Action_CopyLink");
+        DetailCopyLinkIcon.Glyph = FluentIconHelper.GlyphCopy;
+
+        DetailExcerptHeading.Text = loc.Get("Detail_Summary");
+        DetailChecksHeading.Text = loc.Get("Detail_Checks");
+        DetailChecksPassedLabel.Text = loc.Get("Checks_PassedLabel");
+        DetailChecksFailedLabel.Text = loc.Get("Checks_FailedLabel");
+        DetailReviewersHeading.Text = loc.Get("Detail_Reviewers");
+        DetailMetadataHeading.Text = loc.Get("Detail_Metadata");
+        DetailLabelsHeading.Text = loc.Get("Detail_Labels");
+        DetailReactionsHeading.Text = loc.Get("Detail_Reactions");
+        NarrowBackButtonText.Text = loc.Get("Detail_BackToList");
+        DetailEmptyText.Text = loc.Get("Empty_SelectNotification");
+
+        DetailCtxRepoLabel.Text = loc.Get("Detail_Ctx_Repository");
+        DetailCtxAccountLabel.Text = loc.Get("Detail_Ctx_Account");
+        DetailCtxReasonLabel.Text = loc.Get("Detail_Ctx_Reason");
+        DetailCtxReadStateLabel.Text = loc.Get("Detail_Ctx_ReadState");
+        DetailCtxUpdatedLabel.Text = loc.Get("Detail_Ctx_Updated");
+        DetailCtxUrlLabel.Text = loc.Get("Detail_Ctx_Url");
+    }
+
+    private void SyncMenuFlyoutCheckmarks()
+    {
+        if (_controller is null) return;
+        string gb = _controller.GroupBy;
+        GroupRepoMenuItem.IsChecked = string.Equals(gb, "REPOSITORY", StringComparison.OrdinalIgnoreCase);
+        GroupDateMenuItem.IsChecked = string.Equals(gb, "DATE", StringComparison.OrdinalIgnoreCase);
+        GroupAccountMenuItem.IsChecked = string.Equals(gb, "ACCOUNT", StringComparison.OrdinalIgnoreCase);
+        GroupCategoryMenuItem.IsChecked = string.Equals(gb, "SOURCE_CATEGORY", StringComparison.OrdinalIgnoreCase);
+        GroupUrgencyMenuItem.IsChecked = string.Equals(gb, "URGENCY", StringComparison.OrdinalIgnoreCase);
+
+        string sort = _controller.SortOrder;
+        SortStabilizedMenuItem.IsChecked = string.Equals(sort, "stabilized", StringComparison.OrdinalIgnoreCase);
+        SortNewestMenuItem.IsChecked = string.Equals(sort, "updated_desc", StringComparison.OrdinalIgnoreCase);
+        SortOldestMenuItem.IsChecked = string.Equals(sort, "updated_asc", StringComparison.OrdinalIgnoreCase);
+        SortUrgencyMenuItem.IsChecked = string.Equals(sort, "urgency_desc", StringComparison.OrdinalIgnoreCase);
     }
 
     private void UpdateHeaderTitle()
@@ -179,7 +237,7 @@ public sealed partial class InboxPage : Page
 
         if (!string.IsNullOrWhiteSpace(_controller.ActiveRepository))
         {
-            ViewHeaderTitle.Text = _controller.ActiveRepository;
+            ViewHeaderTitle.Text = FluentIconHelper.SanitizeContainerDisplayName(_controller.ActiveRepository);
             return;
         }
 
@@ -188,7 +246,7 @@ public sealed partial class InboxPage : Page
             CabiAccount? acct = _controller.Snapshot.Accounts.FirstOrDefault(a => a.Id == _controller.ActiveAccountId);
             ViewHeaderTitle.Text = acct is not null
                 ? $"{NotificationItemViewModel.FormatProviderName(acct.Forge)} · @{acct.Login}"
-                : "Account";
+                : _controller.Loc.Get("Nav_AccountsHeader");
             return;
         }
 
@@ -208,13 +266,14 @@ public sealed partial class InboxPage : Page
     {
         if (_controller is null) return;
         CabiStateSnapshot snap = _controller.Snapshot;
+        LocalizationService loc = _controller.Loc;
 
         if (!string.IsNullOrWhiteSpace(_controller.LastBannerError))
         {
             StatusInfoBar.Severity = InfoBarSeverity.Error;
-            StatusInfoBar.Title = "Action Error";
+            StatusInfoBar.Title = loc.Get("Banner_ActionError");
             StatusInfoBar.Message = _controller.LastBannerError;
-            InfoBarActionButton.Content = _controller.Loc.Get("Action_Retry");
+            InfoBarActionButton.Content = loc.Get("Action_Retry");
             _pendingInfoBarAction = "retry";
             StatusInfoBar.IsOpen = true;
             return;
@@ -223,9 +282,9 @@ public sealed partial class InboxPage : Page
         if (!snap.IsOnline || string.Equals(snap.Status, "offline", StringComparison.OrdinalIgnoreCase))
         {
             StatusInfoBar.Severity = InfoBarSeverity.Informational;
-            StatusInfoBar.Title = _controller.Loc.Get("Status_Offline");
-            StatusInfoBar.Message = "Showing cached notifications. ForgeCue will sync automatically when connectivity returns.";
-            InfoBarActionButton.Content = _controller.Loc.Get("Action_Retry");
+            StatusInfoBar.Title = loc.Get("Status_Offline");
+            StatusInfoBar.Message = loc.Get("Banner_OfflineMessage");
+            InfoBarActionButton.Content = loc.Get("Action_Retry");
             _pendingInfoBarAction = "retry";
             StatusInfoBar.IsOpen = true;
             return;
@@ -235,9 +294,9 @@ public sealed partial class InboxPage : Page
         if (ssoBucket is not null)
         {
             StatusInfoBar.Severity = InfoBarSeverity.Warning;
-            StatusInfoBar.Title = "SSO Authorization Required";
-            StatusInfoBar.Message = $"Authorize SAML SSO for @{ssoBucket.AccountLogin} ({ssoBucket.Hostname}) to resume syncing.";
-            InfoBarActionButton.Content = _controller.Loc.Get("Action_OpenSettings");
+            StatusInfoBar.Title = loc.Get("Banner_SsoTitle");
+            StatusInfoBar.Message = loc.Format("Banner_SsoMessage", ssoBucket.AccountLogin, ssoBucket.Hostname);
+            InfoBarActionButton.Content = loc.Get("Action_OpenSettings");
             _pendingInfoBarAction = "settings";
             StatusInfoBar.IsOpen = true;
             return;
@@ -247,11 +306,11 @@ public sealed partial class InboxPage : Page
         {
             string msg = snap.GlobalError?.Message
                 ?? snap.AccountNotifications.FirstOrDefault(b => b.Error is not null)?.Error?.Message
-                ?? $"{snap.FailedAccountCount} account(s) failed during the last sync.";
+                ?? loc.Format("Banner_SyncFailedFallback", snap.FailedAccountCount);
             StatusInfoBar.Severity = InfoBarSeverity.Warning;
-            StatusInfoBar.Title = _controller.Loc.Get("Status_Error");
+            StatusInfoBar.Title = loc.Get("Status_Error");
             StatusInfoBar.Message = msg;
-            InfoBarActionButton.Content = _controller.Loc.Get("Action_Retry");
+            InfoBarActionButton.Content = loc.Get("Action_Retry");
             _pendingInfoBarAction = "retry";
             StatusInfoBar.IsOpen = true;
             return;
@@ -260,9 +319,9 @@ public sealed partial class InboxPage : Page
         if (!snap.ConfigStatus.Valid || snap.ConfigStatus.NewerSchema)
         {
             StatusInfoBar.Severity = InfoBarSeverity.Warning;
-            StatusInfoBar.Title = "Configuration Warning";
-            StatusInfoBar.Message = snap.ConfigStatus.Error ?? "Configuration file has a newer schema version and is currently read-only.";
-            InfoBarActionButton.Content = _controller.Loc.Get("Action_OpenSettings");
+            StatusInfoBar.Title = loc.Get("Banner_ConfigWarningTitle");
+            StatusInfoBar.Message = snap.ConfigStatus.Error ?? loc.Get("Banner_ConfigNewerSchema");
+            InfoBarActionButton.Content = loc.Get("Action_OpenSettings");
             _pendingInfoBarAction = "settings";
             StatusInfoBar.IsOpen = true;
             return;
@@ -274,55 +333,101 @@ public sealed partial class InboxPage : Page
     private void RenderDetail(NotificationItemViewModel? item)
     {
         _selectedItem = item;
-        if (item is null)
+        if (item is null || _controller is null)
         {
             DetailEmptyPanel.Visibility = Visibility.Visible;
             DetailScrollViewer.Visibility = Visibility.Collapsed;
             return;
         }
 
+        LocalizationService loc = _controller.Loc;
+        bool isDark = _controller.IsDarkTheme;
+
         DetailEmptyPanel.Visibility = Visibility.Collapsed;
         DetailScrollViewer.Visibility = Visibility.Visible;
 
-        DetailSubjectIcon.Glyph = item.SubjectGlyph;
-        DetailProviderText.Text = item.ProviderBadge;
+        // Top Semantic Subject Squircle
+        DetailSubjectSquircle.Background = item.SubjectSquircleBackground;
+        if (!string.IsNullOrEmpty(item.SubjectPathData))
+        {
+            DetailSubjectPathIcon.Data = FluentIconHelper.CreateGeometry(item.SubjectPathData);
+            DetailSubjectPathIcon.Foreground = item.SubjectIconForeground;
+            DetailSubjectPathIcon.Visibility = Visibility.Visible;
+            DetailSubjectFontIcon.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            DetailSubjectFontIcon.Glyph = item.SubjectGlyph;
+            DetailSubjectFontIcon.Foreground = item.SubjectIconForeground;
+            DetailSubjectFontIcon.Visibility = Visibility.Visible;
+            DetailSubjectPathIcon.Visibility = Visibility.Collapsed;
+        }
 
+        // Semantic State Pill
+        DetailStatePill.Visibility = item.HasStateBadge ? Visibility.Visible : Visibility.Collapsed;
+        DetailStatePill.Background = item.StateBackgroundBrush;
+        DetailStateText.Text = item.StateBadge;
+        DetailStateText.Foreground = item.StateForegroundBrush;
+
+        // Identifier & Provider Pills
         DetailIdentifierPill.Visibility = item.HasIdentifier ? Visibility.Visible : Visibility.Collapsed;
         DetailIdentifierText.Text = item.Identifier;
+        DetailProviderText.Text = item.ProviderBadge;
 
-        DetailStatePill.Visibility = item.HasStateBadge ? Visibility.Visible : Visibility.Collapsed;
-        DetailStateText.Text = item.StateBadge;
-
+        // Urgency Pill
         DetailUrgencyPill.Visibility = item.IsUrgentOrHigh ? Visibility.Visible : Visibility.Collapsed;
+        DetailUrgencyPill.Background = item.UrgencyBackgroundBrush;
         DetailUrgencyText.Text = item.UrgencyBadge;
+        DetailUrgencyText.Foreground = item.UrgencyForegroundBrush;
 
+        // Stack Pill
         DetailStackPill.Visibility = item.HasStackInfo ? Visibility.Visible : Visibility.Collapsed;
         DetailStackText.Text = item.StackSummary;
 
+        // Title & Author Identity Strip (Outlook Reading Pane style)
         DetailTitleText.Text = item.Title;
-        DetailRepoText.Text = item.RepoFullName;
-        DetailActorText.Text = item.HasActor ? item.ActorDisplay : item.ReasonBadge;
+        DetailAuthorPicture.DisplayName = item.PersonPictureDisplayName;
+        DetailAuthorNameText.Text = item.ActorNameDisplay;
+        DetailAuthorHandleText.Text = item.ActorHandleDisplay;
+        DetailAuthorHandleText.Visibility = item.HasActorHandle ? Visibility.Visible : Visibility.Collapsed;
         DetailBotBadge.Visibility = item.ActorIsBot ? Visibility.Visible : Visibility.Collapsed;
-        DetailTimeText.Text = $"· {item.RelativeTime}";
-        DetailCommentsText.Text = string.IsNullOrEmpty(item.CommentCountText) ? string.Empty : $"· {item.CommentCountText}";
 
-        // Capability-driven action buttons (strictly honoring Core capabilities!)
+        DetailRepoText.Text = item.CleanRepoFullName;
+        DetailTimeText.Text = item.RelativeTimeWithAgo;
+        if (!string.IsNullOrEmpty(item.CommentCountText))
+        {
+            DetailCommentsPanel.Visibility = Visibility.Visible;
+            DetailCommentsText.Text = item.CommentCountText;
+        }
+        else
+        {
+            DetailCommentsPanel.Visibility = Visibility.Collapsed;
+        }
+
+        // Capability-driven action buttons
         DetailMarkReadButton.IsEnabled = item.Unread;
         ToolTipService.SetToolTip(
             DetailMarkReadButton,
-            item.IsLocalWatermark && _controller is not null
-                ? _controller.Loc.Get("LocalWatermark_Tooltip")
-                : null);
+            item.IsLocalWatermark ? loc.Get("LocalWatermark_Tooltip") : null);
 
         DetailDoneButton.Visibility = item.DoneVisibility;
         DetailDoneButtonText.Text = item.DoneActionLabel;
-        DetailDoneIcon.Glyph = item.DoneActionGlyph;
+        if (!string.IsNullOrEmpty(item.DoneActionPathData))
+        {
+            DetailDonePathIcon.Data = FluentIconHelper.CreateGeometry(item.DoneActionPathData);
+            DetailDonePathBox.Visibility = Visibility.Visible;
+            DetailDoneFontIcon.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            DetailDoneFontIcon.Glyph = item.DoneActionGlyph;
+            DetailDoneFontIcon.Visibility = Visibility.Visible;
+            DetailDonePathBox.Visibility = Visibility.Collapsed;
+        }
+
         if (item.IsDestructiveDone)
         {
-            DetailDoneButton.Foreground = new SolidColorBrush(
-                ActualTheme == ElementTheme.Dark
-                    ? Color.FromArgb(255, 255, 153, 164)
-                    : Color.FromArgb(255, 196, 43, 28));
+            DetailDoneButton.Foreground = FluentIconHelper.SemanticCritical(isDark).Foreground;
         }
         else
         {
@@ -332,45 +437,101 @@ public sealed partial class InboxPage : Page
         DetailResolveButton.Visibility = item.ResolveVisibility;
         DetailUnsubscribeButton.Visibility = item.UnsubscribeVisibility;
 
-        // Excerpt card
+        // Card 1: Summary / Excerpt
         DetailExcerptCard.Visibility = item.HasExcerpt ? Visibility.Visible : Visibility.Collapsed;
         DetailExcerptText.Text = item.Excerpt;
 
-        // CI checks card
+        // Card 2: CI Checks with 3-Column Breakdown
         DetailChecksCard.Visibility = item.HasChecks ? Visibility.Visible : Visibility.Collapsed;
-        DetailChecksSummaryText.Text = item.ChecksSummary;
-        DetailChecksProgress.Value = item.ChecksProgressValue;
+        if (item.HasChecks)
+        {
+            DetailChecksStatusIcon.Glyph = item.ChecksMicroGlyph;
+            DetailChecksStatusIcon.Foreground = item.ChecksForegroundBrush;
+            DetailChecksSummaryPill.Background = item.ChecksBackgroundBrush;
+            DetailChecksSummaryText.Text = item.ChecksSummary;
+            DetailChecksSummaryText.Foreground = item.ChecksForegroundBrush;
+            DetailChecksProgress.Value = item.ChecksProgressValue;
+            DetailChecksProgress.Foreground = item.ChecksForegroundBrush;
 
-        // Reviewers card
+            DetailChecksPassedValue.Text = item.ChecksPassed.ToString(CultureInfo.InvariantCulture);
+            DetailChecksFailedValue.Text = item.ChecksFailed.ToString(CultureInfo.InvariantCulture);
+            if (item.ChecksPending > 0)
+            {
+                DetailChecksThirdLabel.Text = loc.Get("Checks_PendingLabel");
+                DetailChecksThirdValue.Text = item.ChecksPending.ToString(CultureInfo.InvariantCulture);
+            }
+            else
+            {
+                DetailChecksThirdLabel.Text = loc.Get("Checks_TotalLabel");
+                DetailChecksThirdValue.Text = item.ChecksTotal.ToString(CultureInfo.InvariantCulture);
+            }
+        }
+
+        // Card 3: Reviewers & Approvals
         DetailReviewersCard.Visibility = item.HasReviewers ? Visibility.Visible : Visibility.Collapsed;
-        DetailReviewDecisionText.Text = item.ReviewDecisionLabel;
-        DetailReviewersList.ItemsSource = item.Reviewers;
+        if (item.HasReviewers)
+        {
+            bool hasDecision = !string.IsNullOrEmpty(item.ReviewDecisionLabel);
+            DetailReviewDecisionPill.Visibility = hasDecision ? Visibility.Visible : Visibility.Collapsed;
+            DetailReviewDecisionPill.Background = item.ReviewDecisionBackgroundBrush;
+            DetailReviewDecisionText.Text = item.ReviewDecisionLabel;
+            DetailReviewDecisionText.Foreground = item.ReviewDecisionForegroundBrush;
+            DetailReviewersList.ItemsSource = item.Reviewers;
+        }
 
-        // Issue fields & sub-issues card
+        // Card 4: Always-On Details, Metadata & Thread Context
         var fields = new List<IssueFieldViewModel>(item.IssueFields);
         if (!string.IsNullOrWhiteSpace(item.Model.IssueStatusName))
         {
-            fields.Insert(0, new IssueFieldViewModel(new CabiIssueField { Name = "Status", Value = item.Model.IssueStatusName }));
+            fields.Insert(0, new IssueFieldViewModel(new CabiIssueField
+            {
+                Name = loc.Get("Detail_Field_Status"),
+                Value = item.Model.IssueStatusName,
+            }));
         }
         if (!string.IsNullOrWhiteSpace(item.Model.MilestoneTitle))
         {
-            fields.Add(new IssueFieldViewModel(new CabiIssueField { Name = "Milestone", Value = item.Model.MilestoneTitle }));
+            fields.Add(new IssueFieldViewModel(new CabiIssueField
+            {
+                Name = loc.Get("Detail_Field_Milestone"),
+                Value = item.Model.MilestoneTitle,
+            }));
         }
         if (!string.IsNullOrWhiteSpace(item.Model.IssueTypeName))
         {
-            fields.Add(new IssueFieldViewModel(new CabiIssueField { Name = "Type", Value = item.Model.IssueTypeName }));
+            fields.Add(new IssueFieldViewModel(new CabiIssueField
+            {
+                Name = loc.Get("Detail_Field_Type"),
+                Value = item.Model.IssueTypeName,
+            }));
+        }
+        if (item.Model.LinkedIssuesCount > 0)
+        {
+            fields.Add(new IssueFieldViewModel(new CabiIssueField
+            {
+                Name = loc.Get("Detail_Field_LinkedIssues"),
+                Value = loc.Format("Detail_LinkedIssuesFormat", item.Model.LinkedIssuesCount),
+            }));
         }
 
-        bool showIssueCard = fields.Count > 0 || item.HasSubIssues;
-        DetailIssueFieldsCard.Visibility = showIssueCard ? Visibility.Visible : Visibility.Collapsed;
+        bool showIssueFields = fields.Count > 0 || item.HasSubIssues;
+        DetailIssueFieldsSection.Visibility = showIssueFields ? Visibility.Visible : Visibility.Collapsed;
         DetailIssueFieldsList.ItemsSource = fields;
         DetailSubIssuesPanel.Visibility = item.HasSubIssues ? Visibility.Visible : Visibility.Collapsed;
         DetailSubIssuesText.Text = item.SubIssueSummary;
         DetailSubIssuesProgress.Value = item.SubIssueProgressValue;
 
-        // Labels & reactions card
-        bool showLabelsCard = item.HasLabels || item.HasReactions;
-        DetailLabelsReactionsCard.Visibility = showLabelsCard ? Visibility.Visible : Visibility.Collapsed;
+        // Always-on Thread Context Table
+        DetailCtxRepoText.Text = item.CleanRepoFullName;
+        DetailCtxAccountText.Text = item.SourceAccountDisplay;
+        DetailCtxReasonText.Text = item.ReasonBadge;
+        DetailCtxReadStateText.Text = item.ReadStateSyncDescription;
+        DetailCtxUpdatedText.Text = item.FullUpdatedTimeDisplay;
+        DetailCtxUrlText.Text = item.Model.HtmlUrl;
+        ToolTipService.SetToolTip(DetailCtxUrlLink, item.Model.HtmlUrl);
+
+        // Card 5: Labels & Reactions
+        DetailLabelsReactionsCard.Visibility = item.HasLabelsOrReactions ? Visibility.Visible : Visibility.Collapsed;
         DetailLabelsSection.Visibility = item.HasLabels ? Visibility.Visible : Visibility.Collapsed;
         DetailLabelsList.ItemsSource = item.Labels;
         DetailReactionsSection.Visibility = item.HasReactions ? Visibility.Visible : Visibility.Collapsed;
@@ -406,6 +567,55 @@ public sealed partial class InboxPage : Page
             DetailColumn.Width = new GridLength(0);
             NarrowBackButton.Visibility = Visibility.Collapsed;
         }
+    }
+
+    /* ---- Hover Quick-Action Helpers ---- */
+
+    private void GroupHeader_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        SetTaggedChildVisible(sender as DependencyObject, "GroupHoverActions", visible: true);
+    }
+
+    private void GroupHeader_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        SetTaggedChildVisible(sender as DependencyObject, "GroupHoverActions", visible: false);
+    }
+
+    private void ListRow_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        SetTaggedChildVisible(sender as DependencyObject, "RowHoverActions", visible: true);
+    }
+
+    private void ListRow_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        SetTaggedChildVisible(sender as DependencyObject, "RowHoverActions", visible: false);
+    }
+
+    private static void SetTaggedChildVisible(DependencyObject? parent, string tag, bool visible)
+    {
+        FrameworkElement? child = FindChildByTag(parent, tag);
+        if (child is not null)
+        {
+            child.Opacity = visible ? 1.0 : 0.0;
+            child.IsHitTestVisible = visible;
+        }
+    }
+
+    private static FrameworkElement? FindChildByTag(DependencyObject? parent, string tag)
+    {
+        if (parent is null) return null;
+        int count = VisualTreeHelper.GetChildrenCount(parent);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(parent, i);
+            if (child is FrameworkElement fe && string.Equals(fe.Tag as string, tag, StringComparison.Ordinal))
+            {
+                return fe;
+            }
+            FrameworkElement? nested = FindChildByTag(child, tag);
+            if (nested is not null) return nested;
+        }
+        return null;
     }
 
     /* ---- Event Handlers ---- */
@@ -498,6 +708,30 @@ public sealed partial class InboxPage : Page
         if (_controller is not null && sender is FrameworkElement { Tag: NotificationGroupViewModel group })
         {
             await _controller.MarkGroupAsync(group, asDone: true);
+        }
+    }
+
+    private async void RowQuickMarkRead_Click(object sender, RoutedEventArgs e)
+    {
+        if (_controller is not null && sender is FrameworkElement { Tag: NotificationItemViewModel item })
+        {
+            await _controller.MarkAsReadAsync(item);
+        }
+    }
+
+    private async void RowQuickMarkDone_Click(object sender, RoutedEventArgs e)
+    {
+        if (_controller is not null && sender is FrameworkElement { Tag: NotificationItemViewModel item })
+        {
+            await _controller.MarkAsDoneAsync(item, XamlRoot, ActualTheme);
+        }
+    }
+
+    private async void RowQuickOpen_Click(object sender, RoutedEventArgs e)
+    {
+        if (_controller is not null && sender is FrameworkElement { Tag: NotificationItemViewModel item })
+        {
+            await _controller.OpenNotificationAsync(item);
         }
     }
 
@@ -610,6 +844,14 @@ public sealed partial class InboxPage : Page
         if (_controller is not null && _selectedItem is not null)
         {
             await _controller.CopyNotificationLinkAsync(_selectedItem);
+            DetailCopyLinkIcon.Glyph = FluentIconHelper.GlyphStatusCheck;
+            DetailCopyLinkButtonText.Text = _controller.Loc.Get("Action_Copied");
+            await Task.Delay(1500);
+            if (_controller is not null)
+            {
+                DetailCopyLinkIcon.Glyph = FluentIconHelper.GlyphCopy;
+                DetailCopyLinkButtonText.Text = _controller.Loc.Get("Action_CopyLink");
+            }
         }
     }
 

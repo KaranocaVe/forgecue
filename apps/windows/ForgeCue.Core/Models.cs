@@ -32,6 +32,10 @@ public sealed record CabiEngineConfig
 
     [JsonPropertyName("enableBackgroundScheduler")]
     public bool EnableBackgroundScheduler { get; init; } = true;
+
+    [JsonPropertyName("githubApiBaseOverride")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GithubApiBaseOverride { get; init; }
 }
 
 public sealed record CabiError

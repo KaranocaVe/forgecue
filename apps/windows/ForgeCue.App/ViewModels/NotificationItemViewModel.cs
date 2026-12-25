@@ -2,9 +2,9 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using ForgeCue.App.Services;
 using ForgeCue.Core;
-using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
 using Windows.UI.Text;
@@ -14,53 +14,67 @@ namespace ForgeCue.App.ViewModels;
 public sealed class LabelBadgeViewModel
 {
     public string Name { get; }
-    public SolidColorBrush BackgroundBrush { get; }
     public SolidColorBrush ForegroundBrush { get; }
+    public SolidColorBrush BackgroundBrush { get; }
+    public SolidColorBrush BorderBrush { get; }
 
-    public LabelBadgeViewModel(CabiLabel label)
+    public LabelBadgeViewModel(CabiLabel label, bool isDark)
     {
         Name = label.Name;
-        Color baseColor = ParseHexColor(label.ColorHex);
-        BackgroundBrush = new SolidColorBrush(Color.FromArgb(46, baseColor.R, baseColor.G, baseColor.B));
-        ForegroundBrush = new SolidColorBrush(baseColor);
-    }
-
-    private static Color ParseHexColor(string? hex)
-    {
-        string clean = (hex ?? string.Empty).Trim().TrimStart('#');
-        if (clean.Length == 6 &&
-            byte.TryParse(clean[..2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out byte r) &&
-            byte.TryParse(clean[2..4], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out byte g) &&
-            byte.TryParse(clean[4..6], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out byte b))
-        {
-            return Color.FromArgb(255, r, g, b);
-        }
-
-        return Color.FromArgb(255, 0x09, 0x69, 0xDA);
+        (ForegroundBrush, BackgroundBrush, BorderBrush) =
+            FluentIconHelper.ComputeAccessibleLabelColors(label.ColorHex, isDark);
     }
 }
 
 public sealed class ReviewerViewModel
 {
     public string User { get; }
+    public string DisplayName { get; }
     public string StateLabel { get; }
     public string Glyph { get; }
+    public SolidColorBrush VerdictForegroundBrush { get; }
+    public SolidColorBrush VerdictBackgroundBrush { get; }
     public string ThreadSummary { get; }
+    public Visibility HasThreadsVisibility =>
+        string.IsNullOrEmpty(ThreadSummary) ? Visibility.Collapsed : Visibility.Visible;
 
-    public ReviewerViewModel(CabiReviewer r)
+    public ReviewerViewModel(CabiReviewer r, LocalizationService loc, bool isDark)
     {
         User = $"@{r.User}";
-        (StateLabel, Glyph) = (r.State ?? "pending").ToLowerInvariant() switch
+        DisplayName = FormatReviewerDisplayName(r.User);
+        StateLabel = (r.State ?? "pending").ToLowerInvariant() switch
         {
-            "approved" => ("Approved", "\uE73E"),
-            "changes_requested" => ("Changes requested", "\uE7BA"),
-            "commented" => ("Commented", "\uE8BD"),
-            "dismissed" => ("Dismissed", "\uE711"),
-            _ => ("Pending review", "\uE823"),
+            "approved" => loc.Get("Review_Approved"),
+            "changes_requested" => loc.Get("Review_ChangesRequested"),
+            "commented" => loc.Get("Review_Commented"),
+            "dismissed" => loc.Get("Review_Dismissed"),
+            _ => loc.Get("Review_Pending"),
         };
+
+        (Glyph, VerdictForegroundBrush, VerdictBackgroundBrush) =
+            FluentIconHelper.ResolveReviewerVerdictVisual(r.State, isDark);
+
         ThreadSummary = r.TotalThreads > 0
-            ? $"{r.ResolvedThreads}/{r.TotalThreads} threads resolved"
+            ? loc.Format("Review_ThreadsResolved", r.ResolvedThreads, r.TotalThreads)
             : string.Empty;
+    }
+
+    private static string FormatReviewerDisplayName(string rawUser)
+    {
+        string clean = rawUser.Trim().TrimStart('@');
+        if (string.IsNullOrEmpty(clean)) return "User";
+        string[] parts = clean.Split(['.', '-', '_'], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 2)
+        {
+            return $"{Capitalize(parts[0])} {Capitalize(parts[1])}";
+        }
+        return Capitalize(clean);
+    }
+
+    private static string Capitalize(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return s;
+        return char.ToUpperInvariant(s[0]) + s[1..];
     }
 }
 
@@ -90,11 +104,38 @@ public sealed class IssueFieldViewModel
 {
     public string Name { get; }
     public string Value { get; }
+    public SolidColorBrush DotBrush { get; }
+    public Visibility HasDotVisibility { get; }
 
     public IssueFieldViewModel(CabiIssueField f)
     {
         Name = f.Name;
         Value = f.Value;
+        if (!string.IsNullOrWhiteSpace(f.FillColor))
+        {
+            DotBrush = new SolidColorBrush(ParseAccentOrHex(f.FillColor));
+            HasDotVisibility = Visibility.Visible;
+        }
+        else
+        {
+            DotBrush = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
+            HasDotVisibility = Visibility.Collapsed;
+        }
+    }
+
+    private static Color ParseAccentOrHex(string raw)
+    {
+        return raw.Trim().ToUpperInvariant() switch
+        {
+            "GREEN" => Color.FromArgb(255, 0x10, 0x7C, 0x10),
+            "BLUE" => Color.FromArgb(255, 0x00, 0x78, 0xD4),
+            "PURPLE" => Color.FromArgb(255, 0x82, 0x50, 0xDF),
+            "RED" => Color.FromArgb(255, 0xC4, 0x2B, 0x1C),
+            "ORANGE" => Color.FromArgb(255, 0xCA, 0x50, 0x10),
+            "YELLOW" => Color.FromArgb(255, 0x9D, 0x5D, 0x00),
+            "PINK" => Color.FromArgb(255, 0xBF, 0x39, 0x89),
+            _ => FluentIconHelper.ParseHexColor(raw),
+        };
     }
 }
 
@@ -104,6 +145,9 @@ public sealed class IssueFieldViewModel
 /// </summary>
 public sealed class NotificationItemViewModel
 {
+    private readonly string? _subjectPathData;
+    private readonly string? _donePathData;
+
     public CabiNotification Model { get; }
     public CabiAccount? Account { get; }
     public CabiCapabilities Capabilities { get; }
@@ -113,6 +157,7 @@ public sealed class NotificationItemViewModel
     public string AccountId => Model.AccountId;
     public string Title => Model.Title;
     public string RepoFullName => Model.RepoFullName;
+    public string CleanRepoFullName { get; }
     public string Identifier => Model.Identifier ?? string.Empty;
     public bool HasIdentifier => !string.IsNullOrWhiteSpace(Model.Identifier);
     public string Excerpt => Model.Excerpt ?? string.Empty;
@@ -123,21 +168,48 @@ public sealed class NotificationItemViewModel
     public FontWeight TitleFontWeight => Model.Unread ? FontWeights.SemiBold : FontWeights.Normal;
     public double RowOpacity => Model.Unread ? 1.0 : 0.78;
 
+    // Semantic subject icon (PathIcon OR verified Segoe Fluent Icons FontIcon)
+    public string? SubjectPathData => _subjectPathData;
+    public Geometry? SubjectPathGeometry =>
+        string.IsNullOrEmpty(_subjectPathData) ? null : FluentIconHelper.CreateGeometry(_subjectPathData);
     public string SubjectGlyph { get; }
+    public Visibility UsePathIconVisibility =>
+        string.IsNullOrEmpty(_subjectPathData) ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility UseFontIconVisibility =>
+        string.IsNullOrEmpty(_subjectPathData) ? Visibility.Visible : Visibility.Collapsed;
+    public SolidColorBrush SubjectIconForeground { get; }
+    public SolidColorBrush SubjectSquircleBackground { get; }
+
+    // Provider, timestamps, and subtitles
     public string ProviderBadge { get; }
     public string RelativeTime { get; }
-    public string RepoAndTime => $"{Model.RepoFullName} · {RelativeTime}";
+    public string RelativeTimeWithAgo { get; }
+    public string FullUpdatedTimeDisplay { get; }
+    public string RepoAndActorLine { get; }
+    public string CleanContainerAndProvider => $"{CleanRepoFullName} · {ProviderBadge}";
     public string ReasonBadge { get; }
     public string StateBadge { get; }
     public bool HasStateBadge => !string.IsNullOrEmpty(StateBadge);
+    public SolidColorBrush StateForegroundBrush { get; }
+    public SolidColorBrush StateBackgroundBrush { get; }
     public string UrgencyBadge { get; }
     public bool IsUrgentOrHigh => Model.Urgency is "urgent" or "high";
     public Visibility UrgentBadgeVisibility => IsUrgentOrHigh ? Visibility.Visible : Visibility.Collapsed;
+    public SolidColorBrush UrgencyForegroundBrush { get; }
+    public SolidColorBrush UrgencyBackgroundBrush { get; }
 
-    public string ActorDisplay { get; }
-    public bool HasActor => !string.IsNullOrWhiteSpace(ActorDisplay);
+    // Actor identity for Outlook Reading Pane PersonPicture header
+    public string ActorNameDisplay { get; }
+    public string ActorHandleDisplay { get; }
+    public bool HasActorHandle => !string.IsNullOrWhiteSpace(ActorHandleDisplay);
+    public string PersonPictureDisplayName { get; }
     public bool ActorIsBot => Model.ActorIsBot;
 
+    // Always-on Thread Context properties
+    public string SourceAccountDisplay { get; }
+    public string ReadStateSyncDescription { get; }
+
+    // Capability-driven action metadata (strictly sourced from Rust Core Capabilities)
     public bool IsLocalWatermark =>
         string.Equals(Capabilities.ReadStateOwnership, "local_watermark", StringComparison.OrdinalIgnoreCase);
 
@@ -151,7 +223,26 @@ public sealed class NotificationItemViewModel
         string.Equals(Capabilities.DoneSemantics, "delete_remote", StringComparison.OrdinalIgnoreCase);
 
     public string DoneActionLabel { get; }
+    public string? DoneActionPathData => _donePathData;
+    public Geometry? DonePathGeometry =>
+        string.IsNullOrEmpty(_donePathData) ? null : FluentIconHelper.CreateGeometry(_donePathData);
     public string DoneActionGlyph { get; }
+    public Visibility UseDonePathIconVisibility =>
+        string.IsNullOrEmpty(_donePathData) ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility UseDoneFontIconVisibility =>
+        string.IsNullOrEmpty(_donePathData) ? Visibility.Visible : Visibility.Collapsed;
+    public IconSource DoneIconSource =>
+        FluentIconHelper.CreateIconSource(_donePathData, DoneActionGlyph);
+    public IconElement DoneMenuIcon =>
+        FluentIconHelper.CreateIconElement(_donePathData, DoneActionGlyph, 14);
+
+    // Localized context menu & hover button labels for x:Bind inside DataTemplates
+    public string MarkReadLabel { get; }
+    public string OpenInBrowserLabel { get; }
+    public string CopyLinkLabel { get; }
+    public string ResolveLabel { get; }
+    public string UnsubscribeLabel { get; }
+
     public bool SupportsResolve => Capabilities.RemoteResolve;
     public bool SupportsUnsubscribe => Capabilities.UnsubscribeThread;
 
@@ -161,25 +252,38 @@ public sealed class NotificationItemViewModel
 
     // Rich detail metrics
     public bool HasChecks => Model.ChecksTotal > 0 || !string.IsNullOrEmpty(Model.ChecksStatus);
+    public Visibility ChecksMicroVisibility => Model.ChecksTotal > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public string ChecksMicroGlyph { get; }
+    public string ChecksMicroText => Model.ChecksTotal > 0 ? $"{Model.ChecksPassed}/{Model.ChecksTotal}" : string.Empty;
+    public SolidColorBrush ChecksForegroundBrush { get; }
+    public SolidColorBrush ChecksBackgroundBrush { get; }
     public double ChecksProgressValue =>
         Model.ChecksTotal > 0 ? (double)Model.ChecksPassed / Model.ChecksTotal * 100.0 : 0.0;
     public string ChecksSummary { get; }
+    public uint ChecksPassed => Model.ChecksPassed;
+    public uint ChecksFailed => Model.ChecksFailed;
+    public uint ChecksPending => Model.ChecksTotal >= Model.ChecksPassed + Model.ChecksFailed
+        ? Model.ChecksTotal - Model.ChecksPassed - Model.ChecksFailed
+        : 0U;
+    public uint ChecksTotal => Model.ChecksTotal;
 
     public bool HasReviewers => Model.Reviewers.Count > 0 || !string.IsNullOrEmpty(Model.ReviewDecision);
     public string ReviewDecisionLabel { get; }
+    public SolidColorBrush ReviewDecisionForegroundBrush { get; }
+    public SolidColorBrush ReviewDecisionBackgroundBrush { get; }
 
     public bool HasLabels => Model.Labels.Count > 0;
     public bool HasReactions => Model.Reactions.Count > 0;
-    public bool HasIssueFields => Model.IssueFields.Count > 0 || !string.IsNullOrEmpty(Model.IssueStatusName) || !string.IsNullOrEmpty(Model.MilestoneTitle);
+    public bool HasLabelsOrReactions => HasLabels || HasReactions;
+
     public bool HasSubIssues => Model.SubIssuesTotal is > 0;
     public double SubIssueProgressValue =>
         Model.SubIssuesTotal is > 0 ? (double)(Model.SubIssuesCompleted ?? 0) / Model.SubIssuesTotal.Value * 100.0 : 0.0;
-    public string SubIssueSummary =>
-        Model.SubIssuesTotal is > 0 ? $"{Model.SubIssuesCompleted ?? 0} of {Model.SubIssuesTotal.Value} sub-issues completed" : string.Empty;
+    public string SubIssueSummary { get; }
 
     public bool HasStackInfo => Model.IsStacked && Model.StackPosition is > 0 && Model.StackDepth is > 0;
-    public string StackSummary => HasStackInfo ? $"Stacked PR {Model.StackPosition}/{Model.StackDepth}" : string.Empty;
-    public string CommentCountText => Model.CommentCount is > 0 ? $"{Model.CommentCount.Value} comments" : string.Empty;
+    public string StackSummary { get; }
+    public string CommentCountText { get; }
 
     public List<LabelBadgeViewModel> Labels { get; }
     public List<ReviewerViewModel> Reviewers { get; }
@@ -189,72 +293,120 @@ public sealed class NotificationItemViewModel
     public NotificationItemViewModel(
         CabiNotification model,
         CabiAccount? account,
-        LocalizationService loc)
+        LocalizationService loc,
+        bool isDark = false)
     {
         Model = model;
         Account = account;
         Capabilities = account?.Capabilities ?? new CabiCapabilities();
 
-        SubjectGlyph = ResolveSubjectGlyph(model.SubjectType, model.SourceCategory);
-        ProviderBadge = FormatProviderName(model.Forge);
-        RelativeTime = FormatRelativeTime(model.UpdatedAtEpochMs);
-        ReasonBadge = FormatReason(model.Reason);
-        StateBadge = FormatState(model.State);
-        UrgencyBadge = FormatUrgency(model.Urgency);
-
-        ActorDisplay = !string.IsNullOrWhiteSpace(model.ActorName)
-            ? $"{model.ActorName} (@{model.ActorLogin})"
-            : !string.IsNullOrWhiteSpace(model.ActorLogin)
-                ? $"@{model.ActorLogin}"
-                : string.Empty;
-
-        (DoneActionLabel, DoneActionGlyph) = Capabilities.DoneSemantics.ToLowerInvariant() switch
+        CleanRepoFullName = FluentIconHelper.SanitizeContainerDisplayName(model.RepoFullName);
+        if (string.IsNullOrWhiteSpace(CleanRepoFullName))
         {
-            "delete_remote" => (loc.Get("Action_DeleteMessage"), "\uE74D"),
-            "local_dismiss" => (loc.Get("Action_Dismiss"), "\uE711"),
-            _ => (loc.Get("Action_MarkDone"), "\uE930"),
+            CleanRepoFullName = model.RepoName;
+        }
+
+        (_subjectPathData, SubjectGlyph, SubjectIconForeground, SubjectSquircleBackground) =
+            FluentIconHelper.ResolveSubjectVisual(model.SubjectType, model.State, model.SourceCategory, isDark);
+
+        ProviderBadge = FormatProviderName(model.Forge);
+        RelativeTime = FormatRelativeTime(model.UpdatedAtEpochMs, loc);
+        RelativeTimeWithAgo = FormatRelativeTimeWithAgo(RelativeTime, loc);
+        FullUpdatedTimeDisplay = FormatFullTimestamp(model.UpdatedAtEpochMs, RelativeTimeWithAgo, loc);
+
+        RepoAndActorLine = !string.IsNullOrWhiteSpace(model.ActorLogin)
+            ? $"{CleanRepoFullName} · @{model.ActorLogin}"
+            : CleanRepoFullName;
+
+        ReasonBadge = FormatReason(model.Reason, loc);
+        StateBadge = FormatState(model.State, loc);
+        (StateForegroundBrush, StateBackgroundBrush) = FluentIconHelper.ResolveStateVisual(model.State, isDark);
+
+        UrgencyBadge = FormatUrgency(model.Urgency, loc);
+        (UrgencyForegroundBrush, UrgencyBackgroundBrush) = FluentIconHelper.ResolveUrgencyVisual(model.Urgency, isDark);
+
+        if (!string.IsNullOrWhiteSpace(model.ActorName))
+        {
+            ActorNameDisplay = model.ActorName;
+            ActorHandleDisplay = !string.IsNullOrWhiteSpace(model.ActorLogin) ? $"@{model.ActorLogin}" : string.Empty;
+            PersonPictureDisplayName = model.ActorName;
+        }
+        else if (!string.IsNullOrWhiteSpace(model.ActorLogin))
+        {
+            ActorNameDisplay = $"@{model.ActorLogin}";
+            ActorHandleDisplay = string.Empty;
+            PersonPictureDisplayName = model.ActorLogin;
+        }
+        else
+        {
+            ActorNameDisplay = ProviderBadge;
+            ActorHandleDisplay = string.Empty;
+            PersonPictureDisplayName = ProviderBadge;
+        }
+
+        if (account is not null)
+        {
+            string cleanHost = FluentIconHelper.SanitizeHostnameForDisplay(account.Hostname, account.Forge);
+            SourceAccountDisplay = $"{ProviderBadge} · @{account.Login} ({cleanHost})";
+        }
+        else
+        {
+            SourceAccountDisplay = ProviderBadge;
+        }
+
+        ReadStateSyncDescription = IsLocalWatermark
+            ? loc.Get("Detail_ReadStateLocal")
+            : loc.Get("Detail_ReadStateServer");
+
+        (DoneActionLabel, _donePathData, DoneActionGlyph) = Capabilities.DoneSemantics.ToLowerInvariant() switch
+        {
+            "delete_remote" => (loc.Get("Action_DeleteMessage"), null, FluentIconHelper.GlyphDelete),
+            "local_dismiss" => (loc.Get("Action_Dismiss"), null, FluentIconHelper.GlyphHide),
+            _ => (loc.Get("Action_MarkDone"), FluentIconHelper.Archive16, string.Empty),
         };
 
+        MarkReadLabel = loc.Get("Action_MarkRead");
+        OpenInBrowserLabel = loc.Get("Action_OpenInBrowser");
+        CopyLinkLabel = loc.Get("Action_CopyLink");
+        ResolveLabel = loc.Get("Action_Resolve");
+        UnsubscribeLabel = loc.Get("Action_Unsubscribe");
+
+        (ChecksMicroGlyph, ChecksForegroundBrush, ChecksBackgroundBrush) =
+            FluentIconHelper.ResolveChecksVisual(model.ChecksStatus, model.ChecksFailed, isDark);
+
         ChecksSummary = Model.ChecksTotal > 0
-            ? $"{Model.ChecksPassed} passed · {Model.ChecksFailed} failed · {Model.ChecksTotal} total"
-            : (Model.ChecksStatus ?? string.Empty);
+            ? loc.Format("Checks_SummaryFormat", Model.ChecksPassed, Model.ChecksFailed, Model.ChecksTotal)
+            : FormatState(Model.ChecksStatus, loc);
 
         ReviewDecisionLabel = (Model.ReviewDecision ?? string.Empty).ToLowerInvariant() switch
         {
-            "approved" => "Approved",
-            "changes_requested" => "Changes requested",
-            "review_required" => "Review required",
+            "approved" => loc.Get("Review_Approved"),
+            "changes_requested" => loc.Get("Review_ChangesRequested"),
+            "review_required" => loc.Get("Review_ReviewRequired"),
+            _ => string.Empty,
+        };
+        (_, ReviewDecisionForegroundBrush, ReviewDecisionBackgroundBrush) =
+            FluentIconHelper.ResolveReviewerVerdictVisual(Model.ReviewDecision, isDark);
+
+        SubIssueSummary = Model.SubIssuesTotal is > 0
+            ? loc.Format("SubIssues_Format", Model.SubIssuesCompleted ?? 0, Model.SubIssuesTotal.Value)
+            : string.Empty;
+
+        StackSummary = HasStackInfo
+            ? loc.Format("StackedPr_Format", Model.StackPosition!.Value, Model.StackDepth!.Value)
+            : string.Empty;
+
+        CommentCountText = Model.CommentCount switch
+        {
+            1 => loc.Get("Comments_Single"),
+            > 1 => loc.Format("Comments_Format", Model.CommentCount.Value),
             _ => string.Empty,
         };
 
-        Labels = model.Labels.Select(l => new LabelBadgeViewModel(l)).ToList();
-        Reviewers = model.Reviewers.Select(r => new ReviewerViewModel(r)).ToList();
+        Labels = model.Labels.Select(l => new LabelBadgeViewModel(l, isDark)).ToList();
+        Reviewers = model.Reviewers.Select(r => new ReviewerViewModel(r, loc, isDark)).ToList();
         Reactions = model.Reactions.Select(r => new ReactionViewModel(r)).ToList();
         IssueFields = model.IssueFields.Select(f => new IssueFieldViewModel(f)).ToList();
-    }
-
-    public static string ResolveSubjectGlyph(string subjectType, string sourceCategory)
-    {
-        return subjectType.ToLowerInvariant() switch
-        {
-            "pullrequest" or "pull_request" or "mergerequest" or "merge_request" => "\uE8AB",
-            "issue" => "\uE946",
-            "discussion" => "\uE8BD",
-            "release" => "\uE8A5",
-            "checksuite" or "check_suite" or "workflowrun" or "workflow_run" or "pipeline" => "\uE9D5",
-            "securityalert" or "security_alert" or "alert" or "incident" => "\uE7BA",
-            "pushmessage" or "push_message" or "message" => "\uEA8F",
-            "feedentry" or "feed_entry" or "article" => "\uE7F4",
-            "commit" => "\uE943",
-            _ => sourceCategory.ToLowerInvariant() switch
-            {
-                "observability" => "\uE7BA",
-                "push_relay" => "\uEA8F",
-                "feed" => "\uE7F4",
-                "issue_tracker" => "\uE73A",
-                _ => "\uE715",
-            },
-        };
     }
 
     public static string FormatProviderName(string forge)
@@ -280,27 +432,27 @@ public sealed class NotificationItemViewModel
         };
     }
 
-    private static string FormatReason(string reason)
+    private static string FormatReason(string reason, LocalizationService loc)
     {
         return reason.ToLowerInvariant() switch
         {
-            "review_requested" => "Review requested",
-            "mention" => "Mention",
-            "team_mention" => "Team mention",
-            "assign" => "Assigned",
-            "author" => "Author",
-            "comment" => "Comment",
-            "ci_activity" => "CI activity",
-            "state_change" => "State change",
-            "security_alert" => "Security alert",
-            "alert" => "Alert",
-            "subscribed" => "Subscribed",
-            "approval_requested" => "Approval",
+            "review_requested" => loc.Get("Reason_ReviewRequested"),
+            "mention" => loc.Get("Reason_Mention"),
+            "team_mention" => loc.Get("Reason_TeamMention"),
+            "assign" => loc.Get("Reason_Assigned"),
+            "author" => loc.Get("Reason_Author"),
+            "comment" => loc.Get("Reason_Comment"),
+            "ci_activity" => loc.Get("Reason_CiActivity"),
+            "state_change" => loc.Get("Reason_StateChange"),
+            "security_alert" => loc.Get("Reason_SecurityAlert"),
+            "alert" => loc.Get("Reason_Alert"),
+            "subscribed" => loc.Get("Reason_Subscribed"),
+            "approval_requested" => loc.Get("Reason_ApprovalRequested"),
             _ => reason.Replace('_', ' '),
         };
     }
 
-    private static string FormatState(string? state)
+    private static string FormatState(string? state, LocalizationService loc)
     {
         if (string.IsNullOrWhiteSpace(state))
         {
@@ -309,30 +461,32 @@ public sealed class NotificationItemViewModel
 
         return state.ToLowerInvariant() switch
         {
-            "open" or "reopened" => "Open",
-            "merged" => "Merged",
-            "closed" or "completed" => "Closed",
-            "draft" => "Draft",
-            "resolved" => "Resolved",
-            "failure" => "Failed",
-            "success" => "Passing",
-            "in_progress" => "In Progress",
+            "open" or "reopened" => loc.Get("State_Open"),
+            "merged" => loc.Get("State_Merged"),
+            "closed" or "completed" => loc.Get("State_Closed"),
+            "draft" => loc.Get("State_Draft"),
+            "resolved" => loc.Get("State_Resolved"),
+            "unresolved" => loc.Get("State_Unresolved"),
+            "failure" or "failed" => loc.Get("State_Failed"),
+            "success" or "passing" => loc.Get("State_Passing"),
+            "in_progress" => loc.Get("State_InProgress"),
+            "merge_queue" => loc.Get("State_MergeQueue"),
             _ => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(state.Replace('_', ' ')),
         };
     }
 
-    private static string FormatUrgency(string urgency)
+    private static string FormatUrgency(string urgency, LocalizationService loc)
     {
         return urgency.ToLowerInvariant() switch
         {
-            "urgent" => "Urgent",
-            "high" => "High",
-            "low" => "Low",
-            _ => "Normal",
+            "urgent" => loc.Get("Urgency_Urgent"),
+            "high" => loc.Get("Urgency_High"),
+            "low" => loc.Get("Urgency_Low"),
+            _ => loc.Get("Urgency_Normal"),
         };
     }
 
-    private static string FormatRelativeTime(long epochMs)
+    private static string FormatRelativeTime(long epochMs, LocalizationService loc)
     {
         if (epochMs <= 0)
         {
@@ -341,11 +495,28 @@ public sealed class NotificationItemViewModel
 
         DateTimeOffset dt = DateTimeOffset.FromUnixTimeMilliseconds(epochMs);
         TimeSpan delta = DateTimeOffset.UtcNow - dt;
-        if (delta.TotalMinutes < 1) return "now";
-        if (delta.TotalMinutes < 60) return $"{(int)delta.TotalMinutes}m";
-        if (delta.TotalHours < 24) return $"{(int)delta.TotalHours}h";
-        if (delta.TotalDays < 30) return $"{(int)delta.TotalDays}d";
-        return dt.LocalDateTime.ToString("MMM d", CultureInfo.CurrentCulture);
+        if (delta.TotalMinutes < 1) return loc.Get("Time_Now");
+        if (delta.TotalMinutes < 60) return loc.Format("Time_MinutesAgo", (int)delta.TotalMinutes);
+        if (delta.TotalHours < 24) return loc.Format("Time_HoursAgo", (int)delta.TotalHours);
+        if (delta.TotalDays < 30) return loc.Format("Time_DaysAgo", (int)delta.TotalDays);
+        CultureInfo culture = loc.IsChinese ? CultureInfo.GetCultureInfo("zh-CN") : CultureInfo.InvariantCulture;
+        return dt.LocalDateTime.ToString(loc.IsChinese ? "M月d日" : "MMM d", culture);
+    }
+
+    private static string FormatRelativeTimeWithAgo(string relative, LocalizationService loc)
+    {
+        if (string.IsNullOrEmpty(relative)) return string.Empty;
+        if (relative == loc.Get("Time_Now")) return relative;
+        return loc.Format("Time_RelativeAgo", relative);
+    }
+
+    private static string FormatFullTimestamp(long epochMs, string relativeWithAgo, LocalizationService loc)
+    {
+        if (epochMs <= 0) return relativeWithAgo;
+        DateTimeOffset dt = DateTimeOffset.FromUnixTimeMilliseconds(epochMs);
+        CultureInfo culture = loc.IsChinese ? CultureInfo.GetCultureInfo("zh-CN") : CultureInfo.InvariantCulture;
+        string formatted = dt.LocalDateTime.ToString(loc.IsChinese ? "yyyy年M月d日 HH:mm" : "MMM d, yyyy HH:mm", culture);
+        return string.IsNullOrEmpty(relativeWithAgo) ? formatted : $"{formatted} · {relativeWithAgo}";
     }
 }
 
@@ -358,6 +529,7 @@ public sealed class NotificationGroupViewModel : ObservableCollection<Notificati
     public string Key { get; }
     public string GroupBy { get; }
     public string Title { get; }
+    public string RawGroupTitle { get; }
     public string Subtitle { get; }
     public string? AccountId { get; }
     public string? Forge { get; }
@@ -368,24 +540,36 @@ public sealed class NotificationGroupViewModel : ObservableCollection<Notificati
         && !string.IsNullOrWhiteSpace(AccountId);
     public Visibility BulkActionsVisibility => CanBulkAct ? Visibility.Visible : Visibility.Collapsed;
     public Visibility BulkDoneVisibility { get; }
+    public string MarkGroupReadTooltip { get; }
+    public string MarkGroupDoneTooltip { get; }
 
     public NotificationGroupViewModel(
         CabiNotificationGroup group,
         IReadOnlyDictionary<string, CabiAccount> accountsById,
-        LocalizationService loc)
+        LocalizationService loc,
+        bool isDark = false)
         : base(group.Notifications.Select(n =>
             new NotificationItemViewModel(
                 n,
                 accountsById.TryGetValue(n.AccountId, out CabiAccount? a) ? a : null,
-                loc)))
+                loc,
+                isDark)))
     {
         Key = group.Key;
         GroupBy = group.GroupBy;
-        Title = group.Title;
+        RawGroupTitle = group.Title;
+        Title = FluentIconHelper.SanitizeContainerDisplayName(group.Title);
+        if (string.IsNullOrWhiteSpace(Title))
+        {
+            Title = group.Title;
+        }
         Subtitle = group.Subtitle ?? string.Empty;
         AccountId = group.AccountId;
         Forge = group.Forge;
         UnreadCount = group.UnreadCount;
+
+        MarkGroupReadTooltip = loc.Get("Action_MarkGroupRead");
+        MarkGroupDoneTooltip = loc.Get("Action_MarkGroupDone");
 
         bool supportsNonDestructiveDone = !string.IsNullOrWhiteSpace(group.AccountId)
             && accountsById.TryGetValue(group.AccountId, out CabiAccount? owner)

@@ -165,17 +165,21 @@ public partial class App : Application
 
             _demoServer = new DemoMockServer();
             var loc = new LocalizationService();
-            loc.SetLanguage("en");
+            // Lock deterministic English before & across InitializeAsync() so VM OS locale never bleeds
+            loc.SetLockedLanguage("en");
+
             var client = new ForgeCueClient(new CabiEngineConfig
             {
                 InMemoryStorage = true,
                 InMemoryCredentials = true,
                 EnableBackgroundScheduler = false,
+                GithubApiBaseOverride = $"{_demoServer.BaseUrl}/",
             });
 
             DispatcherQueue dispatcher = DispatcherQueue.GetForCurrentThread();
             _controller = new AppStateController(client, loc, dispatcher);
             await _controller.InitializeAsync();
+            loc.SetLockedLanguage("en");
             await _demoServer.SeedEngineAsync(client);
             _controller.ReloadFromEngine();
 
@@ -184,26 +188,31 @@ public partial class App : Application
             _mainWindow.ApplyTheme(ElementTheme.Light);
             _mainWindow.Activate();
             _mainWindow.ShowInbox();
-            _mainWindow.SelectInboxNotificationByForge("bitbucket_dc");
+            _mainWindow.SelectInboxNotificationByIdentifier("#1186");
             await Task.Delay(500);
 
-            // 1. Light Inbox (1280x820, English)
+            // 1. win-inbox-light.png (1280x820, 100% en-US, rich GitHub PR #1186 selected)
             await ScreenshotCaptureService.CaptureWindowToPngAsync(
                 _mainWindow,
                 _mainWindow.CaptureRoot,
                 Path.Combine(outDir, "win-inbox-light.png"),
-                isDarkTheme: false);
+                isDarkTheme: false,
+                isAcrylic: false,
+                includeCaptionButtons: true);
 
-            // 2. Dark Inbox (1280x820, English)
+            // 2. win-inbox-dark.png (1280x820, 100% en-US, Dark Mica, rich GitHub PR #1186 selected)
             _mainWindow.ApplyTheme(ElementTheme.Dark);
-            await Task.Delay(350);
+            _mainWindow.SelectInboxNotificationByIdentifier("#1186");
+            await Task.Delay(400);
             await ScreenshotCaptureService.CaptureWindowToPngAsync(
                 _mainWindow,
                 _mainWindow.CaptureRoot,
                 Path.Combine(outDir, "win-inbox-dark.png"),
-                isDarkTheme: true);
+                isDarkTheme: true,
+                isAcrylic: false,
+                includeCaptionButtons: true);
 
-            // 3. Settings Page Light (1280x820, English)
+            // 3. win-settings-light.png (1280x820, 100% en-US, including On/Off toggles)
             _mainWindow.ApplyTheme(ElementTheme.Light);
             _mainWindow.ShowSettings("general");
             await Task.Delay(450);
@@ -211,24 +220,41 @@ public partial class App : Application
                 _mainWindow,
                 _mainWindow.CaptureRoot,
                 Path.Combine(outDir, "win-settings-light.png"),
-                isDarkTheme: false);
+                isDarkTheme: false,
+                isAcrylic: false,
+                includeCaptionButtons: true);
 
-            // 4. Add Account Dialog Light (1280x820, English)
+            // 4 & 5. Add Account 2-Step Wizard (Step 1 tile grid & Step 2 BreadcrumbBar + unclipped form)
             _mainWindow.ShowInbox();
-            _mainWindow.SelectInboxNotificationByForge("bitbucket_dc");
+            _mainWindow.SelectInboxNotificationByIdentifier("#1186");
             await Task.Delay(300);
+
             AddAccountDialog dialog = _mainWindow.CreateAddAccountDialog();
+            dialog.ShowStep1();
             var showDialogTask = dialog.ShowAsync();
             await Task.Delay(450);
             await ScreenshotCaptureService.CaptureWindowToPngAsync(
                 _mainWindow,
                 _mainWindow.CaptureRoot,
-                Path.Combine(outDir, "win-add-account-light.png"),
-                isDarkTheme: false);
+                Path.Combine(outDir, "win-add-account-step1-light.png"),
+                isDarkTheme: false,
+                isAcrylic: false,
+                includeCaptionButtons: true);
+
+            dialog.ShowStep2("github");
+            await Task.Delay(350);
+            await ScreenshotCaptureService.CaptureWindowToPngAsync(
+                _mainWindow,
+                _mainWindow.CaptureRoot,
+                Path.Combine(outDir, "win-add-account-step2-light.png"),
+                isDarkTheme: false,
+                isAcrylic: false,
+                includeCaptionButtons: true);
+
             dialog.Hide();
             try { await showDialogTask; } catch { }
 
-            // 5. DesktopAcrylic Tray Flyout Light (420x600, English)
+            // 6. win-tray-flyout-light.png (400x580, 100% en-US, Light DesktopAcrylic)
             _trayFlyout = new TrayFlyoutWindow(_controller, trayService: null)
             {
                 SuppressAutoHide = true,
@@ -241,22 +267,49 @@ public partial class App : Application
                 _trayFlyout.Content,
                 Path.Combine(outDir, "win-tray-flyout-light.png"),
                 isDarkTheme: false,
-                isAcrylic: true);
+                isAcrylic: true,
+                includeCaptionButtons: false);
+
+            // 7. win-tray-flyout-dark.png (400x580, 100% en-US, Dark DesktopAcrylic)
+            _trayFlyout.ApplyTheme(ElementTheme.Dark);
+            await Task.Delay(350);
+            await ScreenshotCaptureService.CaptureWindowToPngAsync(
+                _trayFlyout,
+                _trayFlyout.Content,
+                Path.Combine(outDir, "win-tray-flyout-dark.png"),
+                isDarkTheme: true,
+                isAcrylic: true,
+                includeCaptionButtons: false);
+
             _trayFlyout.Close();
             _trayFlyout = null;
 
-            // 6. Simplified Chinese Inbox Light (1280x820, verifying full zh-CN consistency)
-            loc.SetLanguage("zh-Hans");
+            // 8. win-inbox-zh-cn.png (1280x820, 100% zh-CN, ZERO English UI chrome leaks!)
+            loc.SetLockedLanguage("zh-Hans");
             _controller.ReloadFromEngine();
+            _mainWindow.ApplyTheme(ElementTheme.Light);
             _mainWindow.RefreshShellState();
             _mainWindow.ShowInbox();
-            _mainWindow.SelectInboxNotificationByForge("bitbucket_dc");
-            await Task.Delay(350);
+            _mainWindow.SelectInboxNotificationByIdentifier("#1186");
+            await Task.Delay(400);
             await ScreenshotCaptureService.CaptureWindowToPngAsync(
                 _mainWindow,
                 _mainWindow.CaptureRoot,
                 Path.Combine(outDir, "win-inbox-zh-cn.png"),
-                isDarkTheme: false);
+                isDarkTheme: false,
+                isAcrylic: false,
+                includeCaptionButtons: true);
+
+            // 9. win-settings-zh-cn.png (1280x820, 100% zh-CN, ZERO English Settings leaks!)
+            _mainWindow.ShowSettings("general");
+            await Task.Delay(400);
+            await ScreenshotCaptureService.CaptureWindowToPngAsync(
+                _mainWindow,
+                _mainWindow.CaptureRoot,
+                Path.Combine(outDir, "win-settings-zh-cn.png"),
+                isDarkTheme: false,
+                isAcrylic: false,
+                includeCaptionButtons: true);
         }
         catch (Exception ex)
         {

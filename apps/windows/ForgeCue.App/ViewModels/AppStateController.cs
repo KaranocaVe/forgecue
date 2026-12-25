@@ -37,6 +37,7 @@ public sealed class AppStateController : IAsyncDisposable
     public string SortOrder { get; private set; } = "stabilized";
     public bool ShowRead { get; private set; }
     public string? LastBannerError { get; private set; }
+    public bool IsDarkTheme { get; private set; }
 
     public event Action? StateChanged;
     public event Action<CabiSyncProgress>? SyncProgressUpdated;
@@ -72,6 +73,11 @@ public sealed class AppStateController : IAsyncDisposable
         Snapshot = _subscription.InitialSnapshot;
         RefreshDerivedReads();
         StateChanged?.Invoke();
+    }
+
+    public void SetEffectiveDarkTheme(bool isDark)
+    {
+        IsDarkTheme = isDark;
     }
 
     public void ReloadFromEngine()
@@ -211,8 +217,9 @@ public sealed class AppStateController : IAsyncDisposable
         return map;
     }
 
-    public List<NotificationGroupViewModel> QueryCurrentGroups()
+    public List<NotificationGroupViewModel> QueryCurrentGroups(bool? isDarkOverride = null)
     {
+        bool dark = isDarkOverride ?? IsDarkTheme;
         var query = new CabiQueryParams
         {
             SearchQuery = string.IsNullOrWhiteSpace(SearchQuery) ? null : SearchQuery.Trim(),
@@ -227,11 +234,15 @@ public sealed class AppStateController : IAsyncDisposable
 
         List<CabiNotificationGroup> rawGroups = Client.QueryGroups(query);
         IReadOnlyDictionary<string, CabiAccount> accounts = AccountsById();
-        return rawGroups.Select(g => new NotificationGroupViewModel(g, accounts, Loc)).ToList();
+        return rawGroups.Select(g => new NotificationGroupViewModel(g, accounts, Loc, dark)).ToList();
     }
 
-    public List<NotificationItemViewModel> QueryFlatForFlyout(string categorySlug, uint limit = 30)
+    public List<NotificationItemViewModel> QueryFlatForFlyout(
+        string categorySlug,
+        uint limit = 30,
+        bool? isDarkOverride = null)
     {
+        bool dark = isDarkOverride ?? IsDarkTheme;
         var query = new CabiQueryParams
         {
             Category = string.Equals(categorySlug, "all", StringComparison.OrdinalIgnoreCase) ? null : categorySlug,
@@ -246,7 +257,8 @@ public sealed class AppStateController : IAsyncDisposable
         return items.Select(n => new NotificationItemViewModel(
             n,
             accounts.TryGetValue(n.AccountId, out CabiAccount? a) ? a : null,
-            Loc)).ToList();
+            Loc,
+            dark)).ToList();
     }
 
     public ulong GetCategoryCount(string categorySlug)
@@ -420,7 +432,7 @@ public sealed class AppStateController : IAsyncDisposable
             var pkg = new DataPackage();
             pkg.SetText(url);
             Clipboard.SetContent(pkg);
-            StatusMessagePublished?.Invoke("Link copied to clipboard");
+            StatusMessagePublished?.Invoke(Loc.Get("Status_LinkCopied"));
         }
         catch (Exception ex)
         {
@@ -438,7 +450,7 @@ public sealed class AppStateController : IAsyncDisposable
 
         try
         {
-            CabiBulkActionReport report = await Client.MarkRepositoryAsync(group.AccountId, group.Title, asDone);
+            CabiBulkActionReport report = await Client.MarkRepositoryAsync(group.AccountId, group.RawGroupTitle, asDone);
             if (report.FirstError is not null)
             {
                 LastBannerError = report.FirstError.Message;

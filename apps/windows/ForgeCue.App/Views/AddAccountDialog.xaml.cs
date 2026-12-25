@@ -1,4 +1,4 @@
-using CommunityToolkit.WinUI.Controls;
+using ForgeCue.App.Services;
 using ForgeCue.App.ViewModels;
 using ForgeCue.Core;
 using Microsoft.UI.Xaml;
@@ -11,13 +11,13 @@ public sealed partial class AddAccountDialog : ContentDialog
 {
     private readonly AppStateController _controller;
     private readonly List<CabiProviderDescriptor> _providers;
-    private readonly Dictionary<string, Button> _providerButtons = new(StringComparer.Ordinal);
     private CabiProviderDescriptor? _selectedProvider;
     private string _activeAuthMode = "pat";
     private List<CabiGhCliAccount> _discoveredGhAccounts = [];
     private CancellationTokenSource? _activeCts;
     private ForgeCueDeviceFlowSession? _deviceSession;
     private string? _verificationUri;
+    private bool _isOnStep2;
 
     public CabiAccount? AddedAccount { get; private set; }
 
@@ -29,120 +29,317 @@ public sealed partial class AddAccountDialog : ContentDialog
             : controller.Client.ListProviders();
 
         InitializeComponent();
-        BuildProviderGrid();
+        ApplyLocalization();
+        ShowStep1();
+    }
 
-        CabiProviderDescriptor? initial = _providers.FirstOrDefault(p => p.Id == "github") ?? _providers.FirstOrDefault();
-        if (initial is not null)
+    public void ApplyLocalization()
+    {
+        LocalizationService loc = _controller.Loc;
+        Title = loc.Get("AddAccount_Title");
+        CloseButtonText = loc.Get("Action_Cancel");
+        PrimaryButtonText = _isOnStep2 ? loc.Get("Action_Connect") : string.Empty;
+
+        AddAccountSubtitleText.Text = loc.Get("AddAccount_Subtitle");
+        ProviderSearchBox.PlaceholderText = loc.Get("AddAccount_SearchPlaceholder");
+        BackButtonText.Text = loc.Get("Action_Back");
+
+        HostnameTextBox.Header = loc.Get("Field_Hostname");
+        UsernameTextBox.PlaceholderText = loc.Get("Field_UsernamePlaceholder");
+        TokenPasswordBox.Header = loc.Get("Field_Token");
+        TokenPasswordBox.PlaceholderText = loc.Get("Field_TokenPlaceholder");
+        PublicInfoText.Text = loc.Get("AddAccount_PublicInfo");
+
+        DeviceClientIdBox.Header = loc.Get("Field_DeviceClientId");
+        DeviceFullScopesCheck.Content = loc.Get("Field_DeviceFullScopes");
+        StartDeviceFlowButton.Content = loc.Get("Action_StartDeviceFlow");
+        CancelDeviceFlowButton.Content = loc.Get("Action_CancelFlow");
+        DeviceEnterCodeLabel.Text = loc.Get("AddAccount_DeviceEnterCode");
+        CopyDeviceCodeButton.Content = loc.Get("Action_CopyCode");
+        OpenDeviceUrlButton.Content = loc.Get("Action_OpenVerificationUrl");
+        DiscoverGhCliButton.Content = loc.Get("Action_DiscoverGhCli");
+    }
+
+    public void ShowStep1()
+    {
+        CancelActiveOperation();
+        _isOnStep2 = false;
+        DialogInfoBar.IsOpen = false;
+        Step1Panel.Visibility = Visibility.Visible;
+        Step2ScrollViewer.Visibility = Visibility.Collapsed;
+        PrimaryButtonText = string.Empty;
+        DefaultButton = ContentDialogButton.Close;
+        BuildProviderGrid(ProviderSearchBox.Text);
+    }
+
+    public void ShowStep2(string providerId)
+    {
+        CabiProviderDescriptor? provider = _providers.FirstOrDefault(
+            p => string.Equals(p.Id, providerId, StringComparison.OrdinalIgnoreCase))
+            ?? _providers.FirstOrDefault();
+        if (provider is not null)
         {
-            SelectProvider(initial);
+            EnterStep2(provider);
         }
     }
 
-    private void BuildProviderGrid()
+    private void BuildProviderGrid(string? searchFilter)
     {
         ProviderCategoriesPanel.Children.Clear();
-        _providerButtons.Clear();
+        LocalizationService loc = _controller.Loc;
+        bool isDark = _controller.IsDarkTheme;
+        string filter = (searchFilter ?? string.Empty).Trim();
 
-        IEnumerable<IGrouping<string, CabiProviderDescriptor>> groups = _providers
-            .GroupBy(p => p.CategoryDisplayName);
+        // 3 balanced developer categories (eliminates sparse single-provider rows)
+        (string TitleKey, Func<CabiProviderDescriptor, bool> Predicate)[] buckets =
+        [
+            ("AddAccount_Cat_GitForges", p => p.Category is "git_forge" or "code_review"),
+            ("AddAccount_Cat_IssuesCommunity", p => p.Category is "issue_tracker" or "community"),
+            ("AddAccount_Cat_AlertsFeeds", p => p.Category is "observability" or "push_relay" or "feed"),
+        ];
 
-        foreach (IGrouping<string, CabiProviderDescriptor> group in groups)
+        int totalRendered = 0;
+        foreach ((string titleKey, Func<CabiProviderDescriptor, bool> predicate) in buckets)
         {
-            var section = new StackPanel { Spacing = 3 };
+            List<CabiProviderDescriptor> matching = _providers
+                .Where(predicate)
+                .Where(p => MatchesSearch(p, filter, loc))
+                .ToList();
+
+            if (matching.Count == 0) continue;
+            totalRendered += matching.Count;
+
+            var section = new StackPanel { Spacing = 8 };
             section.Children.Add(new TextBlock
             {
-                Text = group.Key,
-                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-                Opacity = 0.75,
+                Text = loc.Get(titleKey),
+                Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             });
 
-            var wrap = new WrapPanel { HorizontalSpacing = 5, VerticalSpacing = 4 };
-            foreach (CabiProviderDescriptor provider in group)
+            // 3-column balanced Fluent tile grid
+            var grid = new Grid { ColumnSpacing = 8, RowSpacing = 8 };
+            for (int c = 0; c < 3; c++)
             {
-                CabiProviderDescriptor captured = provider;
-                var btn = new Button
-                {
-                    Content = provider.DisplayName,
-                    Padding = new Thickness(9, 3, 9, 3),
-                    FontSize = 12.5,
-                    CornerRadius = new CornerRadius(5),
-                    Tag = provider.Id,
-                };
-                btn.Click += (_, _) => SelectProvider(captured);
-                _providerButtons[provider.Id] = btn;
-                wrap.Children.Add(btn);
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             }
 
-            section.Children.Add(wrap);
+            int rowCount = (matching.Count + 2) / 3;
+            for (int r = 0; r < rowCount; r++)
+            {
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            }
+
+            for (int idx = 0; idx < matching.Count; idx++)
+            {
+                CabiProviderDescriptor provider = matching[idx];
+                Button tile = CreateProviderTile(provider, loc, isDark);
+                Grid.SetRow(tile, idx / 3);
+                Grid.SetColumn(tile, idx % 3);
+                grid.Children.Add(tile);
+            }
+
+            section.Children.Add(grid);
             ProviderCategoriesPanel.Children.Add(section);
+        }
+
+        if (totalRendered == 0)
+        {
+            ProviderCategoriesPanel.Children.Add(new TextBlock
+            {
+                Text = loc.Get("AddAccount_NoSearchResults"),
+                Style = (Style)Application.Current.Resources["SecondaryBodyTextBlockStyle"],
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 24, 0, 24),
+            });
         }
     }
 
-    private void SelectProvider(CabiProviderDescriptor provider)
+    private static bool MatchesSearch(CabiProviderDescriptor provider, string filter, LocalizationService loc)
+    {
+        if (string.IsNullOrEmpty(filter)) return true;
+        string sub = loc.Get($"ProviderSub_{provider.Id}");
+        return provider.DisplayName.Contains(filter, StringComparison.OrdinalIgnoreCase)
+            || provider.Id.Contains(filter, StringComparison.OrdinalIgnoreCase)
+            || provider.CategoryDisplayName.Contains(filter, StringComparison.OrdinalIgnoreCase)
+            || sub.Contains(filter, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private Button CreateProviderTile(CabiProviderDescriptor provider, LocalizationService loc, bool isDark)
+    {
+        CabiProviderDescriptor captured = provider;
+        var (fg, bg) = FluentIconHelper.ResolveProviderTint(provider.Id, provider.Category, isDark);
+
+        IconElement icon = FluentIconHelper.CreateProviderIconElement(provider.Id, provider.Category);
+        icon.Foreground = fg;
+
+        var squircle = new Border
+        {
+            Width = 30,
+            Height = 30,
+            CornerRadius = new CornerRadius(6),
+            Background = bg,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = icon,
+        };
+
+        string subtitleKey = $"ProviderSub_{provider.Id}";
+        string subtitle = loc.Get(subtitleKey);
+        if (subtitle == subtitleKey)
+        {
+            subtitle = provider.CategoryDisplayName;
+        }
+
+        var textStack = new StackPanel
+        {
+            Spacing = 1,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        textStack.Children.Add(new TextBlock
+        {
+            Text = provider.DisplayName,
+            Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+        textStack.Children.Add(new TextBlock
+        {
+            Text = subtitle,
+            Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+
+        var contentGrid = new Grid { ColumnSpacing = 10 };
+        contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(squircle, 0);
+        Grid.SetColumn(textStack, 1);
+        contentGrid.Children.Add(squircle);
+        contentGrid.Children.Add(textStack);
+
+        var tile = new Button
+        {
+            Content = contentGrid,
+            Style = (Style)Application.Current.Resources["ProviderTileButtonStyle"],
+            Tag = provider.Id,
+        };
+        tile.Click += (_, _) => EnterStep2(captured);
+        return tile;
+    }
+
+    private void EnterStep2(CabiProviderDescriptor provider)
     {
         CancelActiveOperation();
         _selectedProvider = provider;
+        _isOnStep2 = true;
         DialogInfoBar.IsOpen = false;
 
-        foreach (KeyValuePair<string, Button> kv in _providerButtons)
+        LocalizationService loc = _controller.Loc;
+        bool isDark = _controller.IsDarkTheme;
+
+        Step1Panel.Visibility = Visibility.Collapsed;
+        Step2ScrollViewer.Visibility = Visibility.Visible;
+
+        WizardBreadcrumbBar.ItemsSource = new List<string>
         {
-            if (kv.Key == provider.Id)
-            {
-                kv.Value.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
-            }
-            else
-            {
-                kv.Value.ClearValue(FrameworkElement.StyleProperty);
-            }
-        }
+            loc.Get("AddAccount_Step1Breadcrumb"),
+            provider.DisplayName,
+        };
+
+        // 36x36 provider icon squircle
+        var (fg, bg) = FluentIconHelper.ResolveProviderTint(provider.Id, provider.Category, isDark);
+        Step2ProviderSquircle.Background = bg;
+        Step2ProviderIconHost.Children.Clear();
+        IconElement icon = FluentIconHelper.CreateProviderIconElement(provider.Id, provider.Category);
+        icon.Foreground = fg;
+        Step2ProviderIconHost.Children.Add(icon);
 
         SelectedProviderTitle.Text = provider.DisplayName;
-        SelectedProviderMeta.Text = $"{provider.CategoryDisplayName} · Read state: {provider.ReadStateOwnership}";
-        ProviderSemanticsText.Text = provider.DoneSemantics switch
+        string subKey = $"ProviderSub_{provider.Id}";
+        string sub = loc.Get(subKey);
+        SelectedProviderMeta.Text = sub == subKey ? provider.CategoryDisplayName : sub;
+
+        // Capability & read-state semantics InfoBar
+        if (string.Equals(provider.DoneSemantics, "delete_remote", StringComparison.OrdinalIgnoreCase))
         {
-            "delete_remote" => "Destructive Delete",
-            "local_dismiss" => "Local Dismiss",
-            "archive_inbox" => "Remote Archive",
-            _ => "Mark Read Only",
-        };
+            ProviderSemanticsInfoBar.Severity = InfoBarSeverity.Warning;
+            ProviderSemanticsInfoBar.Message = loc.Get("Semantics_DeleteRemoteWarn");
+        }
+        else if (string.Equals(provider.ReadStateOwnership, "local_watermark", StringComparison.OrdinalIgnoreCase))
+        {
+            ProviderSemanticsInfoBar.Severity = InfoBarSeverity.Informational;
+            ProviderSemanticsInfoBar.Message = loc.Get("Semantics_LocalWatermarkInfo");
+        }
+        else if (string.Equals(provider.DoneSemantics, "archive_inbox", StringComparison.OrdinalIgnoreCase))
+        {
+            ProviderSemanticsInfoBar.Severity = InfoBarSeverity.Informational;
+            ProviderSemanticsInfoBar.Message = loc.Get("Semantics_ArchiveInboxInfo");
+        }
+        else
+        {
+            ProviderSemanticsInfoBar.Severity = InfoBarSeverity.Informational;
+            ProviderSemanticsInfoBar.Message = loc.Get("Semantics_MarkReadOnlyInfo");
+        }
+        ProviderSemanticsInfoBar.IsOpen = true;
 
         HostnameTextBox.Text = provider.DefaultHostname ?? string.Empty;
         HostnameTextBox.PlaceholderText = provider.HostnamePlaceholder;
         HostnameTextBox.IsReadOnly = !provider.HostnameEditable;
+        UsernameTextBox.Text = string.Empty;
+        TokenPasswordBox.Password = string.Empty;
 
         // Populate auth modes dynamically from provider descriptor
         AuthModeSelectorBar.Items.Clear();
 
         if (provider.CredentialRequirement == "optional")
         {
-            AuthModeSelectorBar.Items.Add(new SelectorBarItem { Text = "Public (No Auth)", Tag = "public", IsSelected = true });
-            AuthModeSelectorBar.Items.Add(new SelectorBarItem { Text = "Token / Basic Auth", Tag = "pat" });
+            AuthModeSelectorBar.Items.Add(new SelectorBarItem { Text = loc.Get("Auth_Public"), Tag = "public", IsSelected = true });
+            AuthModeSelectorBar.Items.Add(new SelectorBarItem { Text = loc.Get("Auth_TokenOrBasic"), Tag = "pat" });
             _activeAuthMode = "public";
         }
         else
         {
             string label = provider.CredentialRequirement == "basic_required"
-                ? "Basic Auth"
-                : "Token / PAT";
+                ? loc.Get("Auth_Basic")
+                : loc.Get("Auth_TokenPat");
             AuthModeSelectorBar.Items.Add(new SelectorBarItem { Text = label, Tag = "pat", IsSelected = true });
             _activeAuthMode = "pat";
         }
 
         if (provider.SupportsDeviceFlow)
         {
-            AuthModeSelectorBar.Items.Add(new SelectorBarItem { Text = "OAuth Device Flow", Tag = "device_flow" });
+            AuthModeSelectorBar.Items.Add(new SelectorBarItem { Text = loc.Get("Auth_DeviceFlow"), Tag = "device_flow" });
         }
 
         if (provider.SupportsCliAuth)
         {
-            AuthModeSelectorBar.Items.Add(new SelectorBarItem { Text = "GitHub CLI (gh)", Tag = "gh_cli" });
+            AuthModeSelectorBar.Items.Add(new SelectorBarItem { Text = loc.Get("Auth_GhCli"), Tag = "gh_cli" });
         }
 
         AuthModeSelectorBar.Visibility = AuthModeSelectorBar.Items.Count > 1
             ? Visibility.Visible
             : Visibility.Collapsed;
 
+        PrimaryButtonText = loc.Get("Action_Connect");
+        DefaultButton = ContentDialogButton.Primary;
         UpdateAuthFormVisibility();
+    }
+
+    private void ProviderSearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        BuildProviderGrid(sender.Text);
+    }
+
+    private void BackToStep1_Click(object sender, RoutedEventArgs e)
+    {
+        ShowStep1();
+    }
+
+    private void WizardBreadcrumbBar_ItemClicked(BreadcrumbBar sender, BreadcrumbBarItemClickedEventArgs args)
+    {
+        if (args.Index == 0)
+        {
+            ShowStep1();
+        }
     }
 
     private void AuthModeSelectorBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
@@ -157,6 +354,7 @@ public sealed partial class AddAccountDialog : ContentDialog
     private void UpdateAuthFormVisibility()
     {
         if (_selectedProvider is null) return;
+        LocalizationService loc = _controller.Loc;
         DialogInfoBar.IsOpen = false;
 
         TokenAuthPanel.Visibility = _activeAuthMode == "pat" ? Visibility.Visible : Visibility.Collapsed;
@@ -167,15 +365,15 @@ public sealed partial class AddAccountDialog : ContentDialog
         bool needsUsername = _selectedProvider.CredentialRequirement is "basic_required" or "token_with_optional_username" or "optional";
         UsernameTextBox.Visibility = needsUsername ? Visibility.Visible : Visibility.Collapsed;
         UsernameTextBox.Header = _selectedProvider.CredentialRequirement == "basic_required"
-            ? "Username or Email (required)"
-            : "Username (optional)";
+            ? loc.Get("Field_UsernameReq")
+            : loc.Get("Field_Username");
 
-        IsPrimaryButtonEnabled = _activeAuthMode != "device_flow";
+        IsPrimaryButtonEnabled = _isOnStep2 && _activeAuthMode != "device_flow";
     }
 
     private async void ContentDialog_PrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {
-        if (_selectedProvider is null)
+        if (!_isOnStep2 || _selectedProvider is null)
         {
             args.Cancel = true;
             return;
@@ -238,20 +436,21 @@ public sealed partial class AddAccountDialog : ContentDialog
         }
         finally
         {
-            IsPrimaryButtonEnabled = _activeAuthMode != "device_flow";
+            IsPrimaryButtonEnabled = _isOnStep2 && _activeAuthMode != "device_flow";
             deferral.Complete();
         }
     }
 
     private async void StartDeviceFlow_Click(object sender, RoutedEventArgs e)
     {
+        LocalizationService loc = _controller.Loc;
         DialogInfoBar.IsOpen = false;
         string host = HostnameTextBox.Text.Trim();
         string clientId = DeviceClientIdBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(clientId))
         {
             DialogInfoBar.Severity = InfoBarSeverity.Warning;
-            DialogInfoBar.Message = "Enter a GitHub OAuth App Client ID to start Device Flow.";
+            DialogInfoBar.Message = loc.Get("AddAccount_DeviceNeedClientId");
             DialogInfoBar.IsOpen = true;
             return;
         }
@@ -276,7 +475,7 @@ public sealed partial class AddAccountDialog : ContentDialog
             DeviceUserCodeText.Text = _deviceSession.Info.UserCode;
             DeviceCodeCard.Visibility = Visibility.Visible;
             DevicePollRing.IsActive = true;
-            DeviceFlowStatusText.Text = $"Waiting for browser authorization at {_verificationUri}…";
+            DeviceFlowStatusText.Text = loc.Format("AddAccount_DeviceWaiting", _verificationUri);
 
             ulong intervalSecs = Math.Max(1UL, _deviceSession.Info.IntervalSecs);
             while (!ct.IsCancellationRequested)
@@ -300,7 +499,7 @@ public sealed partial class AddAccountDialog : ContentDialog
         }
         catch (OperationCanceledException)
         {
-            DeviceFlowStatusText.Text = "Device flow cancelled.";
+            DeviceFlowStatusText.Text = loc.Get("AddAccount_DeviceCancelled");
         }
         catch (Exception ex)
         {
@@ -338,6 +537,7 @@ public sealed partial class AddAccountDialog : ContentDialog
 
     private async void DiscoverGhCli_Click(object sender, RoutedEventArgs e)
     {
+        LocalizationService loc = _controller.Loc;
         DialogInfoBar.IsOpen = false;
         DiscoverGhCliButton.IsEnabled = false;
         GhCliProgressRing.IsActive = true;
@@ -364,7 +564,7 @@ public sealed partial class AddAccountDialog : ContentDialog
             else
             {
                 DialogInfoBar.Severity = InfoBarSeverity.Informational;
-                DialogInfoBar.Message = $"No authenticated gh CLI accounts found for {host}.";
+                DialogInfoBar.Message = loc.Format("AddAccount_GhCliNone", host);
                 DialogInfoBar.IsOpen = true;
             }
         }

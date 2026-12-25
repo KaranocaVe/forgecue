@@ -1,3 +1,5 @@
+using System.Globalization;
+using ForgeCue.App.Services;
 using ForgeCue.App.ViewModels;
 using ForgeCue.App.Views;
 using ForgeCue.Core;
@@ -19,11 +21,10 @@ public sealed partial class MainWindow : Window
 {
     private readonly AppStateController _controller;
     private readonly bool _isDemoMode;
-    private readonly List<object> _dynamicAccountItems = [];
-    private readonly List<object> _dynamicSourceItems = [];
     private InboxPage? _inboxPage;
     private SettingsPage? _settingsPage;
     private bool _updatingNav;
+    private bool _sourcesExpansionInitialized;
     private DateTimeOffset _lastFocusNotifyUtc = DateTimeOffset.MinValue;
 
     public UIElement CaptureRoot => ShellRootGrid;
@@ -54,6 +55,7 @@ public sealed partial class MainWindow : Window
         _controller.StateChanged += RefreshShellState;
         _controller.SyncProgressUpdated += OnSyncProgressUpdated;
         _controller.ConfigUpdated += OnConfigUpdated;
+        ShellRootGrid.ActualThemeChanged += ShellRootGrid_ActualThemeChanged;
 
         if (!isDemoMode)
         {
@@ -83,8 +85,16 @@ public sealed partial class MainWindow : Window
         {
             page.RequestedTheme = theme;
         }
+
+        bool isDark = theme == ElementTheme.Dark ||
+            (theme == ElementTheme.Default && ShellRootGrid.ActualTheme == ElementTheme.Dark);
+        _controller.SetEffectiveDarkTheme(isDark);
+
         ShellRootGrid.UpdateLayout();
         UpdateTitleBarCaptionColors(theme);
+        UpdateSyncStatusIndicator(_controller.Snapshot, _controller.SyncProgress);
+        _inboxPage?.RefreshView();
+        _settingsPage?.RefreshLocalizedView();
     }
 
     public void ApplyConfigTheme(string? themeSlug)
@@ -96,6 +106,14 @@ public sealed partial class MainWindow : Window
             _ => ElementTheme.Default,
         };
         ApplyTheme(target);
+    }
+
+    private void ShellRootGrid_ActualThemeChanged(FrameworkElement sender, object args)
+    {
+        bool isDark = sender.ActualTheme == ElementTheme.Dark;
+        _controller.SetEffectiveDarkTheme(isDark);
+        UpdateTitleBarCaptionColors(sender.RequestedTheme);
+        UpdateSyncStatusIndicator(_controller.Snapshot, _controller.SyncProgress);
     }
 
     private void UpdateTitleBarCaptionColors(ElementTheme requested)
@@ -113,10 +131,10 @@ public sealed partial class MainWindow : Window
         tb.ButtonInactiveBackgroundColor = Colors.Transparent;
         tb.ButtonForegroundColor = isDark
             ? Color.FromArgb(255, 255, 255, 255)
-            : Color.FromArgb(255, 25, 25, 25);
+            : Color.FromArgb(228, 0, 0, 0);
         tb.ButtonInactiveForegroundColor = isDark
-            ? Color.FromArgb(255, 160, 160, 160)
-            : Color.FromArgb(255, 110, 110, 110);
+            ? Color.FromArgb(140, 255, 255, 255)
+            : Color.FromArgb(115, 0, 0, 0);
         tb.ButtonHoverBackgroundColor = isDark
             ? Color.FromArgb(22, 255, 255, 255)
             : Color.FromArgb(16, 0, 0, 0);
@@ -156,15 +174,13 @@ public sealed partial class MainWindow : Window
                 _inboxPage.OpenSettingsRequested += () => ShowSettings("accounts");
             }
         }
-        else
+        else if (_inboxPage is not null)
         {
-            if (_inboxPage is not null)
-            {
-                _inboxPage.RequestedTheme = ShellRootGrid.RequestedTheme;
-                _inboxPage.RefreshView();
-            }
+            _inboxPage.RequestedTheme = ShellRootGrid.RequestedTheme;
+            _inboxPage.RefreshView();
         }
 
+        AppTitleBar.IsBackButtonVisible = false;
         _inboxPage?.SelectFirstItemIfNoneSelected();
 
         if (NavView.SelectedItem == NavView.SettingsItem)
@@ -195,6 +211,11 @@ public sealed partial class MainWindow : Window
         _inboxPage?.SelectNotificationByForge(forge);
     }
 
+    public void SelectInboxNotificationByIdentifier(string identifier)
+    {
+        _inboxPage?.SelectNotificationByIdentifier(identifier);
+    }
+
     public void ShowSettings(string tab = "general")
     {
         if (ContentFrame.Content is not SettingsPage)
@@ -217,8 +238,10 @@ public sealed partial class MainWindow : Window
         else if (_settingsPage is not null)
         {
             _settingsPage.RequestedTheme = ShellRootGrid.RequestedTheme;
+            _settingsPage.RefreshLocalizedView();
         }
 
+        AppTitleBar.IsBackButtonVisible = true;
         _settingsPage?.SelectTab(tab);
 
         _updatingNav = true;
@@ -259,41 +282,76 @@ public sealed partial class MainWindow : Window
     public void RefreshShellState()
     {
         CabiStateSnapshot snap = _controller.Snapshot;
+        LocalizationService loc = _controller.Loc;
 
-        // Localized labels
-        NavAllItem.Content = _controller.Loc.Get("Nav_All");
-        NavUnreadItem.Content = _controller.Loc.Get("Nav_Unread");
-        NavReviewsItem.Content = _controller.Loc.Get("Nav_Reviews");
-        NavMentionsItem.Content = _controller.Loc.Get("Nav_Mentions");
-        NavAlertsItem.Content = _controller.Loc.Get("Nav_Alerts");
-        NavTasksItem.Content = _controller.Loc.Get("Nav_Tasks");
-        NavFeedsItem.Content = _controller.Loc.Get("Nav_Feeds");
-        AccountsNavHeader.Content = _controller.Loc.Get("Nav_AccountsHeader");
-        SourcesNavHeader.Content = _controller.Loc.Get("Nav_SourcesHeader");
-        AddAccountNavItem.Content = _controller.Loc.Get("Nav_AddAccount");
+        // Localized labels & tooltips
+        NavAllLabel.Text = loc.Get("Nav_All");
+        ToolTipService.SetToolTip(NavAllItem, loc.Get("Nav_All"));
+
+        NavUnreadItem.Content = loc.Get("Nav_Unread");
+        ToolTipService.SetToolTip(NavUnreadItem, loc.Get("Nav_Unread"));
+
+        NavReviewsLabel.Text = loc.Get("Nav_Reviews");
+        ToolTipService.SetToolTip(NavReviewsItem, loc.Get("Nav_Reviews"));
+
+        NavMentionsLabel.Text = loc.Get("Nav_Mentions");
+        ToolTipService.SetToolTip(NavMentionsItem, loc.Get("Nav_Mentions"));
+
+        NavAlertsItem.Content = loc.Get("Nav_Alerts");
+        ToolTipService.SetToolTip(NavAlertsItem, loc.Get("Nav_Alerts"));
+
+        NavTasksLabel.Text = loc.Get("Nav_Tasks");
+        ToolTipService.SetToolTip(NavTasksItem, loc.Get("Nav_Tasks"));
+
+        NavFeedsLabel.Text = loc.Get("Nav_Feeds");
+        ToolTipService.SetToolTip(NavFeedsItem, loc.Get("Nav_Feeds"));
+
+        AccountsGroupItem.Content = loc.Get("Nav_AccountsHeader");
+        ToolTipService.SetToolTip(AccountsGroupItem, loc.Get("Nav_AccountsHeader"));
+
+        SourcesGroupItem.Content = loc.Get("Nav_SourcesHeader");
+        ToolTipService.SetToolTip(SourcesGroupItem, loc.Get("Nav_SourcesHeader"));
+
+        AddAccountNavItem.Content = loc.Get("Nav_AddAccount");
+        ToolTipService.SetToolTip(AddAccountNavItem, loc.Get("Nav_AddAccount"));
+
         if (NavView.SettingsItem is NavigationViewItem settingsNavItem)
         {
-            settingsNavItem.Content = _controller.Loc.Get("Nav_Settings");
+            settingsNavItem.Content = loc.Get("Nav_Settings");
         }
-        TitleSearchBox.PlaceholderText = _controller.Loc.Get("SearchPlaceholder");
 
-        // Smart View InfoBadges
-        SetBadge(BadgeAll, snap.UnreadCount);
-        SetBadge(BadgeUnread, snap.UnreadCount);
-        SetBadge(BadgeReviews, _controller.GetCategoryCount("reviews"));
-        SetBadge(BadgeMentions, _controller.GetCategoryCount("mentions"));
-        SetBadge(BadgeAlerts, _controller.GetCategoryCount("alerts"));
-        SetBadge(BadgeTasks, _controller.GetCategoryCount("tasks"));
-        SetBadge(BadgeFeeds, _controller.GetCategoryCount("feeds"));
+        TitleSearchBox.PlaceholderText = loc.Get("SearchPlaceholder");
+        ToolTipService.SetToolTip(TitleRefreshButton, loc.Get("Action_RefreshTooltip"));
 
-        // Sync status pill
-        UpdateSyncStatusPill(snap, _controller.SyncProgress);
+        // Restrained count policy: quiet right-aligned numbers on secondary views,
+        // InfoBadge strictly reserved for Unread (Attention) & Alerts (Critical)
+        SetQuietCount(NavAllCount, snap.TotalCount);
+        SetInfoBadge(BadgeUnread, snap.UnreadCount);
+        SetQuietCount(NavReviewsCount, _controller.GetCategoryCount("reviews"));
+        SetQuietCount(NavMentionsCount, _controller.GetCategoryCount("mentions"));
+        SetInfoBadge(BadgeAlerts, _controller.GetCategoryCount("alerts"));
+        SetQuietCount(NavTasksCount, _controller.GetCategoryCount("tasks"));
+        SetQuietCount(NavFeedsCount, _controller.GetCategoryCount("feeds"));
 
-        // Rebuild dynamic Accounts and Sources nav sections
-        RebuildDynamicNavSections(snap);
+        UpdateSyncStatusIndicator(snap, _controller.SyncProgress);
+        RebuildHierarchicalNavGroups(snap);
     }
 
-    private static void SetBadge(InfoBadge badge, ulong count)
+    private static void SetQuietCount(TextBlock target, ulong count)
+    {
+        if (count > 0)
+        {
+            target.Text = count > 999 ? "999+" : count.ToString(CultureInfo.InvariantCulture);
+            target.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            target.Text = string.Empty;
+            target.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private static void SetInfoBadge(InfoBadge badge, ulong count)
     {
         if (count > 0)
         {
@@ -306,9 +364,10 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void UpdateSyncStatusPill(CabiStateSnapshot snap, CabiSyncProgress progress)
+    private void UpdateSyncStatusIndicator(CabiStateSnapshot snap, CabiSyncProgress progress)
     {
         bool syncing = progress.InProgress || string.Equals(snap.Status, "loading", StringComparison.OrdinalIgnoreCase);
+        bool isDark = _controller.IsDarkTheme;
         SyncProgressRing.IsActive = syncing;
         SyncProgressRing.Visibility = syncing ? Visibility.Visible : Visibility.Collapsed;
         SyncStatusDot.Visibility = syncing ? Visibility.Collapsed : Visibility.Visible;
@@ -316,7 +375,7 @@ public sealed partial class MainWindow : Window
         if (syncing)
         {
             SyncStatusText.Text = progress.TotalAccounts > 0
-                ? $"Syncing {progress.CompletedAccounts}/{progress.TotalAccounts}…"
+                ? _controller.Loc.Format("Status_SyncingProgress", progress.CompletedAccounts, progress.TotalAccounts)
                 : _controller.Loc.Get("Status_Syncing");
             return;
         }
@@ -324,108 +383,91 @@ public sealed partial class MainWindow : Window
         if (!snap.IsOnline || string.Equals(snap.Status, "offline", StringComparison.OrdinalIgnoreCase))
         {
             SyncStatusText.Text = _controller.Loc.Get("Status_Offline");
-            SyncStatusDot.Fill = new SolidColorBrush(Color.FromArgb(255, 157, 157, 157));
+            SyncStatusDot.Fill = FluentIconHelper.SemanticNeutral(isDark).Foreground;
         }
         else if (snap.FailedAccountCount > 0 || snap.GlobalError is not null)
         {
             SyncStatusText.Text = _controller.Loc.Get("Status_Error");
-            SyncStatusDot.Fill = new SolidColorBrush(Color.FromArgb(255, 196, 43, 28));
+            SyncStatusDot.Fill = FluentIconHelper.SemanticCritical(isDark).Foreground;
         }
         else if (snap.IsPaused)
         {
             SyncStatusText.Text = _controller.Loc.Get("Status_Paused");
-            SyncStatusDot.Fill = new SolidColorBrush(Color.FromArgb(255, 202, 138, 4));
+            SyncStatusDot.Fill = FluentIconHelper.SemanticCaution(isDark).Foreground;
         }
         else
         {
             SyncStatusText.Text = snap.Accounts.Count == 0
-                ? "Ready"
+                ? _controller.Loc.Get("Status_Ready")
                 : _controller.Loc.Get("Status_Synced");
-            SyncStatusDot.Fill = new SolidColorBrush(Color.FromArgb(255, 16, 124, 16));
+            SyncStatusDot.Fill = FluentIconHelper.SemanticSuccess(isDark).Foreground;
         }
     }
 
-    private void RebuildDynamicNavSections(CabiStateSnapshot snap)
+    private void RebuildHierarchicalNavGroups(CabiStateSnapshot snap)
     {
         _updatingNav = true;
         try
         {
-            foreach (object old in _dynamicAccountItems)
-            {
-                NavView.MenuItems.Remove(old);
-            }
-            _dynamicAccountItems.Clear();
+            AccountsGroupItem.MenuItems.Clear();
+            SourcesGroupItem.MenuItems.Clear();
 
-            foreach (object old in _dynamicSourceItems)
-            {
-                NavView.MenuItems.Remove(old);
-            }
-            _dynamicSourceItems.Clear();
+            AccountsGroupItem.Visibility = snap.Accounts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-            int acctInsertIdx = NavView.MenuItems.IndexOf(AccountsNavHeader) + 1;
             foreach (CabiAccount acct in snap.Accounts)
             {
+                string providerName = NotificationItemViewModel.FormatProviderName(acct.Forge);
+                ulong unread = _controller.GetAccountUnreadCount(acct.Id);
+                bool hasErr = _controller.AccountHasError(acct.Id);
+                string cleanHost = FluentIconHelper.SanitizeHostnameForDisplay(acct.Hostname, acct.Forge);
+
                 var item = new NavigationViewItem
                 {
-                    Content = new TextBlock
-                    {
-                        Text = $"@{acct.Login} ({NotificationItemViewModel.FormatProviderName(acct.Forge)})",
-                        TextTrimming = TextTrimming.CharacterEllipsis,
-                    },
+                    Content = BuildQuietCountContent($"@{acct.Login} · {providerName}", hasErr ? 0UL : unread),
                     Tag = $"account:{acct.Id}",
-                    Icon = new FontIcon { Glyph = "\uE77B" },
+                    Icon = FluentIconHelper.CreateProviderIconElement(acct.Forge, string.Empty),
                 };
 
-                bool hasErr = _controller.AccountHasError(acct.Id);
-                ulong unread = _controller.GetAccountUnreadCount(acct.Id);
                 if (hasErr)
                 {
                     item.InfoBadge = new InfoBadge
                     {
                         Style = (Style)Application.Current.Resources["CriticalIconInfoBadgeStyle"],
-                        IconSource = new SymbolIconSource { Symbol = Symbol.Important },
-                    };
-                }
-                else if (unread > 0)
-                {
-                    item.InfoBadge = new InfoBadge
-                    {
-                        Value = (int)Math.Min(unread, 999UL),
-                        Style = (Style)Application.Current.Resources["AttentionValueInfoBadgeStyle"],
+                        IconSource = new FontIconSource { Glyph = FluentIconHelper.GlyphStatusExclamation },
                     };
                 }
 
-                ToolTipService.SetToolTip(item, $"{NotificationItemViewModel.FormatProviderName(acct.Forge)} · {acct.Hostname}");
-                NavView.MenuItems.Insert(acctInsertIdx++, item);
-                _dynamicAccountItems.Add(item);
+                ToolTipService.SetToolTip(item, $"{providerName} · @{acct.Login} ({cleanHost})");
+                AccountsGroupItem.MenuItems.Add(item);
             }
 
-            int srcInsertIdx = NavView.MenuItems.IndexOf(SourcesNavHeader) + 1;
-            foreach (CabiContainerSummary container in _controller.Containers.Take(8))
-            {
-                var item = new NavigationViewItem
-                {
-                    Content = new TextBlock
-                    {
-                        Text = container.DisplayName,
-                        TextTrimming = TextTrimming.CharacterEllipsis,
-                    },
-                    Tag = $"container:{container.AccountId}|{container.FullName}",
-                    Icon = new FontIcon { Glyph = "\uE8F1" },
-                };
+            List<CabiContainerSummary> topContainers = _controller.Containers.Take(6).ToList();
+            SourcesGroupItem.Visibility = topContainers.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-                if (container.UnreadCount > 0)
+            if (!_sourcesExpansionInitialized && snap.Accounts.Count > 0)
+            {
+                // Collapse Sources by default when 4+ accounts exist so the sidebar stays serene & unclipped
+                SourcesGroupItem.IsExpanded = snap.Accounts.Count < 4;
+                _sourcesExpansionInitialized = true;
+            }
+
+            foreach (CabiContainerSummary container in topContainers)
+            {
+                string cleanName = FluentIconHelper.SanitizeContainerDisplayName(container.DisplayName);
+                if (string.IsNullOrWhiteSpace(cleanName))
                 {
-                    item.InfoBadge = new InfoBadge
-                    {
-                        Value = (int)Math.Min(container.UnreadCount, 999UL),
-                        Style = (Style)Application.Current.Resources["InformationalValueInfoBadgeStyle"],
-                    };
+                    cleanName = container.DisplayName;
                 }
 
-                ToolTipService.SetToolTip(item, container.FullName);
-                NavView.MenuItems.Insert(srcInsertIdx++, item);
-                _dynamicSourceItems.Add(item);
+                var item = new NavigationViewItem
+                {
+                    Content = BuildQuietCountContent(cleanName, container.UnreadCount),
+                    Tag = $"container:{container.AccountId}|{container.FullName}",
+                    Icon = new FontIcon { Glyph = FluentIconHelper.GlyphFolder },
+                };
+
+                ToolTipService.SetToolTip(item, FluentIconHelper.SanitizeContainerDisplayName(container.FullName));
+                SourcesGroupItem.MenuItems.Add(item);
             }
         }
         finally
@@ -434,9 +476,40 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private static Grid BuildQuietCountContent(string label, ulong count)
+    {
+        var grid = new Grid { ColumnSpacing = 8 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var labelBlock = new TextBlock
+        {
+            Text = label,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(labelBlock, 0);
+        grid.Children.Add(labelBlock);
+
+        if (count > 0)
+        {
+            var countBlock = new TextBlock
+            {
+                Text = count > 999 ? "999+" : count.ToString(CultureInfo.InvariantCulture),
+                Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 4, 0),
+            };
+            Grid.SetColumn(countBlock, 1);
+            grid.Children.Add(countBlock);
+        }
+
+        return grid;
+    }
+
     private void OnSyncProgressUpdated(CabiSyncProgress progress)
     {
-        UpdateSyncStatusPill(_controller.Snapshot, progress);
+        UpdateSyncStatusIndicator(_controller.Snapshot, progress);
     }
 
     private void OnConfigUpdated(ForgeCueConfigDocument config)
@@ -448,6 +521,11 @@ public sealed partial class MainWindow : Window
     private void AppTitleBar_PaneToggleRequested(TitleBar sender, object args)
     {
         NavView.IsPaneOpen = !NavView.IsPaneOpen;
+    }
+
+    private void AppTitleBar_BackRequested(TitleBar sender, object args)
+    {
+        ShowInbox();
     }
 
     private void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
@@ -533,7 +611,10 @@ public sealed partial class MainWindow : Window
 
     private async void MainWindow_Activated(object sender, WindowActivatedEventArgs args)
     {
-        if (args.WindowActivationState == WindowActivationState.Deactivated)
+        bool deactivated = args.WindowActivationState == WindowActivationState.Deactivated;
+        SyncStatusPanel.Opacity = deactivated ? 0.5 : 1.0;
+
+        if (deactivated)
         {
             return;
         }

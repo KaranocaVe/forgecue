@@ -1,9 +1,10 @@
-using System.Globalization;
 using ForgeCue.App.Services;
 using ForgeCue.App.ViewModels;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -12,17 +13,19 @@ namespace ForgeCue.App.Views;
 
 /// <summary>
 /// Transient Windows 11 DesktopAcrylic system tray flyout anchored above the notification area
-/// via <c>Shell_NotifyIconGetRect</c>. Preserves Win11 rounded corners and shadow through
+/// via <c>Shell_NotifyIconGetRect</c>. Preserves Win11 8px rounded corners and shadow through
 /// <see cref="OverlappedPresenter.SetBorderAndTitleBar(bool, bool)"/>.
 /// </summary>
 public sealed partial class TrayFlyoutWindow : Window
 {
-    private const int FlyoutWidthDips = 420;
-    private const int FlyoutHeightDips = 600;
+    private const int FlyoutWidthDips = 400;
+    private const int FlyoutHeightDips = 580;
+    private const int VisibleCardCap = 5;
 
     private readonly AppStateController _controller;
     private readonly TrayIconService? _trayService;
     private string _activeTab = "unread";
+    private bool _isDarkTheme;
     public bool SuppressAutoHide { get; set; }
 
     public event Action? OpenMainWindowRequested;
@@ -57,6 +60,9 @@ public sealed partial class TrayFlyoutWindow : Window
     public void ApplyTheme(ElementTheme theme)
     {
         FlyoutRootGrid.RequestedTheme = theme;
+        _isDarkTheme = theme == ElementTheme.Dark ||
+            (theme == ElementTheme.Default && FlyoutRootGrid.ActualTheme == ElementTheme.Dark);
+        RefreshItems();
     }
 
     public void ShowAnchored()
@@ -107,33 +113,109 @@ public sealed partial class TrayFlyoutWindow : Window
 
     public void RefreshItems()
     {
-        FlyoutUnreadTab.Text = _controller.Loc.Get("Nav_Unread");
-        FlyoutReviewsTab.Text = _controller.Loc.Get("Nav_Reviews");
-        FlyoutAllTab.Text = _controller.Loc.Get("Nav_All");
-        FlyoutOpenLink.Content = _controller.Loc.Get("Action_OpenForgeCue");
+        LocalizationService loc = _controller.Loc;
+
+        FlyoutUnreadTab.Text = loc.Get("Nav_Unread");
+        FlyoutReviewsTab.Text = loc.Get("Nav_Reviews");
+        FlyoutAllTab.Text = loc.Get("Flyout_AllTab");
+        FlyoutOpenLink.Content = loc.Get("Action_OpenForgeCue");
+        FlyoutEmptyTitle.Text = loc.Get("Empty_AllCaughtUpTitle");
+        FlyoutEmptySubtitle.Text = loc.Get("Empty_FlyoutSubtitle");
+        ToolTipService.SetToolTip(FlyoutRefreshButton, loc.Get("Action_Refresh"));
+        ToolTipService.SetToolTip(FlyoutOpenFullButton, loc.Get("Action_OpenFullWindow"));
+        ToolTipService.SetToolTip(FlyoutSettingsButton, loc.Get("Nav_Settings"));
 
         ulong unread = _controller.Snapshot.UnreadCount;
-        FlyoutUnreadCountText.Text = unread.ToString(CultureInfo.InvariantCulture);
-        FlyoutUnreadPill.Visibility = unread > 0 ? Visibility.Visible : Visibility.Collapsed;
-
-        string sourcesLabel = string.Format(
-            CultureInfo.InvariantCulture,
-            _controller.Loc.Get("Flyout_SourcesFormat"),
-            _controller.Snapshot.Accounts.Count);
-
-        FlyoutStatusText.Text = _controller.Snapshot.Status switch
+        if (unread > 0)
         {
-            "loading" => _controller.Loc.Get("Status_Syncing"),
-            "offline" => _controller.Loc.Get("Status_Offline"),
-            "paused" => _controller.Loc.Get("Status_Paused"),
-            "error" => _controller.Loc.Get("Status_Error"),
-            _ => $"{sourcesLabel} · {_controller.Loc.Get("Status_Synced")}",
-        };
+            FlyoutUnreadBadge.Value = (int)Math.Min(unread, 999UL);
+            FlyoutUnreadBadge.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            FlyoutUnreadBadge.Visibility = Visibility.Collapsed;
+        }
 
-        List<NotificationItemViewModel> items = _controller.QueryFlatForFlyout(_activeTab, limit: 25);
-        FlyoutListView.ItemsSource = items;
-        FlyoutEmptyPanel.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        FlyoutListView.Visibility = items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        string sourcesLabel = loc.Format("Flyout_SourcesFormat", _controller.Snapshot.Accounts.Count);
+
+        switch (_controller.Snapshot.Status)
+        {
+            case "loading":
+                FlyoutStatusText.Text = loc.Get("Status_Syncing");
+                FlyoutStatusDot.Fill = FluentIconHelper.SemanticAttention(_isDarkTheme).Foreground;
+                break;
+            case "offline":
+                FlyoutStatusText.Text = loc.Get("Status_Offline");
+                FlyoutStatusDot.Fill = FluentIconHelper.SemanticNeutral(_isDarkTheme).Foreground;
+                break;
+            case "paused":
+                FlyoutStatusText.Text = loc.Get("Status_Paused");
+                FlyoutStatusDot.Fill = FluentIconHelper.SemanticCaution(_isDarkTheme).Foreground;
+                break;
+            case "error":
+                FlyoutStatusText.Text = loc.Get("Status_Error");
+                FlyoutStatusDot.Fill = FluentIconHelper.SemanticCritical(_isDarkTheme).Foreground;
+                break;
+            default:
+                FlyoutStatusText.Text = $"{sourcesLabel} · {loc.Get("Status_Synced")}";
+                FlyoutStatusDot.Fill = FluentIconHelper.SemanticSuccess(_isDarkTheme).Foreground;
+                break;
+        }
+
+        List<NotificationItemViewModel> allTabItems = _controller.QueryFlatForFlyout(_activeTab, limit: 30, isDarkOverride: _isDarkTheme);
+        List<NotificationItemViewModel> visibleItems = allTabItems.Take(VisibleCardCap).ToList();
+        int remaining = Math.Max(0, allTabItems.Count - visibleItems.Count);
+
+        FlyoutListView.ItemsSource = visibleItems;
+        FlyoutEmptyPanel.Visibility = visibleItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        FlyoutListContainer.Visibility = visibleItems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        if (remaining > 0)
+        {
+            FlyoutShowMoreText.Text = loc.Format("Flyout_ShowMoreFormat", remaining);
+            FlyoutShowMoreButton.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            FlyoutShowMoreButton.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void TrayRow_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        SetHoverOverlayVisibility(sender as DependencyObject, visible: true);
+    }
+
+    private void TrayRow_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        SetHoverOverlayVisibility(sender as DependencyObject, visible: false);
+    }
+
+    private static void SetHoverOverlayVisibility(DependencyObject? root, bool visible)
+    {
+        FrameworkElement? overlay = FindChildByTag(root, "TrayRowHoverActions");
+        if (overlay is not null)
+        {
+            overlay.Opacity = visible ? 1.0 : 0.0;
+            overlay.IsHitTestVisible = visible;
+        }
+    }
+
+    private static FrameworkElement? FindChildByTag(DependencyObject? parent, string tag)
+    {
+        if (parent is null) return null;
+        int count = VisualTreeHelper.GetChildrenCount(parent);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(parent, i);
+            if (child is FrameworkElement fe && string.Equals(fe.Tag as string, tag, StringComparison.Ordinal))
+            {
+                return fe;
+            }
+            FrameworkElement? nested = FindChildByTag(child, tag);
+            if (nested is not null) return nested;
+        }
+        return null;
     }
 
     private void TrayFlyoutWindow_Activated(object sender, WindowActivatedEventArgs args)

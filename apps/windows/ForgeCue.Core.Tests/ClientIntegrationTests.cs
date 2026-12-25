@@ -243,6 +243,74 @@ public sealed class ClientIntegrationTests
         Assert.Contains(gotifyItems[0].Id, server.DeletedGotifyIds);
     }
 
+    [Fact]
+    public async Task GithubApiBaseOverride_EnforcesLoopbackAndHydratesGraphQl()
+    {
+        // 1. Reject non-ephemeral storage/credentials and non-loopback hosts fail-closed
+        ForgeCueException exNonEphemeral = Assert.Throws<ForgeCueException>(() =>
+            new ForgeCueClient(new CabiEngineConfig
+            {
+                InMemoryStorage = false,
+                InMemoryCredentials = true,
+                EnableBackgroundScheduler = false,
+                GithubApiBaseOverride = "http://127.0.0.1:18080/",
+            }));
+        Assert.Equal("invalid_input", exNonEphemeral.Code);
+
+        ForgeCueException exRemote = Assert.Throws<ForgeCueException>(() =>
+            new ForgeCueClient(new CabiEngineConfig
+            {
+                InMemoryStorage = true,
+                InMemoryCredentials = true,
+                EnableBackgroundScheduler = false,
+                GithubApiBaseOverride = "https://api.example.com/",
+            }));
+        Assert.Equal("invalid_input", exRemote.Code);
+
+        // 2. Valid ephemeral loopback override drives REAL Rust GitHubAdapter REST + GraphQL enrichment
+        using var server = new LoopbackMockForgeServer();
+        await using var client = new ForgeCueClient(new CabiEngineConfig
+        {
+            InMemoryStorage = true,
+            InMemoryCredentials = true,
+            EnableBackgroundScheduler = false,
+            GithubApiBaseOverride = $"{server.BaseUrl}/",
+        });
+        await client.StartAsync();
+
+        CabiAccount gh = await client.AddAccountPatAsync(new AddAccountPatRequest
+        {
+            Forge = "github",
+            Hostname = "github.com",
+            Token = "ghp_forgecueIntegrationTestToken0123456789",
+        });
+        Assert.Equal("github", gh.Forge);
+        Assert.Equal("karano", gh.Login);
+        Assert.Contains("notifications", gh.Scopes);
+        Assert.Equal("archive_inbox", gh.Capabilities.DoneSemantics);
+
+        await client.RefreshAsync(force: true);
+        List<CabiNotification> items = client.QueryNotifications(new CabiQueryParams
+        {
+            AccountIds = [gh.Id],
+        });
+        CabiNotification pr = Assert.Single(items, n => n.Identifier == "#1186");
+        Assert.True(pr.Enriched);
+        Assert.Equal("open", pr.State);
+        Assert.Equal("failure", pr.ChecksStatus);
+        Assert.Equal(11U, pr.ChecksPassed);
+        Assert.Equal(1U, pr.ChecksFailed);
+        Assert.Equal(12U, pr.ChecksTotal);
+        Assert.Equal(3, pr.Reviewers.Count);
+        Assert.Contains(pr.Reviewers, r => r.User == "marcus" && r.State == "approved" && r.ResolvedThreads == 3 && r.TotalThreads == 3);
+        Assert.Contains(pr.Reviewers, r => r.User == "linnea" && r.State == "changes_requested" && r.ResolvedThreads == 2 && r.TotalThreads == 3);
+        Assert.Contains(pr.Reviewers, r => r.User == "alex" && r.State == "pending");
+        Assert.Equal(4, pr.Labels.Count);
+        Assert.Equal("v0.6.0 Windows 11 Craft", pr.MilestoneTitle);
+        Assert.Equal(7U, pr.CommentCount);
+        Assert.NotEmpty(pr.Reactions);
+    }
+
     private sealed class LoopbackMockForgeServer : IDisposable
     {
         private readonly TcpListener _listener;
@@ -317,6 +385,7 @@ public sealed class ClientIntegrationTests
                         }
                     }
 
+                    string requestBody = string.Empty;
                     if (contentLength > 0)
                     {
                         char[] buf = new char[contentLength];
@@ -327,9 +396,10 @@ public sealed class ClientIntegrationTests
                             if (n <= 0) break;
                             read += n;
                         }
+                        requestBody = new string(buf, 0, read);
                     }
 
-                    (int statusCode, string contentType, string body) = Route(method, path);
+                    (int statusCode, string contentType, string body, string extraHeaders) = Route(method, path, requestBody);
                     byte[] bodyBytes = Encoding.UTF8.GetBytes(body);
                     string reason = statusCode switch
                     {
@@ -342,6 +412,7 @@ public sealed class ClientIntegrationTests
                         $"HTTP/1.1 {statusCode} {reason}\r\n" +
                         $"Content-Type: {contentType}\r\n" +
                         $"Content-Length: {bodyBytes.Length}\r\n" +
+                        extraHeaders +
                         "Connection: close\r\n\r\n";
                     byte[] headerBytes = Encoding.ASCII.GetBytes(header);
                     await stream.WriteAsync(headerBytes, ct).ConfigureAwait(false);
@@ -358,19 +429,180 @@ public sealed class ClientIntegrationTests
             }
         }
 
-        private (int Status, string ContentType, string Body) Route(string method, string path)
+        private (int Status, string ContentType, string Body, string ExtraHeaders) Route(string method, string path, string requestBody)
         {
+            if (method == "GET" && path == "/user")
+            {
+                return (200, "application/json; charset=utf-8",
+                    """{"id":777,"login":"karano","name":"Karano Chen"}""",
+                    "X-OAuth-Scopes: notifications, read:user, repo\r\n");
+            }
+            if (method == "GET" && path == "/notifications")
+            {
+                var ghItems = new object[]
+                {
+                    new
+                    {
+                        id = "gh-1186",
+                        unread = true,
+                        updated_at = "2026-12-25T10:55:00Z",
+                        reason = "review_requested",
+                        subject = new
+                        {
+                            title = "feat(win11): Fluent 2 shell polish, hierarchical nav & rich PR detail pane",
+                            type = "PullRequest",
+                            url = $"{BaseUrl}/repos/forgecue/forgecue-windows/pulls/1186",
+                            latest_comment_url = $"{BaseUrl}/repos/forgecue/forgecue-windows/issues/comments/9910",
+                        },
+                        repository = new
+                        {
+                            name = "forgecue-windows",
+                            full_name = "forgecue/forgecue-windows",
+                            html_url = "https://github.com/forgecue/forgecue-windows",
+                            owner = new { login = "forgecue", type = "Organization" },
+                        },
+                    },
+                };
+                return (200, "application/json; charset=utf-8", JsonSerializer.Serialize(ghItems), string.Empty);
+            }
+            if (method == "POST" && path == "/graphql")
+            {
+                var reactionGroups = new object[]
+                {
+                    new { content = "ROCKET", reactors = new { totalCount = 3 } },
+                    new { content = "THUMBS_UP", reactors = new { totalCount = 2 } },
+                    new { content = "EYES", reactors = new { totalCount = 1 } },
+                };
+                var prNode = new
+                {
+                    __typename = "PullRequest",
+                    number = 1186,
+                    title = "feat(win11): Fluent 2 shell polish, hierarchical nav & rich PR detail pane",
+                    url = "https://github.com/forgecue/forgecue-windows/pull/1186",
+                    state = "OPEN",
+                    merged = false,
+                    isDraft = false,
+                    isInMergeQueue = false,
+                    reviewDecision = "CHANGES_REQUESTED",
+                    milestone = new { state = "OPEN", title = "v0.6.0 Windows 11 Craft" },
+                    author = new { login = "elena", name = "Elena Vance", htmlUrl = "https://github.com/elena", type = "User" },
+                    comments = new
+                    {
+                        totalCount = 7,
+                        nodes = new object[]
+                        {
+                            new
+                            {
+                                updatedAt = "2026-12-25T10:55:00Z",
+                                url = "https://github.com/forgecue/forgecue-windows/pull/1186#issuecomment-9910",
+                                author = new { login = "elena", name = "Elena Vance", htmlUrl = "https://github.com/elena", type = "User" },
+                                reactions = new { totalCount = 6 },
+                                reactionGroups,
+                            },
+                        },
+                    },
+                    reviewRequests = new
+                    {
+                        nodes = new object[]
+                        {
+                            new { requestedReviewer = new { __typename = "User", login = "karano" } },
+                        },
+                    },
+                    reviews = new
+                    {
+                        totalCount = 3,
+                        nodes = new object[]
+                        {
+                            new
+                            {
+                                state = "APPROVED",
+                                submittedAt = "2026-12-25T10:30:00Z",
+                                url = "https://github.com/forgecue/forgecue-windows/pull/1186#pullrequestreview-1",
+                                author = new { login = "marcus", name = "Marcus Chen", htmlUrl = "https://github.com/marcus", type = "User" },
+                            },
+                            new
+                            {
+                                state = "CHANGES_REQUESTED",
+                                submittedAt = "2026-12-25T10:42:00Z",
+                                url = "https://github.com/forgecue/forgecue-windows/pull/1186#pullrequestreview-2",
+                                author = new { login = "linnea", name = "Linnea Holm", htmlUrl = "https://github.com/linnea", type = "User" },
+                            },
+                            new
+                            {
+                                state = "PENDING",
+                                submittedAt = "2026-12-25T10:45:00Z",
+                                url = "https://github.com/forgecue/forgecue-windows/pull/1186#pullrequestreview-3",
+                                author = new { login = "alex", name = "Alex Park", htmlUrl = "https://github.com/alex", type = "User" },
+                            },
+                        },
+                    },
+                    reviewThreads = new
+                    {
+                        nodes = new object[]
+                        {
+                            new { isResolved = true, comments = new { nodes = new[] { new { author = new { login = "marcus", name = "Marcus Chen", htmlUrl = "https://github.com/marcus", type = "User" } } } } },
+                            new { isResolved = true, comments = new { nodes = new[] { new { author = new { login = "marcus", name = "Marcus Chen", htmlUrl = "https://github.com/marcus", type = "User" } } } } },
+                            new { isResolved = true, comments = new { nodes = new[] { new { author = new { login = "marcus", name = "Marcus Chen", htmlUrl = "https://github.com/marcus", type = "User" } } } } },
+                            new { isResolved = true, comments = new { nodes = new[] { new { author = new { login = "linnea", name = "Linnea Holm", htmlUrl = "https://github.com/linnea", type = "User" } } } } },
+                            new { isResolved = true, comments = new { nodes = new[] { new { author = new { login = "linnea", name = "Linnea Holm", htmlUrl = "https://github.com/linnea", type = "User" } } } } },
+                            new { isResolved = false, comments = new { nodes = new[] { new { author = new { login = "linnea", name = "Linnea Holm", htmlUrl = "https://github.com/linnea", type = "User" } } } } },
+                        },
+                    },
+                    labels = new
+                    {
+                        totalCount = 4,
+                        nodes = new object[]
+                        {
+                            new { name = "fluent-2", color = "0078D4" },
+                            new { name = "winui-3", color = "6B4FBB" },
+                            new { name = "accessibility", color = "107C10" },
+                            new { name = "needs-ci-fix", color = "D13438" },
+                        },
+                    },
+                    closingIssuesReferences = new
+                    {
+                        nodes = new object[]
+                        {
+                            new { number = 1140, url = "https://github.com/forgecue/forgecue-windows/issues/1140" },
+                        },
+                    },
+                    reactions = new { totalCount = 6 },
+                    reactionGroups,
+                    statusCheckRollup = new
+                    {
+                        state = "FAILURE",
+                        contexts = new
+                        {
+                            checkRunCountsByState = new object[]
+                            {
+                                new { state = "SUCCESS", count = 11 },
+                                new { state = "FAILURE", count = 1 },
+                            },
+                            statusContextCountsByState = Array.Empty<object>(),
+                        },
+                    },
+                };
+
+                var gqlResp = new
+                {
+                    data = new Dictionary<string, object>
+                    {
+                        ["node0"] = new { pullRequest = prNode },
+                    },
+                };
+                return (200, "application/json; charset=utf-8", JsonSerializer.Serialize(gqlResp), string.Empty);
+            }
             if (method == "GET" && path == "/api/v4/user")
             {
-                return (200, "application/json; charset=utf-8", """{"id":101,"username":"karano","name":"Karano Chen"}""");
+                return (200, "application/json; charset=utf-8", """{"id":101,"username":"karano","name":"Karano Chen"}""", string.Empty);
             }
             if (method == "GET" && path == "/api/v4/version")
             {
-                return (200, "application/json; charset=utf-8", """{"version":"17.6.0"}""");
+                return (200, "application/json; charset=utf-8", """{"version":"17.6.0"}""", string.Empty);
             }
             if (method == "GET" && path == "/api/v4/personal_access_tokens/self")
             {
-                return (200, "application/json; charset=utf-8", """{"scopes":["api","read_user"]}""");
+                return (200, "application/json; charset=utf-8", """{"scopes":["api","read_user"]}""", string.Empty);
             }
             if (method == "GET" && path == "/api/v4/todos")
             {
@@ -394,24 +626,24 @@ public sealed class ClientIntegrationTests
                         });
                     }
                 }
-                return (200, "application/json; charset=utf-8", JsonSerializer.Serialize(items));
+                return (200, "application/json; charset=utf-8", JsonSerializer.Serialize(items), string.Empty);
             }
             if (method == "POST" && path.StartsWith("/api/v4/todos/", StringComparison.Ordinal) && path.EndsWith("/mark_as_done", StringComparison.Ordinal))
             {
                 string id = path["/api/v4/todos/".Length..^"/mark_as_done".Length];
                 lock (_doneGitLabIds) { _doneGitLabIds.Add(id); }
-                return (200, "application/json; charset=utf-8", """{"state":"done"}""");
+                return (200, "application/json; charset=utf-8", """{"state":"done"}""", string.Empty);
             }
             if (method == "GET" && (path == "/api/0/users/me/" || path == "/api/0/users/me"))
             {
-                return (200, "application/json; charset=utf-8", """{"id":"303","username":"karano","name":"Karano Chen","email":"karano@forgecue.dev"}""");
+                return (200, "application/json; charset=utf-8", """{"id":"303","username":"karano","name":"Karano Chen","email":"karano@forgecue.dev"}""", string.Empty);
             }
             if (method == "GET" && (path == "/api/0/organizations/" || path == "/api/0/organizations"))
             {
                 return (200, "application/json; charset=utf-8", JsonSerializer.Serialize(new[]
                 {
                     new { slug = "forgecue-cloud", links = new { regionUrl = BaseUrl } }
-                }));
+                }), string.Empty);
             }
             if (method == "GET" && path.StartsWith("/api/0/organizations/forgecue-cloud/issues", StringComparison.Ordinal))
             {
@@ -437,25 +669,25 @@ public sealed class ClientIntegrationTests
                         });
                     }
                 }
-                return (200, "application/json; charset=utf-8", JsonSerializer.Serialize(issues));
+                return (200, "application/json; charset=utf-8", JsonSerializer.Serialize(issues), string.Empty);
             }
             if (method == "PUT" && path.StartsWith("/api/0/organizations/forgecue-cloud/issues/", StringComparison.Ordinal))
             {
                 string id = path["/api/0/organizations/forgecue-cloud/issues/".Length..].TrimEnd('/');
                 lock (ResolvedSentryIds) { ResolvedSentryIds.Add(id); }
-                return (200, "application/json; charset=utf-8", """{"status":"resolved"}""");
+                return (200, "application/json; charset=utf-8", """{"status":"resolved"}""", string.Empty);
             }
             if (method == "GET" && path == "/gotify/current/user")
             {
-                return (200, "application/json; charset=utf-8", """{"id":404,"name":"ops-relay"}""");
+                return (200, "application/json; charset=utf-8", """{"id":404,"name":"ops-relay"}""", string.Empty);
             }
             if (method == "GET" && path == "/gotify/version")
             {
-                return (200, "application/json; charset=utf-8", """{"version":"2.6.0"}""");
+                return (200, "application/json; charset=utf-8", """{"version":"2.6.0"}""", string.Empty);
             }
             if (method == "GET" && path == "/gotify/application")
             {
-                return (200, "application/json; charset=utf-8", """[{"id":1,"name":"Release Pipeline"}]""");
+                return (200, "application/json; charset=utf-8", """[{"id":1,"name":"Release Pipeline"}]""", string.Empty);
             }
             if (method == "GET" && path == "/gotify/message")
             {
@@ -475,13 +707,13 @@ public sealed class ClientIntegrationTests
                         });
                     }
                 }
-                return (200, "application/json; charset=utf-8", JsonSerializer.Serialize(new { messages = msgs }));
+                return (200, "application/json; charset=utf-8", JsonSerializer.Serialize(new { messages = msgs }), string.Empty);
             }
             if (method == "DELETE" && path.StartsWith("/gotify/message/", StringComparison.Ordinal))
             {
                 string id = path["/gotify/message/".Length..].TrimEnd('/');
                 lock (DeletedGotifyIds) { DeletedGotifyIds.Add(id); }
-                return (200, "application/json; charset=utf-8", "{}");
+                return (200, "application/json; charset=utf-8", "{}", string.Empty);
             }
             if (method == "GET" && path == "/feed.atom")
             {
@@ -501,10 +733,10 @@ public sealed class ClientIntegrationTests
                       </entry>
                     </feed>
                     """;
-                return (200, "application/atom+xml; charset=utf-8", xml);
+                return (200, "application/atom+xml; charset=utf-8", xml, string.Empty);
             }
 
-            return (404, "application/json; charset=utf-8", """{"message":"not found"}""");
+            return (404, "application/json; charset=utf-8", """{"message":"not found"}""", string.Empty);
         }
 
         public void Dispose()
