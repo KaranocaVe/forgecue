@@ -53,22 +53,20 @@ public struct MailNotificationRowView: View {
             }
             .padding(.top, 2)
 
-            VStack(alignment: .leading, spacing: 3) {
-                // Line 1: Sender / Context eyebrow (13pt Semibold when unread) + compact timestamp
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(primaryEyebrow(lang: lang))
-                        .font(.system(size: 13, weight: notification.unread ? .semibold : .medium))
-                        .foregroundStyle(notification.unread ? .primary : .secondary)
-                        .lineLimit(1)
-
-                    if store.config.ui.showNumber, let ident = notification.identifier {
-                        Text(ident)
-                            .font(.system(size: 11.5, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .fixedSize()
-                    }
-
-                    Spacer(minLength: 6)
+            VStack(alignment: .leading, spacing: 3.5) {
+                // Line 1: Notification Title (primary focal anchor) + compact relative timestamp.
+                // Never spams bold "Check Suite" on CI rows when actorLogin is nil.
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(PresentationMapping.formattedTitle(
+                        notification.title,
+                        baseFont: .system(size: 13, weight: notification.unread ? .semibold : .regular),
+                        codeFont: .system(size: 11.5, weight: notification.unread ? .semibold : .regular, design: .monospaced)
+                    ))
+                    .foregroundStyle(notification.unread ? .primary : .secondary)
+                    .lineSpacing(1.5)
+                    .lineLimit(store.config.ui.wrapNotificationTitle ? nil : 2)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                     Text(PresentationMapping.compactRelativeTime(
                         fromEpochMs: notification.updatedAtEpochMs,
@@ -79,18 +77,7 @@ public struct MailNotificationRowView: View {
                     .fixedSize()
                 }
 
-                // Line 2: Calm editorial title (13pt Regular — scannable, never shouting bold)
-                Text(PresentationMapping.formattedTitle(
-                    notification.title,
-                    baseFont: .system(size: 13, weight: .regular),
-                    codeFont: .system(size: 12, weight: .regular, design: .monospaced)
-                ))
-                .foregroundStyle(notification.unread ? .primary : .secondary)
-                .lineSpacing(1.5)
-                .lineLimit(store.config.ui.wrapNotificationTitle ? nil : 2)
-                .multilineTextAlignment(.leading)
-
-                // Line 3: Quiet 12pt metadata & inline micro-signals
+                // Line 2: Calm structured metadata (repo/actor, #number, reason, CI & review signals)
                 metadataRow(lang: lang, isProminent: isProminent)
 
                 if let failure = actionFailure {
@@ -104,9 +91,11 @@ public struct MailNotificationRowView: View {
                 }
             }
         }
-        .padding(.vertical, 6)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 7)
         .alignmentGuide(.listRowSeparatorLeading) { dimensions in
-            dimensions[.leading] + 45
+            // 4pt horizontal pad + 7pt dot + 5pt gap + 24pt badge + 9pt gap = 49pt
+            dimensions[.leading] + 49
         }
         .contentShape(Rectangle())
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
@@ -187,31 +176,33 @@ public struct MailNotificationRowView: View {
         return isProminent ? .white : .accentColor
     }
 
-    /// Never duplicates repository name when already grouped under a repo section header.
-    private func primaryEyebrow(lang: AppLanguage) -> String {
+    private func metadataSegments(lang: AppLanguage) -> [String] {
+        var parts: [String] = []
         if showInlineRepo {
-            return notification.repoFullName
+            parts.append(notification.repoName)
+        }
+        if store.config.ui.showNumber, let ident = notification.identifier {
+            parts.append(ident)
         }
         if let actor = notification.actorLogin {
-            return "@\(actor)"
+            parts.append("@\(actor)")
+        } else {
+            parts.append(L10n.subjectTypeLabel(notification.subjectType, language: lang))
         }
-        return L10n.subjectTypeLabel(notification.subjectType, language: lang)
+        parts.append(L10n.reasonTitle(notification.reason, language: lang))
+        return parts
     }
 
     @ViewBuilder
     private func metadataRow(lang: AppLanguage, isProminent: Bool) -> some View {
         let showRich = store.config.ui.showPills && store.config.settings.detailedNotifications
+        let segments = metadataSegments(lang: lang)
 
         HStack(spacing: 6) {
-            if showInlineRepo, let actor = notification.actorLogin {
-                Text("@\(actor)")
+            if !segments.isEmpty {
+                Text(segments.joined(separator: " · "))
                     .lineLimit(1)
-                Text("·")
-                    .opacity(0.6)
             }
-
-            Text(L10n.reasonTitle(notification.reason, language: lang))
-                .lineLimit(1)
 
             if showRich {
                 if let checkStatus = notification.checksStatus, notification.checksTotal > 0 {

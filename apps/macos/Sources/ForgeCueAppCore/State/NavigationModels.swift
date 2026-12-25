@@ -86,7 +86,7 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .general: return "gearshape"
         case .notifications: return "bell.badge"
-        case .filters: return "line.3.horizontal.decrease.circle"
+        case .filters: return "line.3.horizontal.decrease"
         case .accounts: return "person.crop.circle"
         case .advanced: return "gearshape.2"
         }

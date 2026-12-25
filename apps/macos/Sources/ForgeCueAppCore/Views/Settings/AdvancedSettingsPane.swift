@@ -96,6 +96,7 @@ public struct AdvancedSettingsPane: View {
             }
         }
         .formStyle(.grouped)
+        .forgeCueScrollEdge([.top, .bottom], soft: true)
         .frame(width: 560)
         .frame(minHeight: 460, idealHeight: 500)
         .alert(L10n.t("alert.full_reset.title", language: lang), isPresented: $confirmFullReset) {

@@ -14,6 +14,8 @@ public struct MainInboxView: View {
     @Bindable var store: AppStore
     @State private var isSearchPresented: Bool = false
     @State private var hoveredRepoSectionId: String?
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init(store: AppStore) {
@@ -25,12 +27,126 @@ public struct MainInboxView: View {
 
         NavigationSplitView {
             sidebar(lang: lang)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 228, max: 280)
+                .navigationSplitViewColumnWidth(min: 204, ideal: 232, max: 280)
         } content: {
             contentColumn(lang: lang)
-                .navigationSplitViewColumnWidth(min: 320, ideal: 380, max: 520)
+                .navigationSplitViewColumnWidth(min: 330, ideal: 390, max: 520)
+                .toolbar {
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        Button {
+                            Task { await store.refreshNow(force: true) }
+                        } label: {
+                            Label(L10n.t("action.refresh", language: lang), systemImage: "arrow.clockwise")
+                        }
+                        .disabled(store.syncProgress.inProgress || store.snapshot.accounts.isEmpty)
+                        .help(L10n.t("action.refresh", language: lang))
+
+                        Menu {
+                            InboxFilterMenuContent(store: store, language: lang)
+                        } label: {
+                            Label(
+                                L10n.t("nav.filters", language: lang),
+                                systemImage: store.hasActiveFilters
+                                    ? "line.3.horizontal.decrease.circle.fill"
+                                    : "line.3.horizontal.decrease"
+                            )
+                        }
+                        .menuIndicator(.hidden)
+                        .help(L10n.t("nav.filters", language: lang))
+                    }
+                }
         } detail: {
             detailColumn(lang: lang)
+                .toolbar {
+                    // Triage pill (Mark Done, Mark Read, Unsubscribe)
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        let selected = store.selectedNotification
+                        let selectedAccount = selected.flatMap { store.account(for: $0.accountId) }
+
+                        Button {
+                            store.markSelectedAsDone()
+                        } label: {
+                            Label(L10n.t("action.mark_done", language: lang), systemImage: "checkmark")
+                        }
+                        .disabled(selected?.unread != true || selectedAccount?.capabilities.markAsDone != true)
+                        .help(L10n.t("action.mark_done", language: lang))
+
+                        Button {
+                            store.markSelectedAsRead()
+                        } label: {
+                            Label(L10n.t("action.mark_read", language: lang), systemImage: "envelope.open")
+                        }
+                        .disabled(selected?.unread != true)
+                        .help(L10n.t("action.mark_read", language: lang))
+
+                        Button {
+                            store.unsubscribeSelected()
+                        } label: {
+                            Label(L10n.t("action.unsubscribe", language: lang), systemImage: "bell.slash")
+                        }
+                        .disabled(selected == nil || selectedAccount?.capabilities.unsubscribeThread != true)
+                        .help(L10n.t("action.unsubscribe", language: lang))
+                    }
+
+                    #if compiler(>=6.2)
+                    if #available(macOS 26.0, *) {
+                        ToolbarSpacer(.fixed)
+                    }
+                    #endif
+
+                    // External open + overflow pill
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        Button {
+                            store.openSelectedNotification()
+                        } label: {
+                            Label(L10n.t("action.open_in_browser", language: lang), systemImage: "arrow.up.right.square")
+                        }
+                        .disabled(store.selectedNotification == nil)
+                        .help(L10n.t("action.open_in_browser", language: lang))
+
+                        Menu {
+                            Button {
+                                store.copySelectedNotificationLink()
+                            } label: {
+                                Label(L10n.t("action.copy_link", language: lang), systemImage: "link")
+                            }
+                            .disabled(store.selectedNotification == nil)
+
+                            Button {
+                                Task { await store.markAllRead() }
+                            } label: {
+                                Label(L10n.t("action.mark_all_read", language: lang), systemImage: "envelope.open")
+                            }
+                            .disabled(store.snapshot.unreadCount == 0)
+
+                            if !store.snapshot.accounts.isEmpty {
+                                Button {
+                                    store.openAccountWebShortcut("notifications")
+                                } label: {
+                                    Label(L10n.t("menu.open_web_notifications", language: lang), systemImage: "globe")
+                                }
+                            }
+
+                            Divider()
+
+                            Button {
+                                store.presentAddAccountSheet(forge: "github", host: .settings)
+                            } label: {
+                                Label(L10n.t("accounts.add_button", language: lang), systemImage: "person.badge.plus")
+                            }
+
+                            Button {
+                                store.openSettings(pane: nil)
+                            } label: {
+                                Label(L10n.t("menu.settings", language: lang), systemImage: "gearshape")
+                            }
+                        } label: {
+                            Label(L10n.t("menu.more", language: lang), systemImage: "ellipsis")
+                        }
+                        .menuIndicator(.hidden)
+                        .help(L10n.t("menu.more", language: lang))
+                    }
+                }
         }
         .navigationTitle(currentWindowTitle(lang: lang))
         .navigationSubtitle(store.currentWindowSubtitle(language: lang))
@@ -45,126 +161,6 @@ public struct MainInboxView: View {
         }
         .onChange(of: store.searchFocusRequestToken) { _, _ in
             isSearchPresented = true
-        }
-        .toolbar {
-            // Group 1: Sync & Filter
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                    Task { await store.refreshNow(force: true) }
-                } label: {
-                    Label(L10n.t("action.refresh", language: lang), systemImage: "arrow.clockwise")
-                }
-                .disabled(store.syncProgress.inProgress || store.snapshot.accounts.isEmpty)
-                .help(L10n.t("action.refresh", language: lang))
-
-                Menu {
-                    InboxFilterMenuContent(store: store, language: lang)
-                } label: {
-                    Label(
-                        L10n.t("nav.filters", language: lang),
-                        systemImage: store.hasActiveFilters
-                            ? "line.3.horizontal.decrease.circle.fill"
-                            : "line.3.horizontal.decrease"
-                    )
-                }
-                .menuIndicator(.hidden)
-                .help(L10n.t("nav.filters", language: lang))
-            }
-
-            #if compiler(>=6.2)
-            if #available(macOS 26.0, *) {
-                ToolbarSpacer(.fixed, placement: .primaryAction)
-            }
-            #endif
-
-            // Group 2: Triage Actions (Selected Notification)
-            ToolbarItemGroup(placement: .primaryAction) {
-                let selected = store.selectedNotification
-                let selectedAccount = selected.flatMap { store.account(for: $0.accountId) }
-
-                Button {
-                    store.markSelectedAsDone()
-                } label: {
-                    Label(L10n.t("action.mark_done", language: lang), systemImage: "checkmark")
-                }
-                .disabled(selected?.unread != true || selectedAccount?.capabilities.markAsDone != true)
-                .help(L10n.t("action.mark_done", language: lang))
-
-                Button {
-                    store.markSelectedAsRead()
-                } label: {
-                    Label(L10n.t("action.mark_read", language: lang), systemImage: "envelope.open")
-                }
-                .disabled(selected?.unread != true)
-                .help(L10n.t("action.mark_read", language: lang))
-
-                Button {
-                    store.unsubscribeSelected()
-                } label: {
-                    Label(L10n.t("action.unsubscribe", language: lang), systemImage: "bell.slash")
-                }
-                .disabled(selected == nil || selectedAccount?.capabilities.unsubscribeThread != true)
-                .help(L10n.t("action.unsubscribe", language: lang))
-            }
-
-            #if compiler(>=6.2)
-            if #available(macOS 26.0, *) {
-                ToolbarSpacer(.fixed, placement: .primaryAction)
-            }
-            #endif
-
-            // Group 3: Canonical Open Action + Overflow More Menu
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                    store.openSelectedNotification()
-                } label: {
-                    Label(L10n.t("action.open_in_browser", language: lang), systemImage: "arrow.up.right.square")
-                }
-                .disabled(store.selectedNotification == nil)
-                .help(L10n.t("action.open_in_browser", language: lang))
-
-                Menu {
-                    Button {
-                        store.copySelectedNotificationLink()
-                    } label: {
-                        Label(L10n.t("action.copy_link", language: lang), systemImage: "link")
-                    }
-                    .disabled(store.selectedNotification == nil)
-
-                    Button {
-                        Task { await store.markAllRead() }
-                    } label: {
-                        Label(L10n.t("action.mark_all_read", language: lang), systemImage: "envelope.open")
-                    }
-                    .disabled(store.snapshot.unreadCount == 0)
-
-                    if !store.snapshot.accounts.isEmpty {
-                        Button {
-                            store.openAccountWebShortcut("notifications")
-                        } label: {
-                            Label(L10n.t("menu.open_web_notifications", language: lang), systemImage: "globe")
-                        }
-                    }
-
-                    Divider()
-
-                    Button {
-                        store.presentAddAccountSheet(forge: "github", host: .settings)
-                    } label: {
-                        Label(L10n.t("accounts.add_button", language: lang), systemImage: "person.badge.plus")
-                    }
-
-                    Button {
-                        store.openSettings(pane: nil)
-                    } label: {
-                        Label(L10n.t("menu.settings", language: lang), systemImage: "gearshape")
-                    }
-                } label: {
-                    Label(L10n.t("menu.more", language: lang), systemImage: "ellipsis")
-                }
-                .menuIndicator(.hidden)
-                .help(L10n.t("menu.more", language: lang))
-            }
         }
         .sheet(
             isPresented: Binding(
@@ -257,6 +253,7 @@ public struct MainInboxView: View {
                     ForEach(repos, id: \.name) { entry in
                         Label(entry.name, systemImage: "folder")
                             .lineLimit(1)
+                            .help(entry.name)
                             .badge(entry.count)
                             .tag(SidebarDestination.repository(entry.name))
                     }
@@ -310,13 +307,12 @@ public struct MainInboxView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background {
-            if reduceTransparency {
-                Capsule().fill(Color(nsColor: .controlBackgroundColor))
-            } else {
-                Capsule().fill(.regularMaterial)
-            }
-        }
+        .forgeCueGlassCapsule(
+            interactive: false,
+            reduceTransparency: reduceTransparency,
+            increasedContrast: contrast == .increased,
+            colorScheme: colorScheme
+        )
     }
 
     @ViewBuilder
@@ -424,7 +420,8 @@ public struct MainInboxView: View {
                 .opacity(isHovered ? 1.0 : 0.0)
             }
         }
-        .padding(.top, 4)
+        .padding(.top, 6)
+        .padding(.bottom, 4)
         .contentShape(Rectangle())
         .onHover { hovering in
             hoveredRepoSectionId = hovering ? section.id : (hoveredRepoSectionId == section.id ? nil : hoveredRepoSectionId)

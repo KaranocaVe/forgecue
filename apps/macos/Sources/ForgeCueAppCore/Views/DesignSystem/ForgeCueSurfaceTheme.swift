@@ -2,16 +2,16 @@ import AppKit
 import ForgeCueFFI
 import SwiftUI
 
-// MARK: - macOS 26+ Automatic Scroll Edge Separation
+// MARK: - macOS 26+ Liquid Glass & Scroll Edge Primitives
 
 public extension View {
-    /// Applies Apple's recommended `.automatic` scroll edge effect for scroll views
-    /// that genuinely pass beneath floating bars (`scroll-views.md › Scroll edge effects`).
+    /// Applies Apple's `.soft` or `.automatic` scroll edge effect so content smoothly feathers
+    /// beneath floating Liquid Glass controls (`liquid-glass.md › Review checklist #6`).
     @ViewBuilder
-    func forgeCueScrollEdge(_ edges: Edge.Set = .top) -> some View {
+    func forgeCueScrollEdge(_ edges: Edge.Set = .top, soft: Bool = false) -> some View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
-            self.scrollEdgeEffectStyle(.automatic, for: edges)
+            self.scrollEdgeEffectStyle(soft ? .soft : .automatic, for: edges)
         } else {
             self
         }
@@ -19,15 +19,101 @@ public extension View {
         self
         #endif
     }
+
+    /// Applies genuine macOS 26+ Liquid Glass `.regular` capsule material to floating
+    /// functional controls, with crisp opaque/material fallbacks for Reduce Transparency
+    /// and macOS 15 (`liquid-glass.md › Review checklist #5`).
+    @ViewBuilder
+    func forgeCueGlassCapsule(
+        interactive: Bool = false,
+        tint: Color? = nil,
+        reduceTransparency: Bool = false,
+        increasedContrast: Bool = false,
+        colorScheme: ColorScheme = .light
+    ) -> some View {
+        if reduceTransparency {
+            self
+                .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(
+                            Color.primary.opacity(increasedContrast ? 0.42 : 0.16),
+                            lineWidth: increasedContrast ? 1 : 0.5
+                        )
+                )
+        } else {
+            #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                let base: Glass = {
+                    var g = Glass.regular
+                    if let tint { g = g.tint(tint) }
+                    if interactive { g = g.interactive() }
+                    return g
+                }()
+                self.glassEffect(base, in: .capsule)
+            } else {
+                self
+                    .background(.regularMaterial, in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(
+                                Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.10),
+                                lineWidth: 0.5
+                            )
+                    )
+            }
+            #else
+            self
+                .background(.regularMaterial, in: Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(
+                            Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.10),
+                            lineWidth: 0.5
+                        )
+                )
+            #endif
+        }
+    }
+
+    /// Applies macOS 26+ native `.buttonStyle(.glass)` with graceful `.bordered` fallback on macOS 15.
+    @ViewBuilder
+    func forgeCueGlassButtonStyle() -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            self.buttonStyle(.glass)
+        } else {
+            self.buttonStyle(.bordered)
+        }
+        #else
+        self.buttonStyle(.bordered)
+        #endif
+    }
+
+    /// Applies macOS 26+ native `.buttonStyle(.glassProminent)` with `.borderedProminent` fallback.
+    @ViewBuilder
+    func forgeCueProminentGlassButtonStyle() -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            self.buttonStyle(.glassProminent)
+        } else {
+            self.buttonStyle(.borderedProminent)
+        }
+        #else
+        self.buttonStyle(.borderedProminent)
+        #endif
+    }
 }
 
-// MARK: - Two-Layer Menu Bar Shell & Inset Card Surfaces
+// MARK: - Two-Layer Menu Bar Shell & Concentric Inset Card Surfaces
 
-/// Luminous macOS 26/27 Menu Bar shell background.
+/// Native macOS 26/27 Menu Bar popover backdrop.
 ///
-/// Prevents Light Mode `MenuBarExtra(.window)` from turning into muddy `#7E7E80` grey
-/// when opened over dark terminals/IDEs, while keeping genuine Liquid Glass translucency
-/// and deep smoked obsidian contrast in Dark Mode.
+/// On macOS 26+, `MenuBarExtra(.window)` already provides authentic Liquid Glass translucency
+/// with specular perimeter refraction; painting a heavy opaque slab over it kills the Liquid Glass
+/// aesthetic. We preserve the native glass shell with only a whisper-subtle luminance veil so both
+/// Light and Dark modes stay luminous over any desktop wallpaper, falling back to an opaque system
+/// window background when Reduce Transparency is enabled.
 public struct MenuBarShellBackground: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -38,21 +124,39 @@ public struct MenuBarShellBackground: View {
         if reduceTransparency {
             Color(nsColor: .windowBackgroundColor)
         } else {
-            ZStack {
-                Rectangle()
-                    .fill(.regularMaterial)
+            #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                // Preserve native macOS 26+ MenuBarExtra Liquid Glass shell while keeping Light Mode
+                // crisp and luminous (not dingy mid-grey) over dark behind-window apps.
                 if colorScheme == .light {
-                    Color.white.opacity(0.46)
+                    Color.white.opacity(0.54)
                 } else {
-                    Color(red: 0.08, green: 0.08, blue: 0.10).opacity(0.32)
+                    Color(red: 0.08, green: 0.08, blue: 0.10).opacity(0.24)
                 }
+            } else {
+                legacyMaterialBackdrop
+            }
+            #else
+            legacyMaterialBackdrop
+            #endif
+        }
+    }
+
+    private var legacyMaterialBackdrop: some View {
+        ZStack {
+            Rectangle()
+                .fill(.regularMaterial)
+            if colorScheme == .light {
+                Color.white.opacity(0.42)
+            } else {
+                Color(red: 0.08, green: 0.08, blue: 0.10).opacity(0.30)
             }
         }
     }
 }
 
-/// Elevated rounded surface card for grouping notifications inside the Menu Bar
-/// and presenting structured metadata in the Detail Reader (`liquid-glass.md › Content layer`).
+/// Elevated concentric surface card for grouping notifications inside the Menu Bar
+/// (`liquid-glass.md › Content layer`: crisp content surfaces, never glass-on-glass).
 public struct InsetSurfaceCard<Content: View>: View {
     private let cornerRadius: CGFloat
     private let content: () -> Content
@@ -61,7 +165,7 @@ public struct InsetSurfaceCard<Content: View>: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    public init(cornerRadius: CGFloat = 12, @ViewBuilder content: @escaping () -> Content) {
+    public init(cornerRadius: CGFloat = 14, @ViewBuilder content: @escaping () -> Content) {
         self.cornerRadius = cornerRadius
         self.content = content
     }
@@ -76,8 +180,8 @@ public struct InsetSurfaceCard<Content: View>: View {
                 shape.strokeBorder(borderStyle(increased: increased), lineWidth: increased ? 1 : 0.5)
             )
             .shadow(
-                color: colorScheme == .light ? Color.black.opacity(0.045) : Color.clear,
-                radius: 2,
+                color: colorScheme == .light ? Color.black.opacity(0.05) : Color.black.opacity(0.18),
+                radius: 3,
                 x: 0,
                 y: 1
             )
@@ -88,17 +192,17 @@ public struct InsetSurfaceCard<Content: View>: View {
             return Color(nsColor: .controlBackgroundColor)
         }
         return colorScheme == .light
-            ? Color.white.opacity(0.88)
-            : Color.white.opacity(0.068)
+            ? Color.white.opacity(0.84)
+            : Color.white.opacity(0.085)
     }
 
     private func borderStyle(increased: Bool) -> Color {
         if increased {
-            return Color.primary.opacity(0.32)
+            return Color.primary.opacity(0.34)
         }
         return colorScheme == .light
-            ? Color.black.opacity(0.075)
-            : Color.white.opacity(0.10)
+            ? Color.black.opacity(0.07)
+            : Color.white.opacity(0.11)
     }
 }
 
@@ -197,38 +301,29 @@ public struct QuietSegmentedControl<Option: Identifiable & Hashable>: View {
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selection)
-        .padding(2.5)
-        .background(trackFill(increased: increased), in: Capsule())
-        .overlay(
-            Capsule()
-                .strokeBorder(
-                    increased ? Color.primary.opacity(0.28) : Color.primary.opacity(colorScheme == .dark ? 0.07 : 0.06),
-                    lineWidth: increased ? 1 : 0.5
-                )
+        .padding(3)
+        .forgeCueGlassCapsule(
+            interactive: false,
+            reduceTransparency: reduceTransparency,
+            increasedContrast: increased,
+            colorScheme: colorScheme
         )
     }
 
     private var activePillFill: Color {
         if reduceTransparency {
-            return Color(nsColor: .controlBackgroundColor)
+            return Color(nsColor: .selectedContentBackgroundColor).opacity(0.18)
         }
         return colorScheme == .light
-            ? Color.white.opacity(0.96)
-            : Color.white.opacity(0.16)
+            ? Color.white.opacity(0.92)
+            : Color.white.opacity(0.18)
     }
 
     private func activePillBorder(increased: Bool) -> Color {
         if increased { return Color.primary.opacity(0.42) }
         return colorScheme == .light
             ? Color.black.opacity(0.06)
-            : Color.white.opacity(0.16)
-    }
-
-    private func trackFill(increased: Bool) -> Color {
-        if increased { return Color.primary.opacity(0.12) }
-        return colorScheme == .light
-            ? Color.black.opacity(0.065)
-            : Color.white.opacity(0.075)
+            : Color.white.opacity(0.20)
     }
 }
 

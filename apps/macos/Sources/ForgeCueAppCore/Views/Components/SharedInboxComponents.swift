@@ -258,6 +258,7 @@ public struct TransientToastPill: View {
     let message: String
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init(message: String) {
@@ -276,20 +277,11 @@ public struct TransientToastPill: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background {
-            if reduceTransparency {
-                Capsule().fill(Color(nsColor: .controlBackgroundColor))
-            } else {
-                Capsule().fill(.regularMaterial)
-            }
-        }
-        .overlay(
-            Capsule()
-                .strokeBorder(
-                    Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.10),
-                    lineWidth: 0.5
-                )
+        .forgeCueGlassCapsule(
+            interactive: false,
+            reduceTransparency: reduceTransparency,
+            increasedContrast: contrast == .increased,
+            colorScheme: colorScheme
         )
-        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.10), radius: 6, x: 0, y: 2)
     }
 }

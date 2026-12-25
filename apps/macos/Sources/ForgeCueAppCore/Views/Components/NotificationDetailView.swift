@@ -130,7 +130,7 @@ public struct NotificationDetailView: View {
             .frame(maxWidth: .infinity, alignment: .center)
         }
         .background(Color(nsColor: .textBackgroundColor))
-        .forgeCueScrollEdge(.top)
+        .forgeCueScrollEdge(.top, soft: true)
     }
 
     // MARK: - Eyebrow Subject/State Pill
@@ -292,8 +292,17 @@ public struct NotificationDetailView: View {
 
     private func informationCard(account: FfiAccount?, lang: AppLanguage) -> some View {
         var rows: [(String, String)] = [
+            (L10n.t("detail.repository", language: lang), notification.repoFullName),
             (L10n.t("detail.type", language: lang), L10n.subjectTypeLabel(notification.subjectType, language: lang)),
         ]
+        if let state = notification.state, !state.isEmpty {
+            rows.append((L10n.t("detail.state", language: lang), L10n.stateLabel(state, language: lang)))
+        }
+        rows.append((L10n.t("detail.reason", language: lang), L10n.reasonTitle(notification.reason, language: lang)))
+        rows.append((
+            L10n.t("detail.updated", language: lang),
+            PresentationMapping.formattedDateTime(fromEpochMs: notification.updatedAtEpochMs, language: lang)
+        ))
         if let account {
             rows.append((L10n.t("detail.account", language: lang), "@\(account.login) · \(PresentationMapping.displayHost(account.hostname))"))
         }

@@ -20,6 +20,7 @@ public struct MenuBarInboxView: View {
     @FocusState private var isSearchFocused: Bool
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -39,11 +40,10 @@ public struct MenuBarInboxView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     floatingFooterBar(lang: lang)
                 }
-                .forgeCueScrollEdge([.top, .bottom])
 
             if let message = store.transientStatusMessage {
                 TransientToastPill(message: message)
-                    .padding(.bottom, 44)
+                    .padding(.bottom, 54)
                     .transition(.opacity)
             }
         }
@@ -99,10 +99,10 @@ public struct MenuBarInboxView: View {
         }
     }
 
-    // MARK: - Floating Top Chrome (Compact 2-Band Header + Collapsible Search)
+    // MARK: - Floating Liquid Glass Top Chrome (Zero Hard Horizontal Wall)
 
     private func floatingTopChrome(lang: AppLanguage) -> some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 9) {
             headerRow(lang: lang)
 
             if !store.snapshot.accounts.isEmpty {
@@ -118,47 +118,59 @@ public struct MenuBarInboxView: View {
                         }
                     }
                 )
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 12)
 
                 if isSearchExpanded {
                     inlineSearchField(lang: lang)
-                        .padding(.horizontal, 14)
+                        .padding(.horizontal, 12)
                         .transition(.opacity)
                 }
             }
 
             if store.needsSsoBanner || store.lastErrorMessage != nil {
                 InboxBannerStack(store: store, language: lang, compact: true)
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 12)
             }
         }
-        .padding(.bottom, 10)
-        .background(topChromeBackdrop)
+        .padding(.bottom, 8)
+        .background(edgeFeatherScrim(topToBottom: true))
     }
 
-    private var topChromeBackdrop: some View {
-        ZStack(alignment: .bottom) {
+    /// Delicate borderless vertical feather scrim behind floating Liquid Glass controls
+    /// so scrolled card text gently softens as it passes behind floating pills without any hard wall.
+    private func edgeFeatherScrim(topToBottom: Bool) -> some View {
+        let baseColor: Color = {
             if reduceTransparency {
-                Color(nsColor: .windowBackgroundColor)
-            } else {
-                Rectangle()
-                    .fill(.regularMaterial)
-                if colorScheme == .light {
-                    Color.white.opacity(0.32)
-                } else {
-                    Color(red: 0.09, green: 0.09, blue: 0.11).opacity(0.24)
-                }
+                return Color(nsColor: .windowBackgroundColor)
             }
-            Rectangle()
-                .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.07))
-                .frame(height: 0.5)
-        }
+            return colorScheme == .light
+                ? Color(white: 0.96)
+                : Color(red: 0.11, green: 0.11, blue: 0.12)
+        }()
+        return LinearGradient(
+            stops: topToBottom
+                ? [
+                    .init(color: baseColor.opacity(reduceTransparency ? 1.0 : 0.84), location: 0.0),
+                    .init(color: baseColor.opacity(reduceTransparency ? 1.0 : 0.62), location: 0.72),
+                    .init(color: baseColor.opacity(0.0), location: 1.0),
+                ]
+                : [
+                    .init(color: baseColor.opacity(0.0), location: 0.0),
+                    .init(color: baseColor.opacity(reduceTransparency ? 1.0 : 0.68), location: 0.34),
+                    .init(color: baseColor.opacity(reduceTransparency ? 1.0 : 0.88), location: 1.0),
+                ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .allowsHitTesting(false)
     }
 
     private func headerRow(lang: AppLanguage) -> some View {
-        HStack(spacing: 8) {
+        let increased = (contrast == .increased)
+
+        return HStack(spacing: 8) {
             Text(L10n.t("nav.inbox", language: lang))
-                .font(.system(size: 14.5, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.primary)
 
             if store.snapshot.unreadCount > 0 {
@@ -167,9 +179,11 @@ public struct MenuBarInboxView: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
-                    .background(
-                        Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.075),
-                        in: Capsule()
+                    .forgeCueGlassCapsule(
+                        interactive: false,
+                        reduceTransparency: reduceTransparency,
+                        increasedContrast: increased,
+                        colorScheme: colorScheme
                     )
                     .accessibilityLabel(
                         L10n.f("menubar.a11y.unread_count", language: lang, Int(store.snapshot.unreadCount))
@@ -191,8 +205,10 @@ public struct MenuBarInboxView: View {
         .padding(.top, 12)
     }
 
+    @ViewBuilder
     private func headerActionCluster(lang: AppLanguage) -> some View {
-        HStack(spacing: 2) {
+        let increased = (contrast == .increased)
+        let actionRow = HStack(spacing: 1) {
             if !store.snapshot.accounts.isEmpty {
                 TactileIconButton(
                     systemImage: "magnifyingglass",
@@ -238,10 +254,32 @@ public struct MenuBarInboxView: View {
                 store.onOpenMainWindow?()
             }
         }
+        .padding(.horizontal, 3)
+        .padding(.vertical, 2)
+        .forgeCueGlassCapsule(
+            interactive: true,
+            reduceTransparency: reduceTransparency,
+            increasedContrast: increased,
+            colorScheme: colorScheme
+        )
+
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: 6) {
+                actionRow
+            }
+        } else {
+            actionRow
+        }
+        #else
+        actionRow
+        #endif
     }
 
     private func inlineSearchField(lang: AppLanguage) -> some View {
-        HStack(spacing: 7) {
+        let increased = (contrast == .increased)
+
+        return HStack(spacing: 7) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.secondary)
@@ -265,19 +303,19 @@ public struct MenuBarInboxView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(L10n.t("action.dismiss", language: lang))
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(
-            colorScheme == .light ? Color.white.opacity(0.84) : Color.white.opacity(0.09),
-            in: Capsule()
+        .padding(.horizontal, 11)
+        .padding(.vertical, 7)
+        .forgeCueGlassCapsule(
+            interactive: true,
+            reduceTransparency: reduceTransparency,
+            increasedContrast: increased,
+            colorScheme: colorScheme
         )
         .overlay(
             Capsule()
                 .strokeBorder(
-                    isSearchFocused
-                        ? Color.accentColor.opacity(0.65)
-                        : Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08),
-                    lineWidth: isSearchFocused ? 1.5 : 0.5
+                    isSearchFocused ? Color.accentColor.opacity(0.75) : Color.clear,
+                    lineWidth: isSearchFocused ? 1.5 : 0
                 )
         )
     }
@@ -309,8 +347,10 @@ public struct MenuBarInboxView: View {
                         }
                     }
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
+                    .padding(.top, 6)
+                    .padding(.bottom, 12)
                 }
+                .forgeCueScrollEdge([.top, .bottom], soft: true)
                 .onChange(of: store.popoverSelectedKey) { _, newKey in
                     guard let newKey else { return }
                     if reduceMotion {
@@ -340,7 +380,7 @@ public struct MenuBarInboxView: View {
 
             if !store.collapsedAccountIds.contains(account.id) {
                 if let acctErr = acctSection.error {
-                    InsetSurfaceCard(cornerRadius: 12) {
+                    InsetSurfaceCard(cornerRadius: 14) {
                         HStack(spacing: 8) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundStyle(.red)
@@ -360,7 +400,7 @@ public struct MenuBarInboxView: View {
                         )
                     }
                 } else {
-                    InsetSurfaceCard(cornerRadius: 12) {
+                    InsetSurfaceCard(cornerRadius: 14) {
                         notificationCardBody(
                             notifications: acctSection.notifications,
                             account: account,
@@ -429,7 +469,7 @@ public struct MenuBarInboxView: View {
                             CircularAvatarView(
                                 urlString: ownerUrl,
                                 seed: repoSection.repoFullName,
-                                size: 15
+                                size: 16
                             )
                         }
 
@@ -484,7 +524,7 @@ public struct MenuBarInboxView: View {
                     .opacity(isRepoHovered ? 1.0 : 0.45)
                 }
             }
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 6)
             .onHover { hovering in
                 hoveredRepoKey = hovering ? repoSection.id : (hoveredRepoKey == repoSection.id ? nil : hoveredRepoKey)
             }
@@ -518,7 +558,7 @@ public struct MenuBarInboxView: View {
             }
 
             if !collapsed {
-                InsetSurfaceCard(cornerRadius: 12) {
+                InsetSurfaceCard(cornerRadius: 14) {
                     notificationCardBody(
                         notifications: repoSection.notifications,
                         account: account,
@@ -556,21 +596,25 @@ public struct MenuBarInboxView: View {
                     Rectangle()
                         .fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.065))
                         .frame(height: 0.5)
-                        .padding(.leading, 48)
-                        .padding(.trailing, 12)
+                        // Pixel-exact leading alignment beneath Title text:
+                        // 4pt row pad + 10pt inner leading + 6pt dot + 5pt gap + 26pt badge + 10pt gap = 61pt
+                        .padding(.leading, 61)
+                        .padding(.trailing, 14)
                 }
             }
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 4)
     }
 
-    // MARK: - Floating Bottom Utility Footer (Prevents Harsh Bottom Clipping)
+    // MARK: - Floating Liquid Glass Bottom Utility Bar (Zero Hard Wall)
 
+    @ViewBuilder
     private func floatingFooterBar(lang: AppLanguage) -> some View {
         let canRefresh = !store.snapshot.accounts.isEmpty && !store.syncProgress.inProgress
+        let increased = (contrast == .increased)
 
-        return HStack(spacing: 10) {
-            // Left: live sync / health status indicator
+        let footerRow = HStack(spacing: 8) {
+            // Left: floating Liquid Glass sync/account status pill (uniform 30pt capsule height)
             Button {
                 Task { await store.refreshNow(force: true) }
             } label: {
@@ -583,13 +627,13 @@ public struct MenuBarInboxView: View {
                         .foregroundStyle(isFooterStatusHovered && canRefresh ? .primary : .secondary)
                         .lineLimit(1)
                 }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 4)
-                .background(
-                    isFooterStatusHovered && canRefresh
-                        ? Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06)
-                        : Color.clear,
-                    in: Capsule()
+                .padding(.horizontal, 11)
+                .frame(height: 30)
+                .forgeCueGlassCapsule(
+                    interactive: canRefresh,
+                    reduceTransparency: reduceTransparency,
+                    increasedContrast: increased,
+                    colorScheme: colorScheme
                 )
             }
             .buttonStyle(TactilePressButtonStyle())
@@ -599,7 +643,7 @@ public struct MenuBarInboxView: View {
             }
             .help(L10n.t("action.refresh", language: lang))
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
 
             if store.snapshot.unreadCount > 0 {
                 Button {
@@ -608,15 +652,13 @@ public struct MenuBarInboxView: View {
                     Text(L10n.t("action.mark_all_read", language: lang))
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(isMarkAllHovered ? .primary : .secondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(
-                            Color.primary.opacity(
-                                isMarkAllHovered
-                                    ? (colorScheme == .dark ? 0.14 : 0.10)
-                                    : (colorScheme == .dark ? 0.08 : 0.055)
-                            ),
-                            in: Capsule()
+                        .padding(.horizontal, 11)
+                        .frame(height: 30)
+                        .forgeCueGlassCapsule(
+                            interactive: true,
+                            reduceTransparency: reduceTransparency,
+                            increasedContrast: increased,
+                            colorScheme: colorScheme
                         )
                 }
                 .buttonStyle(TactilePressButtonStyle())
@@ -625,69 +667,75 @@ public struct MenuBarInboxView: View {
                 }
             }
 
-            TactileIconButton(
-                systemImage: "gearshape",
-                helpText: L10n.t("menu.settings", language: lang)
-            ) {
-                store.openSettings(pane: nil)
-            }
-
-            Menu {
-                if !store.snapshot.accounts.isEmpty {
-                    Button {
-                        store.openAccountWebShortcut("notifications")
-                    } label: {
-                        Label(L10n.t("menu.open_web_notifications", language: lang), systemImage: "globe")
-                    }
-
-                    Button {
-                        store.openSettings(pane: .accounts)
-                    } label: {
-                        Label(L10n.t("settings.pane.accounts", language: lang), systemImage: "person.crop.circle")
-                    }
-
-                    Divider()
-                } else {
-                    Button {
-                        store.presentAddAccountSheet(forge: "github", host: .settings)
-                    } label: {
-                        Label(L10n.t("accounts.add_button", language: lang), systemImage: "person.badge.plus")
-                    }
-                    Divider()
+            HStack(spacing: 1) {
+                TactileIconButton(
+                    systemImage: "gearshape",
+                    helpText: L10n.t("menu.settings", language: lang)
+                ) {
+                    store.openSettings(pane: nil)
                 }
 
-                Button(L10n.t("menu.quit", language: lang)) {
-                    NSApp.terminate(nil)
-                }
-            } label: {
-                HoverCircleMenuLabel(systemImage: "ellipsis")
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help(L10n.t("menu.more", language: lang))
-            .accessibilityLabel(L10n.t("menu.more", language: lang))
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 7)
-        .background(
-            ZStack(alignment: .top) {
-                if reduceTransparency {
-                    Color(nsColor: .windowBackgroundColor)
-                } else {
-                    Rectangle()
-                        .fill(.regularMaterial)
-                    if colorScheme == .light {
-                        Color.white.opacity(0.42)
+                Menu {
+                    if !store.snapshot.accounts.isEmpty {
+                        Button {
+                            store.openAccountWebShortcut("notifications")
+                        } label: {
+                            Label(L10n.t("menu.open_web_notifications", language: lang), systemImage: "globe")
+                        }
+
+                        Button {
+                            store.openSettings(pane: .accounts)
+                        } label: {
+                            Label(L10n.t("settings.pane.accounts", language: lang), systemImage: "person.crop.circle")
+                        }
+
+                        Divider()
                     } else {
-                        Color(red: 0.09, green: 0.09, blue: 0.11).opacity(0.34)
+                        Button {
+                            store.presentAddAccountSheet(forge: "github", host: .settings)
+                        } label: {
+                            Label(L10n.t("accounts.add_button", language: lang), systemImage: "person.badge.plus")
+                        }
+                        Divider()
                     }
+
+                    Button(L10n.t("menu.quit", language: lang)) {
+                        NSApp.terminate(nil)
+                    }
+                } label: {
+                    HoverCircleMenuLabel(systemImage: "ellipsis")
                 }
-                Rectangle()
-                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08))
-                    .frame(height: 0.5)
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help(L10n.t("menu.more", language: lang))
+                .accessibilityLabel(L10n.t("menu.more", language: lang))
             }
-        )
+            .padding(.horizontal, 3)
+            .frame(height: 30)
+            .forgeCueGlassCapsule(
+                interactive: true,
+                reduceTransparency: reduceTransparency,
+                increasedContrast: increased,
+                colorScheme: colorScheme
+            )
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 10)
+        .padding(.bottom, 10)
+        .background(edgeFeatherScrim(topToBottom: false))
+
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: 8) {
+                footerRow
+            }
+        } else {
+            footerRow
+        }
+        #else
+        footerRow
+        #endif
     }
 
     private var footerStatusColor: Color {

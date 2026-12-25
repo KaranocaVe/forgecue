@@ -69,17 +69,17 @@ public struct MenuBarNotificationCardRow: View {
                     )
                     .accessibilityLabel(L10n.subjectTypeLabel(notification.subjectType, language: lang))
                 }
-                .padding(.top, 1)
+                .padding(.top, 2)
 
-                // Center editorial text stack (100% layout-invariant on hover: timestamp stays
-                // in layout while quick actions float in `.overlay(alignment: .topTrailing)`,
-                // eliminating text re-wrapping and list-height bounce on pointer movement).
+                // Center editorial text stack (100% layout-invariant on hover: title AND timestamp
+                // stay completely untouched while quick actions float cleanly at `.bottomTrailing`
+                // over the open metadata trailing area, eliminating both reflow and title slicing).
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(PresentationMapping.formattedTitle(
                             notification.title,
                             baseFont: .system(size: 13, weight: notification.unread ? .medium : .regular),
-                            codeFont: .system(size: 12, weight: notification.unread ? .medium : .regular, design: .monospaced)
+                            codeFont: .system(size: 11.5, weight: notification.unread ? .medium : .regular, design: .monospaced)
                         ))
                         .foregroundStyle(notification.unread ? .primary : .secondary)
                         .lineSpacing(1.5)
@@ -94,11 +94,26 @@ public struct MenuBarNotificationCardRow: View {
                         .font(.system(size: 11.5).monospacedDigit())
                         .foregroundStyle(.tertiary)
                         .fixedSize()
-                        .opacity(showQuickActions ? 0 : 1)
-                        .accessibilityHidden(showQuickActions)
                     }
 
                     metadataLine(lang: lang)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .mask {
+                            if showQuickActions {
+                                HStack(spacing: 0) {
+                                    Rectangle()
+                                    LinearGradient(
+                                        colors: [.black, .clear],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                    .frame(width: 24)
+                                    Color.clear.frame(width: 78)
+                                }
+                            } else {
+                                Rectangle()
+                            }
+                        }
 
                     if let failure = actionFailure {
                         Label(
@@ -111,29 +126,37 @@ public struct MenuBarNotificationCardRow: View {
                     }
                 }
             }
-            .padding(.horizontal, 11)
+            .padding(.horizontal, 10)
             .padding(.vertical, 9)
             .contentShape(Rectangle())
             .onTapGesture {
                 onOpen()
             }
-            .overlay(alignment: .topTrailing) {
+            .overlay(alignment: .bottomTrailing) {
                 if showQuickActions {
                     quickActionCluster(lang: lang)
-                        .padding(.top, 5)
+                        .padding(.bottom, 5)
                         .padding(.trailing, 7)
                 }
             }
 
             if isExpanded {
                 expandedDetailTray(lang: lang)
-                    .padding(.leading, 48)
-                    .padding(.trailing, 12)
+                    // 10pt inner leading + 6pt dot + 5pt gap + 26pt badge + 10pt gap = 57pt
+                    .padding(.leading, 57)
+                    .padding(.trailing, 10)
                     .padding(.bottom, 10)
             }
         }
-        .background(rowBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .padding(.horizontal, 3)
+        .background(rowBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(
+                    isSelected ? Color.accentColor.opacity(colorScheme == .dark ? 0.35 : 0.25) : Color.clear,
+                    lineWidth: 0.75
+                )
+        )
+        .padding(.horizontal, 4)
         .padding(.vertical, 2)
         .onHover { hovering in
             isHovered = hovering
@@ -151,7 +174,7 @@ public struct MenuBarNotificationCardRow: View {
 
     private var rowBackground: Color {
         if isSelected {
-            return Color.accentColor.opacity(colorScheme == .dark ? 0.22 : 0.13)
+            return Color.accentColor.opacity(colorScheme == .dark ? 0.14 : 0.10)
         }
         if isHovered {
             return Color.primary.opacity(colorScheme == .dark ? 0.065 : 0.045)
@@ -231,13 +254,13 @@ public struct MenuBarNotificationCardRow: View {
         return parts
     }
 
-    // MARK: - Floating Hover / Selection Quick Triage Cluster (Zero Layout Reflow)
+    // MARK: - Floating Liquid Glass Quick Triage Cluster (Zero Layout Reflow)
 
     private func quickActionCluster(lang: AppLanguage) -> some View {
         let increased = (contrast == .increased)
 
         return HStack(spacing: 1) {
-            if notification.unread {
+            if notification.unread && !isExpanded {
                 if account?.capabilities.markAsDone == true {
                     CompactHoverIconButton(
                         systemImage: "checkmark",
@@ -265,31 +288,12 @@ public struct MenuBarNotificationCardRow: View {
         }
         .padding(.horizontal, 3)
         .padding(.vertical, 2)
-        .background(quickActionBackdrop, in: Capsule())
-        .overlay(
-            Capsule()
-                .strokeBorder(
-                    increased
-                        ? Color.primary.opacity(0.38)
-                        : Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.09),
-                    lineWidth: increased ? 1 : 0.5
-                )
+        .forgeCueGlassCapsule(
+            interactive: true,
+            reduceTransparency: reduceTransparency,
+            increasedContrast: increased,
+            colorScheme: colorScheme
         )
-        .shadow(
-            color: Color.black.opacity(colorScheme == .dark ? 0.30 : 0.08),
-            radius: 3,
-            x: 0,
-            y: 1
-        )
-    }
-
-    private var quickActionBackdrop: Color {
-        if reduceTransparency {
-            return Color(nsColor: .controlBackgroundColor)
-        }
-        return colorScheme == .light
-            ? Color.white.opacity(0.96)
-            : Color(red: 0.16, green: 0.16, blue: 0.18).opacity(0.96)
     }
 
     // MARK: - On-Demand Inline Detail Tray
@@ -339,7 +343,9 @@ public struct MenuBarNotificationCardRow: View {
                 } label: {
                     Label(L10n.t("action.open", language: lang), systemImage: "arrow.up.right.square")
                 }
-                .buttonStyle(.borderedProminent)
+                .forgeCueProminentGlassButtonStyle()
+                .buttonBorderShape(.capsule)
+                .tint(.accentColor)
                 .controlSize(.small)
 
                 if notification.unread {
@@ -349,6 +355,8 @@ public struct MenuBarNotificationCardRow: View {
                         } label: {
                             Label(L10n.t("action.done", language: lang), systemImage: "checkmark")
                         }
+                        .forgeCueGlassButtonStyle()
+                        .buttonBorderShape(.capsule)
                         .controlSize(.small)
                     }
 
@@ -357,6 +365,8 @@ public struct MenuBarNotificationCardRow: View {
                     } label: {
                         Label(L10n.t("action.read", language: lang), systemImage: "envelope.open")
                     }
+                    .forgeCueGlassButtonStyle()
+                    .buttonBorderShape(.capsule)
                     .controlSize(.small)
                 }
 
@@ -368,6 +378,8 @@ public struct MenuBarNotificationCardRow: View {
                     } label: {
                         Image(systemName: "bell.slash")
                     }
+                    .forgeCueGlassButtonStyle()
+                    .buttonBorderShape(.capsule)
                     .controlSize(.small)
                     .help(L10n.t("action.unsubscribe", language: lang))
                     .accessibilityLabel(L10n.t("action.unsubscribe", language: lang))
@@ -378,6 +390,8 @@ public struct MenuBarNotificationCardRow: View {
                 } label: {
                     Image(systemName: "link")
                 }
+                .forgeCueGlassButtonStyle()
+                .buttonBorderShape(.capsule)
                 .controlSize(.small)
                 .help(L10n.t("action.copy_link", language: lang))
                 .accessibilityLabel(L10n.t("action.copy_link", language: lang))

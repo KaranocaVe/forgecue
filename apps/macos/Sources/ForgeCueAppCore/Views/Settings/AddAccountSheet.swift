@@ -129,6 +129,8 @@ public struct AddAccountSheet: View {
                     store.dismissAddAccountSheet()
                     dismiss()
                 }
+                .forgeCueGlassButtonStyle()
+                .buttonBorderShape(.capsule)
                 .keyboardShortcut(.cancelAction)
 
                 Spacer()
@@ -261,7 +263,8 @@ public struct AddAccountSheet: View {
                         }
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .forgeCueProminentGlassButtonStyle()
+                .buttonBorderShape(.capsule)
                 .keyboardShortcut(.defaultAction)
                 .disabled(isSubmitting || clientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -270,7 +273,8 @@ public struct AddAccountSheet: View {
                 pendingTask?.cancel()
                 pendingTask = Task { await submitGitHubCli(kind: nil, login: nil, lang: lang) }
             }
-            .buttonStyle(.borderedProminent)
+            .forgeCueProminentGlassButtonStyle()
+            .buttonBorderShape(.capsule)
             .keyboardShortcut(.defaultAction)
             .disabled(isSubmitting)
         } else {
@@ -278,7 +282,8 @@ public struct AddAccountSheet: View {
                 pendingTask?.cancel()
                 pendingTask = Task { await submitPAT(lang: lang) }
             }
-            .buttonStyle(.borderedProminent)
+            .forgeCueProminentGlassButtonStyle()
+            .buttonBorderShape(.capsule)
             .keyboardShortcut(.defaultAction)
             .disabled(isSubmitting || token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
