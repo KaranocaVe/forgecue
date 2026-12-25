@@ -452,9 +452,10 @@ public struct MenuBarInboxView: View {
                     HStack(spacing: 1) {
                         if account.capabilities.markAsDone {
                             CompactHoverIconButton(
-                                systemImage: "checkmark.circle",
+                                systemImage: "checkmark",
                                 helpText: L10n.t("action.mark_repo_done", language: lang),
-                                symbolSize: 12
+                                symbolSize: 11.5,
+                                symbolWeight: .semibold
                             ) {
                                 Task {
                                     await store.markRepository(
@@ -467,10 +468,9 @@ public struct MenuBarInboxView: View {
                         }
 
                         CompactHoverIconButton(
-                            systemImage: "checkmark",
+                            systemImage: "envelope.open",
                             helpText: L10n.t("action.mark_repo_read", language: lang),
-                            symbolSize: 11.5,
-                            symbolWeight: .semibold
+                            symbolSize: 11.5
                         ) {
                             Task {
                                 await store.markRepository(
@@ -500,7 +500,7 @@ public struct MenuBarInboxView: View {
                                 )
                             }
                         } label: {
-                            Label(L10n.t("action.mark_repo_done", language: lang), systemImage: "checkmark.circle")
+                            Label(L10n.t("action.mark_repo_done", language: lang), systemImage: "checkmark")
                         }
                     }
                     Button {
@@ -512,7 +512,7 @@ public struct MenuBarInboxView: View {
                             )
                         }
                     } label: {
-                        Label(L10n.t("action.mark_repo_read", language: lang), systemImage: "checkmark")
+                        Label(L10n.t("action.mark_repo_read", language: lang), systemImage: "envelope.open")
                     }
                 }
             }
@@ -637,7 +637,7 @@ public struct MenuBarInboxView: View {
                     Button {
                         store.openAccountWebShortcut("notifications")
                     } label: {
-                        Label(L10n.t("menu.open_web_notifications", language: lang), systemImage: "safari")
+                        Label(L10n.t("menu.open_web_notifications", language: lang), systemImage: "globe")
                     }
 
                     Button {
@@ -656,10 +656,8 @@ public struct MenuBarInboxView: View {
                     Divider()
                 }
 
-                Button {
+                Button(L10n.t("menu.quit", language: lang)) {
                     NSApp.terminate(nil)
-                } label: {
-                    Label(L10n.t("menu.quit", language: lang), systemImage: "power")
                 }
             } label: {
                 HoverCircleMenuLabel(systemImage: "ellipsis")

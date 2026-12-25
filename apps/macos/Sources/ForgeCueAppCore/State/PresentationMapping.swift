@@ -157,8 +157,8 @@ public enum PresentationMapping {
         case "PullRequest":
             switch st {
             case "merged": return "arrow.triangle.merge"
-            case "closed": return "xmark.circle.fill"
-            case "draft": return "doc.text"
+            case "closed": return "xmark.circle"
+            case "draft": return "arrow.triangle.pull"
             case "mergequeue", "merge_queue": return "arrow.triangle.branch"
             default: return "arrow.triangle.pull"
             }
@@ -167,20 +167,20 @@ public enum PresentationMapping {
         case "Release":
             return "tag.fill"
         case "Commit":
-            return "point.topleft.down.to.point.bottomright.curvepath"
+            return "circle.and.line.horizontal"
         case "CheckSuite", "WorkflowRun":
             switch st {
-            case "success": return "checkmark.seal.fill"
-            case "failure", "timed_out", "action_required": return "xmark.seal.fill"
-            case "cancelled", "skipped": return "stop.circle"
-            default: return subjectType == "WorkflowRun" ? "play.circle.fill" : "gearshape.2"
+            case "success": return "checkmark.circle.fill"
+            case "failure", "timed_out", "action_required": return "xmark.circle.fill"
+            case "cancelled", "skipped": return "stop.circle.fill"
+            default: return subjectType == "WorkflowRun" ? "play.circle.fill" : "clock.fill"
             }
         case "AgentSessionThread":
             return "sparkles"
         case "RepositoryVulnerabilityAlert", "RepositoryDependabotAlertsThread", "RepositoryAdvisory":
-            return "shield.lefthalf.filled.trianglebadge.exclamationmark"
+            return "exclamationmark.shield.fill"
         case "RepositoryInvitation":
-            return "envelope.badge.fill"
+            return "person.badge.plus"
         case "GitLabTodo":
             return "checklist"
         case "BitbucketNotification":
@@ -245,9 +245,9 @@ public enum PresentationMapping {
     public static func forgeSymbol(_ forge: String) -> String {
         switch forge.lowercased() {
         case "github": return "chevron.left.forwardslash.chevron.right"
-        case "gitlab": return "flame.fill"
+        case "gitlab": return "square.stack.3d.up"
         case "gitea": return "server.rack"
-        case "bitbucket": return "shippingbox.fill"
+        case "bitbucket": return "cloud"
         default: return "globe"
         }
     }

@@ -85,7 +85,7 @@ public struct MainInboxView: View {
                 Button {
                     store.markSelectedAsDone()
                 } label: {
-                    Label(L10n.t("action.mark_done", language: lang), systemImage: "checkmark.circle")
+                    Label(L10n.t("action.mark_done", language: lang), systemImage: "checkmark")
                 }
                 .disabled(selected?.unread != true || selectedAccount?.capabilities.markAsDone != true)
                 .help(L10n.t("action.mark_done", language: lang))
@@ -118,7 +118,7 @@ public struct MainInboxView: View {
                 Button {
                     store.openSelectedNotification()
                 } label: {
-                    Label(L10n.t("action.open_in_browser", language: lang), systemImage: "safari")
+                    Label(L10n.t("action.open_in_browser", language: lang), systemImage: "arrow.up.right.square")
                 }
                 .disabled(store.selectedNotification == nil)
                 .help(L10n.t("action.open_in_browser", language: lang))
@@ -134,7 +134,7 @@ public struct MainInboxView: View {
                     Button {
                         Task { await store.markAllRead() }
                     } label: {
-                        Label(L10n.t("action.mark_all_read", language: lang), systemImage: "checkmark.circle")
+                        Label(L10n.t("action.mark_all_read", language: lang), systemImage: "envelope.open")
                     }
                     .disabled(store.snapshot.unreadCount == 0)
 
@@ -214,7 +214,7 @@ public struct MainInboxView: View {
                     .badge(Int(store.snapshot.unreadCount))
                     .tag(SidebarDestination.unread)
 
-                Label(L10n.t("sidebar.review_requests", language: lang), systemImage: "arrow.triangle.pull")
+                Label(L10n.t("sidebar.review_requests", language: lang), systemImage: "eye")
                     .badge(store.reviewRequestsCount)
                     .tag(SidebarDestination.reviewRequests)
 
@@ -222,7 +222,7 @@ public struct MainInboxView: View {
                     .badge(store.mentionsCount)
                     .tag(SidebarDestination.mentions)
 
-                Label(L10n.t("sidebar.assigned", language: lang), systemImage: "person.badge.clock")
+                Label(L10n.t("sidebar.assigned", language: lang), systemImage: "person.badge.checkmark")
                     .badge(store.assignedCount)
                     .tag(SidebarDestination.assigned)
             }
@@ -392,9 +392,10 @@ public struct MainInboxView: View {
                 HStack(spacing: 1) {
                     if account?.capabilities.markAsDone == true {
                         CompactHoverIconButton(
-                            systemImage: "checkmark.circle",
+                            systemImage: "checkmark",
                             helpText: L10n.t("action.mark_repo_done", language: lang),
-                            symbolSize: 12
+                            symbolSize: 11.5,
+                            symbolWeight: .semibold
                         ) {
                             Task {
                                 await store.markRepository(
@@ -407,10 +408,9 @@ public struct MainInboxView: View {
                     }
 
                     CompactHoverIconButton(
-                        systemImage: "checkmark",
+                        systemImage: "envelope.open",
                         helpText: L10n.t("action.mark_repo_read", language: lang),
-                        symbolSize: 11.5,
-                        symbolWeight: .semibold
+                        symbolSize: 11.5
                     ) {
                         Task {
                             await store.markRepository(
@@ -441,7 +441,7 @@ public struct MainInboxView: View {
                             )
                         }
                     } label: {
-                        Label(L10n.t("action.mark_repo_done", language: lang), systemImage: "checkmark.circle")
+                        Label(L10n.t("action.mark_repo_done", language: lang), systemImage: "checkmark")
                     }
                 }
 
@@ -454,7 +454,7 @@ public struct MainInboxView: View {
                         )
                     }
                 } label: {
-                    Label(L10n.t("action.mark_repo_read", language: lang), systemImage: "checkmark")
+                    Label(L10n.t("action.mark_repo_read", language: lang), systemImage: "envelope.open")
                 }
             }
         }

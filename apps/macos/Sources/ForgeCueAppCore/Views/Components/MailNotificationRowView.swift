@@ -115,14 +115,14 @@ public struct MailNotificationRowView: View {
                     Button {
                         Task { await store.markAsDone(accountId: notification.accountId, ids: [notification.id]) }
                     } label: {
-                        Label(L10n.t("action.mark_done", language: lang), systemImage: "checkmark.circle.fill")
+                        Label(L10n.t("action.mark_done", language: lang), systemImage: "checkmark")
                     }
                     .tint(.green)
                 }
                 Button {
                     Task { await store.markAsRead(accountId: notification.accountId, ids: [notification.id]) }
                 } label: {
-                    Label(L10n.t("action.mark_read", language: lang), systemImage: "checkmark")
+                    Label(L10n.t("action.mark_read", language: lang), systemImage: "envelope.open.fill")
                 }
                 .tint(.accentColor)
             }
@@ -140,7 +140,7 @@ public struct MailNotificationRowView: View {
             Button {
                 Task { await store.openNotification(accountId: notification.accountId, notificationId: notification.id) }
             } label: {
-                Label(L10n.t("action.open_in_browser", language: lang), systemImage: "safari")
+                Label(L10n.t("action.open_in_browser", language: lang), systemImage: "arrow.up.right.square")
             }
 
             Button {
@@ -157,14 +157,14 @@ public struct MailNotificationRowView: View {
                 Button {
                     Task { await store.markAsRead(accountId: notification.accountId, ids: [notification.id]) }
                 } label: {
-                    Label(L10n.t("action.mark_read", language: lang), systemImage: "checkmark")
+                    Label(L10n.t("action.mark_read", language: lang), systemImage: "envelope.open")
                 }
 
                 if account?.capabilities.markAsDone == true {
                     Button {
                         Task { await store.markAsDone(accountId: notification.accountId, ids: [notification.id]) }
                     } label: {
-                        Label(L10n.t("action.mark_done", language: lang), systemImage: "checkmark.circle")
+                        Label(L10n.t("action.mark_done", language: lang), systemImage: "checkmark")
                     }
                 }
             }

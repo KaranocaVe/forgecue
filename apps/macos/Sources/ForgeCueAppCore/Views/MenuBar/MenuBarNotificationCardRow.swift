@@ -240,24 +240,24 @@ public struct MenuBarNotificationCardRow: View {
             if notification.unread {
                 if account?.capabilities.markAsDone == true {
                     CompactHoverIconButton(
-                        systemImage: "checkmark.circle",
-                        helpText: L10n.t("action.mark_done", language: lang)
+                        systemImage: "checkmark",
+                        helpText: L10n.t("action.mark_done", language: lang),
+                        symbolWeight: .semibold
                     ) {
                         Task { await store.markAsDone(accountId: notification.accountId, ids: [notification.id]) }
                     }
                 }
 
                 CompactHoverIconButton(
-                    systemImage: "checkmark",
-                    helpText: L10n.t("action.mark_read", language: lang),
-                    symbolWeight: .semibold
+                    systemImage: "envelope.open",
+                    helpText: L10n.t("action.mark_read", language: lang)
                 ) {
                     Task { await store.markAsRead(accountId: notification.accountId, ids: [notification.id]) }
                 }
             }
 
             CompactHoverIconButton(
-                systemImage: isExpanded ? "chevron.up" : "info.circle",
+                systemImage: isExpanded ? "info.circle.fill" : "info.circle",
                 helpText: L10n.t(isExpanded ? "action.hide_details" : "action.inspect", language: lang)
             ) {
                 onToggleExpand()
@@ -337,7 +337,7 @@ public struct MenuBarNotificationCardRow: View {
                 Button {
                     onOpen()
                 } label: {
-                    Label(L10n.t("action.open", language: lang), systemImage: "safari")
+                    Label(L10n.t("action.open", language: lang), systemImage: "arrow.up.right.square")
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
@@ -347,7 +347,7 @@ public struct MenuBarNotificationCardRow: View {
                         Button {
                             Task { await store.markAsDone(accountId: notification.accountId, ids: [notification.id]) }
                         } label: {
-                            Label(L10n.t("action.done", language: lang), systemImage: "checkmark.circle")
+                            Label(L10n.t("action.done", language: lang), systemImage: "checkmark")
                         }
                         .controlSize(.small)
                     }
@@ -355,7 +355,7 @@ public struct MenuBarNotificationCardRow: View {
                     Button {
                         Task { await store.markAsRead(accountId: notification.accountId, ids: [notification.id]) }
                     } label: {
-                        Label(L10n.t("action.read", language: lang), systemImage: "checkmark")
+                        Label(L10n.t("action.read", language: lang), systemImage: "envelope.open")
                     }
                     .controlSize(.small)
                 }
@@ -393,7 +393,7 @@ public struct MenuBarNotificationCardRow: View {
         Button {
             onOpen()
         } label: {
-            Label(L10n.t("action.open_in_browser", language: lang), systemImage: "safari")
+            Label(L10n.t("action.open_in_browser", language: lang), systemImage: "arrow.up.right.square")
         }
 
         Button {
@@ -401,7 +401,7 @@ public struct MenuBarNotificationCardRow: View {
         } label: {
             Label(
                 L10n.t(isExpanded ? "action.hide_details" : "action.inspect", language: lang),
-                systemImage: isExpanded ? "chevron.up" : "info.circle"
+                systemImage: isExpanded ? "info.circle.fill" : "info.circle"
             )
         }
 
@@ -419,14 +419,14 @@ public struct MenuBarNotificationCardRow: View {
             Button {
                 Task { await store.markAsRead(accountId: notification.accountId, ids: [notification.id]) }
             } label: {
-                Label(L10n.t("action.mark_read", language: lang), systemImage: "checkmark")
+                Label(L10n.t("action.mark_read", language: lang), systemImage: "envelope.open")
             }
 
             if account?.capabilities.markAsDone == true {
                 Button {
                     Task { await store.markAsDone(accountId: notification.accountId, ids: [notification.id]) }
                 } label: {
-                    Label(L10n.t("action.mark_done", language: lang), systemImage: "checkmark.circle")
+                    Label(L10n.t("action.mark_done", language: lang), systemImage: "checkmark")
                 }
             }
         }

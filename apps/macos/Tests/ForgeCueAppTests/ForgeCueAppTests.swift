@@ -119,9 +119,35 @@ struct ForgeCueAppTests {
     @MainActor
     func subjectSymbolsInlineCodeAndEpochDates() {
         #expect(PresentationMapping.subjectSymbol(subjectType: "PullRequest", state: "merged") == "arrow.triangle.merge")
+        #expect(PresentationMapping.subjectSymbol(subjectType: "PullRequest", state: "draft") == "arrow.triangle.pull")
         #expect(PresentationMapping.subjectSymbol(subjectType: "Issue", state: "completed") == "checkmark.circle.fill")
-        #expect(PresentationMapping.subjectSymbol(subjectType: "CheckSuite", state: "failure") == "xmark.seal.fill")
+        #expect(PresentationMapping.subjectSymbol(subjectType: "CheckSuite", state: "failure") == "xmark.circle.fill")
+        #expect(PresentationMapping.subjectSymbol(subjectType: "Commit", state: nil) == "circle.and.line.horizontal")
+        #expect(PresentationMapping.subjectSymbol(subjectType: "RepositoryInvitation", state: nil) == "person.badge.plus")
         #expect(PresentationMapping.subjectSymbol(subjectType: "AgentSessionThread", state: nil) == "sparkles")
+
+        // Verify every mapped SF Symbol actually exists in the macOS system symbol catalog
+        let sampleSubjects: [(String, String?)] = [
+            ("Issue", "open"), ("Issue", "completed"), ("Issue", "not_planned"),
+            ("PullRequest", "open"), ("PullRequest", "merged"), ("PullRequest", "closed"), ("PullRequest", "draft"), ("PullRequest", "merge_queue"),
+            ("Discussion", nil), ("Discussion", "answered"),
+            ("Release", nil), ("Commit", nil),
+            ("CheckSuite", "success"), ("CheckSuite", "failure"), ("CheckSuite", "cancelled"), ("CheckSuite", nil),
+            ("WorkflowRun", "failure"), ("WorkflowRun", nil),
+            ("AgentSessionThread", nil), ("RepositoryVulnerabilityAlert", nil),
+            ("RepositoryInvitation", nil), ("GitLabTodo", nil), ("BitbucketNotification", nil),
+        ]
+        for (subject, state) in sampleSubjects {
+            let sym = PresentationMapping.subjectSymbol(subjectType: subject, state: state)
+            #expect(NSImage(systemSymbolName: sym, accessibilityDescription: nil) != nil, "Invalid SF Symbol: \(sym)")
+        }
+        for forge in ["github", "gitlab", "gitea", "bitbucket", "other"] {
+            let sym = PresentationMapping.forgeSymbol(forge)
+            #expect(NSImage(systemSymbolName: sym, accessibilityDescription: nil) != nil, "Invalid forge SF Symbol: \(sym)")
+        }
+        for pane in SettingsPane.allCases {
+            #expect(NSImage(systemSymbolName: pane.symbolName, accessibilityDescription: nil) != nil, "Invalid pane SF Symbol: \(pane.symbolName)")
+        }
 
         let formatted = PresentationMapping.formattedTitle("Fix `Engine::shutdown` panic")
         #expect(String(formatted.characters) == "Fix Engine::shutdown panic")
@@ -147,7 +173,7 @@ struct ForgeCueAppTests {
         #expect(PresentationMapping.compactRelativeTime(fromEpochMs: eightHoursAgoMs, language: .simplifiedChinese, now: now) == "8时")
         #expect(!PresentationMapping.relativeTime(fromEpochMs: twoMinsAgoMs, language: .english).isEmpty)
         #expect(!PresentationMapping.formattedDateTime(fromEpochMs: twoMinsAgoMs, language: .simplifiedChinese).isEmpty)
-        #expect(PresentationMapping.subjectSymbol(subjectType: "WorkflowRun", state: "failure") == "xmark.seal.fill")
+        #expect(PresentationMapping.subjectSymbol(subjectType: "WorkflowRun", state: "failure") == "xmark.circle.fill")
         #expect(PresentationMapping.subjectColor(subjectType: "WorkflowRun", state: "failure", monochrome: false) == .red)
     }
 

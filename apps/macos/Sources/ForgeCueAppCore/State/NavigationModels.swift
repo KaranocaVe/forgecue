@@ -25,7 +25,7 @@ public enum InboxCategory: String, CaseIterable, Identifiable, Sendable {
     public var symbolName: String {
         switch self {
         case .all: return "tray.fill"
-        case .reviews: return "arrow.triangle.pull"
+        case .reviews: return "eye"
         case .mentions: return "at"
         case .checks: return "checkmark.shield.fill"
         case .unread: return "envelope.badge.fill"
@@ -88,7 +88,7 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Sendable {
         case .notifications: return "bell.badge"
         case .filters: return "line.3.horizontal.decrease.circle"
         case .accounts: return "person.crop.circle"
-        case .advanced: return "wrench.and.screwdriver"
+        case .advanced: return "gearshape.2"
         }
     }
 
