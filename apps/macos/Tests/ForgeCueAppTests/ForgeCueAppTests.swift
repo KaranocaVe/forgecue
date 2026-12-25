@@ -136,14 +136,41 @@ struct ForgeCueAppTests {
             ("WorkflowRun", "failure"), ("WorkflowRun", nil),
             ("AgentSessionThread", nil), ("RepositoryVulnerabilityAlert", nil),
             ("RepositoryInvitation", nil), ("GitLabTodo", nil), ("BitbucketNotification", nil),
+            ("ChangeList", "open"), ("ChangeList", "merged"), ("ChangeList", "closed"),
+            ("Task", "open"), ("Task", "completed"),
+            ("Topic", nil), ("Alert", "open"), ("Alert", "resolved"),
+            ("Message", nil), ("FeedEntry", nil), ("ProjectUpdate", nil),
         ]
         for (subject, state) in sampleSubjects {
             let sym = PresentationMapping.subjectSymbol(subjectType: subject, state: state)
             #expect(NSImage(systemSymbolName: sym, accessibilityDescription: nil) != nil, "Invalid SF Symbol: \(sym)")
         }
-        for forge in ["github", "gitlab", "gitea", "bitbucket", "other"] {
+        let allForges = [
+            "github", "gitlab", "gitea", "bitbucket", "bitbucket_dc",
+            "gitee", "gitcode", "huggingface", "gerrit", "linear",
+            "discourse", "sentry", "gotify", "ntfy", "feed", "other",
+        ]
+        for forge in allForges {
             let sym = PresentationMapping.forgeSymbol(forge)
             #expect(NSImage(systemSymbolName: sym, accessibilityDescription: nil) != nil, "Invalid forge SF Symbol: \(sym)")
+        }
+        for subject in ["ChangeList", "Task", "Topic", "Alert", "Message", "FeedEntry", "ProjectUpdate"] {
+            for lang in [AppLanguage.english, AppLanguage.simplifiedChinese] {
+                let label = L10n.subjectTypeLabel(subject, language: lang)
+                #expect(!label.isEmpty && label != L10n.t("subject.Other", language: lang), "Missing label for \(subject) (\(lang))")
+            }
+        }
+        for reason in ["attention_requested", "reply", "alert", "broadcast"] {
+            for lang in [AppLanguage.english, AppLanguage.simplifiedChinese] {
+                let label = L10n.reasonTitle(reason, language: lang)
+                #expect(!label.isEmpty && label != L10n.t("reason.other", language: lang), "Missing reason for \(reason) (\(lang))")
+            }
+        }
+        for cat in ["git_forge", "code_review", "issue_tracker", "community", "observability", "push_relay", "feed"] {
+            for lang in [AppLanguage.english, AppLanguage.simplifiedChinese] {
+                let title = L10n.sourceCategoryTitle(cat, language: lang)
+                #expect(!title.isEmpty && !title.hasPrefix("source_category."), "Missing category title for \(cat) (\(lang))")
+            }
         }
         for pane in SettingsPane.allCases {
             #expect(NSImage(systemSymbolName: pane.symbolName, accessibilityDescription: nil) != nil, "Invalid pane SF Symbol: \(pane.symbolName)")
@@ -236,6 +263,9 @@ struct ForgeCueAppTests {
         await store.start()
 
         #expect(store.snapshot.accounts.isEmpty)
+        #expect(store.providers.count == 15)
+        #expect(store.provider(for: "linear")?.readStateOwnership == "server")
+        #expect(store.provider(for: "feed")?.credentialRequirement == "optional")
         #expect(store.visibleNotifications.isEmpty)
         #expect(store.selectedNotification == nil)
         #expect(store.currentWindowSubtitle(language: .english) == "No notifications")

@@ -177,6 +177,30 @@ public enum PresentationMapping {
             }
         case "AgentSessionThread":
             return "sparkles"
+        case "ChangeList":
+            switch st {
+            case "merged": return "arrow.triangle.merge"
+            case "closed": return "xmark.circle"
+            default: return "arrow.triangle.branch"
+            }
+        case "Task":
+            switch st {
+            case "closed", "completed", "resolved": return "checkmark.circle.fill"
+            default: return "checklist"
+            }
+        case "Topic":
+            return "bubble.left.and.text.bubble.right"
+        case "Alert":
+            switch st {
+            case "resolved", "closed": return "checkmark.shield.fill"
+            default: return "exclamationmark.octagon.fill"
+            }
+        case "Message":
+            return "paperplane.fill"
+        case "FeedEntry":
+            return "dot.radiowaves.up.forward"
+        case "ProjectUpdate":
+            return "flag.fill"
         case "RepositoryVulnerabilityAlert", "RepositoryDependabotAlertsThread", "RepositoryAdvisory":
             return "exclamationmark.shield.fill"
         case "RepositoryInvitation":
@@ -233,6 +257,32 @@ public enum PresentationMapping {
             }
         case "AgentSessionThread":
             return .indigo
+        case "ChangeList":
+            switch st {
+            case "merged": return .purple
+            case "closed": return .red
+            case "draft": return .secondary
+            default: return .green
+            }
+        case "Task":
+            switch st {
+            case "completed", "resolved": return .purple
+            case "closed": return .red
+            default: return .blue
+            }
+        case "Topic":
+            return .teal
+        case "Alert":
+            switch st {
+            case "resolved", "closed": return .green
+            default: return .red
+            }
+        case "Message":
+            return .cyan
+        case "FeedEntry":
+            return .orange
+        case "ProjectUpdate":
+            return .indigo
         case "RepositoryInvitation":
             return .blue
         case "RepositoryVulnerabilityAlert", "RepositoryDependabotAlertsThread", "RepositoryAdvisory":
@@ -248,17 +298,39 @@ public enum PresentationMapping {
         case "gitlab": return "square.stack.3d.up"
         case "gitea": return "server.rack"
         case "bitbucket": return "cloud"
+        case "bitbucket_dc": return "externaldrive.connected.to.line.below"
+        case "gitee": return "flame.fill"
+        case "gitcode": return "terminal.fill"
+        case "huggingface": return "brain"
+        case "gerrit": return "arrow.triangle.branch"
+        case "linear": return "checklist"
+        case "discourse": return "bubble.left.and.text.bubble.right"
+        case "sentry": return "exclamationmark.octagon.fill"
+        case "gotify": return "paperplane.fill"
+        case "ntfy": return "antenna.radiowaves.left.and.right"
+        case "feed": return "dot.radiowaves.up.forward"
         default: return "globe"
         }
     }
 
-    /// Semantic Apple system tint per Forge for rounded account icon badges.
+    /// Semantic Apple system tint per source provider for rounded account icon badges.
     public static func forgeTint(_ forge: String) -> Color {
         switch forge.lowercased() {
         case "github": return .indigo
         case "gitlab": return .orange
         case "gitea": return .green
         case "bitbucket": return .blue
+        case "bitbucket_dc": return .cyan
+        case "gitee": return .red
+        case "gitcode": return .orange
+        case "huggingface": return .yellow
+        case "gerrit": return .teal
+        case "linear": return .purple
+        case "discourse": return .mint
+        case "sentry": return .pink
+        case "gotify": return .blue
+        case "ntfy": return .teal
+        case "feed": return .orange
         default: return .gray
         }
     }
@@ -269,6 +341,17 @@ public enum PresentationMapping {
         case "gitlab": return "GitLab"
         case "gitea": return "Gitea / Forgejo"
         case "bitbucket": return "Bitbucket Cloud"
+        case "bitbucket_dc": return "Bitbucket Data Center"
+        case "gitee": return "Gitee"
+        case "gitcode": return "GitCode"
+        case "huggingface": return "Hugging Face Hub"
+        case "gerrit": return "Gerrit"
+        case "linear": return "Linear"
+        case "discourse": return "Discourse"
+        case "sentry": return "Sentry"
+        case "gotify": return "Gotify"
+        case "ntfy": return "ntfy"
+        case "feed": return "Atom / RSS Feed"
         default: return forge.capitalized
         }
     }

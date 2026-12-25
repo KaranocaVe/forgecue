@@ -37,7 +37,7 @@ private final class RecordingObserver: FfiEventObserver, @unchecked Sendable {
 struct FfiEngineTests {
     @Test("Full Engine lifecycle, config updates, queries, events, power states, errors, and ARC cleanup")
     func fullProductionFfiContract() async throws {
-        #expect(ffiContractVersion() == "0.2.0")
+        #expect(ffiContractVersion() == "0.3.0")
         let baseline = activeFfiEngineCount()
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("forgecue-swift-test-\(UUID().uuidString)")
@@ -58,6 +58,12 @@ struct FfiEngineTests {
             let sub = try await engine.subscribe(observer: observer)
             #expect(sub.initialSnapshot().accounts.isEmpty)
             #expect(sub.initialSnapshot().totalCount == 0)
+
+            let providers = engine.listProviders()
+            #expect(providers.count == 15)
+            #expect(providers.contains(where: { $0.id == "gitee" && $0.readStateOwnership == "server" }))
+            #expect(providers.contains(where: { $0.id == "sentry" && $0.readStateOwnership == "local_watermark" && $0.supportsMarkAsDone }))
+            #expect(providers.contains(where: { $0.id == "feed" && $0.credentialRequirement == "optional" }))
 
             try await engine.start()
             #expect(engine.isRunning())

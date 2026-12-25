@@ -170,7 +170,7 @@ public extension AppStore {
         guard let targetId else { return }
         do {
             let urls = try engine.accountWebUrls(accountId: targetId)
-            let raw: String
+            let raw: String?
             switch kind {
             case "issues": raw = urls.issues
             case "pulls": raw = urls.pullRequests
@@ -179,6 +179,7 @@ public extension AppStore {
             case "pat": raw = urls.patSettings
             default: raw = urls.profile
             }
+            guard let raw else { return }
             openExternalUrl(raw)
         } catch {
             self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)

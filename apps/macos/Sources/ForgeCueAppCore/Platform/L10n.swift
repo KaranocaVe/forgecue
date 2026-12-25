@@ -236,4 +236,10 @@ public enum L10n {
         let val = t(key, language: language)
         return val == key ? state.replacingOccurrences(of: "_", with: " ").capitalized : val
     }
+
+    public static func sourceCategoryTitle(_ category: String, language: AppLanguage) -> String {
+        let key = "source_category.\(category.lowercased())"
+        let val = t(key, language: language)
+        return val == key ? category.replacingOccurrences(of: "_", with: " ").capitalized : val
+    }
 }

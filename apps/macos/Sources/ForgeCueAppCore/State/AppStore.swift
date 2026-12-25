@@ -19,6 +19,7 @@ enum CoreObserverMessage: Sendable {
 @MainActor
 public final class AppStore {
     public internal(set) var snapshot: FfiStateSnapshot
+    public internal(set) var providers: [FfiProviderDescriptor]
     public internal(set) var config: AppConfigModel
     public internal(set) var facetCounts: FacetCountsModel
     public internal(set) var localAccountFilters: [String] = []
@@ -128,6 +129,7 @@ public final class AppStore {
     public init(engine: FfiEngine) {
         self.engine = engine
         self.snapshot = engine.snapshot()
+        self.providers = engine.listProviders()
         self.config = AppConfigModel.decode(from: (try? engine.getConfigJson()) ?? "{}")
         self.facetCounts = FacetCountsModel(ffi: engine.facetCounts())
         self.localAccountFilters = engine.localAccountFilters()
@@ -156,11 +158,21 @@ public final class AppStore {
     public var reviewRequestsCount: Int {
         (facetCounts.reasons["review_requested"] ?? 0)
             + (facetCounts.reasons["approval_requested"] ?? 0)
+            + (facetCounts.reasons["attention_requested"] ?? 0)
     }
 
     public var mentionsCount: Int {
         (facetCounts.reasons["mention"] ?? 0)
             + (facetCounts.reasons["team_mention"] ?? 0)
+            + (facetCounts.reasons["reply"] ?? 0)
+    }
+
+    public func provider(for id: String) -> FfiProviderDescriptor? {
+        providers.first(where: { $0.id == id })
+    }
+
+    public func accountWebUrls(for accountId: String) -> FfiAccountWebUrls? {
+        try? engine.accountWebUrls(accountId: accountId)
     }
 
     public var assignedCount: Int {
@@ -423,9 +435,9 @@ public final class AppStore {
         case .unread:
             unreadOnly = true
         case .reviewRequests:
-            reasons = ["review_requested", "approval_requested"]
+            reasons = ["review_requested", "approval_requested", "attention_requested"]
         case .mentions:
-            reasons = ["mention", "team_mention"]
+            reasons = ["mention", "team_mention", "reply"]
         case .assigned:
             reasons = ["assign"]
         case .account(let aid):
@@ -482,7 +494,7 @@ public final class AppStore {
             searchQuery: trimmed.isEmpty ? nil : trimmed,
             accountIds: localAccountFilters,
             unreadOnly: popoverScope == .unread ? true : nil,
-            reasons: popoverScope == .reviews ? ["review_requested", "approval_requested"] : [],
+            reasons: popoverScope == .reviews ? ["review_requested", "approval_requested", "attention_requested"] : [],
             repository: nil,
             category: nil,
             sortOrder: config.ui.groupBy == "DATE" ? "updated_desc" : "stabilized",

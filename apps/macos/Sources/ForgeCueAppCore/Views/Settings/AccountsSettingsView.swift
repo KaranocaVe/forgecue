@@ -123,10 +123,15 @@ public struct AccountsSettingsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                     Menu(L10n.t("accounts.add_button", language: lang)) {
-                        Button("GitHub") { store.presentAddAccountSheet(forge: "github", host: .settings) }
-                        Button("GitLab") { store.presentAddAccountSheet(forge: "gitlab", host: .settings) }
-                        Button("Gitea / Forgejo / Codeberg") { store.presentAddAccountSheet(forge: "gitea", host: .settings) }
-                        Button("Bitbucket Cloud") { store.presentAddAccountSheet(forge: "bitbucket", host: .settings) }
+                        ForEach(providerGroups, id: \.category) { group in
+                            Section(L10n.sourceCategoryTitle(group.category, language: lang)) {
+                                ForEach(group.providers, id: \.id) { provider in
+                                    Button(provider.displayName) {
+                                        store.presentAddAccountSheet(forge: provider.id, host: .settings)
+                                    }
+                                }
+                            }
+                        }
                     }
                     .fixedSize()
                 }
@@ -134,6 +139,21 @@ public struct AccountsSettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var providerGroups: [(category: String, providers: [FfiProviderDescriptor])] {
+        var order: [String] = []
+        var grouped: [String: [FfiProviderDescriptor]] = [:]
+        for p in store.providers {
+            if grouped[p.category] == nil {
+                order.append(p.category)
+            }
+            grouped[p.category, default: []].append(p)
+        }
+        return order.compactMap { cat in
+            guard let items = grouped[cat], !items.isEmpty else { return nil }
+            return (cat, items)
+        }
     }
 
     // MARK: - Apple Account Detail View
@@ -184,6 +204,14 @@ public struct AccountsSettingsView: View {
                 LabeledContent(L10n.t("accounts.field.method", language: lang)) {
                     Text(account.methodCompact)
                         .foregroundStyle(.secondary)
+                }
+                LabeledContent(L10n.t("accounts.read_state.label", language: lang)) {
+                    Text(
+                        account.capabilities.readStateOwnership == "local_watermark"
+                            ? L10n.t("accounts.read_state.local_watermark", language: lang)
+                            : L10n.t("accounts.read_state.server", language: lang)
+                    )
+                    .foregroundStyle(.secondary)
                 }
 
                 HStack {
@@ -260,16 +288,26 @@ public struct AccountsSettingsView: View {
                 }
             }
 
-            Section(L10n.t("accounts.section.shortcuts", language: lang)) {
-                HStack(spacing: 8) {
-                    Button(L10n.t("menu.open_web_notifications", language: lang)) {
-                        store.openAccountWebShortcut("notifications", accountId: account.id)
-                    }
-                    Button(L10n.t("accounts.web_issues", language: lang)) {
-                        store.openAccountWebShortcut("issues", accountId: account.id)
-                    }
-                    Button(L10n.t("accounts.web_pulls", language: lang)) {
-                        store.openAccountWebShortcut("pulls", accountId: account.id)
+            if let webUrls = store.accountWebUrls(for: account.id),
+               webUrls.notifications != nil || webUrls.issues != nil || webUrls.pullRequests != nil
+            {
+                Section(L10n.t("accounts.section.shortcuts", language: lang)) {
+                    HStack(spacing: 8) {
+                        if webUrls.notifications != nil {
+                            Button(L10n.t("menu.open_web_notifications", language: lang)) {
+                                store.openAccountWebShortcut("notifications", accountId: account.id)
+                            }
+                        }
+                        if webUrls.issues != nil {
+                            Button(L10n.t("accounts.web_issues", language: lang)) {
+                                store.openAccountWebShortcut("issues", accountId: account.id)
+                            }
+                        }
+                        if webUrls.pullRequests != nil {
+                            Button(L10n.t("accounts.web_pulls", language: lang)) {
+                                store.openAccountWebShortcut("pulls", accountId: account.id)
+                            }
+                        }
                     }
                 }
             }
