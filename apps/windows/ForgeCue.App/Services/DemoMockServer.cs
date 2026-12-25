@@ -136,10 +136,14 @@ public sealed class DemoMockServer : IDisposable
                 (int statusCode, string contentType, string body) = Route(method, path);
                 byte[] bodyBytes = Encoding.UTF8.GetBytes(body);
                 string reason = statusCode == 404 ? "Not Found" : "OK";
+                string extraHeaders = path.StartsWith("/bbdc/", StringComparison.Ordinal)
+                    ? "X-AUSERNAME: karano\r\nX-AUSERID: 401\r\n"
+                    : string.Empty;
                 string header =
                     $"HTTP/1.1 {statusCode} {reason}\r\n" +
                     $"Content-Type: {contentType}\r\n" +
                     $"Content-Length: {bodyBytes.Length}\r\n" +
+                    extraHeaders +
                     "Connection: close\r\n\r\n";
 
                 await stream.WriteAsync(Encoding.ASCII.GetBytes(header), ct).ConfigureAwait(false);
