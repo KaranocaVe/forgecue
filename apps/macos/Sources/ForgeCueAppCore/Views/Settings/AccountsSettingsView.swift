@@ -1,51 +1,77 @@
 import ForgeCueFFI
 import SwiftUI
 
-/// Native macOS Settings Accounts pane using a real `NavigationStack` for drill-down.
+/// Native macOS Settings Accounts pane modeled on Apple Mail, Calendar, and Xcode Settings → Accounts.
 ///
-/// Replaces hand-rolled fake back bars with authentic macOS push navigation from the
-/// grouped Internet Accounts list into the centered Apple Account detail view.
+/// Uses a master-detail two-pane split (left account list with `+`/`−` footer bar + right grouped
+/// detail form) instead of a `NavigationStack`, avoiding AppKit's toolbar collision where nested
+/// back buttons are injected into the `Settings` `TabView` toolbar.
 public struct AccountsSettingsView: View {
     @Bindable var store: AppStore
+    @State private var selectedAccountId: String?
     @State private var confirmRemoveAccount: FfiAccount?
-    @State private var navigationPath: [String] = []
 
     public init(store: AppStore) {
         self.store = store
     }
 
+    private var selectedAccount: FfiAccount? {
+        if let id = selectedAccountId, let acct = store.account(for: id) {
+            return acct
+        }
+        return store.primaryAccount ?? store.snapshot.accounts.first
+    }
+
     public var body: some View {
         let lang = store.effectiveLanguage
 
-        NavigationStack(path: $navigationPath) {
-            Group {
-                if store.snapshot.accounts.isEmpty {
-                    ContentUnavailableView {
-                        Label(L10n.t("empty.welcome.title", language: lang), systemImage: "person.crop.circle.badge.plus")
-                    } description: {
-                        Text(L10n.t("empty.welcome.subtitle", language: lang))
-                    } actions: {
-                        Button(L10n.t("accounts.add_button", language: lang)) {
-                            store.presentAddAccountSheet(forge: "github", host: .settings)
-                        }
-                        .buttonStyle(.borderedProminent)
+        Group {
+            if store.snapshot.accounts.isEmpty {
+                ContentUnavailableView {
+                    Label(L10n.t("empty.welcome.title", language: lang), systemImage: "person.crop.circle.badge.plus")
+                } description: {
+                    Text(L10n.t("empty.welcome.subtitle", language: lang))
+                } actions: {
+                    Button(L10n.t("accounts.add_button", language: lang)) {
+                        store.presentAddAccountSheet(forge: "github", host: .settings)
                     }
-                } else {
-                    accountsListView(lang: lang)
+                    .buttonStyle(.borderedProminent)
                 }
-            }
-            .navigationTitle(SettingsPane.accounts.title(language: lang))
-            .navigationDestination(for: String.self) { accountId in
-                if let account = store.account(for: accountId) {
-                    accountDetailView(account: account, lang: lang)
+                .frame(width: 560)
+                .frame(minHeight: 480, idealHeight: 540)
+            } else {
+                HStack(spacing: 0) {
+                    accountsSidebarPane(lang: lang)
+                        .frame(width: 204)
+
+                    Divider()
+
+                    if let account = selectedAccount {
+                        accountDetailView(account: account, lang: lang)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        ContentUnavailableView {
+                            Label(L10n.t("settings.pane.accounts", language: lang), systemImage: "person.crop.circle")
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
+                .frame(width: 660)
+                .frame(minHeight: 520, idealHeight: 560)
             }
         }
-        .onChange(of: store.snapshot.accounts) { _, accounts in
-            navigationPath.removeAll { id in !accounts.contains(where: { $0.id == id }) }
+        .onAppear {
+            syncSelection(accounts: store.snapshot.accounts)
         }
-        .frame(width: 560)
-        .frame(minHeight: 480, idealHeight: 540)
+        .onChange(of: store.snapshot.accounts) { oldAccounts, newAccounts in
+            // If a new account was just added, automatically focus it
+            let oldIds = Set(oldAccounts.map(\.id))
+            if let added = newAccounts.first(where: { !oldIds.contains($0.id) }) {
+                selectedAccountId = added.id
+            } else {
+                syncSelection(accounts: newAccounts)
+            }
+        }
         .alert(
             L10n.t("alert.sign_out.title", language: lang),
             isPresented: Binding(
@@ -63,80 +89,108 @@ public struct AccountsSettingsView: View {
         }
     }
 
-    // MARK: - Root Internet Accounts List
+    private func syncSelection(accounts: [FfiAccount]) {
+        if let id = selectedAccountId, accounts.contains(where: { $0.id == id }) {
+            return
+        }
+        selectedAccountId = (store.primaryAccount ?? accounts.first)?.id
+    }
 
-    private func accountsListView(lang: AppLanguage) -> some View {
-        Form {
-            Section {
+    // MARK: - Left Account List + Standard macOS `+` / `−` Action Strip
+
+    private func accountsSidebarPane(lang: AppLanguage) -> some View {
+        VStack(spacing: 0) {
+            List(selection: $selectedAccountId) {
                 ForEach(store.snapshot.accounts, id: \.id) { account in
                     let bucket = store.bucket(for: account.id)
                     let needsAttention = bucket?.error != nil || bucket?.ssoRequired == true
 
-                    NavigationLink(value: account.id) {
-                        HStack(spacing: 12) {
-                            CategoryIconBadge(
-                                symbolName: PresentationMapping.forgeSymbol(account.forge),
-                                tint: PresentationMapping.forgeTint(account.forge),
-                                size: 34,
-                                iconScale: 0.48
-                            )
+                    HStack(spacing: 9) {
+                        CategoryIconBadge(
+                            symbolName: PresentationMapping.forgeSymbol(account.forge),
+                            tint: PresentationMapping.forgeTint(account.forge),
+                            size: 28,
+                            iconScale: 0.48
+                        )
 
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 6) {
-                                    Text(account.displayName ?? "@\(account.login)")
-                                        .font(.body.weight(.medium))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(account.displayName ?? "@\(account.login)")
+                                .font(.body.weight(.medium))
+                                .lineLimit(1)
 
-                                    if account.isPrimary {
-                                        Text(L10n.t("accounts.primary", language: lang))
-                                            .font(.caption.weight(.medium))
-                                            .foregroundStyle(.secondary)
-                                            .padding(.horizontal, 7)
-                                            .padding(.vertical, 1.5)
-                                            .background(Color.primary.opacity(0.07), in: Capsule())
-                                    }
-                                }
-
-                                Text("\(PresentationMapping.forgeDisplayName(account.forge)) · @\(account.login) · \(PresentationMapping.displayHost(account.hostname))")
-                                    .font(.callout)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-
-                            Spacer(minLength: 8)
-
-                            if needsAttention {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(.orange)
-                                    .help(L10n.t("accounts.status.attention", language: lang))
-                            }
+                            Text(PresentationMapping.displayHost(account.hostname))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
                         }
-                        .padding(.vertical, 3)
-                    }
-                }
-            } footer: {
-                HStack(alignment: .center, spacing: 12) {
-                    Text(L10n.t("accounts.manage_hint", language: lang))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
 
-                    Menu(L10n.t("accounts.add_button", language: lang)) {
-                        Button("GitHub") { store.presentAddAccountSheet(forge: "github", host: .settings) }
-                        Button("GitLab") { store.presentAddAccountSheet(forge: "gitlab", host: .settings) }
-                        Button("Gitea / Forgejo / Codeberg") { store.presentAddAccountSheet(forge: "gitea", host: .settings) }
-                        Button("Bitbucket Cloud") { store.presentAddAccountSheet(forge: "bitbucket", host: .settings) }
+                        Spacer(minLength: 4)
+
+                        if needsAttention {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                                .help(L10n.t("accounts.status.attention", language: lang))
+                        } else if account.isPrimary {
+                            Image(systemName: "star.fill")
+                                .font(.system(size: 9))
+                                .foregroundStyle(.tertiary)
+                                .help(L10n.t("accounts.primary", language: lang))
+                        }
                     }
-                    .fixedSize()
+                    .padding(.vertical, 3)
+                    .tag(account.id)
                 }
-                .padding(.top, 8)
             }
+            .listStyle(.inset)
+
+            Divider()
+
+            HStack(spacing: 0) {
+                Menu {
+                    Button("GitHub") { store.presentAddAccountSheet(forge: "github", host: .settings) }
+                    Button("GitLab") { store.presentAddAccountSheet(forge: "gitlab", host: .settings) }
+                    Button("Gitea / Forgejo / Codeberg") { store.presentAddAccountSheet(forge: "gitea", host: .settings) }
+                    Button("Bitbucket Cloud") { store.presentAddAccountSheet(forge: "bitbucket", host: .settings) }
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 12, weight: .medium))
+                        .frame(width: 28, height: 24)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help(L10n.t("accounts.add_button", language: lang))
+                .accessibilityLabel(L10n.t("accounts.add_button", language: lang))
+
+                Rectangle()
+                    .fill(Color(nsColor: .separatorColor).opacity(0.65))
+                    .frame(width: 0.5, height: 14)
+
+                Button {
+                    if let acct = selectedAccount {
+                        confirmRemoveAccount = acct
+                    }
+                } label: {
+                    Image(systemName: "minus")
+                        .font(.system(size: 12, weight: .medium))
+                        .frame(width: 28, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .disabled(selectedAccount == nil)
+                .help(L10n.t("accounts.sign_out", language: lang))
+                .accessibilityLabel(L10n.t("accounts.sign_out", language: lang))
+
+                Spacer()
+            }
+            .padding(.horizontal, 4)
+            .frame(height: 28)
+            .background(Color(nsColor: .controlBackgroundColor))
         }
-        .formStyle(.grouped)
     }
 
-    // MARK: - Apple Account Detail View
+    // MARK: - Right Account Detail Grouped Form
 
     private func accountDetailView(account: FfiAccount, lang: AppLanguage) -> some View {
         let bucket = store.bucket(for: account.id)
@@ -149,7 +203,7 @@ public struct AccountsSettingsView: View {
                         CircularAvatarView(
                             urlString: account.avatarUrl,
                             seed: account.displayName ?? account.login,
-                            size: 62,
+                            size: 60,
                             customTint: PresentationMapping.forgeTint(account.forge)
                         )
                         CategoryIconBadge(
@@ -238,9 +292,12 @@ public struct AccountsSettingsView: View {
                     .foregroundStyle(account.scopeStatus.hasRequired ? .green : .orange)
 
                     if account.scopeStatus.externallyManagedCli {
-                        Text(L10n.t("accounts.scopes.cli_hint", language: lang))
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
+                        Text(PresentationMapping.formattedTitle(
+                            L10n.t("accounts.scopes.cli_hint", language: lang),
+                            baseFont: .callout,
+                            codeFont: .callout.monospaced()
+                        ))
+                        .foregroundStyle(.secondary)
                     }
 
                     LabeledContent(L10n.t("accounts.scopes.granted", language: lang)) {
@@ -281,6 +338,5 @@ public struct AccountsSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .navigationTitle("@\(account.login)")
     }
 }
