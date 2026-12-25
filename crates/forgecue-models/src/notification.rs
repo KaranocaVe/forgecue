@@ -1,6 +1,7 @@
 //! Unified notification domain model preserving forge-specific metadata.
 
 use std::fmt;
+use std::str::FromStr;
 
 use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
@@ -9,7 +10,87 @@ use url::Url;
 
 use crate::account::AccountId;
 use crate::error::ErrorInfo;
-use crate::forge::ForgeKind;
+use crate::forge::{ForgeKind, SourceCategory};
+
+/// Normalized urgency / severity tier shared across observability alerts, push relays,
+/// issue trackers, code review, and low-noise feeds.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Urgency {
+    Low,
+    Normal,
+    High,
+    Urgent,
+}
+
+impl Urgency {
+    pub const ALL: [Self; 4] = [Self::Urgent, Self::High, Self::Normal, Self::Low];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Normal => "normal",
+            Self::High => "high",
+            Self::Urgent => "urgent",
+        }
+    }
+}
+
+impl fmt::Display for Urgency {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for Urgency {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "low" | "min" | "info" | "debug" => Ok(Self::Low),
+            "normal" | "default" | "medium" => Ok(Self::Normal),
+            "high" | "warning" | "warn" | "error" => Ok(Self::High),
+            "urgent" | "critical" | "fatal" | "max" => Ok(Self::Urgent),
+            other => Err(format!("unknown urgency '{other}'")),
+        }
+    }
+}
+
+/// Semantic kind of the parent container (`Notification.repository`) across heterogeneous sources.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ContainerKind {
+    #[default]
+    Repository,
+    Project,
+    Team,
+    Forum,
+    Application,
+    Topic,
+    Feed,
+}
+
+impl ContainerKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Repository => "repository",
+            Self::Project => "project",
+            Self::Team => "team",
+            Self::Forum => "forum",
+            Self::Application => "application",
+            Self::Topic => "topic",
+            Self::Feed => "feed",
+        }
+    }
+}
+
+impl fmt::Display for ContainerKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
 
 /// Actor / repository owner account classification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -32,9 +113,39 @@ impl UserType {
             _ => Self::User,
         }
     }
+
+    /// Infer [`UserType`] from an optional upstream type string plus login conventions
+    /// (`[bot]` suffix and well-known automation accounts) without false-positiving human names.
+    pub fn infer_from_login(login: &str, raw_type: Option<&str>) -> Self {
+        if let Some(raw) = raw_type {
+            let parsed = Self::parse_forge_type(raw);
+            if parsed != Self::User {
+                return parsed;
+            }
+        }
+        let lower = login.trim().to_ascii_lowercase();
+        if lower.ends_with("[bot]")
+            || matches!(
+                lower.as_str(),
+                "dependabot"
+                    | "renovate"
+                    | "mergify"
+                    | "bors"
+                    | "github-actions"
+                    | "gitlab-bot"
+                    | "snyk-bot"
+                    | "codecov"
+                    | "pre-commit-ci"
+            )
+        {
+            Self::Bot
+        } else {
+            Self::User
+        }
+    }
 }
 
-/// Repository owner metadata.
+/// Repository / container owner metadata.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RepositoryOwner {
     pub login: String,
@@ -43,13 +154,17 @@ pub struct RepositoryOwner {
     pub user_type: UserType,
 }
 
-/// Repository metadata attached to a notification.
+/// Parent container metadata attached to a notification (Git repository, Gerrit/Sentry project,
+/// Linear team, Discourse forum, Gotify application, ntfy topic, or Atom/RSS feed).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Repository {
     pub name: String,
     pub full_name: String,
     pub html_url: Url,
     pub owner: RepositoryOwner,
+    /// Semantic kind of this container across heterogeneous notification sources.
+    #[serde(default)]
+    pub kind: ContainerKind,
 }
 
 /// Thread actor (author, commenter, or trigger user).
@@ -537,6 +652,12 @@ pub struct Subject {
     pub reactions_count: Option<u32>,
     #[serde(default)]
     pub reaction_groups: Vec<ReactionGroup>,
+    /// Normalized urgency / severity tier reported by the source (Sentry level, ntfy/Gotify/Linear priority).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub urgency: Option<Urgency>,
+    /// Short plain-text body snippet/excerpt for alerts, push relays, feed entries, and comments.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub excerpt: Option<String>,
     /// True once enrichment succeeded for this `(id, updated_at)`.
     #[serde(default)]
     pub enriched: bool,
@@ -583,6 +704,8 @@ impl Subject {
             label_count: None,
             reactions_count: None,
             reaction_groups: Vec::new(),
+            urgency: None,
+            excerpt: None,
             enriched: false,
         }
     }
@@ -646,6 +769,83 @@ impl Notification {
     /// Stable compound identity across multiple accounts: `<account_id>:<notification_id>`.
     pub fn composite_key(&self) -> String {
         format!("{}:{}", self.account_id.as_str(), self.id)
+    }
+
+    /// Primary human/bot actor associated with this notification (`author` falling back to `user`).
+    pub fn effective_actor(&self) -> Option<&NotificationUser> {
+        self.subject.author.as_ref().or(self.subject.user.as_ref())
+    }
+
+    /// Effective urgency tier for sorting, filtering, and OS alert thresholds.
+    ///
+    /// Uses the adapter's explicit [`Subject::urgency`] when supplied, otherwise infers a
+    /// consistent semantic default from reason, subject type, and source category.
+    pub fn effective_urgency(&self) -> Urgency {
+        if let Some(u) = self.subject.urgency {
+            return u;
+        }
+        if matches!(
+            self.reason,
+            NotificationReason::SecurityAlert | NotificationReason::Alert
+        ) || matches!(
+            self.subject.subject_type,
+            SubjectType::Alert
+                | SubjectType::RepositoryVulnerabilityAlert
+                | SubjectType::RepositoryDependabotAlertsThread
+        ) {
+            return Urgency::High;
+        }
+        if self.subject.checks.is_some_and(|c| c.failed > 0) {
+            return Urgency::High;
+        }
+        if self.forge.category() == SourceCategory::Feed
+            || self.reason == NotificationReason::Broadcast
+            || self.subject.subject_type == SubjectType::FeedEntry
+        {
+            return Urgency::Low;
+        }
+        Urgency::Normal
+    }
+
+    /// Normalized canonical external URL key for optional cross-source deduplication
+    /// (lowercased scheme/host, stripped fragment & tracking parameters, trimmed trailing slash).
+    pub fn canonical_url_key(&self) -> Option<String> {
+        let raw = self.subject.html_url.as_ref()?;
+        if !matches!(raw.scheme(), "http" | "https") {
+            return None;
+        }
+        let host = raw.host_str()?.to_ascii_lowercase();
+        let port_suffix = raw.port().map_or_else(String::new, |p| format!(":{p}"));
+        let path = raw.path().trim_end_matches('/');
+        let mut params: Vec<(String, String)> = raw
+            .query_pairs()
+            .filter(|(k, _)| {
+                let kl = k.to_ascii_lowercase();
+                kl != "notification_referrer_id"
+                    && !kl.starts_with("utm_")
+                    && kl != "fbclid"
+                    && kl != "gclid"
+            })
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect();
+        params.sort();
+        let query = if params.is_empty() {
+            String::new()
+        } else {
+            let joined: Vec<String> = params
+                .into_iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect();
+            format!("?{}", joined.join("&"))
+        };
+        Some(format!(
+            "{}://{}{}{}{}",
+            raw.scheme(),
+            host,
+            port_suffix,
+            path,
+            query
+        ))
     }
 
     /// Default fallback web URL when enrichment and API URL resolution are unavailable.

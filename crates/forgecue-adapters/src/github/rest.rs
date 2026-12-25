@@ -2,8 +2,8 @@
 
 use chrono::{DateTime, Utc};
 use forgecue_models::{
-    Account, AuthMethod, CoreError, ForgeKind, Notification, NotificationReason, Repository,
-    RepositoryOwner, Subject, SubjectType, UserType,
+    Account, AuthMethod, ContainerKind, CoreError, ForgeKind, Notification, NotificationReason,
+    Repository, RepositoryOwner, Subject, SubjectType, UserType,
 };
 use reqwest::header::{
     ACCEPT, ETAG, HeaderMap, HeaderValue, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED,
@@ -438,6 +438,7 @@ fn transform_github_notification(account: &Account, dto: GitHubNotificationDto) 
                     dto.repository.owner.user_type.as_deref().unwrap_or("User"),
                 ),
             },
+            kind: ContainerKind::Repository,
         },
         order: 0,
         forge_metadata: None,

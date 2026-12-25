@@ -3,8 +3,9 @@
 use std::collections::{HashMap, HashSet};
 
 use forgecue_models::{
-    AccountId, AccountNotifications, ForgeCueConfig, Notification, NotificationReason,
-    ReviewRequestType, deduplicate_notifications, matches_base_filters, matches_detailed_filters,
+    Account, AccountId, AccountNotifications, ForgeCueConfig, Notification, NotificationReason,
+    ReviewRequestType, Urgency, deduplicate_notifications, matches_base_filters,
+    matches_detailed_filters,
 };
 
 /// Reconcile an incoming account notification list against concurrent local mutations
@@ -62,6 +63,69 @@ pub(super) fn reconcile_incoming_notifications(
     });
 
     reconciled
+}
+
+/// Aggregated counts derived consistently across all enrolled accounts.
+#[derive(Debug, Default)]
+pub(super) struct SnapshotMetrics {
+    pub total_count: usize,
+    pub unread_count: usize,
+    pub badge_count: usize,
+    pub urgent_unread_count: usize,
+    pub failed_account_count: usize,
+    pub per_account_unread: HashMap<AccountId, usize>,
+}
+
+pub(super) fn compute_snapshot_metrics(
+    accounts: &[Account],
+    buckets: &[AccountNotifications],
+    local_account_filters: &[AccountId],
+    cfg: &ForgeCueConfig,
+) -> SnapshotMetrics {
+    let mut metrics = SnapshotMetrics::default();
+    let policy_by_account: HashMap<&AccountId, bool> = accounts
+        .iter()
+        .map(|a| (&a.id, a.effective_delivery_policy().include_in_badge))
+        .collect();
+
+    for b in buckets {
+        if b.error.is_some() {
+            metrics.failed_account_count += 1;
+        }
+        let account_selected =
+            local_account_filters.is_empty() || local_account_filters.contains(&b.account_id);
+        let include_in_badge = account_selected
+            && policy_by_account
+                .get(&b.account_id)
+                .copied()
+                .unwrap_or(true);
+
+        let mut acct_unread = 0usize;
+        for n in &b.notifications {
+            if matches_base_filters(n, &cfg.filters)
+                && matches_detailed_filters(n, &cfg.filters, cfg.settings.detailed_notifications)
+            {
+                metrics.total_count += 1;
+                if n.unread {
+                    metrics.unread_count += 1;
+                    acct_unread += 1;
+                    if include_in_badge {
+                        metrics.badge_count += 1;
+                    }
+                    if n.effective_urgency() >= Urgency::High {
+                        metrics.urgent_unread_count += 1;
+                    }
+                }
+            }
+        }
+        if acct_unread > 0 {
+            metrics
+                .per_account_unread
+                .insert(b.account_id.clone(), acct_unread);
+        }
+    }
+
+    metrics
 }
 
 pub(super) fn count_filtered(

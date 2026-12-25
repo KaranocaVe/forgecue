@@ -3,10 +3,12 @@
 use std::fmt;
 
 use chrono::{DateTime, Utc};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::forge::{AuthMethod, ForgeCapabilities, ForgeKind, PlatformKind, compute_capabilities};
+use crate::notification::Urgency;
 
 /// Opaque deterministic identifier for an enrolled account.
 ///
@@ -89,6 +91,47 @@ pub enum GitHubCliIdentity {
     Environment,
 }
 
+/// Per-account delivery and badge policy controlling signal-to-noise aggregation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AccountDeliveryPolicy {
+    /// Include unread notifications from this account in global tray/badge counts.
+    pub include_in_badge: bool,
+    /// Emit OS desktop notifications & sound when new unread items arrive.
+    pub notify_os: bool,
+    /// Optional minimum urgency required to emit OS desktop notifications.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_notify_urgency: Option<Urgency>,
+}
+
+impl Default for AccountDeliveryPolicy {
+    fn default() -> Self {
+        Self {
+            include_in_badge: true,
+            notify_os: true,
+            min_notify_urgency: None,
+        }
+    }
+}
+
+impl AccountDeliveryPolicy {
+    /// Provider-aware default delivery policy (`Feed` enters inbox quietly without OS popups).
+    pub const fn default_for(forge: ForgeKind) -> Self {
+        match forge {
+            ForgeKind::Feed => Self {
+                include_in_badge: true,
+                notify_os: false,
+                min_notify_urgency: None,
+            },
+            _ => Self {
+                include_in_badge: true,
+                notify_os: true,
+                min_notify_urgency: None,
+            },
+        }
+    }
+}
+
 /// Metadata describing an enrolled forge account.
 ///
 /// Secrets are NEVER stored on `Account`; tokens live strictly in `CredentialStore`
@@ -125,6 +168,9 @@ pub struct Account {
     pub created_at: DateTime<Utc>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_refreshed_at: Option<DateTime<Utc>>,
+    /// Optional per-account override for badge inclusion and OS desktop alert delivery.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery_policy: Option<AccountDeliveryPolicy>,
 }
 
 const fn default_generation() -> u64 {
@@ -135,6 +181,13 @@ impl Account {
     /// Compute capabilities for this account.
     pub fn capabilities(&self) -> ForgeCapabilities {
         compute_capabilities(self.forge, self.platform, self.version.as_deref())
+    }
+
+    /// Effective delivery & badge policy (falling back to provider-appropriate defaults).
+    pub fn effective_delivery_policy(&self) -> AccountDeliveryPolicy {
+        self.delivery_policy
+            .clone()
+            .unwrap_or_else(|| AccountDeliveryPolicy::default_for(self.forge))
     }
 
     /// Evaluate OAuth/token scope completeness matching Gitify's rules.

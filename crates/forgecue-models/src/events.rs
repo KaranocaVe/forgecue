@@ -1,5 +1,7 @@
 //! State snapshots, revisioned reliable events, and coalescing progress updates.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -44,6 +46,19 @@ pub struct EngineStateSnapshot {
     pub account_notifications: Vec<AccountNotifications>,
     pub total_count: usize,
     pub unread_count: usize,
+    /// Unread count respecting `local_account_filters` and each account's `include_in_badge` policy.
+    #[serde(default)]
+    pub badge_count: usize,
+    /// Unread count of high/urgent notifications passing active filters.
+    #[serde(default)]
+    pub urgent_unread_count: usize,
+    /// Number of enrolled accounts currently reporting a sync/auth error (prevents healthy low-noise
+    /// feeds from hiding failures on primary work accounts).
+    #[serde(default)]
+    pub failed_account_count: usize,
+    /// Filtered unread counts broken down per enrolled account.
+    #[serde(default)]
+    pub per_account_unread: HashMap<AccountId, usize>,
     pub action_failures: Vec<ActionFailure>,
     pub config_status: ConfigStatus,
     #[serde(skip_serializing_if = "Option::is_none")]

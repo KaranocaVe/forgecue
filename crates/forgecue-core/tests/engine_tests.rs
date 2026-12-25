@@ -598,16 +598,20 @@ async fn local_watermark_read_resurfacing_hybrid_done_and_public_enrollment() {
         ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
     };
     use forgecue_models::{
-        AuthMethod, AuthenticatedUser, Notification, NotificationReason, PlatformKind, Repository,
-        RepositoryOwner, Subject, SubjectType, UserType,
+        AccountDeliveryPolicy, AuthMethod, AuthenticatedUser, ContainerKind, GroupBy,
+        InboxCategory, Notification, NotificationQuery, NotificationReason, PlatformKind,
+        Repository, RepositoryOwner, SortOrder, SourceCategory, Subject, SubjectType, Urgency,
+        UserType,
     };
 
     struct WatermarkTestAdapter {
         forge: ForgeKind,
         platform: PlatformKind,
         items: StdMutex<Vec<(String, chrono::DateTime<Utc>)>>,
+        fail_sync: StdMutex<bool>,
         remote_read_calls: AtomicUsize,
         remote_done_calls: AtomicUsize,
+        remote_resolve_calls: AtomicUsize,
     }
 
     #[async_trait]
@@ -646,29 +650,73 @@ async fn local_watermark_read_resurfacing_hybrid_done_and_public_enrollment() {
             _options: &ListNotificationsOptions,
             _cancel: &CancellationToken,
         ) -> Result<ListNotificationsOutcome, forgecue_models::CoreError> {
+            if *self.fail_sync.lock().expect("lock") {
+                return Err(forgecue_models::CoreError::new(
+                    ErrorKind::BadCredentials,
+                    "expired token",
+                ));
+            }
             let items = self.items.lock().expect("lock").clone();
             let notifications = items
                 .into_iter()
-                .map(|(id, updated_at)| Notification {
-                    id,
-                    account_id: account.id.clone(),
-                    forge: self.forge,
-                    unread: true,
-                    updated_at,
-                    reason: NotificationReason::Alert,
-                    subject: Subject::base("Alert item", SubjectType::Alert, None, None),
-                    repository: Repository {
-                        name: "svc".to_string(),
-                        full_name: "org/svc".to_string(),
-                        html_url: Url::parse("https://example.com/org/svc").expect("url"),
-                        owner: RepositoryOwner {
-                            login: "org".to_string(),
-                            avatar_url: None,
-                            user_type: UserType::Organization,
+                .map(|(id, updated_at)| {
+                    let mut subject = match self.forge {
+                        ForgeKind::Feed => {
+                            let mut s =
+                                Subject::base("Release v1.0", SubjectType::Release, None, None);
+                            s.urgency = Some(Urgency::Low);
+                            s.html_url = Some(
+                                Url::parse("https://example.com/shared/release/1").expect("url"),
+                            );
+                            s
+                        }
+                        ForgeKind::Gotify => {
+                            let mut s =
+                                Subject::base("Backup warning", SubjectType::Message, None, None);
+                            s.urgency = Some(Urgency::High);
+                            s
+                        }
+                        _ => {
+                            let mut s =
+                                Subject::base("Fatal crash", SubjectType::Alert, None, None);
+                            s.urgency = Some(Urgency::Urgent);
+                            s.html_url = Some(
+                                Url::parse("https://example.com/shared/release/1?utm_source=test")
+                                    .expect("url"),
+                            );
+                            s
+                        }
+                    };
+                    subject.enriched = true;
+                    let (reason, kind) = match self.forge {
+                        ForgeKind::Feed => (NotificationReason::Broadcast, ContainerKind::Feed),
+                        ForgeKind::Gotify => {
+                            (NotificationReason::Alert, ContainerKind::Application)
+                        }
+                        _ => (NotificationReason::Alert, ContainerKind::Project),
+                    };
+                    Notification {
+                        id,
+                        account_id: account.id.clone(),
+                        forge: self.forge,
+                        unread: true,
+                        updated_at,
+                        reason,
+                        subject,
+                        repository: Repository {
+                            name: "svc".to_string(),
+                            full_name: "org/svc".to_string(),
+                            html_url: Url::parse("https://example.com/org/svc").expect("url"),
+                            owner: RepositoryOwner {
+                                login: "org".to_string(),
+                                avatar_url: None,
+                                user_type: UserType::Organization,
+                            },
+                            kind,
                         },
-                    },
-                    order: 0,
-                    forge_metadata: None,
+                        order: 0,
+                        forge_metadata: None,
+                    }
                 })
                 .collect();
             Ok(ListNotificationsOutcome::Fetched {
@@ -699,6 +747,17 @@ async fn local_watermark_read_resurfacing_hybrid_done_and_public_enrollment() {
         ) -> Vec<ActionOutcome> {
             self.remote_done_calls.fetch_add(1, Ordering::SeqCst);
             ActionOutcome::all_ok(ids)
+        }
+        async fn resolve_notifications(
+            &self,
+            _account: &forgecue_models::Account,
+            _auth: &ResolvedAuth,
+            notifications: &[Notification],
+            _cancel: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            self.remote_resolve_calls.fetch_add(1, Ordering::SeqCst);
+            let ids: Vec<String> = notifications.iter().map(|n| n.id.clone()).collect();
+            ActionOutcome::all_ok(&ids)
         }
         async fn unsubscribe(
             &self,
@@ -733,20 +792,34 @@ async fn local_watermark_read_resurfacing_hybrid_done_and_public_enrollment() {
         forge: ForgeKind::Feed,
         platform: PlatformKind::Feed,
         items: StdMutex::new(vec![("entry-1".to_string(), t1)]),
+        fail_sync: StdMutex::new(false),
         remote_read_calls: AtomicUsize::new(0),
         remote_done_calls: AtomicUsize::new(0),
+        remote_resolve_calls: AtomicUsize::new(0),
     });
     let sentry_adapter = Arc::new(WatermarkTestAdapter {
         forge: ForgeKind::Sentry,
         platform: PlatformKind::SentryCloud,
         items: StdMutex::new(vec![("err-1".to_string(), t1)]),
+        fail_sync: StdMutex::new(false),
         remote_read_calls: AtomicUsize::new(0),
         remote_done_calls: AtomicUsize::new(0),
+        remote_resolve_calls: AtomicUsize::new(0),
+    });
+    let gotify_adapter = Arc::new(WatermarkTestAdapter {
+        forge: ForgeKind::Gotify,
+        platform: PlatformKind::Gotify,
+        items: StdMutex::new(vec![("msg-1".to_string(), t1)]),
+        fail_sync: StdMutex::new(false),
+        remote_read_calls: AtomicUsize::new(0),
+        remote_done_calls: AtomicUsize::new(0),
+        remote_resolve_calls: AtomicUsize::new(0),
     });
 
     let mut reg = AdapterRegistry::new();
     reg.register(Arc::clone(&feed_adapter) as Arc<dyn ForgeAdapter>);
     reg.register(Arc::clone(&sentry_adapter) as Arc<dyn ForgeAdapter>);
+    reg.register(Arc::clone(&gotify_adapter) as Arc<dyn ForgeAdapter>);
 
     let mut opts = CoreEngineOptions::with_paths(AppPaths::in_directory(tmp.path()));
     opts.credential_store = Some(Arc::clone(&creds) as Arc<dyn forgecue_platform::CredentialStore>);
@@ -755,15 +828,16 @@ async fn local_watermark_read_resurfacing_hybrid_done_and_public_enrollment() {
     let engine = CoreEngine::build(opts).expect("engine");
     engine.start().await.expect("start");
 
-    // 1. Public Feed enrollment stores ZERO credentials in CredentialStore!
+    // 1. Public Feed enrollment stores ZERO credentials and defaults to quiet OS alerts (notify_os = false)!
     let feed_acct = engine
         .add_account_public(ForgeKind::Feed, "https://example.com/releases.atom", None)
         .await
         .expect("add public feed");
     assert_eq!(feed_acct.method, AuthMethod::None);
     assert!(feed_acct.credential_key().is_none());
+    assert!(!feed_acct.effective_delivery_policy().notify_os);
 
-    // 2. Hybrid Sentry enrollment (LocalWatermark read + remote mark_as_done)
+    // 2. Sentry (LocalDismiss Done + explicit remote Resolve) and Gotify (LocalWatermark Read + DeleteRemote Done)
     let sentry_acct = engine
         .add_account_pat(
             ForgeKind::Sentry,
@@ -774,10 +848,72 @@ async fn local_watermark_read_resurfacing_hybrid_done_and_public_enrollment() {
         )
         .await
         .expect("add sentry");
+    let gotify_acct = engine
+        .add_account_pat(
+            ForgeKind::Gotify,
+            "https://push.example.com",
+            SecretString::from("C_gotify_token"),
+            None,
+            None,
+        )
+        .await
+        .expect("add gotify");
 
-    // Initial sync brings both items
+    // Initial sync brings all 3 items across Feed, Sentry, and Gotify
     let snap1 = engine.sync_all(true, None).await.expect("sync1");
-    assert_eq!(snap1.total_count, 2);
+    assert_eq!(snap1.total_count, 3);
+    assert_eq!(snap1.unread_count, 3);
+    assert_eq!(snap1.badge_count, 3);
+    assert_eq!(snap1.urgent_unread_count, 2); // Sentry Urgent + Gotify High
+    assert_eq!(snap1.failed_account_count, 0);
+
+    // Facets expose authoritative categories, forges, source_categories, urgencies
+    let facets = engine.facet_counts();
+    assert_eq!(facets.categories.get(&InboxCategory::Alerts), Some(&2));
+    assert_eq!(facets.categories.get(&InboxCategory::Feeds), Some(&1));
+    assert_eq!(facets.forges.get(&ForgeKind::Sentry), Some(&1));
+    assert_eq!(
+        facets.source_categories.get(&SourceCategory::Observability),
+        Some(&1)
+    );
+    assert_eq!(facets.urgencies.get(&Urgency::Urgent), Some(&1));
+
+    // Generalized grouping by Urgency & cross-source canonical URL deduplication
+    let mut u_query = NotificationQuery {
+        group_by: GroupBy::Urgency,
+        sort_order: SortOrder::UrgencyThenUpdated,
+        ..NotificationQuery::default()
+    };
+    let u_groups = engine.query_groups(&u_query);
+    assert_eq!(u_groups[0].key, "urgency:urgent");
+    assert_eq!(u_groups[0].notifications[0].forge, ForgeKind::Sentry);
+
+    u_query.deduplicate_by_url = true;
+    let deduped = engine.query_notifications(&u_query);
+    // Feed and Sentry share canonical URL (ignoring utm_source); Sentry's higher urgency wins!
+    assert_eq!(deduped.len(), 2);
+    assert!(deduped.iter().any(|n| n.forge == ForgeKind::Sentry));
+    assert!(!deduped.iter().any(|n| n.forge == ForgeKind::Feed));
+
+    // Account-scoped container summaries keep 3 accounts distinct even with identical "org/svc" name!
+    let containers = engine.container_summaries();
+    assert_eq!(containers.len(), 3);
+
+    // Excluding Feed from badge updates badge_count without hiding it from unread_count
+    engine
+        .set_account_delivery_policy(
+            &feed_acct.id,
+            Some(AccountDeliveryPolicy {
+                include_in_badge: false,
+                notify_os: false,
+                min_notify_urgency: None,
+            }),
+        )
+        .await
+        .expect("set policy");
+    let snap_policy = engine.snapshot();
+    assert_eq!(snap_policy.unread_count, 3);
+    assert_eq!(snap_policy.badge_count, 2);
 
     // Mark feed item as read -> NO remote call, hidden on re-sync at same timestamp t1
     engine
@@ -786,30 +922,73 @@ async fn local_watermark_read_resurfacing_hybrid_done_and_public_enrollment() {
         .expect("read feed");
     assert_eq!(feed_adapter.remote_read_calls.load(Ordering::SeqCst), 0);
     let snap2 = engine.sync_all(true, None).await.expect("sync2");
-    assert_eq!(snap2.total_count, 1);
+    assert_eq!(snap2.total_count, 2);
 
-    // Advance feed item's updated_at to t2 -> MUST automatically resurface as unread!
+    // Subscribe to events, then advance Feed item to t2 -> resurfaces in inbox WITHOUT firing OS alert!
+    let (_s, mut sub) = engine.subscribe_with_snapshot();
     feed_adapter.items.lock().expect("lock")[0].1 = t2;
     let snap3 = engine.sync_all(true, None).await.expect("sync3");
-    assert_eq!(snap3.total_count, 2);
+    assert_eq!(snap3.total_count, 3);
+    let mut saw_os_alert = false;
+    while let Ok(Some(forgecue_models::EventStreamItem::Event(ev))) =
+        tokio::time::timeout(std::time::Duration::from_millis(30), sub.recv()).await
+    {
+        if matches!(
+            ev,
+            forgecue_models::StateEvent::NewNotificationsArrived { .. }
+        ) {
+            saw_os_alert = true;
+        }
+    }
+    assert!(
+        !saw_os_alert,
+        "Feed account must not fire OS popup when notify_os=false"
+    );
 
-    // Mark Sentry item as read (local-only: 0 remote read calls), then mark as done (1 remote done call!)
-    engine
-        .mark_as_read(&sentry_acct.id, &["err-1".to_string()], None)
-        .await
-        .expect("read sentry");
-    assert_eq!(sentry_adapter.remote_read_calls.load(Ordering::SeqCst), 0);
+    // Global mark_all(done=true) MUST NOT call destructive remote resolve on Sentry OR remote DELETE on Gotify!
+    engine.mark_all(true, None).await.expect("mark all done");
+    assert_eq!(sentry_adapter.remote_done_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        sentry_adapter.remote_resolve_calls.load(Ordering::SeqCst),
+        0
+    );
+    assert_eq!(gotify_adapter.remote_done_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(gotify_adapter.remote_read_calls.load(Ordering::SeqCst), 0);
 
-    // Resurface err-1 at t2, then resolve via mark_as_done -> triggers remote done call AND stays dismissed!
-    sentry_adapter.items.lock().expect("lock")[0].1 = t2;
+    // Advance Sentry & Gotify to t2 to resurface them, then verify EXPLICIT resolve_notifications on Sentry
+    // and EXPLICIT mark_as_done on Gotify DO invoke remote endpoints!
+    let t3 = t2 + chrono::Duration::seconds(120);
+    sentry_adapter.items.lock().expect("lock")[0].1 = t3;
+    gotify_adapter.items.lock().expect("lock")[0].1 = t3;
     engine.sync_all(true, None).await.expect("sync4");
+
     engine
-        .mark_as_done(&sentry_acct.id, &["err-1".to_string()], None)
+        .resolve_notifications(&sentry_acct.id, &["err-1".to_string()], None)
         .await
-        .expect("done sentry");
-    assert_eq!(sentry_adapter.remote_done_calls.load(Ordering::SeqCst), 1);
-    let snap5 = engine.sync_all(true, None).await.expect("sync5");
-    assert_eq!(snap5.total_count, 1); // Only feed entry-1 remains
+        .expect("explicit sentry resolve");
+    assert_eq!(
+        sentry_adapter.remote_resolve_calls.load(Ordering::SeqCst),
+        1
+    );
+
+    // Explicit resolve on unsupported provider (Feed) returns UnsupportedCapability
+    let unsub_resolve = engine
+        .resolve_notifications(&feed_acct.id, &["entry-1".to_string()], None)
+        .await
+        .expect_err("feed cannot remote resolve");
+    assert_eq!(unsub_resolve.kind, ErrorKind::UnsupportedCapability);
+
+    // Explicit mark_as_done on Gotify calls DELETE /message/{id}
+    engine
+        .mark_as_done(&gotify_acct.id, &["msg-1".to_string()], None)
+        .await
+        .expect("explicit gotify delete");
+    assert_eq!(gotify_adapter.remote_done_calls.load(Ordering::SeqCst), 1);
+
+    // Partial failure visibility: when Sentry fails while Feed succeeds, failed_account_count == 1!
+    *sentry_adapter.fail_sync.lock().expect("lock") = true;
+    let snap_partial = engine.sync_all(true, None).await.expect("sync partial");
+    assert_eq!(snap_partial.failed_account_count, 1);
 
     engine.shutdown().await.expect("shutdown");
 }

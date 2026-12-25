@@ -13,9 +13,9 @@ use std::collections::HashSet;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use forgecue_models::{
-    Account, AuthenticatedUser, CoreError, ErrorKind, ForgeKind, IssueStatus, IssueStatusKind,
-    Notification, NotificationReason, NotificationUser, PlatformKind, Repository, RepositoryOwner,
-    Subject, SubjectState, SubjectType, UserType,
+    Account, AuthenticatedUser, ContainerKind, CoreError, ErrorKind, ForgeKind, IssueStatus,
+    IssueStatusKind, Notification, NotificationReason, NotificationUser, PlatformKind, Repository,
+    RepositoryOwner, Subject, SubjectState, SubjectType, Urgency, UserType,
 };
 use reqwest::Method;
 use reqwest::header::{ACCEPT, CACHE_CONTROL, CONTENT_TYPE, HeaderMap, HeaderValue};
@@ -242,6 +242,7 @@ query MyNotifications($first: Int!, $after: String, $includeArchived: Boolean!) 
           identifier
           title
           url
+          priority
           state { name type color }
           team { id key name }
         }
@@ -634,6 +635,7 @@ fn extract_linear_actor(node: &Value) -> Option<NotificationUser> {
     let display_name = non_empty_str(actor.get("displayName"));
     let full_name = non_empty_str(actor.get("name"));
     let login = display_name.or_else(|| full_name.clone())?;
+    let user_type = UserType::infer_from_login(&login, None);
     Some(NotificationUser {
         login,
         name: full_name,
@@ -642,7 +644,7 @@ fn extract_linear_actor(node: &Value) -> Option<NotificationUser> {
             .and_then(Value::as_str)
             .and_then(parse_safe_web_url),
         html_url: None,
-        user_type: UserType::User,
+        user_type,
     })
 }
 
@@ -680,6 +682,7 @@ fn linear_team_repository(team: Option<&Value>, issue_url: Option<&Url>) -> Repo
             avatar_url: None,
             user_type: UserType::Organization,
         },
+        kind: ContainerKind::Team,
     }
 }
 
@@ -716,6 +719,16 @@ fn build_issue_subject_and_repo(node: &Value, notif_type: &str) -> (Subject, Rep
     let mut subject = Subject::base(title, SubjectType::Task, None, None);
     subject.key = issue.and_then(|i| non_empty_str(i.get("identifier")));
     subject.html_url = html_url;
+    subject.urgency = issue
+        .and_then(|i| i.get("priority"))
+        .and_then(Value::as_f64)
+        .and_then(|p| match p.round() as i64 {
+            1 => Some(Urgency::Urgent),
+            2 => Some(Urgency::High),
+            3 => Some(Urgency::Normal),
+            4 => Some(Urgency::Low),
+            _ => None,
+        });
 
     if let Some(state_obj) = issue.and_then(|i| i.get("state")) {
         let (issue_status, subject_state) = map_linear_issue_state(state_obj);
@@ -755,6 +768,7 @@ fn build_project_subject_and_repo(node: &Value, notif_type: &str) -> (Subject, R
             avatar_url: None,
             user_type: UserType::Organization,
         },
+        kind: ContainerKind::Project,
     };
     (subject, repository)
 }
@@ -776,6 +790,7 @@ fn build_fallback_subject_and_repo(notif_type: &str) -> (Subject, Repository) {
             avatar_url: None,
             user_type: UserType::Organization,
         },
+        kind: ContainerKind::Project,
     };
     (subject, repository)
 }
@@ -823,7 +838,9 @@ fn transform_linear_notification(
         _ => build_fallback_subject_and_repo(notif_type),
     };
 
-    subject.user = extract_linear_actor(node);
+    let actor = extract_linear_actor(node);
+    subject.author.clone_from(&actor);
+    subject.user = actor;
     subject.enriched = subject.html_url.is_some() || subject.state.is_some();
 
     Some(Notification {

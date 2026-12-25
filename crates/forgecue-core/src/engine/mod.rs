@@ -15,9 +15,9 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use forgecue_adapters::{AdapterRegistry, ForgeHttpClient, RetryPolicy, default_registry};
 use forgecue_models::{
-    AccountId, AccountNotifications, ConfigStatus, CoreError, EngineStateSnapshot, ErrorKind,
-    FilterFacetCounts, ForgeCueConfig, Notification, NotificationQuery, RepositoryGroup,
-    SyncProgress,
+    AccountId, AccountNotifications, ConfigStatus, ContainerSummary, CoreError,
+    EngineStateSnapshot, ErrorKind, FilterFacetCounts, ForgeCueConfig, Notification,
+    NotificationGroup, NotificationQuery, RepositoryGroup, SyncProgress,
 };
 use forgecue_platform::{
     AppPaths, AtomicNetworkMonitor, Clock, CredentialStore, NetworkMonitor, OsCredentialStore,
@@ -464,6 +464,17 @@ impl CoreEngine {
     /// Query notifications grouped by repository preserving first-seen order.
     pub fn query_grouped_notifications(&self, query: &NotificationQuery) -> Vec<RepositoryGroup> {
         self.state.query_grouped_notifications(query)
+    }
+
+    /// Query notifications grouped by any [`forgecue_models::GroupBy`] mode (Repository/Container,
+    /// Date, Account, SourceCategory, or Urgency).
+    pub fn query_groups(&self, query: &NotificationQuery) -> Vec<NotificationGroup> {
+        self.state.query_groups(query)
+    }
+
+    /// Compute account-scoped container summaries (preventing cross-account name collisions).
+    pub fn container_summaries(&self) -> Vec<ContainerSummary> {
+        self.state.container_summaries()
     }
 
     /// Compute mutually exclusive filter facet counts across all cached notifications.

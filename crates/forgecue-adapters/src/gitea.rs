@@ -10,8 +10,9 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use forgecue_models::{
-    Account, AuthenticatedUser, CoreError, ForgeKind, Notification, NotificationReason,
-    PlatformKind, Repository, RepositoryOwner, Subject, SubjectState, SubjectType, UserType,
+    Account, AuthenticatedUser, ContainerKind, CoreError, ForgeKind, Notification,
+    NotificationReason, PlatformKind, Repository, RepositoryOwner, Subject, SubjectState,
+    SubjectType, UserType,
 };
 use reqwest::Method;
 use reqwest::header::{ACCEPT, HeaderMap, HeaderValue};
@@ -525,6 +526,7 @@ fn transform_gitea_notification(account: &Account, dto: GiteaNotificationDto) ->
                     .and_then(parse_safe_web_url),
                 user_type: UserType::User,
             },
+            kind: ContainerKind::Repository,
         },
         None => Repository {
             name: "unknown".to_string(),
@@ -535,6 +537,7 @@ fn transform_gitea_notification(account: &Account, dto: GiteaNotificationDto) ->
                 avatar_url: None,
                 user_type: UserType::User,
             },
+            kind: ContainerKind::Repository,
         },
     };
 

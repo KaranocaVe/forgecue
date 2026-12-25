@@ -7,8 +7,8 @@ use forgecue_adapters::{
     DeviceFlowSession, GitHubScopePreset, ResolvedAuth, poll_device_flow_once, start_device_flow,
 };
 use forgecue_models::{
-    Account, AccountId, AuthMethod, CoreError, CredentialRequirement, ErrorKind, ForgeCapabilities,
-    ForgeKind, GitHubCliIdentity, ProviderDescriptor,
+    Account, AccountDeliveryPolicy, AccountId, AuthMethod, CoreError, CredentialRequirement,
+    ErrorKind, ForgeCapabilities, ForgeKind, GitHubCliIdentity, ProviderDescriptor,
 };
 use secrecy::{ExposeSecret, SecretString};
 use tokio_util::sync::CancellationToken;
@@ -322,6 +322,7 @@ impl CoreEngine {
             position: 0,
             created_at: now,
             last_refreshed_at: Some(now),
+            delivery_policy: None,
         };
 
         // Store secret first so SQLite never points to a missing credential
@@ -375,6 +376,24 @@ impl CoreEngine {
             .run(move |s| s.reorder_accounts(&ordered))
             .await?;
         Ok(())
+    }
+
+    /// Update per-account badge & OS alert delivery policy (pass `None` to restore provider default).
+    pub async fn set_account_delivery_policy(
+        &self,
+        account_id: &AccountId,
+        policy: Option<AccountDeliveryPolicy>,
+    ) -> Result<Account, CoreError> {
+        self.ensure_not_shut_down()?;
+        let updated = self
+            .state
+            .set_account_delivery_policy(account_id, policy)
+            .ok_or_else(|| CoreError::not_found(format!("account '{account_id}' not found")))?;
+        let to_save = updated.clone();
+        self.storage
+            .run(move |s| s.upsert_account(&to_save))
+            .await?;
+        Ok(updated)
     }
 
     /// Refresh user profile, server version, and granted scopes for one account WITHOUT

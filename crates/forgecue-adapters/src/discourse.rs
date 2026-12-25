@@ -15,8 +15,9 @@ use std::collections::HashSet;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use forgecue_models::{
-    Account, AuthenticatedUser, CoreError, ErrorKind, ForgeKind, Notification, NotificationReason,
-    NotificationUser, PlatformKind, Repository, RepositoryOwner, Subject, SubjectType, UserType,
+    Account, AuthenticatedUser, ContainerKind, CoreError, ErrorKind, ForgeKind, Notification,
+    NotificationReason, NotificationUser, PlatformKind, Repository, RepositoryOwner, Subject,
+    SubjectType, UserType,
 };
 use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Method, StatusCode};
@@ -711,13 +712,16 @@ fn transform_discourse_notification(
         .or_else(|| non_empty_opt(dto.data.original_username.as_deref()));
     if let Some(login) = actor_login {
         let user_url = append_path_segments(web_base, &["u", &login]).ok();
-        subject.user = Some(NotificationUser {
+        let user_type = UserType::infer_from_login(&login, None);
+        let user = NotificationUser {
             login,
             name: non_empty_opt(dto.data.display_name.as_deref()),
             avatar_url: None,
             html_url: user_url,
-            user_type: UserType::User,
-        });
+            user_type,
+        };
+        subject.author = Some(user.clone());
+        subject.user = Some(user);
     }
 
     let host = web_base
@@ -735,6 +739,7 @@ fn transform_discourse_notification(
             avatar_url: None,
             user_type: UserType::Organization,
         },
+        kind: ContainerKind::Forum,
     };
 
     Notification {

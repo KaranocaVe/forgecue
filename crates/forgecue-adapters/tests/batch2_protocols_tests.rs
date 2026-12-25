@@ -10,8 +10,8 @@ use forgecue_adapters::{
     UrlResolveIntent, default_registry, parse_ntfy_topic_url,
 };
 use forgecue_models::{
-    Account, AccountId, AuthMethod, AuthenticatedUser, ErrorKind, ForgeKind, NotificationReason,
-    PlatformKind, SubjectType,
+    Account, AccountId, AuthMethod, AuthenticatedUser, ContainerKind, ErrorKind, ForgeKind,
+    NotificationReason, PlatformKind, SubjectType, Urgency,
 };
 use secrecy::SecretString;
 use serde_json::json;
@@ -65,6 +65,7 @@ fn make_account(
         position: 0,
         created_at: Utc::now(),
         last_refreshed_at: None,
+        delivery_policy: None,
     }
 }
 
@@ -254,7 +255,18 @@ async fn gotify_adapter_full_contract_subpath_pagination_apps_click_url_and_dele
         Some("https://grafana.example.com/d/cpu")
     );
     assert_eq!(n0.repository.name, "Prometheus Alertmanager");
-    assert_eq!(n0.repository.full_name, "Prometheus Alertmanager");
+    assert_eq!(
+        n0.repository.full_name,
+        "push.example.com/Prometheus Alertmanager"
+    );
+    assert_eq!(n0.repository.kind, ContainerKind::Application);
+    assert_eq!(n0.subject.urgency, Some(Urgency::Urgent));
+    assert!(
+        n0.subject
+            .excerpt
+            .as_deref()
+            .is_some_and(|e| e.contains("CPU utilization reached 96%"))
+    );
     assert!(
         n0.repository
             .owner
@@ -297,17 +309,13 @@ async fn gotify_adapter_full_contract_subpath_pagination_apps_click_url_and_dele
     assert_eq!(n2.id, "88");
     assert!(!n2.subject.issue_fields.iter().any(|f| f.name == "Message"));
 
-    // 5. mark_as_done and mark_as_read both call DELETE /gotify/message/{id}; path traversal rejected
+    // 5. Explicit mark_as_done calls DELETE /gotify/message/{id} (path traversal rejected);
+    //    mark_as_read is non-destructive LocalWatermark and never deletes server messages.
     Mock::given(method("DELETE"))
         .and(path("/gotify/message/105"))
         .and(header("x-gotify-key", token))
         .respond_with(ResponseTemplate::new(200))
-        .mount(&server)
-        .await;
-    Mock::given(method("DELETE"))
-        .and(path("/gotify/message/100"))
-        .and(header("x-gotify-key", token))
-        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
         .mount(&server)
         .await;
 
@@ -315,31 +323,30 @@ async fn gotify_adapter_full_contract_subpath_pagination_apps_click_url_and_dele
         .mark_as_done(
             &account,
             &auth,
-            &["105".to_string(), "../application".to_string()],
+            &[
+                "105".to_string(),
+                "../application".to_string(),
+                "100?token=evil".to_string(),
+            ],
             &cancel,
         )
         .await;
-    assert_eq!(done_res.len(), 2);
+    assert_eq!(done_res.len(), 3);
     assert!(done_res[0].result.is_ok());
     assert_eq!(
         done_res[1].result.as_ref().unwrap_err().kind,
         ErrorKind::Validation
     );
-
-    let read_res = adapter
-        .mark_as_read(
-            &account,
-            &auth,
-            &["100".to_string(), "100?token=evil".to_string()],
-            &cancel,
-        )
-        .await;
-    assert_eq!(read_res.len(), 2);
-    assert!(read_res[0].result.is_ok());
     assert_eq!(
-        read_res[1].result.as_ref().unwrap_err().kind,
+        done_res[2].result.as_ref().unwrap_err().kind,
         ErrorKind::Validation
     );
+
+    let read_res = adapter
+        .mark_as_read(&account, &auth, &["100".to_string()], &cancel)
+        .await;
+    assert_eq!(read_res.len(), 1);
+    assert!(read_res[0].result.is_ok());
 
     // 6. Unsubscribe unsupported + account_web_urls + resolve_notification_url
     let unsub_err = adapter

@@ -10,8 +10,9 @@ use std::collections::BTreeMap;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use forgecue_models::{
-    Account, AuthenticatedUser, CoreError, ForgeKind, Notification, NotificationReason,
-    NotificationUser, PlatformKind, Repository, RepositoryOwner, Subject, SubjectType, UserType,
+    Account, AuthenticatedUser, ContainerKind, CoreError, ForgeKind, Notification,
+    NotificationReason, NotificationUser, PlatformKind, Repository, RepositoryOwner, Subject,
+    SubjectType, UserType,
 };
 use reqwest::Method;
 use reqwest::header::{ACCEPT, HeaderMap, HeaderValue};
@@ -651,6 +652,7 @@ fn build_gitcode_repository(
                     avatar_url: None,
                     user_type: UserType::Organization,
                 },
+                kind: ContainerKind::Repository,
             },
             true,
         );
@@ -712,6 +714,7 @@ fn build_gitcode_repository(
                 avatar_url: None,
                 user_type: UserType::User,
             },
+            kind: ContainerKind::Repository,
         },
         local_only,
     )
@@ -734,13 +737,16 @@ fn transform_gitcode_notification(account: &Account, dto: GitCodeNotificationDto
     subject.enriched = subject.html_url.is_some();
 
     if let Some(actor) = dto.actor {
-        subject.user = Some(NotificationUser {
+        let user_type = UserType::infer_from_login(&actor.login, None);
+        let user = NotificationUser {
             login: actor.login,
             name: actor.name.filter(|s| !s.trim().is_empty()),
             avatar_url: actor.avatar_url.as_deref().and_then(parse_safe_web_url),
             html_url: actor.html_url.as_deref().and_then(parse_safe_web_url),
-            user_type: UserType::User,
-        });
+            user_type,
+        };
+        subject.author = Some(user.clone());
+        subject.user = Some(user);
     }
 
     if matches!(

@@ -179,6 +179,7 @@ mod tests {
             position: 0,
             created_at: Utc::now(),
             last_refreshed_at: None,
+            delivery_policy: None,
         }
     }
 
@@ -207,6 +208,7 @@ mod tests {
                     avatar_url: None,
                     user_type: UserType::Organization,
                 },
+                kind: forgecue_models::ContainerKind::Repository,
             },
             order: 0,
             forge_metadata: None,

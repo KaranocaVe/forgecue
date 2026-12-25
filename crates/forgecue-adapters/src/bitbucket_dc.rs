@@ -14,9 +14,9 @@ use std::collections::HashSet;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use forgecue_models::{
-    Account, AuthenticatedUser, CoreError, ErrorKind, ForgeKind, Notification, NotificationReason,
-    NotificationUser, PlatformKind, PullRequestReviewer, Repository, RepositoryOwner,
-    ReviewRequestType, ReviewState, Subject, SubjectState, SubjectType, UserType,
+    Account, AuthenticatedUser, ContainerKind, CoreError, ErrorKind, ForgeKind, Notification,
+    NotificationReason, NotificationUser, PlatformKind, PullRequestReviewer, Repository,
+    RepositoryOwner, ReviewRequestType, ReviewState, Subject, SubjectState, SubjectType, UserType,
 };
 use reqwest::Method;
 use reqwest::header::{ACCEPT, HeaderMap, HeaderValue};
@@ -576,6 +576,7 @@ fn map_bbdc_user(web_base: &Url, u: &BbdcUserDto) -> NotificationUser {
         .self_links
         .first()
         .and_then(|l| parse_safe_web_url(&l.href));
+    let user_type = UserType::infer_from_login(&login, None);
     NotificationUser {
         login,
         name: u
@@ -586,7 +587,7 @@ fn map_bbdc_user(web_base: &Url, u: &BbdcUserDto) -> NotificationUser {
             .map(ToString::to_string),
         avatar_url: resolve_bbdc_avatar_url(web_base, u.avatar_url.as_deref()),
         html_url,
-        user_type: UserType::User,
+        user_type,
     }
 }
 
@@ -661,6 +662,7 @@ fn transform_bbdc_pr(account: &Account, web_base: &Url, pr: BbdcPullRequestDto) 
             avatar_url: None,
             user_type: UserType::Organization,
         },
+        kind: ContainerKind::Repository,
     };
 
     Notification {

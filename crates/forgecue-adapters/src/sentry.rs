@@ -16,9 +16,9 @@ use std::fmt::Write as _;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use forgecue_models::{
-    Account, AuthenticatedUser, CoreError, ErrorKind, ForgeKind, IssueField, Notification,
-    NotificationReason, PlatformKind, Repository, RepositoryOwner, Subject, SubjectState,
-    SubjectType, UserType,
+    Account, AuthenticatedUser, ContainerKind, CoreError, ErrorKind, ForgeKind, IssueField,
+    Notification, NotificationReason, PlatformKind, Repository, RepositoryOwner, Subject,
+    SubjectState, SubjectType, Urgency, UserType,
 };
 use reqwest::Method;
 use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
@@ -686,46 +686,28 @@ impl ForgeAdapter for SentryAdapter {
 
     async fn mark_as_done(
         &self,
-        account: &Account,
-        auth_val: &ResolvedAuth,
+        _account: &Account,
+        _auth_val: &ResolvedAuth,
         notification_ids: &[String],
-        cancel: &CancellationToken,
+        _cancel: &CancellationToken,
     ) -> Vec<ActionOutcome> {
-        if notification_ids.is_empty() {
-            return Vec::new();
-        }
-        let (api_base, pinned_org) = match self.api_base_and_org(&account.hostname) {
-            Ok(v) => v,
-            Err(e) => return ActionOutcome::all_failed(notification_ids, &e),
-        };
-        let Some(org_slug) = pinned_org else {
-            return ActionOutcome::all_failed(
-                notification_ids,
-                &CoreError::validation(
-                    "Sentry mark-as-done requires organization context (use mark_notifications_done or configure sentry.io/<org>)",
-                ),
-            );
-        };
-        let mut headers = match Self::build_headers(auth_val) {
-            Ok(h) => h,
-            Err(e) => return ActionOutcome::all_failed(notification_ids, &e),
-        };
-        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-
-        let mut outcomes = Vec::with_capacity(notification_ids.len());
-        for id in notification_ids {
-            let res = self
-                .resolve_single_issue(&api_base, &headers, &org_slug, id, cancel)
-                .await;
-            outcomes.push(ActionOutcome {
-                notification_id: id.clone(),
-                result: res,
-            });
-        }
-        outcomes
+        // Done is strictly non-destructive LocalDismiss for Sentry (never auto-resolves
+        // production issues); explicit remote resolution uses `resolve_notifications`.
+        ActionOutcome::all_ok(notification_ids)
     }
 
     async fn mark_notifications_done(
+        &self,
+        _account: &Account,
+        _auth_val: &ResolvedAuth,
+        notifications: &[Notification],
+        _cancel: &CancellationToken,
+    ) -> Vec<ActionOutcome> {
+        let ids: Vec<String> = notifications.iter().map(|n| n.id.clone()).collect();
+        ActionOutcome::all_ok(&ids)
+    }
+
+    async fn resolve_notifications(
         &self,
         account: &Account,
         auth_val: &ResolvedAuth,
@@ -758,7 +740,7 @@ impl ForgeAdapter for SentryAdapter {
                     .or(pinned_org.as_deref())
                     .ok_or_else(|| {
                         CoreError::validation(
-                            "Sentry mark-as-done requires org_slug in notification metadata",
+                            "Sentry resolve requires org_slug in notification metadata",
                         )
                     })?;
 
@@ -898,6 +880,16 @@ fn build_sentry_issue_fields(issue: &SentryIssueDto) -> Vec<IssueField> {
     fields
 }
 
+fn sentry_level_urgency(level: Option<&str>) -> Urgency {
+    match level.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
+        Some("fatal") => Urgency::Urgent,
+        Some("warning" | "warn") => Urgency::Normal,
+        Some("info" | "debug") => Urgency::Low,
+        // "error" and unrecognized levels default to High urgency
+        _ => Urgency::High,
+    }
+}
+
 fn transform_sentry_issue(
     account: &Account,
     default_origin: &Url,
@@ -919,6 +911,8 @@ fn transform_sentry_issue(
     subject.key = non_empty(issue.short_id.as_deref());
     subject.html_url = issue.permalink.as_deref().and_then(parse_safe_web_url);
     subject.state = map_sentry_state(issue.status.as_deref());
+    subject.urgency = Some(sentry_level_urgency(issue.level.as_deref()));
+    subject.excerpt = non_empty(issue.culprit.as_deref());
     subject.issue_fields = build_sentry_issue_fields(&issue);
     subject.enriched = true;
 
@@ -952,6 +946,7 @@ fn transform_sentry_issue(
             avatar_url: None,
             user_type: UserType::Organization,
         },
+        kind: ContainerKind::Project,
     };
 
     Notification {

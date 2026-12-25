@@ -10,7 +10,10 @@ pub mod forge;
 pub mod notification;
 pub mod query;
 
-pub use account::{Account, AccountId, AuthenticatedUser, GitHubCliIdentity, OAuthScopeStatus};
+pub use account::{
+    Account, AccountDeliveryPolicy, AccountId, AuthenticatedUser, GitHubCliIdentity,
+    OAuthScopeStatus,
+};
 pub use config::{
     AutomaticUpdates, CONFIG_SCHEMA_VERSION, CrossPlatformSettings, DEFAULT_FETCH_INTERVAL_MS,
     DesignLanguage, FETCH_INTERVAL_STEP_MS, ForgeCueConfig, Language, MAX_CONFIG_FILE_BYTES,
@@ -28,22 +31,24 @@ pub use filter::{
     matches_filter_set, matches_free_text,
 };
 pub use forge::{
-    AuthMethod, CredentialRequirement, ForgeCapabilities, ForgeKind, GitHubGraphQlCapabilities,
-    PlatformKind, ProviderDescriptor, ReadStateOwnership, SourceCategory, compute_capabilities,
-    parse_semver_lenient,
+    AuthMethod, CredentialRequirement, DoneSemantics, ForgeCapabilities, ForgeKind,
+    GitHubGraphQlCapabilities, PlatformKind, ProviderDescriptor, ReadStateOwnership,
+    SourceCategory, compute_capabilities, parse_semver_lenient,
 };
 pub use notification::{
-    AccentColor, AccountNotifications, CheckStatus, CheckSummary, IssueField, IssueStatus,
-    IssueStatusKind, IssueType, Label, LinkedIssue, Milestone, Notification, NotificationReason,
-    NotificationUser, ParentIssue, PullRequestReviewer, ReactionContent, ReactionGroup, Repository,
-    RepositoryOwner, ReviewDecision, ReviewRequestType, ReviewState, SubIssueProgress, Subject,
-    SubjectState, SubjectType, UserType,
+    AccentColor, AccountNotifications, CheckStatus, CheckSummary, ContainerKind, IssueField,
+    IssueStatus, IssueStatusKind, IssueType, Label, LinkedIssue, Milestone, Notification,
+    NotificationReason, NotificationUser, ParentIssue, PullRequestReviewer, ReactionContent,
+    ReactionGroup, Repository, RepositoryOwner, ReviewDecision, ReviewRequestType, ReviewState,
+    SubIssueProgress, Subject, SubjectState, SubjectType, Urgency, UserType,
 };
 pub use query::{
-    GroupBy, InboxStatusInput, NotificationQuery, RepositoryGroup, SortOrder,
-    all_accounts_have_errors, all_accounts_lost_connection, deduplicate_notifications,
+    ContainerSummary, GroupBy, InboxStatusInput, NotificationGroup, NotificationQuery,
+    RepositoryGroup, SortOrder, all_accounts_have_errors, all_accounts_lost_connection,
+    compute_container_summaries, deduplicate_by_canonical_url, deduplicate_notifications,
     derive_global_error, derive_inbox_status, diff_cleared_notification_keys,
-    diff_new_notifications, group_by_repository, sort_notifications, stabilize_order,
+    diff_new_notifications, group_by_repository, group_notifications, sort_notifications,
+    stabilize_order,
 };
 
 /// Domain schema version constant.

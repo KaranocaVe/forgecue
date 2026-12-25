@@ -237,6 +237,7 @@ impl CoreError {
 pub enum NotificationActionKind {
     MarkAsRead,
     MarkAsDone,
+    Resolve,
     Unsubscribe,
 }
 

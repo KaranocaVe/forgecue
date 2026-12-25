@@ -1,7 +1,9 @@
 //! Grouping, sorting, deduplication, order stabilization, diffing, and status derivation.
 
 use std::collections::{HashMap, HashSet};
+use std::str::FromStr;
 
+use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -9,15 +11,52 @@ use crate::account::AccountId;
 use crate::error::{ErrorInfo, ErrorKind};
 use crate::events::InboxStatus;
 use crate::filter::FilterSet;
-use crate::notification::{AccountNotifications, Notification};
+use crate::forge::{ForgeKind, ReadStateOwnership, SourceCategory};
+use crate::notification::{AccountNotifications, ContainerKind, Notification, Urgency};
 
-/// Inbox grouping mode (exact Gitify values).
+/// Inbox grouping mode supporting both Gitify modes and heterogeneous multi-source aggregation.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum GroupBy {
+    /// Group by parent container (repository, project, team, forum, app, topic, or feed).
     #[default]
+    #[serde(alias = "CONTAINER")]
     Repository,
+    /// Chronological stream grouped by date (or flat newest-first).
     Date,
+    /// Group by enrolled source account.
+    Account,
+    /// Group by functional domain (`Git Forges`, `Code Review`, `Issue Trackers`, `Observability`, etc.).
+    SourceCategory,
+    /// Group by normalized urgency tier (`Urgent`, `High`, `Normal`, `Low`).
+    Urgency,
+}
+
+impl GroupBy {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Repository => "REPOSITORY",
+            Self::Date => "DATE",
+            Self::Account => "ACCOUNT",
+            Self::SourceCategory => "SOURCE_CATEGORY",
+            Self::Urgency => "URGENCY",
+        }
+    }
+}
+
+impl FromStr for GroupBy {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+            "repository" | "repo" | "container" => Ok(Self::Repository),
+            "date" | "time" | "chronological" => Ok(Self::Date),
+            "account" | "source" => Ok(Self::Account),
+            "source_category" | "category" | "domain" => Ok(Self::SourceCategory),
+            "urgency" | "priority" | "severity" => Ok(Self::Urgency),
+            other => Err(format!("unknown group_by mode '{other}'")),
+        }
+    }
 }
 
 /// Deterministic notification sort mode.
@@ -27,12 +66,43 @@ pub enum SortOrder {
     /// Preserve stabilized order (or API response order).
     #[default]
     Stabilized,
-    /// Most recently updated first (`updated_at` DESC, tie-broken by `id` ASC).
+    /// Most recently updated first (`updated_at` DESC, tie-broken by `account_id`, `id` ASC).
     UpdatedDesc,
-    /// Oldest updated first (`updated_at` ASC, tie-broken by `id` ASC).
+    /// Oldest updated first (`updated_at` ASC, tie-broken by `account_id`, `id` ASC).
     UpdatedAsc,
     /// Grouped alphabetically by `repository.full_name`, then `updated_at` DESC.
     RepositoryAlpha,
+    /// Highest urgency first (`Urgent > High > Normal > Low`), then most recently updated DESC.
+    UrgencyThenUpdated,
+}
+
+impl SortOrder {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Stabilized => "stabilized",
+            Self::UpdatedDesc => "updated_desc",
+            Self::UpdatedAsc => "updated_asc",
+            Self::RepositoryAlpha => "repository",
+            Self::UrgencyThenUpdated => "urgency_desc",
+        }
+    }
+}
+
+impl FromStr for SortOrder {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+            "stabilized" => Ok(Self::Stabilized),
+            "updated_desc" | "newest" => Ok(Self::UpdatedDesc),
+            "updated_asc" | "oldest" => Ok(Self::UpdatedAsc),
+            "repository" | "repository_alpha" | "container" => Ok(Self::RepositoryAlpha),
+            "urgency" | "urgency_desc" | "urgency_then_updated" | "priority" => {
+                Ok(Self::UrgencyThenUpdated)
+            }
+            other => Err(format!("unknown sort_order '{other}'")),
+        }
+    }
 }
 
 /// Query specification passed to `engine.notifications().query(...)`.
@@ -47,6 +117,10 @@ pub struct NotificationQuery {
     /// Apply `filters.accounts` (true for inbox views; false for global tray counts).
     #[serde(default = "default_true")]
     pub apply_account_filter: bool,
+    /// Optionally collapse cross-source duplicates sharing the same canonical external URL
+    /// (retaining the richest/server-backed source).
+    #[serde(default)]
+    pub deduplicate_by_url: bool,
     /// Optional pagination limit for large datasets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<usize>,
@@ -58,13 +132,49 @@ const fn default_true() -> bool {
     true
 }
 
-/// Repository bucket preserving insertion order.
+/// Repository bucket preserving insertion order (backwards-compatible container group).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RepositoryGroup {
     pub account_id: AccountId,
     pub repository_full_name: String,
     pub repository_html_url: String,
     pub notifications: Vec<Notification>,
+}
+
+/// Generalized aggregation group produced by [`group_notifications`] for any [`GroupBy`] mode.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotificationGroup {
+    pub key: String,
+    pub group_by: GroupBy,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<AccountId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub forge: Option<ForgeKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_category: Option<SourceCategory>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub container_kind: Option<ContainerKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub html_url: Option<String>,
+    pub unread_count: usize,
+    pub latest_updated_at: DateTime<Utc>,
+    pub notifications: Vec<Notification>,
+}
+
+/// Account-scoped container summary for sidebar navigation (prevents cross-account name collisions).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContainerSummary {
+    pub account_id: AccountId,
+    pub forge: ForgeKind,
+    pub container_kind: ContainerKind,
+    pub full_name: String,
+    pub display_name: String,
+    pub html_url: String,
+    pub total_count: usize,
+    pub unread_count: usize,
 }
 
 /// Deduplicate notifications by `(account_id, id)`.
@@ -89,6 +199,48 @@ pub fn deduplicate_notifications(items: Vec<Notification>) -> Vec<Notification> 
     }
 
     result
+}
+
+/// Collapse cross-source duplicate notifications sharing the same canonical external URL.
+///
+/// When duplicates exist across different sources (e.g., a GitHub Release notification plus
+/// the same repository's Atom feed entry), prefers:
+/// 1. Server-owned read state over `LocalWatermark` feeds;
+/// 2. Higher `effective_urgency()`;
+/// 3. Newer `updated_at`;
+/// 4. Unread over read.
+pub fn deduplicate_by_canonical_url(items: Vec<Notification>) -> Vec<Notification> {
+    let mut index_by_url: HashMap<String, usize> = HashMap::with_capacity(items.len());
+    let mut result: Vec<Notification> = Vec::with_capacity(items.len());
+
+    for item in items {
+        let Some(url_key) = item.canonical_url_key() else {
+            result.push(item);
+            continue;
+        };
+        if let Some(&idx) = index_by_url.get(&url_key) {
+            if notification_richness_rank(&item) > notification_richness_rank(&result[idx]) {
+                result[idx] = item;
+            }
+        } else {
+            let idx = result.len();
+            index_by_url.insert(url_key, idx);
+            result.push(item);
+        }
+    }
+
+    result
+}
+
+fn notification_richness_rank(n: &Notification) -> (u8, Urgency, DateTime<Utc>, u8) {
+    let ownership_score = u8::from(n.forge.read_state_ownership() == ReadStateOwnership::Server);
+    let unread_score = u8::from(n.unread);
+    (
+        ownership_score,
+        n.effective_urgency(),
+        n.updated_at,
+        unread_score,
+    )
 }
 
 /// Group notifications by `repository.full_name` preserving first-seen repository order.
@@ -116,6 +268,172 @@ pub fn group_by_repository(notifications: &[Notification]) -> Vec<RepositoryGrou
     }
 
     groups
+}
+
+/// Group notifications according to any [`GroupBy`] mode, returning rich [`NotificationGroup`]s
+/// with authoritative unread counts, latest timestamp, and semantic container metadata.
+pub fn group_notifications(
+    notifications: &[Notification],
+    group_by: GroupBy,
+) -> Vec<NotificationGroup> {
+    let mut groups: Vec<NotificationGroup> = Vec::new();
+    let mut idx_by_key: HashMap<String, usize> = HashMap::new();
+
+    for n in notifications {
+        let (key, title, subtitle, acct, forge, src_cat, container_kind, html_url) = match group_by
+        {
+            GroupBy::Repository => {
+                let repo_name = if n.repository.full_name.is_empty() {
+                    n.forge.display_name().to_string()
+                } else {
+                    n.repository.full_name.clone()
+                };
+                (
+                    format!("{}:{}", n.account_id.as_str(), repo_name),
+                    repo_name,
+                    Some(n.forge.display_name().to_string()),
+                    Some(n.account_id.clone()),
+                    Some(n.forge),
+                    Some(n.forge.category()),
+                    Some(n.repository.kind),
+                    Some(n.repository.html_url.to_string()),
+                )
+            }
+            GroupBy::Date => {
+                let day = n.updated_at.format("%Y-%m-%d").to_string();
+                (
+                    format!("date:{day}"),
+                    day,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            }
+            GroupBy::Account => (
+                format!("account:{}", n.account_id.as_str()),
+                n.account_id.as_str().to_string(),
+                Some(n.forge.display_name().to_string()),
+                Some(n.account_id.clone()),
+                Some(n.forge),
+                Some(n.forge.category()),
+                None,
+                None,
+            ),
+            GroupBy::SourceCategory => {
+                let cat = n.forge.category();
+                (
+                    format!("category:{}", cat.as_str()),
+                    cat.display_name().to_string(),
+                    None,
+                    None,
+                    None,
+                    Some(cat),
+                    None,
+                    None,
+                )
+            }
+            GroupBy::Urgency => {
+                let u = n.effective_urgency();
+                let label = match u {
+                    Urgency::Urgent => "Urgent",
+                    Urgency::High => "High",
+                    Urgency::Normal => "Normal",
+                    Urgency::Low => "Low",
+                };
+                (
+                    format!("urgency:{}", u.as_str()),
+                    label.to_string(),
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            }
+        };
+
+        if let Some(&idx) = idx_by_key.get(&key) {
+            let g = &mut groups[idx];
+            if n.unread {
+                g.unread_count += 1;
+            }
+            if n.updated_at > g.latest_updated_at {
+                g.latest_updated_at = n.updated_at;
+            }
+            g.notifications.push(n.clone());
+        } else {
+            let idx = groups.len();
+            idx_by_key.insert(key.clone(), idx);
+            groups.push(NotificationGroup {
+                key,
+                group_by,
+                title,
+                subtitle,
+                account_id: acct,
+                forge,
+                source_category: src_cat,
+                container_kind,
+                html_url,
+                unread_count: usize::from(n.unread),
+                latest_updated_at: n.updated_at,
+                notifications: vec![n.clone()],
+            });
+        }
+    }
+
+    if group_by == GroupBy::Urgency {
+        groups.sort_by(|a, b| {
+            let rank = |k: &str| match k {
+                "urgency:urgent" => 0u8,
+                "urgency:high" => 1,
+                "urgency:normal" => 2,
+                _ => 3,
+            };
+            rank(&a.key).cmp(&rank(&b.key))
+        });
+    } else if group_by == GroupBy::Date {
+        groups.sort_by(|a, b| b.title.cmp(&a.title));
+    }
+
+    groups
+}
+
+/// Compute account-scoped container summaries for sidebar navigation without cross-account collisions.
+pub fn compute_container_summaries(notifications: &[Notification]) -> Vec<ContainerSummary> {
+    let mut summaries: Vec<ContainerSummary> = Vec::new();
+    let mut idx_by_key: HashMap<(AccountId, String), usize> = HashMap::new();
+
+    for n in notifications {
+        if n.repository.full_name.is_empty() {
+            continue;
+        }
+        let key = (n.account_id.clone(), n.repository.full_name.clone());
+        if let Some(&idx) = idx_by_key.get(&key) {
+            summaries[idx].total_count += 1;
+            if n.unread {
+                summaries[idx].unread_count += 1;
+            }
+        } else {
+            let idx = summaries.len();
+            idx_by_key.insert(key, idx);
+            summaries.push(ContainerSummary {
+                account_id: n.account_id.clone(),
+                forge: n.forge,
+                container_kind: n.repository.kind,
+                full_name: n.repository.full_name.clone(),
+                display_name: n.repository.full_name.clone(),
+                html_url: n.repository.html_url.to_string(),
+                total_count: 1,
+                unread_count: usize::from(n.unread),
+            });
+        }
+    }
+
+    summaries
 }
 
 /// Sort notifications deterministically according to `SortOrder`.
@@ -161,54 +479,97 @@ pub fn sort_notifications(notifications: &mut [Notification], order: SortOrder) 
                     .then_with(|| a.id.cmp(&b.id))
             });
         }
+        SortOrder::UrgencyThenUpdated => {
+            notifications.sort_by(|a, b| {
+                b.effective_urgency()
+                    .cmp(&a.effective_urgency())
+                    .then_with(|| b.updated_at.cmp(&a.updated_at))
+                    .then_with(|| a.account_id.cmp(&b.account_id))
+                    .then_with(|| a.id.cmp(&b.id))
+            });
+        }
     }
 }
 
-/// Assign a single monotonic `order` across all account buckets matching Gitify's
-/// `stabilizeNotificationsOrder` (so rollbacks never scramble visible row positions).
+/// Assign a single monotonic `order` across all account buckets so rollbacks never scramble
+/// visible row positions.
 ///
-/// Zero-clone implementation: groups indices by repository in first-seen order, assigns
-/// monotonic `order` values in place, and sorts without cloning any `Notification`.
+/// - For `GroupBy::Repository` and `GroupBy::Account`: preserves per-account container clustering.
+/// - For cross-account global modes (`GroupBy::Date`, `GroupBy::SourceCategory`, `GroupBy::Urgency`):
+///   assigns global `order` across all accounts by recency (or urgency-then-recency) so newer or
+///   higher-urgency notifications in later accounts are never buried beneath older items in Account 0.
 pub fn stabilize_order(accounts: &mut [AccountNotifications], group_by: GroupBy) {
-    let mut cursor: u64 = 0;
-    for acct in accounts {
-        if group_by == GroupBy::Repository {
-            let len = acct.notifications.len();
-            let mut repo_groups: Vec<Vec<usize>> = Vec::new();
-            let mut group_idx: HashMap<&str, usize> = HashMap::new();
-            let mut empty_repo_indices: Vec<usize> = Vec::new();
+    match group_by {
+        GroupBy::Date | GroupBy::SourceCategory | GroupBy::Urgency => {
+            let mut refs: Vec<(usize, usize, Urgency, DateTime<Utc>, &str)> = Vec::new();
+            for (ai, acct) in accounts.iter().enumerate() {
+                for (ni, n) in acct.notifications.iter().enumerate() {
+                    refs.push((ai, ni, n.effective_urgency(), n.updated_at, n.id.as_str()));
+                }
+            }
+            if group_by == GroupBy::Urgency {
+                refs.sort_by(|a, b| {
+                    b.2.cmp(&a.2)
+                        .then_with(|| b.3.cmp(&a.3))
+                        .then_with(|| a.4.cmp(b.4))
+                });
+            } else {
+                refs.sort_by(|a, b| b.3.cmp(&a.3).then_with(|| a.4.cmp(b.4)));
+            }
+            let assigned: Vec<(usize, usize, u64)> = refs
+                .into_iter()
+                .enumerate()
+                .map(|(ord, (ai, ni, _, _, _))| (ai, ni, ord as u64))
+                .collect();
+            for (ai, ni, ord) in assigned {
+                accounts[ai].notifications[ni].order = ord;
+            }
+            for acct in accounts {
+                acct.notifications.sort_by_key(|n| n.order);
+            }
+        }
+        GroupBy::Repository | GroupBy::Account => {
+            let mut cursor: u64 = 0;
+            for acct in accounts {
+                if group_by == GroupBy::Repository {
+                    let len = acct.notifications.len();
+                    let mut repo_groups: Vec<Vec<usize>> = Vec::new();
+                    let mut group_idx: HashMap<&str, usize> = HashMap::new();
+                    let mut empty_repo_indices: Vec<usize> = Vec::new();
 
-            for (idx, n) in acct.notifications.iter().enumerate() {
-                if n.repository.full_name.is_empty() {
-                    empty_repo_indices.push(idx);
-                } else if let Some(&gi) = group_idx.get(n.repository.full_name.as_str()) {
-                    repo_groups[gi].push(idx);
+                    for (idx, n) in acct.notifications.iter().enumerate() {
+                        if n.repository.full_name.is_empty() {
+                            empty_repo_indices.push(idx);
+                        } else if let Some(&gi) = group_idx.get(n.repository.full_name.as_str()) {
+                            repo_groups[gi].push(idx);
+                        } else {
+                            let gi = repo_groups.len();
+                            group_idx.insert(n.repository.full_name.as_str(), gi);
+                            repo_groups.push(vec![idx]);
+                        }
+                    }
+
+                    let mut orders = vec![0u64; len];
+                    for group in repo_groups {
+                        for idx in group {
+                            orders[idx] = cursor;
+                            cursor += 1;
+                        }
+                    }
+                    for idx in empty_repo_indices {
+                        orders[idx] = cursor;
+                        cursor += 1;
+                    }
+                    for (n, ord) in acct.notifications.iter_mut().zip(orders) {
+                        n.order = ord;
+                    }
+                    acct.notifications.sort_by_key(|n| n.order);
                 } else {
-                    let gi = repo_groups.len();
-                    group_idx.insert(n.repository.full_name.as_str(), gi);
-                    repo_groups.push(vec![idx]);
+                    for n in &mut acct.notifications {
+                        n.order = cursor;
+                        cursor += 1;
+                    }
                 }
-            }
-
-            let mut orders = vec![0u64; len];
-            for group in repo_groups {
-                for idx in group {
-                    orders[idx] = cursor;
-                    cursor += 1;
-                }
-            }
-            for idx in empty_repo_indices {
-                orders[idx] = cursor;
-                cursor += 1;
-            }
-            for (n, ord) in acct.notifications.iter_mut().zip(orders) {
-                n.order = ord;
-            }
-            acct.notifications.sort_by_key(|n| n.order);
-        } else {
-            for n in &mut acct.notifications {
-                n.order = cursor;
-                cursor += 1;
             }
         }
     }
@@ -378,6 +739,7 @@ mod tests {
                     avatar_url: None,
                     user_type: UserType::Organization,
                 },
+                kind: ContainerKind::Repository,
             },
             order: 0,
             forge_metadata: None,
@@ -438,5 +800,79 @@ mod tests {
         assert_eq!(groups[0].repository_full_name, "org/beta");
         assert_eq!(groups[0].notifications.len(), 2);
         assert_eq!(groups[1].repository_full_name, "org/alpha");
+    }
+
+    #[test]
+    fn global_stabilize_order_and_url_dedup_and_multi_mode_grouping() {
+        let mut old_acct_item = mk_notif("old-1", "alpha", -3600, true);
+        old_acct_item.account_id = AccountId::from_raw("github:github.com:1:pat");
+        old_acct_item.subject.html_url =
+            Some(Url::parse("https://github.com/org/alpha/releases/tag/v1.0").expect("url"));
+
+        let mut feed_dup = mk_notif("feed-1", "alpha", -3500, true);
+        feed_dup.account_id =
+            AccountId::from_raw("feed:https://github.com/org/alpha/releases.atom:u:public");
+        feed_dup.forge = ForgeKind::Feed;
+        feed_dup.reason = NotificationReason::Broadcast;
+        feed_dup.subject.subject_type = SubjectType::Release;
+        feed_dup.subject.html_url = Some(
+            Url::parse("https://GITHUB.COM/org/alpha/releases/tag/v1.0/?utm_source=rss#top")
+                .expect("url"),
+        );
+
+        let mut urgent_later_acct = mk_notif("sentry-1", "api", 10, true);
+        urgent_later_acct.account_id = AccountId::from_raw("sentry:sentry.io:9:pat");
+        urgent_later_acct.forge = ForgeKind::Sentry;
+        urgent_later_acct.reason = NotificationReason::Alert;
+        urgent_later_acct.subject.subject_type = SubjectType::Alert;
+        urgent_later_acct.subject.urgency = Some(Urgency::Urgent);
+
+        // 1. Canonical URL dedup prefers Server-owned GitHub notification over LocalWatermark Feed
+        let deduped = deduplicate_by_canonical_url(vec![
+            feed_dup.clone(),
+            old_acct_item.clone(),
+            urgent_later_acct.clone(),
+        ]);
+        assert_eq!(deduped.len(), 2);
+        assert!(deduped.iter().any(|n| n.forge == ForgeKind::GitHub));
+        assert!(!deduped.iter().any(|n| n.forge == ForgeKind::Feed));
+
+        // 2. Global stabilize_order under GroupBy::Urgency puts later account's Urgent alert at order 0!
+        let mut buckets = vec![
+            AccountNotifications {
+                account_id: old_acct_item.account_id.clone(),
+                forge: ForgeKind::GitHub,
+                hostname: "github.com".to_string(),
+                account_login: "u1".to_string(),
+                notifications: vec![old_acct_item.clone()],
+                error: None,
+                sso_required: false,
+                transport_failure: false,
+                synced_at: None,
+            },
+            AccountNotifications {
+                account_id: urgent_later_acct.account_id.clone(),
+                forge: ForgeKind::Sentry,
+                hostname: "sentry.io".to_string(),
+                account_login: "ops".to_string(),
+                notifications: vec![urgent_later_acct.clone()],
+                error: None,
+                sso_required: false,
+                transport_failure: false,
+                synced_at: None,
+            },
+        ];
+        stabilize_order(&mut buckets, GroupBy::Urgency);
+        assert_eq!(buckets[1].notifications[0].order, 0);
+        assert_eq!(buckets[0].notifications[0].order, 1);
+
+        // 3. group_notifications orders Urgency groups Urgent -> High -> Normal -> Low
+        let groups = group_notifications(
+            &[feed_dup, old_acct_item, urgent_later_acct],
+            GroupBy::Urgency,
+        );
+        assert_eq!(groups[0].key, "urgency:urgent");
+        assert_eq!(groups[1].key, "urgency:normal");
+        assert_eq!(groups[2].key, "urgency:low");
     }
 }

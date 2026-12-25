@@ -13,8 +13,9 @@ use async_trait::async_trait;
 use base64::Engine as _;
 use chrono::{DateTime, Utc};
 use forgecue_models::{
-    Account, AuthenticatedUser, CoreError, ErrorKind, ForgeKind, Notification, NotificationReason,
-    NotificationUser, PlatformKind, Repository, RepositoryOwner, Subject, SubjectType, UserType,
+    Account, AuthenticatedUser, ContainerKind, CoreError, ErrorKind, ForgeKind, Notification,
+    NotificationReason, NotificationUser, PlatformKind, Repository, RepositoryOwner, Subject,
+    SubjectType, UserType,
 };
 use reqwest::Method;
 use reqwest::header::{ACCEPT, CACHE_CONTROL, CONTENT_TYPE, HeaderMap, HeaderValue};
@@ -608,6 +609,7 @@ fn transform_bitbucket_notification(account: &Account, head: &Value) -> Option<N
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
     {
+        let user_type = UserType::infer_from_login(display_name, None);
         let user = NotificationUser {
             login: display_name.to_string(),
             name: Some(display_name.to_string()),
@@ -616,8 +618,9 @@ fn transform_bitbucket_notification(account: &Account, head: &Value) -> Option<N
                 .and_then(Value::as_str)
                 .and_then(parse_safe_web_url),
             html_url: None,
-            user_type: UserType::User,
+            user_type,
         };
+        subject.author = Some(user.clone());
         subject.user = Some(user);
     }
 
@@ -664,6 +667,7 @@ fn extract_bitbucket_repository(entity_url: Option<&Url>) -> Repository {
                     )),
                     user_type: UserType::Organization,
                 },
+                kind: ContainerKind::Repository,
             };
         }
     }
@@ -677,5 +681,6 @@ fn extract_bitbucket_repository(entity_url: Option<&Url>) -> Repository {
             avatar_url: None,
             user_type: UserType::Organization,
         },
+        kind: ContainerKind::Repository,
     }
 }

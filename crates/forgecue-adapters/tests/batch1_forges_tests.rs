@@ -67,6 +67,7 @@ fn make_account(
         position: 0,
         created_at: Utc::now(),
         last_refreshed_at: None,
+        delivery_policy: None,
     }
 }
 

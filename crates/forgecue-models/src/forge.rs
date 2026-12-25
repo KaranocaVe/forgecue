@@ -63,6 +63,69 @@ impl fmt::Display for SourceCategory {
     }
 }
 
+impl FromStr for SourceCategory {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+            "git_forge" | "git" | "forge" | "forges" => Ok(Self::GitForge),
+            "code_review" | "review" | "reviews" => Ok(Self::CodeReview),
+            "issue_tracker" | "tracker" | "trackers" | "issues" => Ok(Self::IssueTracker),
+            "community" | "forum" | "forums" => Ok(Self::Community),
+            "observability" | "alerts" | "monitoring" => Ok(Self::Observability),
+            "push_relay" | "push" | "relay" => Ok(Self::PushRelay),
+            "feed" | "feeds" | "rss" | "atom" => Ok(Self::Feed),
+            other => Err(format!("unknown source category '{other}'")),
+        }
+    }
+}
+
+/// Side-effect classification of the `mark_as_done` action for a provider.
+///
+/// Separates non-destructive inbox triage from irreversible remote business-state mutations
+/// so automatic actions (`mark_as_done_on_open`, `mark_all --done`) never accidentally
+/// resolve production alerts or permanently destroy messages on self-hosted relays.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DoneSemantics {
+    /// Provider has no distinct done/dismiss action beyond mark-as-read.
+    #[default]
+    None,
+    /// Non-destructive remote inbox archive (GitHub Done, Linear Archive, HuggingFace Delete notification, Gerrit remove from attention set).
+    ArchiveInbox,
+    /// Non-destructive local SQLite watermark dismiss (Bitbucket DC, Sentry default Done, ntfy, Feed).
+    LocalDismiss,
+    /// Irreversible remote deletion of the underlying message payload (Gotify `DELETE /message/{id}`).
+    DeleteRemote,
+}
+
+impl DoneSemantics {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::ArchiveInbox => "archive_inbox",
+            Self::LocalDismiss => "local_dismiss",
+            Self::DeleteRemote => "delete_remote",
+        }
+    }
+
+    /// True when triggering `mark_as_done` destroys remote payloads or mutates external state.
+    pub const fn is_destructive(self) -> bool {
+        matches!(self, Self::DeleteRemote)
+    }
+
+    /// True when `mark_as_done` is safe for implicit/bulk flows (`mark_as_done_on_open`, `mark_all`).
+    pub const fn is_safe_for_auto_done(self) -> bool {
+        matches!(self, Self::ArchiveInbox | Self::LocalDismiss)
+    }
+}
+
+impl fmt::Display for DoneSemantics {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// Ownership model for notification read/dismiss state.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -281,7 +344,7 @@ impl ForgeKind {
     /// Default read-state ownership model for this provider.
     pub const fn read_state_ownership(self) -> ReadStateOwnership {
         match self {
-            Self::BitbucketDataCenter | Self::Sentry | Self::Ntfy | Self::Feed => {
+            Self::BitbucketDataCenter | Self::Sentry | Self::Gotify | Self::Ntfy | Self::Feed => {
                 ReadStateOwnership::LocalWatermark
             }
             Self::GitHub
@@ -293,8 +356,7 @@ impl ForgeKind {
             | Self::HuggingFace
             | Self::Gerrit
             | Self::Linear
-            | Self::Discourse
-            | Self::Gotify => ReadStateOwnership::Server,
+            | Self::Discourse => ReadStateOwnership::Server,
         }
     }
 
@@ -353,6 +415,8 @@ impl ForgeKind {
             supports_device_flow: caps.device_flow_auth,
             supports_cli_auth: caps.cli_auth,
             supports_mark_as_done: caps.mark_as_done,
+            done_semantics: caps.done_semantics,
+            supports_remote_resolve: caps.remote_resolve,
             supports_unsubscribe: caps.unsubscribe_thread,
             identifier_prefix,
         }
@@ -375,6 +439,10 @@ pub struct ProviderDescriptor {
     pub supports_device_flow: bool,
     pub supports_cli_auth: bool,
     pub supports_mark_as_done: bool,
+    #[serde(default)]
+    pub done_semantics: DoneSemantics,
+    #[serde(default)]
+    pub supports_remote_resolve: bool,
     pub supports_unsubscribe: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub identifier_prefix: Option<String>,
@@ -645,8 +713,14 @@ pub struct ForgeCapabilities {
     /// Whether read/dismiss state is owned by the remote server or local SQLite watermarks.
     #[serde(default)]
     pub read_state_ownership: ReadStateOwnership,
-    /// Supports distinct remote mark-as-done / archive / resolve / delete action.
+    /// Supports a distinct done/archive/dismiss/delete action beyond mark-as-read.
     pub mark_as_done: bool,
+    /// Side-effect classification of `mark_as_done` (safe archive/dismiss vs destructive delete).
+    #[serde(default)]
+    pub done_semantics: DoneSemantics,
+    /// Supports an explicit remote resolve action on external issues/alerts (e.g., Sentry Resolve).
+    #[serde(default)]
+    pub remote_resolve: bool,
     /// Supports ignoring/unsubscribing from a notification thread.
     pub unsubscribe_thread: bool,
     /// Supports secondary enrichment pass (GraphQL / REST details).
@@ -722,6 +796,8 @@ pub fn compute_capabilities(
     let base = ForgeCapabilities {
         read_state_ownership: forge.read_state_ownership(),
         mark_as_done: false,
+        done_semantics: DoneSemantics::None,
+        remote_resolve: false,
         unsubscribe_thread: false,
         detailed_enrichment: false,
         participating_filter: false,
@@ -744,6 +820,11 @@ pub fn compute_capabilities(
             };
             ForgeCapabilities {
                 mark_as_done,
+                done_semantics: if mark_as_done {
+                    DoneSemantics::ArchiveInbox
+                } else {
+                    DoneSemantics::None
+                },
                 unsubscribe_thread: true,
                 detailed_enrichment: true,
                 participating_filter: true,
@@ -758,11 +839,7 @@ pub fn compute_capabilities(
             oauth_scopes: true,
             ..base
         },
-        ForgeKind::Gitea
-        | ForgeKind::BitbucketDataCenter
-        | ForgeKind::Discourse
-        | ForgeKind::Ntfy
-        | ForgeKind::Feed => base,
+        ForgeKind::Gitea | ForgeKind::Discourse => base,
         ForgeKind::Bitbucket | ForgeKind::GitCode => ForgeCapabilities {
             batch_mark_as_read: true,
             ..base
@@ -774,16 +851,32 @@ pub fn compute_capabilities(
         },
         ForgeKind::HuggingFace => ForgeCapabilities {
             mark_as_done: true,
+            done_semantics: DoneSemantics::ArchiveInbox,
             participating_filter: true,
             batch_mark_as_read: true,
             ..base
         },
-        ForgeKind::Gerrit | ForgeKind::Linear | ForgeKind::Gotify | ForgeKind::Sentry => {
-            ForgeCapabilities {
-                mark_as_done: true,
-                ..base
-            }
-        }
+        ForgeKind::Gerrit | ForgeKind::Linear => ForgeCapabilities {
+            mark_as_done: true,
+            done_semantics: DoneSemantics::ArchiveInbox,
+            ..base
+        },
+        ForgeKind::BitbucketDataCenter | ForgeKind::Ntfy | ForgeKind::Feed => ForgeCapabilities {
+            mark_as_done: true,
+            done_semantics: DoneSemantics::LocalDismiss,
+            ..base
+        },
+        ForgeKind::Sentry => ForgeCapabilities {
+            mark_as_done: true,
+            done_semantics: DoneSemantics::LocalDismiss,
+            remote_resolve: true,
+            ..base
+        },
+        ForgeKind::Gotify => ForgeCapabilities {
+            mark_as_done: true,
+            done_semantics: DoneSemantics::DeleteRemote,
+            ..base
+        },
     }
 }
 
@@ -925,6 +1018,19 @@ mod tests {
             ReadStateOwnership::LocalWatermark
         );
         assert!(sentry_caps.mark_as_done);
+        assert_eq!(sentry_caps.done_semantics, DoneSemantics::LocalDismiss);
+        assert!(sentry_caps.remote_resolve);
+        assert!(!sentry_caps.done_semantics.is_destructive());
+
+        let gotify_caps = compute_capabilities(ForgeKind::Gotify, PlatformKind::Gotify, None);
+        assert_eq!(
+            gotify_caps.read_state_ownership,
+            ReadStateOwnership::LocalWatermark
+        );
+        assert!(gotify_caps.mark_as_done);
+        assert_eq!(gotify_caps.done_semantics, DoneSemantics::DeleteRemote);
+        assert!(gotify_caps.done_semantics.is_destructive());
+        assert!(!gotify_caps.done_semantics.is_safe_for_auto_done());
 
         let bbdc_caps = compute_capabilities(
             ForgeKind::BitbucketDataCenter,
@@ -935,10 +1041,12 @@ mod tests {
             bbdc_caps.read_state_ownership,
             ReadStateOwnership::LocalWatermark
         );
-        assert!(!bbdc_caps.mark_as_done);
+        assert!(bbdc_caps.mark_as_done);
+        assert_eq!(bbdc_caps.done_semantics, DoneSemantics::LocalDismiss);
 
         let linear_caps = compute_capabilities(ForgeKind::Linear, PlatformKind::Linear, None);
         assert_eq!(linear_caps.read_state_ownership, ReadStateOwnership::Server);
         assert!(linear_caps.mark_as_done);
+        assert_eq!(linear_caps.done_semantics, DoneSemantics::ArchiveInbox);
     }
 }

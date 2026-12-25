@@ -232,8 +232,7 @@ pub trait ForgeAdapter: Send + Sync {
         cancel: &CancellationToken,
     ) -> Vec<ActionOutcome>;
 
-    /// Context-aware variant of [`Self::mark_as_done`] carrying full [`Notification`] metadata
-    /// (for adapters such as Sentry that require organization/region routing metadata).
+    /// Context-aware variant of [`Self::mark_as_done`] carrying full [`Notification`] metadata.
     /// Defaults to delegating to [`Self::mark_as_done`].
     async fn mark_notifications_done(
         &self,
@@ -244,6 +243,23 @@ pub trait ForgeAdapter: Send + Sync {
     ) -> Vec<ActionOutcome> {
         let ids: Vec<String> = notifications.iter().map(|n| n.id.clone()).collect();
         self.mark_as_done(account, auth, &ids, cancel).await
+    }
+
+    /// Explicitly resolve a remote issue/alert (business-state mutation, e.g., Sentry Resolve).
+    ///
+    /// Strictly opt-in: never triggered implicitly by `open_notification` or global `mark_all(done)`.
+    async fn resolve_notifications(
+        &self,
+        _account: &Account,
+        _auth: &ResolvedAuth,
+        notifications: &[Notification],
+        _cancel: &CancellationToken,
+    ) -> Vec<ActionOutcome> {
+        let ids: Vec<String> = notifications.iter().map(|n| n.id.clone()).collect();
+        ActionOutcome::all_failed(
+            &ids,
+            &CoreError::unsupported("remote resolve is not supported by this provider"),
+        )
     }
 
     /// Unsubscribe / ignore a notification thread.

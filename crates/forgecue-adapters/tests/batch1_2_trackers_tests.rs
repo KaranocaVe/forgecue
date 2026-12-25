@@ -14,8 +14,9 @@ use forgecue_adapters::{
     SentryAdapter, default_registry,
 };
 use forgecue_models::{
-    Account, AccountId, AuthMethod, AuthenticatedUser, ErrorKind, ForgeKind, IssueStatusKind,
-    NotificationReason, PlatformKind, ReviewState, SubjectState, SubjectType,
+    Account, AccountId, AuthMethod, AuthenticatedUser, ContainerKind, ErrorKind, ForgeKind,
+    IssueStatusKind, NotificationReason, PlatformKind, ReviewState, SubjectState, SubjectType,
+    Urgency,
 };
 use secrecy::SecretString;
 use serde_json::json;
@@ -68,6 +69,7 @@ fn make_account(
         position: 0,
         created_at: Utc::now(),
         last_refreshed_at: None,
+        delivery_policy: None,
     }
 }
 
@@ -1485,6 +1487,12 @@ async fn sentry_users_me_multi_org_link_pagination_fields_and_resolve_done() {
     assert_eq!(first.subject.subject_type, SubjectType::Alert);
     assert_eq!(first.subject.key.as_deref(), Some("API-42"));
     assert_eq!(first.subject.state, Some(SubjectState::Open));
+    assert_eq!(first.subject.urgency, Some(Urgency::High));
+    assert_eq!(
+        first.subject.excerpt.as_deref(),
+        Some("checkout.handler.process")
+    );
+    assert_eq!(first.repository.kind, ContainerKind::Project);
     assert_eq!(
         first.subject.html_url.as_ref().map(Url::as_str),
         Some("https://acme.sentry.io/issues/900100/")
@@ -1505,13 +1513,22 @@ async fn sentry_users_me_multi_org_link_pagination_fields_and_resolve_done() {
     let meta = first.forge_metadata.as_ref().expect("forge_metadata");
     assert_eq!(meta.get("org_slug").and_then(|v| v.as_str()), Some("acme"));
 
-    // Ignored issue maps to Closed & unread == false
+    // Ignored issue maps to Closed & unread == false & warning -> Normal urgency
     assert!(!notifs[1].unread);
     assert_eq!(notifs[1].subject.state, Some(SubjectState::Closed));
-    // Second org item
+    assert_eq!(notifs[1].subject.urgency, Some(Urgency::Normal));
+    // Second org item (fatal -> Urgent urgency)
     assert_eq!(notifs[2].repository.full_name, "labs/worker");
+    assert_eq!(notifs[2].subject.urgency, Some(Urgency::Urgent));
 
-    // 3. mark_notifications_done -> PUT /api/0/organizations/acme/issues/900100/ {"status": "resolved"}
+    // 3a. Non-destructive mark_notifications_done does NOT call remote Sentry resolve
+    let local_done = adapter
+        .mark_notifications_done(&account, &auth, std::slice::from_ref(first), &cancel)
+        .await;
+    assert_eq!(local_done.len(), 1);
+    assert!(local_done[0].result.is_ok());
+
+    // 3b. Explicit resolve_notifications -> PUT /api/0/organizations/acme/issues/900100/ {"status": "resolved"}
     Mock::given(method("PUT"))
         .and(path("/api/0/organizations/acme/issues/900100/"))
         .and(header("authorization", format!("Bearer {token}").as_str()))
@@ -1522,11 +1539,11 @@ async fn sentry_users_me_multi_org_link_pagination_fields_and_resolve_done() {
         .mount(&server)
         .await;
 
-    let done_res = adapter
-        .mark_notifications_done(&account, &auth, std::slice::from_ref(first), &cancel)
+    let resolve_res = adapter
+        .resolve_notifications(&account, &auth, std::slice::from_ref(first), &cancel)
         .await;
-    assert_eq!(done_res.len(), 1);
-    assert!(done_res[0].result.is_ok());
+    assert_eq!(resolve_res.len(), 1);
+    assert!(resolve_res[0].result.is_ok());
 
     // Tampered region_base pointing to evil.invalid MUST be blocked before network send!
     let mut tampered = first.clone();
@@ -1535,7 +1552,7 @@ async fn sentry_users_me_multi_org_link_pagination_fields_and_resolve_done() {
         "region_base": "https://evil.invalid/api/0/"
     }));
     let tampered_res = adapter
-        .mark_notifications_done(&account, &auth, &[tampered], &cancel)
+        .resolve_notifications(&account, &auth, &[tampered], &cancel)
         .await;
     assert_eq!(
         tampered_res[0]
@@ -1546,12 +1563,14 @@ async fn sentry_users_me_multi_org_link_pagination_fields_and_resolve_done() {
         ErrorKind::Validation
     );
 
-    // Bare mark_as_done without pinned org fails cleanly with Validation error
-    let bare_done = adapter
-        .mark_as_done(&account, &auth, &["900100".to_string()], &cancel)
+    // Notification without org_slug metadata or pinned org fails cleanly on resolve
+    let mut no_org = first.clone();
+    no_org.forge_metadata = None;
+    let missing_org = adapter
+        .resolve_notifications(&account, &auth, &[no_org], &cancel)
         .await;
     assert_eq!(
-        bare_done[0].result.as_ref().expect_err("org needed").kind,
+        missing_org[0].result.as_ref().expect_err("org needed").kind,
         ErrorKind::Validation
     );
 
@@ -1639,7 +1658,7 @@ async fn sentry_pinned_org_and_multi_region_ssrf_guard() {
         .expect_err("evil regionUrl must be blocked");
     assert_eq!(err.kind, ErrorKind::Validation);
 
-    // Pinned org bare mark_as_done succeeds via pinned org slug
+    // Pinned org explicit resolve_notifications succeeds via pinned org slug
     Mock::given(method("PUT"))
         .and(path("/api/0/organizations/acme/issues/777/"))
         .and(body_json(json!({ "status": "resolved" })))
@@ -1648,8 +1667,30 @@ async fn sentry_pinned_org_and_multi_region_ssrf_guard() {
         .mount(&server)
         .await;
 
-    let done = adapter
-        .mark_as_done(&account, &auth, &["777".to_string()], &cancel)
+    let notif = forgecue_models::Notification {
+        id: "777".to_string(),
+        account_id: account.id.clone(),
+        forge: ForgeKind::Sentry,
+        unread: true,
+        updated_at: Utc::now(),
+        reason: NotificationReason::Alert,
+        subject: forgecue_models::Subject::base("Pinned issue", SubjectType::Alert, None, None),
+        repository: forgecue_models::Repository {
+            name: "api".to_string(),
+            full_name: "acme/api".to_string(),
+            html_url: Url::parse("https://sentry.io").expect("url"),
+            owner: forgecue_models::RepositoryOwner {
+                login: "acme".to_string(),
+                avatar_url: None,
+                user_type: forgecue_models::UserType::Organization,
+            },
+            kind: ContainerKind::Project,
+        },
+        order: 0,
+        forge_metadata: None,
+    };
+    let resolved = adapter
+        .resolve_notifications(&account, &auth, &[notif], &cancel)
         .await;
-    assert!(done[0].result.is_ok());
+    assert!(resolved[0].result.is_ok());
 }

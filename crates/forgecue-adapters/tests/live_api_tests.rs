@@ -79,6 +79,7 @@ async fn live_atom_and_rss_feeds_with_conditional_304() {
             position: 0,
             created_at: Utc::now(),
             last_refreshed_at: None,
+            delivery_policy: None,
         };
 
         let first = adapter
@@ -189,6 +190,7 @@ async fn live_ntfy_public_topic_publish_verify_and_ndjson_poll() {
         position: 0,
         created_at: Utc::now(),
         last_refreshed_at: None,
+        delivery_policy: None,
     };
 
     // 3. Poll NDJSON messages (allow up to 3s for ntfy.sh's asynchronous cache batch flush)
@@ -477,6 +479,7 @@ async fn live_huggingface_authenticated_readonly_sync_when_env_present() {
         position: 0,
         created_at: Utc::now(),
         last_refreshed_at: None,
+        delivery_policy: None,
     };
 
     // Strictly READ-ONLY call (never mutates real user notifications!)

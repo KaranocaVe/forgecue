@@ -15,9 +15,9 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use feed_rs::model::{Entry, Feed, FeedType, Link};
 use forgecue_models::{
-    Account, AuthenticatedUser, CoreError, ErrorKind, ForgeKind, IssueField, Label, Notification,
-    NotificationReason, NotificationUser, PlatformKind, Repository, RepositoryOwner, Subject,
-    SubjectType, UserType,
+    Account, AuthenticatedUser, ContainerKind, CoreError, ErrorKind, ForgeKind, IssueField, Label,
+    Notification, NotificationReason, NotificationUser, PlatformKind, Repository, RepositoryOwner,
+    Subject, SubjectType, Urgency, UserType,
 };
 use reqwest::header::{
     ACCEPT, ETAG, HeaderMap, HeaderValue, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED,
@@ -416,6 +416,7 @@ fn transform_feed_entries(
             avatar_url: feed_icon,
             user_type: UserType::Organization,
         },
+        kind: ContainerKind::Feed,
     };
 
     let mut seen_ids = HashSet::new();
@@ -497,6 +498,11 @@ fn transform_entry(
     let mut subject = Subject::base(title.clone(), subject_type, None, None);
     subject.html_url = entry_url;
     subject.tag_name = release_tag;
+    subject.urgency = Some(if subject_type == SubjectType::Release {
+        Urgency::Normal
+    } else {
+        Urgency::Low
+    });
 
     if let Some(author) = entry.authors.first()
         && let Some(user) = build_feed_author(author, &entry_base)
@@ -511,12 +517,19 @@ fn transform_entry(
         subject.labels = labels;
     }
 
-    if let Some(summary) = entry.summary.as_ref() {
-        let plain = clean_whitespace(&strip_html_tags(&summary.content));
+    let summary_text = entry
+        .summary
+        .as_ref()
+        .map(|s| s.content.as_str())
+        .or_else(|| entry.content.as_ref().and_then(|c| c.body.as_deref()));
+    if let Some(raw_summary) = summary_text {
+        let plain = clean_whitespace(&strip_html_tags(raw_summary));
         if !plain.is_empty() && plain != title {
+            let excerpt = truncate_chars(&plain, FEED_MAX_SUMMARY_CHARS);
+            subject.excerpt = Some(excerpt.clone());
             subject.issue_fields.push(IssueField {
                 name: "Summary".to_string(),
-                value: truncate_chars(&plain, FEED_MAX_SUMMARY_CHARS),
+                value: excerpt,
                 fill_color: None,
             });
         }
@@ -555,12 +568,13 @@ fn build_feed_author(person: &feed_rs::model::Person, base: &Url) -> Option<Noti
         .as_deref()
         .and_then(|u| resolve_safe_feed_url(u, base));
 
+    let user_type = UserType::infer_from_login(&login, None);
     Some(NotificationUser {
         login,
         name,
         avatar_url: None,
         html_url,
-        user_type: UserType::User,
+        user_type,
     })
 }
 

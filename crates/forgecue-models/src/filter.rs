@@ -13,14 +13,16 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::str::FromStr;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::account::AccountId;
+use crate::forge::{ForgeKind, SourceCategory};
 use crate::notification::{
     CheckStatus, IssueStatusKind, Notification, NotificationReason, ReviewRequestType,
-    SubjectState, SubjectType, UserType,
+    SubjectState, SubjectType, Urgency, UserType,
 };
 
 /// Search qualifier prefix supported by Gitify and ForgeCue.
@@ -31,16 +33,26 @@ pub enum SearchQualifier {
     Commenter,
     Org,
     Repo,
+    Source,
     Title,
+    Urgency,
 }
 
 impl SearchQualifier {
-    pub const BASE: [Self; 3] = [Self::Org, Self::Repo, Self::Title];
-    pub const DETAILED: [Self; 2] = [Self::Author, Self::Commenter];
-    pub const ALL: [Self; 5] = [
+    pub const BASE: [Self; 5] = [
         Self::Org,
         Self::Repo,
         Self::Title,
+        Self::Source,
+        Self::Urgency,
+    ];
+    pub const DETAILED: [Self; 2] = [Self::Author, Self::Commenter];
+    pub const ALL: [Self; 7] = [
+        Self::Org,
+        Self::Repo,
+        Self::Title,
+        Self::Source,
+        Self::Urgency,
         Self::Author,
         Self::Commenter,
     ];
@@ -51,7 +63,9 @@ impl SearchQualifier {
             Self::Commenter => "commenter:",
             Self::Org => "org:",
             Self::Repo => "repo:",
+            Self::Source => "source:",
             Self::Title => "title:",
+            Self::Urgency => "urgency:",
         }
     }
 
@@ -60,7 +74,7 @@ impl SearchQualifier {
     }
 }
 
-/// Validated search token (e.g., `org:gitify-app`, `title:panic`).
+/// Validated search token (e.g., `org:gitify-app`, `repo:"Release notes from forgecue"`, `source:sentry`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(try_from = "String", into = "String")]
 pub struct SearchToken {
@@ -69,12 +83,9 @@ pub struct SearchToken {
 }
 
 impl SearchToken {
-    /// Parse and normalize raw user input matching Gitify's rules.
-    ///
-    /// - Trims surrounding whitespace.
-    /// - Case-insensitive qualifier prefix.
-    /// - Rejects control chars or empty values.
-    /// - For `title:`, normalizes to first whitespace-delimited token (exact Gitify behavior).
+    /// Parse and normalize raw user input matching Gitify's rules while supporting quoted
+    /// multi-word container/title values (`repo:"Release notes from forgecue"`) and
+    /// multi-source qualifiers (`source:sentry`, `urgency:high`).
     pub fn parse(raw: &str) -> Result<Self, String> {
         let trimmed = raw.trim();
         let lower = trimmed.to_ascii_lowercase();
@@ -88,25 +99,48 @@ impl SearchToken {
         let (qualifier, rest) =
             matched.ok_or_else(|| format!("unsupported search token qualifier in '{trimmed}'"))?;
         let val_trimmed = rest.trim();
-        let normalized = match qualifier {
-            SearchQualifier::Title => val_trimmed.split_whitespace().next().unwrap_or(""),
-            _ => val_trimmed,
-        };
+
+        let (normalized, was_quoted) =
+            if val_trimmed.len() >= 2 && val_trimmed.starts_with('"') && val_trimmed.ends_with('"')
+            {
+                (val_trimmed[1..val_trimmed.len() - 1].trim(), true)
+            } else {
+                let val = match qualifier {
+                    SearchQualifier::Title => val_trimmed.split_whitespace().next().unwrap_or(""),
+                    _ => val_trimmed,
+                };
+                (val, false)
+            };
+
         if normalized.is_empty() {
             return Err(format!(
                 "search token '{}' has empty value",
                 qualifier.prefix()
             ));
         }
-        if normalized
-            .chars()
-            .any(|c| c.is_whitespace() || c.is_control())
-        {
+        if normalized.chars().any(char::is_control) {
             return Err(format!(
-                "search token '{}' contains invalid whitespace or control characters",
+                "search token '{}' contains invalid control characters",
                 qualifier.prefix()
             ));
         }
+        if !was_quoted && normalized.chars().any(char::is_whitespace) {
+            return Err(format!(
+                "search token '{}' contains whitespace (wrap multi-word values in quotes)",
+                qualifier.prefix()
+            ));
+        }
+
+        if qualifier == SearchQualifier::Source
+            && ForgeKind::from_str(normalized).is_err()
+            && SourceCategory::from_str(normalized).is_err()
+        {
+            return Err(format!("unknown source qualifier value '{normalized}'"));
+        }
+        if qualifier == SearchQualifier::Urgency && Urgency::from_str(normalized).is_err() {
+            return Err(format!("unknown urgency qualifier value '{normalized}'"));
+        }
+
         Ok(Self {
             qualifier,
             value: normalized.to_string(),
@@ -122,21 +156,33 @@ impl SearchToken {
     }
 
     pub fn canonical(&self) -> String {
-        format!("{}{}", self.qualifier.prefix(), self.value)
+        if self.value.chars().any(char::is_whitespace) {
+            format!("{}\"{}\"", self.qualifier.prefix(), self.value)
+        } else {
+            format!("{}{}", self.qualifier.prefix(), self.value)
+        }
     }
 
     /// Evaluate whether a notification matches this token (zero-allocation for exact qualifiers).
     pub fn matches(&self, n: &Notification) -> bool {
         match self.qualifier {
             SearchQualifier::Org => n.repository.owner.login.eq_ignore_ascii_case(&self.value),
-            SearchQualifier::Repo => n.repository.full_name.eq_ignore_ascii_case(&self.value),
+            SearchQualifier::Repo => {
+                n.repository.full_name.eq_ignore_ascii_case(&self.value)
+                    || n.repository.name.eq_ignore_ascii_case(&self.value)
+            }
             SearchQualifier::Title => {
                 contains_ascii_case_insensitive(&n.subject.title, &self.value)
             }
+            SearchQualifier::Source => {
+                ForgeKind::from_str(&self.value).is_ok_and(|k| k == n.forge)
+                    || SourceCategory::from_str(&self.value).is_ok_and(|c| c == n.forge.category())
+            }
+            SearchQualifier::Urgency => {
+                Urgency::from_str(&self.value).is_ok_and(|u| u == n.effective_urgency())
+            }
             SearchQualifier::Author => n
-                .subject
-                .author
-                .as_ref()
+                .effective_actor()
                 .is_some_and(|a| login_matches_token(&a.login, a.user_type, &self.value)),
             SearchQualifier::Commenter => n
                 .subject
@@ -213,7 +259,7 @@ pub enum UserTypeFilter {
 
 impl UserTypeFilter {
     pub fn classify(n: &Notification) -> Self {
-        match n.subject.author.as_ref().map(|a| a.user_type) {
+        match n.effective_actor().map(|a| a.user_type) {
             Some(UserType::User | UserType::EnterpriseUserAccount) => Self::User,
             Some(UserType::Bot) => Self::Bot,
             Some(UserType::Organization) => Self::Organization,
@@ -313,7 +359,7 @@ impl ReviewRequestFilter {
     }
 }
 
-/// Portable filter configuration stored in `config.json` (8 filter arrays).
+/// Portable filter configuration stored in `config.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PortableFilters {
@@ -325,6 +371,15 @@ pub struct PortableFilters {
     pub issue_statuses: Vec<IssueStatusFilter>,
     pub reasons: Vec<NotificationReason>,
     pub review_request_types: Vec<ReviewRequestFilter>,
+    /// Optional provider filter (empty = all providers).
+    pub forges: Vec<ForgeKind>,
+    /// Optional source domain category filter (empty = all domains).
+    pub source_categories: Vec<SourceCategory>,
+    /// Optional urgency tier filter (empty = all urgencies).
+    pub urgencies: Vec<Urgency>,
+    /// Exclude notifications authored/triggered by recognized bots without swallowing
+    /// system-generated observability alerts or push relays.
+    pub hide_bots: bool,
 }
 
 impl PortableFilters {
@@ -338,6 +393,9 @@ impl PortableFilters {
         dedup_preserve_order(&mut self.issue_statuses);
         dedup_preserve_order(&mut self.reasons);
         dedup_preserve_order(&mut self.review_request_types);
+        dedup_preserve_order(&mut self.forges);
+        dedup_preserve_order(&mut self.source_categories);
+        dedup_preserve_order(&mut self.urgencies);
     }
 
     pub fn is_empty(&self) -> bool {
@@ -349,34 +407,65 @@ impl PortableFilters {
             && self.issue_statuses.is_empty()
             && self.reasons.is_empty()
             && self.review_request_types.is_empty()
+            && self.forges.is_empty()
+            && self.source_categories.is_empty()
+            && self.urgencies.is_empty()
+            && !self.hide_bots
     }
 }
 
-/// High-level inbox view category (shared across native frontends and CLI).
+/// High-level semantic inbox category spanning all 15 heterogeneous notification sources.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum InboxCategory {
     All,
+    Unread,
     Reviews,
     Mentions,
-    Checks,
-    Unread,
+    #[serde(alias = "checks")]
+    Alerts,
+    Tasks,
+    Feeds,
 }
 
 impl InboxCategory {
-    /// Parse a category slug (case-insensitive).
+    pub const ALL: [Self; 7] = [
+        Self::All,
+        Self::Unread,
+        Self::Reviews,
+        Self::Mentions,
+        Self::Alerts,
+        Self::Tasks,
+        Self::Feeds,
+    ];
+
+    pub const fn as_slug(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Unread => "unread",
+            Self::Reviews => "reviews",
+            Self::Mentions => "mentions",
+            Self::Alerts => "alerts",
+            Self::Tasks => "tasks",
+            Self::Feeds => "feeds",
+        }
+    }
+
+    /// Parse a category slug (case-insensitive; accepts `"checks"` as a compatibility alias for `"alerts"`).
     pub fn from_slug(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "all" => Some(Self::All),
-            "reviews" => Some(Self::Reviews),
-            "mentions" => Some(Self::Mentions),
-            "checks" => Some(Self::Checks),
             "unread" => Some(Self::Unread),
+            "reviews" | "review" => Some(Self::Reviews),
+            "mentions" | "mention" => Some(Self::Mentions),
+            "alerts" | "alert" | "checks" | "ci" => Some(Self::Alerts),
+            "tasks" | "task" | "assigned" => Some(Self::Tasks),
+            "feeds" | "feed" | "broadcasts" => Some(Self::Feeds),
             _ => None,
         }
     }
 
-    /// Evaluate whether a notification belongs to this category.
+    /// Evaluate whether a notification belongs to this semantic inbox category.
     pub fn matches(self, n: &Notification) -> bool {
         match self {
             Self::All => true,
@@ -397,7 +486,7 @@ impl InboxCategory {
                     | NotificationReason::TeamMention
                     | NotificationReason::Reply
             ),
-            Self::Checks => {
+            Self::Alerts => {
                 matches!(
                     n.reason,
                     NotificationReason::CiActivity
@@ -414,21 +503,41 @@ impl InboxCategory {
                         | SubjectType::RepositoryAdvisory
                 ) || n.subject.checks.is_some_and(|c| {
                     c.failed > 0 || matches!(c.status, CheckStatus::Failure | CheckStatus::Pending)
-                })
+                }) || n.subject.urgency.is_some_and(|u| u >= Urgency::High)
+            }
+            Self::Tasks => {
+                n.reason == NotificationReason::Assign
+                    || matches!(
+                        n.subject.subject_type,
+                        SubjectType::Task | SubjectType::Issue | SubjectType::ProjectUpdate
+                    )
+            }
+            Self::Feeds => {
+                n.forge.category() == SourceCategory::Feed
+                    || ((n.reason == NotificationReason::Broadcast
+                        || matches!(
+                            n.subject.subject_type,
+                            SubjectType::FeedEntry
+                                | SubjectType::Release
+                                | SubjectType::Message
+                                | SubjectType::Topic
+                        ))
+                        && !Self::Alerts.matches(n)
+                        && !Self::Mentions.matches(n))
             }
         }
     }
 }
 
 /// Full runtime filter specification combining portable filters, device-local account filters,
-/// optional view-level category/reason/repository filters, and free-text search query.
+/// optional view-level source/category/urgency/reason/repository filters, and free-text search.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FilterSet {
     pub portable: PortableFilters,
     /// Optional device-local account filter (empty = all accounts).
     #[serde(default)]
     pub accounts: Vec<AccountId>,
-    /// Optional quick free-text search (case-insensitive substring over title, repo, owner, actor).
+    /// Optional quick free-text search (case-insensitive substring over title, repo, owner, actor, excerpt, key).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search_query: Option<String>,
     /// Filter only unread items if `Some(true)`, or only read if `Some(false)`.
@@ -437,7 +546,16 @@ pub struct FilterSet {
     /// Optional view-level reason filter (OR within list, ANDed with portable filters).
     #[serde(default)]
     pub extra_reasons: Vec<NotificationReason>,
-    /// Optional exact case-insensitive repository filter (`owner/repo`).
+    /// Optional view-level provider filter (OR within list, ANDed with portable filters).
+    #[serde(default)]
+    pub forges: Vec<ForgeKind>,
+    /// Optional view-level source category filter (OR within list, ANDed with portable filters).
+    #[serde(default)]
+    pub source_categories: Vec<SourceCategory>,
+    /// Optional view-level urgency filter (OR within list, ANDed with portable filters).
+    #[serde(default)]
+    pub urgencies: Vec<Urgency>,
+    /// Optional exact case-insensitive repository/container filter (`owner/repo`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repository: Option<String>,
     /// Optional high-level inbox category filter.
@@ -455,6 +573,9 @@ impl FilterSet {
                 .is_some_and(|s| !s.trim().is_empty())
             || self.unread_only.is_some()
             || !self.extra_reasons.is_empty()
+            || !self.forges.is_empty()
+            || !self.source_categories.is_empty()
+            || !self.urgencies.is_empty()
             || self.repository.is_some()
             || self.category.is_some_and(|c| c != InboxCategory::All)
     }
@@ -488,7 +609,8 @@ fn passes_search_for_qualifier(
     true
 }
 
-/// Evaluate base (pre-enrichment) filters: `org:`, `repo:`, `title:`, `subject_types`, `reasons`.
+/// Evaluate base (pre-enrichment) filters: `org:`, `repo:`, `title:`, `source:`, `urgency:`,
+/// `subject_types`, `reasons`, `forges`, `source_categories`, `urgencies`, and `hide_bots`.
 pub fn matches_base_filters(n: &Notification, filters: &PortableFilters) -> bool {
     for q in SearchQualifier::BASE {
         if !passes_search_for_qualifier(
@@ -501,6 +623,20 @@ pub fn matches_base_filters(n: &Notification, filters: &PortableFilters) -> bool
         }
     }
 
+    if !filters.forges.is_empty() && !filters.forges.contains(&n.forge) {
+        return false;
+    }
+
+    if !filters.source_categories.is_empty()
+        && !filters.source_categories.contains(&n.forge.category())
+    {
+        return false;
+    }
+
+    if !filters.urgencies.is_empty() && !filters.urgencies.contains(&n.effective_urgency()) {
+        return false;
+    }
+
     if !filters.subject_types.is_empty() && !filters.subject_types.contains(&n.subject.subject_type)
     {
         return false;
@@ -510,16 +646,24 @@ pub fn matches_base_filters(n: &Notification, filters: &PortableFilters) -> bool
         return false;
     }
 
+    if filters.hide_bots && UserTypeFilter::classify(n) == UserTypeFilter::Bot {
+        return false;
+    }
+
     true
 }
 
-/// Evaluate detailed (post-enrichment) filters. Bypassed when `detailed_enabled == false`.
+/// Evaluate detailed (post-enrichment) filters.
+///
+/// Only bypassed when `detailed_enabled == false` AND the notification itself was not natively
+/// enriched by its source (`!n.subject.enriched`), so natively rich sources (Linear, Gerrit,
+/// Sentry, GitLab, Bitbucket DC, etc.) remain filterable even when GitHub GraphQL enrichment is off.
 pub fn matches_detailed_filters(
     n: &Notification,
     filters: &PortableFilters,
     detailed_enabled: bool,
 ) -> bool {
-    if !detailed_enabled {
+    if !detailed_enabled && !n.subject.enriched {
         return true;
     }
 
@@ -573,6 +717,13 @@ impl ParsedSearchTerm<'_> {
             Self::Text(needle) => {
                 contains_ascii_case_insensitive(&n.subject.title, needle)
                     || contains_ascii_case_insensitive(&n.repository.full_name, needle)
+                    || contains_ascii_case_insensitive(&n.repository.owner.login, needle)
+                    || contains_ascii_case_insensitive(n.forge.as_str(), needle)
+                    || contains_ascii_case_insensitive(n.forge.display_name(), needle)
+                    || n.subject
+                        .excerpt
+                        .as_deref()
+                        .is_some_and(|e| contains_ascii_case_insensitive(e, needle))
                     || n.subject
                         .author
                         .as_ref()
@@ -664,6 +815,20 @@ fn matches_filter_set_with_terms(
         return false;
     }
 
+    if !filters.forges.is_empty() && !filters.forges.contains(&n.forge) {
+        return false;
+    }
+
+    if !filters.source_categories.is_empty()
+        && !filters.source_categories.contains(&n.forge.category())
+    {
+        return false;
+    }
+
+    if !filters.urgencies.is_empty() && !filters.urgencies.contains(&n.effective_urgency()) {
+        return false;
+    }
+
     if let Some(repo) = &filters.repository
         && !n.repository.full_name.eq_ignore_ascii_case(repo)
     {
@@ -721,7 +886,7 @@ pub fn filter_notifications(
         .collect()
 }
 
-/// Mutually exclusive facet counts computed across unfiltered notifications for UI badges.
+/// Facet counts computed across notifications for authoritative UI/CLI badges.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FilterFacetCounts {
     pub subject_types: HashMap<SubjectType, usize>,
@@ -731,6 +896,14 @@ pub struct FilterFacetCounts {
     pub issue_statuses: HashMap<IssueStatusFilter, usize>,
     pub review_request_types: HashMap<ReviewRequestFilter, usize>,
     pub accounts: HashMap<AccountId, usize>,
+    #[serde(default)]
+    pub categories: HashMap<InboxCategory, usize>,
+    #[serde(default)]
+    pub forges: HashMap<ForgeKind, usize>,
+    #[serde(default)]
+    pub source_categories: HashMap<SourceCategory, usize>,
+    #[serde(default)]
+    pub urgencies: HashMap<Urgency, usize>,
 }
 
 /// Compute facet counts over a collection of notifications.
@@ -756,6 +929,17 @@ pub fn compute_facet_counts(notifications: &[Notification]) -> FilterFacetCounts
             .entry(ReviewRequestFilter::classify(n))
             .or_insert(0) += 1;
         *counts.accounts.entry(n.account_id.clone()).or_insert(0) += 1;
+        *counts.forges.entry(n.forge).or_insert(0) += 1;
+        *counts
+            .source_categories
+            .entry(n.forge.category())
+            .or_insert(0) += 1;
+        *counts.urgencies.entry(n.effective_urgency()).or_insert(0) += 1;
+        for cat in InboxCategory::ALL {
+            if cat.matches(n) {
+                *counts.categories.entry(cat).or_insert(0) += 1;
+            }
+        }
     }
     counts
 }
@@ -819,6 +1003,7 @@ mod tests {
                     avatar_url: None,
                     user_type: UserType::Organization,
                 },
+                kind: crate::notification::ContainerKind::Repository,
             },
             order: 0,
             forge_metadata: None,
@@ -880,6 +1065,104 @@ mod tests {
                 .expect("valid")
                 .matches(&bot_n)
         );
+    }
+
+    #[test]
+    fn multi_source_semantic_filters_quoted_containers_hide_bots_and_categories() {
+        // 1. Quoted multi-word container & source/urgency qualifiers
+        let mut feed_n = sample_notification(
+            "github.com",
+            "Release notes from forgecue",
+            "v0.3.1",
+            "github-actions[bot]",
+            true,
+        );
+        feed_n.forge = ForgeKind::Feed;
+        feed_n.reason = NotificationReason::Broadcast;
+        feed_n.subject.subject_type = SubjectType::Release;
+        feed_n.subject.urgency = Some(Urgency::Low);
+        feed_n.subject.excerpt = Some("Rust core multi-source release notes".to_string());
+        feed_n.subject.enriched = true;
+        feed_n.repository.full_name = "Release notes from forgecue".to_string();
+        feed_n.repository.name = "Release notes from forgecue".to_string();
+
+        let repo_tok =
+            SearchToken::parse(r#"repo:"Release notes from forgecue""#).expect("quoted repo");
+        assert!(repo_tok.matches(&feed_n));
+        assert_eq!(
+            repo_tok.canonical(),
+            r#"repo:"Release notes from forgecue""#
+        );
+        assert!(
+            SearchToken::parse("source:feed")
+                .expect("source")
+                .matches(&feed_n)
+        );
+        assert!(
+            SearchToken::parse("urgency:low")
+                .expect("urgency")
+                .matches(&feed_n)
+        );
+        assert!(matches_free_text(&feed_n, "multi-source"));
+        assert!(InboxCategory::Feeds.matches(&feed_n));
+        assert!(!InboxCategory::Alerts.matches(&feed_n));
+
+        // 2. System alert (Sentry, author=None) survives `hide_bots = true` while bot Feed item is hidden!
+        let mut sentry_n = sample_notification("acme", "api", "Crash in checkout", "ops", false);
+        sentry_n.forge = ForgeKind::Sentry;
+        sentry_n.reason = NotificationReason::Alert;
+        sentry_n.subject.subject_type = SubjectType::Alert;
+        sentry_n.subject.author = None;
+        sentry_n.subject.user = None;
+        sentry_n.subject.urgency = Some(Urgency::Urgent);
+        sentry_n.subject.enriched = true;
+
+        let hide_bots_filters = PortableFilters {
+            hide_bots: true,
+            ..PortableFilters::default()
+        };
+        assert!(!matches_base_filters(&feed_n, &hide_bots_filters));
+        assert!(matches_base_filters(&sentry_n, &hide_bots_filters));
+        assert!(InboxCategory::Alerts.matches(&sentry_n));
+        assert!(
+            SearchToken::parse("source:observability")
+                .expect("cat")
+                .matches(&sentry_n)
+        );
+        assert!(
+            SearchToken::parse("urgency:urgent")
+                .expect("u")
+                .matches(&sentry_n)
+        );
+
+        // 3. Natively enriched sources honor detailed filters even when `detailed_notifications == false`
+        let closed_filter = PortableFilters {
+            states: vec![StateFilter::Closed],
+            ..PortableFilters::default()
+        };
+        assert!(!matches_detailed_filters(&sentry_n, &closed_filter, false));
+
+        // 4. `effective_actor` fallback ensures sources with only `subject.user` match `UserTypeFilter::User`
+        let mut linear_n = sample_notification("ENG", "Engineering", "Fix login", "alice", false);
+        linear_n.forge = ForgeKind::Linear;
+        linear_n.reason = NotificationReason::Assign;
+        linear_n.subject.subject_type = SubjectType::Task;
+        linear_n.subject.user = linear_n.subject.author.take();
+        assert_eq!(UserTypeFilter::classify(&linear_n), UserTypeFilter::User);
+        assert!(
+            SearchToken::parse("author:alice")
+                .expect("author")
+                .matches(&linear_n)
+        );
+        assert!(InboxCategory::Tasks.matches(&linear_n));
+
+        // 5. Facet counts populate authoritative categories, forges, source_categories, urgencies
+        let facets = compute_facet_counts(&[feed_n, sentry_n, linear_n]);
+        assert_eq!(facets.categories.get(&InboxCategory::Alerts), Some(&1));
+        assert_eq!(facets.categories.get(&InboxCategory::Tasks), Some(&1));
+        assert_eq!(facets.categories.get(&InboxCategory::Feeds), Some(&1));
+        assert_eq!(facets.forges.get(&ForgeKind::Linear), Some(&1));
+        assert_eq!(facets.urgencies.get(&Urgency::Urgent), Some(&1));
     }
 
     proptest! {

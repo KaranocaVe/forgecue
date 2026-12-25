@@ -106,6 +106,7 @@ async fn github_adapter_full_contract_rest_graphql_etag_sso_actions_and_urls() {
         position: 0,
         created_at: Utc::now(),
         last_refreshed_at: None,
+        delivery_policy: None,
     };
 
     // 2. /notifications returning 1 PR + ETag + X-Poll-Interval + X-GitHub-SSO partial-results
@@ -454,6 +455,7 @@ async fn gitlab_adapter_contract_todos_actions_and_error_classification() {
         position: 0,
         created_at: Utc::now(),
         last_refreshed_at: None,
+        delivery_policy: None,
     };
 
     Mock::given(method("GET"))
@@ -581,6 +583,7 @@ async fn gitea_adapter_contract_forgejo_detection_html_url_and_read() {
         position: 0,
         created_at: Utc::now(),
         last_refreshed_at: None,
+        delivery_policy: None,
     };
 
     Mock::given(method("GET"))
@@ -698,6 +701,7 @@ async fn bitbucket_adapter_contract_product_filter_batch_read_and_ssrf_guard() {
         position: 0,
         created_at: Utc::now(),
         last_refreshed_at: None,
+        delivery_policy: None,
     };
 
     // Return 1 Jira item (must be filtered out) + 1 Bitbucket item
@@ -821,6 +825,7 @@ fn sample_account(forge: ForgeKind, hostname: &str) -> Account {
         position: 0,
         created_at: Utc::now(),
         last_refreshed_at: None,
+        delivery_policy: None,
     }
 }
 
@@ -980,6 +985,7 @@ async fn github_graphql_fatal_error_aborts_without_fallback_storm() {
                 avatar_url: None,
                 user_type: forgecue_models::UserType::User,
             },
+            kind: forgecue_models::ContainerKind::Repository,
         },
         order: 0,
         forge_metadata: None,
@@ -1095,6 +1101,7 @@ async fn github_deleted_comment_url_falls_back_to_subject_on_open_and_copy() {
                 avatar_url: None,
                 user_type: forgecue_models::UserType::User,
             },
+            kind: forgecue_models::ContainerKind::Repository,
         },
         order: 0,
         forge_metadata: None,

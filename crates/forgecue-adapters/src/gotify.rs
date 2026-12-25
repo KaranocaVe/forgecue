@@ -14,8 +14,9 @@ use std::collections::{HashMap, HashSet};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use forgecue_models::{
-    Account, AuthenticatedUser, CoreError, ErrorKind, ForgeKind, IssueField, Notification,
-    NotificationReason, PlatformKind, Repository, RepositoryOwner, Subject, SubjectType, UserType,
+    Account, AuthenticatedUser, ContainerKind, CoreError, ErrorKind, ForgeKind, IssueField,
+    Notification, NotificationReason, PlatformKind, Repository, RepositoryOwner, Subject,
+    SubjectType, Urgency, UserType,
 };
 use reqwest::Method;
 use reqwest::header::{ACCEPT, HeaderMap, HeaderName, HeaderValue};
@@ -438,13 +439,14 @@ impl ForgeAdapter for GotifyAdapter {
 
     async fn mark_as_read(
         &self,
-        account: &Account,
-        auth_val: &ResolvedAuth,
+        _account: &Account,
+        _auth_val: &ResolvedAuth,
         notification_ids: &[String],
-        cancel: &CancellationToken,
+        _cancel: &CancellationToken,
     ) -> Vec<ActionOutcome> {
-        self.delete_messages(account, auth_val, notification_ids, cancel)
-            .await
+        // Gotify has no server-side read bit (only destructive DELETE); mark_as_read is owned
+        // locally via SQLite watermarks so reading/opening messages never deletes server history.
+        ActionOutcome::all_ok(notification_ids)
     }
 
     async fn mark_as_done(
@@ -611,13 +613,14 @@ fn transform_gotify_message(
     let host_login = web_base.host_str().unwrap_or("gotify").to_string();
     let repository = Repository {
         name: app_name.clone(),
-        full_name: app_name,
+        full_name: format!("{host_login}/{app_name}"),
         html_url: web_base.clone(),
         owner: RepositoryOwner {
             login: host_login,
             avatar_url: app_avatar,
             user_type: UserType::Organization,
         },
+        kind: ContainerKind::Application,
     };
 
     let body_trimmed = dto.message.trim();
@@ -640,13 +643,24 @@ fn transform_gotify_message(
     subject.html_url = Some(click_url);
 
     if !body_trimmed.is_empty() && body_trimmed != title {
+        let excerpt = truncate_chars(body_trimmed, GOTIFY_MAX_BODY_CHARS);
+        subject.excerpt = Some(excerpt.clone());
         subject.issue_fields.push(IssueField {
             name: "Message".to_string(),
-            value: truncate_chars(body_trimmed, GOTIFY_MAX_BODY_CHARS),
+            value: excerpt,
             fill_color: None,
         });
     }
     if let Some(priority) = dto.priority {
+        subject.urgency = Some(if priority >= GOTIFY_HIGH_PRIORITY_THRESHOLD {
+            Urgency::Urgent
+        } else if priority >= 5 {
+            Urgency::High
+        } else if priority >= 2 {
+            Urgency::Normal
+        } else {
+            Urgency::Low
+        });
         let fill_color = if priority >= GOTIFY_HIGH_PRIORITY_THRESHOLD {
             Some("RED".to_string())
         } else if priority >= 4 {
@@ -659,6 +673,8 @@ fn transform_gotify_message(
             value: priority.to_string(),
             fill_color,
         });
+    } else {
+        subject.urgency = Some(Urgency::Normal);
     }
     subject.enriched = true;
 

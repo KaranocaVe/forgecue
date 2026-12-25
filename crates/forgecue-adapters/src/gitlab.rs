@@ -12,9 +12,9 @@ use std::collections::HashSet;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use forgecue_models::{
-    Account, AuthenticatedUser, CoreError, ForgeKind, Notification, NotificationReason,
-    NotificationUser, PlatformKind, Repository, RepositoryOwner, Subject, SubjectState,
-    SubjectType, UserType,
+    Account, AuthenticatedUser, ContainerKind, CoreError, ForgeKind, Notification,
+    NotificationReason, NotificationUser, PlatformKind, Repository, RepositoryOwner, Subject,
+    SubjectState, SubjectType, UserType,
 };
 use reqwest::Method;
 use reqwest::header::{ACCEPT, HeaderMap, HeaderName, HeaderValue};
@@ -575,6 +575,7 @@ fn transform_gitlab_todo(account: &Account, dto: GitLabTodoDto) -> Notification 
                     avatar_url: None,
                     user_type: UserType::User,
                 },
+                kind: ContainerKind::Repository,
             }
         }
         None => Repository {
@@ -586,6 +587,7 @@ fn transform_gitlab_todo(account: &Account, dto: GitLabTodoDto) -> Notification 
                 avatar_url: None,
                 user_type: UserType::User,
             },
+            kind: ContainerKind::Repository,
         },
     };
 
@@ -596,14 +598,25 @@ fn transform_gitlab_todo(account: &Account, dto: GitLabTodoDto) -> Notification 
         _ => SubjectType::GitLabTodo,
     };
 
+    let body_excerpt = dto
+        .body
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
     let title = dto
         .target
         .as_ref()
         .and_then(|t| t.title.clone())
-        .or(dto.body)
+        .or_else(|| body_excerpt.clone())
         .unwrap_or_default();
 
-    let mut subject = Subject::base(title, subject_type, None, None);
+    let mut subject = Subject::base(title.clone(), subject_type, None, None);
+    if let Some(excerpt) = body_excerpt
+        && excerpt != title
+    {
+        subject.excerpt = Some(excerpt);
+    }
     subject.html_url = dto
         .target_url
         .as_deref()
@@ -648,11 +661,12 @@ fn transform_gitlab_todo(account: &Account, dto: GitLabTodoDto) -> Notification 
 }
 
 fn map_gitlab_actor(a: GitLabActorDto) -> NotificationUser {
+    let user_type = UserType::infer_from_login(&a.username, None);
     NotificationUser {
         login: a.username,
         name: a.name.filter(|s| !s.trim().is_empty()),
         avatar_url: a.avatar_url.as_deref().and_then(parse_safe_web_url),
         html_url: a.web_url.as_deref().and_then(parse_safe_web_url),
-        user_type: UserType::User,
+        user_type,
     }
 }

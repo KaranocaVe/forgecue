@@ -8,18 +8,20 @@ use std::sync::{Arc, RwLock};
 
 use chrono::{DateTime, Utc};
 use forgecue_models::{
-    Account, AccountId, AccountNotifications, ActionFailure, ConfigStatus, EngineStateSnapshot,
-    ErrorInfo, EventStreamItem, FilterFacetCounts, ForgeCueConfig, InboxStatus, InboxStatusInput,
-    Notification, NotificationActionKind, NotificationQuery, RepositoryGroup, ReviewRequestType,
-    StateEvent, SyncProgress, all_accounts_lost_connection, compute_facet_counts,
-    derive_global_error, derive_inbox_status, diff_cleared_notification_keys,
-    diff_new_notifications, filter_notifications, group_by_repository, matches_base_filters,
-    matches_detailed_filters, sort_notifications, stabilize_order,
+    Account, AccountDeliveryPolicy, AccountId, AccountNotifications, ActionFailure, ConfigStatus,
+    ContainerSummary, EngineStateSnapshot, ErrorInfo, EventStreamItem, FilterFacetCounts,
+    ForgeCueConfig, GroupBy, InboxStatus, InboxStatusInput, Notification, NotificationActionKind,
+    NotificationGroup, NotificationQuery, RepositoryGroup, ReviewRequestType, StateEvent,
+    SyncProgress, all_accounts_lost_connection, compute_container_summaries, compute_facet_counts,
+    deduplicate_by_canonical_url, derive_global_error, derive_inbox_status,
+    diff_cleared_notification_keys, diff_new_notifications, filter_notifications,
+    group_by_repository, group_notifications, matches_base_filters, matches_detailed_filters,
+    sort_notifications, stabilize_order,
 };
 use tokio::sync::{broadcast, watch};
 use tokio_util::sync::CancellationToken;
 
-use reconcile::{count_filtered, reconcile_incoming_notifications};
+use reconcile::{compute_snapshot_metrics, count_filtered, reconcile_incoming_notifications};
 
 /// Default bounded capacity for reliable state-change broadcast subscribers.
 pub const DEFAULT_EVENT_CHANNEL_CAPACITY: usize = 256;
@@ -262,6 +264,9 @@ impl StateStore {
 
         let mut filtered =
             filter_notifications(&all, &query.filters, detailed, query.apply_account_filter);
+        if query.deduplicate_by_url {
+            filtered = deduplicate_by_canonical_url(filtered);
+        }
         sort_notifications(&mut filtered, query.sort_order);
 
         if query.offset > 0 {
@@ -280,6 +285,50 @@ impl StateStore {
     pub fn query_grouped_notifications(&self, query: &NotificationQuery) -> Vec<RepositoryGroup> {
         let items = self.query_notifications(query);
         group_by_repository(&items)
+    }
+
+    /// Direct read-lock generalized grouping query supporting all [`GroupBy`] modes.
+    pub fn query_groups(&self, query: &NotificationQuery) -> Vec<NotificationGroup> {
+        let items = self.query_notifications(query);
+        let mut groups = group_notifications(&items, query.group_by);
+        if query.group_by == GroupBy::Account
+            && let Ok(g) = self.inner.read()
+        {
+            let logins: HashMap<&AccountId, &str> = g
+                .accounts
+                .iter()
+                .map(|a| (&a.id, a.user.login.as_str()))
+                .collect();
+            for group in &mut groups {
+                if let Some(aid) = &group.account_id
+                    && let Some(login) = logins.get(aid)
+                {
+                    group.title = format!("@{login}");
+                }
+            }
+        }
+        groups
+    }
+
+    /// Account-scoped container summaries across cached notifications passing portable filters.
+    pub fn container_summaries(&self) -> Vec<ContainerSummary> {
+        let Ok(g) = self.inner.read() else {
+            return Vec::new();
+        };
+        let detailed = g.config.settings.detailed_notifications;
+        let filters = g.config.filters.clone();
+        let mut filtered = Vec::new();
+        for b in &g.account_notifications {
+            for n in &b.notifications {
+                if matches_base_filters(n, &filters)
+                    && matches_detailed_filters(n, &filters, detailed)
+                {
+                    filtered.push(n.clone());
+                }
+            }
+        }
+        drop(g);
+        compute_container_summaries(&filtered)
     }
 
     /// Direct read-lock facet counts avoiding full snapshot cloning.
@@ -359,6 +408,10 @@ impl StateStore {
                 account_notifications: Vec::new(),
                 total_count: 0,
                 unread_count: 0,
+                badge_count: 0,
+                urgent_unread_count: 0,
+                failed_account_count: 0,
+                per_account_unread: HashMap::new(),
                 action_failures: Vec::new(),
                 config_status: ConfigStatus {
                     path: String::new(),
@@ -381,7 +434,12 @@ impl StateStore {
             &g.account_notifications,
         );
         let global_error = derive_global_error(status, &g.account_notifications);
-        let (total_count, unread_count) = count_filtered(&g.account_notifications, &g.config);
+        let metrics = compute_snapshot_metrics(
+            &g.accounts,
+            &g.account_notifications,
+            &g.local_account_filters,
+            &g.config,
+        );
 
         EngineStateSnapshot {
             revision: g.revision,
@@ -392,8 +450,12 @@ impl StateStore {
             global_error,
             accounts: g.accounts.clone(),
             account_notifications: g.account_notifications.clone(),
-            total_count,
-            unread_count,
+            total_count: metrics.total_count,
+            unread_count: metrics.unread_count,
+            badge_count: metrics.badge_count,
+            urgent_unread_count: metrics.urgent_unread_count,
+            failed_account_count: metrics.failed_account_count,
+            per_account_unread: metrics.per_account_unread,
             action_failures: g.action_failures.values().cloned().collect(),
             config_status: g.config_status.clone(),
             last_sync_at: g.last_sync_at,
@@ -637,6 +699,35 @@ impl StateStore {
         Some(stored)
     }
 
+    /// Update an account's delivery & badge policy and notify subscribers.
+    pub fn set_account_delivery_policy(
+        &self,
+        account_id: &AccountId,
+        policy: Option<AccountDeliveryPolicy>,
+    ) -> Option<Account> {
+        let Ok(mut g) = self.inner.write() else {
+            return None;
+        };
+        let existing = g.accounts.iter_mut().find(|a| &a.id == account_id)?;
+        existing.delivery_policy = policy;
+        let stored = existing.clone();
+
+        g.revision += 1;
+        let _ = self.events_tx.send(StateEvent::AccountsChanged {
+            revision: g.revision,
+            account_ids: g.accounts.iter().map(|a| a.id.clone()).collect(),
+        });
+        let (total_count, unread_count) = count_filtered(&g.account_notifications, &g.config);
+        g.revision += 1;
+        let _ = self.events_tx.send(StateEvent::NotificationsUpdated {
+            revision: g.revision,
+            account_id: Some(account_id.clone()),
+            total_count,
+            unread_count,
+        });
+        Some(stored)
+    }
+
     /// Remove an account, clearing its generation, notifications, failures, and local filters.
     pub fn remove_account(&self, account_id: &AccountId) -> bool {
         let Ok(mut g) = self.inner.write() else {
@@ -857,17 +948,30 @@ impl StateStore {
         let prev_slice = prev_bucket.as_slice();
         let next_slice = new_bucket.as_slice();
         let raw_new = diff_new_notifications(prev_slice, next_slice, suppress_initial);
-        let filtered_new: Vec<Notification> = raw_new
-            .into_iter()
-            .filter(|n| {
-                matches_base_filters(n, &g.config.filters)
-                    && matches_detailed_filters(
-                        n,
-                        &g.config.filters,
-                        g.config.settings.detailed_notifications,
-                    )
-            })
-            .collect();
+        let delivery_policy = g
+            .accounts
+            .iter()
+            .find(|a| a.id == target_account_id)
+            .map(Account::effective_delivery_policy)
+            .unwrap_or_default();
+        let filtered_new: Vec<Notification> = if delivery_policy.notify_os {
+            raw_new
+                .into_iter()
+                .filter(|n| {
+                    matches_base_filters(n, &g.config.filters)
+                        && matches_detailed_filters(
+                            n,
+                            &g.config.filters,
+                            g.config.settings.detailed_notifications,
+                        )
+                        && delivery_policy
+                            .min_notify_urgency
+                            .is_none_or(|min_u| n.effective_urgency() >= min_u)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let cleared_keys = diff_cleared_notification_keys(prev_slice, next_slice);
 
         let (total_count, unread_count) = count_filtered(&g.account_notifications, &g.config);
@@ -971,11 +1075,14 @@ impl StateStore {
             return None;
         }
 
-        // Done notifications leave the inbox even when `fetch_read_notifications == true`,
+        // Done/resolved notifications leave the inbox even when `fetch_read_notifications == true`,
         // unless `delay_notification_state` keeps rows visible until next poll.
         let remove_from_list = !g.config.settings.delay_notification_state
             && (!g.config.settings.fetch_read_notifications
-                || action == NotificationActionKind::MarkAsDone);
+                || matches!(
+                    action,
+                    NotificationActionKind::MarkAsDone | NotificationActionKind::Resolve
+                ));
 
         g.global_mutation_seq += 1;
         let epoch = g.global_mutation_seq;
@@ -1124,6 +1231,7 @@ mod tests {
             position: 0,
             created_at: Utc::now(),
             last_refreshed_at: None,
+            delivery_policy: None,
         }
     }
 
@@ -1145,6 +1253,7 @@ mod tests {
                     avatar_url: None,
                     user_type: UserType::Organization,
                 },
+                kind: forgecue_models::ContainerKind::Repository,
             },
             order: 0,
             forge_metadata: None,

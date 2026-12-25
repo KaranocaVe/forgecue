@@ -12,9 +12,9 @@ use std::fmt::Write as _;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use forgecue_models::{
-    Account, AuthenticatedUser, CoreError, ErrorKind, ForgeKind, Notification, NotificationReason,
-    NotificationUser, PlatformKind, Repository, RepositoryOwner, Subject, SubjectState,
-    SubjectType, UserType,
+    Account, AuthenticatedUser, ContainerKind, CoreError, ErrorKind, ForgeKind, Notification,
+    NotificationReason, NotificationUser, PlatformKind, Repository, RepositoryOwner,
+    ReviewRequestType, Subject, SubjectState, SubjectType, UserType,
 };
 use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
 use reqwest::{Method, Response};
@@ -594,12 +594,13 @@ fn gerrit_account_to_user(dto: &GerritAccountInfoDto) -> NotificationUser {
         .or_else(|| dto.name.as_deref().filter(|s| !s.trim().is_empty()))
         .map(ToString::to_string);
 
+    let user_type = UserType::infer_from_login(&login, None);
     NotificationUser {
         login,
         name,
         avatar_url: pick_best_gerrit_avatar(&dto.avatars),
         html_url: None,
-        user_type: UserType::User,
+        user_type,
     }
 }
 
@@ -660,6 +661,7 @@ fn transform_gerrit_change(account: &Account, change: GerritChangeInfoDto) -> No
             avatar_url: None,
             user_type: UserType::Organization,
         },
+        kind: ContainerKind::Project,
     };
 
     let state = if change.work_in_progress == Some(true) {
@@ -688,8 +690,14 @@ fn transform_gerrit_change(account: &Account, change: GerritChangeInfoDto) -> No
     subject.state = Some(state);
     subject.html_url = build_gerrit_change_web_url(&web_base, &change.project, change.number);
     subject.commit_sha = change.current_revision;
+    subject.review_requested = vec![ReviewRequestType::Direct];
     subject.author.clone_from(&author);
     subject.user = attention_actor.or(author);
+    subject.excerpt = self_attention
+        .and_then(|e| e.reason.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
     subject.comment_count = change.total_comment_count;
     subject.enriched = true;
 

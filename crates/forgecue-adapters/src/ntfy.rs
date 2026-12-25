@@ -13,8 +13,9 @@
 use async_trait::async_trait;
 use chrono::DateTime;
 use forgecue_models::{
-    Account, AuthenticatedUser, CoreError, ErrorKind, ForgeKind, IssueField, Label, Notification,
-    NotificationReason, PlatformKind, Repository, RepositoryOwner, Subject, SubjectType, UserType,
+    Account, AuthenticatedUser, ContainerKind, CoreError, ErrorKind, ForgeKind, IssueField, Label,
+    Notification, NotificationReason, PlatformKind, Repository, RepositoryOwner, Subject,
+    SubjectType, Urgency, UserType,
 };
 use reqwest::header::{ACCEPT, HeaderMap, HeaderValue};
 use reqwest::{Method, StatusCode};
@@ -517,6 +518,7 @@ fn transform_ntfy_message(
             avatar_url: None,
             user_type: UserType::Organization,
         },
+        kind: ContainerKind::Topic,
     };
 
     let body_trimmed = dto.message.as_deref().map(str::trim).unwrap_or_default();
@@ -560,19 +562,29 @@ fn transform_ntfy_message(
     }
 
     if !body_trimmed.is_empty() && body_trimmed != title {
+        let excerpt = truncate_chars(body_trimmed, NTFY_MAX_BODY_CHARS);
+        subject.excerpt = Some(excerpt.clone());
         subject.issue_fields.push(IssueField {
             name: "Message".to_string(),
-            value: truncate_chars(body_trimmed, NTFY_MAX_BODY_CHARS),
+            value: excerpt,
             fill_color: None,
         });
     }
     if let Some(priority) = dto.priority {
+        subject.urgency = Some(match priority {
+            5 => Urgency::Urgent,
+            4 => Urgency::High,
+            3 => Urgency::Normal,
+            _ => Urgency::Low,
+        });
         let (value, fill_color) = ntfy_priority_display(priority);
         subject.issue_fields.push(IssueField {
             name: "Priority".to_string(),
             value,
             fill_color,
         });
+    } else {
+        subject.urgency = Some(Urgency::Normal);
     }
     subject.enriched = true;
 

@@ -8,9 +8,9 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use forgecue_models::{
-    Account, AuthenticatedUser, CoreError, ErrorKind, ForgeKind, Notification, NotificationReason,
-    NotificationUser, PlatformKind, Repository, RepositoryOwner, Subject, SubjectState,
-    SubjectType, UserType,
+    Account, AuthenticatedUser, ContainerKind, CoreError, ErrorKind, ForgeKind, Notification,
+    NotificationReason, NotificationUser, PlatformKind, Repository, RepositoryOwner, Subject,
+    SubjectState, SubjectType, UserType,
 };
 use reqwest::Method;
 use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
@@ -712,22 +712,24 @@ fn first_participant_user(
 ) -> Option<NotificationUser> {
     if let Some(p) = participating.first() {
         let origin = static_url(HF_ORIGIN);
+        let user_type = UserType::infer_from_login(&p.user, None);
         return Some(NotificationUser {
             login: p.user.clone(),
             name: None,
             avatar_url: p.avatar.as_deref().and_then(normalize_hf_avatar_url),
             html_url: append_path_segments(&origin, &[p.user.as_str()]).ok(),
-            user_type: UserType::User,
+            user_type,
         });
     }
     let login = fallback_login.map(str::trim).filter(|s| !s.is_empty())?;
     let origin = static_url(HF_ORIGIN);
+    let user_type = UserType::infer_from_login(login, None);
     Some(NotificationUser {
         login: login.to_string(),
         name: None,
         avatar_url: None,
         html_url: append_path_segments(&origin, &[login]).ok(),
-        user_type: UserType::User,
+        user_type,
     })
 }
 
@@ -818,7 +820,9 @@ fn transform_hf_repo(
         .status
         .as_deref()
         .and_then(SubjectState::from_forge_str);
-    subject.user = first_participant_user(&discussion.participating, None);
+    let actor = first_participant_user(&discussion.participating, None);
+    subject.author.clone_from(&actor);
+    subject.user = actor;
     subject.enriched = true;
 
     let repository = Repository {
@@ -830,6 +834,7 @@ fn transform_hf_repo(
             avatar_url: None,
             user_type: UserType::Organization,
         },
+        kind: ContainerKind::Repository,
     };
 
     (discussion.id, subject, repository)
@@ -854,7 +859,9 @@ fn transform_hf_paper(
     if !paper_id.is_empty() {
         subject.key = Some(paper_id.to_string());
     }
-    subject.user = first_participant_user(&paper_discussion.participating, None);
+    let actor = first_participant_user(&paper_discussion.participating, None);
+    subject.author.clone_from(&actor);
+    subject.user = actor;
     subject.enriched = true;
 
     let repository = Repository {
@@ -866,6 +873,7 @@ fn transform_hf_paper(
             avatar_url: None,
             user_type: UserType::Organization,
         },
+        kind: ContainerKind::Feed,
     };
 
     (paper_discussion.id, subject, repository)
@@ -886,7 +894,9 @@ fn transform_hf_post(post: HfPostDto) -> (String, Subject, Repository) {
 
     let mut subject = Subject::base(title, SubjectType::Discussion, None, None);
     subject.html_url = Some(html_url);
-    subject.user = first_participant_user(&post.participating, Some(&post.author_name));
+    let actor = first_participant_user(&post.participating, Some(&post.author_name));
+    subject.author.clone_from(&actor);
+    subject.user = actor;
     subject.enriched = true;
 
     let repository = Repository {
@@ -898,6 +908,7 @@ fn transform_hf_post(post: HfPostDto) -> (String, Subject, Repository) {
             avatar_url: None,
             user_type: UserType::User,
         },
+        kind: ContainerKind::Feed,
     };
 
     (post.id, subject, repository)
@@ -927,7 +938,9 @@ fn transform_hf_blog(blog: HfBlogDto) -> (String, Subject, Repository) {
 
     let mut subject = Subject::base(title, SubjectType::Discussion, None, None);
     subject.html_url = Some(html_url);
-    subject.user = first_participant_user(&blog.participating, author);
+    let actor = first_participant_user(&blog.participating, author);
+    subject.author.clone_from(&actor);
+    subject.user = actor;
     subject.enriched = true;
 
     let owner_login = author.unwrap_or("huggingface").to_string();
@@ -944,6 +957,7 @@ fn transform_hf_blog(blog: HfBlogDto) -> (String, Subject, Repository) {
                 UserType::Organization
             },
         },
+        kind: ContainerKind::Feed,
     };
 
     (blog.id, subject, repository)

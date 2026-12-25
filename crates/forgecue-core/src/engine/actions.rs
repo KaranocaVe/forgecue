@@ -3,7 +3,8 @@
 use chrono::{DateTime, Utc};
 use forgecue_adapters::{ActionOutcome, UrlResolveIntent};
 use forgecue_models::{
-    AccountId, CoreError, ErrorKind, Notification, NotificationActionKind, ReadStateOwnership,
+    AccountId, CoreError, DoneSemantics, ErrorKind, Notification, NotificationActionKind,
+    ReadStateOwnership,
 };
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
@@ -125,8 +126,9 @@ impl CoreEngine {
         let caps = account.capabilities();
         let now = self.clock.now();
 
-        let is_local_only_done =
-            caps.read_state_ownership == ReadStateOwnership::LocalWatermark && !caps.mark_as_done;
+        let is_local_only_done = caps.done_semantics == DoneSemantics::LocalDismiss
+            || (caps.read_state_ownership == ReadStateOwnership::LocalWatermark
+                && !caps.mark_as_done);
 
         let mut local_updates: Vec<LocalWatermarkUpdate> = Vec::new();
         let mut local_outcomes: Vec<ActionOutcome> = Vec::new();
@@ -210,6 +212,91 @@ impl CoreEngine {
         }
 
         self.reconcile_action_outcomes(account_id, NotificationActionKind::MarkAsDone, outcomes)
+            .await
+    }
+
+    /// Explicitly resolve one or more remote issues/alerts (e.g., Sentry `PUT .../issues/{id}/`
+    /// with `{"status": "resolved"}`).
+    ///
+    /// Strictly opt-in: never triggered implicitly by `open_notification` or `mark_all(done)`.
+    pub async fn resolve_notifications(
+        &self,
+        account_id: &AccountId,
+        notification_ids: &[String],
+        cancel: Option<&CancellationToken>,
+    ) -> Result<BulkActionReport, CoreError> {
+        self.ensure_not_shut_down()?;
+        if notification_ids.is_empty() {
+            return Ok(BulkActionReport {
+                succeeded_ids: Vec::new(),
+                failed: Vec::new(),
+            });
+        }
+        let account = self
+            .state
+            .find_account(account_id)
+            .ok_or_else(|| CoreError::not_found(format!("account '{account_id}' not found")))?;
+        let caps = account.capabilities();
+        if !caps.remote_resolve {
+            return Err(CoreError::unsupported(format!(
+                "{} does not support explicit remote issue resolution",
+                account.forge.display_name()
+            )));
+        }
+
+        let now = self.clock.now();
+        let mut target_notifications = Vec::with_capacity(notification_ids.len());
+        let mut missing_outcomes = Vec::new();
+        let mut ts_by_id: std::collections::HashMap<String, DateTime<Utc>> =
+            std::collections::HashMap::with_capacity(notification_ids.len());
+
+        for id in notification_ids {
+            if let Some(n) = self.state.find_notification(account_id, id) {
+                ts_by_id.insert(id.clone(), n.updated_at);
+                target_notifications.push(n);
+            } else {
+                missing_outcomes.push(ActionOutcome {
+                    notification_id: id.clone(),
+                    result: Err(CoreError::not_found(format!(
+                        "notification '{id}' not found in cache"
+                    ))),
+                });
+            }
+        }
+
+        let mut outcomes = missing_outcomes;
+        if !target_notifications.is_empty() {
+            let auth = self.resolve_account_auth(&account).await?;
+            let adapter = self.registry.get(account.forge)?;
+            let c = self.scoped_cancel(cancel);
+            let remote_outcomes = adapter
+                .resolve_notifications(&account, &auth, &target_notifications, c.token())
+                .await;
+
+            let mut local_updates = Vec::new();
+            for outcome in &remote_outcomes {
+                if outcome.result.is_ok() {
+                    let ts = ts_by_id
+                        .get(&outcome.notification_id)
+                        .copied()
+                        .unwrap_or(now);
+                    local_updates.push(LocalWatermarkUpdate {
+                        notification_id: outcome.notification_id.clone(),
+                        read_updated_at: Some(ts),
+                        dismissed_updated_at: Some(ts),
+                    });
+                }
+            }
+            if !local_updates.is_empty() {
+                let aid = account_id.clone();
+                self.storage
+                    .run(move |s| s.upsert_local_watermarks(&aid, &local_updates, now))
+                    .await?;
+            }
+            outcomes.extend(remote_outcomes);
+        }
+
+        self.reconcile_action_outcomes(account_id, NotificationActionKind::Resolve, outcomes)
             .await
     }
 
@@ -299,7 +386,14 @@ impl CoreEngine {
         };
 
         for (account_id, ids) in per_account {
-            let res = if as_done {
+            // Never trigger destructive remote mutations (e.g., Gotify DELETE) from global bulk Done;
+            // safely degrade those accounts to non-destructive mark-as-read.
+            let safe_for_done = as_done
+                && self
+                    .state
+                    .find_account(&account_id)
+                    .is_some_and(|a| a.capabilities().done_semantics.is_safe_for_auto_done());
+            let res = if safe_for_done {
                 self.mark_as_done(&account_id, &ids, cancel).await
             } else {
                 self.mark_as_read(&account_id, &ids, cancel).await
@@ -420,7 +514,12 @@ impl CoreEngine {
         self.url_opener.open_url(&url, pref)?;
 
         let ids = vec![notification_id.to_string()];
-        let mark_res = if self.state.config().settings.mark_as_done_on_open {
+        let safe_done_on_open = self.state.config().settings.mark_as_done_on_open
+            && self
+                .state
+                .find_account(account_id)
+                .is_some_and(|a| a.capabilities().done_semantics.is_safe_for_auto_done());
+        let mark_res = if safe_done_on_open {
             self.mark_as_done(account_id, &ids, cancel).await
         } else {
             self.mark_as_read(account_id, &ids, cancel).await
