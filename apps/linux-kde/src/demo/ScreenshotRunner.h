@@ -24,6 +24,7 @@ public:
         ThemeController *theme,
         QQuickWindow *window,
         const QString &outputDir,
+        DemoMockServer *externalServer = nullptr,
         QObject *parent = nullptr
     );
 
@@ -42,7 +43,8 @@ private:
     QPointer<ThemeController> m_theme;
     QPointer<QQuickWindow> m_window;
     QString m_outputDir;
-    DemoMockServer m_mockServer;
+    DemoMockServer m_ownedServer;
+    QPointer<DemoMockServer> m_activeServer;
     int m_enrollStep = 0;
     bool m_failed = false;
 };

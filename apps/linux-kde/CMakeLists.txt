@@ -165,6 +165,8 @@ qt_add_qml_module(forgecue-kde
         qml/components/BadgePill.qml
         qml/components/StatusChip.qml
         qml/components/NotificationRowDelegate.qml
+        qml/components/StatusBar.qml
+        qml/components/ShortcutsDialog.qml
     RESOURCES
         data/icons/hicolor/scalable/apps/org.forgecue.kde.svg
 )

@@ -12,25 +12,41 @@ Kirigami.ApplicationWindow {
     title: I18n.strings.appName
     width: 1280
     height: 820
-    minimumWidth: 380
+    minimumWidth: 400
     minimumHeight: 540
 
     readonly property bool isWideLayout: root.width >= Kirigami.Units.gridUnit * 48
+    readonly property bool textInputFocused: (activeFocusItem instanceof TextInput)
+        || (activeFocusItem instanceof TextEdit)
+    readonly property bool modalDialogOpen: addAccountDialog.visible
+        || shortcutsDialog.visible
+        || deleteMessageDialog.visible
+        || batchDeleteDialog.visible
+
+    property bool multiSelectMode: false
+    property bool smartViewsExpanded: true
+    property bool accountsExpanded: true
+    property bool sourcesExpanded: true
 
     property string pendingDeleteAccountId: ""
     property string pendingDeleteNotificationId: ""
     property string pendingDeleteTitle: ""
+    property var pendingBatchDeleteItems: []
 
     function openSettings() {
-        settingsView.open("general")
+        settingsView.openSized("general")
     }
 
     function openSettingsModule(defaultModule) {
-        settingsView.open(defaultModule || "general")
+        settingsView.openSized(defaultModule || "general")
     }
 
     function openAddAccount() {
         addAccountDialog.open()
+    }
+
+    function openShortcuts() {
+        shortcutsDialog.open()
     }
 
     function requestDeleteMessage(accountId, notificationId, title) {
@@ -40,7 +56,13 @@ Kirigami.ApplicationWindow {
         deleteMessageDialog.open()
     }
 
+    function requestBatchDelete(items) {
+        pendingBatchDeleteItems = items || []
+        batchDeleteDialog.open()
+    }
+
     function prepareNarrowDemoView() {
+        root.multiSelectMode = false
         sidebarDrawer.drawerOpen = false
         while (pageStack.depth > 1) {
             pageStack.pop()
@@ -50,6 +72,18 @@ Kirigami.ApplicationWindow {
     function restoreWideDemoView() {
         sidebarDrawer.drawerOpen = true
         syncColumns()
+    }
+
+    function prepareCompactMultiSelectDemoView() {
+        Core.compactDensity = true
+        root.multiSelectMode = true
+        listPage.selectDemoBatchItems(3)
+    }
+
+    function exitCompactMultiSelectDemoView() {
+        root.multiSelectMode = false
+        listPage.clearBatchSelection()
+        Core.compactDensity = false
     }
 
     function syncColumns() {
@@ -70,10 +104,21 @@ Kirigami.ApplicationWindow {
     Component.onCompleted: syncColumns()
 
     pageStack.initialPage: listPage
-    pageStack.defaultColumnWidth: Kirigami.Units.gridUnit * 23
+    pageStack.defaultColumnWidth: Kirigami.Units.gridUnit * 24
     pageStack.columnView.columnResizeMode: root.isWideLayout
         ? Kirigami.ColumnView.DynamicColumns
         : Kirigami.ColumnView.SingleColumn
+
+    // Dolphin-inspired Bottom Status Bar (Desktop only — cleanly omitted on narrow < 864px per KDE HIG!)
+    footer: Ui.StatusBar {
+        visible: root.isWideLayout
+        windowWidth: root.width
+        multiSelectMode: root.multiSelectMode
+        compactDensity: Core.compactDensity
+        onToggleMultiSelectRequested: root.multiSelectMode = !root.multiSelectMode
+        onSetCompactDensityRequested: (compact) => Core.compactDensity = compact
+        onOpenShortcutsRequested: root.openShortcuts()
+    }
 
     Connections {
         target: Core
@@ -89,29 +134,149 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    // ---- Global & Triage Keyboard Shortcuts (strictly guarded from hijacking text inputs) ----
     Shortcut {
         sequences: [StandardKey.Preferences]
         onActivated: root.openSettings()
     }
 
     Shortcut {
-        sequences: [StandardKey.Refresh]
+        sequences: [StandardKey.Refresh, "F5"]
         onActivated: Core.refresh(true)
     }
 
     Shortcut {
         sequences: [StandardKey.Find]
+        enabled: !root.modalDialogOpen
         onActivated: listPage.focusSearch()
     }
 
-    // Persistent KDE Plasma 6 Left Navigation Sidebar
+    Shortcut {
+        sequence: "/"
+        enabled: !root.textInputFocused && !root.modalDialogOpen
+        onActivated: listPage.focusSearch()
+    }
+
+    Shortcut {
+        sequences: ["J", "Down"]
+        enabled: !root.textInputFocused && !root.modalDialogOpen
+        onActivated: listPage.moveSelection(1)
+    }
+
+    Shortcut {
+        sequences: ["K", "Up"]
+        enabled: !root.textInputFocused && !root.modalDialogOpen
+        onActivated: listPage.moveSelection(-1)
+    }
+
+    Shortcut {
+        sequence: "R"
+        enabled: !root.textInputFocused && !root.modalDialogOpen
+        onActivated: listPage.triggerActiveMarkRead()
+    }
+
+    Shortcut {
+        sequence: "E"
+        enabled: !root.textInputFocused && !root.modalDialogOpen
+        onActivated: listPage.triggerActiveDone()
+    }
+
+    Shortcut {
+        sequence: "O"
+        enabled: !root.textInputFocused && !root.modalDialogOpen
+        onActivated: listPage.triggerActiveOpen(root.isWideLayout, false)
+    }
+
+    Shortcut {
+        sequences: ["Return", "Enter"]
+        enabled: !root.textInputFocused && !root.modalDialogOpen
+        onActivated: listPage.triggerActiveOpen(root.isWideLayout, true)
+    }
+
+    Shortcut {
+        sequence: "X"
+        enabled: !root.textInputFocused && !root.modalDialogOpen
+        onActivated: listPage.toggleActiveBatchSelect()
+    }
+
+    Shortcut {
+        sequence: "?"
+        enabled: !root.textInputFocused && !root.modalDialogOpen
+        onActivated: root.openShortcuts()
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        enabled: !root.modalDialogOpen
+        onActivated: {
+            if (root.multiSelectMode) {
+                root.multiSelectMode = false
+            } else if (listPage.isSearchFocused() || listPage.hasSearchText()) {
+                listPage.clearSearch()
+            } else if (!root.isWideLayout && pageStack.depth > 1) {
+                pageStack.pop()
+            }
+        }
+    }
+
+    // Reusable Collapsible Sidebar Section Header (NeoChat / Merkuro style)
+    component SidebarSectionHeader: QQC2.AbstractButton {
+        id: secBtn
+        property string titleText: ""
+        property bool expanded: true
+        signal toggleRequested()
+
+        Layout.fillWidth: true
+        Layout.topMargin: Kirigami.Units.largeSpacing - 1
+        Layout.bottomMargin: 2
+        implicitHeight: Math.round(Kirigami.Units.gridUnit * 1.4)
+        hoverEnabled: true
+        onClicked: toggleRequested()
+
+        background: Rectangle {
+            anchors {
+                fill: parent
+                leftMargin: Kirigami.Units.smallSpacing
+                rightMargin: Kirigami.Units.smallSpacing
+            }
+            radius: Kirigami.Units.cornerRadius
+            color: secBtn.hovered ? Qt.alpha(Kirigami.Theme.textColor, 0.05) : "transparent"
+        }
+
+        contentItem: RowLayout {
+            anchors {
+                fill: parent
+                leftMargin: Kirigami.Units.largeSpacing + 2
+                rightMargin: Kirigami.Units.largeSpacing
+            }
+            spacing: Kirigami.Units.smallSpacing
+
+            QQC2.Label {
+                Layout.fillWidth: true
+                text: secBtn.titleText
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                font.weight: Font.DemiBold
+                color: Kirigami.Theme.disabledTextColor
+                elide: Text.ElideRight
+            }
+
+            Kirigami.Icon {
+                source: secBtn.expanded ? "arrow-down" : "arrow-right"
+                implicitWidth: 12
+                implicitHeight: 12
+                isMask: true
+                color: Kirigami.Theme.disabledTextColor
+            }
+        }
+    }
+
+    // Persistent KDE Plasma 6 Left Navigation Sidebar with Unified Header Band
     globalDrawer: Kirigami.OverlayDrawer {
         id: sidebarDrawer
 
         edge: Qt.application.layoutDirection === Qt.RightToLeft ? Qt.RightEdge : Qt.LeftEdge
         modal: !root.isWideLayout
-        collapsible: true
-        collapsed: false
+        collapsible: false
         drawerOpen: root.isWideLayout
         width: Kirigami.Units.gridUnit * 14
         leftPadding: 0
@@ -125,35 +290,53 @@ Kirigami.ApplicationWindow {
         contentItem: ColumnLayout {
             spacing: 0
 
-            // Top App Brand Header
-            Item {
+            // Unified Kirigami.Theme.Header Band (eliminates stepped top seam with PageRow globalToolBar!)
+            Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: Kirigami.Units.gridUnit * 2.8
+                Layout.preferredHeight: Math.max(
+                    root.pageStack.globalToolBar.preferredHeight,
+                    Math.round(Kirigami.Units.gridUnit * 2.5)
+                )
+                Kirigami.Theme.colorSet: Kirigami.Theme.Header
+                Kirigami.Theme.inherit: false
+                color: Kirigami.Theme.backgroundColor
 
                 RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: Kirigami.Units.largeSpacing
-                    anchors.rightMargin: Kirigami.Units.largeSpacing
+                    anchors {
+                        fill: parent
+                        leftMargin: Kirigami.Units.largeSpacing
+                        rightMargin: Kirigami.Units.smallSpacing
+                    }
                     spacing: Kirigami.Units.smallSpacing + 2
 
                     Image {
                         source: "qrc:/qt/qml/io/forgecue/kde/data/icons/hicolor/scalable/apps/org.forgecue.kde.svg"
-                        sourceSize.width: 24
-                        sourceSize.height: 24
-                        Layout.preferredWidth: 24
-                        Layout.preferredHeight: 24
+                        sourceSize: Qt.size(22, 22)
+                        Layout.preferredWidth: 22
+                        Layout.preferredHeight: 22
                     }
 
                     Kirigami.Heading {
                         text: I18n.strings.appName
                         level: 3
+                        type: Kirigami.Heading.Primary
                         Layout.fillWidth: true
+                        elide: Text.ElideRight
                     }
 
                     Ui.BadgePill {
                         visible: Core.unreadCount > 0
                         text: String(Core.unreadCount)
                         active: true
+                    }
+
+                    QQC2.ToolButton {
+                        visible: root.isWideLayout
+                        icon.name: "sidebar-collapse-left"
+                        display: QQC2.AbstractButton.IconOnly
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: I18n.strings.toggleSidebar
+                        onClicked: sidebarDrawer.drawerOpen = false
                     }
                 }
             }
@@ -168,29 +351,25 @@ Kirigami.ApplicationWindow {
 
                 ColumnLayout {
                     width: parent.width
-                    spacing: 2
+                    spacing: 1
 
-                    // Section: Smart Views
-                    QQC2.Label {
-                        text: I18n.strings.smartViews
-                        font.pointSize: Kirigami.Theme.smallFont.pointSize
-                        font.bold: true
-                        color: Kirigami.Theme.disabledTextColor
-                        Layout.leftMargin: Kirigami.Units.largeSpacing
-                        Layout.topMargin: Kirigami.Units.largeSpacing
-                        Layout.bottomMargin: Kirigami.Units.smallSpacing / 2
+                    // Section 1: Smart Views
+                    SidebarSectionHeader {
+                        titleText: I18n.strings.smartViews
+                        expanded: root.smartViewsExpanded
+                        onToggleRequested: root.smartViewsExpanded = !root.smartViewsExpanded
                     }
 
                     Repeater {
-                        model: [
+                        model: root.smartViewsExpanded ? [
                             { id: "all", labelKey: "viewAll", icon: "mail-folder-inbox" },
-                            { id: "unread", labelKey: "viewUnread", icon: "mail-unread" },
+                            { id: "unread", labelKey: "viewUnread", icon: "mail-unread-symbolic" },
                             { id: "reviews", labelKey: "viewReviews", icon: "vcs-merge-request" },
                             { id: "mentions", labelKey: "viewMentions", icon: "im-user" },
-                            { id: "alerts", labelKey: "viewAlerts", icon: "dialog-warning-symbolic" },
+                            { id: "alerts", labelKey: "viewAlerts", icon: "error-symbolic" },
                             { id: "tasks", labelKey: "viewTasks", icon: "view-pim-tasks" },
-                            { id: "feeds", labelKey: "viewFeeds", icon: "application-rss+xml" }
-                        ]
+                            { id: "feeds", labelKey: "viewFeeds", icon: "feed-subscribe" }
+                        ] : []
 
                         delegate: Delegates.RoundedItemDelegate {
                             required property var modelData
@@ -206,6 +385,8 @@ Kirigami.ApplicationWindow {
                             Layout.fillWidth: true
                             Layout.leftMargin: Kirigami.Units.smallSpacing
                             Layout.rightMargin: Kirigami.Units.smallSpacing
+                            topPadding: 3
+                            bottomPadding: 3
                             highlighted: isCurrent
 
                             onClicked: {
@@ -223,14 +404,15 @@ Kirigami.ApplicationWindow {
                                     implicitWidth: Kirigami.Units.iconSizes.small
                                     implicitHeight: Kirigami.Units.iconSizes.small
                                     isMask: true
-                                    color: highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                    color: isCurrent ? Kirigami.Theme.linkColor : Kirigami.Theme.textColor
                                 }
 
                                 QQC2.Label {
                                     Layout.fillWidth: true
                                     text: I18n.strings[modelData.labelKey] || modelData.id
+                                    font.weight: isCurrent ? Font.DemiBold : Font.Normal
                                     elide: Text.ElideRight
-                                    color: highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                    color: Kirigami.Theme.textColor
                                 }
 
                                 Ui.BadgePill {
@@ -243,20 +425,16 @@ Kirigami.ApplicationWindow {
                         }
                     }
 
-                    // Section: Accounts
-                    QQC2.Label {
+                    // Section 2: Accounts
+                    SidebarSectionHeader {
                         visible: Core.accounts.count > 0
-                        text: I18n.strings.accounts
-                        font.pointSize: Kirigami.Theme.smallFont.pointSize
-                        font.bold: true
-                        color: Kirigami.Theme.disabledTextColor
-                        Layout.leftMargin: Kirigami.Units.largeSpacing
-                        Layout.topMargin: Kirigami.Units.largeSpacing
-                        Layout.bottomMargin: Kirigami.Units.smallSpacing / 2
+                        titleText: I18n.strings.accounts
+                        expanded: root.accountsExpanded
+                        onToggleRequested: root.accountsExpanded = !root.accountsExpanded
                     }
 
                     Repeater {
-                        model: Core.accounts
+                        model: root.accountsExpanded ? Core.accounts : null
 
                         delegate: Delegates.RoundedItemDelegate {
                             required property var model
@@ -265,6 +443,8 @@ Kirigami.ApplicationWindow {
                             Layout.fillWidth: true
                             Layout.leftMargin: Kirigami.Units.smallSpacing
                             Layout.rightMargin: Kirigami.Units.smallSpacing
+                            topPadding: 3
+                            bottomPadding: 3
                             highlighted: isCurrent
 
                             onClicked: {
@@ -275,7 +455,7 @@ Kirigami.ApplicationWindow {
                             }
 
                             contentItem: RowLayout {
-                                spacing: Kirigami.Units.smallSpacing
+                                spacing: Kirigami.Units.smallSpacing + 1
 
                                 Components.Avatar {
                                     name: model.displayName || model.login || model.platform
@@ -293,7 +473,7 @@ Kirigami.ApplicationWindow {
                                         text: model.login || model.platform
                                         elide: Text.ElideRight
                                         font.weight: isCurrent ? Font.DemiBold : Font.Normal
-                                        color: highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                        color: Kirigami.Theme.textColor
                                     }
 
                                     QQC2.Label {
@@ -301,15 +481,13 @@ Kirigami.ApplicationWindow {
                                         text: model.platform
                                         font: Kirigami.Theme.smallFont
                                         elide: Text.ElideRight
-                                        color: highlighted
-                                            ? Qt.alpha(Kirigami.Theme.highlightedTextColor, 0.85)
-                                            : Kirigami.Theme.disabledTextColor
+                                        color: Kirigami.Theme.disabledTextColor
                                     }
                                 }
 
                                 Kirigami.Icon {
                                     visible: model.hasError || model.ssoRequired
-                                    source: "dialog-error-symbolic"
+                                    source: "error-symbolic"
                                     implicitWidth: Kirigami.Units.iconSizes.small
                                     implicitHeight: Kirigami.Units.iconSizes.small
                                     color: Kirigami.Theme.negativeTextColor
@@ -325,20 +503,16 @@ Kirigami.ApplicationWindow {
                         }
                     }
 
-                    // Section: Repositories & Sources (top 6)
-                    QQC2.Label {
+                    // Section 3: Repositories & Sources (top 6)
+                    SidebarSectionHeader {
                         visible: Core.containers.count > 0
-                        text: I18n.strings.sources
-                        font.pointSize: Kirigami.Theme.smallFont.pointSize
-                        font.bold: true
-                        color: Kirigami.Theme.disabledTextColor
-                        Layout.leftMargin: Kirigami.Units.largeSpacing
-                        Layout.topMargin: Kirigami.Units.largeSpacing
-                        Layout.bottomMargin: Kirigami.Units.smallSpacing / 2
+                        titleText: I18n.strings.sources
+                        expanded: root.sourcesExpanded
+                        onToggleRequested: root.sourcesExpanded = !root.sourcesExpanded
                     }
 
                     Repeater {
-                        model: Core.containers
+                        model: root.sourcesExpanded ? Core.containers : null
 
                         delegate: Delegates.RoundedItemDelegate {
                             required property int index
@@ -349,6 +523,8 @@ Kirigami.ApplicationWindow {
                             Layout.fillWidth: true
                             Layout.leftMargin: Kirigami.Units.smallSpacing
                             Layout.rightMargin: Kirigami.Units.smallSpacing
+                            topPadding: 3
+                            bottomPadding: 3
                             highlighted: isCurrent
 
                             onClicked: {
@@ -359,24 +535,25 @@ Kirigami.ApplicationWindow {
                             }
 
                             contentItem: RowLayout {
-                                spacing: Kirigami.Units.smallSpacing
+                                spacing: Kirigami.Units.smallSpacing + 1
 
                                 Kirigami.Icon {
                                     source: model.containerKind === "feed"
-                                        ? "application-rss+xml"
-                                        : (model.containerKind === "application" ? "notifications" : "folder-code")
+                                        ? "feed-subscribe"
+                                        : (model.containerKind === "application" ? "notifications-symbolic" : "folder-git")
                                     implicitWidth: Kirigami.Units.iconSizes.small
                                     implicitHeight: Kirigami.Units.iconSizes.small
                                     isMask: true
-                                    color: highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.disabledTextColor
+                                    color: isCurrent ? Kirigami.Theme.linkColor : Kirigami.Theme.disabledTextColor
                                 }
 
                                 QQC2.Label {
                                     Layout.fillWidth: true
                                     text: model.displayName || model.fullName
-                                    font: Kirigami.Theme.smallFont
+                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                    font.weight: isCurrent ? Font.DemiBold : Font.Normal
                                     elide: Text.ElideRight
-                                    color: highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                    color: Kirigami.Theme.textColor
                                 }
 
                                 Ui.BadgePill {
@@ -394,7 +571,7 @@ Kirigami.ApplicationWindow {
 
             Kirigami.Separator { Layout.fillWidth: true }
 
-            // Bottom Actions: Add Account + Settings (Ctrl+,)
+            // Clean KDE HIG Sidebar Footer (real Unicode ellipses, ZERO "(Ctrl+,)" text!)
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.margins: Kirigami.Units.smallSpacing
@@ -402,8 +579,10 @@ Kirigami.ApplicationWindow {
 
                 Delegates.RoundedItemDelegate {
                     Layout.fillWidth: true
-                    text: I18n.strings.addAccount
+                    text: I18n.strings.addAccountEllipsis
                     icon.name: "list-add"
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: I18n.strings.addAccountTooltip
                     onClicked: {
                         if (sidebarDrawer.modal) sidebarDrawer.close()
                         root.openAddAccount()
@@ -412,8 +591,10 @@ Kirigami.ApplicationWindow {
 
                 Delegates.RoundedItemDelegate {
                     Layout.fillWidth: true
-                    text: I18n.strings.settings + " (Ctrl+,)"
+                    text: I18n.strings.settingsEllipsis
                     icon.name: "configure"
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: I18n.strings.settingsTooltip
                     onClicked: {
                         if (sidebarDrawer.modal) sidebarDrawer.close()
                         root.openSettings()
@@ -427,6 +608,8 @@ Kirigami.ApplicationWindow {
     NotificationListPage {
         id: listPage
         visible: false
+        multiSelectMode: root.multiSelectMode
+        compactDensity: Core.compactDensity
         onOpenDetailRequested: {
             if (!root.isWideLayout) {
                 if (pageStack.depth < 2) {
@@ -437,8 +620,14 @@ Kirigami.ApplicationWindow {
         }
         onAddAccountRequested: root.openAddAccount()
         onSettingsRequested: root.openSettingsModule("accounts")
+        onToggleMultiSelectRequested: root.multiSelectMode = !root.multiSelectMode
+        onToggleCompactDensityRequested: Core.compactDensity = !Core.compactDensity
+        onOpenShortcutsRequested: root.openShortcuts()
         onDeleteMessageRequested: (accountId, notificationId, title) => {
             root.requestDeleteMessage(accountId, notificationId, title)
+        }
+        onBatchDeleteRequested: (items) => {
+            root.requestBatchDelete(items)
         }
     }
 
@@ -451,19 +640,24 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    // Modern KF6 Settings.ConfigurationView
+    // Modern KF6 Settings.ConfigurationView (880x620 Plasma 6 System Settings proportions)
     SettingsDialog {
         id: settingsView
         window: root
         onAddAccountRequested: root.openAddAccount()
     }
 
-    // Add Account Dialog (15 categorized providers)
+    // Sleek 2-Pane Add Account Dialog (15 categorized providers)
     AddAccountDialog {
         id: addAccountDialog
     }
 
-    // Destructive Gotify Remote Message Delete Confirmation (Cancel is default!)
+    // Keyboard Triage Reference Dialog
+    Ui.ShortcutsDialog {
+        id: shortcutsDialog
+    }
+
+    // Destructive Single Gotify Remote Message Delete Confirmation (Cancel is default!)
     Kirigami.PromptDialog {
         id: deleteMessageDialog
         title: I18n.strings.deleteConfirmTitle
@@ -478,6 +672,25 @@ Kirigami.ApplicationWindow {
                 onTriggered: {
                     Core.markAsDone(root.pendingDeleteAccountId, root.pendingDeleteNotificationId)
                     deleteMessageDialog.close()
+                }
+            }
+        ]
+    }
+
+    // Destructive Batch Gotify Delete Confirmation (Cancel is default!)
+    Kirigami.PromptDialog {
+        id: batchDeleteDialog
+        title: I18n.strings.batchDeleteConfirmTitle
+        subtitle: I18n.strings.batchDeleteConfirmBody
+        standardButtons: Kirigami.Dialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                text: I18n.strings.deleteMessage
+                icon.name: "edit-delete"
+                onTriggered: {
+                    Core.markBatchAsDone(root.pendingBatchDeleteItems)
+                    listPage.clearBatchSelection()
+                    batchDeleteDialog.close()
                 }
             }
         ]

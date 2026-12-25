@@ -46,6 +46,8 @@ class CoreBridge : public QObject {
     Q_PROPERTY(int urgentUnreadCount READ urgentUnreadCount NOTIFY snapshotUpdated)
     Q_PROPERTY(int failedAccountCount READ failedAccountCount NOTIFY snapshotUpdated)
     Q_PROPERTY(QString lastSyncAtIso READ lastSyncAtIso NOTIFY snapshotUpdated)
+    Q_PROPERTY(QString lastSyncRelativeTime READ lastSyncRelativeTime NOTIFY snapshotUpdated)
+    Q_PROPERTY(bool compactDensity READ compactDensity WRITE setCompactDensity NOTIFY compactDensityChanged)
     Q_PROPERTY(QString globalError READ globalError NOTIFY snapshotUpdated)
     Q_PROPERTY(bool hasSsoError READ hasSsoError NOTIFY snapshotUpdated)
     Q_PROPERTY(QString actionFailureMessage READ actionFailureMessage NOTIFY snapshotUpdated)
@@ -110,6 +112,9 @@ public:
     int urgentUnreadCount() const { return m_urgentUnreadCount; }
     int failedAccountCount() const { return m_failedAccountCount; }
     QString lastSyncAtIso() const { return m_lastSyncAtIso; }
+    QString lastSyncRelativeTime() const;
+    bool compactDensity() const { return m_compactDensity; }
+    void setCompactDensity(bool compact);
     QString globalError() const { return m_globalError; }
     bool hasSsoError() const { return m_hasSsoError; }
     QString actionFailureMessage() const { return m_actionFailureMessage; }
@@ -172,6 +177,8 @@ public:
     // Notification actions
     Q_INVOKABLE void markAsRead(const QString &accountId, const QString &notificationId);
     Q_INVOKABLE void markAsDone(const QString &accountId, const QString &notificationId);
+    Q_INVOKABLE void markBatchAsRead(const QVariantList &items);
+    Q_INVOKABLE void markBatchAsDone(const QVariantList &items);
     Q_INVOKABLE void resolveNotification(const QString &accountId, const QString &notificationId);
     Q_INVOKABLE void unsubscribeNotification(const QString &accountId, const QString &notificationId);
     Q_INVOKABLE void openNotification(const QString &accountId, const QString &notificationId);
@@ -236,6 +243,7 @@ Q_SIGNALS:
     void accountBusyChanged();
     void deviceFlowChanged();
     void ghCliChanged();
+    void compactDensityChanged();
 
     void engineStarted();
     void engineStopped();
@@ -314,6 +322,8 @@ private:
     int m_urgentUnreadCount = 0;
     int m_failedAccountCount = 0;
     QString m_lastSyncAtIso;
+    bool m_compactDensity = false;
+    bool m_inMemoryStorage = false;
     QString m_globalError;
     bool m_hasSsoError = false;
     QString m_actionFailureMessage;

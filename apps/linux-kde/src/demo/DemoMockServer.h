@@ -34,7 +34,12 @@ private:
         QByteArray body;
     };
 
-    HttpResponse routeRequest(const QByteArray &method, const QByteArray &target) const;
+    HttpResponse routeRequest(
+        const QByteArray &method,
+        const QByteArray &target,
+        const QByteArray &body
+    ) const;
+    QJsonObject buildGitHubGraphQlResponse(const QByteArray &body) const;
     QByteArray isoMinutesAgo(int minutes) const;
     qint64 epochMsMinutesAgo(int minutes) const;
 

@@ -5,13 +5,32 @@ import org.kde.kirigami as Kirigami
 import org.kde.kirigamiaddons.components as Components
 import org.kde.kirigamiaddons.formcard as FormCard
 import org.kde.kirigamiaddons.settings as Settings
+import "components" as Ui
 
 Settings.ConfigurationView {
     id: configView
 
     signal addAccountRequested()
 
+    // Balanced Plasma 6 System Settings FormCard width (612px inside 646px right pane)
+    readonly property real cardMaxWidth: Kirigami.Units.gridUnit * 34
+
     title: I18n.strings.settings
+
+    function openSized(defaultModule) {
+        configView.open(defaultModule || "general")
+        if (configView.configViewItem) {
+            configView.configViewItem.minimumWidth = 720
+            configView.configViewItem.minimumHeight = 520
+            configView.configViewItem.width = 880
+            configView.configViewItem.height = 620
+            Qt.callLater(function() {
+                if (configView.configViewItem && configView.configViewItem.contentItem) {
+                    configView.configViewItem.contentItem.forceActiveFocus()
+                }
+            })
+        }
+    }
 
     function cloneConfig() {
         return JSON.parse(JSON.stringify(Core.config))
@@ -24,6 +43,7 @@ Settings.ConfigurationView {
         Core.updateConfig(cfg)
     }
 
+    // 100% Verified Monochrome Breeze Module Icons
     modules: [
         Settings.ConfigurationModule {
             moduleId: "general"
@@ -34,7 +54,7 @@ Settings.ConfigurationView {
         Settings.ConfigurationModule {
             moduleId: "notifications"
             text: I18n.strings.settingsNotifications
-            icon.name: "notifications"
+            icon.name: "notifications-symbolic"
             page: () => notificationsPageComp
         },
         Settings.ConfigurationModule {
@@ -52,13 +72,13 @@ Settings.ConfigurationView {
         Settings.ConfigurationModule {
             moduleId: "advanced"
             text: I18n.strings.settingsAdvanced
-            icon.name: "applications-system"
+            icon.name: "drive-harddisk-symbolic"
             page: () => advancedPageComp
         },
         Settings.ConfigurationModule {
             moduleId: "about"
             text: "About ForgeCue"
-            icon.name: "help-about"
+            icon.name: "help-about-symbolic"
             category: "About"
             page: () => Qt.createComponent("org.kde.kirigamiaddons.formcard", "AboutPage")
         }
@@ -71,23 +91,143 @@ Settings.ConfigurationView {
 
             FormCard.FormHeader {
                 title: I18n.strings.appearance
+                maximumWidth: configView.cardMaxWidth
             }
 
             FormCard.FormCard {
-                FormCard.FormComboBoxDelegate {
-                    text: I18n.strings.theme
-                    model: [I18n.strings.themeSystem, I18n.strings.themeLight, I18n.strings.themeDark]
-                    currentIndex: {
+                maximumWidth: configView.cardMaxWidth
+
+                // Color Scheme Selector (FormRadioSelectorDelegate)
+                FormCard.AbstractFormDelegate {
+                    background: null
+                    bottomPadding: 0
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.mediumSpacing + 2
+
+                        Kirigami.Icon {
+                            source: "color-mode-black-white-symbolic"
+                            implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                            implicitHeight: Kirigami.Units.iconSizes.smallMedium
+                            isMask: true
+                        }
+
+                        QQC2.Label {
+                            text: I18n.strings.theme
+                            Layout.fillWidth: true
+                            color: Kirigami.Theme.textColor
+                        }
+                    }
+                }
+
+                FormCard.FormRadioSelectorDelegate {
+                    consistentWidth: true
+                    topPadding: Kirigami.Units.smallSpacing
+                    selectedIndex: {
                         const t = (Core.config.ui && Core.config.ui.theme) ? Core.config.ui.theme : "SYSTEM"
                         if (t.indexOf("LIGHT") === 0) return 1
                         if (t.indexOf("DARK") === 0) return 2
                         return 0
                     }
-                    onActivated: (idx) => {
-                        const themes = ["SYSTEM", "LIGHT", "DARK"]
-                        const chosen = themes[idx] || "SYSTEM"
-                        configView.updateSectionField("ui", "theme", chosen)
-                        ThemeCtrl.applyTheme(chosen)
+                    actions: [
+                        Kirigami.Action {
+                            text: I18n.strings.themeSystem
+                            icon.name: "preferences-system-symbolic"
+                            checkable: true
+                            checked: {
+                                const t = (Core.config.ui && Core.config.ui.theme) ? Core.config.ui.theme : "SYSTEM"
+                                return t.indexOf("LIGHT") !== 0 && t.indexOf("DARK") !== 0
+                            }
+                            onTriggered: {
+                                configView.updateSectionField("ui", "theme", "SYSTEM")
+                                ThemeCtrl.applyTheme("SYSTEM")
+                            }
+                        },
+                        Kirigami.Action {
+                            text: I18n.strings.themeLight
+                            icon.name: "brightness-high"
+                            checkable: true
+                            checked: Boolean(Core.config.ui && Core.config.ui.theme && Core.config.ui.theme.indexOf("LIGHT") === 0)
+                            onTriggered: {
+                                configView.updateSectionField("ui", "theme", "LIGHT")
+                                ThemeCtrl.applyTheme("LIGHT")
+                            }
+                        },
+                        Kirigami.Action {
+                            text: I18n.strings.themeDark
+                            icon.name: "brightness-low"
+                            checkable: true
+                            checked: Boolean(Core.config.ui && Core.config.ui.theme && Core.config.ui.theme.indexOf("DARK") === 0)
+                            onTriggered: {
+                                configView.updateSectionField("ui", "theme", "DARK")
+                                ThemeCtrl.applyTheme("DARK")
+                            }
+                        }
+                    ]
+                }
+
+                FormCard.FormDelegateSeparator {}
+
+                // Inbox Density Selector (Bidirectionally synced with StatusBar!)
+                FormCard.AbstractFormDelegate {
+                    background: null
+                    bottomPadding: 0
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.mediumSpacing + 2
+
+                        Kirigami.Icon {
+                            source: "view-list-details"
+                            implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                            implicitHeight: Kirigami.Units.iconSizes.smallMedium
+                            isMask: true
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+
+                            QQC2.Label {
+                                text: I18n.strings.density
+                                color: Kirigami.Theme.textColor
+                            }
+
+                            QQC2.Label {
+                                text: I18n.strings.densityDesc
+                                font: Kirigami.Theme.smallFont
+                                color: Kirigami.Theme.disabledTextColor
+                                wrapMode: Text.Wrap
+                                Layout.fillWidth: true
+                            }
+                        }
+                    }
+                }
+
+                Loader {
+                    Layout.fillWidth: true
+                    property int syncRev: Core.compactDensity ? 1 : 0
+                    sourceComponent: FormCard.FormRadioSelectorDelegate {
+                        consistentWidth: true
+                        topPadding: Kirigami.Units.smallSpacing
+                        selectedIndex: Core.compactDensity ? 1 : 0
+                        actions: [
+                            Kirigami.Action {
+                                text: I18n.strings.densityComfortable
+                                icon.name: "view-list-details"
+                                checkable: true
+                                checked: !Core.compactDensity
+                                onTriggered: Core.compactDensity = false
+                            },
+                            Kirigami.Action {
+                                text: I18n.strings.densityCompact
+                                icon.name: "view-list-text"
+                                checkable: true
+                                checked: Core.compactDensity
+                                onTriggered: Core.compactDensity = true
+                            }
+                        ]
+                    }
+                    onSyncRevChanged: {
+                        active = false
+                        active = true
                     }
                 }
 
@@ -95,6 +235,8 @@ Settings.ConfigurationView {
 
                 FormCard.FormComboBoxDelegate {
                     text: I18n.strings.language
+                    description: I18n.strings.languageDesc
+                    icon.name: "languages"
                     model: ["System Default", "English (en)", "简体中文 (zh-Hans)"]
                     currentIndex: {
                         const l = (Core.config.ui && Core.config.ui.language) ? Core.config.ui.language : ""
@@ -116,13 +258,17 @@ Settings.ConfigurationView {
 
             FormCard.FormHeader {
                 title: I18n.strings.syncBehavior
+                maximumWidth: configView.cardMaxWidth
             }
 
             FormCard.FormCard {
+                maximumWidth: configView.cardMaxWidth
+
                 FormCard.FormSpinBoxDelegate {
                     label: I18n.strings.fetchInterval
                     from: 1
                     to: 60
+                    textFromValue: (v) => v + " min"
                     value: Math.max(1, Math.round(((Core.config.settings && Core.config.settings.fetchIntervalMs) || 60000) / 60000))
                     onValueChanged: {
                         const targetMs = value * 60000
@@ -137,6 +283,8 @@ Settings.ConfigurationView {
 
                 FormCard.FormSwitchDelegate {
                     text: I18n.strings.detailedNotifications
+                    description: I18n.strings.detailedNotificationsDesc
+                    icon.name: "run-build"
                     checked: Core.config.settings ? Boolean(Core.config.settings.detailedNotifications) : true
                     onToggled: configView.updateSectionField("settings", "detailedNotifications", checked)
                 }
@@ -145,6 +293,8 @@ Settings.ConfigurationView {
 
                 FormCard.FormSwitchDelegate {
                     text: I18n.strings.participatingOnly
+                    description: I18n.strings.participatingOnlyDesc
+                    icon.name: "im-user"
                     checked: Core.config.settings ? Boolean(Core.config.settings.participating) : false
                     onToggled: configView.updateSectionField("settings", "participating", checked)
                 }
@@ -153,6 +303,8 @@ Settings.ConfigurationView {
 
                 FormCard.FormSwitchDelegate {
                     text: I18n.strings.fetchRead
+                    description: I18n.strings.fetchReadDesc
+                    icon.name: "mail-mark-read"
                     checked: Core.config.settings ? Boolean(Core.config.settings.fetchReadNotifications) : false
                     onToggled: configView.updateSectionField("settings", "fetchReadNotifications", checked)
                 }
@@ -161,6 +313,8 @@ Settings.ConfigurationView {
 
                 FormCard.FormSwitchDelegate {
                     text: I18n.strings.markDoneOnOpen
+                    description: I18n.strings.markDoneOnOpenDesc
+                    icon.name: "external-link-symbolic"
                     checked: Core.config.settings ? Boolean(Core.config.settings.markAsDoneOnOpen) : false
                     onToggled: configView.updateSectionField("settings", "markAsDoneOnOpen", checked)
                 }
@@ -169,6 +323,8 @@ Settings.ConfigurationView {
 
                 FormCard.FormSwitchDelegate {
                     text: I18n.strings.delayState
+                    description: I18n.strings.delayStateDesc
+                    icon.name: "clock"
                     checked: Core.config.settings ? Boolean(Core.config.settings.delayNotificationState) : false
                     onToggled: configView.updateSectionField("settings", "delayNotificationState", checked)
                 }
@@ -183,12 +339,16 @@ Settings.ConfigurationView {
 
             FormCard.FormHeader {
                 title: I18n.strings.desktopAlerts
+                maximumWidth: configView.cardMaxWidth
             }
 
             FormCard.FormCard {
+                maximumWidth: configView.cardMaxWidth
+
                 FormCard.FormSwitchDelegate {
                     text: I18n.strings.showOsNotifications
-                    description: "Deliver native Plasma desktop notifications via KNotification with Open and Mark Read actions."
+                    description: I18n.strings.showOsNotificationsDesc
+                    icon.name: "notifications-symbolic"
                     checked: Core.config.platform ? Boolean(Core.config.platform.showNotifications) : true
                     onToggled: configView.updateSectionField("platform", "showNotifications", checked)
                 }
@@ -197,6 +357,8 @@ Settings.ConfigurationView {
 
                 FormCard.FormSwitchDelegate {
                     text: I18n.strings.playSound
+                    description: I18n.strings.playSoundDesc
+                    icon.name: "audio-volume-high"
                     checked: Core.config.platform ? Boolean(Core.config.platform.playSound) : true
                     onToggled: configView.updateSectionField("platform", "playSound", checked)
                 }
@@ -205,7 +367,8 @@ Settings.ConfigurationView {
 
                 FormCard.FormSwitchDelegate {
                     text: I18n.strings.showTrayCount
-                    description: "Keep the Plasma StatusNotifierItem active when unread notifications exist."
+                    description: I18n.strings.showTrayCountDesc
+                    icon.name: "mail-folder-inbox"
                     checked: Core.config.platform ? Boolean(Core.config.platform.useUnreadActiveIcon) : true
                     onToggled: configView.updateSectionField("platform", "useUnreadActiveIcon", checked)
                 }
@@ -213,7 +376,7 @@ Settings.ConfigurationView {
         }
     }
 
-    // ---- 3. Filters Module (with core search token validation) ----
+    // ---- 3. Filters Module (with core search token validation & removable Kirigami.Chips) ----
     readonly property Component filtersPageComp: Component {
         FormCard.FormCardPage {
             id: filtersPage
@@ -247,12 +410,16 @@ Settings.ConfigurationView {
 
             FormCard.FormHeader {
                 title: I18n.strings.settingsFilters
+                maximumWidth: configView.cardMaxWidth
             }
 
             FormCard.FormCard {
+                maximumWidth: configView.cardMaxWidth
+
                 FormCard.FormSwitchDelegate {
                     text: I18n.strings.hideBots
-                    description: "Exclude bot-authored threads while preserving system alerts and push relays."
+                    description: I18n.strings.hideBotsDesc
+                    icon.name: "im-user"
                     checked: Core.config.filters ? Boolean(Core.config.filters.hideBots) : false
                     onToggled: configView.updateSectionField("filters", "hideBots", checked)
                 }
@@ -260,7 +427,9 @@ Settings.ConfigurationView {
 
             Kirigami.InlineMessage {
                 Layout.fillWidth: true
-                Layout.margins: Kirigami.Units.largeSpacing
+                Layout.maximumWidth: configView.cardMaxWidth
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: Kirigami.Units.largeSpacing
                 visible: filtersPage.tokenError.length > 0
                 type: Kirigami.MessageType.Error
                 text: filtersPage.tokenError
@@ -268,9 +437,12 @@ Settings.ConfigurationView {
 
             FormCard.FormHeader {
                 title: I18n.strings.includeTokens
+                maximumWidth: configView.cardMaxWidth
             }
 
             FormCard.FormCard {
+                maximumWidth: configView.cardMaxWidth
+
                 FormCard.FormTextFieldDelegate {
                     id: includeTokenField
                     label: I18n.strings.includeTokens
@@ -280,35 +452,50 @@ Settings.ConfigurationView {
                             text = ""
                         }
                     }
-                }
-
-                FormCard.FormButtonDelegate {
-                    text: I18n.strings.addToken
-                    icon.name: "list-add"
-                    onClicked: {
-                        if (filtersPage.addToken("includeSearchTokens", includeTokenField.text)) {
-                            includeTokenField.text = ""
+                    trailing: QQC2.Button {
+                        text: I18n.strings.addToken
+                        icon.name: "list-add"
+                        enabled: includeTokenField.text.trim().length > 0
+                        onClicked: {
+                            if (filtersPage.addToken("includeSearchTokens", includeTokenField.text)) {
+                                includeTokenField.text = ""
+                            }
                         }
                     }
                 }
 
-                Repeater {
-                    model: (Core.config.filters && Core.config.filters.includeSearchTokens) || []
+                FormCard.AbstractFormDelegate {
+                    visible: Boolean(Core.config.filters
+                        && Core.config.filters.includeSearchTokens
+                        && Core.config.filters.includeSearchTokens.length > 0)
+                    background: null
+                    topPadding: 0
+                    contentItem: Flow {
+                        spacing: Kirigami.Units.smallSpacing
 
-                    delegate: FormCard.FormButtonDelegate {
-                        required property string modelData
-                        text: modelData
-                        icon.name: "edit-delete"
-                        onClicked: filtersPage.removeToken("includeSearchTokens", modelData)
+                        Repeater {
+                            model: (Core.config.filters && Core.config.filters.includeSearchTokens) || []
+
+                            delegate: Kirigami.Chip {
+                                required property string modelData
+                                text: modelData
+                                checkable: false
+                                closable: true
+                                onRemoved: filtersPage.removeToken("includeSearchTokens", modelData)
+                            }
+                        }
                     }
                 }
             }
 
             FormCard.FormHeader {
                 title: I18n.strings.excludeTokens
+                maximumWidth: configView.cardMaxWidth
             }
 
             FormCard.FormCard {
+                maximumWidth: configView.cardMaxWidth
+
                 FormCard.FormTextFieldDelegate {
                     id: excludeTokenField
                     label: I18n.strings.excludeTokens
@@ -318,26 +505,38 @@ Settings.ConfigurationView {
                             text = ""
                         }
                     }
-                }
-
-                FormCard.FormButtonDelegate {
-                    text: I18n.strings.addToken
-                    icon.name: "list-add"
-                    onClicked: {
-                        if (filtersPage.addToken("excludeSearchTokens", excludeTokenField.text)) {
-                            excludeTokenField.text = ""
+                    trailing: QQC2.Button {
+                        text: I18n.strings.addToken
+                        icon.name: "list-add"
+                        enabled: excludeTokenField.text.trim().length > 0
+                        onClicked: {
+                            if (filtersPage.addToken("excludeSearchTokens", excludeTokenField.text)) {
+                                excludeTokenField.text = ""
+                            }
                         }
                     }
                 }
 
-                Repeater {
-                    model: (Core.config.filters && Core.config.filters.excludeSearchTokens) || []
+                FormCard.AbstractFormDelegate {
+                    visible: Boolean(Core.config.filters
+                        && Core.config.filters.excludeSearchTokens
+                        && Core.config.filters.excludeSearchTokens.length > 0)
+                    background: null
+                    topPadding: 0
+                    contentItem: Flow {
+                        spacing: Kirigami.Units.smallSpacing
 
-                    delegate: FormCard.FormButtonDelegate {
-                        required property string modelData
-                        text: modelData
-                        icon.name: "edit-delete"
-                        onClicked: filtersPage.removeToken("excludeSearchTokens", modelData)
+                        Repeater {
+                            model: (Core.config.filters && Core.config.filters.excludeSearchTokens) || []
+
+                            delegate: Kirigami.Chip {
+                                required property string modelData
+                                text: modelData
+                                checkable: false
+                                closable: true
+                                onRemoved: filtersPage.removeToken("excludeSearchTokens", modelData)
+                            }
+                        }
                     }
                 }
             }
@@ -351,11 +550,14 @@ Settings.ConfigurationView {
 
             FormCard.FormHeader {
                 title: I18n.strings.accounts
+                maximumWidth: configView.cardMaxWidth
             }
 
             FormCard.FormCard {
+                maximumWidth: configView.cardMaxWidth
+
                 FormCard.FormButtonDelegate {
-                    text: I18n.strings.addAccount
+                    text: I18n.strings.addAccountEllipsis
                     icon.name: "list-add"
                     onClicked: configView.addAccountRequested()
                 }
@@ -370,19 +572,35 @@ Settings.ConfigurationView {
                     spacing: 0
 
                     FormCard.FormHeader {
-                        title: (model.login || model.platform) + " (" + model.platform + ")"
+                        title: (model.login || model.platform) + " · " + model.platform
+                        maximumWidth: configView.cardMaxWidth
                     }
 
                     FormCard.FormCard {
+                        maximumWidth: configView.cardMaxWidth
+
                         FormCard.FormTextDelegate {
-                            text: "Connection"
-                            description: model.hostname + " · " + model.method + (model.isPrimary ? " · Primary" : "")
+                            text: model.login || model.platform
+                            description: model.hostname + " · " + model.method
+                            leading: Components.Avatar {
+                                name: model.displayName || model.login || model.platform
+                                source: model.avatarUrl || ""
+                                implicitWidth: Kirigami.Units.iconSizes.medium
+                                implicitHeight: Kirigami.Units.iconSizes.medium
+                            }
+                            trailing: Ui.StatusChip {
+                                visible: Boolean(model.isPrimary || model.hasError || model.ssoRequired)
+                                text: model.ssoRequired ? "SSO Required" : (model.hasError ? "Error" : "Primary")
+                                tone: (model.hasError || model.ssoRequired) ? "negative" : "accent"
+                                subtle: true
+                            }
                         }
 
                         FormCard.FormDelegateSeparator {}
 
                         FormCard.FormSwitchDelegate {
                             text: "Include in Unread Badge"
+                            icon.name: "mail-unread-symbolic"
                             checked: Boolean(model.includeInBadge)
                             onToggled: Core.setAccountDeliveryPolicy(
                                 model.id,
@@ -396,6 +614,7 @@ Settings.ConfigurationView {
 
                         FormCard.FormSwitchDelegate {
                             text: "Deliver Plasma Desktop Notifications"
+                            icon.name: "notifications-symbolic"
                             checked: Boolean(model.notifyOs)
                             onToggled: Core.setAccountDeliveryPolicy(
                                 model.id,
@@ -427,7 +646,7 @@ Settings.ConfigurationView {
 
                         FormCard.FormButtonDelegate {
                             text: "Open Web Notifications"
-                            icon.name: "internet-web-browser"
+                            icon.name: "external-link-symbolic"
                             onClicked: {
                                 const urls = Core.accountWebUrls(model.id)
                                 if (urls && urls.notifications) {
@@ -438,7 +657,7 @@ Settings.ConfigurationView {
 
                         FormCard.FormButtonDelegate {
                             text: "Refresh Account Metadata"
-                            icon.name: "view-refresh"
+                            icon.name: "view-refresh-symbolic"
                             onClicked: Core.refreshAccountMetadata(model.id)
                         }
 
@@ -453,7 +672,7 @@ Settings.ConfigurationView {
         }
     }
 
-    // ---- 5. Advanced Module ----
+    // ---- 5. Data & Storage (Advanced) Module ----
     readonly property Component advancedPageComp: Component {
         FormCard.FormCardPage {
             id: advPage
@@ -464,12 +683,31 @@ Settings.ConfigurationView {
 
             FormCard.FormHeader {
                 title: I18n.strings.configFile
+                maximumWidth: configView.cardMaxWidth
             }
 
             FormCard.FormCard {
-                FormCard.FormTextDelegate {
-                    text: I18n.strings.configPathLabel
-                    description: Core.configPath || "(in-memory session)"
+                maximumWidth: configView.cardMaxWidth
+
+                FormCard.AbstractFormDelegate {
+                    background: null
+                    contentItem: ColumnLayout {
+                        spacing: 2
+
+                        QQC2.Label {
+                            text: I18n.strings.configPathLabel
+                            color: Kirigami.Theme.textColor
+                        }
+
+                        Kirigami.SelectableLabel {
+                            Layout.fillWidth: true
+                            text: Core.configPath || "(in-memory session)"
+                            font.family: Kirigami.Theme.fixedWidthFont.family
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize
+                            color: Kirigami.Theme.disabledTextColor
+                            wrapMode: Text.WrapAnywhere
+                        }
+                    }
                 }
 
                 FormCard.FormDelegateSeparator {}
@@ -492,19 +730,20 @@ Settings.ConfigurationView {
                     id: gitifyPathField
                     label: I18n.strings.importGitify
                     placeholderText: "/path/to/gitify/config.json"
-                }
-
-                FormCard.FormButtonDelegate {
-                    text: I18n.strings.importGitify
-                    icon.name: "document-import"
-                    enabled: gitifyPathField.text.trim().length > 0
-                    onClicked: Core.importGitifyConfig(gitifyPathField.text.trim())
+                    trailing: QQC2.Button {
+                        text: "Import"
+                        icon.name: "document-import"
+                        enabled: gitifyPathField.text.trim().length > 0
+                        onClicked: Core.importGitifyConfig(gitifyPathField.text.trim())
+                    }
                 }
             }
 
             Kirigami.InlineMessage {
                 Layout.fillWidth: true
-                Layout.margins: Kirigami.Units.largeSpacing
+                Layout.maximumWidth: configView.cardMaxWidth
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: Kirigami.Units.largeSpacing
                 visible: advPage.checkResultText.length > 0
                 type: advPage.checkResultValid ? Kirigami.MessageType.Positive : Kirigami.MessageType.Error
                 text: advPage.checkResultText
@@ -512,9 +751,12 @@ Settings.ConfigurationView {
 
             FormCard.FormHeader {
                 title: I18n.strings.dangerZone
+                maximumWidth: configView.cardMaxWidth
             }
 
             FormCard.FormCard {
+                maximumWidth: configView.cardMaxWidth
+
                 FormCard.FormButtonDelegate {
                     text: I18n.strings.resetSettings
                     description: "Reset preferences to defaults while keeping accounts and filters."

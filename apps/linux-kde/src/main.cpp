@@ -1,4 +1,5 @@
 #include "core/CoreBridge.h"
+#include "demo/DemoMockServer.h"
 #include "demo/ScreenshotRunner.h"
 #include "platform/I18nHelper.h"
 #include "platform/NotificationController.h"
@@ -80,11 +81,25 @@ int main(int argc, char *argv[]) {
     const bool screenshotDemo = parser.isSet(screenshotOption);
     const bool inMemory = screenshotDemo || parser.isSet(inMemoryOption);
 
-    forgecue::CoreBridge bridge;
+    std::unique_ptr<forgecue::DemoMockServer> demoMockServer;
     QJsonObject engineCfg;
     engineCfg.insert(QStringLiteral("inMemoryStorage"), inMemory);
     engineCfg.insert(QStringLiteral("inMemoryCredentials"), inMemory);
     engineCfg.insert(QStringLiteral("enableBackgroundScheduler"), !screenshotDemo);
+
+    if (screenshotDemo) {
+        demoMockServer = std::make_unique<forgecue::DemoMockServer>();
+        if (!demoMockServer->start()) {
+            std::fprintf(stderr, "Failed to start DemoMockServer for screenshot demo\n");
+            return 1;
+        }
+        engineCfg.insert(
+            QStringLiteral("githubApiBaseOverride"),
+            QStringLiteral("%1/").arg(demoMockServer->baseUrl())
+        );
+    }
+
+    forgecue::CoreBridge bridge;
 
     if (!bridge.initialize(engineCfg)) {
         std::fprintf(stderr, "Failed to initialize ForgeCue core engine: %s\n",
@@ -177,7 +192,8 @@ int main(int argc, char *argv[]) {
             &bridge,
             &themeController,
             mainWindow,
-            parser.value(screenshotOption)
+            parser.value(screenshotOption),
+            demoMockServer.get()
         );
         screenshotRunner->start();
     } else {

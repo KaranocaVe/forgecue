@@ -143,8 +143,9 @@ private Q_SLOTS:
             {QStringLiteral("inMemoryStorage"), true},
             {QStringLiteral("inMemoryCredentials"), true},
             {QStringLiteral("enableBackgroundScheduler"), false},
+            {QStringLiteral("githubApiBaseOverride"), QStringLiteral("%1/").arg(server.baseUrl())},
         };
-        QVERIFY(bridge.initialize(initCfg));
+        QVERIFY2(bridge.initialize(initCfg), qPrintable(bridge.lastInitError()));
 
         QSignalSpy startedSpy(&bridge, &CoreBridge::engineStarted);
         bridge.start();
@@ -155,35 +156,44 @@ private Q_SLOTS:
         bridge.addAccountPat(QStringLiteral("gitlab"), server.baseUrl(), QStringLiteral(""));
         QTRY_VERIFY_WITH_TIMEOUT(errSpy.count() >= 1, 5000);
 
-        // Enroll real GitLab, Sentry, Gotify, and public Feed accounts against local mock server
+        // Enroll real GitHub, GitLab, Sentry, Gotify, and public Feed accounts against local mock server
         QSignalSpy addedSpy(&bridge, &CoreBridge::accountAdded);
-        bridge.addAccountPat(QStringLiteral("gitlab"), server.baseUrl(), QStringLiteral("glpat-test-token-123456"));
+        bridge.addAccountPat(
+            QStringLiteral("github"),
+            QStringLiteral("github.com"),
+            QStringLiteral("ghp_test_forgecue_kde_plasma6_token_9876543210")
+        );
         QTRY_VERIFY_WITH_TIMEOUT(addedSpy.count() == 1, 5000);
 
-        bridge.addAccountPat(QStringLiteral("sentry"), server.baseUrl(), QStringLiteral("sntrys-test-token-123456"));
+        bridge.addAccountPat(QStringLiteral("gitlab"), server.baseUrl(), QStringLiteral("glpat-test-token-123456"));
         QTRY_VERIFY_WITH_TIMEOUT(addedSpy.count() == 2, 5000);
 
-        bridge.addAccountPat(QStringLiteral("gotify"), server.baseUrl() + QStringLiteral("/gotify"), QStringLiteral("C_test_gotify_token"));
+        bridge.addAccountPat(QStringLiteral("sentry"), server.baseUrl(), QStringLiteral("sntrys-test-token-123456"));
         QTRY_VERIFY_WITH_TIMEOUT(addedSpy.count() == 3, 5000);
 
-        bridge.addAccountPublic(QStringLiteral("feed"), server.baseUrl() + QStringLiteral("/feed.xml"));
+        bridge.addAccountPat(QStringLiteral("gotify"), server.baseUrl() + QStringLiteral("/gotify"), QStringLiteral("C_test_gotify_token"));
         QTRY_VERIFY_WITH_TIMEOUT(addedSpy.count() == 4, 5000);
 
-        QCOMPARE(bridge.accounts()->rowCount(), 4);
+        bridge.addAccountPublic(QStringLiteral("feed"), server.baseUrl() + QStringLiteral("/feed.xml"));
+        QTRY_VERIFY_WITH_TIMEOUT(addedSpy.count() == 5, 5000);
 
-        // Real sync populates NotificationListModel with group roles & Account capabilities
+        QCOMPARE(bridge.accounts()->rowCount(), 5);
+
+        // Real sync populates NotificationListModel with GitHub GraphQL enrichment + group roles + capabilities
         QSignalSpy syncSpy(&bridge, &CoreBridge::syncCompleted);
         bridge.refresh(true);
         QTRY_VERIFY_WITH_TIMEOUT(syncSpy.count() >= 1, 10000);
         QVERIFY(syncSpy.first().first().toBool());
 
-        QVERIFY(bridge.notifications()->rowCount() >= 8);
-        QVERIFY(bridge.containers()->rowCount() >= 4);
-        QVERIFY(bridge.unreadCount() >= 8);
+        QVERIFY(bridge.notifications()->rowCount() >= 10);
+        QVERIFY(bridge.containers()->rowCount() >= 5);
+        QVERIFY(bridge.unreadCount() >= 9);
 
-        // Verify group roles and joined capabilities on NotificationListModel rows
+        // Verify GitHub PR #1186 real-engine GraphQL enrichment and joined capabilities
+        bool sawRichGitHubPr = false;
         bool sawSentryResolve = false;
         bool sawGotifyDelete = false;
+        QVariantList batchItems;
         for (int i = 0; i < bridge.notifications()->rowCount(); ++i) {
             const auto row = bridge.notifications()->get(i);
             QVERIFY(!row.value(QStringLiteral("groupTitle")).toString().isEmpty());
@@ -192,6 +202,19 @@ private Q_SLOTS:
             QVERIFY(!grp.isEmpty());
 
             const QString forge = row.value(QStringLiteral("forge")).toString();
+            if (forge == QStringLiteral("github")
+                && row.value(QStringLiteral("identifier")).toString() == QStringLiteral("#1186")) {
+                QVERIFY(row.value(QStringLiteral("enriched")).toBool());
+                QCOMPARE(row.value(QStringLiteral("checksPassed")).toInt(), 14);
+                QCOMPARE(row.value(QStringLiteral("checksFailed")).toInt(), 1);
+                QCOMPARE(row.value(QStringLiteral("checksTotal")).toInt(), 15);
+                QCOMPARE(row.value(QStringLiteral("reviewers")).toList().size(), 3);
+                QCOMPARE(row.value(QStringLiteral("labels")).toList().size(), 4);
+                QCOMPARE(row.value(QStringLiteral("milestoneTitle")).toString(), QStringLiteral("Plasma 6.6.4"));
+                QCOMPARE(row.value(QStringLiteral("reactions")).toList().size(), 3);
+                QCOMPARE(row.value(QStringLiteral("doneSemantics")).toString(), QStringLiteral("archive_inbox"));
+                sawRichGitHubPr = true;
+            }
             if (forge == QStringLiteral("sentry")) {
                 QVERIFY(row.value(QStringLiteral("canResolve")).toBool());
                 QCOMPARE(row.value(QStringLiteral("doneSemantics")).toString(), QStringLiteral("local_dismiss"));
@@ -201,9 +224,32 @@ private Q_SLOTS:
                 QCOMPARE(row.value(QStringLiteral("doneSemantics")).toString(), QStringLiteral("delete_remote"));
                 sawGotifyDelete = true;
             }
+            if (row.value(QStringLiteral("unread")).toBool() && batchItems.size() < 2) {
+                batchItems.append(QVariantMap{
+                    {QStringLiteral("accountId"), row.value(QStringLiteral("accountId"))},
+                    {QStringLiteral("id"), row.value(QStringLiteral("id"))},
+                });
+            }
         }
+        QVERIFY(sawRichGitHubPr);
         QVERIFY(sawSentryResolve);
         QVERIFY(sawGotifyDelete);
+
+        // Verify compactDensity property toggle
+        QVERIFY(!bridge.compactDensity());
+        QSignalSpy densitySpy(&bridge, &CoreBridge::compactDensityChanged);
+        bridge.setCompactDensity(true);
+        QVERIFY(bridge.compactDensity());
+        QCOMPARE(densitySpy.count(), 1);
+        bridge.setCompactDensity(false);
+
+        // Verify batch markAsRead works across accounts
+        QCOMPARE(batchItems.size(), 2);
+        const int unreadBefore = bridge.unreadCount();
+        QSignalSpy toastSpy(&bridge, &CoreBridge::toastRequested);
+        bridge.markBatchAsRead(batchItems);
+        QTRY_VERIFY_WITH_TIMEOUT(toastSpy.count() >= 1, 5000);
+        QVERIFY(bridge.unreadCount() < unreadBefore);
 
         // Verify Smart View filtering delegates cleanly to Rust core
         bridge.setActiveCategory(QStringLiteral("alerts"));

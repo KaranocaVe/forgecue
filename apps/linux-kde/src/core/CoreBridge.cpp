@@ -2,11 +2,14 @@
 
 #include <QClipboard>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QMap>
 #include <QMetaObject>
+#include <QSettings>
 #include <QUrl>
 
 namespace forgecue {
@@ -54,6 +57,14 @@ bool CoreBridge::isRunning() const {
 bool CoreBridge::initialize(const QJsonObject &engineConfig) {
     if (m_engine != nullptr) {
         return true;
+    }
+
+    m_inMemoryStorage = engineConfig.value(QStringLiteral("inMemoryStorage")).toBool(false);
+    if (!m_inMemoryStorage) {
+        QSettings prefs(QStringLiteral("forgecue.org"), QStringLiteral("forgecue-kde"));
+        m_compactDensity = prefs.value(QStringLiteral("ui/compactDensity"), false).toBool();
+    } else {
+        m_compactDensity = false;
     }
 
     const QByteArray cfgJson = engineConfig.isEmpty()
@@ -658,6 +669,39 @@ void CoreBridge::setSortOrder(const QString &sortOrder) {
     Q_EMIT queryChanged();
 }
 
+QString CoreBridge::lastSyncRelativeTime() const {
+    if (m_lastSyncAtIso.isEmpty()) {
+        return {};
+    }
+    const QDateTime dt = QDateTime::fromString(m_lastSyncAtIso, Qt::ISODate);
+    if (!dt.isValid()) {
+        return {};
+    }
+    const qint64 diffSecs = qMax<qint64>(0, dt.secsTo(QDateTime::currentDateTimeUtc()));
+    if (diffSecs < 60) {
+        return QStringLiteral("just now");
+    }
+    if (diffSecs < 3600) {
+        return QStringLiteral("%1m ago").arg(diffSecs / 60);
+    }
+    if (diffSecs < 86400) {
+        return QStringLiteral("%1h ago").arg(diffSecs / 3600);
+    }
+    return QStringLiteral("%1d ago").arg(diffSecs / 86400);
+}
+
+void CoreBridge::setCompactDensity(bool compact) {
+    if (m_compactDensity == compact) {
+        return;
+    }
+    m_compactDensity = compact;
+    if (!m_inMemoryStorage) {
+        QSettings prefs(QStringLiteral("forgecue.org"), QStringLiteral("forgecue-kde"));
+        prefs.setValue(QStringLiteral("ui/compactDensity"), m_compactDensity);
+    }
+    Q_EMIT compactDensityChanged();
+}
+
 void CoreBridge::selectNotification(const QString &compositeKey) {
     const auto found = m_notifications.findByCompositeKey(compositeKey);
     if (found.isEmpty()) {
@@ -800,6 +844,154 @@ void CoreBridge::markAsDone(const QString &accountId, const QString &notificatio
             }
         })
     );
+}
+
+void CoreBridge::markBatchAsRead(const QVariantList &items) {
+    if (m_engine == nullptr || items.isEmpty()) {
+        return;
+    }
+    QMap<QString, QJsonArray> byAccount;
+    for (const QVariant &v : items) {
+        const QVariantMap map = v.toMap();
+        const QString aid = map.value(QStringLiteral("accountId")).toString();
+        const QString nid = map.contains(QStringLiteral("id"))
+            ? map.value(QStringLiteral("id")).toString()
+            : map.value(QStringLiteral("notificationId")).toString();
+        if (!aid.isEmpty() && !nid.isEmpty()) {
+            byAccount[aid].append(nid);
+        }
+    }
+    if (byAccount.isEmpty()) {
+        return;
+    }
+
+    struct BatchState {
+        int remaining = 0;
+        int succeeded = 0;
+        int failed = 0;
+        QString firstError;
+    };
+    auto state = std::make_shared<BatchState>();
+    state->remaining = byAccount.size();
+
+    for (auto it = byAccount.cbegin(); it != byAccount.cend(); ++it) {
+        const QJsonObject req{
+            {QStringLiteral("accountId"), it.key()},
+            {QStringLiteral("notificationIds"), it.value()},
+        };
+        const QByteArray payload = cabi::toCompactJson(req);
+        const int batchLen = it.value().size();
+        forgecue_engine_mark_as_read(
+            m_engine,
+            payload.constData(),
+            nullptr,
+            &CoreBridge::asyncCallbackTrampoline,
+            makeAsyncContext([this, state, batchLen](bool ok, const QByteArray &data, const QByteArray &err) {
+                if (!ok) {
+                    state->failed += batchLen;
+                    if (state->firstError.isEmpty()) {
+                        state->firstError = cabi::ParsedError::fromJsonBytes(err).message;
+                    }
+                } else {
+                    const auto obj = QJsonDocument::fromJson(data).object();
+                    const int okCount = obj.value(QStringLiteral("succeededIds")).toArray().size();
+                    const int failCount = obj.value(QStringLiteral("failedIds")).toArray().size();
+                    state->succeeded += okCount;
+                    state->failed += failCount;
+                    if (failCount > 0 && state->firstError.isEmpty()) {
+                        state->firstError = obj.value(QStringLiteral("firstError")).toObject()
+                            .value(QStringLiteral("message")).toString();
+                    }
+                }
+                state->remaining--;
+                if (state->remaining <= 0) {
+                    refreshSnapshotSync();
+                    if (state->failed > 0 && !state->firstError.isEmpty()) {
+                        Q_EMIT toastRequested(state->firstError, QStringLiteral("error"));
+                    } else if (state->succeeded > 0) {
+                        Q_EMIT toastRequested(
+                            QStringLiteral("Marked %1 notification(s) as read").arg(state->succeeded),
+                            QStringLiteral("info")
+                        );
+                    }
+                }
+            })
+        );
+    }
+}
+
+void CoreBridge::markBatchAsDone(const QVariantList &items) {
+    if (m_engine == nullptr || items.isEmpty()) {
+        return;
+    }
+    QMap<QString, QJsonArray> byAccount;
+    for (const QVariant &v : items) {
+        const QVariantMap map = v.toMap();
+        const QString aid = map.value(QStringLiteral("accountId")).toString();
+        const QString nid = map.contains(QStringLiteral("id"))
+            ? map.value(QStringLiteral("id")).toString()
+            : map.value(QStringLiteral("notificationId")).toString();
+        if (!aid.isEmpty() && !nid.isEmpty()) {
+            byAccount[aid].append(nid);
+        }
+    }
+    if (byAccount.isEmpty()) {
+        return;
+    }
+
+    struct BatchState {
+        int remaining = 0;
+        int succeeded = 0;
+        int failed = 0;
+        QString firstError;
+    };
+    auto state = std::make_shared<BatchState>();
+    state->remaining = byAccount.size();
+
+    for (auto it = byAccount.cbegin(); it != byAccount.cend(); ++it) {
+        const QJsonObject req{
+            {QStringLiteral("accountId"), it.key()},
+            {QStringLiteral("notificationIds"), it.value()},
+        };
+        const QByteArray payload = cabi::toCompactJson(req);
+        const int batchLen = it.value().size();
+        forgecue_engine_mark_as_done(
+            m_engine,
+            payload.constData(),
+            nullptr,
+            &CoreBridge::asyncCallbackTrampoline,
+            makeAsyncContext([this, state, batchLen](bool ok, const QByteArray &data, const QByteArray &err) {
+                if (!ok) {
+                    state->failed += batchLen;
+                    if (state->firstError.isEmpty()) {
+                        state->firstError = cabi::ParsedError::fromJsonBytes(err).message;
+                    }
+                } else {
+                    const auto obj = QJsonDocument::fromJson(data).object();
+                    const int okCount = obj.value(QStringLiteral("succeededIds")).toArray().size();
+                    const int failCount = obj.value(QStringLiteral("failedIds")).toArray().size();
+                    state->succeeded += okCount;
+                    state->failed += failCount;
+                    if (failCount > 0 && state->firstError.isEmpty()) {
+                        state->firstError = obj.value(QStringLiteral("firstError")).toObject()
+                            .value(QStringLiteral("message")).toString();
+                    }
+                }
+                state->remaining--;
+                if (state->remaining <= 0) {
+                    refreshSnapshotSync();
+                    if (state->failed > 0 && !state->firstError.isEmpty()) {
+                        Q_EMIT toastRequested(state->firstError, QStringLiteral("error"));
+                    } else if (state->succeeded > 0) {
+                        Q_EMIT toastRequested(
+                            QStringLiteral("Completed %1 notification(s)").arg(state->succeeded),
+                            QStringLiteral("info")
+                        );
+                    }
+                }
+            })
+        );
+    }
 }
 
 void CoreBridge::resolveNotification(const QString &accountId, const QString &notificationId) {
