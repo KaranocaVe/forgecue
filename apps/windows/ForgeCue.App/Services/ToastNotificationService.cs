@@ -110,7 +110,7 @@ public sealed class ToastNotificationService : IDisposable
 
     private void DispatchActivation(AppNotificationActivatedEventArgs args)
     {
-        IReadOnlyDictionary<string, string> map = args.Arguments;
+        IDictionary<string, string> map = args.Arguments;
         string action = map.TryGetValue("action", out string? a) ? a : "focus";
         string accountId = map.TryGetValue("accountId", out string? aid) ? aid : string.Empty;
         string notificationId = map.TryGetValue("notificationId", out string? nid) ? nid : string.Empty;
