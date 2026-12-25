@@ -312,17 +312,6 @@ public struct AccountsSettingsView: View {
                     Button(L10n.t("accounts.refresh", language: lang)) {
                         Task { await store.refreshAccountMetadata(account.id) }
                     }
-
-                    if hasBadCreds {
-                        Button(L10n.t("accounts.reauthenticate", language: lang)) {
-                            store.presentAddAccountSheet(
-                                forge: account.forge,
-                                hostname: account.hostname,
-                                host: .settings
-                            )
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
                 }
             }
 
