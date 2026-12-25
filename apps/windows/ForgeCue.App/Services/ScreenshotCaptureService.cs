@@ -368,7 +368,7 @@ public static class ScreenshotCaptureService
             {
                 int srcRow = ((y + cropY) * fullW + cropX) * 4;
                 int dstRow = y * cropW * 4;
-                Buffer.BlockCopy(raw, srcRow, cropped, dstRow, cropW * 4);
+                System.Buffer.BlockCopy(raw, srcRow, cropped, dstRow, cropW * 4);
                 for (int x = 0; x < cropW; x++)
                 {
                     cropped[dstRow + x * 4 + 3] = 255;
