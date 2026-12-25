@@ -414,7 +414,11 @@ public struct MainInboxView: View {
         return HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.orange)
+                .foregroundStyle(
+                    colorScheme == .light
+                        ? Color.orange.mix(with: .black, by: 0.12)
+                        : Color.orange.mix(with: .white, by: 0.14)
+                )
             Text("\(L10n.errorTitle(error.kind, language: lang)): \(L10n.errorDescription(error.kind, language: lang))")
                 .font(.callout)
                 .foregroundStyle(.primary)
@@ -438,8 +442,13 @@ public struct MainInboxView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
-        .background(Color.orange.opacity(colorScheme == .dark ? 0.16 : 0.11), in: shape)
-        .overlay(shape.strokeBorder(Color.orange.opacity(0.28), lineWidth: 0.5))
+        .background(Color.orange.opacity(colorScheme == .dark ? 0.20 : 0.11), in: shape)
+        .overlay(
+            shape.strokeBorder(
+                Color.orange.opacity(contrast == .increased ? 0.65 : (colorScheme == .dark ? 0.36 : 0.28)),
+                lineWidth: contrast == .increased ? 1 : 0.5
+            )
+        )
     }
 
     private func activeFilterRibbon(lang: AppLanguage) -> some View {
@@ -515,6 +524,7 @@ public struct MainInboxView: View {
                         } header: {
                             mainRepoSectionHeader(section: section, lang: lang)
                         }
+                        .listSectionSeparator(.hidden)
                     }
                 } else {
                     ForEach(store.visibleNotifications, id: \.compositeKey) { notif in
@@ -629,14 +639,14 @@ public struct MainInboxView: View {
             }
 
             Rectangle()
-                .fill(Color(nsColor: .separatorColor).opacity(0.55))
+                .fill(Color(nsColor: .separatorColor).opacity(colorScheme == .dark ? 0.40 : 0.50))
                 .frame(height: 0.5)
         }
         .padding(.top, 8)
         .padding(.bottom, 2)
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background)
+        .background(Color(nsColor: .controlBackgroundColor))
         .contentShape(Rectangle())
         .onHover { hovering in
             hoveredRepoSectionId = hovering ? section.id : (hoveredRepoSectionId == section.id ? nil : hoveredRepoSectionId)

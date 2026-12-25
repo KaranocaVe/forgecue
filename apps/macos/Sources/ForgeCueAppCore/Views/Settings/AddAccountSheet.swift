@@ -94,7 +94,9 @@ public struct AddAccountSheet: View {
             .padding(.top, 22)
             .padding(.bottom, 14)
 
-            Divider()
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor).opacity(0.55))
+                .frame(height: 1)
 
             Form {
                 Section(L10n.t("accounts.field.forge", language: lang)) {
@@ -175,7 +177,9 @@ public struct AddAccountSheet: View {
             }
             .formStyle(.grouped)
 
-            Divider()
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor).opacity(0.55))
+                .frame(height: 1)
 
             HStack {
                 Button(L10n.t("action.cancel", language: lang), role: .cancel) {
@@ -199,6 +203,7 @@ public struct AddAccountSheet: View {
             .padding(.vertical, 14)
         }
         .frame(width: 500, height: 540)
+        .background(Color(nsColor: .windowBackgroundColor))
         .onDisappear {
             pendingTask?.cancel()
             store.cancelDeviceFlow()

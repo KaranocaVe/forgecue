@@ -54,7 +54,13 @@ public struct MenuBarNotificationCardRow: View {
                 // Leading unread dot + 28pt Apple Control Center solid-circle badge
                 HStack(spacing: 5) {
                     Circle()
-                        .fill(notification.unread ? Color.accentColor : Color.clear)
+                        .fill(
+                            notification.unread
+                                ? (isSelected && colorScheme == .dark
+                                    ? Color.accentColor.mix(with: .white, by: 0.35)
+                                    : Color.accentColor)
+                                : Color.clear
+                        )
                         .frame(width: 6, height: 6)
                         .accessibilityHidden(true)
 
@@ -93,22 +99,7 @@ public struct MenuBarNotificationCardRow: View {
 
                     metadataLine(lang: lang)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .mask {
-                            if showQuickActions {
-                                HStack(spacing: 0) {
-                                    Rectangle()
-                                    LinearGradient(
-                                        colors: [.black, .clear],
-                                        startPoint: .leading,
-                                        endPoint: .trailing
-                                    )
-                                    .frame(width: 24)
-                                    Color.clear.frame(width: 78)
-                                }
-                            } else {
-                                Rectangle()
-                            }
-                        }
+                        .padding(.trailing, showQuickActions ? 84 : 0)
 
                     if let failure = actionFailure {
                         Label(
@@ -148,7 +139,7 @@ public struct MenuBarNotificationCardRow: View {
             if isSelected {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(
-                        Color.accentColor.opacity(colorScheme == .dark ? 0.36 : 0.24),
+                        Color.accentColor.opacity(colorScheme == .dark ? 0.48 : 0.26),
                         lineWidth: 0.75
                     )
             }
@@ -171,10 +162,10 @@ public struct MenuBarNotificationCardRow: View {
 
     private var rowBackground: Color {
         if isSelected {
-            return Color.accentColor.opacity(colorScheme == .dark ? 0.16 : 0.10)
+            return Color.accentColor.opacity(colorScheme == .dark ? 0.24 : 0.10)
         }
         if isHovered {
-            return Color.primary.opacity(colorScheme == .dark ? 0.065 : 0.045)
+            return Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.045)
         }
         return .clear
     }
@@ -209,7 +200,7 @@ public struct MenuBarNotificationCardRow: View {
             if !tokens.isEmpty {
                 Text(tokens.joined(separator: " · "))
                     .font(.callout.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(isSelected ? Color.primary.opacity(0.84) : Color.secondary)
                     .lineLimit(1)
             }
 
@@ -313,15 +304,25 @@ public struct MenuBarNotificationCardRow: View {
         .padding(.horizontal, 3)
         .padding(.vertical, 2)
         .background(
-            colorScheme == .light ? Color.white.opacity(0.94) : Color(nsColor: .controlBackgroundColor),
+            colorScheme == .light
+                ? Color.white.opacity(0.95)
+                : Color(red: 0.22, green: 0.23, blue: 0.26, opacity: 0.94),
             in: Capsule()
         )
         .overlay {
-            if increased {
-                Capsule()
-                    .strokeBorder(Color.primary.opacity(0.40), lineWidth: 1)
-            }
+            Capsule()
+                .strokeBorder(
+                    increased
+                        ? Color.primary.opacity(0.42)
+                        : (colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.08)),
+                    lineWidth: increased ? 1 : 0.5
+                )
         }
+        .shadow(
+            color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.08),
+            radius: 4,
+            y: 1
+        )
     }
 
     // MARK: - Calendar-Style Soft Capsule Inline Detail Tray
@@ -342,7 +343,13 @@ public struct MenuBarNotificationCardRow: View {
                     ForEach(Array(notification.labels.enumerated()), id: \.offset) { _, label in
                         HStack(spacing: 4) {
                             Circle()
-                                .fill(PresentationMapping.labelSwatchColor(label.colorHex))
+                                .fill(PresentationMapping.labelSwatchColor(label.colorHex, colorScheme: colorScheme))
+                                .overlay(
+                                    Circle().strokeBorder(
+                                        Color.primary.opacity(colorScheme == .dark ? 0.30 : 0.14),
+                                        lineWidth: 0.5
+                                    )
+                                )
                                 .frame(width: 6.5, height: 6.5)
                             Text(label.name)
                                 .font(.caption.weight(.medium))
@@ -352,7 +359,7 @@ public struct MenuBarNotificationCardRow: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .background(
-                            Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.06),
+                            Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.06),
                             in: Capsule()
                         )
                     }
@@ -425,7 +432,8 @@ public struct MenuBarNotificationCardRow: View {
                     if isDestructive {
                         CompactHoverIconButton(
                             systemImage: "trash",
-                            helpText: L10n.doneActionLabel(doneSemantics: "delete_remote", language: lang)
+                            helpText: L10n.doneActionLabel(doneSemantics: "delete_remote", language: lang),
+                            tint: .red
                         ) {
                             store.requestMarkAsDone(
                                 accountId: notification.accountId,
@@ -433,8 +441,7 @@ public struct MenuBarNotificationCardRow: View {
                                 title: notification.title
                             )
                         }
-                        .foregroundStyle(.red)
-                        .background(Color.red.opacity(colorScheme == .dark ? 0.18 : 0.10), in: Circle())
+                        .background(Color.red.opacity(colorScheme == .dark ? 0.20 : 0.10), in: Circle())
                     }
 
                     if account?.capabilities.remoteResolve == true {

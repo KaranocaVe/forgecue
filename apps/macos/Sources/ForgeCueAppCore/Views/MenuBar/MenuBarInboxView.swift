@@ -240,13 +240,18 @@ public struct MenuBarInboxView: View {
         .background(
             reduceTransparency
                 ? Color(nsColor: .textBackgroundColor)
-                : Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.065),
+                : (colorScheme == .dark
+                    ? Color(red: 0.14, green: 0.15, blue: 0.17, opacity: 0.65)
+                    : Color.primary.opacity(0.065)),
             in: Capsule()
         )
         .overlay {
             if isSearchFocused {
                 Capsule()
-                    .strokeBorder(Color.accentColor.opacity(0.75), lineWidth: 1.5)
+                    .strokeBorder(Color.accentColor.opacity(0.78), lineWidth: 1.5)
+            } else if colorScheme == .dark && !reduceTransparency {
+                Capsule()
+                    .strokeBorder(Color.white.opacity(0.11), lineWidth: 0.5)
             }
         }
     }

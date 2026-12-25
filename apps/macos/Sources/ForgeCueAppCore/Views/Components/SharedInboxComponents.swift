@@ -139,7 +139,11 @@ public struct InboxBannerStack: View {
         return HStack(spacing: 8) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(colorScheme == .light ? tint.mix(with: .black, by: 0.12) : tint)
+                .foregroundStyle(
+                    colorScheme == .light
+                        ? tint.mix(with: .black, by: 0.12)
+                        : tint.mix(with: .white, by: 0.14)
+                )
 
             Text(message)
                 .font(compact ? .callout : .callout.weight(.medium))
@@ -167,12 +171,12 @@ public struct InboxBannerStack: View {
         .padding(.trailing, 8)
         .padding(.vertical, 7)
         .background(
-            tint.opacity(colorScheme == .dark ? 0.16 : 0.11),
+            tint.opacity(colorScheme == .dark ? 0.20 : 0.11),
             in: shape
         )
         .overlay(
             shape.strokeBorder(
-                tint.opacity(increased ? 0.65 : 0.28),
+                tint.opacity(increased ? 0.65 : (colorScheme == .dark ? 0.36 : 0.28)),
                 lineWidth: increased ? 1 : 0.5
             )
         )

@@ -9,6 +9,7 @@ public struct FiltersSettingsPane: View {
     @State private var includeTokenInput = ""
     @State private var excludeTokenInput = ""
     @State private var tokenValidationError: String?
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(store: AppStore) {
         self.store = store
@@ -244,10 +245,18 @@ public struct FiltersSettingsPane: View {
                 if selectedCount > 0 {
                     Text("\(selectedCount)")
                         .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(colorScheme == .dark ? Color.white : Color.accentColor)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 1.5)
-                        .background(Color.accentColor.opacity(0.14), in: Capsule())
+                        .background(
+                            Color.accentColor.opacity(colorScheme == .dark ? 0.36 : 0.14),
+                            in: Capsule()
+                        )
+                        .overlay {
+                            if colorScheme == .dark {
+                                Capsule().strokeBorder(Color.accentColor.opacity(0.55), lineWidth: 0.5)
+                            }
+                        }
                 }
             }
         }
@@ -296,8 +305,14 @@ public struct FiltersSettingsPane: View {
                         .padding(.horizontal, 9)
                         .padding(.vertical, 3.5)
                         .background(
-                            (exclude ? Color.red : Color.accentColor).opacity(0.14),
+                            (exclude ? Color.red : Color.accentColor).opacity(colorScheme == .dark ? 0.24 : 0.13),
                             in: Capsule()
+                        )
+                        .overlay(
+                            Capsule().strokeBorder(
+                                (exclude ? Color.red : Color.accentColor).opacity(colorScheme == .dark ? 0.42 : 0.22),
+                                lineWidth: 0.5
+                            )
                         )
                     }
                 }

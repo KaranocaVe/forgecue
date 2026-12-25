@@ -129,9 +129,10 @@ public struct NotificationDetailView: View {
             VStack(spacing: 12) {
                 CategoryIconBadge(
                     symbolName: symbol,
-                    tint: (monochrome || !notification.unread) ? Color.secondary : tint,
+                    tint: tint,
                     size: 48,
-                    iconScale: 0.46
+                    iconScale: 0.46,
+                    muted: monochrome || !notification.unread
                 )
 
                 VStack(spacing: 6) {
@@ -236,7 +237,7 @@ public struct NotificationDetailView: View {
                     }
 
                     if isDestructive {
-                        AppleCapsuleActionButton(prominent: false) {
+                        AppleCapsuleActionButton(prominent: false, destructive: true) {
                             store.requestMarkAsDone(
                                 accountId: notification.accountId,
                                 ids: [notification.id],
@@ -247,7 +248,6 @@ public struct NotificationDetailView: View {
                                 L10n.doneActionLabel(doneSemantics: "delete_remote", short: true, language: lang),
                                 systemImage: "trash"
                             )
-                            .foregroundStyle(.red)
                         }
                         .help(L10n.doneActionLabel(doneSemantics: "delete_remote", language: lang))
                     }
@@ -519,7 +519,10 @@ public struct NotificationDetailView: View {
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
-                                .background(Color.primary.opacity(0.07), in: Capsule())
+                                .background(
+                                    Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.07),
+                                    in: Capsule()
+                                )
                         }
                     }
                     .padding(.horizontal, 16)
@@ -549,7 +552,13 @@ public struct NotificationDetailView: View {
                 ForEach(Array(notification.labels.enumerated()), id: \.offset) { _, label in
                     HStack(spacing: 5) {
                         Circle()
-                            .fill(PresentationMapping.labelSwatchColor(label.colorHex))
+                            .fill(PresentationMapping.labelSwatchColor(label.colorHex, colorScheme: colorScheme))
+                            .overlay(
+                                Circle().strokeBorder(
+                                    Color.primary.opacity(colorScheme == .dark ? 0.30 : 0.14),
+                                    lineWidth: 0.5
+                                )
+                            )
                             .frame(width: 8, height: 8)
                         Text(label.name)
                             .font(.callout.weight(.medium))
@@ -559,12 +568,14 @@ public struct NotificationDetailView: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
                     .background(
-                        Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06),
+                        Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.06),
                         in: Capsule()
                     )
                     .overlay {
                         if increased {
                             Capsule().strokeBorder(Color.primary.opacity(0.32), lineWidth: 1)
+                        } else if colorScheme == .dark {
+                            Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
                         }
                     }
                 }
@@ -583,12 +594,14 @@ public struct NotificationDetailView: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                         .background(
-                            Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06),
+                            Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.06),
                             in: Capsule()
                         )
                         .overlay {
                             if increased {
                                 Capsule().strokeBorder(Color.primary.opacity(0.32), lineWidth: 1)
+                            } else if colorScheme == .dark {
+                                Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
                             }
                         }
                 }

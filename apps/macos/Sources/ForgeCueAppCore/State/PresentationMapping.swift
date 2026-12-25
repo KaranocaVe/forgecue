@@ -324,7 +324,7 @@ public enum PresentationMapping {
         case "bitbucket_dc": return .cyan
         case "gitee": return .red
         case "gitcode": return .orange
-        case "huggingface": return .yellow
+        case "huggingface": return Color(red: 0.80, green: 0.48, blue: 0.04)
         case "gerrit": return .teal
         case "linear": return .purple
         case "discourse": return .mint
@@ -507,13 +507,21 @@ public enum PresentationMapping {
     }
 
     /// Parse a 6-character hex color from a Forge label (fallback: accent color).
-    public static func labelSwatchColor(_ hex: String) -> Color {
+    /// Gently lifts near-black swatches in Dark Mode so dark labels stay distinguishable.
+    public static func labelSwatchColor(_ hex: String, colorScheme: ColorScheme = .light) -> Color {
         let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
         guard cleaned.count == 6, let val = UInt64(cleaned, radix: 16) else { return .accentColor }
         let r = Double((val >> 16) & 0xFF) / 255.0
         let g = Double((val >> 8) & 0xFF) / 255.0
         let b = Double(val & 0xFF) / 255.0
-        return Color(red: r, green: g, blue: b)
+        let base = Color(red: r, green: g, blue: b)
+        if colorScheme == .dark {
+            let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            if luminance < 0.12 {
+                return base.mix(with: .white, by: 0.22)
+            }
+        }
+        return base
     }
 
     public static func reactionEmoji(for content: String) -> String {

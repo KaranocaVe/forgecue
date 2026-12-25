@@ -44,7 +44,9 @@ public struct AccountsSettingsView: View {
                     accountsSidebarPane(lang: lang)
                         .frame(width: 204)
 
-                    Divider()
+                    Rectangle()
+                        .fill(Color(nsColor: .separatorColor).opacity(0.50))
+                        .frame(width: 1)
 
                     if let account = selectedAccount {
                         accountDetailView(account: account, lang: lang)
@@ -58,6 +60,7 @@ public struct AccountsSettingsView: View {
                 }
                 .frame(width: 660)
                 .frame(minHeight: 520, idealHeight: 560)
+                .background(Color(nsColor: .windowBackgroundColor))
             }
         }
         .onAppear {
@@ -144,7 +147,9 @@ public struct AccountsSettingsView: View {
             }
             .listStyle(.inset)
 
-            Divider()
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor).opacity(0.50))
+                .frame(height: 1)
 
             HStack(spacing: 0) {
                 Menu {
@@ -191,7 +196,7 @@ public struct AccountsSettingsView: View {
             }
             .padding(.horizontal, 4)
             .frame(height: 28)
-            .background(Color(nsColor: .controlBackgroundColor))
+            .background(Color(nsColor: .windowBackgroundColor))
         }
     }
 
@@ -230,15 +235,16 @@ public struct AccountsSettingsView: View {
                             size: 60,
                             customTint: PresentationMapping.forgeTint(account.forge)
                         )
+                        .mask {
+                            HeroAvatarBadgeCutoutShape()
+                                .fill(style: FillStyle(eoFill: true))
+                        }
+
                         CategoryIconBadge(
                             symbolName: PresentationMapping.forgeSymbol(account.forge),
                             tint: PresentationMapping.forgeTint(account.forge),
                             size: 22,
                             iconScale: 0.52
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(Color(nsColor: .controlBackgroundColor), lineWidth: 2)
                         )
                         .offset(x: 3, y: 3)
                     }
@@ -463,5 +469,27 @@ public struct AccountsSettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// Pure vector even-odd clip mask cutting a crisp 2pt concentric moat around the bottom-right
+/// 22×22pt Forge badge so the exact native grouped card surface shows through in any appearance.
+private struct HeroAvatarBadgeCutoutShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.addRect(rect)
+        // Badge is 22×22 aligned bottom-trailing with offset (+3, +3); moat expands by 2pt on all sides.
+        let cutout = CGRect(
+            x: rect.maxX - 22 + 3 - 2,
+            y: rect.maxY - 22 + 3 - 2,
+            width: 26,
+            height: 26
+        )
+        path.addRoundedRect(
+            in: cutout,
+            cornerSize: CGSize(width: 7.5, height: 7.5),
+            style: .continuous
+        )
+        return path
     }
 }

@@ -120,6 +120,8 @@ public struct InsetSurfaceCard<Content: View>: View {
             .overlay {
                 if increased {
                     shape.strokeBorder(Color.primary.opacity(0.38), lineWidth: 1)
+                } else if colorScheme == .dark && !reduceTransparency {
+                    shape.strokeBorder(Color.white.opacity(0.11), lineWidth: 0.5)
                 }
             }
     }
@@ -130,7 +132,7 @@ public struct InsetSurfaceCard<Content: View>: View {
         }
         return colorScheme == .light
             ? Color.white.opacity(0.76)
-            : Color.white.opacity(0.09)
+            : Color(red: 0.13, green: 0.135, blue: 0.15, opacity: 0.62)
     }
 }
 
@@ -158,6 +160,8 @@ public struct AppleDetailGroupSurface<Content: View>: View {
             .overlay {
                 if increased {
                     shape.strokeBorder(Color.primary.opacity(0.32), lineWidth: 1)
+                } else if colorScheme == .dark {
+                    shape.strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5)
                 }
             }
     }
@@ -165,7 +169,7 @@ public struct AppleDetailGroupSurface<Content: View>: View {
     private var surfaceFill: Color {
         colorScheme == .light
             ? Color.primary.opacity(0.042)
-            : Color.white.opacity(0.06)
+            : Color.white.opacity(0.065)
     }
 }
 
@@ -242,6 +246,9 @@ public struct MailCategoryCapsuleBar<Option: Identifiable & Hashable>: View {
                         if increased && !isSelected {
                             Capsule()
                                 .strokeBorder(Color.primary.opacity(0.30), lineWidth: 1)
+                        } else if colorScheme == .dark && !isSelected {
+                            Capsule()
+                                .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
                         }
                     }
                     .contentShape(Capsule())
@@ -260,9 +267,13 @@ public struct MailCategoryCapsuleBar<Option: Identifiable & Hashable>: View {
             return .accentColor
         }
         if isHovered {
-            return Color.primary.opacity(colorScheme == .dark ? 0.16 : 0.11)
+            return colorScheme == .dark
+                ? Color(red: 0.20, green: 0.21, blue: 0.24, opacity: 0.78)
+                : Color.primary.opacity(0.11)
         }
-        return Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.065)
+        return colorScheme == .dark
+            ? Color(red: 0.14, green: 0.15, blue: 0.17, opacity: 0.60)
+            : Color.primary.opacity(0.065)
     }
 }
 
@@ -337,7 +348,10 @@ public struct SidebarSmartTile: View {
                 if isSelected {
                     shape.fill(
                         LinearGradient(
-                            colors: [tint.opacity(0.86), tint],
+                            colors: [
+                                tint.mix(with: .white, by: colorScheme == .dark ? 0.12 : 0.14),
+                                tint,
+                            ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -349,6 +363,8 @@ public struct SidebarSmartTile: View {
             .overlay {
                 if increased && !isSelected {
                     shape.strokeBorder(Color.primary.opacity(0.32), lineWidth: 1)
+                } else if colorScheme == .dark && !isSelected {
+                    shape.strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5)
                 }
             }
             .contentShape(shape)
@@ -370,7 +386,7 @@ public struct SidebarSmartTile: View {
 
     private var countColor: Color {
         if isSelected { return .white }
-        return count > 0 ? .primary : Color(nsColor: .tertiaryLabelColor)
+        return count > 0 ? .primary : Color.primary.opacity(colorScheme == .dark ? 0.38 : 0.30)
     }
 }
 
@@ -419,6 +435,11 @@ public struct PopoverCircleActionButton: View {
                 .foregroundStyle(foregroundStyle)
                 .frame(width: 28, height: 28)
                 .background(circleFill, in: Circle())
+                .overlay {
+                    if colorScheme == .dark && !isActive {
+                        Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
+                    }
+                }
                 .contentShape(Circle())
         }
         .buttonStyle(TactilePressButtonStyle())
@@ -433,15 +454,19 @@ public struct PopoverCircleActionButton: View {
 
     private var foregroundStyle: Color {
         if isActive { return .white }
-        return isHovered ? .primary : Color.primary.opacity(0.76)
+        return isHovered ? .primary : Color.primary.opacity(0.82)
     }
 
     private var circleFill: Color {
         if isActive { return .accentColor }
         if isHovered && !isDisabled {
-            return Color.primary.opacity(colorScheme == .dark ? 0.18 : 0.12)
+            return colorScheme == .dark
+                ? Color(red: 0.22, green: 0.23, blue: 0.26, opacity: 0.80)
+                : Color.primary.opacity(0.12)
         }
-        return Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.065)
+        return colorScheme == .dark
+            ? Color(red: 0.14, green: 0.15, blue: 0.17, opacity: 0.62)
+            : Color.primary.opacity(0.065)
     }
 }
 
@@ -482,6 +507,11 @@ public struct PopoverCircleMenuButton<MenuContent: View>: View {
         .menuIndicator(.hidden)
         .frame(width: 28, height: 28)
         .background(circleFill, in: Circle())
+        .overlay {
+            if colorScheme == .dark && !isActive {
+                Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
+            }
+        }
         .contentShape(Circle())
         .onHover { hovering in
             isHovered = hovering
@@ -493,9 +523,13 @@ public struct PopoverCircleMenuButton<MenuContent: View>: View {
     private var circleFill: Color {
         if isActive { return .accentColor }
         if isHovered {
-            return Color.primary.opacity(colorScheme == .dark ? 0.18 : 0.12)
+            return colorScheme == .dark
+                ? Color(red: 0.22, green: 0.23, blue: 0.26, opacity: 0.80)
+                : Color.primary.opacity(0.12)
         }
-        return Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.065)
+        return colorScheme == .dark
+            ? Color(red: 0.14, green: 0.15, blue: 0.17, opacity: 0.62)
+            : Color.primary.opacity(0.065)
     }
 }
 
@@ -503,6 +537,7 @@ public struct PopoverCircleMenuButton<MenuContent: View>: View {
 /// and Apple Passwords action pills (`Change Password on Website…`).
 public struct AppleCapsuleActionButton<LabelContent: View>: View {
     let prominent: Bool
+    let destructive: Bool
     let compact: Bool
     let isDisabled: Bool
     let action: () -> Void
@@ -513,12 +548,14 @@ public struct AppleCapsuleActionButton<LabelContent: View>: View {
 
     public init(
         prominent: Bool = false,
+        destructive: Bool = false,
         compact: Bool = false,
         isDisabled: Bool = false,
         action: @escaping () -> Void,
         @ViewBuilder label: () -> LabelContent
     ) {
         self.prominent = prominent
+        self.destructive = destructive
         self.compact = compact
         self.isDisabled = isDisabled
         self.action = action
@@ -533,6 +570,14 @@ public struct AppleCapsuleActionButton<LabelContent: View>: View {
                 .padding(.horizontal, compact ? 9 : 11)
                 .frame(height: compact ? 24 : 28)
                 .background(backgroundFill, in: Capsule())
+                .overlay {
+                    if !prominent && colorScheme == .dark {
+                        Capsule().strokeBorder(
+                            destructive ? Color.red.opacity(0.32) : Color.white.opacity(0.10),
+                            lineWidth: 0.5
+                        )
+                    }
+                }
                 .contentShape(Capsule())
         }
         .buttonStyle(TactilePressButtonStyle())
@@ -545,17 +590,32 @@ public struct AppleCapsuleActionButton<LabelContent: View>: View {
 
     private var foregroundStyle: Color {
         if prominent { return .white }
-        return isHovered ? .primary : Color.primary.opacity(0.84)
+        if destructive {
+            return colorScheme == .dark
+                ? Color.red.mix(with: .white, by: 0.22)
+                : Color.red.mix(with: .black, by: 0.08)
+        }
+        return isHovered ? .primary : Color.primary.opacity(0.88)
     }
 
     private var backgroundFill: Color {
         if prominent {
             return isHovered ? Color.accentColor.opacity(0.88) : Color.accentColor
         }
-        if isHovered && !isDisabled {
-            return Color.primary.opacity(colorScheme == .dark ? 0.18 : 0.12)
+        if destructive {
+            if isHovered && !isDisabled {
+                return Color.red.opacity(colorScheme == .dark ? 0.28 : 0.16)
+            }
+            return Color.red.opacity(colorScheme == .dark ? 0.18 : 0.10)
         }
-        return Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.068)
+        if isHovered && !isDisabled {
+            return colorScheme == .dark
+                ? Color(red: 0.22, green: 0.23, blue: 0.26, opacity: 0.84)
+                : Color.primary.opacity(0.12)
+        }
+        return colorScheme == .dark
+            ? Color(red: 0.15, green: 0.16, blue: 0.19, opacity: 0.68)
+            : Color.primary.opacity(0.068)
     }
 }
 
@@ -566,6 +626,7 @@ public struct CompactHoverIconButton: View {
     let helpText: String
     var symbolSize: CGFloat = 11.5
     var symbolWeight: Font.Weight = .medium
+    var tint: Color? = nil
     let action: () -> Void
 
     @State private var isHovered: Bool = false
@@ -576,12 +637,14 @@ public struct CompactHoverIconButton: View {
         helpText: String,
         symbolSize: CGFloat = 11.5,
         symbolWeight: Font.Weight = .medium,
+        tint: Color? = nil,
         action: @escaping () -> Void
     ) {
         self.systemImage = systemImage
         self.helpText = helpText
         self.symbolSize = symbolSize
         self.symbolWeight = symbolWeight
+        self.tint = tint
         self.action = action
     }
 
@@ -589,11 +652,11 @@ public struct CompactHoverIconButton: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: symbolSize, weight: symbolWeight))
-                .foregroundStyle(isHovered ? .primary : .secondary)
+                .foregroundStyle(resolvedForeground)
                 .frame(width: 24, height: 24)
                 .background(
                     isHovered
-                        ? Color.primary.opacity(colorScheme == .dark ? 0.15 : 0.09)
+                        ? (tint ?? Color.primary).opacity(colorScheme == .dark ? 0.18 : 0.10)
                         : Color.clear,
                     in: Circle()
                 )
@@ -605,6 +668,13 @@ public struct CompactHoverIconButton: View {
         }
         .help(helpText)
         .accessibilityLabel(helpText)
+    }
+
+    private var resolvedForeground: Color {
+        if let tint {
+            return colorScheme == .dark ? tint.mix(with: .white, by: 0.18) : tint
+        }
+        return isHovered ? .primary : .secondary
     }
 }
 
@@ -698,29 +768,62 @@ public struct CategoryIconBadge: View {
     let tint: Color
     var size: CGFloat = 32
     var iconScale: CGFloat = 0.50
+    var muted: Bool = false
 
-    public init(symbolName: String, tint: Color, size: CGFloat = 32, iconScale: CGFloat = 0.50) {
+    @Environment(\.colorScheme) private var colorScheme
+
+    public init(
+        symbolName: String,
+        tint: Color,
+        size: CGFloat = 32,
+        iconScale: CGFloat = 0.50,
+        muted: Bool = false
+    ) {
         self.symbolName = symbolName
         self.tint = tint
         self.size = size
         self.iconScale = iconScale
+        self.muted = muted
     }
 
     public var body: some View {
         let radius = size * 0.25
-        ZStack {
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [tint.opacity(0.86), tint],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
 
-            Image(systemName: symbolName)
-                .font(.system(size: size * iconScale, weight: .semibold))
-                .foregroundStyle(.white)
+        ZStack {
+            if muted {
+                shape
+                    .fill(
+                        colorScheme == .dark
+                            ? Color.white.opacity(0.11)
+                            : Color.primary.opacity(0.08)
+                    )
+                    .overlay {
+                        if colorScheme == .dark {
+                            shape.strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5)
+                        }
+                    }
+
+                Image(systemName: symbolName)
+                    .font(.system(size: size * iconScale, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            } else {
+                shape
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                tint.mix(with: .white, by: colorScheme == .dark ? 0.12 : 0.14),
+                                tint,
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+
+                Image(systemName: symbolName)
+                    .font(.system(size: size * iconScale, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
@@ -738,6 +841,7 @@ public struct CircularAvatarView: View {
     var customTint: Color? = nil
 
     @State private var loadedImage: NSImage?
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(
         urlString: String?,
@@ -800,7 +904,10 @@ public struct CircularAvatarView: View {
             Circle()
                 .fill(
                     LinearGradient(
-                        colors: [tint.opacity(0.84), tint],
+                        colors: [
+                            tint.mix(with: .white, by: colorScheme == .dark ? 0.12 : 0.14),
+                            tint,
+                        ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
