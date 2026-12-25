@@ -11,10 +11,11 @@
 <p align="center">
   <a href="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-rust.yml"><img src="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-rust.yml/badge.svg" alt="CI: Rust Core" /></a>
   <a href="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-macos.yml"><img src="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-macos.yml/badge.svg" alt="CI: macOS" /></a>
+  <a href="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-windows.yml"><img src="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-windows.yml/badge.svg" alt="CI: Windows 11" /></a>
+  <a href="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-linux-gui.yml"><img src="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-linux-gui.yml/badge.svg" alt="CI: Linux GNOME & KDE" /></a>
   <a href="https://github.com/KaranocaVe/forgecue/actions/workflows/security.yml"><img src="https://github.com/KaranocaVe/forgecue/actions/workflows/security.yml/badge.svg" alt="Security Audit" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/Rust-1.89%2B%20(Edition%202024)-orange.svg" alt="Rust 1.89+" />
-  <img src="https://img.shields.io/badge/macOS-15%2B%20(Liquid%20Glass%20on%2026%2B)-black.svg" alt="macOS 15+" />
 </p>
 
 <p align="center">
@@ -27,19 +28,39 @@
 
 > **Shared Core, Native Frontends.**
 
-Instead of bundling Chromium and Node.js inside Electron, ForgeCue implements all forge integrations, synchronization, caching, filtering, security, and state management once in a headless, cross-platform **Rust Core** (`forgecue`), and connects truly native operating-system frontends in-process over a thin UniFFI boundary.
+Instead of bundling Chromium and Node.js inside Electron, ForgeCue implements all forge integrations, synchronization, caching, filtering, security, and state management once in a headless, cross-platform **Rust Core** (`forgecue`), and connects truly native operating-system frontends in-process: **SwiftUI / Liquid Glass on macOS**, **Fluent 2 / WinUI 3 on Windows 11**, **GTK 4 / Libadwaita on Linux GNOME**, and **Qt 6 / Kirigami 6 / Breeze on Linux KDE Plasma 6**.
 
-## Screenshots (Native macOS App)
+## Screenshots (Truly Native Frontends)
 
+### macOS (SwiftUI + Liquid Glass)
 <p align="center">
-  <img src="assets/screenshot-macos-window.png" width="96%" alt="ForgeCue macOS 27 Native 3-Column Inbox Window (Dark Mode)" />
+  <img src="assets/screenshot-macos-window.png" width="96%" alt="ForgeCue macOS Native 3-Column Inbox Window (Dark Mode)" />
 </p>
 <p align="center">
   <img src="assets/screenshot-macos-inbox.png" width="38%" alt="ForgeCue macOS Native Menu Bar Inbox" />
   <img src="assets/screenshot-macos-settings.png" width="54%" alt="ForgeCue macOS Native Settings" />
 </p>
 
-*Captured live from the running macOS 27 pure SwiftUI `ForgeCue.app` (`MainInboxView`, `MenuBarInboxView`, and `SettingsWindowView`) driven end-to-end by `ForgeCueFFI` and Rust Core.*
+### Windows 11 (Fluent 2 + WinUI 3 + Mica & DesktopAcrylic)
+<p align="center">
+  <img src="assets/screenshot-windows-light.png" width="66%" alt="ForgeCue Windows 11 Fluent 2 Light Mode" />
+  <img src="assets/screenshot-windows-flyout.png" width="29%" alt="ForgeCue Windows 11 DesktopAcrylic Tray Flyout" />
+</p>
+<p align="center">
+  <img src="assets/screenshot-windows-dark.png" width="96%" alt="ForgeCue Windows 11 Fluent 2 Dark Mode" />
+</p>
+
+### Linux GNOME (GTK 4 + Libadwaita) & KDE Plasma 6 (Qt 6 + Kirigami 6 + Breeze)
+<p align="center">
+  <img src="assets/screenshot-gnome-light.png" width="48%" alt="ForgeCue GNOME Libadwaita Light Mode" />
+  <img src="assets/screenshot-gnome-dark.png" width="48%" alt="ForgeCue GNOME Libadwaita Dark Mode" />
+</p>
+<p align="center">
+  <img src="assets/screenshot-kde-light.png" width="48%" alt="ForgeCue KDE Plasma 6 Breeze Light Mode" />
+  <img src="assets/screenshot-kde-dark.png" width="48%" alt="ForgeCue KDE Plasma 6 Breeze Dark Mode" />
+</p>
+
+*Every screenshot above is captured from real running native clients driven end-to-end by the shared Rust Core (`forgecue`, `forgecue-ffi`, and `forgecue-cabi`).*
 
 ## Features
 
@@ -56,35 +77,34 @@ Instead of bundling Chromium and Node.js inside Electron, ForgeCue implements al
 
 ## Supported Platforms
 
-| Component | macOS (`arm64` / `x86_64`) | Linux (`x86_64`; `aarch64` from source) | Windows (`x86_64`) |
+| Component | macOS (`arm64` / `x86_64`) | Windows 11 (`arm64` / `x64`) | Linux (`x86_64` / `aarch64`) |
 | --- | --- | --- | --- |
-| Rust Core & Public SDK (`forgecue`) | Verified (CI + Local) | Verified (CI `ubuntu-latest` `x86_64`) | Verified (CI `windows-latest` MSVC) |
-| Standalone CLI (`forgecue`) | Verified (CI + Local) | Verified (CI `ubuntu-latest` `x86_64`) | Verified (CI `windows-latest` MSVC) |
-| Swift Bindings (`ForgeCueFFI.xcframework`) | Verified (Universal `arm64+x86_64`) | N/A | N/A |
-| Native Desktop GUI | **macOS 15+ (Verified in CI + Local)** | Planned (GTK / Qt) | Planned (WinUI 3) |
+| Rust Core & Public SDK (`forgecue`) | Verified (CI + Local) | Verified (CI `windows-latest` & `windows-11-arm`) | Verified (CI `ubuntu-latest` + `fedora:42`) |
+| Standalone CLI (`forgecue`) | Verified (CI + Local) | Verified (CI) | Verified (CI) |
+| Language Bindings | UniFFI 0.33 (`ForgeCueFFI.xcframework`) | C99 ABI (`forgecue_cabi.dll`, `0.6.0`) | Direct Rust SDK (GNOME) & C99 ABI `libforgecue_cabi.so` (KDE) |
+| Native Desktop GUI | **macOS 15+ SwiftUI / Liquid Glass (Verified)** | **WinUI 3 / Fluent 2 (Verified CI + ARM64 VM)** | **GNOME GTK 4 / Libadwaita & KDE Plasma 6 Kirigami 6 (Verified CI + Docker)** |
 
 ## Architecture Overview
 
 ```text
-                        Native Frontends
-             ┌─────────────┬─────────────┐
-             │             │             │
-          macOS         Windows        Linux
-       SwiftUI/AppKit    WinUI 3      GTK / Qt
-         CURRENT         FUTURE        FUTURE
-             │             │             │
-             └─────────────┼─────────────┘
-                           │
-                  UniFFI Thin Bindings
-                           │
-                 Public Rust SDK (`forgecue`) ◀── Standalone CLI (`forgecue-cli`)
-                           │
-               ┌───────────┴───────────┐
-               │    ForgeCue Core      │  (StateStore, Sync Engine, Scheduler, SQLite WAL)
-               └───────────┬───────────┘
-         ┌─────────────────┼─────────────────┐
-   Source Adapters    Hardened HTTP     Platform Traits
- (15 Built-In+Custom) (rustls/ETag)     (Keychain/Clock/Net)
+                             Native Frontends
+     ┌───────────────┬────────────────┬─────────────────┬────────────────┐
+     │               │                │                 │                │
+   macOS        Windows 11       Linux GNOME     Linux KDE Plasma 6
+SwiftUI/Glass  WinUI 3/Fluent 2  GTK4/Libadwaita  Qt6/Kirigami6/Breeze
+     │               │                │                 │
+     ▼               ▼                │                 ▼
+UniFFI (Swift)   C99 ABI (C#)         │           C99 ABI (C++20)
+     └───────────────┴────────┬───────┴─────────────────┘
+                              │
+                   Public Rust SDK (`forgecue`) ◀── Standalone CLI (`forgecue-cli`)
+                              │
+                  ┌───────────┴───────────┐
+                  │    ForgeCue Core      │  (StateStore, Sync Engine, Scheduler, SQLite WAL)
+                  └───────────┬───────────┘
+            ┌─────────────────┼─────────────────┐
+      Source Adapters    Hardened HTTP     Platform Traits
+    (15 Built-In+Custom) (rustls/ETag)     (Keychain/Clock/Net)
 ```
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/adr/](docs/adr/) for detailed design records.

@@ -151,7 +151,7 @@ pub(crate) struct EngineInner {
     pub(crate) shutdown_cancel: CancellationToken,
 }
 
-/// Primary opaque C handle owning a private Tokio runtime and shared [`EngineInner`].
+/// Primary opaque C handle owning a private Tokio runtime and shared interior engine state.
 pub struct ForgeCueEngine {
     pub(crate) inner: Arc<EngineInner>,
     runtime: Option<Runtime>,

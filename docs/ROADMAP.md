@@ -1,29 +1,30 @@
 # ForgeCue Roadmap
 
-This roadmap communicates direction without fabricating delivery dates. All future platform clients are designed to consume the public `forgecue` Rust SDK and FFI contracts without modifying Core business logic.
+This roadmap communicates direction without fabricating delivery dates. All platform clients consume the public `forgecue` Rust SDK and thin FFI contracts without modifying Core business logic.
 
-## Current (Delivered in This Milestone)
+## Current (Delivered)
 
 - Cross-platform Rust Core (`forgecue-models`, `forgecue-platform`, `forgecue-adapters`, `forgecue-core`)
 - Public Rust SDK (`forgecue`) with Rustdoc, doctests, and runnable examples
 - Standalone CLI (`forgecue-cli`) built strictly on the public SDK
-- Deterministic UniFFI 0.33 Swift bindings and `ForgeCueFFI.xcframework`
-- Native macOS menu bar & 3-column inbox application (pure SwiftUI with minimal AppKit/Carbon system bridges, macOS 15+ baseline, native Liquid Glass on macOS 26+, English & Simplified Chinese)
+- Deterministic UniFFI 0.33 Swift bindings (`crates/forgecue-ffi` + `ForgeCueFFI.xcframework`) and panic-free C99 ABI (`crates/forgecue-cabi`, contract `0.6.0`)
+- **Native macOS client (`apps/macos/`)** — Swift 6 / SwiftUI + minimal AppKit/Carbon system bridges, macOS 15+ baseline, native Liquid Glass on macOS 26+, English & Simplified Chinese
+- **Native Windows 11 client (`apps/windows/`)** — .NET 8 C# / WinUI 3 (Windows App SDK 1.8) + Fluent 2 (`MicaBackdrop`, `DesktopAcrylicBackdrop` tray flyout, native `TitleBar`, CommunityToolkit `SettingsCard`/`SettingsExpander`), `win-arm64` & `win-x64`, English & Simplified Chinese
+- **Native Linux GNOME client (`apps/linux-gnome/`)** — Rust GTK 4 + Libadwaita (`io.forgecue.Gnome`, adaptive 3-pane `AdwOverlaySplitView` + `AdwNavigationSplitView`, zero FFI, `#![forbid(unsafe_code)]`), English & Simplified Chinese
+- **Native Linux KDE Plasma 6 client (`apps/linux-kde/`)** — C++20 Qt 6 + QML + Kirigami 6 + Kirigami Addons + Breeze (`org.forgecue.kde`, `KStatusNotifierItem`, `KNotification`, `Settings.ConfigurationView` + `FormCard`), English & Simplified Chinese
 - Full Gitify v8.4.0 feature parity across GitHub (Cloud, Data Residency, GHES), GitLab (Cloud & Self-Managed), Gitea/Forgejo/Codeberg, and Bitbucket Cloud, plus 11 additional built-in sources (Bitbucket Data Center, Gitee, GitCode, Hugging Face Hub, Gerrit, Linear, Discourse, Sentry, Gotify, ntfy, Atom/RSS/JSON Feeds) and open custom `ForgeAdapter` extensibility via `forgecue::adapter_kit`
-- Open-source GitHub repository, CI/CD, security, and release infrastructure
+- Open-source GitHub repository, multi-platform CI/CD (`ci-rust`, `ci-macos`, `ci-linux-gui`, `ci-windows`, `security`), and release infrastructure
 
 ## Planned
 
-- Native Windows GUI (WinUI 3 via UniFFI C# bindings / `forgecue-ffi`)
-- Native Linux GUI (GTK 4 / Libadwaita or Qt 6 via `forgecue` Rust SDK or C ABI)
+- Native platform packaging & distribution (Windows MSIX/winget, Linux Flatpak/AppImage/distro packages, signed & notarized macOS Universal DMG, crates.io publishing)
 - Additional Source & Forge Adapters (Azure DevOps, SourceHut, CodeCommit, PagerDuty)
-- Expanded Rust SDK ecosystem & crates.io publishing
-- Deeper platform integrations (Spotlight / Quick Look / macOS Shortcuts & App Intents)
+- Deeper OS integrations (macOS Spotlight / App Intents, Windows Jump Lists, GNOME Shell search provider, KRunner plugin)
 
 ## Potential
 
 - Native iOS / iPadOS companion client (SwiftUI reusing `ForgeCueFFI.xcframework`)
-- Native Android companion client (Jetpack Compose via UniFFI Kotlin bindings)
+- Native Android companion client (Jetpack Compose via Kotlin bindings)
 - Terminal User Interface (`forgecue-tui` built directly on `forgecue`)
 - Optional headless daemon mode (`forgecued`) for multi-client setups
-- Third-party editor and raycast/launcher integrations
+- Third-party editor and launcher integrations

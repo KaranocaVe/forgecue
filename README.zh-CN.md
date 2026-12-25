@@ -11,10 +11,11 @@
 <p align="center">
   <a href="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-rust.yml"><img src="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-rust.yml/badge.svg" alt="CI: Rust Core" /></a>
   <a href="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-macos.yml"><img src="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-macos.yml/badge.svg" alt="CI: macOS" /></a>
+  <a href="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-windows.yml"><img src="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-windows.yml/badge.svg" alt="CI: Windows 11" /></a>
+  <a href="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-linux-gui.yml"><img src="https://github.com/KaranocaVe/forgecue/actions/workflows/ci-linux-gui.yml/badge.svg" alt="CI: Linux GNOME & KDE" /></a>
   <a href="https://github.com/KaranocaVe/forgecue/actions/workflows/security.yml"><img src="https://github.com/KaranocaVe/forgecue/actions/workflows/security.yml/badge.svg" alt="Security Audit" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/Rust-1.89%2B%20(Edition%202024)-orange.svg" alt="Rust 1.89+" />
-  <img src="https://img.shields.io/badge/macOS-15%2B%20(26%2B%20Liquid%20Glass)-black.svg" alt="macOS 15+" />
 </p>
 
 <p align="center">
@@ -27,19 +28,39 @@
 
 > **Shared Core, Native Frontends（共享核心，原生前端）。**
 
-ForgeCue 不是 Electron 或 WebView 客户端。它将全部 Forge 适配、并发同步、缓存持久化、筛选查询、安全凭据管理与状态机收束于无头（Headless）、跨平台的 **Rust Core**（`forgecue`），并通过薄层 UniFFI 进程内绑定驱动各平台真正原生的客户端。
+ForgeCue 不是 Electron 或 WebView 客户端。它将全部 Forge 适配、并发同步、缓存持久化、筛选查询、安全凭据管理与状态机收束于无头（Headless）、跨平台的 **Rust Core**（`forgecue`），并以进程内直连驱动四大桌面原生客户端：**macOS（SwiftUI + Liquid Glass）**、**Windows 11（Fluent 2 + WinUI 3）**、**Linux GNOME（GTK 4 + Libadwaita）** 与 **Linux KDE Plasma 6（Qt 6 + Kirigami 6 + Breeze）**。
 
-## macOS 原生界面截图
+## 全平台原生界面截图
 
+### macOS（SwiftUI + Liquid Glass）
 <p align="center">
-  <img src="assets/screenshot-macos-window.png" width="96%" alt="ForgeCue macOS 27 原生三栏收件箱窗口（深色模式）" />
+  <img src="assets/screenshot-macos-window.png" width="96%" alt="ForgeCue macOS 原生三栏收件箱窗口（深色模式）" />
 </p>
 <p align="center">
   <img src="assets/screenshot-macos-inbox.png" width="38%" alt="ForgeCue macOS 原生菜单栏收件箱" />
   <img src="assets/screenshot-macos-settings.png" width="54%" alt="ForgeCue macOS 原生设置" />
 </p>
 
-*截图实时捕获自运行中的 macOS 27 纯 SwiftUI `ForgeCue.app`（`MainInboxView`、`MenuBarInboxView` 与 `SettingsWindowView`），由 `ForgeCueFFI` 与 Rust Core 端到端驱动。*
+### Windows 11（Fluent 2 + WinUI 3 + Mica / DesktopAcrylic）
+<p align="center">
+  <img src="assets/screenshot-windows-light.png" width="66%" alt="ForgeCue Windows 11 Fluent 2 浅色模式" />
+  <img src="assets/screenshot-windows-flyout.png" width="29%" alt="ForgeCue Windows 11 DesktopAcrylic 托盘浮窗" />
+</p>
+<p align="center">
+  <img src="assets/screenshot-windows-dark.png" width="96%" alt="ForgeCue Windows 11 Fluent 2 深色模式" />
+</p>
+
+### Linux GNOME（GTK 4 + Libadwaita）与 KDE Plasma 6（Qt 6 + Kirigami 6 + Breeze）
+<p align="center">
+  <img src="assets/screenshot-gnome-light.png" width="48%" alt="ForgeCue GNOME Libadwaita 浅色模式" />
+  <img src="assets/screenshot-gnome-dark.png" width="48%" alt="ForgeCue GNOME Libadwaita 深色模式" />
+</p>
+<p align="center">
+  <img src="assets/screenshot-kde-light.png" width="48%" alt="ForgeCue KDE Plasma 6 Breeze 浅色模式" />
+  <img src="assets/screenshot-kde-dark.png" width="48%" alt="ForgeCue KDE Plasma 6 Breeze 深色模式" />
+</p>
+
+*以上截图均实时捕获自共享 Rust Core（`forgecue` / `forgecue-ffi` / `forgecue-cabi`）端到端驱动的真实原生客户端。*
 
 ## 核心能力
 
@@ -113,8 +134,8 @@ open dist/ForgeCue.app
 
 ## 路线图
 
-- **当前阶段（`0.4.x`）**：覆盖 15 类内置通知源与开放自定义适配器的跨平台 Rust Core、模块化公共 Rust SDK、独立 CLI、Swift UniFFI 绑定（`0.6.0`）、纯 SwiftUI macOS 15+/26+ Liquid Glass 菜单栏与三栏收件箱客户端、Homebrew tap（`karanocave/forgecue`）、Gitify v8.4.0 功能对齐与开源工程基础设施。
-- **规划中**：Windows 原生 GUI（WinUI 3）、Linux 原生 GUI（GTK / Qt）、更多 Forge 适配器、签名公证发行版与 Homebrew / crates.io 分发、Sparkle 2 自动更新源。
+- **当前阶段（`0.4.x`）**：覆盖 15 类内置通知源与开放自定义适配器的跨平台 Rust Core、公共 Rust SDK、独立 CLI、Swift UniFFI 绑定与 C99 ABI（`0.6.0`），以及四大原生桌面客户端——macOS（SwiftUI + Liquid Glass）、Windows 11（Fluent 2 + WinUI 3，`win-arm64`/`win-x64`）、Linux GNOME（GTK 4 + Libadwaita，零 FFI）与 Linux KDE Plasma 6（Qt 6 + Kirigami 6 + Breeze）。
+- **规划中**：Windows MSIX/winget 与 Linux Flatpak/AppImage 分发、更多 Forge 适配器、签名公证发行版与 crates.io 分发、Sparkle 2 自动更新源。
 - **潜在方向**：iOS / Android 原生客户端、终端 TUI、可选后台守护进程与第三方集成。
 
 ## 许可证与上游致谢
