@@ -258,6 +258,7 @@ public struct TransientToastPill: View {
     let message: String
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init(message: String) {
         self.message = message
@@ -275,7 +276,13 @@ public struct TransientToastPill: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(.regularMaterial, in: Capsule())
+        .background {
+            if reduceTransparency {
+                Capsule().fill(Color(nsColor: .controlBackgroundColor))
+            } else {
+                Capsule().fill(.regularMaterial)
+            }
+        }
         .overlay(
             Capsule()
                 .strokeBorder(

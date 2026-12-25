@@ -108,12 +108,17 @@ public struct InsetSurfaceCard<Content: View>: View {
 ///
 /// Uses a luminous white lifted pill in Light Mode and a crisp frosted pill in Dark Mode
 /// so scope selection harmonizes with the glass shell instead of screaming electric blue.
+///
+/// Motion invariant (`motion.md`): animation is scoped strictly to the pill glide inside this
+/// control (`.animation(..., value: selection)`) — never `withAnimation` around the binding
+/// write, which would otherwise leak spring transitions into the notification list below.
 public struct QuietSegmentedControl<Option: Identifiable & Hashable>: View {
     let options: [Option]
     @Binding var selection: Option
     let title: (Option) -> String
     let badge: ((Option) -> Int?)?
 
+    @State private var hoveredOption: Option?
     @Namespace private var activePillNamespace
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -138,16 +143,11 @@ public struct QuietSegmentedControl<Option: Identifiable & Hashable>: View {
         HStack(spacing: 2) {
             ForEach(options) { option in
                 let isSelected = (selection == option)
+                let isHovered = (hoveredOption == option)
                 let count = badge?(option)
 
                 Button {
-                    if reduceMotion {
-                        selection = option
-                    } else {
-                        withAnimation(.snappy(duration: 0.22)) {
-                            selection = option
-                        }
-                    }
+                    selection = option
                 } label: {
                     HStack(spacing: 4) {
                         Text(title(option))
@@ -160,7 +160,11 @@ public struct QuietSegmentedControl<Option: Identifiable & Hashable>: View {
                                 .foregroundStyle(isSelected ? Color.secondary : Color.secondary.opacity(0.8))
                         }
                     }
-                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                    .foregroundStyle(
+                        isSelected
+                            ? Color.primary
+                            : (isHovered ? Color.primary.opacity(0.85) : Color.secondary)
+                    )
                     .frame(maxWidth: .infinity)
                     .frame(height: 25)
                     .background {
@@ -186,9 +190,13 @@ public struct QuietSegmentedControl<Option: Identifiable & Hashable>: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .onHover { hovering in
+                    hoveredOption = hovering ? option : (hoveredOption == option ? nil : hoveredOption)
+                }
                 .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             }
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selection)
         .padding(2.5)
         .background(trackFill(increased: increased), in: Capsule())
         .overlay(
@@ -224,9 +232,19 @@ public struct QuietSegmentedControl<Option: Identifiable & Hashable>: View {
     }
 }
 
-// MARK: - Tactile Floating Icon Button (28×28pt Target + Hover Highlight)
+// MARK: - Tactile Press Feedback & Consistent Hover Bar Controls
 
-/// Crisp macOS toolbar/header icon button with 28×28pt target and subtle hover capsule.
+/// Crisp, zero-bounce press state for custom borderless macOS controls (`buttons.md › Best practices`).
+public struct TactilePressButtonStyle: ButtonStyle {
+    public init() {}
+
+    public func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.65 : 1.0)
+    }
+}
+
+/// Crisp macOS toolbar/header icon button with 28×28pt target, instant hover circle, and press state.
 public struct TactileIconButton: View {
     let systemImage: String
     let isActive: Bool
@@ -260,7 +278,7 @@ public struct TactileIconButton: View {
                 .background(hoverBackground, in: Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactilePressButtonStyle())
         .disabled(isDisabled)
         .opacity(isDisabled ? 0.4 : 1.0)
         .onHover { hovering in
@@ -281,6 +299,90 @@ public struct TactileIconButton: View {
         }
         guard isHovered, !isDisabled else { return .clear }
         return Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08)
+    }
+}
+
+/// Matching 28×28pt hover-circle label for borderless `Menu` triggers so every bar icon
+/// responds identically to pointer hover (`pointing-devices.md › Customizing pointers`).
+public struct HoverCircleMenuLabel: View {
+    let systemImage: String
+    let isActive: Bool
+
+    @State private var isHovered: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    public init(systemImage: String, isActive: Bool = false) {
+        self.systemImage = systemImage
+        self.isActive = isActive
+    }
+
+    public var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(isActive ? Color.accentColor : (isHovered ? Color.primary : Color.secondary))
+            .frame(width: 28, height: 28)
+            .background(backgroundFill, in: Circle())
+            .contentShape(Circle())
+            .onHover { hovering in
+                isHovered = hovering
+            }
+    }
+
+    private var backgroundFill: Color {
+        if isActive {
+            return Color.accentColor.opacity(colorScheme == .dark ? 0.20 : 0.14)
+        }
+        guard isHovered else { return .clear }
+        return Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08)
+    }
+}
+
+/// Compact 24×24pt hover-circle icon button for inline row quick actions and repo batch headers.
+/// Instant hover feedback (zero animation) + crisp press state (`motion.md`, `buttons.md`).
+public struct CompactHoverIconButton: View {
+    let systemImage: String
+    let helpText: String
+    var symbolSize: CGFloat = 11.5
+    var symbolWeight: Font.Weight = .medium
+    let action: () -> Void
+
+    @State private var isHovered: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    public init(
+        systemImage: String,
+        helpText: String,
+        symbolSize: CGFloat = 11.5,
+        symbolWeight: Font.Weight = .medium,
+        action: @escaping () -> Void
+    ) {
+        self.systemImage = systemImage
+        self.helpText = helpText
+        self.symbolSize = symbolSize
+        self.symbolWeight = symbolWeight
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: symbolSize, weight: symbolWeight))
+                .foregroundStyle(isHovered ? .primary : .secondary)
+                .frame(width: 24, height: 24)
+                .background(
+                    isHovered
+                        ? Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.09)
+                        : Color.clear,
+                    in: Circle()
+                )
+                .contentShape(Circle())
+        }
+        .buttonStyle(TactilePressButtonStyle())
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .help(helpText)
+        .accessibilityLabel(helpText)
     }
 }
 

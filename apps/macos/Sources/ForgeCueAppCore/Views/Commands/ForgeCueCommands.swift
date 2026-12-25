@@ -83,6 +83,10 @@ public struct ForgeCueCommands: Commands {
             .keyboardShortcut("p", modifiers: [.command, .shift])
             .disabled(store.snapshot.accounts.isEmpty || store.snapshot.configStatus.readOnly)
 
+            Button(L10n.t("menu.manage_filters", language: lang)) {
+                openSettingsWindow(.filters)
+            }
+
             Button(L10n.t("filters.clear_all", language: lang)) {
                 store.clearAllFilters()
             }
@@ -136,6 +140,11 @@ public struct ForgeCueCommands: Commands {
             }
             .keyboardShortcut("m", modifiers: [.command, .shift])
             .disabled(store.snapshot.unreadCount == 0)
+
+            Button(L10n.t("menu.open_web_notifications", language: lang)) {
+                store.openAccountWebShortcut("notifications")
+            }
+            .disabled(store.snapshot.accounts.isEmpty)
         }
 
         // Help menu links

@@ -13,6 +13,8 @@ import SwiftUI
 public struct MainInboxView: View {
     @Bindable var store: AppStore
     @State private var isSearchPresented: Bool = false
+    @State private var hoveredRepoSectionId: String?
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init(store: AppStore) {
         self.store = store
@@ -288,7 +290,7 @@ public struct MainInboxView: View {
             if let message = store.transientStatusMessage {
                 TransientToastPill(message: message)
                     .padding(.bottom, 14)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.opacity)
             }
         }
     }
@@ -308,7 +310,13 @@ public struct MainInboxView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(.regularMaterial, in: Capsule())
+        .background {
+            if reduceTransparency {
+                Capsule().fill(Color(nsColor: .controlBackgroundColor))
+            } else {
+                Capsule().fill(.regularMaterial)
+            }
+        }
     }
 
     @ViewBuilder
@@ -336,16 +344,7 @@ public struct MainInboxView: View {
                                 .tag(notif.compositeKey)
                             }
                         } header: {
-                            HStack(spacing: 6) {
-                                Text(section.repoFullName)
-                                    .font(.callout.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                Text("\(section.notifications.count)")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .padding(.top, 4)
+                            mainRepoSectionHeader(section: section, lang: lang)
                         }
                     }
                 } else {
@@ -368,6 +367,95 @@ public struct MainInboxView: View {
                     return .handled
                 }
                 return .ignored
+            }
+        }
+    }
+
+    private func mainRepoSectionHeader(section: RepoNotificationSection, lang: AppLanguage) -> some View {
+        let account = store.account(for: section.accountId)
+        let hasUnread = section.notifications.contains(where: \.unread)
+        let isHovered = (hoveredRepoSectionId == section.id)
+
+        return HStack(spacing: 6) {
+            Text(section.repoFullName)
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+
+            Text("\(section.notifications.count)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.tertiary)
+
+            Spacer(minLength: 6)
+
+            if hasUnread {
+                HStack(spacing: 1) {
+                    if account?.capabilities.markAsDone == true {
+                        CompactHoverIconButton(
+                            systemImage: "checkmark.circle",
+                            helpText: L10n.t("action.mark_repo_done", language: lang),
+                            symbolSize: 12
+                        ) {
+                            Task {
+                                await store.markRepository(
+                                    accountId: section.accountId,
+                                    repoFullName: section.repoFullName,
+                                    asDone: true
+                                )
+                            }
+                        }
+                    }
+
+                    CompactHoverIconButton(
+                        systemImage: "checkmark",
+                        helpText: L10n.t("action.mark_repo_read", language: lang),
+                        symbolSize: 11.5,
+                        symbolWeight: .semibold
+                    ) {
+                        Task {
+                            await store.markRepository(
+                                accountId: section.accountId,
+                                repoFullName: section.repoFullName,
+                                asDone: false
+                            )
+                        }
+                    }
+                }
+                .opacity(isHovered ? 1.0 : 0.0)
+            }
+        }
+        .padding(.top, 4)
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            hoveredRepoSectionId = hovering ? section.id : (hoveredRepoSectionId == section.id ? nil : hoveredRepoSectionId)
+        }
+        .contextMenu {
+            if hasUnread {
+                if account?.capabilities.markAsDone == true {
+                    Button {
+                        Task {
+                            await store.markRepository(
+                                accountId: section.accountId,
+                                repoFullName: section.repoFullName,
+                                asDone: true
+                            )
+                        }
+                    } label: {
+                        Label(L10n.t("action.mark_repo_done", language: lang), systemImage: "checkmark.circle")
+                    }
+                }
+
+                Button {
+                    Task {
+                        await store.markRepository(
+                            accountId: section.accountId,
+                            repoFullName: section.repoFullName,
+                            asDone: false
+                        )
+                    }
+                } label: {
+                    Label(L10n.t("action.mark_repo_read", language: lang), systemImage: "checkmark")
+                }
             }
         }
     }

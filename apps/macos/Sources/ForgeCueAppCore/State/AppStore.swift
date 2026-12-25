@@ -54,21 +54,21 @@ public final class AppStore {
                     activeCategory = .all
                     suppressRequery = false
                 }
-                requeryVisibleNotifications()
+                requeryVisibleNotifications(preserveAdjacentSelection: false)
             }
         }
     }
     public var activeCategory: InboxCategory = .all {
         didSet {
             if !suppressRequery {
-                requeryVisibleNotifications()
+                requeryVisibleNotifications(preserveAdjacentSelection: false)
             }
         }
     }
     public var popoverScope: PopoverScope = .all {
         didSet {
             if !suppressRequery {
-                requeryPopoverNotifications()
+                requeryPopoverNotifications(preserveAdjacentSelection: false)
             }
         }
     }
@@ -405,7 +405,12 @@ public final class AppStore {
 
     /// Query visible notifications via Rust Core (`FfiEngine.queryNotifications` / `queryGroupedNotifications`),
     /// delegating ALL sidebar destination and Apple Mail category predicates to Rust Core.
-    public func requeryVisibleNotifications() {
+    public func requeryVisibleNotifications(preserveAdjacentSelection: Bool = true) {
+        let previousItems = self.visibleNotifications
+        let previousSelectedIndex = selectedNotificationKey.flatMap { key in
+            previousItems.firstIndex(where: { $0.compositeKey == key })
+        }
+
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         var queryAccountIds = localAccountFilters
         var unreadOnly: Bool? = (activeCategory == .unread) ? true : nil
@@ -457,12 +462,21 @@ public final class AppStore {
         if let sel = selectedNotificationKey,
            !results.contains(where: { $0.compositeKey == sel })
         {
-            selectedNotificationKey = nil
+            if preserveAdjacentSelection, let oldIdx = previousSelectedIndex, !results.isEmpty {
+                selectedNotificationKey = results[min(oldIdx, results.count - 1)].compositeKey
+            } else {
+                selectedNotificationKey = nil
+            }
         }
     }
 
     /// Re-query and cache notifications for the Menu Bar Window so SwiftUI `body` never invokes FFI.
-    public func requeryPopoverNotifications() {
+    public func requeryPopoverNotifications(preserveAdjacentSelection: Bool = true) {
+        let previousItems = self.popoverItems
+        let previousSelectedIndex = popoverSelectedKey.flatMap { key in
+            previousItems.firstIndex(where: { $0.compositeKey == key })
+        }
+
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let params = FfiQueryParams(
             searchQuery: trimmed.isEmpty ? nil : trimmed,
@@ -504,7 +518,11 @@ public final class AppStore {
         if let sel = popoverSelectedKey,
            !results.contains(where: { $0.compositeKey == sel })
         {
-            popoverSelectedKey = nil
+            if preserveAdjacentSelection, let oldIdx = previousSelectedIndex, !results.isEmpty {
+                popoverSelectedKey = results[min(oldIdx, results.count - 1)].compositeKey
+            } else {
+                popoverSelectedKey = nil
+            }
         }
     }
 

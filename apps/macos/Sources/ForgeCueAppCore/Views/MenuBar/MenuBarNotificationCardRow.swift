@@ -21,7 +21,8 @@ public struct MenuBarNotificationCardRow: View {
 
     @State private var isHovered: Bool = false
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init(
         store: AppStore,
@@ -48,7 +49,7 @@ public struct MenuBarNotificationCardRow: View {
     public var body: some View {
         let lang = store.effectiveLanguage
         let monochrome = !store.config.ui.showStatusIconColors
-        let showQuickActions = isHovered || isExpanded
+        let showQuickActions = isHovered || isExpanded || isSelected
 
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 10) {
@@ -70,7 +71,9 @@ public struct MenuBarNotificationCardRow: View {
                 }
                 .padding(.top, 1)
 
-                // Center editorial text stack (crisp 2-line hierarchy)
+                // Center editorial text stack (100% layout-invariant on hover: timestamp stays
+                // in layout while quick actions float in `.overlay(alignment: .topTrailing)`,
+                // eliminating text re-wrapping and list-height bounce on pointer movement).
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(PresentationMapping.formattedTitle(
@@ -84,17 +87,15 @@ public struct MenuBarNotificationCardRow: View {
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
 
-                        if showQuickActions {
-                            quickActionCluster(lang: lang)
-                        } else {
-                            Text(PresentationMapping.compactRelativeTime(
-                                fromEpochMs: notification.updatedAtEpochMs,
-                                language: lang
-                            ))
-                            .font(.system(size: 11.5).monospacedDigit())
-                            .foregroundStyle(.tertiary)
-                            .fixedSize()
-                        }
+                        Text(PresentationMapping.compactRelativeTime(
+                            fromEpochMs: notification.updatedAtEpochMs,
+                            language: lang
+                        ))
+                        .font(.system(size: 11.5).monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                        .fixedSize()
+                        .opacity(showQuickActions ? 0 : 1)
+                        .accessibilityHidden(showQuickActions)
                     }
 
                     metadataLine(lang: lang)
@@ -116,26 +117,26 @@ public struct MenuBarNotificationCardRow: View {
             .onTapGesture {
                 onOpen()
             }
+            .overlay(alignment: .topTrailing) {
+                if showQuickActions {
+                    quickActionCluster(lang: lang)
+                        .padding(.top, 5)
+                        .padding(.trailing, 7)
+                }
+            }
 
             if isExpanded {
                 expandedDetailTray(lang: lang)
                     .padding(.leading, 48)
                     .padding(.trailing, 12)
                     .padding(.bottom, 10)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
         .background(rowBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .padding(.horizontal, 3)
         .padding(.vertical, 2)
         .onHover { hovering in
-            if reduceMotion {
-                isHovered = hovering
-            } else {
-                withAnimation(.easeOut(duration: 0.12)) {
-                    isHovered = hovering
-                }
-            }
+            isHovered = hovering
         }
         .contextMenu {
             notificationContextMenu(lang: lang)
@@ -230,60 +231,65 @@ public struct MenuBarNotificationCardRow: View {
         return parts
     }
 
-    // MARK: - Hover Quick Triage Cluster
+    // MARK: - Floating Hover / Selection Quick Triage Cluster (Zero Layout Reflow)
 
     private func quickActionCluster(lang: AppLanguage) -> some View {
-        HStack(spacing: 2) {
+        let increased = (contrast == .increased)
+
+        return HStack(spacing: 1) {
             if notification.unread {
                 if account?.capabilities.markAsDone == true {
-                    rowQuickButton(
-                        symbol: "checkmark.circle",
-                        help: L10n.t("action.mark_done", language: lang)
+                    CompactHoverIconButton(
+                        systemImage: "checkmark.circle",
+                        helpText: L10n.t("action.mark_done", language: lang)
                     ) {
                         Task { await store.markAsDone(accountId: notification.accountId, ids: [notification.id]) }
                     }
                 }
 
-                rowQuickButton(
-                    symbol: "checkmark",
-                    help: L10n.t("action.mark_read", language: lang)
+                CompactHoverIconButton(
+                    systemImage: "checkmark",
+                    helpText: L10n.t("action.mark_read", language: lang),
+                    symbolWeight: .semibold
                 ) {
                     Task { await store.markAsRead(accountId: notification.accountId, ids: [notification.id]) }
                 }
             }
 
-            rowQuickButton(
-                symbol: isExpanded ? "chevron.up" : "info.circle",
-                help: L10n.t(isExpanded ? "action.hide_details" : "action.inspect", language: lang)
+            CompactHoverIconButton(
+                systemImage: isExpanded ? "chevron.up" : "info.circle",
+                helpText: L10n.t(isExpanded ? "action.hide_details" : "action.inspect", language: lang)
             ) {
-                if reduceMotion {
-                    onToggleExpand()
-                } else {
-                    withAnimation(.snappy(duration: 0.2)) {
-                        onToggleExpand()
-                    }
-                }
+                onToggleExpand()
             }
         }
         .padding(.horizontal, 3)
-        .padding(.vertical, 1)
-        .background(
-            Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06),
-            in: Capsule()
+        .padding(.vertical, 2)
+        .background(quickActionBackdrop, in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(
+                    increased
+                        ? Color.primary.opacity(0.38)
+                        : Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.09),
+                    lineWidth: increased ? 1 : 0.5
+                )
+        )
+        .shadow(
+            color: Color.black.opacity(colorScheme == .dark ? 0.30 : 0.08),
+            radius: 3,
+            x: 0,
+            y: 1
         )
     }
 
-    private func rowQuickButton(symbol: String, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 22, height: 22)
-                .contentShape(Circle())
+    private var quickActionBackdrop: Color {
+        if reduceTransparency {
+            return Color(nsColor: .controlBackgroundColor)
         }
-        .buttonStyle(.plain)
-        .help(help)
-        .accessibilityLabel(help)
+        return colorScheme == .light
+            ? Color.white.opacity(0.96)
+            : Color(red: 0.16, green: 0.16, blue: 0.18).opacity(0.96)
     }
 
     // MARK: - On-Demand Inline Detail Tray

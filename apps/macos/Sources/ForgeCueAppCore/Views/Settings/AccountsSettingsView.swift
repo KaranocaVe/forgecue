@@ -34,6 +34,7 @@ public struct AccountsSettingsView: View {
                     accountsListView(lang: lang)
                 }
             }
+            .navigationTitle(SettingsPane.accounts.title(language: lang))
             .navigationDestination(for: String.self) { accountId in
                 if let account = store.account(for: accountId) {
                     accountDetailView(account: account, lang: lang)

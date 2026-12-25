@@ -15,10 +15,13 @@ public struct MenuBarInboxView: View {
 
     @State private var isSearchExpanded: Bool = false
     @State private var hoveredRepoKey: String?
+    @State private var isMarkAllHovered: Bool = false
+    @State private var isFooterStatusHovered: Bool = false
     @FocusState private var isSearchFocused: Bool
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init(store: AppStore) {
         self.store = store
@@ -41,7 +44,7 @@ public struct MenuBarInboxView: View {
             if let message = store.transientStatusMessage {
                 TransientToastPill(message: message)
                     .padding(.bottom, 44)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.opacity)
             }
         }
         .frame(width: 420, height: 560)
@@ -78,6 +81,9 @@ public struct MenuBarInboxView: View {
                 return .handled
             }
             return .ignored
+        }
+        .onKeyPress(characters: CharacterSet(charactersIn: "dDrRuUcCfFmM,1")) { press in
+            handlePopoverCommandShortcut(press)
         }
         .focusedSceneValue(\.focusSearchAction) {
             openSearch()
@@ -117,7 +123,7 @@ public struct MenuBarInboxView: View {
                 if isSearchExpanded {
                     inlineSearchField(lang: lang)
                         .padding(.horizontal, 14)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                        .transition(.opacity)
                 }
             }
 
@@ -132,12 +138,16 @@ public struct MenuBarInboxView: View {
 
     private var topChromeBackdrop: some View {
         ZStack(alignment: .bottom) {
-            Rectangle()
-                .fill(.regularMaterial)
-            if colorScheme == .light {
-                Color.white.opacity(0.32)
+            if reduceTransparency {
+                Color(nsColor: .windowBackgroundColor)
             } else {
-                Color(red: 0.09, green: 0.09, blue: 0.11).opacity(0.24)
+                Rectangle()
+                    .fill(.regularMaterial)
+                if colorScheme == .light {
+                    Color.white.opacity(0.32)
+                } else {
+                    Color(red: 0.09, green: 0.09, blue: 0.11).opacity(0.24)
+                }
             }
             Rectangle()
                 .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.07))
@@ -181,9 +191,8 @@ public struct MenuBarInboxView: View {
         .padding(.top, 12)
     }
 
-    @ViewBuilder
     private func headerActionCluster(lang: AppLanguage) -> some View {
-        let buttons = HStack(spacing: 2) {
+        HStack(spacing: 2) {
             if !store.snapshot.accounts.isEmpty {
                 TactileIconButton(
                     systemImage: "magnifyingglass",
@@ -200,19 +209,12 @@ public struct MenuBarInboxView: View {
                 Menu {
                     InboxFilterMenuContent(store: store, language: lang)
                 } label: {
-                    Image(systemName: store.hasActiveFilters
-                        ? "line.3.horizontal.decrease.circle.fill"
-                        : "line.3.horizontal.decrease")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(store.hasActiveFilters ? Color.accentColor : Color.secondary)
-                        .frame(width: 28, height: 28)
-                        .background(
-                            store.hasActiveFilters
-                                ? Color.accentColor.opacity(colorScheme == .dark ? 0.20 : 0.14)
-                                : Color.clear,
-                            in: Circle()
-                        )
-                        .contentShape(Circle())
+                    HoverCircleMenuLabel(
+                        systemImage: store.hasActiveFilters
+                            ? "line.3.horizontal.decrease.circle.fill"
+                            : "line.3.horizontal.decrease",
+                        isActive: store.hasActiveFilters
+                    )
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
@@ -236,18 +238,6 @@ public struct MenuBarInboxView: View {
                 store.onOpenMainWindow?()
             }
         }
-
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            GlassEffectContainer(spacing: 4) {
-                buttons
-            }
-        } else {
-            buttons
-        }
-        #else
-        buttons
-        #endif
     }
 
     private func inlineSearchField(lang: AppLanguage) -> some View {
@@ -305,20 +295,32 @@ public struct MenuBarInboxView: View {
             )
             .padding(.horizontal, 16)
         } else {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    let showAccountHeader = store.snapshot.accounts.count > 1 || store.config.ui.showAccountHeader
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        let showAccountHeader = store.snapshot.accounts.count > 1 || store.config.ui.showAccountHeader
 
-                    ForEach(store.popoverAccountSections) { acctSection in
-                        accountSectionView(
-                            acctSection: acctSection,
-                            showAccountHeader: showAccountHeader,
-                            lang: lang
-                        )
+                        ForEach(store.popoverAccountSections) { acctSection in
+                            accountSectionView(
+                                acctSection: acctSection,
+                                showAccountHeader: showAccountHeader,
+                                lang: lang
+                            )
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                }
+                .onChange(of: store.popoverSelectedKey) { _, newKey in
+                    guard let newKey else { return }
+                    if reduceMotion {
+                        proxy.scrollTo(newKey, anchor: .center)
+                    } else {
+                        withAnimation(.easeOut(duration: 0.12)) {
+                            proxy.scrollTo(newKey, anchor: .center)
+                        }
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
             }
         }
     }
@@ -447,9 +449,13 @@ public struct MenuBarInboxView: View {
                 Spacer(minLength: 6)
 
                 if hasUnread {
-                    HStack(spacing: 2) {
+                    HStack(spacing: 1) {
                         if account.capabilities.markAsDone {
-                            Button {
+                            CompactHoverIconButton(
+                                systemImage: "checkmark.circle",
+                                helpText: L10n.t("action.mark_repo_done", language: lang),
+                                symbolSize: 12
+                            ) {
                                 Task {
                                     await store.markRepository(
                                         accountId: account.id,
@@ -457,19 +463,15 @@ public struct MenuBarInboxView: View {
                                         asDone: true
                                     )
                                 }
-                            } label: {
-                                Image(systemName: "checkmark.circle")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 24, height: 22)
-                                    .contentShape(Circle())
                             }
-                            .buttonStyle(.plain)
-                            .help(L10n.t("action.mark_repo_done", language: lang))
-                            .accessibilityLabel(L10n.t("action.mark_repo_done", language: lang))
                         }
 
-                        Button {
+                        CompactHoverIconButton(
+                            systemImage: "checkmark",
+                            helpText: L10n.t("action.mark_repo_read", language: lang),
+                            symbolSize: 11.5,
+                            symbolWeight: .semibold
+                        ) {
                             Task {
                                 await store.markRepository(
                                     accountId: account.id,
@@ -477,16 +479,7 @@ public struct MenuBarInboxView: View {
                                     asDone: false
                                 )
                             }
-                        } label: {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 24, height: 22)
-                                .contentShape(Circle())
                         }
-                        .buttonStyle(.plain)
-                        .help(L10n.t("action.mark_repo_read", language: lang))
-                        .accessibilityLabel(L10n.t("action.mark_repo_read", language: lang))
                     }
                     .opacity(isRepoHovered ? 1.0 : 0.45)
                 }
@@ -557,6 +550,7 @@ public struct MenuBarInboxView: View {
                         Task { await store.openNotification(accountId: notif.accountId, notificationId: notif.id) }
                     }
                 )
+                .id(key)
 
                 if idx < notifications.count - 1 {
                     Rectangle()
@@ -573,7 +567,9 @@ public struct MenuBarInboxView: View {
     // MARK: - Floating Bottom Utility Footer (Prevents Harsh Bottom Clipping)
 
     private func floatingFooterBar(lang: AppLanguage) -> some View {
-        HStack(spacing: 10) {
+        let canRefresh = !store.snapshot.accounts.isEmpty && !store.syncProgress.inProgress
+
+        return HStack(spacing: 10) {
             // Left: live sync / health status indicator
             Button {
                 Task { await store.refreshNow(force: true) }
@@ -584,12 +580,24 @@ public struct MenuBarInboxView: View {
                         .frame(width: 7, height: 7)
                     Text(footerStatusText(lang: lang))
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(isFooterStatusHovered && canRefresh ? .primary : .secondary)
                         .lineLimit(1)
                 }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .background(
+                    isFooterStatusHovered && canRefresh
+                        ? Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06)
+                        : Color.clear,
+                    in: Capsule()
+                )
             }
-            .buttonStyle(.plain)
-            .disabled(store.snapshot.accounts.isEmpty || store.syncProgress.inProgress)
+            .buttonStyle(TactilePressButtonStyle())
+            .disabled(!canRefresh)
+            .onHover { hovering in
+                isFooterStatusHovered = hovering
+            }
+            .help(L10n.t("action.refresh", language: lang))
 
             Spacer(minLength: 8)
 
@@ -599,15 +607,22 @@ public struct MenuBarInboxView: View {
                 } label: {
                     Text(L10n.t("action.mark_all_read", language: lang))
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(isMarkAllHovered ? .primary : .secondary)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(
-                            Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055),
+                            Color.primary.opacity(
+                                isMarkAllHovered
+                                    ? (colorScheme == .dark ? 0.14 : 0.10)
+                                    : (colorScheme == .dark ? 0.08 : 0.055)
+                            ),
                             in: Capsule()
                         )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TactilePressButtonStyle())
+                .onHover { hovering in
+                    isMarkAllHovered = hovering
+                }
             }
 
             TactileIconButton(
@@ -647,11 +662,7 @@ public struct MenuBarInboxView: View {
                     Label(L10n.t("menu.quit", language: lang), systemImage: "power")
                 }
             } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 28, height: 28)
-                    .contentShape(Circle())
+                HoverCircleMenuLabel(systemImage: "ellipsis")
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
@@ -663,12 +674,16 @@ public struct MenuBarInboxView: View {
         .padding(.vertical, 7)
         .background(
             ZStack(alignment: .top) {
-                Rectangle()
-                    .fill(.regularMaterial)
-                if colorScheme == .light {
-                    Color.white.opacity(0.42)
+                if reduceTransparency {
+                    Color(nsColor: .windowBackgroundColor)
                 } else {
-                    Color(red: 0.09, green: 0.09, blue: 0.11).opacity(0.34)
+                    Rectangle()
+                        .fill(.regularMaterial)
+                    if colorScheme == .light {
+                        Color.white.opacity(0.42)
+                    } else {
+                        Color(red: 0.09, green: 0.09, blue: 0.11).opacity(0.34)
+                    }
                 }
                 Rectangle()
                     .fill(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08))
@@ -721,7 +736,7 @@ public struct MenuBarInboxView: View {
         if reduceMotion {
             isSearchExpanded = true
         } else {
-            withAnimation(.snappy(duration: 0.2)) {
+            withAnimation(.easeOut(duration: 0.14)) {
                 isSearchExpanded = true
             }
         }
@@ -734,21 +749,69 @@ public struct MenuBarInboxView: View {
         if reduceMotion {
             isSearchExpanded = false
         } else {
-            withAnimation(.snappy(duration: 0.18)) {
+            withAnimation(.easeOut(duration: 0.12)) {
                 isSearchExpanded = false
             }
         }
     }
 
     private func toggleExpanded(_ key: String) {
-        let next: String? = (store.expandedPopoverNotificationKey == key) ? nil : key
-        if reduceMotion {
-            store.expandedPopoverNotificationKey = next
-        } else {
-            withAnimation(.snappy(duration: 0.2)) {
-                store.expandedPopoverNotificationKey = next
-            }
+        store.expandedPopoverNotificationKey = (store.expandedPopoverNotificationKey == key) ? nil : key
+    }
+
+    private func handlePopoverCommandShortcut(_ press: KeyPress) -> KeyPress.Result {
+        guard press.modifiers.contains(.command) else { return .ignored }
+
+        let key = press.characters.lowercased()
+        let hasShift = press.modifiers.contains(.shift)
+
+        // Global popover shortcuts that must also work in `.accessory` menu bar mode
+        if key == "f" && !hasShift && !store.snapshot.accounts.isEmpty {
+            openSearch()
+            return .handled
         }
+        if key == "," && !hasShift {
+            store.openSettings(pane: nil)
+            return .handled
+        }
+        if key == "1" && !hasShift {
+            store.onOpenMainWindow?()
+            return .handled
+        }
+        if key == "r" && !hasShift {
+            guard !store.snapshot.accounts.isEmpty, !store.syncProgress.inProgress else { return .ignored }
+            Task { await store.refreshNow(force: true) }
+            return .handled
+        }
+        if key == "m" && hasShift && !isSearchFocused {
+            guard store.snapshot.unreadCount > 0 else { return .ignored }
+            Task { await store.markAllRead() }
+            return .handled
+        }
+
+        guard !isSearchFocused, let notif = selectedPopoverNotification else { return .ignored }
+        let account = store.account(for: notif.accountId)
+
+        if key == "d" && !hasShift {
+            guard notif.unread, account?.capabilities.markAsDone == true else { return .ignored }
+            Task { await store.markAsDone(accountId: notif.accountId, ids: [notif.id]) }
+            return .handled
+        }
+        if key == "r" && hasShift {
+            guard notif.unread else { return .ignored }
+            Task { await store.markAsRead(accountId: notif.accountId, ids: [notif.id]) }
+            return .handled
+        }
+        if key == "u" && hasShift {
+            guard account?.capabilities.unsubscribeThread == true else { return .ignored }
+            Task { await store.unsubscribe(accountId: notif.accountId, notificationId: notif.id) }
+            return .handled
+        }
+        if key == "c" && hasShift {
+            Task { await store.copyShareableLink(accountId: notif.accountId, notificationId: notif.id) }
+            return .handled
+        }
+        return .ignored
     }
 
     private func movePopoverSelection(delta: Int) {
@@ -765,12 +828,6 @@ public struct MenuBarInboxView: View {
     }
 
     private func toggleCollapse(_ set: inout Set<String>, id: String) {
-        if reduceMotion {
-            if set.contains(id) { set.remove(id) } else { set.insert(id) }
-        } else {
-            withAnimation(.snappy(duration: 0.18)) {
-                if set.contains(id) { set.remove(id) } else { set.insert(id) }
-            }
-        }
+        if set.contains(id) { set.remove(id) } else { set.insert(id) }
     }
 }
