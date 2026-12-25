@@ -125,16 +125,17 @@ public enum PresentationMapping {
             )
         }
         let title = (showCount && unreadCount > 0) ? "\(unreadCount)" : ""
+        let countDesc = L10n.plural("menubar.a11y.unread_count", count: Int(unreadCount), language: language)
         if unreadCount > 0 && useUnreadActiveIcon {
             return MenuBarPresentation(
                 symbolName: "bell.badge.fill",
                 titleText: title,
                 hasUnreadAccent: true,
-                accessibilityDescription: L10n.f("menubar.a11y.unread_count", language: language, Int(unreadCount))
+                accessibilityDescription: countDesc
             )
         }
         let desc = unreadCount > 0
-            ? L10n.f("menubar.a11y.unread_count", language: language, Int(unreadCount))
+            ? countDesc
             : L10n.t("menubar.a11y.idle", language: language)
         return MenuBarPresentation(
             symbolName: "bell",
@@ -234,7 +235,7 @@ public enum PresentationMapping {
             }
         case "PullRequest":
             switch st {
-            case "open": return .green
+            case "open", "reopened": return .green
             case "merged": return .purple
             case "closed": return .red
             case "mergequeue", "merge_queue": return .orange
@@ -543,5 +544,31 @@ public enum PresentationMapping {
             out += "⌘"
         }
         return out + key.uppercased()
+    }
+
+    /// Formats an account handle without forcing an `@` prefix on non-user sources
+    /// (Atom/RSS feeds and public unauthenticated ntfy topics).
+    public static func displayAccountHandle(_ account: FfiAccount) -> String {
+        if account.forge == "feed" || (account.forge == "ntfy" && account.methodSlug == "none") {
+            return account.login
+        }
+        return "@\(account.login)"
+    }
+
+    /// True when the provider's `mark_as_done` permanently deletes remote payloads (e.g., Gotify).
+    public static func isDestructiveDone(_ account: FfiAccount?) -> Bool {
+        account?.capabilities.doneSemantics == "delete_remote"
+    }
+
+    /// True when the notification may invoke Done/Dismiss/Delete on this account.
+    /// Allows archiving/dismissing already-read items on non-destructive providers (matching Core).
+    public static func canMarkAsDone(_ notification: FfiNotification, account: FfiAccount?) -> Bool {
+        guard let account, account.capabilities.markAsDone else { return false }
+        if account.capabilities.doneSemantics == "delete_remote" {
+            return true
+        }
+        return notification.unread
+            || account.capabilities.doneSemantics == "archive_inbox"
+            || account.capabilities.doneSemantics == "local_dismiss"
     }
 }

@@ -117,7 +117,7 @@ public extension AppStore {
             if warnings.isEmpty {
                 showTransientStatus(L10n.t("status.gitify_imported", language: effectiveLanguage))
             } else {
-                showTransientStatus(L10n.f("status.gitify_imported_warnings", language: effectiveLanguage, warnings.count))
+                showTransientStatus(L10n.plural("status.gitify_imported_warnings", count: warnings.count, language: effectiveLanguage))
             }
         } catch {
             self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)

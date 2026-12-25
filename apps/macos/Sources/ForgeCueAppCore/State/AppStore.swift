@@ -27,6 +27,7 @@ public final class AppStore {
     public internal(set) var groupedVisibleSections: [RepoNotificationSection] = []
     public internal(set) var popoverItems: [FfiNotification] = []
     public internal(set) var popoverAccountSections: [AccountPopoverSection] = []
+    public internal(set) var popoverGroups: [RepoNotificationSection] = []
     public internal(set) var availableContainers: [FfiContainerSummary] = []
     public internal(set) var syncProgress: FfiSyncProgress = .init(
         inProgress: false,
@@ -38,6 +39,7 @@ public final class AppStore {
     public internal(set) var accountsById: [String: FfiAccount] = [:]
     public internal(set) var bucketsByAccountId: [String: FfiAccountNotifications] = [:]
     public internal(set) var actionFailuresByKey: [String: FfiActionFailure] = [:]
+    public internal(set) var perAccountUnreadById: [String: Int] = [:]
 
     // View & navigation state
     public var searchText: String = "" {
@@ -99,9 +101,11 @@ public final class AppStore {
     public var loginItemStatus: LoginItemController.Status = .unavailable
     public var searchFocusRequestToken: Int = 0
 
-    // Add Account modal sheet & OAuth Device Flow state
+    // Add Account modal sheet, destructive confirmation & OAuth Device Flow state
     public var presentingAddAccountForge: String?
+    public var presentingAddAccountHostname: String?
     public var addAccountSheetHost: AddAccountSheetHost?
+    public var pendingRemoteDelete: PendingRemoteDelete?
     public var activeDeviceFlow: FfiDeviceFlowSession?
     public var deviceFlowPolling: Bool = false
     public var deviceFlowErrorMessage: String?
@@ -254,17 +258,23 @@ public final class AppStore {
         onOpenSettings?(pane)
     }
 
-    public func presentAddAccountSheet(forge: String = "github", host: AddAccountSheetHost) {
+    public func presentAddAccountSheet(
+        forge: String = "github",
+        hostname: String? = nil,
+        host: AddAccountSheetHost
+    ) {
         if host == .settings {
             openSettings(pane: .accounts)
         }
         addAccountSheetHost = host
+        presentingAddAccountHostname = hostname
         presentingAddAccountForge = forge
     }
 
     public func dismissAddAccountSheet() {
         cancelDeviceFlow()
         presentingAddAccountForge = nil
+        presentingAddAccountHostname = nil
         addAccountSheetHost = nil
     }
 
@@ -360,7 +370,10 @@ public final class AppStore {
                 language: effectiveLanguage,
                 showSystemAlert: config.platform.showNotifications,
                 playSound: config.platform.playSound,
-                volume: config.platform.notificationVolume
+                volume: config.platform.notificationVolume,
+                doneSemanticsForAccount: { [weak self] aid in
+                    self?.accountsById[aid]?.capabilities.doneSemantics
+                }
             )
             refreshSnapshotFromCore()
         case .notificationsCleared(_, let keys):
@@ -411,6 +424,13 @@ public final class AppStore {
             failMap["\(fail.accountId):\(fail.notificationId)"] = fail
         }
         actionFailuresByKey = failMap
+
+        var unreadMap: [String: Int] = [:]
+        unreadMap.reserveCapacity(snapshot.perAccountUnread.count)
+        for entry in snapshot.perAccountUnread {
+            unreadMap[entry.key] = Int(entry.count)
+        }
+        perAccountUnreadById = unreadMap
     }
 
     func requeryAllSurfaces() {
@@ -458,7 +478,7 @@ public final class AppStore {
 
         let sortOrder: String = switch config.ui.groupBy {
         case "DATE": "updated_desc"
-        case "URGENCY": "urgency_desc"
+        case "URGENCY": "urgency_then_updated"
         default: "stabilized"
         }
 
@@ -480,11 +500,11 @@ public final class AppStore {
         )
 
         if config.ui.groupBy == "DATE" {
-            let results = engine.queryNotifications(params: params)
+            let results = (try? engine.queryNotifications(params: params)) ?? []
             self.visibleNotifications = results
             self.groupedVisibleSections = []
         } else {
-            let coreGroups = engine.queryGroups(params: params)
+            let coreGroups = (try? engine.queryGroups(params: params)) ?? []
             self.groupedVisibleSections = coreGroups.map(RepoNotificationSection.init(group:))
             self.visibleNotifications = coreGroups.flatMap(\.notifications)
         }
@@ -502,6 +522,7 @@ public final class AppStore {
     }
 
     /// Re-query and cache notifications for the Menu Bar Window so SwiftUI `body` never invokes FFI.
+    /// Supports all 5 Rust Core grouping modes (`REPOSITORY`, `DATE`, `ACCOUNT`, `SOURCE_CATEGORY`, `URGENCY`).
     public func requeryPopoverNotifications(preserveAdjacentSelection: Bool = true) {
         let previousItems = self.popoverItems
         let previousSelectedIndex = popoverSelectedKey.flatMap { key in
@@ -509,9 +530,10 @@ public final class AppStore {
         }
 
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let sortOrder: String = switch config.ui.groupBy {
+        let groupBy = config.ui.groupBy
+        let sortOrder: String = switch groupBy {
         case "DATE": "updated_desc"
-        case "URGENCY": "urgency_desc"
+        case "URGENCY": "urgency_then_updated"
         default: "stabilized"
         }
         let params = FfiQueryParams(
@@ -524,21 +546,28 @@ public final class AppStore {
             urgencies: [],
             repository: nil,
             category: popoverScope == .reviews ? "reviews" : nil,
-            groupBy: "REPOSITORY",
+            groupBy: groupBy,
             sortOrder: sortOrder,
             applyAccountFilter: true,
             deduplicateByUrl: false,
             limit: nil
         )
-        let coreRepoGroups = engine.queryGroups(params: params)
-        let results = config.ui.groupBy == "DATE"
-            ? engine.queryNotifications(params: params)
-            : coreRepoGroups.flatMap(\.notifications)
+
+        let coreGroups: [FfiNotificationGroup]
+        let results: [FfiNotification]
+        if groupBy == "DATE" {
+            coreGroups = []
+            results = (try? engine.queryNotifications(params: params)) ?? []
+        } else {
+            coreGroups = (try? engine.queryGroups(params: params)) ?? []
+            results = coreGroups.flatMap(\.notifications)
+        }
         self.popoverItems = results
+        self.popoverGroups = coreGroups.map(RepoNotificationSection.init(group:))
 
         let groupedByAccount = Dictionary(grouping: results, by: \.accountId)
         let repoSectionsByAccount = Dictionary(
-            grouping: coreRepoGroups.map(RepoNotificationSection.init(group:)),
+            grouping: groupBy == "REPOSITORY" ? self.popoverGroups : [],
             by: { $0.accountId ?? "" }
         )
         var sections: [AccountPopoverSection] = []
@@ -547,7 +576,7 @@ public final class AppStore {
             let acctItems = groupedByAccount[account.id] ?? []
             let bucketErr = bucketsByAccountId[account.id]?.error
             guard !acctItems.isEmpty || bucketErr != nil else { continue }
-            let repos = config.ui.groupBy == "DATE" ? [] : (repoSectionsByAccount[account.id] ?? [])
+            let repos = groupBy == "REPOSITORY" ? (repoSectionsByAccount[account.id] ?? []) : []
             sections.append(AccountPopoverSection(
                 id: account.id,
                 account: account,

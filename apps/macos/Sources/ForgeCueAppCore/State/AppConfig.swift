@@ -265,7 +265,7 @@ public struct FacetCountsModel: Codable, Equatable, Sendable {
         self.states = Dictionary(uniqueKeysWithValues: ffi.states.map { ($0.key, Int($0.count)) })
         self.issueStatuses = Dictionary(uniqueKeysWithValues: ffi.issueStatuses.map { ($0.key, Int($0.count)) })
         self.reviewRequestTypes = Dictionary(uniqueKeysWithValues: ffi.reviewRequestTypes.map { ($0.key, Int($0.count)) })
-        self.accounts = [:]
+        self.accounts = Dictionary(uniqueKeysWithValues: ffi.accounts.map { ($0.key, Int($0.count)) })
         self.categories = Dictionary(uniqueKeysWithValues: ffi.categories.map { ($0.key, Int($0.count)) })
         self.forges = Dictionary(uniqueKeysWithValues: ffi.forges.map { ($0.key, Int($0.count)) })
         self.sourceCategories = Dictionary(uniqueKeysWithValues: ffi.sourceCategories.map { ($0.key, Int($0.count)) })

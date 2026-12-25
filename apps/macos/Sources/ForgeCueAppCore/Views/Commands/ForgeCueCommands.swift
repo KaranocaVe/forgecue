@@ -124,11 +124,13 @@ public struct ForgeCueCommands: Commands {
             .keyboardShortcut("r", modifiers: [.command, .shift])
             .disabled(selected?.unread != true)
 
-            Button(L10n.t("action.mark_done", language: lang)) {
+            let canDone = selected.map { PresentationMapping.canMarkAsDone($0, account: selectedAccount) } ?? false
+
+            Button(L10n.doneActionLabel(doneSemantics: selectedAccount?.capabilities.doneSemantics, language: lang)) {
                 store.markSelectedAsDone()
             }
             .keyboardShortcut("d", modifiers: .command)
-            .disabled(selected?.unread != true || selectedAccount?.capabilities.markAsDone != true)
+            .disabled(!canDone)
 
             Button(L10n.t("action.unsubscribe", language: lang)) {
                 store.unsubscribeSelected()
@@ -136,12 +138,11 @@ public struct ForgeCueCommands: Commands {
             .keyboardShortcut("u", modifiers: [.command, .shift])
             .disabled(selected == nil || selectedAccount?.capabilities.unsubscribeThread != true)
 
-            if selectedAccount?.capabilities.remoteResolve == true {
-                Button(L10n.t("action.resolve_remote", language: lang)) {
-                    store.resolveSelectedNotification()
-                }
-                .disabled(selected == nil)
+            Button(L10n.t("action.resolve_remote", language: lang)) {
+                store.resolveSelectedNotification()
             }
+            .keyboardShortcut("r", modifiers: [.command, .shift, .option])
+            .disabled(selected == nil || selectedAccount?.capabilities.remoteResolve != true)
 
             Divider()
 

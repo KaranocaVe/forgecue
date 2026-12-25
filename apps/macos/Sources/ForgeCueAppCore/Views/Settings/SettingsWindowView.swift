@@ -77,7 +77,8 @@ public struct SettingsWindowView: View {
         ) {
             AddAccountSheet(
                 store: store,
-                initialForge: store.presentingAddAccountForge ?? "github"
+                initialForge: store.presentingAddAccountForge ?? "github",
+                initialHostname: store.presentingAddAccountHostname
             )
         }
     }

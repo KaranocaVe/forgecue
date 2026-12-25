@@ -7,7 +7,9 @@ import UserNotifications
 /// Safely no-ops in headless `swift test` runs without a bundled `.app` identifier.
 @MainActor
 public final class NativeNotificationDelivery: NSObject, UNUserNotificationCenterDelegate {
-    private static let categoryId = "FORGECUE_NOTIFICATION"
+    private static let archiveCategoryId = "FORGECUE_NOTIF_ARCHIVE"
+    private static let dismissCategoryId = "FORGECUE_NOTIF_DISMISS"
+    private static let readOnlyCategoryId = "FORGECUE_NOTIF_READ_ONLY"
     private static let markReadActionId = "FORGECUE_MARK_AS_READ"
     private static let markDoneActionId = "FORGECUE_MARK_AS_DONE"
     private static let summaryIdentifier = "forgecue.summary"
@@ -57,13 +59,33 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
             title: L10n.t("action.mark_done", language: language),
             options: []
         )
-        let category = UNNotificationCategory(
-            identifier: Self.categoryId,
-            actions: [markRead, markDone],
-            intentIdentifiers: [],
+        let dismissItem = UNNotificationAction(
+            identifier: Self.markDoneActionId,
+            title: L10n.t("action.dismiss_item", language: language),
             options: []
         )
-        UNUserNotificationCenter.current().setNotificationCategories([category])
+        // Never expose destructive `delete_remote` (e.g., Gotify DELETE) as an unguarded banner action.
+        let categories: Set<UNNotificationCategory> = [
+            UNNotificationCategory(
+                identifier: Self.archiveCategoryId,
+                actions: [markRead, markDone],
+                intentIdentifiers: [],
+                options: []
+            ),
+            UNNotificationCategory(
+                identifier: Self.dismissCategoryId,
+                actions: [markRead, dismissItem],
+                intentIdentifiers: [],
+                options: []
+            ),
+            UNNotificationCategory(
+                identifier: Self.readOnlyCategoryId,
+                actions: [markRead],
+                intentIdentifiers: [],
+                options: []
+            ),
+        ]
+        UNUserNotificationCenter.current().setNotificationCategories(categories)
     }
 
     public func deliverNewNotifications(
@@ -71,7 +93,8 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         language: AppLanguage,
         showSystemAlert: Bool,
         playSound: Bool,
-        volume: Int
+        volume: Int,
+        doneSemanticsForAccount: (String) -> String? = { _ in nil }
     ) {
         guard !notifications.isEmpty else { return }
 
@@ -106,7 +129,15 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         } else {
             content.body = n.title
         }
-        content.categoryIdentifier = Self.categoryId
+        switch doneSemanticsForAccount(n.accountId) {
+        case "archive_inbox":
+            content.categoryIdentifier = Self.archiveCategoryId
+        case "local_dismiss":
+            content.categoryIdentifier = Self.dismissCategoryId
+        default:
+            // Both `none` and destructive `delete_remote` intentionally restrict banner actions to safe Mark as Read.
+            content.categoryIdentifier = Self.readOnlyCategoryId
+        }
         // Honor Apple HIG (`managing-notifications.md`): standard `.active` interruption level.
         content.interruptionLevel = .active
         content.userInfo = [

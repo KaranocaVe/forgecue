@@ -183,7 +183,7 @@ public struct MenuBarNotificationCardRow: View {
 
     @ViewBuilder
     private func metadataLine(lang: AppLanguage) -> some View {
-        let showRich = store.config.ui.showPills && store.config.settings.detailedNotifications
+        let showRich = store.config.ui.showPills && (store.config.settings.detailedNotifications || notification.enriched)
         let tokens = metadataTextSegments(lang: lang)
 
         HStack(spacing: 6) {
@@ -276,19 +276,25 @@ public struct MenuBarNotificationCardRow: View {
 
     private func quickActionCluster(lang: AppLanguage) -> some View {
         let increased = (contrast == .increased)
+        let isDestructive = PresentationMapping.isDestructiveDone(account)
+        let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
 
         return HStack(spacing: 1) {
-            if notification.unread {
-                if account?.capabilities.markAsDone == true {
-                    CompactHoverIconButton(
-                        systemImage: "checkmark",
-                        helpText: L10n.t("action.mark_done", language: lang),
-                        symbolWeight: .semibold
-                    ) {
-                        Task { await store.markAsDone(accountId: notification.accountId, ids: [notification.id]) }
-                    }
+            if !isDestructive && canDone {
+                CompactHoverIconButton(
+                    systemImage: L10n.doneActionSymbol(doneSemantics: account?.capabilities.doneSemantics),
+                    helpText: L10n.doneActionLabel(doneSemantics: account?.capabilities.doneSemantics, language: lang),
+                    symbolWeight: .semibold
+                ) {
+                    store.requestMarkAsDone(
+                        accountId: notification.accountId,
+                        ids: [notification.id],
+                        title: notification.title
+                    )
                 }
+            }
 
+            if notification.unread {
                 CompactHoverIconButton(
                     systemImage: "envelope.open",
                     helpText: L10n.t("action.mark_read", language: lang)
@@ -369,6 +375,9 @@ public struct MenuBarNotificationCardRow: View {
             }
 
             HStack(spacing: 5) {
+                let isDestructive = PresentationMapping.isDestructiveDone(account)
+                let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
+
                 AppleCapsuleActionButton(prominent: true, compact: true) {
                     onOpen()
                 } label: {
@@ -380,20 +389,24 @@ public struct MenuBarNotificationCardRow: View {
                     .fixedSize()
                 }
 
-                if notification.unread {
-                    if account?.capabilities.markAsDone == true {
-                        AppleCapsuleActionButton(prominent: false, compact: true) {
-                            Task { await store.markAsDone(accountId: notification.accountId, ids: [notification.id]) }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                Text(L10n.t("action.done", language: lang))
-                            }
-                            .fixedSize()
+                if !isDestructive && canDone {
+                    AppleCapsuleActionButton(prominent: false, compact: true) {
+                        store.requestMarkAsDone(
+                            accountId: notification.accountId,
+                            ids: [notification.id],
+                            title: notification.title
+                        )
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: L10n.doneActionSymbol(doneSemantics: account?.capabilities.doneSemantics))
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Text(L10n.doneActionLabel(doneSemantics: account?.capabilities.doneSemantics, short: true, language: lang))
                         }
+                        .fixedSize()
                     }
+                }
 
+                if notification.unread {
                     AppleCapsuleActionButton(prominent: false, compact: true) {
                         Task { await store.markAsRead(accountId: notification.accountId, ids: [notification.id]) }
                     } label: {
@@ -409,6 +422,21 @@ public struct MenuBarNotificationCardRow: View {
                 Spacer(minLength: 4)
 
                 HStack(spacing: 3) {
+                    if isDestructive {
+                        CompactHoverIconButton(
+                            systemImage: "trash",
+                            helpText: L10n.doneActionLabel(doneSemantics: "delete_remote", language: lang)
+                        ) {
+                            store.requestMarkAsDone(
+                                accountId: notification.accountId,
+                                ids: [notification.id],
+                                title: notification.title
+                            )
+                        }
+                        .foregroundStyle(.red)
+                        .background(Color.red.opacity(colorScheme == .dark ? 0.18 : 0.10), in: Circle())
+                    }
+
                     if account?.capabilities.remoteResolve == true {
                         CompactHoverIconButton(
                             systemImage: "checkmark.shield",
@@ -475,7 +503,10 @@ public struct MenuBarNotificationCardRow: View {
             Label(L10n.t("action.copy_link", language: lang), systemImage: "link")
         }
 
-        if notification.unread || account?.capabilities.unsubscribeThread == true {
+        let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
+        let isDestructive = PresentationMapping.isDestructiveDone(account)
+
+        if notification.unread || canDone || account?.capabilities.unsubscribeThread == true {
             Divider()
         }
 
@@ -485,13 +516,20 @@ public struct MenuBarNotificationCardRow: View {
             } label: {
                 Label(L10n.t("action.mark_read", language: lang), systemImage: "envelope.open")
             }
+        }
 
-            if account?.capabilities.markAsDone == true {
-                Button {
-                    Task { await store.markAsDone(accountId: notification.accountId, ids: [notification.id]) }
-                } label: {
-                    Label(L10n.t("action.mark_done", language: lang), systemImage: "checkmark")
-                }
+        if canDone {
+            Button(role: isDestructive ? .destructive : nil) {
+                store.requestMarkAsDone(
+                    accountId: notification.accountId,
+                    ids: [notification.id],
+                    title: notification.title
+                )
+            } label: {
+                Label(
+                    L10n.doneActionLabel(doneSemantics: account?.capabilities.doneSemantics, language: lang),
+                    systemImage: L10n.doneActionSymbol(doneSemantics: account?.capabilities.doneSemantics)
+                )
             }
         }
 

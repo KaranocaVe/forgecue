@@ -30,6 +30,19 @@ struct ForgeCueAppTests {
         #expect(L10n.f("inbox.subtitle_counts", language: .simplifiedChinese, 12, 5) == "12 条通知，5 条未读")
         #expect(L10n.f("menubar.a11y.unread_count", language: .english, 7) == "ForgeCue, 7 Unread Notifications")
         #expect(L10n.f("menubar.a11y.unread_count", language: .simplifiedChinese, 7) == "ForgeCue，7 条未读通知")
+        #expect(L10n.plural("menubar.a11y.unread_count", count: 1, language: .english) == "ForgeCue, 1 Unread Notification")
+        #expect(L10n.plural("filters.active_summary", count: 1, language: .english) == "1 active filter")
+        #expect(L10n.plural("filters.active_summary", count: 3, language: .english) == "3 active filters")
+        #expect(L10n.doneActionLabel(doneSemantics: "delete_remote", language: .english) == "Delete on Server")
+        #expect(L10n.doneActionLabel(doneSemantics: "delete_remote", language: .simplifiedChinese) == "从服务器删除")
+        #expect(L10n.doneActionLabel(doneSemantics: "local_dismiss", language: .english) == "Dismiss")
+        #expect(L10n.doneActionLabel(doneSemantics: "archive_inbox", language: .english) == "Mark as Done")
+        for slug in ["oauth", "custom_oauth", "gh_cli", "pat", "none"] {
+            for lang in [AppLanguage.english, AppLanguage.simplifiedChinese] {
+                let label = L10n.authMethodLabel(slug, language: lang)
+                #expect(!label.isEmpty && label != slug, "Missing authMethodLabel for \(slug) (\(lang))")
+            }
+        }
 
         // Verify ALL 17 Core ErrorKinds localize cleanly in both English and Simplified Chinese
         let allErrorKinds = [
@@ -232,6 +245,7 @@ struct ForgeCueAppTests {
         #expect(!PresentationMapping.formattedDateTime(fromEpochMs: twoMinsAgoMs, language: .simplifiedChinese).isEmpty)
         #expect(PresentationMapping.subjectSymbol(subjectType: "WorkflowRun", state: "failure") == "xmark.circle.fill")
         #expect(PresentationMapping.subjectColor(subjectType: "WorkflowRun", state: "failure", monochrome: false) == .red)
+        #expect(PresentationMapping.subjectColor(subjectType: "PullRequest", state: "reopened", monochrome: false) == .green)
     }
 
     @Test("GlobalHotKeyManager parses modifiers case-insensitively and rejects unmodified keys")
@@ -239,6 +253,7 @@ struct ForgeCueAppTests {
     func globalHotKeyParsing() {
         #expect(GlobalHotKeyManager.parseAccelerator("CommandOrControl+Shift+G") != nil)
         #expect(GlobalHotKeyManager.parseAccelerator("cmd+alt+F5") != nil)
+        #expect(GlobalHotKeyManager.parseAccelerator("cmd+shift+F19") != nil)
         #expect(GlobalHotKeyManager.parseAccelerator("G") == nil)
         #expect(GlobalHotKeyManager.parseAccelerator("InvalidMod+G") == nil)
     }

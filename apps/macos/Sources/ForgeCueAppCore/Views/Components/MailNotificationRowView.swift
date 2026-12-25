@@ -98,16 +98,24 @@ public struct MailNotificationRowView: View {
             dimensions[.leading] + 49
         }
         .contentShape(Rectangle())
-        .swipeActions(edge: .leading, allowsFullSwipe: true) {
-            if notification.unread {
-                if account?.capabilities.markAsDone == true {
-                    Button {
-                        Task { await store.markAsDone(accountId: notification.accountId, ids: [notification.id]) }
-                    } label: {
-                        Label(L10n.t("action.mark_done", language: lang), systemImage: "checkmark")
-                    }
-                    .tint(.green)
+        .swipeActions(edge: .leading, allowsFullSwipe: !PresentationMapping.isDestructiveDone(account)) {
+            let destructive = PresentationMapping.isDestructiveDone(account)
+            if !destructive && PresentationMapping.canMarkAsDone(notification, account: account) {
+                Button {
+                    store.requestMarkAsDone(
+                        accountId: notification.accountId,
+                        ids: [notification.id],
+                        title: notification.title
+                    )
+                } label: {
+                    Label(
+                        L10n.doneActionLabel(doneSemantics: account?.capabilities.doneSemantics, language: lang),
+                        systemImage: L10n.doneActionSymbol(doneSemantics: account?.capabilities.doneSemantics)
+                    )
                 }
+                .tint(.green)
+            }
+            if notification.unread {
                 Button {
                     Task { await store.markAsRead(accountId: notification.accountId, ids: [notification.id]) }
                 } label: {
@@ -117,6 +125,20 @@ public struct MailNotificationRowView: View {
             }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if PresentationMapping.isDestructiveDone(account) {
+                Button(role: .destructive) {
+                    store.requestMarkAsDone(
+                        accountId: notification.accountId,
+                        ids: [notification.id],
+                        title: notification.title
+                    )
+                } label: {
+                    Label(
+                        L10n.doneActionLabel(doneSemantics: account?.capabilities.doneSemantics, language: lang),
+                        systemImage: "trash"
+                    )
+                }
+            }
             if account?.capabilities.unsubscribeThread == true {
                 Button(role: .destructive) {
                     Task { await store.unsubscribe(accountId: notification.accountId, notificationId: notification.id) }
@@ -126,6 +148,9 @@ public struct MailNotificationRowView: View {
             }
         }
         .contextMenu {
+            let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
+            let isDestructive = PresentationMapping.isDestructiveDone(account)
+
             Button {
                 Task { await store.openNotification(accountId: notification.accountId, notificationId: notification.id) }
             } label: {
@@ -138,7 +163,7 @@ public struct MailNotificationRowView: View {
                 Label(L10n.t("action.copy_link", language: lang), systemImage: "link")
             }
 
-            if notification.unread || account?.capabilities.unsubscribeThread == true {
+            if notification.unread || canDone || account?.capabilities.unsubscribeThread == true {
                 Divider()
             }
 
@@ -148,13 +173,20 @@ public struct MailNotificationRowView: View {
                 } label: {
                     Label(L10n.t("action.mark_read", language: lang), systemImage: "envelope.open")
                 }
+            }
 
-                if account?.capabilities.markAsDone == true {
-                    Button {
-                        Task { await store.markAsDone(accountId: notification.accountId, ids: [notification.id]) }
-                    } label: {
-                        Label(L10n.t("action.mark_done", language: lang), systemImage: "checkmark")
-                    }
+            if canDone {
+                Button(role: isDestructive ? .destructive : nil) {
+                    store.requestMarkAsDone(
+                        accountId: notification.accountId,
+                        ids: [notification.id],
+                        title: notification.title
+                    )
+                } label: {
+                    Label(
+                        L10n.doneActionLabel(doneSemantics: account?.capabilities.doneSemantics, language: lang),
+                        systemImage: L10n.doneActionSymbol(doneSemantics: account?.capabilities.doneSemantics)
+                    )
                 }
             }
 
@@ -187,7 +219,7 @@ public struct MailNotificationRowView: View {
 
     @ViewBuilder
     private func metadataRow(lang: AppLanguage, isProminent: Bool) -> some View {
-        let showRich = store.config.ui.showPills && store.config.settings.detailedNotifications
+        let showRich = store.config.ui.showPills && (store.config.settings.detailedNotifications || notification.enriched)
 
         HStack(spacing: 5) {
             if notification.urgency == "urgent" || notification.urgency == "high" {

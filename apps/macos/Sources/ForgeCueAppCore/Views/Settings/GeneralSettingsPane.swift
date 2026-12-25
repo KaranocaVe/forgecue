@@ -77,8 +77,9 @@ public struct GeneralSettingsPane: View {
 
                 Toggle(L10n.t("settings.participating_only", language: lang), isOn: Binding(
                     get: { store.config.settings.participating },
-                    set: { v in store.updateConfig { $0.settings.participating = v } }
+                    set: { _ in store.toggleParticipating() }
                 ))
+                .disabled(store.snapshot.accounts.isEmpty)
 
                 Toggle(L10n.t("settings.fetch_read", language: lang), isOn: Binding(
                     get: { store.config.settings.fetchReadNotifications },

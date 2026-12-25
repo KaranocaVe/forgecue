@@ -23,6 +23,7 @@ public extension AppStore {
             cancel: nil
         )
         presentingAddAccountForge = nil
+        presentingAddAccountHostname = nil
         addAccountSheetHost = nil
         await refreshNow(force: true)
     }
@@ -45,6 +46,7 @@ public extension AppStore {
             cancel: nil
         )
         presentingAddAccountForge = nil
+        presentingAddAccountHostname = nil
         addAccountSheetHost = nil
         await refreshNow(force: true)
     }
@@ -154,6 +156,15 @@ public extension AppStore {
                 notifyOs: notifyOs,
                 minNotifyUrgency: minNotifyUrgency
             )
+            refreshSnapshotFromCore()
+        } catch {
+            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
+        }
+    }
+
+    func resetAccountDeliveryPolicy(_ accountId: String) async {
+        do {
+            _ = try await engine.resetAccountDeliveryPolicy(accountId: accountId)
             refreshSnapshotFromCore()
         } catch {
             self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)

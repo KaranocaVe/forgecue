@@ -60,14 +60,17 @@ public struct MainInboxView: View {
                     ToolbarItemGroup(placement: .primaryAction) {
                         let selected = store.selectedNotification
                         let selectedAccount = selected.flatMap { store.account(for: $0.accountId) }
+                        let canDone = selected.map { PresentationMapping.canMarkAsDone($0, account: selectedAccount) } ?? false
+                        let doneLabel = L10n.doneActionLabel(doneSemantics: selectedAccount?.capabilities.doneSemantics, language: lang)
+                        let doneSymbol = L10n.doneActionSymbol(doneSemantics: selectedAccount?.capabilities.doneSemantics)
 
                         Button {
                             store.markSelectedAsDone()
                         } label: {
-                            Label(L10n.t("action.mark_done", language: lang), systemImage: "checkmark")
+                            Label(doneLabel, systemImage: doneSymbol)
                         }
-                        .disabled(selected?.unread != true || selectedAccount?.capabilities.markAsDone != true)
-                        .help(L10n.t("action.mark_done", language: lang))
+                        .disabled(!canDone)
+                        .help(doneLabel)
 
                         Button {
                             store.markSelectedAsRead()
@@ -178,8 +181,26 @@ public struct MainInboxView: View {
         ) {
             AddAccountSheet(
                 store: store,
-                initialForge: store.presentingAddAccountForge ?? "github"
+                initialForge: store.presentingAddAccountForge ?? "github",
+                initialHostname: store.presentingAddAccountHostname
             )
+        }
+        .alert(
+            L10n.t("alert.delete_remote.title", language: lang),
+            isPresented: Binding(
+                get: { store.pendingRemoteDelete != nil },
+                set: { if !$0 { store.pendingRemoteDelete = nil } }
+            ),
+            presenting: store.pendingRemoteDelete
+        ) { _ in
+            Button(L10n.t("action.cancel", language: lang), role: .cancel) {
+                store.pendingRemoteDelete = nil
+            }
+            Button(L10n.t("alert.delete_remote.confirm", language: lang), role: .destructive) {
+                Task { await store.confirmPendingRemoteDelete() }
+            }
+        } message: { pending in
+            Text(L10n.f("alert.delete_remote.message", language: lang, pending.displayTitle))
         }
         .onAppear {
             store.handleSurfaceFocused()
@@ -201,7 +222,8 @@ public struct MainInboxView: View {
         case .tasks: return L10n.t("sidebar.tasks", language: lang)
         case .feeds: return L10n.t("sidebar.feeds", language: lang)
         case .account(let aid):
-            return store.account(for: aid).map { "@\($0.login)" } ?? L10n.t("settings.pane.accounts", language: lang)
+            return store.account(for: aid).map(PresentationMapping.displayAccountHandle)
+                ?? L10n.t("settings.pane.accounts", language: lang)
         case .container(_, let fullName):
             return fullName
         }
@@ -301,6 +323,10 @@ public struct MainInboxView: View {
                     ForEach(store.snapshot.accounts, id: \.id) { account in
                         let bucket = store.bucket(for: account.id)
                         let hasIssue = bucket?.error != nil || bucket?.ssoRequired == true
+                        let handle = PresentationMapping.displayAccountHandle(account)
+                        let badgeCount = store.perAccountUnreadById[account.id]
+                            ?? store.facetCounts.accounts[account.id]
+                            ?? 0
 
                         HStack(spacing: 9) {
                             SidebarListIconCircle(
@@ -309,11 +335,11 @@ public struct MainInboxView: View {
                                     : PresentationMapping.forgeSymbol(account.forge),
                                 tint: hasIssue ? .orange : PresentationMapping.forgeTint(account.forge)
                             )
-                            Text("@\(account.login)")
+                            Text(handle)
                                 .lineLimit(1)
                         }
-                        .help("@\(account.login) · \(PresentationMapping.displayHost(account.hostname))")
-                        .badge(bucket?.notifications.count ?? 0)
+                        .help("\(handle) · \(PresentationMapping.displayHost(account.hostname))")
+                        .badge(badgeCount)
                         .tag(SidebarDestination.account(account.id))
                     }
                 }
@@ -344,12 +370,24 @@ public struct MainInboxView: View {
 
     // MARK: - Column 2: Apple Mail + Reminders Notification List
 
+    private var selectedAccountError: (account: FfiAccount, error: FfiErrorInfo)? {
+        guard case .account(let aid) = store.sidebarSelection,
+              let acct = store.account(for: aid),
+              let err = store.bucket(for: aid)?.error
+        else { return nil }
+        return (acct, err)
+    }
+
     private func contentColumn(lang: AppLanguage) -> some View {
         ZStack(alignment: .bottom) {
             listBody(lang: lang)
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    if store.needsSsoBanner || store.lastErrorMessage != nil || store.activeFilterCount > 0 {
+                    let hasAccountErr = selectedAccountError != nil && !store.visibleNotifications.isEmpty
+                    if store.needsSsoBanner || store.lastErrorMessage != nil || store.activeFilterCount > 0 || hasAccountErr {
                         VStack(spacing: 6) {
+                            if let acctErr = selectedAccountError, !store.visibleNotifications.isEmpty {
+                                accountInlineErrorRibbon(account: acctErr.account, error: acctErr.error, lang: lang)
+                            }
                             if store.activeFilterCount > 0 {
                                 activeFilterRibbon(lang: lang)
                             }
@@ -371,11 +409,44 @@ public struct MainInboxView: View {
         }
     }
 
+    private func accountInlineErrorRibbon(account: FfiAccount, error: FfiErrorInfo, lang: AppLanguage) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.orange)
+            Text("\(L10n.errorTitle(error.kind, language: lang)): \(L10n.errorDescription(error.kind, language: lang))")
+                .font(.callout)
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+            Spacer(minLength: 4)
+            if error.kind == "BAD_CREDENTIALS" || error.kind == "MISSING_SCOPES" {
+                Button(L10n.t("accounts.reauthenticate", language: lang)) {
+                    store.presentAddAccountSheet(
+                        forge: account.forge,
+                        hostname: account.hostname,
+                        host: .settings
+                    )
+                }
+                .controlSize(.small)
+            } else {
+                Button(L10n.t("action.retry", language: lang)) {
+                    Task { await store.refreshNow(force: true) }
+                }
+                .controlSize(.small)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(Color.orange.opacity(colorScheme == .dark ? 0.16 : 0.11), in: shape)
+        .overlay(shape.strokeBorder(Color.orange.opacity(0.28), lineWidth: 0.5))
+    }
+
     private func activeFilterRibbon(lang: AppLanguage) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "line.3.horizontal.decrease.circle.fill")
                 .foregroundStyle(Color.accentColor)
-            Text(L10n.f("filters.active_summary", language: lang, store.activeFilterCount))
+            Text(L10n.plural("filters.active_summary", count: store.activeFilterCount, language: lang))
                 .font(.callout.weight(.medium))
                 .foregroundStyle(.primary)
             Spacer()
@@ -397,12 +468,35 @@ public struct MainInboxView: View {
     @ViewBuilder
     private func listBody(lang: AppLanguage) -> some View {
         if store.visibleNotifications.isEmpty {
-            InboxEmptyStateView(
-                store: store,
-                language: lang,
-                isFiltered: store.hasActiveFilters || store.sidebarSelection != .inbox,
-                addAccountHost: .mainWindow
-            )
+            if let acctErr = selectedAccountError {
+                ContentUnavailableView {
+                    Label(L10n.errorTitle(acctErr.error.kind, language: lang), systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(L10n.errorDescription(acctErr.error.kind, language: lang))
+                } actions: {
+                    if acctErr.error.kind == "BAD_CREDENTIALS" || acctErr.error.kind == "MISSING_SCOPES" {
+                        Button(L10n.t("accounts.reauthenticate", language: lang)) {
+                            store.presentAddAccountSheet(
+                                forge: acctErr.account.forge,
+                                hostname: acctErr.account.hostname,
+                                host: .settings
+                            )
+                        }
+                        .buttonStyle(.borderedProminent)
+                    } else {
+                        Button(L10n.t("action.retry", language: lang)) {
+                            Task { await store.refreshNow(force: true) }
+                        }
+                    }
+                }
+            } else {
+                InboxEmptyStateView(
+                    store: store,
+                    language: lang,
+                    isFiltered: store.hasActiveFilters || store.sidebarSelection != .inbox,
+                    addAccountHost: .mainWindow
+                )
+            }
         } else {
             List(selection: $store.selectedNotificationKey) {
                 if store.config.ui.groupBy != "DATE" {
@@ -457,7 +551,7 @@ public struct MainInboxView: View {
             return section.repoFullName
         case "ACCOUNT":
             if let aid = section.accountId, let acct = store.account(for: aid) {
-                return "@\(acct.login)"
+                return PresentationMapping.displayAccountHandle(acct)
             }
             return section.repoFullName
         default:
@@ -470,6 +564,11 @@ public struct MainInboxView: View {
         let hasUnread = section.unreadCount > 0
         let isHovered = (hoveredRepoSectionId == section.id)
         let supportsRepoActions = (section.groupBy == "REPOSITORY" && section.accountId != nil)
+        let allowSafeBulkDone = account?.capabilities.markAsDone == true && !PresentationMapping.isDestructiveDone(account)
+        let bulkDoneKey = account?.capabilities.doneSemantics == "local_dismiss"
+            ? "action.mark_group_dismiss"
+            : "action.mark_group_done"
+        let bulkDoneSymbol = L10n.doneActionSymbol(doneSemantics: account?.capabilities.doneSemantics)
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
@@ -494,10 +593,10 @@ public struct MainInboxView: View {
 
                 if hasUnread, supportsRepoActions, let aid = section.accountId {
                     HStack(spacing: 1) {
-                        if account?.capabilities.markAsDone == true {
+                        if allowSafeBulkDone {
                             CompactHoverIconButton(
-                                systemImage: "checkmark",
-                                helpText: L10n.t("action.mark_repo_done", language: lang),
+                                systemImage: bulkDoneSymbol,
+                                helpText: L10n.t(bulkDoneKey, language: lang),
                                 symbolSize: 11.5,
                                 symbolWeight: .semibold
                             ) {
@@ -513,7 +612,7 @@ public struct MainInboxView: View {
 
                         CompactHoverIconButton(
                             systemImage: "envelope.open",
-                            helpText: L10n.t("action.mark_repo_read", language: lang),
+                            helpText: L10n.t("action.mark_group_read", language: lang),
                             symbolSize: 11.5
                         ) {
                             Task {
@@ -544,7 +643,7 @@ public struct MainInboxView: View {
         }
         .contextMenu {
             if hasUnread, supportsRepoActions, let aid = section.accountId {
-                if account?.capabilities.markAsDone == true {
+                if allowSafeBulkDone {
                     Button {
                         Task {
                             await store.markRepository(
@@ -554,7 +653,7 @@ public struct MainInboxView: View {
                             )
                         }
                     } label: {
-                        Label(L10n.t("action.mark_repo_done", language: lang), systemImage: "checkmark")
+                        Label(L10n.t(bulkDoneKey, language: lang), systemImage: bulkDoneSymbol)
                     }
                 }
 
@@ -567,7 +666,7 @@ public struct MainInboxView: View {
                         )
                     }
                 } label: {
-                    Label(L10n.t("action.mark_repo_read", language: lang), systemImage: "envelope.open")
+                    Label(L10n.t("action.mark_group_read", language: lang), systemImage: "envelope.open")
                 }
             }
         }

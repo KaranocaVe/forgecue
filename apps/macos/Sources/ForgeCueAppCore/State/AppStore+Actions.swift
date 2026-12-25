@@ -151,12 +151,31 @@ public extension AppStore {
         Task { await markAsRead(accountId: item.accountId, ids: [item.id]) }
     }
 
+    /// Safety-aware Done/Dismiss/Delete entry point: requires explicit user confirmation when the
+    /// account's `doneSemantics == "delete_remote"` (e.g., Gotify `DELETE /message/{id}`).
+    func requestMarkAsDone(accountId: String, ids: [String], title: String) {
+        if PresentationMapping.isDestructiveDone(account(for: accountId)) {
+            pendingRemoteDelete = PendingRemoteDelete(
+                accountId: accountId,
+                notificationIds: ids,
+                displayTitle: title
+            )
+            return
+        }
+        Task { await markAsDone(accountId: accountId, ids: ids) }
+    }
+
+    func confirmPendingRemoteDelete() async {
+        guard let pending = pendingRemoteDelete else { return }
+        pendingRemoteDelete = nil
+        await markAsDone(accountId: pending.accountId, ids: pending.notificationIds)
+    }
+
     func markSelectedAsDone() {
         guard let item = selectedNotification,
-              item.unread,
-              account(for: item.accountId)?.capabilities.markAsDone == true
+              PresentationMapping.canMarkAsDone(item, account: account(for: item.accountId))
         else { return }
-        Task { await markAsDone(accountId: item.accountId, ids: [item.id]) }
+        requestMarkAsDone(accountId: item.accountId, ids: [item.id], title: item.title)
     }
 
     func unsubscribeSelected() {

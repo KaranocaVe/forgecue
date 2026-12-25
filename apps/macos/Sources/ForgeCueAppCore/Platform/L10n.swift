@@ -254,4 +254,38 @@ public enum L10n {
         let val = t(key, language: language)
         return val == key ? t("detail.repository", language: language) : val
     }
+
+    public static func authMethodLabel(_ slug: String, language: AppLanguage) -> String {
+        let key = "auth_method.\(slug.lowercased())"
+        let val = t(key, language: language)
+        return val == key ? slug : val
+    }
+
+    public static func doneActionLabel(
+        doneSemantics: String?,
+        short: Bool = false,
+        language: AppLanguage
+    ) -> String {
+        switch doneSemantics {
+        case "delete_remote":
+            return t(short ? "action.delete_short" : "action.delete_remote", language: language)
+        case "local_dismiss":
+            return t(short ? "action.dismiss_short" : "action.dismiss_item", language: language)
+        default:
+            return t(short ? "action.done" : "action.mark_done", language: language)
+        }
+    }
+
+    public static func doneActionSymbol(doneSemantics: String?) -> String {
+        switch doneSemantics {
+        case "delete_remote": return "trash"
+        case "local_dismiss": return "checkmark.circle"
+        default: return "checkmark"
+        }
+    }
+
+    public static func plural(_ baseKey: String, count: Int, language: AppLanguage) -> String {
+        let key = count == 1 ? "\(baseKey)_one" : baseKey
+        return f(key, language: language, count)
+    }
 }

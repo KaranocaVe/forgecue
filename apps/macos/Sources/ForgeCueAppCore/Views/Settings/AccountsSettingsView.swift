@@ -85,7 +85,7 @@ public struct AccountsSettingsView: View {
                 Task { await store.removeAccount(acct.id) }
             }
         } message: { acct in
-            Text(L10n.f("alert.sign_out.message", language: lang, acct.login, acct.hostname))
+            Text(L10n.f("alert.sign_out.message", language: lang, PresentationMapping.displayAccountHandle(acct), acct.hostname))
         }
     }
 
@@ -114,7 +114,7 @@ public struct AccountsSettingsView: View {
                         )
 
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(account.displayName ?? "@\(account.login)")
+                            Text(account.displayName ?? PresentationMapping.displayAccountHandle(account))
                                 .font(.body.weight(.medium))
                                 .lineLimit(1)
 
@@ -214,7 +214,11 @@ public struct AccountsSettingsView: View {
 
     private func accountDetailView(account: FfiAccount, lang: AppLanguage) -> some View {
         let bucket = store.bucket(for: account.id)
-        let hasBadCreds = bucket?.error?.kind == "BAD_CREDENTIALS"
+        let acctError = bucket?.error
+        let hasBadCreds = acctError?.kind == "BAD_CREDENTIALS" || acctError?.kind == "MISSING_SCOPES"
+        let handle = PresentationMapping.displayAccountHandle(account)
+        let providerName = store.provider(for: account.forge)?.displayName
+            ?? PresentationMapping.forgeDisplayName(account.forge)
 
         return Form {
             Section {
@@ -239,10 +243,10 @@ public struct AccountsSettingsView: View {
                         .offset(x: 3, y: 3)
                     }
 
-                    Text(account.displayName ?? "@\(account.login)")
+                    Text(account.displayName ?? handle)
                         .font(.title3.weight(.bold))
 
-                    Text("@\(account.login) · \(PresentationMapping.displayHost(account.hostname))")
+                    Text("\(handle) · \(PresentationMapping.displayHost(account.hostname))")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -250,13 +254,38 @@ public struct AccountsSettingsView: View {
                 .padding(.vertical, 6)
             }
 
+            if let acctError {
+                Section(L10n.t("accounts.section.error", language: lang)) {
+                    Label(L10n.errorTitle(acctError.kind, language: lang), systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Text(L10n.errorDescription(acctError.kind, language: lang))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    HStack {
+                        Button(L10n.t("action.retry", language: lang)) {
+                            Task { await store.refreshNow(force: true) }
+                        }
+                        if hasBadCreds {
+                            Button(L10n.t("accounts.reauthenticate", language: lang)) {
+                                store.presentAddAccountSheet(
+                                    forge: account.forge,
+                                    hostname: account.hostname,
+                                    host: .settings
+                                )
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                    }
+                }
+            }
+
             Section(L10n.t("accounts.section.identity", language: lang)) {
                 LabeledContent(L10n.t("accounts.field.forge", language: lang)) {
-                    Text(PresentationMapping.forgeDisplayName(account.forge))
+                    Text(providerName)
                         .foregroundStyle(.secondary)
                 }
                 LabeledContent(L10n.t("accounts.field.method", language: lang)) {
-                    Text(account.methodCompact)
+                    Text(L10n.authMethodLabel(account.methodSlug, language: lang))
                         .foregroundStyle(.secondary)
                 }
                 LabeledContent(L10n.t("accounts.read_state.label", language: lang)) {
@@ -286,7 +315,11 @@ public struct AccountsSettingsView: View {
 
                     if hasBadCreds {
                         Button(L10n.t("accounts.reauthenticate", language: lang)) {
-                            store.presentAddAccountSheet(forge: account.forge, host: .settings)
+                            store.presentAddAccountSheet(
+                                forge: account.forge,
+                                hostname: account.hostname,
+                                host: .settings
+                            )
                         }
                         .buttonStyle(.borderedProminent)
                     }
@@ -346,10 +379,15 @@ public struct AccountsSettingsView: View {
                         )
                     ) {
                         Text(L10n.t("accounts.delivery.min_urgency.any", language: lang)).tag("any")
+                        Text(L10n.urgencyLabel("low", language: lang)).tag("low")
                         Text(L10n.urgencyLabel("normal", language: lang)).tag("normal")
                         Text(L10n.urgencyLabel("high", language: lang)).tag("high")
                         Text(L10n.urgencyLabel("urgent", language: lang)).tag("urgent")
                     }
+                }
+
+                Button(L10n.t("accounts.delivery.reset_default", language: lang)) {
+                    Task { await store.resetAccountDeliveryPolicy(account.id) }
                 }
             }
 

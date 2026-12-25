@@ -195,6 +195,9 @@ public struct NotificationDetailView: View {
 
                 // Apple Passwords-style centered capsule action pills right inside the Hero Card
                 HStack(spacing: 8) {
+                    let isDestructive = PresentationMapping.isDestructiveDone(account)
+                    let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
+
                     AppleCapsuleActionButton(prominent: true) {
                         Task {
                             await store.openNotification(
@@ -206,30 +209,47 @@ public struct NotificationDetailView: View {
                         Label(L10n.t("action.open_in_browser", language: lang), systemImage: "arrow.up.right.square")
                     }
 
-                    if notification.unread {
-                        if account?.capabilities.markAsDone == true {
-                            AppleCapsuleActionButton(prominent: false) {
-                                Task {
-                                    await store.markAsDone(
-                                        accountId: notification.accountId,
-                                        ids: [notification.id]
-                                    )
-                                }
-                            } label: {
-                                Label(L10n.t("action.mark_done", language: lang), systemImage: "checkmark")
-                            }
-                        } else {
-                            AppleCapsuleActionButton(prominent: false) {
-                                Task {
-                                    await store.markAsRead(
-                                        accountId: notification.accountId,
-                                        ids: [notification.id]
-                                    )
-                                }
-                            } label: {
-                                Label(L10n.t("action.mark_read", language: lang), systemImage: "envelope.open")
-                            }
+                    if !isDestructive && canDone {
+                        AppleCapsuleActionButton(prominent: false) {
+                            store.requestMarkAsDone(
+                                accountId: notification.accountId,
+                                ids: [notification.id],
+                                title: notification.title
+                            )
+                        } label: {
+                            Label(
+                                L10n.doneActionLabel(doneSemantics: account?.capabilities.doneSemantics, language: lang),
+                                systemImage: L10n.doneActionSymbol(doneSemantics: account?.capabilities.doneSemantics)
+                            )
                         }
+                    } else if notification.unread {
+                        AppleCapsuleActionButton(prominent: false) {
+                            Task {
+                                await store.markAsRead(
+                                    accountId: notification.accountId,
+                                    ids: [notification.id]
+                                )
+                            }
+                        } label: {
+                            Label(L10n.t("action.mark_read", language: lang), systemImage: "envelope.open")
+                        }
+                    }
+
+                    if isDestructive {
+                        AppleCapsuleActionButton(prominent: false) {
+                            store.requestMarkAsDone(
+                                accountId: notification.accountId,
+                                ids: [notification.id],
+                                title: notification.title
+                            )
+                        } label: {
+                            Label(
+                                L10n.doneActionLabel(doneSemantics: "delete_remote", short: true, language: lang),
+                                systemImage: "trash"
+                            )
+                            .foregroundStyle(.red)
+                        }
+                        .help(L10n.doneActionLabel(doneSemantics: "delete_remote", language: lang))
                     }
 
                     if account?.capabilities.remoteResolve == true {
@@ -274,8 +294,10 @@ public struct NotificationDetailView: View {
 
     private func checksBanner(lang: AppLanguage) -> some View {
         let (color, symbol, title): (Color, String, String) = {
-            if notification.checksFailed > 0 || notification.checksStatus == "failure" {
+            if notification.checksFailed > 0 {
                 return (.red, "xmark.circle.fill", L10n.f("detail.checks_failed", language: lang, Int(notification.checksFailed)))
+            } else if notification.checksStatus == "failure" {
+                return (.red, "xmark.circle.fill", L10n.t("detail.checks_failed_generic", language: lang))
             } else if notification.checksStatus == "success" || notification.checksPassed == notification.checksTotal {
                 return (.green, "checkmark.circle.fill", L10n.t("detail.checks_passed", language: lang))
             } else {
@@ -283,8 +305,9 @@ public struct NotificationDetailView: View {
             }
         }()
 
+        let summaryKey = notification.checksTotal == 1 ? "detail.checks_summary_one" : "detail.checks_summary"
         let subtitle = L10n.f(
-            "detail.checks_summary",
+            summaryKey,
             language: lang,
             Int(notification.checksPassed),
             Int(notification.checksTotal)
@@ -322,7 +345,10 @@ public struct NotificationDetailView: View {
         if notification.reviewDecision != nil {
             return true
         }
-        guard notification.reason == "review_requested" || notification.reason == "approval_requested" else {
+        guard notification.reason == "review_requested"
+            || notification.reason == "approval_requested"
+            || notification.reason == "attention_requested"
+        else {
             return false
         }
         let st = notification.state?.lowercased()
@@ -347,11 +373,16 @@ public struct NotificationDetailView: View {
                     L10n.t("detail.review_changes_banner", language: lang)
                 )
             default:
+                let reasonSubtitleKey: String = switch notification.reason {
+                case "approval_requested": "detail.review_approval_banner"
+                case "attention_requested": "detail.review_attention_banner"
+                default: "detail.review_needed_banner"
+                }
                 return (
                     .orange,
                     "eye.fill",
-                    L10n.reasonTitle("review_requested", language: lang),
-                    L10n.t("detail.review_needed_banner", language: lang)
+                    L10n.reasonTitle(notification.reason, language: lang),
+                    L10n.t(reasonSubtitleKey, language: lang)
                 )
             }
         }()
@@ -397,7 +428,10 @@ public struct NotificationDetailView: View {
             rows.append((L10n.t("detail.urgency", language: lang), L10n.urgencyLabel(notification.urgency, language: lang)))
         }
         if let account {
-            rows.append((L10n.t("detail.account", language: lang), "@\(account.login) · \(PresentationMapping.displayHost(account.hostname))"))
+            rows.append((
+                L10n.t("detail.account", language: lang),
+                "\(PresentationMapping.displayAccountHandle(account)) · \(PresentationMapping.displayHost(account.hostname))"
+            ))
         }
         if let milestone = notification.milestoneTitle {
             rows.append((L10n.t("detail.milestone", language: lang), milestone))
@@ -421,7 +455,12 @@ public struct NotificationDetailView: View {
         if let comments = notification.commentCount, comments > 0 {
             rows.append((L10n.t("detail.comments", language: lang), "\(comments)"))
         }
+        let trimmedExcerpt = notification.excerpt?.trimmingCharacters(in: .whitespacesAndNewlines)
         for field in notification.issueFields {
+            let trimmedVal = field.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let trimmedExcerpt, !trimmedExcerpt.isEmpty, trimmedVal == trimmedExcerpt {
+                continue
+            }
             rows.append((field.name, field.value))
         }
 

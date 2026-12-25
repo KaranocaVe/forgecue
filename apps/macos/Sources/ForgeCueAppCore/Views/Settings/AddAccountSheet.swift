@@ -18,11 +18,12 @@ public struct AddAccountSheet: View {
     @State private var errorMessage: String?
     @State private var pendingTask: Task<Void, Never>?
 
-    public init(store: AppStore, initialForge: String = "github") {
+    public init(store: AppStore, initialForge: String = "github", initialHostname: String? = nil) {
         self.store = store
         self._selectedForge = State(initialValue: initialForge)
         let defaultHost = store.provider(for: initialForge)?.defaultHostname ?? ""
-        self._hostname = State(initialValue: defaultHost)
+        let trimmedInitial = initialHostname?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self._hostname = State(initialValue: trimmedInitial.isEmpty ? defaultHost : trimmedInitial)
     }
 
     private var selectedProvider: FfiProviderDescriptor? {
@@ -147,18 +148,19 @@ public struct AddAccountSheet: View {
                 }
 
                 if selectedProvider?.hostnameEditable ?? true {
+                    let isUrlSource = selectedProvider?.category == "feed" || selectedProvider?.category == "push_relay"
                     Section(L10n.t("login.section.server", language: lang)) {
                         TextField(
-                            L10n.t("login.hostname", language: lang),
+                            L10n.t(isUrlSource ? "login.url_label" : "login.hostname", language: lang),
                             text: $hostname,
                             prompt: Text(selectedProvider?.hostnamePlaceholder ?? "")
                         )
                     }
                 }
 
-                if selectedForge == "github" && githubMethod == "device" {
+                if selectedProvider?.supportsDeviceFlow == true && githubMethod == "device" {
                     deviceFlowSection(lang: lang)
-                } else if selectedForge == "github" && githubMethod == "cli" {
+                } else if selectedProvider?.supportsCliAuth == true && githubMethod == "cli" {
                     githubCliSection(lang: lang)
                 } else {
                     patSection(lang: lang)
@@ -216,9 +218,10 @@ public struct AddAccountSheet: View {
                 )
             }
 
+            let isGitForge = selectedProvider?.category == "git_forge" || selectedProvider?.category == "code_review"
             SecureField(
                 requiresToken
-                    ? L10n.t("login.token", language: lang)
+                    ? L10n.t(isGitForge ? "login.token" : "login.api_key", language: lang)
                     : L10n.t("login.token_optional", language: lang),
                 text: $token,
                 prompt: Text(
@@ -301,7 +304,7 @@ public struct AddAccountSheet: View {
 
     @ViewBuilder
     private func primarySheetButton(lang: AppLanguage) -> some View {
-        if selectedForge == "github" && githubMethod == "device" {
+        if selectedProvider?.supportsDeviceFlow == true && githubMethod == "device" {
             if store.activeDeviceFlow == nil {
                 Button(L10n.t("login.start_device_flow", language: lang)) {
                     pendingTask?.cancel()
@@ -325,7 +328,7 @@ public struct AddAccountSheet: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(isSubmitting || clientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-        } else if selectedForge == "github" && githubMethod == "cli" {
+        } else if selectedProvider?.supportsCliAuth == true && githubMethod == "cli" {
             Button(L10n.t("login.use_gh_cli", language: lang)) {
                 pendingTask?.cancel()
                 pendingTask = Task { await submitGitHubCli(kind: nil, login: nil, lang: lang) }
@@ -334,7 +337,8 @@ public struct AddAccountSheet: View {
             .keyboardShortcut(.defaultAction)
             .disabled(isSubmitting)
         } else {
-            Button(L10n.t("login.sign_in", language: lang)) {
+            let connectLabel = requiresToken ? "login.sign_in" : "login.subscribe"
+            Button(L10n.t(connectLabel, language: lang)) {
                 pendingTask?.cancel()
                 pendingTask = Task { await submitPAT(lang: lang) }
             }

@@ -23,9 +23,9 @@ public struct FiltersSettingsPane: View {
                 ReadOnlyConfigNotice(newerSchema: store.snapshot.configStatus.newerSchema, language: lang)
             }
 
-            if store.hasActiveFilters {
+            if store.activeFilterCount > 0 {
                 Section {
-                    LabeledContent(L10n.f("filters.active_summary", language: lang, store.activeFilterCount)) {
+                    LabeledContent(L10n.plural("filters.active_summary", count: store.activeFilterCount, language: lang)) {
                         Button(L10n.t("filters.clear_all", language: lang)) {
                             store.clearAllFilters()
                         }
@@ -37,7 +37,7 @@ public struct FiltersSettingsPane: View {
                 Section(L10n.t("filters.accounts", language: lang)) {
                     ForEach(store.snapshot.accounts, id: \.id) { acct in
                         Toggle(
-                            "@\(acct.login) (\(PresentationMapping.displayHost(acct.hostname)))",
+                            "\(PresentationMapping.displayAccountHandle(acct)) (\(PresentationMapping.displayHost(acct.hostname)))",
                             isOn: Binding(
                                 get: { store.localAccountFilters.contains(acct.id) },
                                 set: { _ in store.toggleLocalAccountFilter(acct.id) }
@@ -117,14 +117,12 @@ public struct FiltersSettingsPane: View {
                     selectedCount: store.config.filters.forges.count
                 ) {
                     filterToggleGrid(
-                        values: [
-                            "github", "gitlab", "gitea", "bitbucket", "bitbucket_dc",
-                            "gitee", "gitcode", "huggingface", "gerrit", "linear",
-                            "discourse", "sentry", "gotify", "ntfy", "feed",
-                        ],
+                        values: store.providers.map(\.id),
                         selected: store.config.filters.forges,
                         counts: store.facetCounts.forges,
-                        labelFor: { PresentationMapping.forgeDisplayName($0) },
+                        labelFor: { id in
+                            store.provider(for: id)?.displayName ?? PresentationMapping.forgeDisplayName(id)
+                        },
                         keyPath: \.filters.forges
                     )
                 }

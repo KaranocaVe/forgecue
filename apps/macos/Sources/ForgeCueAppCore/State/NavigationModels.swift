@@ -84,6 +84,21 @@ public enum PopoverScope: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Pending destructive remote deletion requiring explicit user confirmation (e.g., Gotify `DELETE /message/{id}`).
+public struct PendingRemoteDelete: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let accountId: String
+    public let notificationIds: [String]
+    public let displayTitle: String
+
+    public init(accountId: String, notificationIds: [String], displayTitle: String) {
+        self.id = "\(accountId):\(notificationIds.joined(separator: ","))"
+        self.accountId = accountId
+        self.notificationIds = notificationIds
+        self.displayTitle = displayTitle
+    }
+}
+
 /// Target window that owns the active Add Account modal sheet (prevents simultaneous sheets).
 public enum AddAccountSheetHost: Equatable, Sendable {
     case mainWindow

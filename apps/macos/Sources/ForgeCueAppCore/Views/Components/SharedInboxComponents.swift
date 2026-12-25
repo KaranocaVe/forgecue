@@ -38,7 +38,7 @@ public struct InboxFilterMenuContent: View {
                 set: { _ in store.toggleParticipating() }
             )
         )
-        .disabled(readOnly)
+        .disabled(readOnly || store.snapshot.accounts.isEmpty)
 
         Toggle(
             L10n.t("filters.hide_bots", language: language),
@@ -53,7 +53,7 @@ public struct InboxFilterMenuContent: View {
             Section(L10n.t("filters.accounts", language: language)) {
                 ForEach(store.snapshot.accounts, id: \.id) { acct in
                     Toggle(
-                        "@\(acct.login) (\(PresentationMapping.displayHost(acct.hostname)))",
+                        "\(PresentationMapping.displayAccountHandle(acct)) (\(PresentationMapping.displayHost(acct.hostname)))",
                         isOn: Binding(
                             get: { store.localAccountFilters.contains(acct.id) },
                             set: { _ in store.toggleLocalAccountFilter(acct.id) }
