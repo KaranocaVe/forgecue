@@ -321,7 +321,7 @@
   <data name="Settings_Msg_FullResetDone" xml:space="preserve"><value>All accounts, cache, and settings were cleared.</value></data>
   <data name="AddAccount_Title" xml:space="preserve"><value>Add account or source</value></data>
   <data name="AddAccount_Subtitle" xml:space="preserve"><value>Choose from 15 built-in forges, issue trackers, observability queues, push relays, and feeds.</value></data>
-  <data name="AddAccount_SearchPlaceholder" xml:space="preserve"><value>Search 15 providers…</value></data>
+  <data name="AddAccount_SearchPlaceholder" xml:space="preserve"><value>Search 15 providers</value></data>
   <data name="AddAccount_Step1Breadcrumb" xml:space="preserve"><value>Choose source</value></data>
   <data name="AddAccount_Cat_GitForges" xml:space="preserve"><value>Git forges &amp; code review</value></data>
   <data name="AddAccount_Cat_IssuesCommunity" xml:space="preserve"><value>Issues &amp; developer communities</value></data>

@@ -117,7 +117,7 @@ public static class ScreenshotCaptureService
         ref BitmapInfo lpbmi,
         uint usage);
 
-    public static async Task WaitForFramesAsync(FrameworkElement root, int frameCount = 5)
+    public static async Task WaitForFramesAsync(FrameworkElement root, int frameCount = 6)
     {
         root.UpdateLayout();
 
@@ -136,7 +136,7 @@ public static class ScreenshotCaptureService
         CompositionTarget.Rendering += OnRendering;
         try
         {
-            await Task.WhenAny(tcs.Task, Task.Delay(500));
+            await Task.WhenAny(tcs.Task, Task.Delay(600));
         }
         finally
         {
@@ -144,7 +144,7 @@ public static class ScreenshotCaptureService
         }
 
         root.UpdateLayout();
-        await Task.Delay(120);
+        await Task.Delay(140);
     }
 
     public static async Task CaptureWindowToPngAsync(
@@ -153,7 +153,8 @@ public static class ScreenshotCaptureService
         string outputPath,
         bool isDarkTheme,
         bool isAcrylic = false,
-        bool includeCaptionButtons = true)
+        bool includeCaptionButtons = true,
+        bool preferLiveDwm = false)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 
@@ -170,7 +171,7 @@ public static class ScreenshotCaptureService
 
         if (rootElement is FrameworkElement fe)
         {
-            await WaitForFramesAsync(fe, frameCount: 5);
+            await WaitForFramesAsync(fe, frameCount: 6);
         }
 
         double rasterScale = rootElement.XamlRoot?.RasterizationScale ?? 1.0;
@@ -178,8 +179,9 @@ public static class ScreenshotCaptureService
 
         bool hasOpenPopups = HasVisiblePopups(rootElement);
 
-        // Tier 1: Attempt true DWM composited capture when no separate modal XAML popup is open
-        if (!hasOpenPopups && TryCaptureDwmPrintWindow(hwnd, out byte[] dwmPixels, out int dwmW, out int dwmH))
+        // Tier 1: Optional live DWM PrintWindow capture (opt-in only; disabled by default in
+        // --screenshot-demo because disconnected VM/RDP sessions can freeze PrintWindow to frame 0).
+        if (preferLiveDwm && !hasOpenPopups && TryCaptureDwmPrintWindow(hwnd, out byte[] dwmPixels, out int dwmW, out int dwmH))
         {
             (byte[] framed, int framedW, int framedH) = FrameWithWin11ChromeMat(
                 dwmPixels, dwmW, dwmH, rasterScale, isDarkTheme, isAcrylic);

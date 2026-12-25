@@ -101,13 +101,14 @@
             Grid.Row="1"
             Background="Transparent"
             PaneDisplayMode="Auto"
-            OpenPaneLength="256"
+            OpenPaneLength="268"
             CompactPaneLength="48"
             ExpandedModeThresholdWidth="1008"
             CompactModeThresholdWidth="641"
             IsPaneToggleButtonVisible="False"
             IsBackButtonVisible="Collapsed"
             IsSettingsVisible="True"
+            Loaded="NavView_Loaded"
             SelectionChanged="NavView_SelectionChanged"
             ItemInvoked="NavView_ItemInvoked">
 

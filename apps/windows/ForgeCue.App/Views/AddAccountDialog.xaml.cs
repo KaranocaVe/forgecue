@@ -68,7 +68,8 @@ public sealed partial class AddAccountDialog : ContentDialog
         Step1Panel.Visibility = Visibility.Visible;
         Step2ScrollViewer.Visibility = Visibility.Collapsed;
         PrimaryButtonText = string.Empty;
-        DefaultButton = ContentDialogButton.Close;
+        IsPrimaryButtonEnabled = true;
+        DefaultButton = ContentDialogButton.None;
         BuildProviderGrid(ProviderSearchBox.Text);
     }
 
@@ -109,7 +110,7 @@ public sealed partial class AddAccountDialog : ContentDialog
             if (matching.Count == 0) continue;
             totalRendered += matching.Count;
 
-            var section = new StackPanel { Spacing = 8 };
+            var section = new StackPanel { Spacing = 5 };
             section.Children.Add(new TextBlock
             {
                 Text = loc.Get(titleKey),
@@ -118,7 +119,7 @@ public sealed partial class AddAccountDialog : ContentDialog
             });
 
             // 3-column balanced Fluent tile grid
-            var grid = new Grid { ColumnSpacing = 8, RowSpacing = 8 };
+            var grid = new Grid { ColumnSpacing = 6, RowSpacing = 6 };
             for (int c = 0; c < 3; c++)
             {
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -320,6 +321,8 @@ public sealed partial class AddAccountDialog : ContentDialog
             : Visibility.Collapsed;
 
         PrimaryButtonText = loc.Get("Action_Connect");
+        PrimaryButtonStyle = (Style)Application.Current.Resources["AccentButtonStyle"];
+        DefaultButton = ContentDialogButton.None;
         DefaultButton = ContentDialogButton.Primary;
         UpdateAuthFormVisibility();
     }

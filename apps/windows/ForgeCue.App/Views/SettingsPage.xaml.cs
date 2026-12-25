@@ -324,6 +324,10 @@ public sealed partial class SettingsPage : Page
             if (combo.Items[i] is ComboBoxItem item &&
                 string.Equals(item.Tag as string, tag, StringComparison.OrdinalIgnoreCase))
             {
+                if (combo.SelectedIndex == i)
+                {
+                    combo.SelectedIndex = -1;
+                }
                 combo.SelectedIndex = i;
                 return;
             }
@@ -331,6 +335,7 @@ public sealed partial class SettingsPage : Page
 
         if (combo.Items.Count > 0)
         {
+            combo.SelectedIndex = -1;
             combo.SelectedIndex = 0;
         }
     }

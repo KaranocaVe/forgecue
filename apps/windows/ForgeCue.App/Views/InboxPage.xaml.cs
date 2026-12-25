@@ -3,6 +3,7 @@ using ForgeCue.App.Services;
 using ForgeCue.App.ViewModels;
 using ForgeCue.Core;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -191,8 +192,14 @@ public sealed partial class InboxPage : Page
         DetailOpenButtonText.Text = loc.Get("Action_OpenInBrowser");
         DetailMarkReadButtonText.Text = loc.Get("Action_MarkRead");
         DetailResolveButtonText.Text = loc.Get("Action_Resolve");
-        DetailUnsubscribeButtonText.Text = loc.Get("Action_Unsubscribe");
-        DetailCopyLinkButtonText.Text = loc.Get("Action_CopyLink");
+
+        string unsubLabel = loc.Get("Action_Unsubscribe");
+        ToolTipService.SetToolTip(DetailUnsubscribeButton, unsubLabel);
+        AutomationProperties.SetName(DetailUnsubscribeButton, unsubLabel);
+
+        string copyLabel = loc.Get("Action_CopyLink");
+        ToolTipService.SetToolTip(DetailCopyLinkButton, copyLabel);
+        AutomationProperties.SetName(DetailCopyLinkButton, copyLabel);
         DetailCopyLinkIcon.Glyph = FluentIconHelper.GlyphCopy;
 
         DetailExcerptHeading.Text = loc.Get("Detail_Summary");
@@ -441,7 +448,7 @@ public sealed partial class InboxPage : Page
         DetailExcerptCard.Visibility = item.HasExcerpt ? Visibility.Visible : Visibility.Collapsed;
         DetailExcerptText.Text = item.Excerpt;
 
-        // Card 2: CI Checks with 3-Column Breakdown
+        // Card 2: CI Checks with 2-Tone Fluent Segmented Bar + 3-Column Breakdown
         DetailChecksCard.Visibility = item.HasChecks ? Visibility.Visible : Visibility.Collapsed;
         if (item.HasChecks)
         {
@@ -450,8 +457,28 @@ public sealed partial class InboxPage : Page
             DetailChecksSummaryPill.Background = item.ChecksBackgroundBrush;
             DetailChecksSummaryText.Text = item.ChecksSummary;
             DetailChecksSummaryText.Foreground = item.ChecksForegroundBrush;
-            DetailChecksProgress.Value = item.ChecksProgressValue;
-            DetailChecksProgress.Foreground = item.ChecksForegroundBrush;
+
+            uint passed = item.ChecksPassed;
+            uint failed = item.ChecksFailed;
+            uint pending = item.ChecksPending;
+            if (passed == 0 && failed == 0 && pending == 0)
+            {
+                string st = (item.Model.ChecksStatus ?? string.Empty).ToLowerInvariant();
+                if (st == "success") passed = 1;
+                else if (st == "failure") failed = 1;
+                else pending = 1;
+            }
+
+            DetailChecksPassedCol.Width = passed > 0 ? new GridLength(passed, GridUnitType.Star) : new GridLength(0);
+            DetailChecksFailedCol.Width = failed > 0 ? new GridLength(failed, GridUnitType.Star) : new GridLength(0);
+            DetailChecksPendingCol.Width = pending > 0 ? new GridLength(pending, GridUnitType.Star) : new GridLength(0);
+
+            DetailChecksPassedSegment.Visibility = passed > 0 ? Visibility.Visible : Visibility.Collapsed;
+            DetailChecksFailedSegment.Visibility = failed > 0 ? Visibility.Visible : Visibility.Collapsed;
+            DetailChecksPendingSegment.Visibility = pending > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            int visibleSegments = (passed > 0 ? 1 : 0) + (failed > 0 ? 1 : 0) + (pending > 0 ? 1 : 0);
+            DetailChecksSegmentedGrid.ColumnSpacing = visibleSegments > 1 ? 2 : 0;
 
             DetailChecksPassedValue.Text = item.ChecksPassed.ToString(CultureInfo.InvariantCulture);
             DetailChecksFailedValue.Text = item.ChecksFailed.ToString(CultureInfo.InvariantCulture);
@@ -845,12 +872,12 @@ public sealed partial class InboxPage : Page
         {
             await _controller.CopyNotificationLinkAsync(_selectedItem);
             DetailCopyLinkIcon.Glyph = FluentIconHelper.GlyphStatusCheck;
-            DetailCopyLinkButtonText.Text = _controller.Loc.Get("Action_Copied");
+            ToolTipService.SetToolTip(DetailCopyLinkButton, _controller.Loc.Get("Action_Copied"));
             await Task.Delay(1500);
             if (_controller is not null)
             {
                 DetailCopyLinkIcon.Glyph = FluentIconHelper.GlyphCopy;
-                DetailCopyLinkButtonText.Text = _controller.Loc.Get("Action_CopyLink");
+                ToolTipService.SetToolTip(DetailCopyLinkButton, _controller.Loc.Get("Action_CopyLink"));
             }
         }
     }

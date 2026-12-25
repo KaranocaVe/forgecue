@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Add account or source"
     CloseButtonText="Cancel"
-    DefaultButton="Close"
+    DefaultButton="None"
     PrimaryButtonClick="ContentDialog_PrimaryButtonClick"
     Closing="ContentDialog_Closing">
 
@@ -26,12 +26,12 @@
             <AutoSuggestBox
                 x:Name="ProviderSearchBox"
                 QueryIcon="Find"
-                PlaceholderText="Search 15 providers…"
+                PlaceholderText="Search 15 providers"
                 HorizontalAlignment="Stretch"
                 TextChanged="ProviderSearchBox_TextChanged" />
 
-            <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto">
-                <StackPanel x:Name="ProviderCategoriesPanel" Spacing="14" Padding="0,2,8,4" />
+            <ScrollViewer MaxHeight="480" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="ProviderCategoriesPanel" Spacing="10" Padding="0,2,4,4" />
             </ScrollViewer>
         </StackPanel>
 

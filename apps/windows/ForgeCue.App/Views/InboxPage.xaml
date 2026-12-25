@@ -870,35 +870,33 @@
                                         </Button>
                                     </controls:WrapPanel>
 
-                                    <!-- Right Quiet Utility Group -->
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Top">
+                                    <!-- Right Quiet Icon-Only Utility Group (frees horizontal space so primary actions stay on 1 balanced row) -->
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                                         <Button
                                             x:Name="DetailUnsubscribeButton"
+                                            Width="32"
+                                            Height="32"
+                                            Padding="0"
+                                            CornerRadius="4"
                                             Background="Transparent"
                                             BorderThickness="0"
                                             Visibility="Collapsed"
+                                            ToolTipService.ToolTip="Unsubscribe"
                                             Click="DetailUnsubscribe_Click">
-                                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <FontIcon Glyph="&#xE7ED;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                <TextBlock
-                                                    x:Name="DetailUnsubscribeButtonText"
-                                                    Text="Unsubscribe"
-                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                            </StackPanel>
+                                            <FontIcon Glyph="&#xE7ED;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                         </Button>
 
                                         <Button
                                             x:Name="DetailCopyLinkButton"
+                                            Width="32"
+                                            Height="32"
+                                            Padding="0"
+                                            CornerRadius="4"
                                             Background="Transparent"
                                             BorderThickness="0"
+                                            ToolTipService.ToolTip="Copy link"
                                             Click="DetailCopyLink_Click">
-                                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <FontIcon x:Name="DetailCopyLinkIcon" Glyph="&#xE8C8;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                <TextBlock
-                                                    x:Name="DetailCopyLinkButtonText"
-                                                    Text="Copy link"
-                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                            </StackPanel>
+                                            <FontIcon x:Name="DetailCopyLinkIcon" Glyph="&#xE8C8;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                         </Button>
                                     </StackPanel>
                                 </Grid>
@@ -957,13 +955,38 @@
                                     </Border>
                                 </Grid>
 
-                                <ProgressBar
-                                    x:Name="DetailChecksProgress"
+                                <!-- Proportional 2-Tone Fluent Segmented CI Checks Bar -->
+                                <Border
                                     Height="6"
                                     CornerRadius="3"
-                                    Minimum="0"
-                                    Maximum="100"
-                                    Value="0" />
+                                    Background="{ThemeResource SystemFillColorNeutralBackgroundBrush}">
+                                    <Grid x:Name="DetailChecksSegmentedGrid" ColumnSpacing="2">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition x:Name="DetailChecksPassedCol" Width="0" />
+                                            <ColumnDefinition x:Name="DetailChecksFailedCol" Width="0" />
+                                            <ColumnDefinition x:Name="DetailChecksPendingCol" Width="0" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border
+                                            x:Name="DetailChecksPassedSegment"
+                                            Grid.Column="0"
+                                            CornerRadius="3"
+                                            Background="{ThemeResource SystemFillColorSuccessBrush}"
+                                            Visibility="Collapsed" />
+                                        <Border
+                                            x:Name="DetailChecksFailedSegment"
+                                            Grid.Column="1"
+                                            CornerRadius="3"
+                                            Background="{ThemeResource SystemFillColorCriticalBrush}"
+                                            Visibility="Collapsed" />
+                                        <Border
+                                            x:Name="DetailChecksPendingSegment"
+                                            Grid.Column="2"
+                                            CornerRadius="3"
+                                            Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                            Opacity="0.45"
+                                            Visibility="Collapsed" />
+                                    </Grid>
+                                </Border>
 
                                 <Grid ColumnSpacing="8" Margin="0,2,0,0">
                                     <Grid.ColumnDefinitions>

@@ -80,6 +80,8 @@ public sealed partial class MainWindow : Window
     public void ApplyTheme(ElementTheme theme)
     {
         ShellRootGrid.RequestedTheme = theme;
+        AppTitleBar.RequestedTheme = theme;
+        NavView.RequestedTheme = theme;
         ContentFrame.RequestedTheme = theme;
         if (ContentFrame.Content is FrameworkElement page)
         {
@@ -93,6 +95,7 @@ public sealed partial class MainWindow : Window
         ShellRootGrid.UpdateLayout();
         UpdateTitleBarCaptionColors(theme);
         UpdateSyncStatusIndicator(_controller.Snapshot, _controller.SyncProgress);
+        ApplySettingsNavItemLocalization();
         _inboxPage?.RefreshView();
         _settingsPage?.RefreshLocalizedView();
     }
@@ -315,10 +318,7 @@ public sealed partial class MainWindow : Window
         AddAccountNavItem.Content = loc.Get("Nav_AddAccount");
         ToolTipService.SetToolTip(AddAccountNavItem, loc.Get("Nav_AddAccount"));
 
-        if (NavView.SettingsItem is NavigationViewItem settingsNavItem)
-        {
-            settingsNavItem.Content = loc.Get("Nav_Settings");
-        }
+        ApplySettingsNavItemLocalization();
 
         TitleSearchBox.PlaceholderText = loc.Get("SearchPlaceholder");
         ToolTipService.SetToolTip(TitleRefreshButton, loc.Get("Action_RefreshTooltip"));
@@ -420,10 +420,11 @@ public sealed partial class MainWindow : Window
                 ulong unread = _controller.GetAccountUnreadCount(acct.Id);
                 bool hasErr = _controller.AccountHasError(acct.Id);
                 string cleanHost = FluentIconHelper.SanitizeHostnameForDisplay(acct.Hostname, acct.Forge);
+                string compactLabel = FormatSidebarAccountLabel(acct, providerName);
 
                 var item = new NavigationViewItem
                 {
-                    Content = BuildQuietCountContent($"@{acct.Login} · {providerName}", hasErr ? 0UL : unread),
+                    Content = BuildQuietCountContent(compactLabel, hasErr ? 0UL : unread),
                     Tag = $"account:{acct.Id}",
                     Icon = FluentIconHelper.CreateProviderIconElement(acct.Forge, string.Empty),
                 };
@@ -437,7 +438,10 @@ public sealed partial class MainWindow : Window
                     };
                 }
 
-                ToolTipService.SetToolTip(item, $"{providerName} · @{acct.Login} ({cleanHost})");
+                string tooltipHandle = string.Equals(acct.Forge, "feed", StringComparison.OrdinalIgnoreCase)
+                    ? acct.Login
+                    : $"@{acct.Login}";
+                ToolTipService.SetToolTip(item, $"{providerName} · {tooltipHandle} ({cleanHost})");
                 AccountsGroupItem.MenuItems.Add(item);
             }
 
@@ -526,6 +530,39 @@ public sealed partial class MainWindow : Window
     private void AppTitleBar_BackRequested(TitleBar sender, object args)
     {
         ShowInbox();
+    }
+
+    private void NavView_Loaded(object sender, RoutedEventArgs e)
+    {
+        NavView.ApplyTemplate();
+        ApplySettingsNavItemLocalization();
+        DispatcherQueue?.TryEnqueue(ApplySettingsNavItemLocalization);
+    }
+
+    private void ApplySettingsNavItemLocalization()
+    {
+        if (NavView.SettingsItem is NavigationViewItem settingsNavItem)
+        {
+            string label = _controller.Loc.Get("Nav_Settings");
+            settingsNavItem.Content = label;
+            ToolTipService.SetToolTip(settingsNavItem, label);
+        }
+    }
+
+    private static string FormatSidebarAccountLabel(CabiAccount acct, string providerName)
+    {
+        if (string.Equals(acct.Forge, "feed", StringComparison.OrdinalIgnoreCase))
+        {
+            return acct.Login;
+        }
+
+        string shortProvider = acct.Forge.ToLowerInvariant() switch
+        {
+            "bitbucket_dc" or "bitbucket_data_center" => "Bitbucket DC",
+            "gitea" => "Gitea",
+            _ => providerName,
+        };
+        return $"@{acct.Login} · {shortProvider}";
     }
 
     private void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)

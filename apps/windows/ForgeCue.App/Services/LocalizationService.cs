@@ -337,7 +337,7 @@ public sealed class LocalizationService
         // AddAccountDialog Wizard
         ["AddAccount_Title"] = "Add account or source",
         ["AddAccount_Subtitle"] = "Choose from 15 built-in forges, issue trackers, observability queues, push relays, and feeds.",
-        ["AddAccount_SearchPlaceholder"] = "Search 15 providers…",
+        ["AddAccount_SearchPlaceholder"] = "Search 15 providers",
         ["AddAccount_Step1Breadcrumb"] = "Choose source",
         ["AddAccount_Cat_GitForges"] = "Git forges & code review",
         ["AddAccount_Cat_IssuesCommunity"] = "Issues & developer communities",
@@ -707,7 +707,7 @@ public sealed class LocalizationService
         // AddAccountDialog Wizard
         ["AddAccount_Title"] = "添加账号或订阅源",
         ["AddAccount_Subtitle"] = "从 15 种内置代码托管、议题跟踪、可观测性、推送中继与订阅源中选择。",
-        ["AddAccount_SearchPlaceholder"] = "搜索 15 种通知源…",
+        ["AddAccount_SearchPlaceholder"] = "搜索 15 种通知源",
         ["AddAccount_Step1Breadcrumb"] = "选择来源",
         ["AddAccount_Cat_GitForges"] = "代码托管与代码评审",
         ["AddAccount_Cat_IssuesCommunity"] = "议题跟踪与开发者社区",

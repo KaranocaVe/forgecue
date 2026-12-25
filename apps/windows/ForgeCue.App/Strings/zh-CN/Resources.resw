@@ -321,7 +321,7 @@
   <data name="Settings_Msg_FullResetDone" xml:space="preserve"><value>所有账号、缓存与设置已清除。</value></data>
   <data name="AddAccount_Title" xml:space="preserve"><value>添加账号或订阅源</value></data>
   <data name="AddAccount_Subtitle" xml:space="preserve"><value>从 15 种内置代码托管、议题跟踪、可观测性、推送中继与订阅源中选择。</value></data>
-  <data name="AddAccount_SearchPlaceholder" xml:space="preserve"><value>搜索 15 种通知源…</value></data>
+  <data name="AddAccount_SearchPlaceholder" xml:space="preserve"><value>搜索 15 种通知源</value></data>
   <data name="AddAccount_Step1Breadcrumb" xml:space="preserve"><value>选择来源</value></data>
   <data name="AddAccount_Cat_GitForges" xml:space="preserve"><value>代码托管与代码评审</value></data>
   <data name="AddAccount_Cat_IssuesCommunity" xml:space="preserve"><value>议题跟踪与开发者社区</value></data>

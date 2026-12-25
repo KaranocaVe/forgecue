@@ -60,9 +60,12 @@ public sealed partial class TrayFlyoutWindow : Window
     public void ApplyTheme(ElementTheme theme)
     {
         FlyoutRootGrid.RequestedTheme = theme;
+        FlyoutSelectorBar.RequestedTheme = theme;
+        FlyoutListView.RequestedTheme = theme;
         _isDarkTheme = theme == ElementTheme.Dark ||
             (theme == ElementTheme.Default && FlyoutRootGrid.ActualTheme == ElementTheme.Dark);
         RefreshItems();
+        FlyoutRootGrid.UpdateLayout();
     }
 
     public void ShowAnchored()

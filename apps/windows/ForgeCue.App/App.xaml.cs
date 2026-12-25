@@ -188,6 +188,7 @@ public partial class App : Application
             _mainWindow.ApplyTheme(ElementTheme.Light);
             _mainWindow.Activate();
             _mainWindow.ShowInbox();
+            _mainWindow.RefreshShellState();
             _mainWindow.SelectInboxNotificationByIdentifier("#1186");
             await Task.Delay(500);
 
@@ -198,23 +199,27 @@ public partial class App : Application
                 Path.Combine(outDir, "win-inbox-light.png"),
                 isDarkTheme: false,
                 isAcrylic: false,
-                includeCaptionButtons: true);
+                includeCaptionButtons: true,
+                preferLiveDwm: false);
 
             // 2. win-inbox-dark.png (1280x820, 100% en-US, Dark Mica, rich GitHub PR #1186 selected)
             _mainWindow.ApplyTheme(ElementTheme.Dark);
+            _mainWindow.RefreshShellState();
             _mainWindow.SelectInboxNotificationByIdentifier("#1186");
-            await Task.Delay(400);
+            await Task.Delay(450);
             await ScreenshotCaptureService.CaptureWindowToPngAsync(
                 _mainWindow,
                 _mainWindow.CaptureRoot,
                 Path.Combine(outDir, "win-inbox-dark.png"),
                 isDarkTheme: true,
                 isAcrylic: false,
-                includeCaptionButtons: true);
+                includeCaptionButtons: true,
+                preferLiveDwm: false);
 
             // 3. win-settings-light.png (1280x820, 100% en-US, including On/Off toggles)
             _mainWindow.ApplyTheme(ElementTheme.Light);
             _mainWindow.ShowSettings("general");
+            _mainWindow.RefreshShellState();
             await Task.Delay(450);
             await ScreenshotCaptureService.CaptureWindowToPngAsync(
                 _mainWindow,
@@ -222,7 +227,8 @@ public partial class App : Application
                 Path.Combine(outDir, "win-settings-light.png"),
                 isDarkTheme: false,
                 isAcrylic: false,
-                includeCaptionButtons: true);
+                includeCaptionButtons: true,
+                preferLiveDwm: false);
 
             // 4 & 5. Add Account 2-Step Wizard (Step 1 tile grid & Step 2 BreadcrumbBar + unclipped form)
             _mainWindow.ShowInbox();
@@ -239,7 +245,8 @@ public partial class App : Application
                 Path.Combine(outDir, "win-add-account-step1-light.png"),
                 isDarkTheme: false,
                 isAcrylic: false,
-                includeCaptionButtons: true);
+                includeCaptionButtons: true,
+                preferLiveDwm: false);
 
             dialog.ShowStep2("github");
             await Task.Delay(350);
@@ -249,7 +256,8 @@ public partial class App : Application
                 Path.Combine(outDir, "win-add-account-step2-light.png"),
                 isDarkTheme: false,
                 isAcrylic: false,
-                includeCaptionButtons: true);
+                includeCaptionButtons: true,
+                preferLiveDwm: false);
 
             dialog.Hide();
             try { await showDialogTask; } catch { }
@@ -268,18 +276,20 @@ public partial class App : Application
                 Path.Combine(outDir, "win-tray-flyout-light.png"),
                 isDarkTheme: false,
                 isAcrylic: true,
-                includeCaptionButtons: false);
+                includeCaptionButtons: false,
+                preferLiveDwm: false);
 
             // 7. win-tray-flyout-dark.png (400x580, 100% en-US, Dark DesktopAcrylic)
             _trayFlyout.ApplyTheme(ElementTheme.Dark);
-            await Task.Delay(350);
+            await Task.Delay(450);
             await ScreenshotCaptureService.CaptureWindowToPngAsync(
                 _trayFlyout,
                 _trayFlyout.Content,
                 Path.Combine(outDir, "win-tray-flyout-dark.png"),
                 isDarkTheme: true,
                 isAcrylic: true,
-                includeCaptionButtons: false);
+                includeCaptionButtons: false,
+                preferLiveDwm: false);
 
             _trayFlyout.Close();
             _trayFlyout = null;
@@ -291,25 +301,28 @@ public partial class App : Application
             _mainWindow.RefreshShellState();
             _mainWindow.ShowInbox();
             _mainWindow.SelectInboxNotificationByIdentifier("#1186");
-            await Task.Delay(400);
+            await Task.Delay(450);
             await ScreenshotCaptureService.CaptureWindowToPngAsync(
                 _mainWindow,
                 _mainWindow.CaptureRoot,
                 Path.Combine(outDir, "win-inbox-zh-cn.png"),
                 isDarkTheme: false,
                 isAcrylic: false,
-                includeCaptionButtons: true);
+                includeCaptionButtons: true,
+                preferLiveDwm: false);
 
             // 9. win-settings-zh-cn.png (1280x820, 100% zh-CN, ZERO English Settings leaks!)
             _mainWindow.ShowSettings("general");
-            await Task.Delay(400);
+            _mainWindow.RefreshShellState();
+            await Task.Delay(450);
             await ScreenshotCaptureService.CaptureWindowToPngAsync(
                 _mainWindow,
                 _mainWindow.CaptureRoot,
                 Path.Combine(outDir, "win-settings-zh-cn.png"),
                 isDarkTheme: false,
                 isAcrylic: false,
-                includeCaptionButtons: true);
+                includeCaptionButtons: true,
+                preferLiveDwm: false);
         }
         catch (Exception ex)
         {
