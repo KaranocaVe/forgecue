@@ -491,7 +491,8 @@ pub fn parse_safe_web_url(raw: &str) -> Option<Url> {
     Some(parsed)
 }
 
-/// Normalize a self-hosted instance origin (`http(s)://host[:port]`) for GitLab / Gitea / Forgejo.
+/// Normalize a self-hosted instance origin (`http(s)://host[:port]`) for self-hosted sources
+/// (GitLab, Gitea/Forgejo, Bitbucket Data Center, Gerrit, Discourse, Sentry, Gotify, ntfy, or custom).
 ///
 /// Rejects embedded credentials, subpaths, query strings, fragments, and port `:0`.
 pub fn normalize_instance_origin(raw: &str, forge_label: &str) -> Result<String, CoreError> {
@@ -607,6 +608,12 @@ pub fn sanitize_remote_message(raw: &str) -> String {
 
 /// Parse a compile-time constant valid URL literal (used strictly for static cloud fallback origins).
 #[allow(clippy::expect_used)]
+#[cfg(any(
+    feature = "git-forges",
+    feature = "trackers",
+    feature = "push-relays",
+    feature = "feed"
+))]
 pub(crate) fn static_url(raw: &'static str) -> Url {
     Url::parse(raw).expect("static literal URL must be valid")
 }

@@ -51,8 +51,8 @@ pub use query::{
     compute_container_summaries, deduplicate_by_canonical_url,
     deduplicate_by_canonical_url_with_providers, deduplicate_notifications, derive_global_error,
     derive_inbox_status, diff_cleared_notification_keys, diff_new_notifications,
-    group_by_repository, group_notifications, group_notifications_with_providers,
-    sort_notifications, stabilize_order,
+    group_by_repository, group_by_repository_with_providers, group_notifications,
+    group_notifications_with_providers, sort_notifications, stabilize_order,
 };
 
 /// Domain schema version constant.

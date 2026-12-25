@@ -3,9 +3,9 @@
 use std::collections::{HashMap, HashSet};
 
 use forgecue_models::{
-    Account, AccountId, AccountNotifications, ForgeCueConfig, Notification, NotificationReason,
-    ReviewRequestType, Urgency, deduplicate_notifications, matches_base_filters,
-    matches_detailed_filters,
+    Account, AccountId, AccountNotifications, ForgeCueConfig, ForgeKind, Notification,
+    NotificationReason, ProviderDescriptor, ReviewRequestType, Urgency, deduplicate_notifications,
+    matches_base_filters_with_providers, matches_detailed_filters,
 };
 
 /// Reconcile an incoming account notification list against concurrent local mutations
@@ -81,6 +81,7 @@ pub(super) fn compute_snapshot_metrics(
     buckets: &[AccountNotifications],
     local_account_filters: &[AccountId],
     cfg: &ForgeCueConfig,
+    providers: Option<&HashMap<ForgeKind, ProviderDescriptor>>,
 ) -> SnapshotMetrics {
     let mut metrics = SnapshotMetrics::default();
     let policy_by_account: HashMap<&AccountId, bool> = accounts
@@ -102,7 +103,7 @@ pub(super) fn compute_snapshot_metrics(
 
         let mut acct_unread = 0usize;
         for n in &b.notifications {
-            if matches_base_filters(n, &cfg.filters)
+            if matches_base_filters_with_providers(n, &cfg.filters, providers)
                 && matches_detailed_filters(n, &cfg.filters, cfg.settings.detailed_notifications)
             {
                 metrics.total_count += 1;
@@ -112,7 +113,7 @@ pub(super) fn compute_snapshot_metrics(
                     if include_in_badge {
                         metrics.badge_count += 1;
                     }
-                    if n.effective_urgency() >= Urgency::High {
+                    if n.effective_urgency_with_providers(providers) >= Urgency::High {
                         metrics.urgent_unread_count += 1;
                     }
                 }
@@ -131,12 +132,13 @@ pub(super) fn compute_snapshot_metrics(
 pub(super) fn count_filtered(
     buckets: &[AccountNotifications],
     cfg: &ForgeCueConfig,
+    providers: Option<&HashMap<ForgeKind, ProviderDescriptor>>,
 ) -> (usize, usize) {
     let mut total = 0usize;
     let mut unread = 0usize;
     for b in buckets {
         for n in &b.notifications {
-            if matches_base_filters(n, &cfg.filters)
+            if matches_base_filters_with_providers(n, &cfg.filters, providers)
                 && matches_detailed_filters(n, &cfg.filters, cfg.settings.detailed_notifications)
             {
                 total += 1;

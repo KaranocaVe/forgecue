@@ -940,7 +940,7 @@ mod tests {
             .expect("seed account");
         }
 
-        // Open via Storage -> upgrades seamlessly to v3
+        // Open via Storage -> upgrades seamlessly to latest schema (v4)
         let storage = Storage::open(&db_path).expect("upgrade open");
         assert_eq!(
             storage.schema_version().expect("ver"),

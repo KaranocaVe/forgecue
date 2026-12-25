@@ -41,3 +41,7 @@ url.workspace = true
 async-trait.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 wiremock.workspace = true
+
+[[test]]
+name = "engine_tests"
+required-features = ["git-forges"]

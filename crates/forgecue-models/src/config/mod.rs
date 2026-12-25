@@ -160,13 +160,13 @@ pub struct CrossPlatformSettings {
     pub fetch_all_notifications: bool,
     /// Fetch GraphQL/REST enriched details (required for metrics & detailed filters).
     pub detailed_notifications: bool,
-    /// GitHub participating-only filter ("Focused mode").
+    /// Participating-only filter ("Focused mode") on providers that support it (GitHub, Gitee, Hugging Face).
     pub participating: bool,
-    /// Include read/done notifications from forges.
+    /// Include read/done notifications from enrolled sources.
     pub fetch_read_notifications: bool,
-    /// Mark GitHub notifications as done instead of read when opened.
+    /// Mark notifications as done instead of read when opened (on non-destructive `DoneSemantics` providers).
     pub mark_as_done_on_open: bool,
-    /// Follow up unsubscribe with mark-as-done instead of mark-as-read on supported GitHub hosts.
+    /// Follow up unsubscribe with mark-as-done instead of mark-as-read on non-destructive `DoneSemantics` providers.
     pub mark_as_done_on_unsubscribe: bool,
     /// Keep actioned notifications visible (marked read) until the next sync.
     pub delay_notification_state: bool,

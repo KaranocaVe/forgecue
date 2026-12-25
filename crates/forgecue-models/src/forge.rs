@@ -917,8 +917,19 @@ impl AuthMethod {
             "Custom OAuth App" | "OAuth App" => Some(Self::CustomOAuthApp),
             "GitHub CLI" => Some(Self::GitHubCli),
             "Personal Access Token" | "Atlassian API Token" => Some(Self::PersonalAccessToken),
-            "None" | "Public" => Some(Self::None),
+            "None" | "Public" | "Public (No Auth)" => Some(Self::None),
             _ => None,
+        }
+    }
+
+    /// Canonical machine-readable slug for cross-language bindings and localization lookup.
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::OAuthDeviceFlow => "oauth",
+            Self::CustomOAuthApp => "custom_oauth",
+            Self::GitHubCli => "gh_cli",
+            Self::PersonalAccessToken => "pat",
+            Self::None => "none",
         }
     }
 

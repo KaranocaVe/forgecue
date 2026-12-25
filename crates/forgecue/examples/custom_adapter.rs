@@ -61,9 +61,16 @@ impl ForgeAdapter for JiraCustomAdapter {
         req: &AuthVerifyRequest,
         _cancel: &CancellationToken,
     ) -> Result<AuthenticatedAccountInfo, ForgeCueError> {
+        // Demonstrate building request headers via `forgecue::adapter_kit` without adding `reqwest`.
+        let mut headers = adapter_kit::HeaderMap::new();
         if let ResolvedAuth::Token(secret) = &req.auth {
-            let _token_len = secret.expose_secret().len();
+            adapter_kit::insert_auth_header(
+                &mut headers,
+                &format!("Bearer {}", secret.expose_secret()),
+            )?;
         }
+        let _expected_method = adapter_kit::Method::GET;
+        let _expected_status = adapter_kit::StatusCode::OK;
         Ok(AuthenticatedAccountInfo {
             user: AuthenticatedUser {
                 id: "jira-42".to_string(),

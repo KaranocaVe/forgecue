@@ -1886,4 +1886,383 @@ async fn p0_drop_without_shutdown_closes_subscriptions_and_redacts_url_secrets()
     let bucket_dbg = format!("{bucket:?}");
     assert!(!bucket_dbg.contains("superpass"));
     assert!(!bucket_dbg.contains("secret123"));
+
+    // AuthVerifyRequest Debug must also redact private URL query tokens
+    let auth_req = forgecue_adapters::AuthVerifyRequest {
+        forge: ForgeKind::Feed,
+        hostname: raw.to_string(),
+        method: forgecue_models::AuthMethod::None,
+        auth: forgecue_adapters::ResolvedAuth::None,
+        client_id: None,
+    };
+    let auth_req_dbg = format!("{auth_req:?}");
+    assert!(!auth_req_dbg.contains("superpass"));
+    assert!(!auth_req_dbg.contains("secret123"));
+}
+
+#[tokio::test]
+async fn consistency_done_semantics_custom_metrics_304_watermarks_and_reauth_preservation() {
+    use chrono::Utc;
+    use forgecue_adapters::{
+        AccountWebUrls, ActionOutcome, AdapterRegistry, AuthVerifyRequest,
+        AuthenticatedAccountInfo, ForgeAdapter, ListNotificationsOptions, ListNotificationsOutcome,
+        ResolvedAuth, UrlResolveIntent,
+    };
+    use forgecue_models::{
+        Account, AccountDeliveryPolicy, AuthenticatedUser, ContainerKind, CoreError,
+        CredentialRequirement, DoneSemantics, ForgeCapabilities, Notification, NotificationReason,
+        PlatformKind, ProviderDescriptor, ReadStateOwnership, Repository, RepositoryOwner,
+        SourceCategory, Subject, SubjectType, Urgency, UserType,
+    };
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    struct CustomConsistencyAdapter {
+        kind: ForgeKind,
+        category: SourceCategory,
+        done_semantics: DoneSemantics,
+        read_ownership: ReadStateOwnership,
+        return_304: AtomicBool,
+        remote_read_calls: AtomicUsize,
+        remote_done_calls: AtomicUsize,
+        enrich_calls: AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl ForgeAdapter for CustomConsistencyAdapter {
+        fn forge_kind(&self) -> ForgeKind {
+            self.kind.clone()
+        }
+
+        fn descriptor(&self) -> ProviderDescriptor {
+            ProviderDescriptor::custom(self.kind.clone(), "CustomSrc", self.category)
+                .with_credential_requirement(CredentialRequirement::TokenRequired)
+                .with_read_state_ownership(self.read_ownership)
+                .with_done_semantics(self.done_semantics)
+        }
+
+        fn capabilities(&self, _account: &Account) -> ForgeCapabilities {
+            let mut caps = if self.read_ownership == ReadStateOwnership::LocalWatermark {
+                ForgeCapabilities::for_local_watermark()
+            } else {
+                ForgeCapabilities::for_server()
+            };
+            caps.mark_as_done = self.done_semantics != DoneSemantics::None;
+            caps.done_semantics = self.done_semantics;
+            caps.unsubscribe_thread = true;
+            caps.detailed_enrichment = true;
+            caps
+        }
+
+        fn validate_hostname(&self, hostname: &str) -> Result<String, CoreError> {
+            Ok(hostname.to_string())
+        }
+
+        fn validate_token(&self, _token: &str) -> Result<(), CoreError> {
+            Ok(())
+        }
+
+        async fn fetch_authenticated_user(
+            &self,
+            _req: &AuthVerifyRequest,
+            _cancel: &CancellationToken,
+        ) -> Result<AuthenticatedAccountInfo, CoreError> {
+            Ok(AuthenticatedAccountInfo {
+                user: AuthenticatedUser {
+                    id: "u1".to_string(),
+                    login: "alice".to_string(),
+                    name: None,
+                    avatar_url: None,
+                },
+                platform: PlatformKind::custom("custom-cloud").expect("platform"),
+                version: Some("1.0".to_string()),
+                scopes: vec![],
+                resolved_cli_identity: None,
+            })
+        }
+
+        async fn list_notifications(
+            &self,
+            account: &Account,
+            _auth: &ResolvedAuth,
+            _options: &ListNotificationsOptions,
+            _cancel: &CancellationToken,
+        ) -> Result<ListNotificationsOutcome, CoreError> {
+            if self.return_304.load(Ordering::SeqCst) {
+                return Ok(ListNotificationsOutcome::NotModified {
+                    etag: Some("\"v1\"".to_string()),
+                    last_modified: None,
+                    poll_interval_secs: None,
+                    rate_limit_reset_at: None,
+                });
+            }
+            let url = url::Url::parse("https://custom.example.com/p/1").expect("url");
+            let mut subject = Subject::base(
+                "Custom ticket".to_string(),
+                SubjectType::Task,
+                Some(url.clone()),
+                None,
+            );
+            subject.urgency = Some(Urgency::High);
+            Ok(ListNotificationsOutcome::Fetched {
+                notifications: vec![Notification {
+                    id: "item-1".to_string(),
+                    account_id: account.id.clone(),
+                    forge: self.kind.clone(),
+                    unread: true,
+                    updated_at: Utc::now(),
+                    reason: NotificationReason::Assign,
+                    subject,
+                    repository: Repository {
+                        name: "proj".to_string(),
+                        full_name: "org/proj".to_string(),
+                        html_url: url,
+                        owner: RepositoryOwner {
+                            login: "org".to_string(),
+                            avatar_url: None,
+                            user_type: UserType::Organization,
+                        },
+                        kind: ContainerKind::Project,
+                    },
+                    order: 0,
+                    forge_metadata: None,
+                }],
+                etag: Some("\"v1\"".to_string()),
+                last_modified: None,
+                poll_interval_secs: None,
+                rate_limit_reset_at: None,
+                sso_required: false,
+            })
+        }
+
+        async fn enrich_notifications(
+            &self,
+            _account: &Account,
+            _auth: &ResolvedAuth,
+            mut notifications: Vec<Notification>,
+            _cancel: &CancellationToken,
+        ) -> Result<Vec<Notification>, CoreError> {
+            self.enrich_calls.fetch_add(1, Ordering::SeqCst);
+            for n in &mut notifications {
+                n.subject.enriched = true;
+            }
+            Ok(notifications)
+        }
+
+        async fn mark_as_read(
+            &self,
+            _account: &Account,
+            _auth: &ResolvedAuth,
+            ids: &[String],
+            _cancel: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            self.remote_read_calls
+                .fetch_add(ids.len(), Ordering::SeqCst);
+            ids.iter()
+                .map(|id| ActionOutcome {
+                    notification_id: id.clone(),
+                    result: Ok(()),
+                })
+                .collect()
+        }
+
+        async fn mark_as_done(
+            &self,
+            _account: &Account,
+            _auth: &ResolvedAuth,
+            ids: &[String],
+            _cancel: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            self.remote_done_calls
+                .fetch_add(ids.len(), Ordering::SeqCst);
+            ids.iter()
+                .map(|id| ActionOutcome {
+                    notification_id: id.clone(),
+                    result: Ok(()),
+                })
+                .collect()
+        }
+
+        async fn unsubscribe(
+            &self,
+            _account: &Account,
+            _auth: &ResolvedAuth,
+            _notification_id: &str,
+            _cancel: &CancellationToken,
+        ) -> Result<(), CoreError> {
+            Ok(())
+        }
+
+        async fn resolve_notification_url(
+            &self,
+            _account: &Account,
+            _auth: &ResolvedAuth,
+            n: &Notification,
+            _intent: UrlResolveIntent,
+            _cancel: &CancellationToken,
+        ) -> Result<url::Url, CoreError> {
+            Ok(n.repository.html_url.clone())
+        }
+
+        fn account_web_urls(&self, _account: &Account) -> AccountWebUrls {
+            AccountWebUrls::default()
+        }
+    }
+
+    // 1. Custom provider snapshot metrics + enrichment respect custom SourceCategory::IssueTracker,
+    //    AND DeleteRemote safely degrades on mark_repository(done=true) and unsubscribe,
+    //    AND re-authentication preserves delivery_policy and created_at!
+    let tmp = TempDir::new().expect("tmp");
+    let custom_kind = ForgeKind::custom("custom-gotify-tracker").expect("custom kind");
+    let adapter = Arc::new(CustomConsistencyAdapter {
+        kind: custom_kind.clone(),
+        category: SourceCategory::IssueTracker,
+        done_semantics: DoneSemantics::DeleteRemote,
+        read_ownership: ReadStateOwnership::LocalWatermark,
+        return_304: AtomicBool::new(false),
+        remote_read_calls: AtomicUsize::new(0),
+        remote_done_calls: AtomicUsize::new(0),
+        enrich_calls: AtomicUsize::new(0),
+    });
+
+    let mut reg = AdapterRegistry::new();
+    reg.register(adapter.clone());
+    let mut opts = CoreEngineOptions::with_paths(AppPaths::in_directory(tmp.path()));
+    opts.credential_store = Some(Arc::new(InMemoryCredentialStore::new()));
+    opts.enable_background_scheduler = false;
+    opts.registry = Some(reg);
+    let engine = CoreEngine::build(opts).expect("engine");
+    engine.start().await.expect("start");
+
+    let mut cfg = engine.config();
+    cfg.filters.source_categories = vec![SourceCategory::IssueTracker];
+    cfg.settings.mark_as_done_on_unsubscribe = true;
+    cfg.settings.delay_notification_state = true;
+    engine.update_config(&cfg).expect("update cfg");
+
+    let acct = engine
+        .add_account_pat(
+            custom_kind.clone(),
+            "https://custom.example.com",
+            SecretString::from("tok-1".to_string()),
+            None,
+            None,
+        )
+        .await
+        .expect("add custom");
+    let orig_created_at = acct.created_at;
+
+    // Set custom delivery policy then re-authenticate -> both delivery_policy and created_at MUST survive!
+    engine
+        .set_account_delivery_policy(
+            &acct.id,
+            Some(AccountDeliveryPolicy {
+                include_in_badge: false,
+                notify_os: false,
+                min_notify_urgency: Some(Urgency::Urgent),
+            }),
+        )
+        .await
+        .expect("set policy");
+    let reauthed = engine
+        .add_account_pat(
+            custom_kind.clone(),
+            "https://custom.example.com",
+            SecretString::from("tok-2".to_string()),
+            None,
+            None,
+        )
+        .await
+        .expect("reauth");
+    assert_eq!(reauthed.created_at, orig_created_at);
+    assert!(!reauthed.effective_delivery_policy().include_in_badge);
+    assert_eq!(
+        reauthed.effective_delivery_policy().min_notify_urgency,
+        Some(Urgency::Urgent)
+    );
+
+    // Sync -> snapshot.total_count & enrich_calls MUST recognize custom SourceCategory::IssueTracker!
+    let snap = engine.sync_all(true, None).await.expect("sync");
+    assert_eq!(snap.total_count, 1);
+    assert_eq!(snap.unread_count, 1);
+    assert_eq!(
+        snap.badge_count, 0,
+        "include_in_badge=false must be respected"
+    );
+    assert_eq!(adapter.enrich_calls.load(Ordering::SeqCst), 1);
+
+    // DeleteRemote: mark_repository(done=true) and unsubscribe MUST NOT invoke remote_done_calls!
+    engine
+        .mark_repository(&acct.id, "org/proj", true, None)
+        .await
+        .expect("mark_repository");
+    engine
+        .unsubscribe(&acct.id, "item-1", None)
+        .await
+        .expect("unsubscribe");
+    assert_eq!(
+        adapter.remote_done_calls.load(Ordering::SeqCst),
+        0,
+        "DeleteRemote must never fire from bulk repository done or unsubscribe"
+    );
+
+    // Because delay_notification_state == true, item-1 is still in cache right after local read;
+    // on the next HTTP 304 poll, local_watermarks MUST settle & prune item-1 instead of sticking!
+    assert_eq!(engine.snapshot().total_count, 1);
+    assert_eq!(engine.snapshot().unread_count, 0);
+    adapter.return_304.store(true, Ordering::SeqCst);
+    let snap_304 = engine.sync_all(false, None).await.expect("304 sync");
+    assert_eq!(
+        snap_304.total_count, 0,
+        "304 Not Modified must re-apply local watermarks so delayed LocalWatermark items settle"
+    );
+
+    engine.shutdown().await.expect("shutdown");
+
+    // 2. DoneSemantics::None + fetch_read_notifications = true keeps marked item as read (no ghost prune)
+    let tmp2 = TempDir::new().expect("tmp2");
+    let none_kind = ForgeKind::custom("custom-read-only-done").expect("kind");
+    let none_adapter = Arc::new(CustomConsistencyAdapter {
+        kind: none_kind.clone(),
+        category: SourceCategory::GitForge,
+        done_semantics: DoneSemantics::None,
+        read_ownership: ReadStateOwnership::Server,
+        return_304: AtomicBool::new(false),
+        remote_read_calls: AtomicUsize::new(0),
+        remote_done_calls: AtomicUsize::new(0),
+        enrich_calls: AtomicUsize::new(0),
+    });
+    let mut reg2 = AdapterRegistry::new();
+    reg2.register(none_adapter.clone());
+    let mut opts2 = CoreEngineOptions::with_paths(AppPaths::in_directory(tmp2.path()));
+    opts2.credential_store = Some(Arc::new(InMemoryCredentialStore::new()));
+    opts2.enable_background_scheduler = false;
+    opts2.registry = Some(reg2);
+    let engine2 = CoreEngine::build(opts2).expect("engine2");
+    engine2.start().await.expect("start2");
+    let mut cfg2 = engine2.config();
+    cfg2.settings.fetch_read_notifications = true;
+    engine2.update_config(&cfg2).expect("cfg2");
+
+    let acct2 = engine2
+        .add_account_pat(
+            none_kind,
+            "https://custom.example.com",
+            SecretString::from("tok".to_string()),
+            None,
+            None,
+        )
+        .await
+        .expect("add");
+    engine2.sync_all(true, None).await.expect("sync");
+    engine2
+        .mark_as_done(&acct2.id, &["item-1".to_string()], None)
+        .await
+        .expect("done fallback");
+    let snap_after = engine2.snapshot();
+    assert_eq!(
+        snap_after.total_count, 1,
+        "DoneSemantics::None must reconcile as MarkAsRead when fetch_read_notifications=true"
+    );
+    assert_eq!(snap_after.unread_count, 0);
+    engine2.shutdown().await.expect("shutdown2");
 }

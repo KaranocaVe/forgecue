@@ -4,7 +4,7 @@
 mod accounts;
 mod actions;
 mod scheduler;
-mod sync;
+pub(crate) mod sync;
 
 use std::collections::HashMap;
 use std::path::Path;

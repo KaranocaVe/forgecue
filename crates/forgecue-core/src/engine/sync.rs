@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use forgecue_adapters::{ListNotificationsOptions, ListNotificationsOutcome};
 use forgecue_models::{
     Account, AccountId, AccountNotifications, CoreError, EngineStateSnapshot, ErrorKind,
-    Notification, Subject, SyncProgress, matches_base_filters,
+    Notification, ReadStateOwnership, Subject, SyncProgress, matches_base_filters_with_providers,
 };
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -349,8 +349,28 @@ impl CoreEngine {
                 rate_limit_reset_at,
             } => {
                 self.record_poll_interval(&account.id, poll_interval_secs);
-                self.state
-                    .commit_account_not_modified(captured_gen, &account.id, now);
+                let watermarks = if adapter.capabilities(&account).read_state_ownership
+                    == ReadStateOwnership::LocalWatermark
+                {
+                    let aid_wm = account.id.clone();
+                    self.storage
+                        .run(move |s| s.load_local_watermarks(&aid_wm))
+                        .await
+                        .unwrap_or_default()
+                } else {
+                    HashMap::new()
+                };
+
+                let persist_lock = self.per_account_persist_lock(&account.id);
+                let _persist_guard = persist_lock.lock().await;
+                self.ensure_not_shut_down()?;
+
+                let updated_list = self.state.commit_account_not_modified(
+                    captured_gen,
+                    &account.id,
+                    now,
+                    &watermarks,
+                );
                 let new_cp = SyncCheckpoint {
                     etag,
                     last_modified,
@@ -363,7 +383,12 @@ impl CoreEngine {
                 let fp = fingerprint;
                 if let Err(db_err) = self
                     .storage
-                    .run(move |s| s.upsert_sync_checkpoint(&aid, &fp, &new_cp))
+                    .run(move |s| {
+                        if let Some(list) = updated_list {
+                            s.replace_account_notifications(&aid, &list)?;
+                        }
+                        s.upsert_sync_checkpoint(&aid, &fp, &new_cp)
+                    })
                     .await
                 {
                     warn!(account = %account.id, error = %db_err, "failed to persist 304 checkpoint");
@@ -488,12 +513,19 @@ impl CoreEngine {
             .await
             .unwrap_or_default();
 
+        let providers: HashMap<_, _> = self
+            .registry
+            .descriptors()
+            .into_iter()
+            .map(|d| (d.forge.clone(), d))
+            .collect();
+        let prov_ref = (!providers.is_empty()).then_some(&providers);
         let mut live_keys = Vec::with_capacity(notifications.len());
         let mut misses = Vec::new();
         for n in notifications.iter_mut() {
             let ts_key = n.updated_at.to_rfc3339();
             live_keys.push((n.id.clone(), ts_key.clone()));
-            if !matches_base_filters(n, filters) {
+            if !matches_base_filters_with_providers(n, filters, prov_ref) {
                 continue;
             }
             if let Some(cached_subj) = cached_map.get(&(n.id.clone(), ts_key)) {

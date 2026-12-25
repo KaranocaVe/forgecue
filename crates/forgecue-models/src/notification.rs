@@ -802,6 +802,16 @@ impl Notification {
     /// Uses the adapter's explicit [`Subject::urgency`] when supplied, otherwise infers a
     /// consistent semantic default from reason, subject type, and source category.
     pub fn effective_urgency(&self) -> Urgency {
+        self.effective_urgency_with_providers::<std::collections::hash_map::RandomState>(None)
+    }
+
+    /// Like [`Self::effective_urgency`], honoring registered custom [`ProviderDescriptor`](crate::ProviderDescriptor) categories.
+    pub fn effective_urgency_with_providers<S: std::hash::BuildHasher>(
+        &self,
+        providers: Option<
+            &std::collections::HashMap<ForgeKind, crate::forge::ProviderDescriptor, S>,
+        >,
+    ) -> Urgency {
         if let Some(u) = self.subject.urgency {
             return u;
         }
@@ -819,7 +829,10 @@ impl Notification {
         if self.subject.checks.is_some_and(|c| c.failed > 0) {
             return Urgency::High;
         }
-        if self.forge.category() == SourceCategory::Feed
+        let category = providers
+            .and_then(|map| map.get(&self.forge))
+            .map_or_else(|| self.forge.category(), |d| d.category);
+        if category == SourceCategory::Feed
             || self.reason == NotificationReason::Broadcast
             || self.subject.subject_type == SubjectType::FeedEntry
         {

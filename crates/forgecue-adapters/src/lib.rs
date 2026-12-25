@@ -81,6 +81,7 @@ pub use gitcode::GitCodeAdapter;
 pub use gitea::GiteaAdapter;
 #[cfg(feature = "git-forges")]
 pub use gitee::GiteeAdapter;
+#[cfg(feature = "git-forges")]
 pub use github::GitHubAdapter;
 pub use github::auth::{
     DeviceFlowPollOutcome, DeviceFlowSession, GitHubScopePreset, poll_device_flow_once,
@@ -109,7 +110,7 @@ pub use traits::{
 };
 
 /// Curated HTTP, URL-normalization, SSRF-guard, and error-classification helpers for
-/// authoring custom third-party [`ForgeAdapter`] implementations.
+/// authoring custom third-party [`ForgeAdapter`] implementations without pulling `reqwest` directly.
 pub mod adapter_kit {
     pub use crate::http::{
         FORGECUE_USER_AGENT, ForgeHttpClient, HttpClientConfig, MAX_ERROR_JSON_BYTES,
@@ -119,6 +120,8 @@ pub mod adapter_kit {
         parse_next_link_header, parse_safe_web_url, read_bytes_bounded, read_error_json_or_cancel,
         read_json_bounded, sanitize_remote_message, validate_path_segment,
     };
+    pub use reqwest::header::{self, HeaderMap, HeaderName, HeaderValue};
+    pub use reqwest::{Method, Response, StatusCode};
 }
 
 /// Build an [`AdapterRegistry`] pre-populated with all enabled built-in notification source adapters.

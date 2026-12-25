@@ -207,9 +207,6 @@ struct GotifyAppInfo {
 struct GotifyUserDto {
     id: u64,
     name: String,
-    #[serde(default)]
-    #[allow(dead_code)]
-    admin: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]

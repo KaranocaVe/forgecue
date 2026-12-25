@@ -7,8 +7,9 @@
 //! - Strict SSRF protection on `links.regionUrl` and `forge_metadata.region_base`
 //!   (allows same-origin or HTTPS `*.sentry.io`, blocks arbitrary external hosts)
 //! - RFC 5988 `Link` header pagination requiring BOTH `rel="next"` AND `results="true"`
-//! - Local watermark read state (`ReadStateOwnership::LocalWatermark`) plus native server-side
-//!   resolve via context-aware `mark_notifications_done` (`PUT .../issues/{id}/` `{"status": "resolved"}`)
+//! - Local watermark read/dismiss state (`ReadStateOwnership::LocalWatermark`, `DoneSemantics::LocalDismiss`)
+//!   for non-destructive inbox triage, plus explicit opt-in server-side resolve via
+//!   `resolve_notifications` (`PUT .../issues/{id}/` `{"status": "resolved"}`)
 
 use std::collections::HashSet;
 use std::fmt::Write as _;

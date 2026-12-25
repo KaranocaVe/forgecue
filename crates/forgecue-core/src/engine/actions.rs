@@ -251,9 +251,20 @@ impl CoreEngine {
                 .await?;
         }
 
+        // Providers with `DoneSemantics::None` (GitLab, Gitea, Bitbucket Cloud, Gitee, GitCode,
+        // Discourse, GHES < 3.13) fall back to server-side `mark_as_read`; reconcile them as
+        // `MarkAsRead` so `fetch_read_notifications = true` never prunes an item locally only for
+        // it to reappear on the next poll.
+        let effective_action = if caps.done_semantics == DoneSemantics::None && !is_local_only_done
+        {
+            NotificationActionKind::MarkAsRead
+        } else {
+            NotificationActionKind::MarkAsDone
+        };
+
         self.reconcile_action_outcomes(
             account_id,
-            NotificationActionKind::MarkAsDone,
+            effective_action,
             outcomes,
             c.token().is_cancelled(),
         )
@@ -400,7 +411,12 @@ impl CoreEngine {
         }
 
         let ids = vec![notification_id.to_string()];
-        let report = if self.state.config().settings.mark_as_done_on_unsubscribe {
+        let safe_for_done = self.state.config().settings.mark_as_done_on_unsubscribe
+            && self
+                .capabilities_for(&account)
+                .done_semantics
+                .is_safe_for_auto_done();
+        let report = if safe_for_done {
             self.mark_as_done(account_id, &ids, cancel).await?
         } else {
             self.mark_as_read(account_id, &ids, cancel).await?
@@ -435,7 +451,15 @@ impl CoreEngine {
         let ids = self
             .state
             .unread_ids_for_repo(account_id, repository_full_name);
-        if as_done {
+        // Never trigger destructive remote deletion (e.g., Gotify DELETE) from container-level
+        // bulk Done; safely degrade those accounts to non-destructive mark-as-read.
+        let safe_for_done = as_done
+            && self.state.find_account(account_id).is_some_and(|a| {
+                self.capabilities_for(&a)
+                    .done_semantics
+                    .is_safe_for_auto_done()
+            });
+        if safe_for_done {
             self.mark_as_done(account_id, &ids, cancel).await
         } else {
             self.mark_as_read(account_id, &ids, cancel).await

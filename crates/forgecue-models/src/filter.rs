@@ -1,15 +1,17 @@
 //! Complete notification filtering, search token parsing, and facet classification.
 //!
-//! Matches Gitify v8.4.0 filtering semantics exactly:
+//! Covers full Gitify v8.4.0 filtering semantics plus generalized multi-source dimensions:
 //! - Between distinct categories: logical AND.
 //! - Within checkbox categories: logical OR (empty = unrestricted).
-//! - Search qualifiers (`org:`, `repo:`, `title:`, `author:`, `commenter:`):
+//! - Search qualifiers (`org:`, `repo:`, `title:`, `author:`, `commenter:`, `source:`, `urgency:`):
 //!   per-qualifier `(include empty OR any include matches) AND (exclude empty OR no exclude matches)`,
-//!   ANDed across distinct qualifiers.
-//! - Base filters (`org:`, `repo:`, `title:`, `subject_types`, `reasons`) execute pre-enrichment;
-//!   detailed filters (`author:`, `commenter:`, `user_types`, `states`, `issue_statuses`,
-//!   `review_request_types`) execute post-enrichment and are bypassed when `detailed_notifications`
-//!   is disabled.
+//!   ANDed across distinct qualifiers (supports quoted multi-word values).
+//! - Base filters (`org:`, `repo:`, `title:`, `source:`, `urgency:`, `forges`, `source_categories`,
+//!   `urgencies`, `subject_types`, `reasons`) execute pre-enrichment;
+//!   detailed filters (`author:`, `commenter:`, `user_types`, `hide_bots`, `states`,
+//!   `issue_statuses`, `review_request_types`) execute post-enrichment and are bypassed only when
+//!   `detailed_notifications` is disabled **and** `!n.subject.enriched` (natively enriched
+//!   non-GitHub items always honor detailed filters).
 
 use std::collections::HashMap;
 use std::fmt;
@@ -790,6 +792,7 @@ pub fn matches_detailed_filters(
 /// Pre-parsed free-text search term (avoids re-parsing qualifiers on every notification).
 enum ParsedSearchTerm<'a> {
     Qualifier(SearchToken),
+    NegatedQualifier(SearchToken),
     Text(&'a str),
 }
 
@@ -801,6 +804,7 @@ impl ParsedSearchTerm<'_> {
     ) -> bool {
         match self {
             Self::Qualifier(token) => token.matches_with_providers(n, providers),
+            Self::NegatedQualifier(token) => !token.matches_with_providers(n, providers),
             Self::Text(needle) => {
                 contains_ascii_case_insensitive(&n.subject.title, needle)
                     || contains_ascii_case_insensitive(&n.repository.full_name, needle)
@@ -826,6 +830,10 @@ impl ParsedSearchTerm<'_> {
                         .key
                         .as_deref()
                         .is_some_and(|k| contains_ascii_case_insensitive(k, needle))
+                    || n.subject
+                        .identifier(&n.forge)
+                        .as_deref()
+                        .is_some_and(|id| contains_ascii_case_insensitive(id, needle))
                     || n.subject.number.is_some_and(|num| {
                         let num_s = format!("#{num}");
                         contains_ascii_case_insensitive(&num_s, needle)
@@ -839,12 +847,51 @@ impl ParsedSearchTerm<'_> {
     }
 }
 
+/// Split a free-text query on ASCII whitespace while keeping double-quoted substrings intact
+/// (e.g. `repo:"Release notes from rust" "lock timeout"`).
+fn tokenize_free_text(query: &str) -> Vec<&str> {
+    let mut tokens = Vec::new();
+    let mut in_quotes = false;
+    let mut token_start: Option<usize> = None;
+
+    for (idx, ch) in query.char_indices() {
+        if ch == '"' {
+            if token_start.is_none() {
+                token_start = Some(idx);
+            }
+            in_quotes = !in_quotes;
+        } else if ch.is_whitespace() && !in_quotes {
+            if let Some(start) = token_start.take() {
+                tokens.push(&query[start..idx]);
+            }
+        } else if token_start.is_none() {
+            token_start = Some(idx);
+        }
+    }
+    if let Some(start) = token_start {
+        tokens.push(&query[start..]);
+    }
+    tokens
+}
+
 fn parse_free_text_terms(query: &str) -> Vec<ParsedSearchTerm<'_>> {
-    query
-        .split_whitespace()
-        .map(|term| {
-            SearchToken::parse(term)
-                .map_or(ParsedSearchTerm::Text(term), ParsedSearchTerm::Qualifier)
+    tokenize_free_text(query)
+        .into_iter()
+        .filter_map(|raw| {
+            if let Some(rest) = raw.strip_prefix('-')
+                && let Ok(tok) = SearchToken::parse(rest)
+            {
+                return Some(ParsedSearchTerm::NegatedQualifier(tok));
+            }
+            if let Ok(tok) = SearchToken::parse(raw) {
+                return Some(ParsedSearchTerm::Qualifier(tok));
+            }
+            let unquoted = raw
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .unwrap_or(raw)
+                .trim();
+            (!unquoted.is_empty()).then_some(ParsedSearchTerm::Text(unquoted))
         })
         .collect()
 }
@@ -1290,6 +1337,41 @@ mod tests {
         assert_eq!(facets.categories.get(&InboxCategory::Feeds), Some(&1));
         assert_eq!(facets.forges.get(&ForgeKind::Linear), Some(&1));
         assert_eq!(facets.urgencies.get(&Urgency::Urgent), Some(&1));
+    }
+
+    #[test]
+    fn free_text_search_supports_quoted_multiword_tokens_and_non_github_identifiers() {
+        let mut feed = sample_notification(
+            "blog",
+            "Release notes from forgecue",
+            "ForgeCue 0.4.0 shipped",
+            "maintainers",
+            false,
+        );
+        feed.forge = ForgeKind::Feed;
+        feed.repository.full_name = "Release notes from forgecue".to_string();
+
+        assert!(matches_free_text(
+            &feed,
+            r#"repo:"Release notes from forgecue" "0.4.0 shipped""#
+        ));
+        assert!(!matches_free_text(
+            &feed,
+            r#"-repo:"Release notes from forgecue""#
+        ));
+        assert!(matches_free_text(&feed, r#"-repo:"Other feed""#));
+
+        let mut gl_mr = sample_notification("org", "repo", "Update transport", "alice", false);
+        gl_mr.forge = ForgeKind::GitLab;
+        gl_mr.subject.subject_type = SubjectType::PullRequest;
+        gl_mr.subject.number = Some(42);
+        assert!(matches_free_text(&gl_mr, "!42"));
+
+        let mut gerrit_cl = sample_notification("org", "repo", "Refactor sync", "bob", false);
+        gerrit_cl.forge = ForgeKind::Gerrit;
+        gerrit_cl.subject.subject_type = SubjectType::ChangeList;
+        gerrit_cl.subject.number = Some(1756);
+        assert!(matches_free_text(&gerrit_cl, r#""CL 1756""#));
     }
 
     proptest! {

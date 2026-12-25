@@ -297,7 +297,8 @@ pub struct Account {
     /// Custom OAuth client ID (public identifier, not secret).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client_id: Option<String>,
-    /// Email / username for HTTP Basic Auth forges (Bitbucket Atlassian API Token).
+    /// Email or username for HTTP Basic Auth / username-keyed sources (Bitbucket Cloud,
+    /// Bitbucket Data Center, Gerrit, Discourse, or self-hosted ntfy).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub username: Option<String>,
     /// Pinned GitHub CLI identity (when `method == AuthMethod::GitHubCli`).
@@ -364,6 +365,18 @@ impl Account {
     /// Display-safe hostname with URL query strings redacted (`?[REDACTED]`).
     pub fn display_hostname(&self) -> String {
         redact_hostname_for_display(&self.hostname)
+    }
+
+    /// Human-friendly account handle omitting the `@` prefix for non-user sources
+    /// such as Atom/RSS feeds and unauthenticated public ntfy topics.
+    pub fn display_handle(&self) -> String {
+        if self.forge == ForgeKind::Feed
+            || (self.forge == ForgeKind::Ntfy && self.method == AuthMethod::None)
+        {
+            self.user.login.clone()
+        } else {
+            format!("@{}", self.user.login)
+        }
     }
 
     /// Evaluate OAuth/token scope completeness matching Gitify's rules.

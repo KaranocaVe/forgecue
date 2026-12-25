@@ -446,16 +446,16 @@ impl StateStore {
         if query.group_by == GroupBy::Account
             && let Ok(g) = self.inner.read()
         {
-            let logins: HashMap<&AccountId, &str> = g
+            let handles: HashMap<&AccountId, String> = g
                 .accounts
                 .iter()
-                .map(|a| (&a.id, a.user.login.as_str()))
+                .map(|a| (&a.id, a.display_handle()))
                 .collect();
             for group in &mut groups {
                 if let Some(aid) = &group.account_id
-                    && let Some(login) = logins.get(aid)
+                    && let Some(handle) = handles.get(aid)
                 {
-                    group.title = format!("@{login}");
+                    group.title.clone_from(handle);
                 }
             }
         }
@@ -593,11 +593,13 @@ impl StateStore {
             &g.account_notifications,
         );
         let global_error = derive_global_error(status, &g.account_notifications);
+        let prov_ref = (!g.provider_descriptors.is_empty()).then_some(&g.provider_descriptors);
         let metrics = compute_snapshot_metrics(
             &g.accounts,
             &g.account_notifications,
             &g.local_account_filters,
             &g.config,
+            prov_ref,
         );
 
         let mut snap = EngineStateSnapshot::empty(g.revision, status, g.config_status.clone());
@@ -765,7 +767,9 @@ impl StateStore {
         };
         g.local_account_filters = ids;
         g.revision += 1;
-        let (total_count, unread_count) = count_filtered(&g.account_notifications, &g.config);
+        let prov_ref = (!g.provider_descriptors.is_empty()).then_some(&g.provider_descriptors);
+        let (total_count, unread_count) =
+            count_filtered(&g.account_notifications, &g.config, prov_ref);
         let _ = self.events_tx.send(StateEvent::NotificationsUpdated {
             revision: g.revision,
             account_id: None,
@@ -774,14 +778,28 @@ impl StateStore {
         });
     }
 
-    /// Preview the `(position, credential_generation)` that `upsert_account` will assign so
-    /// SQLite can be persisted BEFORE mutating in-memory state.
-    pub fn preview_account_upsert(&self, account_id: &AccountId) -> (usize, u64) {
+    /// Preview the `(position, credential_generation, existing_created_at, existing_delivery_policy)`
+    /// that `upsert_account` will preserve/assign so SQLite can be persisted BEFORE mutating
+    /// in-memory state without clobbering user delivery preferences or original `created_at`.
+    pub fn preview_account_upsert(
+        &self,
+        account_id: &AccountId,
+    ) -> (
+        usize,
+        u64,
+        Option<DateTime<Utc>>,
+        Option<AccountDeliveryPolicy>,
+    ) {
         let Ok(g) = self.inner.read() else {
-            return (0, 1);
+            return (0, 1, None, None);
         };
         if let Some(existing) = g.accounts.iter().find(|a| &a.id == account_id) {
-            (existing.position, existing.credential_generation + 1)
+            (
+                existing.position,
+                existing.credential_generation + 1,
+                Some(existing.created_at),
+                existing.delivery_policy.clone(),
+            )
         } else {
             let next_gen = g
                 .credential_generations
@@ -789,7 +807,7 @@ impl StateStore {
                 .copied()
                 .unwrap_or(0)
                 + 1;
-            (g.accounts.len(), next_gen)
+            (g.accounts.len(), next_gen, None, None)
         }
     }
 
@@ -812,6 +830,12 @@ impl StateStore {
         if let Some(existing) = g.accounts.iter_mut().find(|a| a.id == account.id) {
             account.position = existing.position;
             account.credential_generation = existing.credential_generation + 1;
+            account.created_at = existing.created_at;
+            if existing.delivery_policy.is_some() {
+                account
+                    .delivery_policy
+                    .clone_from(&existing.delivery_policy);
+            }
             *existing = account.clone();
         } else {
             account.position = g.accounts.len();
@@ -904,7 +928,9 @@ impl StateStore {
             revision: g.revision,
             account_ids: g.accounts.iter().map(|a| a.id.clone()).collect(),
         });
-        let (total_count, unread_count) = count_filtered(&g.account_notifications, &g.config);
+        let prov_ref = (!g.provider_descriptors.is_empty()).then_some(&g.provider_descriptors);
+        let (total_count, unread_count) =
+            count_filtered(&g.account_notifications, &g.config, prov_ref);
         g.revision += 1;
         let _ = self.events_tx.send(StateEvent::NotificationsUpdated {
             revision: g.revision,
@@ -947,7 +973,9 @@ impl StateStore {
             account_ids: ids,
         });
 
-        let (total_count, unread_count) = count_filtered(&g.account_notifications, &g.config);
+        let prov_ref = (!g.provider_descriptors.is_empty()).then_some(&g.provider_descriptors);
+        let (total_count, unread_count) =
+            count_filtered(&g.account_notifications, &g.config, prov_ref);
         g.revision += 1;
         let _ = self.events_tx.send(StateEvent::NotificationsUpdated {
             revision: g.revision,
@@ -1162,7 +1190,8 @@ impl StateStore {
         };
         let cleared_keys = diff_cleared_notification_keys(prev_slice, next_slice);
 
-        let (total_count, unread_count) = count_filtered(&g.account_notifications, &g.config);
+        let (total_count, unread_count) =
+            count_filtered(&g.account_notifications, &g.config, prov_ref);
         g.revision += 1;
         let _ = self.events_tx.send(StateEvent::NotificationsUpdated {
             revision: g.revision,
@@ -1189,24 +1218,31 @@ impl StateStore {
     }
 
     /// Record a successful `304 Not Modified` poll for an account: clears any transient error
-    /// state, updates `synced_at` / `last_sync_at`, and marks this account's initial sync complete.
+    /// state, updates `synced_at` / `last_sync_at`, re-applies any local watermarks (so delayed
+    /// actions on `LocalWatermark` sources such as `Feed` settle cleanly across 304 polls), and
+    /// returns `Some(updated_notifications)` when the cached notification list changed and needs
+    /// SQLite persistence.
     pub fn commit_account_not_modified(
         &self,
         expected_generation: u64,
         account_id: &AccountId,
         synced_at: DateTime<Utc>,
-    ) -> bool {
+        watermarks: &HashMap<String, crate::storage::LocalWatermark>,
+    ) -> Option<Vec<Notification>> {
         let Ok(mut g) = self.inner.write() else {
-            return false;
+            return None;
         };
-        let Some(&current_gen) = g.credential_generations.get(account_id) else {
-            return false;
-        };
+        let &current_gen = g.credential_generations.get(account_id)?;
         if current_gen != expected_generation {
-            return false;
+            return None;
         }
 
+        let fetch_read = g.config.settings.fetch_read_notifications;
         let mut error_cleared = false;
+        let mut list_changed = false;
+        let mut cleared_keys = Vec::new();
+        let mut persisted_list = None;
+
         if let Some(slot) = g
             .account_notifications
             .iter_mut()
@@ -1218,15 +1254,41 @@ impl StateStore {
                 error_cleared = true;
             }
             slot.synced_at = Some(synced_at);
+
+            if !watermarks.is_empty() && !slot.notifications.is_empty() {
+                let prev = slot.notifications.clone();
+                let next = crate::engine::sync::apply_local_watermarks(
+                    std::mem::take(&mut slot.notifications),
+                    watermarks,
+                    fetch_read,
+                );
+                if next != prev {
+                    let next_unread: HashSet<&str> = next
+                        .iter()
+                        .filter(|n| n.unread)
+                        .map(|n| n.id.as_str())
+                        .collect();
+                    cleared_keys = prev
+                        .iter()
+                        .filter(|n| n.unread && !next_unread.contains(n.id.as_str()))
+                        .map(Notification::composite_key)
+                        .collect();
+                    list_changed = true;
+                    persisted_list = Some(next.clone());
+                }
+                slot.notifications = next;
+            }
         }
 
         g.last_sync_at = Some(synced_at);
         g.synced_accounts.insert(account_id.clone());
 
-        if error_cleared {
+        if error_cleared || list_changed {
             let group_by = g.config.ui.group_by;
             stabilize_order(&mut g.account_notifications, group_by);
-            let (total_count, unread_count) = count_filtered(&g.account_notifications, &g.config);
+            let prov_ref = (!g.provider_descriptors.is_empty()).then_some(&g.provider_descriptors);
+            let (total_count, unread_count) =
+                count_filtered(&g.account_notifications, &g.config, prov_ref);
             g.revision += 1;
             let _ = self.events_tx.send(StateEvent::NotificationsUpdated {
                 revision: g.revision,
@@ -1234,8 +1296,15 @@ impl StateStore {
                 total_count,
                 unread_count,
             });
+            if !cleared_keys.is_empty() {
+                g.revision += 1;
+                let _ = self.events_tx.send(StateEvent::NotificationsCleared {
+                    revision: g.revision,
+                    composite_keys: cleared_keys,
+                });
+            }
         }
-        true
+        persisted_list
     }
 
     pub fn account_has_error(&self, account_id: &AccountId) -> bool {
@@ -1305,7 +1374,9 @@ impl StateStore {
             remaining.clone_from(&bucket.notifications);
         }
 
-        let (total_count, unread_count) = count_filtered(&g.account_notifications, &g.config);
+        let prov_ref = (!g.provider_descriptors.is_empty()).then_some(&g.provider_descriptors);
+        let (total_count, unread_count) =
+            count_filtered(&g.account_notifications, &g.config, prov_ref);
         g.revision += 1;
         let _ = self.events_tx.send(StateEvent::NotificationsUpdated {
             revision: g.revision,

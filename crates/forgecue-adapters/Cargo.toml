@@ -13,7 +13,7 @@ workspace = true
 [features]
 default = ["all-adapters", "github-cli"]
 all-adapters = ["git-forges", "trackers", "push-relays", "feed"]
-git-forges = []
+git-forges = ["dep:regex"]
 trackers = []
 push-relays = []
 feed = ["dep:feed-rs"]
@@ -25,7 +25,7 @@ base64.workspace = true
 chrono.workspace = true
 feed-rs = { workspace = true, optional = true }
 forgecue-models = { workspace = true, default-features = false }
-regex.workspace = true
+regex = { workspace = true, optional = true }
 reqwest.workspace = true
 secrecy.workspace = true
 serde.workspace = true
@@ -38,3 +38,23 @@ url.workspace = true
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 wiremock.workspace = true
+
+[[test]]
+name = "contract_tests"
+required-features = ["git-forges"]
+
+[[test]]
+name = "batch1_forges_tests"
+required-features = ["git-forges"]
+
+[[test]]
+name = "batch1_2_trackers_tests"
+required-features = ["git-forges", "trackers"]
+
+[[test]]
+name = "batch2_protocols_tests"
+required-features = ["push-relays", "feed"]
+
+[[test]]
+name = "live_api_tests"
+required-features = ["all-adapters"]

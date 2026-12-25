@@ -55,7 +55,7 @@ impl std::fmt::Debug for ResolvedAuth {
 }
 
 /// Parameters for enrolling/verifying an account before persistence.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct AuthVerifyRequest {
     /// Target notification source provider.
     pub forge: ForgeKind,
@@ -67,6 +67,21 @@ pub struct AuthVerifyRequest {
     pub auth: ResolvedAuth,
     /// Optional public OAuth App client ID.
     pub client_id: Option<String>,
+}
+
+impl std::fmt::Debug for AuthVerifyRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AuthVerifyRequest")
+            .field("forge", &self.forge)
+            .field(
+                "hostname",
+                &forgecue_models::account::redact_hostname_for_display(&self.hostname),
+            )
+            .field("method", &self.method)
+            .field("auth", &self.auth)
+            .field("client_id", &self.client_id)
+            .finish()
+    }
 }
 
 /// Identity & server metadata returned by `fetch_authenticated_user`.

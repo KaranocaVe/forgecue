@@ -76,8 +76,10 @@ pub enum SortOrder {
     /// Oldest updated first (`updated_at` ASC, tie-broken by `account_id`, `id` ASC).
     UpdatedAsc,
     /// Grouped alphabetically by `repository.full_name`, then `updated_at` DESC.
+    #[serde(alias = "repository")]
     RepositoryAlpha,
     /// Highest urgency first (`Urgent > High > Normal > Low`), then most recently updated DESC.
+    #[serde(alias = "urgency_desc")]
     UrgencyThenUpdated,
 }
 
@@ -87,8 +89,8 @@ impl SortOrder {
             Self::Stabilized => "stabilized",
             Self::UpdatedDesc => "updated_desc",
             Self::UpdatedAsc => "updated_asc",
-            Self::RepositoryAlpha => "repository",
-            Self::UrgencyThenUpdated => "urgency_desc",
+            Self::RepositoryAlpha => "repository_alpha",
+            Self::UrgencyThenUpdated => "urgency_then_updated",
         }
     }
 }
@@ -395,12 +397,26 @@ fn notification_richness_rank<S: std::hash::BuildHasher>(
 
 /// Group notifications by `repository.full_name` preserving first-seen repository order.
 pub fn group_by_repository(notifications: &[Notification]) -> Vec<RepositoryGroup> {
+    group_by_repository_with_providers::<std::collections::hash_map::RandomState>(
+        notifications,
+        None,
+    )
+}
+
+/// Like [`group_by_repository`], honoring registered custom [`ProviderDescriptor`](crate::ProviderDescriptor) display names.
+pub fn group_by_repository_with_providers<S: std::hash::BuildHasher>(
+    notifications: &[Notification],
+    providers: Option<&HashMap<ForgeKind, crate::forge::ProviderDescriptor, S>>,
+) -> Vec<RepositoryGroup> {
     let mut groups: Vec<RepositoryGroup> = Vec::new();
     let mut group_idx: HashMap<(AccountId, String), usize> = HashMap::new();
 
     for n in notifications {
         let repo_name = if n.repository.full_name.is_empty() {
-            n.forge.display_name().to_string()
+            providers.and_then(|map| map.get(&n.forge)).map_or_else(
+                || n.forge.display_name().to_string(),
+                |d| d.display_name.clone(),
+            )
         } else {
             n.repository.full_name.clone()
         };
@@ -1044,5 +1060,33 @@ mod tests {
         assert_eq!(groups[0].key, "urgency:urgent");
         assert_eq!(groups[1].key, "urgency:normal");
         assert_eq!(groups[2].key, "urgency:low");
+    }
+
+    #[test]
+    fn sort_order_as_str_matches_serde_roundtrip_and_accepts_legacy_aliases() {
+        for order in [
+            SortOrder::Stabilized,
+            SortOrder::UpdatedDesc,
+            SortOrder::UpdatedAsc,
+            SortOrder::RepositoryAlpha,
+            SortOrder::UrgencyThenUpdated,
+        ] {
+            let json = serde_json::to_string(&order).expect("serialize");
+            assert_eq!(json, format!("\"{}\"", order.as_str()));
+            let roundtrip: SortOrder = serde_json::from_str(&json).expect("deserialize");
+            assert_eq!(roundtrip, order);
+            assert_eq!(
+                order.as_str().parse::<SortOrder>().expect("from_str"),
+                order
+            );
+        }
+        assert_eq!(
+            serde_json::from_str::<SortOrder>("\"repository\"").expect("alias"),
+            SortOrder::RepositoryAlpha
+        );
+        assert_eq!(
+            serde_json::from_str::<SortOrder>("\"urgency_desc\"").expect("alias"),
+            SortOrder::UrgencyThenUpdated
+        );
     }
 }

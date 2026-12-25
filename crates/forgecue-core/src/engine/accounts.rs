@@ -204,12 +204,9 @@ impl CoreEngine {
             )
             .await?;
 
-        let custom_default_policy = if forge.is_custom() {
-            let p = adapter.default_delivery_policy();
-            (p != AccountDeliveryPolicy::default_for(&forge)).then_some(p)
-        } else {
-            None
-        };
+        let adapter_default = adapter.default_delivery_policy();
+        let custom_default_policy = (adapter_default != AccountDeliveryPolicy::default_for(&forge))
+            .then_some(adapter_default);
 
         self.persist_enrolled_account(
             EnrollAccountParams {
@@ -261,6 +258,7 @@ impl CoreEngine {
         cancel: Option<&CancellationToken>,
     ) -> Result<DeviceFlowSession, CoreError> {
         self.ensure_not_shut_down()?;
+        let _ = self.registry.get(&ForgeKind::GitHub)?;
         let c = self.scoped_cancel(cancel);
         start_device_flow(&self.http, hostname, client_id, preset, None, c.token()).await
     }
@@ -392,7 +390,8 @@ impl CoreEngine {
             &params.info.user.id,
             params.method,
         );
-        let (position, credential_generation) = self.state.preview_account_upsert(&id);
+        let (position, credential_generation, existing_created_at, existing_delivery_policy) =
+            self.state.preview_account_upsert(&id);
         let account = Account {
             id,
             forge: params.forge,
@@ -407,9 +406,9 @@ impl CoreEngine {
             scopes: params.info.scopes,
             credential_generation,
             position,
-            created_at: now,
+            created_at: existing_created_at.unwrap_or(now),
             last_refreshed_at: Some(now),
-            delivery_policy: params.default_delivery_policy,
+            delivery_policy: existing_delivery_policy.or(params.default_delivery_policy),
         };
 
         // Store secret first, then SQLite, then authoritative StateStore so failures never diverge.

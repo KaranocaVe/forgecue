@@ -8,11 +8,12 @@ use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, 
 use forgecue_core::{DEFAULT_EVENT_CHANNEL_CAPACITY, StateStore, Storage};
 use forgecue_models::{
     Account, AccountId, AccountNotifications, AuthMethod, AuthenticatedUser, ConfigStatus,
-    FilterSet, ForgeCueConfig, ForgeKind, GroupBy, Notification, NotificationReason,
-    NotificationUser, PlatformKind, PortableFilters, Repository, RepositoryOwner,
-    ReviewRequestType, SearchToken, SortOrder, Subject, SubjectState, SubjectType, UserType,
-    UserTypeFilter, compute_facet_counts, deduplicate_notifications, filter_notifications,
-    group_by_repository, sort_notifications, stabilize_order,
+    ContainerKind, FilterSet, ForgeCueConfig, ForgeKind, GroupBy, InboxCategory, Notification,
+    NotificationReason, NotificationUser, PlatformKind, PortableFilters, Repository,
+    RepositoryOwner, ReviewRequestType, SearchToken, SortOrder, Subject, SubjectState, SubjectType,
+    Urgency, UserType, UserTypeFilter, compute_facet_counts, deduplicate_by_canonical_url,
+    deduplicate_notifications, filter_notifications, group_by_repository, group_notifications,
+    sort_notifications, stabilize_order,
 };
 use tempfile::TempDir;
 use url::Url;
@@ -34,6 +35,30 @@ fn generate_workload(count: usize, account_count: usize) -> Vec<Notification> {
         SubjectState::Merged,
         SubjectState::Draft,
     ];
+    let subject_types = [
+        SubjectType::PullRequest,
+        SubjectType::Issue,
+        SubjectType::Alert,
+        SubjectType::Task,
+        SubjectType::ChangeList,
+        SubjectType::FeedEntry,
+        SubjectType::Message,
+    ];
+    let container_kinds = [
+        ContainerKind::Repository,
+        ContainerKind::Project,
+        ContainerKind::Team,
+        ContainerKind::Forum,
+        ContainerKind::Application,
+        ContainerKind::Topic,
+        ContainerKind::Feed,
+    ];
+    let urgencies = [
+        Urgency::Low,
+        Urgency::Normal,
+        Urgency::High,
+        Urgency::Urgent,
+    ];
     let repo_url = Url::parse("https://github.com/org/repo").expect("static url");
 
     (0..count)
@@ -47,16 +72,19 @@ fn generate_workload(count: usize, account_count: usize) -> Vec<Notification> {
 
             let mut subject = Subject::base(
                 format!("Improve notification sync latency in module {i}"),
-                if i % 3 == 0 {
-                    SubjectType::PullRequest
-                } else {
-                    SubjectType::Issue
-                },
-                None,
+                subject_types[i % subject_types.len()],
+                Some(
+                    Url::parse(&format!(
+                        "https://example.com/{org}/{repo}/items/{}",
+                        i % 500
+                    ))
+                    .expect("static item url"),
+                ),
                 None,
             );
             subject.number = Some(i as u64 + 1);
             subject.state = Some(states[i % states.len()]);
+            subject.urgency = Some(urgencies[i % urgencies.len()]);
             subject.author = Some(NotificationUser {
                 login: if is_bot {
                     "dependabot[bot]".to_string()
@@ -94,7 +122,7 @@ fn generate_workload(count: usize, account_count: usize) -> Vec<Notification> {
                         avatar_url: None,
                         user_type: UserType::Organization,
                     },
-                    kind: forgecue_models::ContainerKind::Repository,
+                    kind: container_kinds[i % container_kinds.len()],
                 },
                 order: i as u64,
                 forge_metadata: None,
@@ -165,10 +193,15 @@ fn bench_filter_sort_group(c: &mut Criterion) {
         ..FilterSet::default()
     };
 
+    let alerts_filters = FilterSet {
+        category: Some(InboxCategory::Alerts),
+        ..FilterSet::default()
+    };
+
     for size in [25usize, 250, 1_000, 5_000] {
         group.throughput(Throughput::Elements(size as u64));
-        let items = generate_workload(size, 4);
-        let items_with_dups = generate_workload_with_duplicates(size, 4);
+        let items = generate_workload(size, ForgeKind::ALL.len());
+        let items_with_dups = generate_workload_with_duplicates(size, ForgeKind::ALL.len());
 
         group.bench_with_input(
             BenchmarkId::new("filter_and_search", size),
@@ -179,10 +212,63 @@ fn bench_filter_sort_group(c: &mut Criterion) {
         );
 
         group.bench_with_input(
+            BenchmarkId::new("filter_alerts_category", size),
+            &items,
+            |b, data| {
+                b.iter(|| {
+                    std::hint::black_box(filter_notifications(data, &alerts_filters, true, true))
+                });
+            },
+        );
+
+        group.bench_with_input(
             BenchmarkId::new("group_by_repo", size),
             &items,
             |b, data| {
                 b.iter(|| std::hint::black_box(group_by_repository(data)));
+            },
+        );
+
+        group.bench_with_input(
+            BenchmarkId::new("group_by_source_category", size),
+            &items,
+            |b, data| {
+                b.iter(|| std::hint::black_box(group_notifications(data, GroupBy::SourceCategory)));
+            },
+        );
+
+        group.bench_with_input(
+            BenchmarkId::new("group_by_urgency", size),
+            &items,
+            |b, data| {
+                b.iter(|| std::hint::black_box(group_notifications(data, GroupBy::Urgency)));
+            },
+        );
+
+        group.bench_with_input(
+            BenchmarkId::new("sort_urgency_desc", size),
+            &items,
+            |b, data| {
+                b.iter_batched(
+                    || data.clone(),
+                    |mut cloned| {
+                        sort_notifications(&mut cloned, SortOrder::UrgencyThenUpdated);
+                        std::hint::black_box(cloned)
+                    },
+                    BatchSize::SmallInput,
+                );
+            },
+        );
+
+        group.bench_with_input(
+            BenchmarkId::new("deduplicate_canonical_url", size),
+            &items,
+            |b, data| {
+                b.iter_batched(
+                    || data.clone(),
+                    |cloned| std::hint::black_box(deduplicate_by_canonical_url(cloned)),
+                    BatchSize::SmallInput,
+                );
             },
         );
 
