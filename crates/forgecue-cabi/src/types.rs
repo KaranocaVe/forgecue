@@ -20,6 +20,10 @@ pub(crate) struct CabiEngineConfig {
     pub in_memory_storage: bool,
     pub in_memory_credentials: bool,
     pub enable_background_scheduler: bool,
+    /// Optional loopback-only (`http://127.0.0.1:<port>/` or `http://[::1]:<port>/`) GitHub API
+    /// base URL override for ephemeral real-engine tests and visual QA harnesses.
+    /// Rejected unless both `in_memory_storage` and `in_memory_credentials` are `true`.
+    pub github_api_base_override: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

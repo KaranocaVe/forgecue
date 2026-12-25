@@ -159,6 +159,7 @@ pub struct ForgeCueEngine {
 
 impl ForgeCueEngine {
     pub(crate) fn new(config: CabiEngineConfig) -> Result<Self, CabiError> {
+        let github_override = parse_loopback_github_override(&config)?;
         let mut sdk_cfg = EngineConfig::new()
             .with_in_memory_storage(config.in_memory_storage)
             .with_in_memory_credentials(config.in_memory_credentials)
@@ -186,7 +187,16 @@ impl ForgeCueEngine {
                 )
             })?;
 
-        let engine = Engine::builder().config(sdk_cfg).build()?;
+        let mut builder = Engine::builder().config(sdk_cfg);
+        if let Some(base_url) = github_override {
+            builder = builder.with_adapter_factory(move |http| {
+                Arc::new(forgecue_adapters::GitHubAdapter::with_base_url_override(
+                    http.clone(),
+                    base_url,
+                ))
+            });
+        }
+        let engine = builder.build()?;
         ACTIVE_CABI_ENGINE_INSTANCES.fetch_add(1, Ordering::SeqCst);
         Ok(Self {
             inner: Arc::new(EngineInner {
@@ -976,4 +986,47 @@ fn deliver_device_flow_start(
             unsafe { cb(ud, 0, ptr::null_mut(), ptr::null(), err_cstr.as_ptr()) };
         }
     }
+}
+
+fn parse_loopback_github_override(
+    config: &CabiEngineConfig,
+) -> Result<Option<url::Url>, CabiError> {
+    let Some(raw) = config
+        .github_api_base_override
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return Ok(None);
+    };
+    if !config.in_memory_storage || !config.in_memory_credentials {
+        return Err(CabiError::invalid_input(
+            "githubApiBaseOverride requires both inMemoryStorage and inMemoryCredentials",
+        ));
+    }
+    let parsed = url::Url::parse(raw)
+        .map_err(|e| CabiError::invalid_input(format!("invalid githubApiBaseOverride URL: {e}")))?;
+    if parsed.scheme() != "http" {
+        return Err(CabiError::invalid_input(
+            "githubApiBaseOverride must use http:// on a loopback address",
+        ));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(CabiError::invalid_input(
+            "githubApiBaseOverride must not contain embedded credentials",
+        ));
+    }
+    let is_numeric_loopback = matches!(
+        parsed.host(),
+        Some(url::Host::Ipv4(ip)) if ip.is_loopback()
+    ) || matches!(
+        parsed.host(),
+        Some(url::Host::Ipv6(ip)) if ip.is_loopback()
+    );
+    if !is_numeric_loopback {
+        return Err(CabiError::invalid_input(
+            "githubApiBaseOverride must target a numeric loopback IP (127.0.0.1 or [::1])",
+        ));
+    }
+    Ok(Some(parsed))
 }

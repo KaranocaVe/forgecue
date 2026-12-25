@@ -1251,10 +1251,12 @@ name = "forgecue-cabi"
 version = "0.4.2"
 dependencies = [
  "forgecue",
+ "forgecue-adapters",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]

@@ -1637,4 +1637,54 @@ mod tests {
             forgecue_device_flow_session_free(ptr::null_mut());
         }
     }
+
+    #[test]
+    fn cabi_github_api_base_override_is_strictly_ephemeral_loopback_only() {
+        let rejected_cases = [
+            // Non-ephemeral storage must fail closed.
+            r#"{"inMemoryStorage":false,"inMemoryCredentials":true,"githubApiBaseOverride":"http://127.0.0.1:18080/"}"#,
+            // Non-ephemeral credentials must fail closed.
+            r#"{"inMemoryStorage":true,"inMemoryCredentials":false,"githubApiBaseOverride":"http://127.0.0.1:18080/"}"#,
+            // Remote host must fail closed.
+            r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"https://api.example.com/"}"#,
+            // Private LAN IP must fail closed.
+            r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://192.168.1.5:8080/"}"#,
+            // DNS hostname must fail closed (strict numeric loopback only).
+            r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://localhost:18080/"}"#,
+            // Credentials embedded in URL must fail closed.
+            r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://user:pass@127.0.0.1:18080/"}"#,
+        ];
+
+        for raw in rejected_cases {
+            let cfg = CString::new(raw).expect("cstr");
+            let mut err_ptr: *mut c_char = ptr::null_mut();
+            // SAFETY: Valid C string and writable out pointer.
+            let engine = unsafe { forgecue_engine_new(cfg.as_ptr(), &raw mut err_ptr) };
+            assert!(engine.is_null(), "expected rejection for {raw}");
+            assert!(!err_ptr.is_null(), "expected error JSON for {raw}");
+            // SAFETY: Rust-owned C string.
+            let error_json = unsafe { CStr::from_ptr(err_ptr) }
+                .to_string_lossy()
+                .into_owned();
+            // SAFETY: Releases Rust-owned error string.
+            unsafe { forgecue_string_free(err_ptr) };
+            assert!(
+                error_json.contains("invalid_input"),
+                "expected invalid_input for {raw}, got {error_json}"
+            );
+        }
+
+        // Valid ephemeral IPv4 loopback succeeds.
+        let valid = CString::new(
+            r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"enableBackgroundScheduler":false,"githubApiBaseOverride":"http://127.0.0.1:18080/"}"#,
+        )
+        .expect("cstr");
+        let mut err_ptr: *mut c_char = ptr::null_mut();
+        // SAFETY: Valid C string and writable out pointer.
+        let engine = unsafe { forgecue_engine_new(valid.as_ptr(), &raw mut err_ptr) };
+        assert!(!engine.is_null(), "valid loopback override should succeed");
+        assert!(err_ptr.is_null());
+        // SAFETY: Releases Rust-owned engine handle.
+        unsafe { forgecue_engine_free(engine) };
+    }
 }

@@ -23,7 +23,7 @@ Introduce a thin, dedicated workspace crate **`crates/forgecue-cabi`** (`cdylib`
 
 ### Contract & Safety Guarantees
 
-1. **Public SDK boundary only:** `forgecue-cabi` depends solely on `forgecue`, `serde`, `serde_json`, `tokio`, and `tracing` — zero duplicated business logic and zero leakage of internal workspace crates.
+1. **Public SDK boundary:** `forgecue-cabi` drives all business operations exclusively through the public `forgecue` SDK crate — zero duplicated business logic. The sole exception is an ephemeral-only (`inMemoryStorage && inMemoryCredentials`), numeric-loopback-only (`http://127.0.0.1:<port>/` or `http://[::1]:<port>/`) `githubApiBaseOverride` startup field wired via `EngineBuilder::with_adapter_factory` to `forgecue_adapters::GitHubAdapter::with_base_url_override` so non-Rust frontends can run full real-engine GitHub GraphQL enrichment tests and visual QA harnesses without mocking core logic.
 2. **Zero panics across FFI:** `#![deny(clippy::panic)]` and `std::panic::catch_unwind` guard every `#[unsafe(no_mangle)] pub extern "C"` entry point. Null pointers return structured JSON errors instead of UB.
 3. **Self-contained async runtime:** Each `ForgeCueEngine` handle owns a bounded 2-thread Tokio runtime, cleanly shut down on `forgecue_engine_free`, avoiding global runtime races on DLL unload.
 4. **Leak-free ownership:**
