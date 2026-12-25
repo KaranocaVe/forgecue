@@ -4,6 +4,20 @@ All notable changes to **ForgeCue** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While in `0.x`, breaking changes to the Rust SDK or UniFFI contract are documented explicitly before `1.0.0`.
 
+## [0.4.2] — 2026-12-25
+
+macOS Dark Mode visual polish, contrast, vibrancy, and surface craft release.
+
+### Fixed
+
+- **macOS Dark Mode Vibrancy, Surfaces & Contrast (`apps/macos/`)**:
+  - Removed unconditional `.mask` on `MenuBarNotificationCardRow` metadata that broke AppKit Dark Mode `.secondary` vibrancy (fixing pure-white secondary labels on unselected/read rows and low-contrast vanished metadata on selected rows over light wallpapers).
+  - Replaced opaque `#1E1E1E` `quickActionCluster` background with an elevated dark translucent capsule + hairline highlight + shadow; added `tint` support to `CompactHoverIconButton` so Gotify's red delete icon renders cleanly in expanded trays.
+  - Hardened Dark Mode `InsetSurfaceCard`, category pills, circular icon buttons, capsule buttons, and inline search bar with rich smoky translucent fills + `0.5pt` specular hairline edges so dark popovers remain legible over both dark and bright wallpapers.
+  - Replaced inverted-lighting `tint.opacity(0.86) -> tint` gradients on `SidebarSmartTile`, `CategoryIconBadge`, and `CircularAvatarView` with opaque top-lit `tint.mix(with: .white, ...) -> tint` gradients.
+  - Added a dedicated muted read-state style on `CategoryIconBadge`, destructive high-contrast styling on Gotify's hero `Delete` pill, luminance-safe dark hex label swatches with rings, and replaced neon `.yellow` (`1.45:1` contrast) on Hugging Face badges with accessible warm golden-amber (`> 4.2:1`).
+  - Aligned `MainInboxView` section header background to `.controlBackgroundColor` without double separators; added explicit `windowBackgroundColor` backing to `AddAccountSheet` and `AccountsSettingsView` (fixing transparent divider artifacts); replaced the hardcoded hero avatar badge stroke in `AccountsSettingsView` with a pure vector `eoFill` cutout mask; improved Dark Mode contrast on `FiltersSettingsPane` count pills, token chips, and warning banners.
+
 ## [0.4.1] — 2026-12-25
 
 Repository-wide consistency, safety, and polish release hardening `DoneSemantics` invariants, custom provider metrics, HTTP 304 watermark reconciliation, UniFFI contract `v0.6.0`, CLI parity & hostname redaction, macOS 5-mode popover grouping & unified error surfaces, localization cleanup, and CI/release pipelines.
