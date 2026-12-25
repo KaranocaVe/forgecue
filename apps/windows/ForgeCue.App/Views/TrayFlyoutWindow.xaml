@@ -87,9 +87,9 @@
             Grid.Row="1"
             Margin="10,0,10,6"
             SelectionChanged="FlyoutSelectorBar_SelectionChanged">
-            <SelectorBarItem Text="Unread" Tag="unread" IsSelected="True" />
-            <SelectorBarItem Text="Reviews" Tag="reviews" />
-            <SelectorBarItem Text="All" Tag="all" />
+            <SelectorBarItem x:Name="FlyoutUnreadTab" Text="Unread" Tag="unread" IsSelected="True" />
+            <SelectorBarItem x:Name="FlyoutReviewsTab" Text="Reviews" Tag="reviews" />
+            <SelectorBarItem x:Name="FlyoutAllTab" Text="All" Tag="all" />
         </SelectorBar>
 
         <!-- Compact Notification List -->
@@ -211,6 +211,7 @@
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 VerticalAlignment="Center" />
             <HyperlinkButton
+                x:Name="FlyoutOpenLink"
                 Content="Open ForgeCue"
                 HorizontalAlignment="Right"
                 Padding="4,2"

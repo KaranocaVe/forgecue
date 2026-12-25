@@ -107,9 +107,19 @@ public sealed partial class TrayFlyoutWindow : Window
 
     public void RefreshItems()
     {
+        FlyoutUnreadTab.Text = _controller.Loc.Get("Nav_Unread");
+        FlyoutReviewsTab.Text = _controller.Loc.Get("Nav_Reviews");
+        FlyoutAllTab.Text = _controller.Loc.Get("Nav_All");
+        FlyoutOpenLink.Content = _controller.Loc.Get("Action_OpenForgeCue");
+
         ulong unread = _controller.Snapshot.UnreadCount;
         FlyoutUnreadCountText.Text = unread.ToString(CultureInfo.InvariantCulture);
         FlyoutUnreadPill.Visibility = unread > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        string sourcesLabel = string.Format(
+            CultureInfo.InvariantCulture,
+            _controller.Loc.Get("Flyout_SourcesFormat"),
+            _controller.Snapshot.Accounts.Count);
 
         FlyoutStatusText.Text = _controller.Snapshot.Status switch
         {
@@ -117,7 +127,7 @@ public sealed partial class TrayFlyoutWindow : Window
             "offline" => _controller.Loc.Get("Status_Offline"),
             "paused" => _controller.Loc.Get("Status_Paused"),
             "error" => _controller.Loc.Get("Status_Error"),
-            _ => $"{_controller.Snapshot.Accounts.Count} sources · {_controller.Loc.Get("Status_Synced")}",
+            _ => $"{sourcesLabel} · {_controller.Loc.Get("Status_Synced")}",
         };
 
         List<NotificationItemViewModel> items = _controller.QueryFlatForFlyout(_activeTab, limit: 25);

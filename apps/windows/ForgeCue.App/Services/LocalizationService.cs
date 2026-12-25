@@ -76,6 +76,7 @@ public sealed class LocalizationService
         ["Detail_Labels"] = "Labels",
         ["Detail_Reactions"] = "Reactions",
         ["Detail_BackToList"] = "Back to list",
+        ["Flyout_SourcesFormat"] = "{0} sources",
     };
 
     private static readonly Dictionary<string, string> ZhFallback = new(StringComparer.Ordinal)
@@ -142,6 +143,7 @@ public sealed class LocalizationService
         ["Detail_Labels"] = "标签",
         ["Detail_Reactions"] = "互动回应",
         ["Detail_BackToList"] = "返回列表",
+        ["Flyout_SourcesFormat"] = "{0} 个来源",
     };
 
     public string ActiveLanguage => _activeLanguage;
@@ -193,25 +195,12 @@ public sealed class LocalizationService
                 return zh;
             }
         }
-
-        if (_activeLanguage == "en" && EnFallback.TryGetValue(key, out string? enDefault))
+        else if (_activeLanguage == "en")
         {
-            if (_loader is not null)
+            if (EnFallback.TryGetValue(key, out string? en))
             {
-                try
-                {
-                    string res = _loader.GetString(key);
-                    if (!string.IsNullOrEmpty(res))
-                    {
-                        return res;
-                    }
-                }
-                catch
-                {
-                    // Fall back cleanly.
-                }
+                return en;
             }
-            return enDefault;
         }
 
         if (_loader is not null)

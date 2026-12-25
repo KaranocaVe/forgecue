@@ -166,6 +166,28 @@ public sealed partial class MainWindow : Window
         }
 
         _inboxPage?.SelectFirstItemIfNoneSelected();
+
+        if (NavView.SelectedItem == NavView.SettingsItem)
+        {
+            _updatingNav = true;
+            try
+            {
+                NavView.SelectedItem = _controller.ActiveCategory switch
+                {
+                    "unread" => NavUnreadItem,
+                    "reviews" => NavReviewsItem,
+                    "mentions" => NavMentionsItem,
+                    "alerts" => NavAlertsItem,
+                    "tasks" => NavTasksItem,
+                    "feeds" => NavFeedsItem,
+                    _ => NavAllItem,
+                };
+            }
+            finally
+            {
+                _updatingNav = false;
+            }
+        }
     }
 
     public void SelectInboxNotificationByForge(string forge)

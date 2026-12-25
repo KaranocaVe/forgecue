@@ -16,7 +16,7 @@
     </ContentDialog.Resources>
 
     <ScrollViewer MaxHeight="560" VerticalScrollBarVisibility="Auto">
-        <StackPanel Spacing="14" Padding="0,4,6,4">
+        <StackPanel Spacing="10" Padding="0,2,6,4">
             <TextBlock
                 Text="Choose from 15 built-in forges, issue trackers, observability queues, push relays, and feeds."
                 Style="{StaticResource BodyTextBlockStyle}"
@@ -24,7 +24,7 @@
                 TextWrapping="Wrap" />
 
             <!-- Categorized 15-Provider Picker (Populated Dynamically from Core ListProviders) -->
-            <StackPanel x:Name="ProviderCategoriesPanel" Spacing="10" />
+            <StackPanel x:Name="ProviderCategoriesPanel" Spacing="6" />
 
             <!-- Selected Provider Auth Configuration Card -->
             <Border

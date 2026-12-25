@@ -48,7 +48,7 @@ public sealed partial class AddAccountDialog : ContentDialog
 
         foreach (IGrouping<string, CabiProviderDescriptor> group in groups)
         {
-            var section = new StackPanel { Spacing = 6 };
+            var section = new StackPanel { Spacing = 3 };
             section.Children.Add(new TextBlock
             {
                 Text = group.Key,
@@ -56,15 +56,16 @@ public sealed partial class AddAccountDialog : ContentDialog
                 Opacity = 0.75,
             });
 
-            var wrap = new WrapPanel { HorizontalSpacing = 6, VerticalSpacing = 6 };
+            var wrap = new WrapPanel { HorizontalSpacing = 5, VerticalSpacing = 4 };
             foreach (CabiProviderDescriptor provider in group)
             {
                 CabiProviderDescriptor captured = provider;
                 var btn = new Button
                 {
                     Content = provider.DisplayName,
-                    Padding = new Thickness(10, 5, 10, 5),
-                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(9, 3, 9, 3),
+                    FontSize = 12.5,
+                    CornerRadius = new CornerRadius(5),
                     Tag = provider.Id,
                 };
                 btn.Click += (_, _) => SelectProvider(captured);
