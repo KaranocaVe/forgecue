@@ -493,12 +493,12 @@ impl ForgeAdapter for GiteaAdapter {
             |segs: &[&str]| append_path_segments(&origin, segs).unwrap_or_else(|_| origin.clone());
         let apps = mk(&["user", "settings", "applications"]);
         AccountWebUrls {
-            profile: mk(&[account.user.login.as_str()]),
-            settings: apps.clone(),
-            issues: mk(&["issues"]),
-            pull_requests: mk(&["pulls"]),
-            notifications: mk(&["notifications"]),
-            pat_settings: apps,
+            profile: Some(mk(&[account.user.login.as_str()])),
+            settings: Some(apps.clone()),
+            issues: Some(mk(&["issues"])),
+            pull_requests: Some(mk(&["pulls"])),
+            notifications: Some(mk(&["notifications"])),
+            pat_settings: Some(apps),
         }
     }
 }

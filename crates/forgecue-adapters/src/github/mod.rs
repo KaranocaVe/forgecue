@@ -69,8 +69,8 @@ impl GitHubAdapter {
                 "token {}",
                 secret.expose_secret().trim()
             ))),
-            ResolvedAuth::Basic { .. } => Err(CoreError::validation(
-                "GitHub does not support HTTP Basic auth; use PAT, OAuth, or GitHub CLI",
+            ResolvedAuth::None | ResolvedAuth::Basic { .. } => Err(CoreError::validation(
+                "GitHub requires PAT, OAuth, or GitHub CLI authentication",
             )),
             ResolvedAuth::GitHubCli { identity } => {
                 let secret = cli::resolve_gh_cli_token(hostname, identity.as_ref(), cancel).await?;

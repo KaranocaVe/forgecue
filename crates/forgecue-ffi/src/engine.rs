@@ -20,7 +20,7 @@ use crate::events::{FfiCancelToken, FfiEventObserver, FfiSubscription, run_obser
 use crate::types::{
     FfiAccount, FfiAccountWebUrls, FfiBulkActionReport, FfiDeviceFlowPollResult,
     FfiDeviceFlowSession, FfiEngineConfig, FfiFacetCounts, FfiGhCliAccount, FfiNotification,
-    FfiQueryParams, FfiRepositoryGroup, FfiStateSnapshot,
+    FfiProviderDescriptor, FfiQueryParams, FfiRepositoryGroup, FfiStateSnapshot,
 };
 
 const OBSERVER_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
@@ -158,7 +158,16 @@ impl FfiEngine {
             .map_err(FfiError::from)
     }
 
-    // ---- Accounts ----
+    // ---- Accounts & Providers ----
+
+    pub fn list_providers(&self) -> Vec<FfiProviderDescriptor> {
+        self.engine
+            .capabilities()
+            .providers()
+            .iter()
+            .map(FfiProviderDescriptor::from)
+            .collect()
+    }
 
     pub fn list_accounts(&self) -> Vec<FfiAccount> {
         self.engine
@@ -354,12 +363,12 @@ impl FfiEngine {
             .capabilities()
             .web_urls(&AccountId::from_raw(account_id))?;
         Ok(FfiAccountWebUrls {
-            profile: urls.profile.to_string(),
-            settings: urls.settings.to_string(),
-            issues: urls.issues.to_string(),
-            pull_requests: urls.pull_requests.to_string(),
-            notifications: urls.notifications.to_string(),
-            pat_settings: urls.pat_settings.to_string(),
+            profile: urls.profile.map(|u| u.to_string()),
+            settings: urls.settings.map(|u| u.to_string()),
+            issues: urls.issues.map(|u| u.to_string()),
+            pull_requests: urls.pull_requests.map(|u| u.to_string()),
+            notifications: urls.notifications.map(|u| u.to_string()),
+            pat_settings: urls.pat_settings.map(|u| u.to_string()),
         })
     }
 

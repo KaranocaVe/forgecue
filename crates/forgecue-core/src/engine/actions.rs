@@ -1,12 +1,25 @@
 //! Notification mutations (read, done, unsubscribe, bulk repo/all) and URL resolution/open.
 
+use chrono::{DateTime, Utc};
 use forgecue_adapters::{ActionOutcome, UrlResolveIntent};
-use forgecue_models::{AccountId, CoreError, ErrorKind, NotificationActionKind};
+use forgecue_models::{
+    AccountId, CoreError, ErrorKind, Notification, NotificationActionKind, ReadStateOwnership,
+};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 use url::Url;
 
 use super::{BulkActionReport, CoreEngine};
+use crate::storage::LocalWatermarkUpdate;
+
+fn is_item_local_read_only(notification: &Notification) -> bool {
+    notification
+        .forge_metadata
+        .as_ref()
+        .and_then(|m| m.get("local_read_only"))
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
+}
 
 impl CoreEngine {
     /// Mark one or more notifications for an account as read with per-item partial settlement.
@@ -27,18 +40,71 @@ impl CoreEngine {
             .state
             .find_account(account_id)
             .ok_or_else(|| CoreError::not_found(format!("account '{account_id}' not found")))?;
-        let auth = self.resolve_account_auth(&account).await?;
-        let adapter = self.registry.get(account.forge)?;
-        let c = self.scoped_cancel(cancel);
+        let caps = account.capabilities();
+        let now = self.clock.now();
 
-        let outcomes = adapter
-            .mark_as_read(&account, &auth, notification_ids, c.token())
-            .await;
+        let mut local_updates: Vec<LocalWatermarkUpdate> = Vec::new();
+        let mut local_outcomes: Vec<ActionOutcome> = Vec::new();
+        let mut remote_notifications: Vec<Notification> = Vec::new();
+        let mut remote_unmatched_ids: Vec<String> = Vec::new();
+
+        for id in notification_ids {
+            let cached = self.state.find_notification(account_id, id);
+            let local_only = caps.read_state_ownership == ReadStateOwnership::LocalWatermark
+                || cached.as_ref().is_some_and(is_item_local_read_only);
+            if local_only {
+                let ts = cached.as_ref().map_or(now, |n| n.updated_at);
+                local_updates.push(LocalWatermarkUpdate {
+                    notification_id: id.clone(),
+                    read_updated_at: Some(ts),
+                    dismissed_updated_at: None,
+                });
+                local_outcomes.push(ActionOutcome {
+                    notification_id: id.clone(),
+                    result: Ok(()),
+                });
+            } else if let Some(n) = cached {
+                remote_notifications.push(n);
+            } else {
+                remote_unmatched_ids.push(id.clone());
+            }
+        }
+
+        if !local_updates.is_empty() {
+            let aid = account_id.clone();
+            self.storage
+                .run(move |s| s.upsert_local_watermarks(&aid, &local_updates, now))
+                .await?;
+        }
+
+        let mut outcomes = local_outcomes;
+        if !remote_notifications.is_empty() || !remote_unmatched_ids.is_empty() {
+            let auth = self.resolve_account_auth(&account).await?;
+            let adapter = self.registry.get(account.forge)?;
+            let c = self.scoped_cancel(cancel);
+
+            if !remote_notifications.is_empty() {
+                outcomes.extend(
+                    adapter
+                        .mark_notifications_read(&account, &auth, &remote_notifications, c.token())
+                        .await,
+                );
+            }
+            if !remote_unmatched_ids.is_empty() {
+                outcomes.extend(
+                    adapter
+                        .mark_as_read(&account, &auth, &remote_unmatched_ids, c.token())
+                        .await,
+                );
+            }
+        }
+
         self.reconcile_action_outcomes(account_id, NotificationActionKind::MarkAsRead, outcomes)
             .await
     }
 
-    /// Mark one or more notifications as done (falls back to read when forge lacks `mark_as_done`).
+    /// Mark one or more notifications as done (falls back to read/local dismiss when source
+    /// lacks a distinct remote done action).
     pub async fn mark_as_done(
         &self,
         account_id: &AccountId,
@@ -56,13 +122,93 @@ impl CoreEngine {
             .state
             .find_account(account_id)
             .ok_or_else(|| CoreError::not_found(format!("account '{account_id}' not found")))?;
-        let auth = self.resolve_account_auth(&account).await?;
-        let adapter = self.registry.get(account.forge)?;
-        let c = self.scoped_cancel(cancel);
+        let caps = account.capabilities();
+        let now = self.clock.now();
 
-        let outcomes = adapter
-            .mark_as_done(&account, &auth, notification_ids, c.token())
-            .await;
+        let is_local_only_done =
+            caps.read_state_ownership == ReadStateOwnership::LocalWatermark && !caps.mark_as_done;
+
+        let mut local_updates: Vec<LocalWatermarkUpdate> = Vec::new();
+        let mut local_outcomes: Vec<ActionOutcome> = Vec::new();
+        let mut remote_notifications: Vec<Notification> = Vec::new();
+        let mut remote_unmatched_ids: Vec<String> = Vec::new();
+        let mut ts_by_id: std::collections::HashMap<String, DateTime<Utc>> =
+            std::collections::HashMap::with_capacity(notification_ids.len());
+
+        for id in notification_ids {
+            let cached = self.state.find_notification(account_id, id);
+            let ts = cached.as_ref().map_or(now, |n| n.updated_at);
+            ts_by_id.insert(id.clone(), ts);
+
+            let local_only =
+                is_local_only_done || cached.as_ref().is_some_and(is_item_local_read_only);
+            if local_only {
+                local_updates.push(LocalWatermarkUpdate {
+                    notification_id: id.clone(),
+                    read_updated_at: Some(ts),
+                    dismissed_updated_at: Some(ts),
+                });
+                local_outcomes.push(ActionOutcome {
+                    notification_id: id.clone(),
+                    result: Ok(()),
+                });
+            } else if let Some(n) = cached {
+                remote_notifications.push(n);
+            } else {
+                remote_unmatched_ids.push(id.clone());
+            }
+        }
+
+        let mut outcomes = local_outcomes;
+        if !remote_notifications.is_empty() || !remote_unmatched_ids.is_empty() {
+            let auth = self.resolve_account_auth(&account).await?;
+            let adapter = self.registry.get(account.forge)?;
+            let c = self.scoped_cancel(cancel);
+
+            let mut remote_outcomes = Vec::new();
+            if !remote_notifications.is_empty() {
+                remote_outcomes.extend(
+                    adapter
+                        .mark_notifications_done(&account, &auth, &remote_notifications, c.token())
+                        .await,
+                );
+            }
+            if !remote_unmatched_ids.is_empty() {
+                remote_outcomes.extend(
+                    adapter
+                        .mark_as_done(&account, &auth, &remote_unmatched_ids, c.token())
+                        .await,
+                );
+            }
+
+            // For hybrid sources like Sentry (`LocalWatermark` + remote `mark_as_done`),
+            // also persist a local dismiss watermark for succeeded items so eventual-consistency
+            // search indexes never momentarily resurface a just-resolved alert.
+            if caps.read_state_ownership == ReadStateOwnership::LocalWatermark {
+                for outcome in &remote_outcomes {
+                    if outcome.result.is_ok() {
+                        let ts = ts_by_id
+                            .get(&outcome.notification_id)
+                            .copied()
+                            .unwrap_or(now);
+                        local_updates.push(LocalWatermarkUpdate {
+                            notification_id: outcome.notification_id.clone(),
+                            read_updated_at: Some(ts),
+                            dismissed_updated_at: Some(ts),
+                        });
+                    }
+                }
+            }
+            outcomes.extend(remote_outcomes);
+        }
+
+        if !local_updates.is_empty() {
+            let aid = account_id.clone();
+            self.storage
+                .run(move |s| s.upsert_local_watermarks(&aid, &local_updates, now))
+                .await?;
+        }
+
         self.reconcile_action_outcomes(account_id, NotificationActionKind::MarkAsDone, outcomes)
             .await
     }
@@ -114,7 +260,7 @@ impl CoreEngine {
         Ok(())
     }
 
-    /// Mark all unread notifications in a specific repository for an account as read or done.
+    /// Mark all unread notifications in a specific repository/container for an account as read or done.
     pub async fn mark_repository(
         &self,
         account_id: &AccountId,

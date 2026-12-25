@@ -586,3 +586,230 @@ async fn in_memory_ephemeral_engines_do_not_collide_on_config() {
     assert!(e1.config().settings.participating);
     assert!(!e2.config().settings.participating);
 }
+
+#[tokio::test]
+async fn local_watermark_read_resurfacing_hybrid_done_and_public_enrollment() {
+    use std::sync::Mutex as StdMutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use async_trait::async_trait;
+    use forgecue_adapters::{
+        AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
+        ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
+    };
+    use forgecue_models::{
+        AuthMethod, AuthenticatedUser, Notification, NotificationReason, PlatformKind, Repository,
+        RepositoryOwner, Subject, SubjectType, UserType,
+    };
+
+    struct WatermarkTestAdapter {
+        forge: ForgeKind,
+        platform: PlatformKind,
+        items: StdMutex<Vec<(String, chrono::DateTime<Utc>)>>,
+        remote_read_calls: AtomicUsize,
+        remote_done_calls: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl ForgeAdapter for WatermarkTestAdapter {
+        fn forge_kind(&self) -> ForgeKind {
+            self.forge
+        }
+        fn validate_hostname(&self, hostname: &str) -> Result<String, forgecue_models::CoreError> {
+            Ok(hostname.trim().to_string())
+        }
+        fn validate_token(&self, _token: &str) -> Result<(), forgecue_models::CoreError> {
+            Ok(())
+        }
+        async fn fetch_authenticated_user(
+            &self,
+            _req: &AuthVerifyRequest,
+            _cancel: &CancellationToken,
+        ) -> Result<AuthenticatedAccountInfo, forgecue_models::CoreError> {
+            Ok(AuthenticatedAccountInfo {
+                user: AuthenticatedUser {
+                    id: "u1".to_string(),
+                    login: "tester".to_string(),
+                    name: Some("Tester".to_string()),
+                    avatar_url: None,
+                },
+                platform: self.platform,
+                version: None,
+                scopes: vec![],
+                resolved_cli_identity: None,
+            })
+        }
+        async fn list_notifications(
+            &self,
+            account: &forgecue_models::Account,
+            _auth: &ResolvedAuth,
+            _options: &ListNotificationsOptions,
+            _cancel: &CancellationToken,
+        ) -> Result<ListNotificationsOutcome, forgecue_models::CoreError> {
+            let items = self.items.lock().expect("lock").clone();
+            let notifications = items
+                .into_iter()
+                .map(|(id, updated_at)| Notification {
+                    id,
+                    account_id: account.id.clone(),
+                    forge: self.forge,
+                    unread: true,
+                    updated_at,
+                    reason: NotificationReason::Alert,
+                    subject: Subject::base("Alert item", SubjectType::Alert, None, None),
+                    repository: Repository {
+                        name: "svc".to_string(),
+                        full_name: "org/svc".to_string(),
+                        html_url: Url::parse("https://example.com/org/svc").expect("url"),
+                        owner: RepositoryOwner {
+                            login: "org".to_string(),
+                            avatar_url: None,
+                            user_type: UserType::Organization,
+                        },
+                    },
+                    order: 0,
+                    forge_metadata: None,
+                })
+                .collect();
+            Ok(ListNotificationsOutcome::Fetched {
+                notifications,
+                etag: None,
+                last_modified: None,
+                poll_interval_secs: None,
+                rate_limit_reset_at: None,
+                sso_required: false,
+            })
+        }
+        async fn mark_as_read(
+            &self,
+            _account: &forgecue_models::Account,
+            _auth: &ResolvedAuth,
+            ids: &[String],
+            _cancel: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            self.remote_read_calls.fetch_add(1, Ordering::SeqCst);
+            ActionOutcome::all_ok(ids)
+        }
+        async fn mark_as_done(
+            &self,
+            _account: &forgecue_models::Account,
+            _auth: &ResolvedAuth,
+            ids: &[String],
+            _cancel: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            self.remote_done_calls.fetch_add(1, Ordering::SeqCst);
+            ActionOutcome::all_ok(ids)
+        }
+        async fn unsubscribe(
+            &self,
+            _account: &forgecue_models::Account,
+            _auth: &ResolvedAuth,
+            _id: &str,
+            _cancel: &CancellationToken,
+        ) -> Result<(), forgecue_models::CoreError> {
+            Err(forgecue_models::CoreError::unsupported("unsupported"))
+        }
+        async fn resolve_notification_url(
+            &self,
+            _account: &forgecue_models::Account,
+            _auth: &ResolvedAuth,
+            notification: &Notification,
+            _intent: UrlResolveIntent,
+            _cancel: &CancellationToken,
+        ) -> Result<Url, forgecue_models::CoreError> {
+            Ok(notification.default_web_url())
+        }
+        fn account_web_urls(&self, _account: &forgecue_models::Account) -> AccountWebUrls {
+            AccountWebUrls::default()
+        }
+    }
+
+    let tmp = TempDir::new().expect("tmp");
+    let creds = Arc::new(InMemoryCredentialStore::new());
+    let t1 = Utc::now();
+    let t2 = t1 + chrono::Duration::seconds(120);
+
+    let feed_adapter = Arc::new(WatermarkTestAdapter {
+        forge: ForgeKind::Feed,
+        platform: PlatformKind::Feed,
+        items: StdMutex::new(vec![("entry-1".to_string(), t1)]),
+        remote_read_calls: AtomicUsize::new(0),
+        remote_done_calls: AtomicUsize::new(0),
+    });
+    let sentry_adapter = Arc::new(WatermarkTestAdapter {
+        forge: ForgeKind::Sentry,
+        platform: PlatformKind::SentryCloud,
+        items: StdMutex::new(vec![("err-1".to_string(), t1)]),
+        remote_read_calls: AtomicUsize::new(0),
+        remote_done_calls: AtomicUsize::new(0),
+    });
+
+    let mut reg = AdapterRegistry::new();
+    reg.register(Arc::clone(&feed_adapter) as Arc<dyn ForgeAdapter>);
+    reg.register(Arc::clone(&sentry_adapter) as Arc<dyn ForgeAdapter>);
+
+    let mut opts = CoreEngineOptions::with_paths(AppPaths::in_directory(tmp.path()));
+    opts.credential_store = Some(Arc::clone(&creds) as Arc<dyn forgecue_platform::CredentialStore>);
+    opts.registry = Some(reg);
+    opts.enable_background_scheduler = false;
+    let engine = CoreEngine::build(opts).expect("engine");
+    engine.start().await.expect("start");
+
+    // 1. Public Feed enrollment stores ZERO credentials in CredentialStore!
+    let feed_acct = engine
+        .add_account_public(ForgeKind::Feed, "https://example.com/releases.atom", None)
+        .await
+        .expect("add public feed");
+    assert_eq!(feed_acct.method, AuthMethod::None);
+    assert!(feed_acct.credential_key().is_none());
+
+    // 2. Hybrid Sentry enrollment (LocalWatermark read + remote mark_as_done)
+    let sentry_acct = engine
+        .add_account_pat(
+            ForgeKind::Sentry,
+            "sentry.io",
+            SecretString::from("sntryu_token"),
+            None,
+            None,
+        )
+        .await
+        .expect("add sentry");
+
+    // Initial sync brings both items
+    let snap1 = engine.sync_all(true, None).await.expect("sync1");
+    assert_eq!(snap1.total_count, 2);
+
+    // Mark feed item as read -> NO remote call, hidden on re-sync at same timestamp t1
+    engine
+        .mark_as_read(&feed_acct.id, &["entry-1".to_string()], None)
+        .await
+        .expect("read feed");
+    assert_eq!(feed_adapter.remote_read_calls.load(Ordering::SeqCst), 0);
+    let snap2 = engine.sync_all(true, None).await.expect("sync2");
+    assert_eq!(snap2.total_count, 1);
+
+    // Advance feed item's updated_at to t2 -> MUST automatically resurface as unread!
+    feed_adapter.items.lock().expect("lock")[0].1 = t2;
+    let snap3 = engine.sync_all(true, None).await.expect("sync3");
+    assert_eq!(snap3.total_count, 2);
+
+    // Mark Sentry item as read (local-only: 0 remote read calls), then mark as done (1 remote done call!)
+    engine
+        .mark_as_read(&sentry_acct.id, &["err-1".to_string()], None)
+        .await
+        .expect("read sentry");
+    assert_eq!(sentry_adapter.remote_read_calls.load(Ordering::SeqCst), 0);
+
+    // Resurface err-1 at t2, then resolve via mark_as_done -> triggers remote done call AND stays dismissed!
+    sentry_adapter.items.lock().expect("lock")[0].1 = t2;
+    engine.sync_all(true, None).await.expect("sync4");
+    engine
+        .mark_as_done(&sentry_acct.id, &["err-1".to_string()], None)
+        .await
+        .expect("done sentry");
+    assert_eq!(sentry_adapter.remote_done_calls.load(Ordering::SeqCst), 1);
+    let snap5 = engine.sync_all(true, None).await.expect("sync5");
+    assert_eq!(snap5.total_count, 1); // Only feed entry-1 remains
+
+    engine.shutdown().await.expect("shutdown");
+}

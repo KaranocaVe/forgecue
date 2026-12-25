@@ -384,13 +384,18 @@ impl InboxCategory {
             Self::Reviews => {
                 matches!(
                     n.reason,
-                    NotificationReason::ReviewRequested | NotificationReason::ApprovalRequested
-                ) || !n.subject.review_requested.is_empty()
+                    NotificationReason::ReviewRequested
+                        | NotificationReason::ApprovalRequested
+                        | NotificationReason::AttentionRequested
+                ) || n.subject.subject_type == SubjectType::ChangeList
+                    || !n.subject.review_requested.is_empty()
                     || n.subject.review_decision.is_some()
             }
             Self::Mentions => matches!(
                 n.reason,
-                NotificationReason::Mention | NotificationReason::TeamMention
+                NotificationReason::Mention
+                    | NotificationReason::TeamMention
+                    | NotificationReason::Reply
             ),
             Self::Checks => {
                 matches!(
@@ -398,10 +403,12 @@ impl InboxCategory {
                     NotificationReason::CiActivity
                         | NotificationReason::SecurityAlert
                         | NotificationReason::SecurityAdvisoryCredit
+                        | NotificationReason::Alert
                 ) || matches!(
                     n.subject.subject_type,
                     SubjectType::CheckSuite
                         | SubjectType::WorkflowRun
+                        | SubjectType::Alert
                         | SubjectType::RepositoryVulnerabilityAlert
                         | SubjectType::RepositoryDependabotAlertsThread
                         | SubjectType::RepositoryAdvisory
@@ -574,6 +581,10 @@ impl ParsedSearchTerm<'_> {
                         .user
                         .as_ref()
                         .is_some_and(|u| contains_ascii_case_insensitive(&u.login, needle))
+                    || n.subject
+                        .key
+                        .as_deref()
+                        .is_some_and(|k| contains_ascii_case_insensitive(k, needle))
                     || n.subject.number.is_some_and(|num| {
                         let num_s = format!("#{num}");
                         contains_ascii_case_insensitive(&num_s, needle)

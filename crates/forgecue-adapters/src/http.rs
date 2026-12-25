@@ -192,14 +192,14 @@ impl ForgeHttpClient {
     }
 }
 
-/// Stream and deserialize a JSON response body enforcing a hard byte ceiling (`max_bytes`)
-/// to prevent OOM / compressed-body expansion DoS, and never echoing request URLs in errors.
-pub async fn read_json_bounded<T: DeserializeOwned>(
+/// Stream raw response bytes enforcing a hard byte ceiling (`max_bytes`)
+/// to prevent OOM / compressed-body expansion DoS, with cooperative cancellation.
+pub async fn read_bytes_bounded(
     mut resp: Response,
     max_bytes: usize,
     label: &str,
     cancel: &CancellationToken,
-) -> Result<T, CoreError> {
+) -> Result<Vec<u8>, CoreError> {
     if let Some(cl) = resp.content_length()
         && cl > max_bytes as u64
     {
@@ -240,12 +240,60 @@ pub async fn read_json_bounded<T: DeserializeOwned>(
         }
     }
 
+    Ok(buf)
+}
+
+/// Stream and deserialize a JSON response body enforcing a hard byte ceiling (`max_bytes`)
+/// to prevent OOM / compressed-body expansion DoS, and never echoing request URLs in errors.
+pub async fn read_json_bounded<T: DeserializeOwned>(
+    resp: Response,
+    max_bytes: usize,
+    label: &str,
+    cancel: &CancellationToken,
+) -> Result<T, CoreError> {
+    let buf = read_bytes_bounded(resp, max_bytes, label, cancel).await?;
     serde_json::from_slice(&buf).map_err(|e| {
         CoreError::new(
             ErrorKind::Unknown,
             format!("invalid {label} JSON payload: {e}"),
         )
     })
+}
+
+/// Conditionally strip Gerrit's XSSI protection magic line (`)]}'\n` or `)]}'\r\n`) before JSON parsing.
+pub fn strip_gerrit_xssi_prefix(bytes: &[u8]) -> &[u8] {
+    if let Some(rest) = bytes.strip_prefix(b")]}'\r\n") {
+        rest
+    } else if let Some(rest) = bytes.strip_prefix(b")]}'\n") {
+        rest
+    } else {
+        bytes
+    }
+}
+
+/// Encode RFC 7617 HTTP Basic Auth value (`Basic <base64(user:pass)>`) after validating
+/// there are no colons or control characters in `username` and no control characters in `secret`.
+pub fn build_basic_auth_header_value(
+    username: &str,
+    secret: &str,
+    label: &str,
+) -> Result<String, CoreError> {
+    use base64::Engine as _;
+
+    let u = username.trim();
+    let s = secret.trim();
+    if u.is_empty() || u.contains(':') || u.chars().any(char::is_control) {
+        return Err(CoreError::validation(format!(
+            "{label} requires a valid username without ':' or control characters"
+        )));
+    }
+    if s.is_empty() || s.chars().any(char::is_control) {
+        return Err(CoreError::validation(format!(
+            "{label} password/token must be non-empty without control characters"
+        )));
+    }
+    let encoded = base64::engine::general_purpose::STANDARD.encode(format!("{u}:{s}"));
+    Ok(format!("Basic {encoded}"))
 }
 
 /// Strictly validate an untrusted path segment (e.g., `notification_id`) before URL construction.
@@ -486,6 +534,139 @@ pub fn parse_poll_interval_secs(headers: &HeaderMap) -> Option<u64> {
     let raw = headers.get("x-poll-interval")?.to_str().ok()?.trim();
     let secs = raw.parse::<u64>().ok()?;
     (secs > 0).then_some(secs)
+}
+
+/// Normalize a self-hosted service base URL (`http(s)://host[:port][/context-path]`)
+/// for platforms that support deployment under a subpath (Gerrit, Bitbucket Data Center,
+/// Discourse, Gotify, Sentry). Rejects embedded credentials, query strings, fragments, and port `:0`.
+pub fn normalize_service_base_url(raw: &str, label: &str) -> Result<String, CoreError> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(CoreError::validation(format!(
+            "{label} URL must not be empty or contain whitespace"
+        )));
+    }
+    let with_scheme = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        trimmed.to_string()
+    } else {
+        format!("https://{trimmed}")
+    };
+    let parsed = Url::parse(&with_scheme)
+        .map_err(|e| CoreError::validation(format!("invalid {label} URL: {e}")))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(CoreError::validation(format!(
+            "{label} URL must use http or https"
+        )));
+    }
+    let host = parsed
+        .host_str()
+        .filter(|h| !h.is_empty())
+        .ok_or_else(|| CoreError::validation(format!("{label} URL missing host")))?;
+    if parsed.port() == Some(0) {
+        return Err(CoreError::validation(format!("{label} port must not be 0")));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(CoreError::validation(format!(
+            "{label} URL must not include userinfo credentials"
+        )));
+    }
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err(CoreError::validation(format!(
+            "{label} base URL must not include query parameters or fragments"
+        )));
+    }
+    let mut out = format!("{}://{}", parsed.scheme(), host.to_ascii_lowercase());
+    if let Some(port) = parsed.port() {
+        let _ = write!(out, ":{port}");
+    }
+    let path = parsed.path().trim_end_matches('/');
+    if !path.is_empty() && path != "/" {
+        out.push_str(path);
+    }
+    Ok(out)
+}
+
+/// Normalize a full HTTP/HTTPS resource URL (for Atom/RSS feeds or ntfy topic URLs).
+/// Allows path and query parameters; rejects embedded userinfo, fragments, port `:0`, and control chars.
+pub fn normalize_http_resource_url(raw: &str, label: &str) -> Result<String, CoreError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(CoreError::validation(format!(
+            "{label} URL must not be empty or contain whitespace"
+        )));
+    }
+    let with_scheme = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        trimmed.to_string()
+    } else {
+        format!("https://{trimmed}")
+    };
+    let mut parsed = Url::parse(&with_scheme)
+        .map_err(|e| CoreError::validation(format!("invalid {label} URL: {e}")))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(CoreError::validation(format!(
+            "{label} URL must use http or https"
+        )));
+    }
+    if parsed.host_str().is_none_or(str::is_empty) {
+        return Err(CoreError::validation(format!("{label} URL missing host")));
+    }
+    if parsed.port() == Some(0) {
+        return Err(CoreError::validation(format!("{label} port must not be 0")));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(CoreError::validation(format!(
+            "{label} URL must not include embedded userinfo credentials"
+        )));
+    }
+    parsed.set_fragment(None);
+    Ok(parsed.to_string())
+}
+
+/// Parse RFC 5988 `Link` header `rel="next"` ONLY when `results="true"` (Sentry pagination semantics).
+pub fn parse_sentry_next_link(headers: &HeaderMap, base: Option<&Url>) -> Option<Url> {
+    let raw = headers.get("link")?.to_str().ok()?;
+    let mut rest = raw;
+    while let Some(lt) = rest.find('<') {
+        let after_lt = &rest[lt + 1..];
+        let gt = after_lt.find('>')?;
+        let url_str = after_lt[..gt].trim();
+        let tail = &after_lt[gt + 1..];
+        let param_end = tail.find('<').unwrap_or(tail.len());
+        let params = &tail[..param_end];
+
+        let mut is_next = false;
+        let mut has_results = false;
+        for p in params.split(';') {
+            let p = p.trim();
+            let Some((k, v)) = p.split_once('=') else {
+                continue;
+            };
+            let key = k.trim();
+            let val = v.trim().trim_matches('"').trim_end_matches(',').trim();
+            if key.eq_ignore_ascii_case("rel")
+                && val
+                    .split_whitespace()
+                    .any(|tok| tok.eq_ignore_ascii_case("next"))
+            {
+                is_next = true;
+            } else if key.eq_ignore_ascii_case("results") && val.eq_ignore_ascii_case("true") {
+                has_results = true;
+            }
+        }
+
+        if is_next && has_results {
+            if let Ok(parsed) = Url::parse(url_str) {
+                return Some(parsed);
+            }
+            if let Some(b) = base
+                && let Ok(joined) = b.join(url_str)
+            {
+                return Some(joined);
+            }
+        }
+        rest = &tail[param_end..];
+    }
+    None
 }
 
 /// Parse RFC 8288 `Link` header `rel="next"` URL (handles commas inside `<...>` URLs,

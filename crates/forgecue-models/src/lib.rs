@@ -28,8 +28,9 @@ pub use filter::{
     matches_filter_set, matches_free_text,
 };
 pub use forge::{
-    AuthMethod, ForgeCapabilities, ForgeKind, GitHubGraphQlCapabilities, PlatformKind,
-    compute_capabilities, parse_semver_lenient,
+    AuthMethod, CredentialRequirement, ForgeCapabilities, ForgeKind, GitHubGraphQlCapabilities,
+    PlatformKind, ProviderDescriptor, ReadStateOwnership, SourceCategory, compute_capabilities,
+    parse_semver_lenient,
 };
 pub use notification::{
     AccentColor, AccountNotifications, CheckStatus, CheckSummary, IssueField, IssueStatus,

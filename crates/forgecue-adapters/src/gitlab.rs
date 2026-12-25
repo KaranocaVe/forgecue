@@ -529,12 +529,12 @@ impl ForgeAdapter for GitLabAdapter {
             .append_pair("assignee_username", &account.user.login);
         let pat_settings = mk(&["-", "user_settings", "personal_access_tokens"]);
         AccountWebUrls {
-            profile: mk(&[account.user.login.as_str()]),
-            settings: pat_settings.clone(),
-            issues,
-            pull_requests: mk(&["dashboard", "merge_requests"]),
-            notifications: mk(&["dashboard", "todos"]),
-            pat_settings,
+            profile: Some(mk(&[account.user.login.as_str()])),
+            settings: Some(pat_settings.clone()),
+            issues: Some(issues),
+            pull_requests: Some(mk(&["dashboard", "merge_requests"])),
+            notifications: Some(mk(&["dashboard", "todos"])),
+            pat_settings: Some(pat_settings),
         }
     }
 }

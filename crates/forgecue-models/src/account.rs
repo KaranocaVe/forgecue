@@ -24,6 +24,7 @@ impl AccountId {
             AuthMethod::CustomOAuthApp => "custom_oauth",
             AuthMethod::GitHubCli => "gh_cli",
             AuthMethod::PersonalAccessToken => "pat",
+            AuthMethod::None => "public",
         };
         let norm_host = hostname.trim().trim_end_matches('/').to_ascii_lowercase();
         Self(format!(
@@ -141,10 +142,10 @@ impl Account {
         evaluate_scopes(self.forge, self.method, &self.scopes)
     }
 
-    /// Keyring key associated with this account's token (None for GitHub CLI accounts).
+    /// Keyring key associated with this account's token (`None` for GitHub CLI or public accounts).
     pub fn credential_key(&self) -> Option<String> {
         match self.method {
-            AuthMethod::GitHubCli => None,
+            AuthMethod::GitHubCli | AuthMethod::None => None,
             _ => Some(format!("account:{}", self.id.as_str())),
         }
     }
@@ -256,7 +257,7 @@ pub fn evaluate_scopes(
                 missing_recommended: Vec::new(),
             }
         }
-        ForgeKind::Gitea | ForgeKind::Bitbucket => OAuthScopeStatus {
+        _ => OAuthScopeStatus {
             applicable: false,
             has_required: true,
             has_recommended: true,

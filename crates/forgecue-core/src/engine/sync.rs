@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
 use super::CoreEngine;
-use crate::storage::SyncCheckpoint;
+use crate::storage::{LocalWatermark, SyncCheckpoint};
 
 impl CoreEngine {
     /// Synchronize all enrolled accounts concurrently (bounded by `max_concurrent_requests`).
@@ -310,6 +310,22 @@ impl CoreEngine {
                     true
                 };
 
+                // Reconcile local read/dismiss watermarks (for LocalWatermark sources and any
+                // hybrid server sources with local-only items).
+                let aid_wm = account.id.clone();
+                let watermarks = self
+                    .storage
+                    .run(move |s| s.load_local_watermarks(&aid_wm))
+                    .await
+                    .unwrap_or_default();
+                if !watermarks.is_empty() {
+                    notifications = apply_local_watermarks(
+                        notifications,
+                        &watermarks,
+                        cfg.settings.fetch_read_notifications,
+                    );
+                }
+
                 let bucket = AccountNotifications {
                     account_id: account.id.clone(),
                     forge: account.forge,
@@ -459,6 +475,36 @@ impl CoreEngine {
             self.clock.now(),
         );
     }
+}
+
+/// Apply locally persisted read/dismiss watermarks to incoming notifications.
+///
+/// Rules:
+/// - If `dismissed_updated_at >= n.updated_at`: item remains dismissed and is excluded.
+/// - Else if `read_updated_at >= n.updated_at`: item is marked `unread = false` (and excluded
+///   unless `fetch_read_notifications` is enabled).
+/// - Else (`n.updated_at` advanced strictly past both watermarks, or unseen): item surfaces unread!
+pub(crate) fn apply_local_watermarks(
+    notifications: Vec<Notification>,
+    watermarks: &HashMap<String, LocalWatermark>,
+    fetch_read_notifications: bool,
+) -> Vec<Notification> {
+    let mut out = Vec::with_capacity(notifications.len());
+    for mut n in notifications {
+        if let Some(wm) = watermarks.get(&n.id) {
+            if wm.dismissed_updated_at.is_some_and(|d| d >= n.updated_at) {
+                continue;
+            }
+            if wm.read_updated_at.is_some_and(|r| r >= n.updated_at) {
+                n.unread = false;
+                if !fetch_read_notifications {
+                    continue;
+                }
+            }
+        }
+        out.push(n);
+    }
+    out
 }
 
 struct InFlightGuard<'a> {

@@ -145,15 +145,15 @@ impl GitHubAdapter {
             AuthMethod::GitHubCli | AuthMethod::OAuthDeviceFlow => {
                 mk(&["settings", "applications"])
             }
-            AuthMethod::PersonalAccessToken => mk(&["settings", "tokens"]),
+            AuthMethod::PersonalAccessToken | AuthMethod::None => mk(&["settings", "tokens"]),
         };
         AccountWebUrls {
-            profile: mk(&[account.user.login.as_str()]),
-            settings,
-            issues: mk(&["issues"]),
-            pull_requests: mk(&["pulls"]),
-            notifications: mk(&["notifications"]),
-            pat_settings: mk(&["settings", "tokens"]),
+            profile: Some(mk(&[account.user.login.as_str()])),
+            settings: Some(settings),
+            issues: Some(mk(&["issues"])),
+            pull_requests: Some(mk(&["pulls"])),
+            notifications: Some(mk(&["notifications"])),
+            pat_settings: Some(mk(&["settings", "tokens"])),
         }
     }
 }

@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use forgecue_models::{
     Account, AuthMethod, AuthenticatedUser, CoreError, ForgeKind, GitHubCliIdentity, Notification,
-    PlatformKind,
+    PlatformKind, ProviderDescriptor,
 };
 use secrecy::SecretString;
 use tokio_util::sync::CancellationToken;
@@ -16,6 +16,8 @@ use url::Url;
 /// Resolved credential material passed into adapter operations (never logged or persisted).
 #[derive(Clone)]
 pub enum ResolvedAuth {
+    /// Unauthenticated public access (e.g., public Atom/RSS feeds or public ntfy topics).
+    None,
     Token(SecretString),
     Basic {
         username: String,
@@ -29,6 +31,7 @@ pub enum ResolvedAuth {
 impl std::fmt::Debug for ResolvedAuth {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::None => f.write_str("ResolvedAuth::None"),
             Self::Token(_) => f.write_str("ResolvedAuth::Token([REDACTED])"),
             Self::Basic { username, .. } => f
                 .debug_struct("ResolvedAuth::Basic")
@@ -77,14 +80,14 @@ pub struct ListNotificationsOptions {
 /// Output of `list_notifications` supporting HTTP 304 Not Modified conditional responses.
 #[derive(Debug, Clone)]
 pub enum ListNotificationsOutcome {
-    /// Forge returned HTTP 304 Not Modified; existing cached list remains authoritative.
+    /// Source returned HTTP 304 Not Modified; existing cached list remains authoritative.
     NotModified {
         etag: Option<String>,
         last_modified: Option<String>,
         poll_interval_secs: Option<u64>,
         rate_limit_reset_at: Option<DateTime<Utc>>,
     },
-    /// Fresh notification list fetched from forge.
+    /// Fresh notification list fetched from source.
     Fetched {
         notifications: Vec<Notification>,
         etag: Option<String>,
@@ -122,27 +125,45 @@ impl ActionOutcome {
             })
             .collect()
     }
+
+    /// Mark all targeted notification IDs as succeeded.
+    pub fn all_ok(notification_ids: &[String]) -> Vec<Self> {
+        notification_ids
+            .iter()
+            .map(|id| Self {
+                notification_id: id.clone(),
+                result: Ok(()),
+            })
+            .collect()
+    }
 }
 
-/// Standard web UI shortcuts for an enrolled account.
-#[derive(Debug, Clone)]
+/// Standard web UI shortcuts for an enrolled account (fields are optional so non-Git
+/// sources omit inapplicable views like pull requests or issues cleanly).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AccountWebUrls {
-    pub profile: Url,
-    pub settings: Url,
-    pub issues: Url,
-    pub pull_requests: Url,
-    pub notifications: Url,
-    pub pat_settings: Url,
+    pub profile: Option<Url>,
+    pub settings: Option<Url>,
+    pub issues: Option<Url>,
+    pub pull_requests: Option<Url>,
+    pub notifications: Option<Url>,
+    pub pat_settings: Option<Url>,
 }
 
-/// Contract implemented by every Git forge adapter (GitHub, GitLab, Gitea/Forgejo, Bitbucket,
-/// or custom third-party adapters registered via the SDK).
+/// Contract implemented by every notification source adapter (Git forges, code review,
+/// issue trackers, communities, observability queues, push relays, feeds, or custom
+/// third-party adapters registered via the SDK).
 #[async_trait]
 pub trait ForgeAdapter: Send + Sync {
-    /// Canonical forge identifier.
+    /// Canonical provider identifier.
     fn forge_kind(&self) -> ForgeKind;
 
-    /// Validate and normalize an instance hostname/origin.
+    /// Self-describing provider metadata used by SDK, CLI, FFI, and native enrollment UIs.
+    fn descriptor(&self) -> ProviderDescriptor {
+        self.forge_kind().descriptor()
+    }
+
+    /// Validate and normalize an instance hostname, origin, or resource URL.
     fn validate_hostname(&self, hostname: &str) -> Result<String, CoreError>;
 
     /// Validate token syntax (format check only, no network).
@@ -179,7 +200,7 @@ pub trait ForgeAdapter: Send + Sync {
         Ok(notifications)
     }
 
-    /// Mark one or more notifications as read with per-item partial settlement.
+    /// Mark one or more notifications as read by ID with per-item partial settlement.
     async fn mark_as_read(
         &self,
         account: &Account,
@@ -188,7 +209,21 @@ pub trait ForgeAdapter: Send + Sync {
         cancel: &CancellationToken,
     ) -> Vec<ActionOutcome>;
 
-    /// Mark one or more notifications as done (if supported; callers check capabilities or handle fallback).
+    /// Context-aware variant of [`Self::mark_as_read`] carrying full [`Notification`] metadata
+    /// (for adapters such as GitCode that require repository ownership for server-side read calls).
+    /// Defaults to delegating to [`Self::mark_as_read`].
+    async fn mark_notifications_read(
+        &self,
+        account: &Account,
+        auth: &ResolvedAuth,
+        notifications: &[Notification],
+        cancel: &CancellationToken,
+    ) -> Vec<ActionOutcome> {
+        let ids: Vec<String> = notifications.iter().map(|n| n.id.clone()).collect();
+        self.mark_as_read(account, auth, &ids, cancel).await
+    }
+
+    /// Mark one or more notifications as done/archived/resolved by ID.
     async fn mark_as_done(
         &self,
         account: &Account,
@@ -196,6 +231,20 @@ pub trait ForgeAdapter: Send + Sync {
         notification_ids: &[String],
         cancel: &CancellationToken,
     ) -> Vec<ActionOutcome>;
+
+    /// Context-aware variant of [`Self::mark_as_done`] carrying full [`Notification`] metadata
+    /// (for adapters such as Sentry that require organization/region routing metadata).
+    /// Defaults to delegating to [`Self::mark_as_done`].
+    async fn mark_notifications_done(
+        &self,
+        account: &Account,
+        auth: &ResolvedAuth,
+        notifications: &[Notification],
+        cancel: &CancellationToken,
+    ) -> Vec<ActionOutcome> {
+        let ids: Vec<String> = notifications.iter().map(|n| n.id.clone()).collect();
+        self.mark_as_done(account, auth, &ids, cancel).await
+    }
 
     /// Unsubscribe / ignore a notification thread.
     async fn unsubscribe(
@@ -248,12 +297,23 @@ impl AdapterRegistry {
     /// Look up an adapter by `ForgeKind`.
     pub fn get(&self, forge: ForgeKind) -> Result<Arc<dyn ForgeAdapter>, CoreError> {
         self.adapters.get(&forge).cloned().ok_or_else(|| {
-            CoreError::not_found(format!("no adapter registered for forge '{forge}'"))
+            CoreError::not_found(format!("no adapter registered for provider '{forge}'"))
         })
     }
 
-    /// List registered forge kinds.
+    /// List registered provider kinds in canonical display order.
     pub fn registered_forges(&self) -> Vec<ForgeKind> {
-        self.adapters.keys().copied().collect()
+        ForgeKind::ALL
+            .into_iter()
+            .filter(|k| self.adapters.contains_key(k))
+            .collect()
+    }
+
+    /// List self-describing [`ProviderDescriptor`]s for all registered adapters in canonical order.
+    pub fn descriptors(&self) -> Vec<ProviderDescriptor> {
+        self.registered_forges()
+            .into_iter()
+            .filter_map(|k| self.adapters.get(&k).map(|a| a.descriptor()))
+            .collect()
     }
 }

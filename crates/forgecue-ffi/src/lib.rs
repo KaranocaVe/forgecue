@@ -21,8 +21,8 @@ pub use types::{
     FfiAccount, FfiAccountNotifications, FfiAccountWebUrls, FfiActionFailure, FfiBulkActionReport,
     FfiCapabilities, FfiConfigStatus, FfiDeviceFlowPollResult, FfiDeviceFlowSession,
     FfiEngineConfig, FfiFacetCounts, FfiFacetEntry, FfiGhCliAccount, FfiIssueField, FfiLabel,
-    FfiNotification, FfiQueryParams, FfiReaction, FfiRepositoryGroup, FfiReviewer, FfiScopeStatus,
-    FfiStateSnapshot, FfiSyncProgress,
+    FfiNotification, FfiProviderDescriptor, FfiQueryParams, FfiReaction, FfiRepositoryGroup,
+    FfiReviewer, FfiScopeStatus, FfiStateSnapshot, FfiSyncProgress,
 };
 
 uniffi::setup_scaffolding!();
@@ -30,7 +30,7 @@ uniffi::setup_scaffolding!();
 /// Binary FFI contract version (tracked independently from Rust SDK source compatibility).
 #[uniffi::export]
 pub fn ffi_contract_version() -> String {
-    "0.2.0".to_string()
+    "0.3.0".to_string()
 }
 
 #[cfg(test)]

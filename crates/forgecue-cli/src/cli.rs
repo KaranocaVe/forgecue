@@ -90,6 +90,20 @@ pub(crate) enum CliForge {
     Gitlab,
     Gitea,
     Bitbucket,
+    #[value(name = "bitbucket-dc", alias = "bitbucket_dc", alias = "bbdc")]
+    BitbucketDc,
+    Gitee,
+    Gitcode,
+    #[value(name = "huggingface", alias = "hf")]
+    Huggingface,
+    Gerrit,
+    Linear,
+    Discourse,
+    Sentry,
+    Gotify,
+    Ntfy,
+    #[value(name = "feed", alias = "rss", alias = "atom")]
+    Feed,
 }
 
 impl From<CliForge> for ForgeKind {
@@ -99,31 +113,47 @@ impl From<CliForge> for ForgeKind {
             CliForge::Gitlab => Self::GitLab,
             CliForge::Gitea => Self::Gitea,
             CliForge::Bitbucket => Self::Bitbucket,
+            CliForge::BitbucketDc => Self::BitbucketDataCenter,
+            CliForge::Gitee => Self::Gitee,
+            CliForge::Gitcode => Self::GitCode,
+            CliForge::Huggingface => Self::HuggingFace,
+            CliForge::Gerrit => Self::Gerrit,
+            CliForge::Linear => Self::Linear,
+            CliForge::Discourse => Self::Discourse,
+            CliForge::Sentry => Self::Sentry,
+            CliForge::Gotify => Self::Gotify,
+            CliForge::Ntfy => Self::Ntfy,
+            CliForge::Feed => Self::Feed,
         }
     }
 }
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum AccountsCmd {
+    /// List all supported notification source providers and their capabilities.
+    Providers,
     /// List enrolled accounts.
     List,
-    /// Enroll a new account via PAT, Atlassian API Token, or GitHub CLI.
+    /// Enroll a new account via PAT, Basic Auth, GitHub CLI, or public (unauthenticated) access.
     Add {
-        /// Forge type.
+        /// Source provider type.
         #[arg(long, value_enum)]
         forge: CliForge,
-        /// Instance hostname or origin (defaults to cloud host for github/gitlab/bitbucket).
+        /// Instance hostname, base URL, or feed/topic URL (defaults to cloud host where applicable).
         #[arg(long)]
         hostname: Option<String>,
-        /// Access token (prefer `--token-stdin` or `FORGECUE_TOKEN` env var to avoid shell history).
-        #[arg(long, env = "FORGECUE_TOKEN", conflicts_with_all = ["token_stdin", "github_cli"])]
+        /// Access token / API key (prefer `--token-stdin` or `FORGECUE_TOKEN` env var to avoid shell history).
+        #[arg(long, env = "FORGECUE_TOKEN", conflicts_with_all = ["token_stdin", "github_cli", "public"])]
         token: Option<String>,
         /// Read access token from standard input.
-        #[arg(long, conflicts_with_all = ["token", "github_cli"])]
+        #[arg(long, conflicts_with_all = ["token", "github_cli", "public"])]
         token_stdin: bool,
-        /// Email/username for Bitbucket Cloud Atlassian API Token.
+        /// Username/email (required for Bitbucket Cloud; optional for Gerrit, Discourse, Bitbucket DC, ntfy, Feed).
         #[arg(long, conflicts_with = "github_cli")]
         username: Option<String>,
+        /// Enroll a public unauthenticated source (supported for Atom/RSS feeds and public ntfy topics).
+        #[arg(long, conflicts_with_all = ["token", "token_stdin", "github_cli"])]
+        public: bool,
         /// Authenticate via installed GitHub CLI (`gh`) instead of storing a PAT.
         #[arg(long)]
         github_cli: bool,

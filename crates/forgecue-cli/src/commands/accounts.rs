@@ -2,7 +2,10 @@
 
 use std::process::ExitCode;
 
-use forgecue::{AccountId, CancellationToken, Engine, ForgeCueError, ForgeKind, GitHubCliIdentity};
+use forgecue::{
+    AccountId, CancellationToken, CredentialRequirement, Engine, ForgeCueError, ForgeKind,
+    GitHubCliIdentity,
+};
 
 use crate::cli::AccountsCmd;
 use crate::output::{print_json, read_token_securely};
@@ -15,6 +18,26 @@ pub(super) async fn handle(
     cancel: &CancellationToken,
 ) -> Result<ExitCode, ForgeCueError> {
     match action {
+        AccountsCmd::Providers => {
+            let providers = engine.capabilities().providers();
+            if as_json {
+                print_json(&providers)?;
+            } else {
+                for p in providers {
+                    println!(
+                        "{:<14} | {:<22} | {:<14} | {:<15} | {}",
+                        p.id,
+                        p.display_name,
+                        p.category.as_str(),
+                        p.read_state_ownership.as_str(),
+                        p.default_hostname
+                            .as_deref()
+                            .unwrap_or(&p.hostname_placeholder),
+                    );
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         AccountsCmd::List => {
             let accounts = engine.accounts().list();
             if as_json {
@@ -42,6 +65,7 @@ pub(super) async fn handle(
             token,
             token_stdin,
             username,
+            public,
             github_cli,
             cli_login,
         } => {
@@ -65,6 +89,16 @@ pub(super) async fn handle(
                 engine
                     .accounts()
                     .add_github_cli(&host, identity, Some(cancel))
+                    .await?
+            } else if public
+                || (forge_kind.credential_requirement() == CredentialRequirement::Optional
+                    && token.is_none()
+                    && !token_stdin
+                    && non_interactive)
+            {
+                engine
+                    .accounts()
+                    .add_public(forge_kind, &host, Some(cancel))
                     .await?
             } else {
                 let secret = read_token_securely(token, token_stdin, non_interactive).await?;

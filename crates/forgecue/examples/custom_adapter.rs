@@ -140,12 +140,12 @@ impl ForgeAdapter for DemoCustomAdapter {
 
     fn account_web_urls(&self, _account: &Account) -> AccountWebUrls {
         AccountWebUrls {
-            profile: self.base_url.clone(),
-            settings: self.base_url.clone(),
-            issues: self.base_url.clone(),
-            pull_requests: self.base_url.clone(),
-            notifications: self.base_url.clone(),
-            pat_settings: self.base_url.clone(),
+            profile: Some(self.base_url.clone()),
+            settings: Some(self.base_url.clone()),
+            issues: Some(self.base_url.clone()),
+            pull_requests: Some(self.base_url.clone()),
+            notifications: Some(self.base_url.clone()),
+            pat_settings: Some(self.base_url.clone()),
         }
     }
 }

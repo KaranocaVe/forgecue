@@ -65,20 +65,24 @@ pub struct NotificationUser {
     pub user_type: UserType,
 }
 
-/// All 16 notification reasons from Gitify v8.4.0 plus `Unknown` forward compatibility.
+/// Notification reasons covering GitHub/Gitify plus multi-source engineering inboxes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum NotificationReason {
     AgentSessionFinished,
+    Alert,
     ApprovalRequested,
     Assign,
+    AttentionRequested,
     Author,
+    Broadcast,
     CiActivity,
     Comment,
     Invitation,
     Manual,
     MemberFeatureRequested,
     Mention,
+    Reply,
     ReviewRequested,
     SecurityAdvisoryCredit,
     SecurityAlert,
@@ -94,15 +98,19 @@ impl NotificationReason {
     pub fn from_code(code: &str) -> Self {
         match code.trim().to_ascii_lowercase().as_str() {
             "agent_session_finished" => Self::AgentSessionFinished,
+            "alert" => Self::Alert,
             "approval_requested" => Self::ApprovalRequested,
             "assign" => Self::Assign,
+            "attention_requested" => Self::AttentionRequested,
             "author" => Self::Author,
+            "broadcast" => Self::Broadcast,
             "ci_activity" => Self::CiActivity,
             "comment" => Self::Comment,
             "invitation" => Self::Invitation,
             "manual" => Self::Manual,
             "member_feature_requested" => Self::MemberFeatureRequested,
             "mention" => Self::Mention,
+            "reply" => Self::Reply,
             "review_requested" => Self::ReviewRequested,
             "security_advisory_credit" => Self::SecurityAdvisoryCredit,
             "security_alert" => Self::SecurityAlert,
@@ -116,15 +124,19 @@ impl NotificationReason {
     pub const fn as_code(self) -> &'static str {
         match self {
             Self::AgentSessionFinished => "agent_session_finished",
+            Self::Alert => "alert",
             Self::ApprovalRequested => "approval_requested",
             Self::Assign => "assign",
+            Self::AttentionRequested => "attention_requested",
             Self::Author => "author",
+            Self::Broadcast => "broadcast",
             Self::CiActivity => "ci_activity",
             Self::Comment => "comment",
             Self::Invitation => "invitation",
             Self::Manual => "manual",
             Self::MemberFeatureRequested => "member_feature_requested",
             Self::Mention => "mention",
+            Self::Reply => "reply",
             Self::ReviewRequested => "review_requested",
             Self::SecurityAdvisoryCredit => "security_advisory_credit",
             Self::SecurityAlert => "security_alert",
@@ -142,22 +154,30 @@ impl fmt::Display for NotificationReason {
     }
 }
 
-/// All 14 subject types supported in Gitify v8.4.0 plus forward-compatible `Other`.
+/// Unified notification subject types across Git forges, code review, trackers,
+/// developer communities, observability alerts, push relays, and feeds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub enum SubjectType {
     AgentSessionThread,
+    Alert,
     BitbucketNotification,
+    ChangeList,
     CheckSuite,
     Commit,
     Discussion,
+    FeedEntry,
     GitLabTodo,
     Issue,
+    Message,
+    ProjectUpdate,
     PullRequest,
     Release,
     RepositoryAdvisory,
     RepositoryDependabotAlertsThread,
     RepositoryInvitation,
     RepositoryVulnerabilityAlert,
+    Task,
+    Topic,
     WorkflowRun,
     #[serde(other)]
     Other,
@@ -167,18 +187,25 @@ impl SubjectType {
     pub fn from_forge_str(raw: &str) -> Self {
         match raw.trim() {
             "AgentSessionThread" => Self::AgentSessionThread,
+            "Alert" => Self::Alert,
             "BitbucketNotification" => Self::BitbucketNotification,
+            "ChangeList" | "Change" => Self::ChangeList,
             "CheckSuite" => Self::CheckSuite,
             "Commit" => Self::Commit,
             "Discussion" => Self::Discussion,
+            "FeedEntry" => Self::FeedEntry,
             "GitLabTodo" => Self::GitLabTodo,
             "Issue" => Self::Issue,
+            "Message" => Self::Message,
+            "ProjectUpdate" => Self::ProjectUpdate,
             "PullRequest" | "Pull" | "MergeRequest" => Self::PullRequest,
             "Release" => Self::Release,
             "RepositoryAdvisory" => Self::RepositoryAdvisory,
             "RepositoryDependabotAlertsThread" => Self::RepositoryDependabotAlertsThread,
             "RepositoryInvitation" => Self::RepositoryInvitation,
             "RepositoryVulnerabilityAlert" => Self::RepositoryVulnerabilityAlert,
+            "Task" => Self::Task,
+            "Topic" => Self::Topic,
             "WorkflowRun" => Self::WorkflowRun,
             _ => Self::Other,
         }
@@ -187,18 +214,25 @@ impl SubjectType {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::AgentSessionThread => "AgentSessionThread",
+            Self::Alert => "Alert",
             Self::BitbucketNotification => "BitbucketNotification",
+            Self::ChangeList => "ChangeList",
             Self::CheckSuite => "CheckSuite",
             Self::Commit => "Commit",
             Self::Discussion => "Discussion",
+            Self::FeedEntry => "FeedEntry",
             Self::GitLabTodo => "GitLabTodo",
             Self::Issue => "Issue",
+            Self::Message => "Message",
+            Self::ProjectUpdate => "ProjectUpdate",
             Self::PullRequest => "PullRequest",
             Self::Release => "Release",
             Self::RepositoryAdvisory => "RepositoryAdvisory",
             Self::RepositoryDependabotAlertsThread => "RepositoryDependabotAlertsThread",
             Self::RepositoryInvitation => "RepositoryInvitation",
             Self::RepositoryVulnerabilityAlert => "RepositoryVulnerabilityAlert",
+            Self::Task => "Task",
+            Self::Topic => "Topic",
             Self::WorkflowRun => "WorkflowRun",
             Self::Other => "Other",
         }
@@ -445,6 +479,9 @@ pub struct Subject {
     pub latest_comment_api_url: Option<Url>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub html_url: Option<Url>,
+    /// Explicit human-readable key for non-numeric identifiers (e.g., Linear `"ENG-142"`, Sentry `"API-42"`, Gerrit `"CL 1756"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub number: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -519,6 +556,7 @@ impl Subject {
             api_url,
             latest_comment_api_url,
             html_url: None,
+            key: None,
             number: None,
             tag_name: None,
             commit_sha: None,
@@ -549,9 +587,18 @@ impl Subject {
         }
     }
 
-    /// Reference identifier formatted consistently (`#123` / `!123` on GitLab MR, tag, or 7-char SHA).
+    /// Reference identifier formatted consistently (`ENG-142`, `#123`, `!123` on GitLab MR,
+    /// `CL 1756` on Gerrit, tag, or 7-char SHA).
     pub fn identifier(&self, forge: ForgeKind) -> Option<String> {
+        if let Some(key) = &self.key
+            && !key.is_empty()
+        {
+            return Some(key.clone());
+        }
         if let Some(num) = self.number {
+            if forge == ForgeKind::Gerrit {
+                return Some(format!("CL {num}"));
+            }
             let prefix =
                 if forge == ForgeKind::GitLab && self.subject_type == SubjectType::PullRequest {
                     '!'
@@ -611,7 +658,8 @@ impl Notification {
             SubjectType::Issue => "/issues",
             SubjectType::PullRequest => match self.forge {
                 ForgeKind::GitLab => "/-/merge_requests",
-                ForgeKind::Bitbucket => "/pull-requests",
+                ForgeKind::Bitbucket | ForgeKind::BitbucketDataCenter => "/pull-requests",
+                ForgeKind::HuggingFace => "/discussions",
                 _ => "/pulls",
             },
             SubjectType::Discussion => "/discussions",

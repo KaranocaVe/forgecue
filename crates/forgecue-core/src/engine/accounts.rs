@@ -7,8 +7,8 @@ use forgecue_adapters::{
     DeviceFlowSession, GitHubScopePreset, ResolvedAuth, poll_device_flow_once, start_device_flow,
 };
 use forgecue_models::{
-    Account, AccountId, AuthMethod, CoreError, ErrorKind, ForgeCapabilities, ForgeKind,
-    GitHubCliIdentity,
+    Account, AccountId, AuthMethod, CoreError, CredentialRequirement, ErrorKind, ForgeCapabilities,
+    ForgeKind, GitHubCliIdentity, ProviderDescriptor,
 };
 use secrecy::{ExposeSecret, SecretString};
 use tokio_util::sync::CancellationToken;
@@ -46,6 +46,10 @@ impl CoreEngine {
         Ok(acct.capabilities())
     }
 
+    pub fn providers(&self) -> Vec<ProviderDescriptor> {
+        self.registry.descriptors()
+    }
+
     pub fn account_web_urls(&self, account_id: &AccountId) -> Result<AccountWebUrls, CoreError> {
         let acct = self
             .state
@@ -55,7 +59,8 @@ impl CoreEngine {
         Ok(adapter.account_web_urls(&acct))
     }
 
-    /// Enroll or re-authenticate an account via Personal Access Token (or Atlassian API Token).
+    /// Enroll or re-authenticate an account via token, Basic Auth, or public (no-auth) access
+    /// according to the provider's [`CredentialRequirement`].
     pub async fn add_account_pat(
         &self,
         forge: ForgeKind,
@@ -67,7 +72,8 @@ impl CoreEngine {
         self.ensure_not_shut_down()?;
         let adapter = self.registry.get(forge)?;
         let norm_host = adapter.validate_hostname(hostname)?;
-        adapter.validate_token(token.expose_secret())?;
+        let req_mode = adapter.descriptor().credential_requirement;
+        let token_non_empty = !token.expose_secret().trim().is_empty();
 
         let trimmed_username = username
             .as_deref()
@@ -75,16 +81,60 @@ impl CoreEngine {
             .filter(|s| !s.is_empty())
             .map(ToString::to_string);
 
-        let auth = if forge == ForgeKind::Bitbucket {
-            let email = trimmed_username.clone().ok_or_else(|| {
-                CoreError::validation("Bitbucket Cloud requires an Atlassian email address")
-            })?;
-            ResolvedAuth::Basic {
-                username: email,
-                token: token.clone(),
+        let (method, auth, secret_to_store) = match req_mode {
+            CredentialRequirement::BasicRequired => {
+                adapter.validate_token(token.expose_secret())?;
+                let user = trimmed_username.clone().ok_or_else(|| {
+                    CoreError::validation(format!(
+                        "{} requires a username/email address",
+                        forge.display_name()
+                    ))
+                })?;
+                (
+                    AuthMethod::PersonalAccessToken,
+                    ResolvedAuth::Basic {
+                        username: user,
+                        token: token.clone(),
+                    },
+                    Some(token),
+                )
             }
-        } else {
-            ResolvedAuth::Token(token.clone())
+            CredentialRequirement::TokenRequired => {
+                adapter.validate_token(token.expose_secret())?;
+                (
+                    AuthMethod::PersonalAccessToken,
+                    ResolvedAuth::Token(token.clone()),
+                    Some(token),
+                )
+            }
+            CredentialRequirement::TokenWithOptionalUsername => {
+                adapter.validate_token(token.expose_secret())?;
+                let resolved = if let Some(user) = trimmed_username.clone() {
+                    ResolvedAuth::Basic {
+                        username: user,
+                        token: token.clone(),
+                    }
+                } else {
+                    ResolvedAuth::Token(token.clone())
+                };
+                (AuthMethod::PersonalAccessToken, resolved, Some(token))
+            }
+            CredentialRequirement::Optional => {
+                if token_non_empty {
+                    adapter.validate_token(token.expose_secret())?;
+                    let resolved = if let Some(user) = trimmed_username.clone() {
+                        ResolvedAuth::Basic {
+                            username: user,
+                            token: token.clone(),
+                        }
+                    } else {
+                        ResolvedAuth::Token(token.clone())
+                    };
+                    (AuthMethod::PersonalAccessToken, resolved, Some(token))
+                } else {
+                    (AuthMethod::None, ResolvedAuth::None, None)
+                }
+            }
         };
 
         let c = self.scoped_cancel(cancel);
@@ -93,7 +143,7 @@ impl CoreEngine {
                 &AuthVerifyRequest {
                     forge,
                     hostname: norm_host.clone(),
-                    method: AuthMethod::PersonalAccessToken,
+                    method,
                     auth,
                     client_id: None,
                 },
@@ -104,12 +154,36 @@ impl CoreEngine {
         self.persist_enrolled_account(EnrollAccountParams {
             forge,
             hostname: norm_host,
-            method: AuthMethod::PersonalAccessToken,
+            method,
             info,
-            secret_token: Some(token),
+            secret_token: secret_to_store,
             client_id: None,
             username: trimmed_username,
         })
+        .await
+    }
+
+    /// Enroll a public (unauthenticated) source account such as an Atom/RSS feed or public ntfy topic.
+    pub async fn add_account_public(
+        &self,
+        forge: ForgeKind,
+        hostname: &str,
+        cancel: Option<&CancellationToken>,
+    ) -> Result<Account, CoreError> {
+        let adapter = self.registry.get(forge)?;
+        if adapter.descriptor().credential_requirement != CredentialRequirement::Optional {
+            return Err(CoreError::validation(format!(
+                "{} requires authentication credentials",
+                forge.display_name()
+            )));
+        }
+        self.add_account_pat(
+            forge,
+            hostname,
+            SecretString::from(String::new()),
+            None,
+            cancel,
+        )
         .await
     }
 
@@ -361,6 +435,9 @@ impl CoreEngine {
                 identity: account.cli_identity.clone(),
             });
         }
+        if account.method == AuthMethod::None {
+            return Ok(ResolvedAuth::None);
+        }
         let key = account
             .credential_key()
             .ok_or_else(|| CoreError::new(ErrorKind::BadCredentials, "missing credential key"))?;
@@ -370,7 +447,13 @@ impl CoreEngine {
                 "stored credential not found; sign in again",
             )
         })?;
-        if account.forge == ForgeKind::Bitbucket {
+        let needs_basic = account.forge.credential_requirement()
+            == CredentialRequirement::BasicRequired
+            || account
+                .username
+                .as_deref()
+                .is_some_and(|u| !u.trim().is_empty());
+        if needs_basic {
             Ok(ResolvedAuth::Basic {
                 username: account.username.clone().unwrap_or_default(),
                 token: secret,

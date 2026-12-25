@@ -3,8 +3,9 @@
 use forgecue::{
     Account, AccountNotifications, ActionFailure, ActionReport, CheckStatus, ConfigStatus,
     EngineStateSnapshot, FilterFacetCounts, ForgeCapabilities, InboxStatus, IssueStatusKind,
-    Notification, NotificationActionKind, OAuthScopeStatus, ReactionContent, RepositoryGroup,
-    ReviewDecision, ReviewRequestType, ReviewState, SubjectState, SyncProgress, UserType,
+    Notification, NotificationActionKind, OAuthScopeStatus, ProviderDescriptor, ReactionContent,
+    RepositoryGroup, ReviewDecision, ReviewRequestType, ReviewState, SubjectState, SyncProgress,
+    UserType,
 };
 
 use crate::error::FfiErrorInfo;
@@ -41,7 +42,47 @@ impl From<&ConfigStatus> for FfiConfigStatus {
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiProviderDescriptor {
+    pub id: String,
+    pub display_name: String,
+    pub category: String,
+    pub category_display_name: String,
+    pub read_state_ownership: String,
+    pub credential_requirement: String,
+    pub default_hostname: Option<String>,
+    pub hostname_placeholder: String,
+    pub hostname_editable: bool,
+    pub supports_device_flow: bool,
+    pub supports_cli_auth: bool,
+    pub supports_mark_as_done: bool,
+    pub supports_unsubscribe: bool,
+    pub identifier_prefix: Option<String>,
+}
+
+impl From<&ProviderDescriptor> for FfiProviderDescriptor {
+    fn from(d: &ProviderDescriptor) -> Self {
+        Self {
+            id: d.id.clone(),
+            display_name: d.display_name.clone(),
+            category: d.category.as_str().to_string(),
+            category_display_name: d.category.display_name().to_string(),
+            read_state_ownership: d.read_state_ownership.as_str().to_string(),
+            credential_requirement: d.credential_requirement.as_str().to_string(),
+            default_hostname: d.default_hostname.clone(),
+            hostname_placeholder: d.hostname_placeholder.clone(),
+            hostname_editable: d.hostname_editable,
+            supports_device_flow: d.supports_device_flow,
+            supports_cli_auth: d.supports_cli_auth,
+            supports_mark_as_done: d.supports_mark_as_done,
+            supports_unsubscribe: d.supports_unsubscribe,
+            identifier_prefix: d.identifier_prefix.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiCapabilities {
+    pub read_state_ownership: String,
     pub mark_as_done: bool,
     pub unsubscribe_thread: bool,
     pub detailed_enrichment: bool,
@@ -54,6 +95,7 @@ pub struct FfiCapabilities {
 impl From<ForgeCapabilities> for FfiCapabilities {
     fn from(c: ForgeCapabilities) -> Self {
         Self {
+            read_state_ownership: c.read_state_ownership.as_str().to_string(),
             mark_as_done: c.mark_as_done,
             unsubscribe_thread: c.unsubscribe_thread,
             detailed_enrichment: c.detailed_enrichment,
@@ -94,12 +136,12 @@ impl From<OAuthScopeStatus> for FfiScopeStatus {
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiAccountWebUrls {
-    pub profile: String,
-    pub settings: String,
-    pub issues: String,
-    pub pull_requests: String,
-    pub notifications: String,
-    pub pat_settings: String,
+    pub profile: Option<String>,
+    pub settings: Option<String>,
+    pub issues: Option<String>,
+    pub pull_requests: Option<String>,
+    pub notifications: Option<String>,
+    pub pat_settings: Option<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]

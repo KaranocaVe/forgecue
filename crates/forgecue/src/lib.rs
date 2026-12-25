@@ -81,19 +81,20 @@ pub use forgecue_core::{
 pub use forgecue_models::{
     AccentColor, Account, AccountId, AccountNotifications, ActionFailure, AuthMethod,
     AuthenticatedUser, AutomaticUpdates, CONFIG_SCHEMA_VERSION, CheckStatus, CheckSummary,
-    ConfigStatus, CoreError as ForgeCueError, CrossPlatformSettings, DEFAULT_FETCH_INTERVAL_MS,
-    DOMAIN_SCHEMA_VERSION, DesignLanguage, EngineStateSnapshot, ErrorInfo, ErrorKind,
-    EventStreamItem, FETCH_INTERVAL_STEP_MS, FilterFacetCounts, FilterSet, ForgeCapabilities,
-    ForgeCueConfig, ForgeKind, GitHubCliIdentity, GitHubGraphQlCapabilities, GroupBy,
-    InboxCategory, InboxStatus, IssueField, IssueStatus, IssueStatusKind, IssueType, Label,
-    Language, LinkedIssue, MAX_CONFIG_FILE_BYTES, MAX_FETCH_INTERVAL_MS, MIN_FETCH_INTERVAL_MS,
-    Milestone, Notification, NotificationActionKind, NotificationQuery, NotificationReason,
-    NotificationUser, OAuthScopeStatus, OpenPreference, ParentIssue, PlatformKind,
-    PlatformSettings, PortableFilters, PullRequestReviewer, ReactionContent, ReactionGroup,
-    Repository, RepositoryGroup, RepositoryOwner, ReviewDecision, ReviewRequestFilter,
-    ReviewRequestType, ReviewState, SearchQualifier, SearchToken, SortOrder, StateEvent,
-    StateFilter, SubIssueProgress, Subject, SubjectState, SubjectType, SyncProgress, Theme,
-    TrayIconAppearance, UiPreferences, UserType, UserTypeFilter,
+    ConfigStatus, CoreError as ForgeCueError, CredentialRequirement, CrossPlatformSettings,
+    DEFAULT_FETCH_INTERVAL_MS, DOMAIN_SCHEMA_VERSION, DesignLanguage, EngineStateSnapshot,
+    ErrorInfo, ErrorKind, EventStreamItem, FETCH_INTERVAL_STEP_MS, FilterFacetCounts, FilterSet,
+    ForgeCapabilities, ForgeCueConfig, ForgeKind, GitHubCliIdentity, GitHubGraphQlCapabilities,
+    GroupBy, InboxCategory, InboxStatus, IssueField, IssueStatus, IssueStatusKind, IssueType,
+    Label, Language, LinkedIssue, MAX_CONFIG_FILE_BYTES, MAX_FETCH_INTERVAL_MS,
+    MIN_FETCH_INTERVAL_MS, Milestone, Notification, NotificationActionKind, NotificationQuery,
+    NotificationReason, NotificationUser, OAuthScopeStatus, OpenPreference, ParentIssue,
+    PlatformKind, PlatformSettings, PortableFilters, ProviderDescriptor, PullRequestReviewer,
+    ReactionContent, ReactionGroup, ReadStateOwnership, Repository, RepositoryGroup,
+    RepositoryOwner, ReviewDecision, ReviewRequestFilter, ReviewRequestType, ReviewState,
+    SearchQualifier, SearchToken, SortOrder, SourceCategory, StateEvent, StateFilter,
+    SubIssueProgress, Subject, SubjectState, SubjectType, SyncProgress, Theme, TrayIconAppearance,
+    UiPreferences, UserType, UserTypeFilter,
 };
 pub use forgecue_platform::{
     AppPaths as EnginePaths, AtomicNetworkMonitor, Clock, CredentialStore,
@@ -402,7 +403,7 @@ impl AccountsApi<'_> {
         self.inner.get_account(account_id)
     }
 
-    /// Enroll or re-authenticate an account using a Personal Access Token (or Atlassian API Token).
+    /// Enroll or re-authenticate an account using a token, Basic Auth, or empty token for public sources.
     pub async fn add_personal_access_token(
         &self,
         forge: ForgeKind,
@@ -414,6 +415,16 @@ impl AccountsApi<'_> {
         self.inner
             .add_account_pat(forge, hostname, token, username, cancel)
             .await
+    }
+
+    /// Enroll a public (unauthenticated) source such as an Atom/RSS feed or public ntfy topic.
+    pub async fn add_public(
+        &self,
+        forge: ForgeKind,
+        hostname: &str,
+        cancel: Option<&CancellationToken>,
+    ) -> Result<Account, ForgeCueError> {
+        self.inner.add_account_public(forge, hostname, cancel).await
     }
 
     /// Begin GitHub OAuth Device Flow using a caller-configured OAuth App Client ID.
@@ -741,6 +752,12 @@ pub struct CapabilitiesApi<'a> {
 }
 
 impl CapabilitiesApi<'_> {
+    /// List self-describing [`ProviderDescriptor`]s for all registered notification source adapters.
+    #[must_use]
+    pub fn providers(&self) -> Vec<ProviderDescriptor> {
+        self.inner.providers()
+    }
+
     /// Discover supported notification & enrichment capabilities for an enrolled account.
     pub fn for_account(&self, account_id: &AccountId) -> Result<ForgeCapabilities, ForgeCueError> {
         self.inner.account_capabilities(account_id)

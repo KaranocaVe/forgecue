@@ -535,12 +535,16 @@ impl ForgeAdapter for BitbucketAdapter {
 
     fn account_web_urls(&self, _account: &Account) -> AccountWebUrls {
         AccountWebUrls {
-            profile: static_url("https://bitbucket.org/dashboard/overview"),
-            settings: static_url("https://id.atlassian.com/manage-profile/security/api-tokens"),
-            issues: static_url("https://bitbucket.org/dashboard/overview"),
-            pull_requests: static_url("https://bitbucket.org/dashboard/overview"),
-            notifications: static_url("https://bitbucket.org"),
-            pat_settings: static_url("https://id.atlassian.com/manage-profile/security/api-tokens"),
+            profile: Some(static_url("https://bitbucket.org/dashboard/overview")),
+            settings: Some(static_url(
+                "https://id.atlassian.com/manage-profile/security/api-tokens",
+            )),
+            issues: Some(static_url("https://bitbucket.org/dashboard/overview")),
+            pull_requests: Some(static_url("https://bitbucket.org/dashboard/overview")),
+            notifications: Some(static_url("https://bitbucket.org")),
+            pat_settings: Some(static_url(
+                "https://id.atlassian.com/manage-profile/security/api-tokens",
+            )),
         }
     }
 }

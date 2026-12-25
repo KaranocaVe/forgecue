@@ -7,7 +7,7 @@ use rusqlite::{Connection, TransactionBehavior, params};
 use super::map_sql_err;
 
 /// Latest embedded SQLite schema version.
-pub const LATEST_DB_SCHEMA_VERSION: u32 = 3;
+pub const LATEST_DB_SCHEMA_VERSION: u32 = 4;
 
 pub(super) fn current_schema_version(conn: &Connection) -> Result<u32, CoreError> {
     let has_table: bool = conn
@@ -55,6 +55,9 @@ pub(super) fn run_migrations(conn: &mut Connection) -> Result<(), CoreError> {
     }
     if current < 3 {
         apply_step(conn, 3, MIGRATION_V3)?;
+    }
+    if current < 4 {
+        apply_step(conn, 4, MIGRATION_V4)?;
     }
 
     Ok(())
@@ -143,4 +146,19 @@ INSERT OR IGNORE INTO local_account_filters_v3 (account_id)
 
 DROP TABLE local_account_filters;
 ALTER TABLE local_account_filters_v3 RENAME TO local_account_filters;
+";
+
+const MIGRATION_V4: &str = r"
+CREATE TABLE local_watermarks (
+    account_id TEXT NOT NULL,
+    notification_id TEXT NOT NULL,
+    read_updated_at TEXT,
+    dismissed_updated_at TEXT,
+    recorded_at TEXT NOT NULL,
+    PRIMARY KEY (account_id, notification_id),
+    FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_local_watermarks_account_recorded
+    ON local_watermarks (account_id, recorded_at DESC);
 ";
