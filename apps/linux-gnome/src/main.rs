@@ -182,6 +182,7 @@ fn register_app_actions_and_accels(app: &adw::Application) {
     app.set_accels_for_action("app.quit", &["<Primary>q"]);
     app.set_accels_for_action("win.refresh", &["<Primary>r"]);
     app.set_accels_for_action("win.search", &["<Primary>f"]);
+    app.set_accels_for_action("win.toggle-sidebar", &["F9"]);
     app.set_accels_for_action("win.preferences", &["<Primary>comma"]);
     app.set_accels_for_action("win.shortcuts", &["<Primary>question"]);
 }

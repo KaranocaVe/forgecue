@@ -1,28 +1,36 @@
 //! Inbox list pane (`adw::NavigationPage` + `adw::ToolbarView` + virtualized `gtk4::ListView`).
 //!
-//! Features:
-//! - `adw::HeaderBar` with `adw::WindowTitle`, sidebar toggle button (visible when collapsed),
-//!   Search toggle (`Ctrl+F`), Refresh (`Ctrl+R`), and View Options popover (Group By, Sort Order,
-//!   Show Read, Mark All Read / Mark All Done).
-//! - Collapsible `gtk4::SearchBar` + `gtk4::SearchEntry`.
-//! - `adw::Banner` for offline, partial sync failures, SSO required, or configuration errors.
-//! - `gtk4::Stack` switching cleanly between `adw::StatusPage` (loading/onboarding/empty) and a
-//!   virtualized `gtk4::ListView` (`SignalListItemFactory`) with group headers + rich notification rows.
+//! GNOME 48 editorial design:
+//! - Transparent `.navigation-sidebar` `gtk4::ListView` natively inheriting Libadwaita's
+//!   `--secondary-sidebar-bg-color` for silky 3-tone gradation.
+//! - Concise headerbar subtitle (`"6 unread"`), `.inline` `gtk4::SearchBar`, `adw::Spinner`
+//!   during active sync, and flat View Options popover.
+//! - Quiet group headers (provider icon + title + dim count, hover-reveal quick check, right-click
+//!   context menu) with zero truncation at `420px` narrow width.
+//! - Editorial 2-line notification rows with zero permanent `...` kebab buttons, deduplicated
+//!   metadata in Repository grouping, at most 1 high-signal `.fc-tag` (zero tags on routine rows),
+//!   hover-reveal quick action, and full capability-aware right-click context popover.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use chrono::Utc;
-use forgecue::{DoneSemantics, GroupBy, InboxStatus, Notification, SortOrder, Urgency};
+use forgecue::{
+    AccountId, DoneSemantics, GroupBy, InboxStatus, Notification, NotificationReason, SortOrder,
+    Urgency,
+};
+use gtk4::gdk;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
 use crate::i18n::{self, tr};
 use crate::icons;
-use crate::model::{InboxRow, flatten_groups};
+use crate::model::{GroupHeaderData, InboxRow, flatten_groups};
 use crate::state::AppController;
-use crate::views::{confirm_destructive_delete, make_pill, state_pill_class, subject_icon_class};
+use crate::views::{
+    clean_container_label, confirm_destructive_delete, make_tag, subject_icon_class,
+};
 
 /// Inbox list view handle returned to the main window shell.
 pub struct InboxListView {
@@ -47,10 +55,10 @@ impl InboxListView {
         let window_title = adw::WindowTitle::new(tr("All", "全部"), "");
         header.set_title_widget(Some(&window_title));
 
-        // Sidebar toggle button: visible only when outer OverlaySplitView collapses (< 1000sp).
+        // Sidebar toggle button: visible only when outer OverlaySplitView collapses (< 980sp).
         let sidebar_btn = gtk4::ToggleButton::builder()
             .icon_name("fc-sidebar-symbolic")
-            .tooltip_text(tr("Toggle Sidebar", "切换侧边栏"))
+            .tooltip_text(tr("Toggle Sidebar (F9)", "切换侧边栏 (F9)"))
             .visible(outer_split.is_collapsed())
             .build();
         outer_split
@@ -71,20 +79,29 @@ impl InboxListView {
             .build();
         header.pack_start(&search_btn);
 
-        // View Options popover menu button.
+        // View Options popover menu button (crisp lightweight sliders matching Search & Refresh).
         let options_popover = build_view_options_popover(controller.clone());
         let options_btn = gtk4::MenuButton::builder()
-            .icon_name("fc-filter-symbolic")
+            .icon_name("fc-sliders-symbolic")
             .tooltip_text(tr("View Options", "视图选项"))
             .popover(&options_popover)
             .build();
         header.pack_end(&options_btn);
 
-        // Refresh button.
+        // Refresh button (swaps between symbolic refresh icon and `adw::Spinner` while syncing).
+        let refresh_stack = gtk4::Stack::new();
+        let refresh_icon = gtk4::Image::from_icon_name("fc-refresh-symbolic");
+        let refresh_spinner = adw::Spinner::new();
+        refresh_stack.add_named(&refresh_icon, Some("idle"));
+        refresh_stack.add_named(&refresh_spinner, Some("syncing"));
+        refresh_stack.set_visible_child_name("idle");
+
         let refresh_btn = gtk4::Button::builder()
-            .icon_name("fc-refresh-symbolic")
+            .child(&refresh_stack)
             .tooltip_text(tr("Refresh (Ctrl+R)", "刷新 (Ctrl+R)"))
             .build();
+        refresh_btn.add_css_class("flat");
+        refresh_btn.add_css_class("image-button");
         {
             let ctrl = controller.clone();
             refresh_btn.connect_clicked(move |_| ctrl.refresh(true));
@@ -93,12 +110,12 @@ impl InboxListView {
 
         toolbar.add_top_bar(&header);
 
-        // ---- Collapsible SearchBar ----
+        // ---- Inline Collapsible SearchBar ----
         let search_entry = gtk4::SearchEntry::builder()
             .hexpand(true)
             .placeholder_text(tr(
-                "Search notifications, org:, repo:, source:…",
-                "搜索通知，支持 org:、repo:、source:…",
+                "Search notifications, org:, repo:, source:",
+                "搜索通知，支持 org:、repo:、source:",
             ))
             .build();
         let search_clamp = adw::Clamp::builder()
@@ -109,6 +126,7 @@ impl InboxListView {
             .child(&search_clamp)
             .show_close_button(true)
             .build();
+        search_bar.add_css_class("inline");
         search_bar.connect_entry(&search_entry);
         search_btn
             .bind_property("active", &search_bar, "search-mode-enabled")
@@ -130,7 +148,7 @@ impl InboxListView {
         {
             let ctrl = controller.clone();
             let opens_prefs = Rc::clone(&banner_opens_prefs);
-            let open_prefs_cb = Rc::clone(&on_open_preferences);
+            let open_prefs_cb = on_open_preferences;
             banner.connect_button_clicked(move |_| {
                 if opens_prefs.get() {
                     open_prefs_cb();
@@ -151,11 +169,10 @@ impl InboxListView {
         let loading_box = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
         loading_box.set_valign(gtk4::Align::Center);
         loading_box.set_halign(gtk4::Align::Center);
-        let spinner = gtk4::Spinner::new();
-        spinner.set_spinning(true);
+        let spinner = adw::Spinner::new();
         spinner.set_size_request(32, 32);
         let loading_lbl = gtk4::Label::new(Some(tr("Syncing notifications…", "正在同步通知…")));
-        loading_lbl.add_css_class("dim-label");
+        loading_lbl.add_css_class("dimmed");
         loading_box.append(&spinner);
         loading_box.append(&loading_lbl);
         stack.add_named(&loading_box, Some("loading"));
@@ -165,8 +182,8 @@ impl InboxListView {
             .icon_name("io.forgecue.Gnome")
             .title(tr("Welcome to ForgeCue", "欢迎使用 ForgeCue"))
             .description(tr(
-                "Connect GitHub, GitLab, Gitea, Linear, Sentry, Gotify, or Atom/RSS feeds to unify your developer inbox.",
-                "连接 GitHub、GitLab、Gitea、Linear、Sentry、Gotify 或 Atom/RSS 订阅源，统一管理你的开发者通知。",
+                "Connect GitHub, GitLab, Gitea, Linear, Sentry, Gotify, or Atom/RSS feeds to unify your developer inbox",
+                "连接 GitHub、GitLab、Gitea、Linear、Sentry、Gotify 或 Atom/RSS 订阅源，统一管理你的开发者通知",
             ))
             .build();
         let onboard_btn = gtk4::Button::builder()
@@ -176,7 +193,7 @@ impl InboxListView {
         onboard_btn.add_css_class("pill");
         onboard_btn.add_css_class("suggested-action");
         {
-            let cb = Rc::clone(&on_add_account);
+            let cb = on_add_account;
             onboard_btn.connect_clicked(move |_| cb());
         }
         onboarding.set_child(Some(&onboard_btn));
@@ -187,8 +204,8 @@ impl InboxListView {
             .icon_name("fc-inbox-symbolic")
             .title(tr("All Caught Up", "全部处理完毕"))
             .description(tr(
-                "No notifications match the current view.",
-                "当前视图下没有通知。",
+                "No notifications match the current view",
+                "当前视图下没有通知",
             ))
             .build();
         let clear_search_btn = gtk4::Button::builder()
@@ -208,7 +225,7 @@ impl InboxListView {
         empty_page.set_child(Some(&clear_search_btn));
         stack.add_named(&empty_page, Some("empty"));
 
-        // 4. Virtualized GtkListView backed by StringList + Vec<InboxRow>
+        // 4. Virtualized GtkListView with `.navigation-sidebar` for native secondary-sidebar surface
         let rows_store: Rc<RefCell<Vec<InboxRow>>> = Rc::new(RefCell::new(Vec::new()));
         let string_model = gtk4::StringList::new(&[]);
         let selection = gtk4::SingleSelection::new(Some(string_model.clone()));
@@ -217,6 +234,7 @@ impl InboxListView {
 
         let factory = build_row_factory(controller.clone(), Rc::clone(&rows_store));
         let list_view = gtk4::ListView::new(Some(selection.clone()), Some(factory));
+        list_view.add_css_class("navigation-sidebar");
         list_view.add_css_class("fc-inbox-list");
         list_view.set_single_click_activate(false);
 
@@ -245,11 +263,11 @@ impl InboxListView {
             });
         }
 
-        // Also allow clicking/activating the already-selected row on narrow viewports to push detail.
+        // Allow activating an already-selected row on narrow viewports to push detail.
         {
             let ctrl = controller.clone();
             let rows_ref = Rc::clone(&rows_store);
-            let inner = inner_split.clone();
+            let inner = inner_split;
             list_view.connect_activate(move |_lv, pos| {
                 if let Some(InboxRow::Item(notif)) = rows_ref.borrow().get(pos as usize) {
                     let key = notif.composite_key();
@@ -277,18 +295,19 @@ impl InboxListView {
             .build();
 
         let refresh_fn: Rc<dyn Fn()> = {
-            let ctrl = controller.clone();
-            let wtitle = window_title.clone();
-            let bnr = banner.clone();
-            let bnr_prefs = Rc::clone(&banner_opens_prefs);
-            let stk = stack.clone();
-            let empty_p = empty_page.clone();
-            let clear_btn = clear_search_btn.clone();
-            let rows_ref = Rc::clone(&rows_store);
-            let str_model = string_model.clone();
-            let sel = selection.clone();
-            let sync_flag = Rc::clone(&syncing_selection);
-            let ref_btn = refresh_btn.clone();
+            let ctrl = controller;
+            let wtitle = window_title;
+            let bnr = banner;
+            let bnr_prefs = banner_opens_prefs;
+            let stk = stack;
+            let empty_p = empty_page;
+            let clear_btn = clear_search_btn;
+            let rows_ref = rows_store;
+            let str_model = string_model;
+            let sel = selection;
+            let sync_flag = syncing_selection;
+            let ref_btn = refresh_btn;
+            let ref_stk = refresh_stack;
             let nav_page = page.clone();
 
             Rc::new(move || {
@@ -298,7 +317,6 @@ impl InboxListView {
                 let groups = ctrl.query_groups();
                 let rows = flatten_groups(groups);
 
-                // Count visible items and unread items in current filtered view.
                 let mut visible_total = 0usize;
                 let mut visible_unread = 0usize;
                 for row in &rows {
@@ -310,7 +328,7 @@ impl InboxListView {
                     }
                 }
 
-                // Update HeaderBar title & subtitle.
+                // Concise HeaderBar title & subtitle (no redundant total suffix).
                 let view_title = ctrl.active_view_title();
                 wtitle.set_title(&view_title);
                 nav_page.set_title(&view_title);
@@ -324,23 +342,17 @@ impl InboxListView {
                     )
                 } else if !snap.is_online || snap.status == InboxStatus::Offline {
                     tr("Offline", "离线").to_string()
-                } else if visible_total == 0 {
-                    String::new()
                 } else if visible_unread > 0 {
-                    format!(
-                        "{} {} · {} {}",
-                        visible_unread,
-                        tr("unread", "未读"),
-                        visible_total,
-                        tr("total", "总计")
-                    )
+                    format!("{visible_unread} {}", tr("unread", "未读"))
                 } else {
-                    format!("{} {}", visible_total, tr("notifications", "条通知"))
+                    String::new()
                 };
                 wtitle.set_subtitle(&subtitle);
-                ref_btn.set_sensitive(!prog.in_progress);
 
-                // Update AdwBanner state.
+                ref_btn.set_sensitive(!prog.in_progress);
+                ref_stk.set_visible_child_name(if prog.in_progress { "syncing" } else { "idle" });
+
+                // Update AdwBanner state (concise informal heading style, no trailing period).
                 let any_sso = snap.account_notifications.iter().any(|b| b.sso_required);
                 if !snap.config_status.valid || snap.config_status.newer_schema {
                     bnr.set_title(
@@ -354,16 +366,16 @@ impl InboxListView {
                     bnr.set_revealed(true);
                 } else if !snap.is_online || snap.status == InboxStatus::Offline {
                     bnr.set_title(tr(
-                        "You are offline. Showing cached notifications.",
-                        "当前处于离线状态，显示已缓存的通知。",
+                        "You are offline — showing cached notifications",
+                        "当前处于离线状态 — 显示已缓存的通知",
                     ));
                     bnr.set_button_label(Some(tr("Retry", "重试")));
                     bnr_prefs.set(false);
                     bnr.set_revealed(true);
                 } else if any_sso {
                     bnr.set_title(tr(
-                        "One or more accounts require SAML SSO authorization.",
-                        "一个或多个账户需要完成 SAML SSO 授权。",
+                        "One or more accounts require SAML SSO authorization",
+                        "一个或多个账户需要完成 SAML SSO 授权",
                     ));
                     bnr.set_button_label(Some(tr("Accounts", "查看账户")));
                     bnr_prefs.set(true);
@@ -372,7 +384,7 @@ impl InboxListView {
                     bnr.set_title(&format!(
                         "{} {}",
                         snap.failed_account_count,
-                        tr("account(s) failed to sync.", "个账户同步失败。")
+                        tr("account(s) failed to sync", "个账户同步失败")
                     ));
                     bnr.set_button_label(Some(tr("Retry", "重试")));
                     bnr_prefs.set(false);
@@ -386,7 +398,6 @@ impl InboxListView {
                     bnr.set_revealed(false);
                 }
 
-                // Choose stack page.
                 if snap.accounts.is_empty() {
                     stk.set_visible_child_name("onboarding");
                     rows_ref.borrow_mut().clear();
@@ -402,14 +413,14 @@ impl InboxListView {
                         if has_search {
                             empty_p.set_title(tr("No Matching Notifications", "未找到匹配通知"));
                             empty_p.set_description(Some(tr(
-                                "Try a different search keyword or clear your filters.",
-                                "请尝试更换搜索关键词或清除筛选条件。",
+                                "Try a different search keyword or clear your filters",
+                                "请尝试更换搜索关键词或清除筛选条件",
                             )));
                         } else {
                             empty_p.set_title(tr("All Caught Up", "全部处理完毕"));
                             empty_p.set_description(Some(tr(
-                                "There are no notifications in this view.",
-                                "当前视图中没有待处理通知。",
+                                "There are no notifications in this view",
+                                "当前视图中没有待处理通知",
                             )));
                         }
                         clear_btn.set_visible(has_search);
@@ -422,7 +433,6 @@ impl InboxListView {
 
                 stk.set_visible_child_name("list");
 
-                // Rebuild virtualized StringList tokens & restore selected row index.
                 sync_flag.set(true);
                 let mut selected_idx: Option<u32> = None;
                 let tokens: Vec<String> = rows
@@ -480,11 +490,10 @@ fn build_view_options_popover(controller: AppController) -> gtk4::Popover {
     vbox.set_margin_end(10);
     vbox.set_width_request(230);
 
-    // Group By section
     let grp_title = gtk4::Label::new(Some(tr("Group By", "分组方式")));
     grp_title.set_xalign(0.0);
-    grp_title.add_css_class("dim-label");
-    grp_title.add_css_class("caption");
+    grp_title.add_css_class("dimmed");
+    grp_title.add_css_class("caption-heading");
     vbox.append(&grp_title);
 
     let group_modes = [
@@ -519,11 +528,10 @@ fn build_view_options_popover(controller: AppController) -> gtk4::Popover {
 
     vbox.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
 
-    // Sort Order section
     let sort_title = gtk4::Label::new(Some(tr("Sort Order", "排序方式")));
     sort_title.set_xalign(0.0);
-    sort_title.add_css_class("dim-label");
-    sort_title.add_css_class("caption");
+    sort_title.add_css_class("dimmed");
+    sort_title.add_css_class("caption-heading");
     vbox.append(&sort_title);
 
     let sort_modes = [
@@ -557,7 +565,6 @@ fn build_view_options_popover(controller: AppController) -> gtk4::Popover {
 
     vbox.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
 
-    // Show Read toggle
     let show_read_btn = gtk4::CheckButton::with_label(tr("Show Read", "显示已读"));
     show_read_btn.set_active(controller.ui_state().show_read);
     {
@@ -570,7 +577,6 @@ fn build_view_options_popover(controller: AppController) -> gtk4::Popover {
 
     vbox.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
 
-    // Bulk inbox actions
     let mark_all_read = gtk4::Button::builder()
         .label(tr("Mark All Read", "全部标为已读"))
         .build();
@@ -599,9 +605,8 @@ fn build_view_options_popover(controller: AppController) -> gtk4::Popover {
     }
     vbox.append(&mark_all_done);
 
-    // Sync active radio buttons whenever popover opens.
     {
-        let ctrl = controller.clone();
+        let ctrl = controller;
         popover.connect_show(move |_| {
             let active_group = ctrl.engine().config().get().ui.group_by;
             for (mode, btn) in &group_btns {
@@ -636,187 +641,211 @@ fn build_row_factory(
         let Some(list_item) = obj.downcast_ref::<gtk4::ListItem>() else {
             return;
         };
-        let root_stack = gtk4::Stack::new();
-        root_stack.set_vhomogeneous(false);
-
-        // Placeholder containers replaced cleanly in `bind`.
-        let header_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-        let item_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
-        root_stack.add_named(&header_box, Some("header"));
-        root_stack.add_named(&item_box, Some("item"));
-
-        list_item.set_child(Some(&root_stack));
+        let root_bin = adw::Bin::new();
+        list_item.set_child(Some(&root_bin));
     });
 
     factory.connect_bind(move |_factory, obj| {
         let Some(list_item) = obj.downcast_ref::<gtk4::ListItem>() else {
             return;
         };
-        let Some(root_stack) = list_item.child().and_downcast::<gtk4::Stack>() else {
+        let Some(root_bin) = list_item.child().and_downcast::<adw::Bin>() else {
             return;
         };
         let pos = list_item.position() as usize;
         let row = rows_store.borrow().get(pos).cloned();
         let Some(row) = row else {
+            root_bin.set_child(gtk4::Widget::NONE);
             return;
         };
 
         match row {
             InboxRow::GroupHeader(hdr) => {
-                let crate::model::GroupHeaderData {
-                    title,
-                    subtitle,
-                    account_id,
-                    forge,
-                    unread_count,
-                    total_count,
-                    is_first,
-                    repo_full_name,
-                    unread_by_account,
-                    all_by_account,
-                    ..
-                } = *hdr;
                 list_item.set_selectable(false);
                 list_item.set_activatable(false);
-
-                let Some(header_box) = root_stack
-                    .child_by_name("header")
-                    .and_downcast::<gtk4::Box>()
-                else {
-                    return;
-                };
-                clear_box(&header_box);
-                header_box.set_css_classes(if is_first {
-                    &["fc-group-header", "fc-group-header-first"]
-                } else {
-                    &["fc-group-header"]
-                });
-                header_box.set_valign(gtk4::Align::Center);
-
-                if let Some(f) = &forge {
-                    let icon = gtk4::Image::from_icon_name(icons::forge_icon(f));
-                    icon.set_pixel_size(14);
-                    icon.add_css_class("dim-label");
-                    header_box.append(&icon);
-                }
-
-                let title_lbl = gtk4::Label::new(Some(&title));
-                title_lbl.add_css_class("heading");
-                title_lbl.set_xalign(0.0);
-                title_lbl.set_hexpand(true);
-                title_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-                header_box.append(&title_lbl);
-
-                if let Some(sub) = subtitle {
-                    let sub_lbl = gtk4::Label::new(Some(&sub));
-                    sub_lbl.add_css_class("dim-label");
-                    sub_lbl.add_css_class("caption");
-                    header_box.append(&sub_lbl);
-                }
-
-                let count_text = if unread_count > 0 {
-                    unread_count.to_string()
-                } else {
-                    total_count.to_string()
-                };
-                let count_badge = gtk4::Label::new(Some(&count_text));
-                count_badge.add_css_class("numeric");
-                count_badge.add_css_class("fc-count-pill");
-                count_badge.set_valign(gtk4::Align::Center);
-                header_box.append(&count_badge);
-
-                // Group Mark Read action
-                if unread_count > 0 {
-                    let read_btn = gtk4::Button::builder()
-                        .icon_name("fc-check-symbolic")
-                        .tooltip_text(tr("Mark group as read", "将此分组标为已读"))
-                        .build();
-                    read_btn.add_css_class("flat");
-                    read_btn.add_css_class("circular");
-                    let ctrl = controller.clone();
-                    let aid = account_id.clone();
-                    let repo = repo_full_name.clone();
-                    let batches = unread_by_account.clone();
-                    read_btn.connect_clicked(move |_| {
-                        if let (Some(a), Some(r)) = (&aid, &repo) {
-                            ctrl.mark_repository(a.clone(), r.clone(), false);
-                        } else {
-                            ctrl.mark_batch(batches.clone(), false);
-                        }
-                    });
-                    header_box.append(&read_btn);
-                }
-
-                // Group Done action (only for safe non-destructive semantics)
-                let can_safe_done = match &account_id {
-                    Some(aid) => controller
-                        .capabilities_for(aid)
-                        .done_semantics
-                        .is_safe_for_auto_done(),
-                    None => all_by_account.iter().any(|(aid, _)| {
-                        controller
-                            .capabilities_for(aid)
-                            .done_semantics
-                            .is_safe_for_auto_done()
-                    }),
-                };
-                if can_safe_done && total_count > 0 {
-                    let done_btn = gtk4::Button::builder()
-                        .icon_name("fc-done-symbolic")
-                        .tooltip_text(tr("Mark group as done", "将此分组标为完成"))
-                        .build();
-                    done_btn.add_css_class("flat");
-                    done_btn.add_css_class("circular");
-                    let ctrl = controller.clone();
-                    let aid = account_id.clone();
-                    let repo = repo_full_name.clone();
-                    let safe_batches: Vec<_> = all_by_account
-                        .into_iter()
-                        .filter(|(a, _)| {
-                            ctrl.capabilities_for(a)
-                                .done_semantics
-                                .is_safe_for_auto_done()
-                        })
-                        .collect();
-                    done_btn.connect_clicked(move |_| {
-                        if let (Some(a), Some(r)) = (&aid, &repo) {
-                            ctrl.mark_repository(a.clone(), r.clone(), true);
-                        } else {
-                            ctrl.mark_batch(safe_batches.clone(), true);
-                        }
-                    });
-                    header_box.append(&done_btn);
-                }
-
-                root_stack.set_visible_child_name("header");
+                let widget = build_group_header_widget(*hdr, controller.clone());
+                root_bin.set_child(Some(&widget));
             }
             InboxRow::Item(notif) => {
                 list_item.set_selectable(true);
                 list_item.set_activatable(true);
-
-                let Some(item_box) = root_stack.child_by_name("item").and_downcast::<gtk4::Box>()
-                else {
-                    return;
-                };
-                clear_box(&item_box);
-                item_box.set_css_classes(&["fc-notif-row"]);
-                item_box.set_valign(gtk4::Align::Center);
-
-                populate_notification_row(&item_box, &notif, controller.clone());
-                root_stack.set_visible_child_name("item");
+                let group_by = controller.engine().config().get().ui.group_by;
+                let widget = build_notification_row_widget(&notif, group_by, controller.clone());
+                root_bin.set_child(Some(&widget));
             }
+        }
+    });
+
+    factory.connect_unbind(|_factory, obj| {
+        if let Some(list_item) = obj.downcast_ref::<gtk4::ListItem>()
+            && let Some(root_bin) = list_item.child().and_downcast::<adw::Bin>()
+        {
+            root_bin.set_child(gtk4::Widget::NONE);
         }
     });
 
     factory
 }
 
-fn populate_notification_row(row_box: &gtk4::Box, notif: &Notification, controller: AppController) {
+/// Quiet editorial group header: bespoke provider icon + title + dim count (crossfading on hover
+/// into a single check button) + full right-click context popover. Zero truncation at 420px.
+fn build_group_header_widget(hdr: GroupHeaderData, controller: AppController) -> gtk4::Box {
+    let GroupHeaderData {
+        title,
+        account_id,
+        forge,
+        container_kind,
+        unread_count,
+        total_count,
+        is_first,
+        repo_full_name,
+        unread_by_account,
+        all_by_account,
+        ..
+    } = hdr;
+
+    let header_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    header_box.add_css_class("fc-group-header");
+    if is_first {
+        header_box.add_css_class("fc-group-header-first");
+    }
+    if unread_count > 0 {
+        header_box.add_css_class("fc-group-has-action");
+    }
+    header_box.set_valign(gtk4::Align::Center);
+
+    if let Some(f) = &forge {
+        let icon = gtk4::Image::from_icon_name(icons::forge_icon(f));
+        icon.set_pixel_size(14);
+        icon.add_css_class("dimmed");
+        header_box.append(&icon);
+    }
+
+    let display_title = clean_container_label(&title, container_kind);
+    let title_lbl = gtk4::Label::new(Some(display_title));
+    title_lbl.add_css_class("caption-heading");
+    title_lbl.add_css_class("dimmed");
+    title_lbl.set_xalign(0.0);
+    title_lbl.set_hexpand(true);
+    title_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    header_box.append(&title_lbl);
+
+    // Trailing overlay: dim numeric count at rest, hover-only quick check button when unread > 0.
+    let trailing_overlay = gtk4::Overlay::new();
+    trailing_overlay.set_valign(gtk4::Align::Center);
+
+    let count_text = if unread_count > 0 {
+        unread_count.to_string()
+    } else {
+        total_count.to_string()
+    };
+    let count_lbl = gtk4::Label::new(Some(&count_text));
+    count_lbl.add_css_class("caption");
+    count_lbl.add_css_class("numeric");
+    count_lbl.add_css_class("dimmed");
+    count_lbl.add_css_class("fc-group-count");
+    count_lbl.set_halign(gtk4::Align::End);
+    count_lbl.set_valign(gtk4::Align::Center);
+    count_lbl.set_width_chars(2);
+    count_lbl.set_xalign(1.0);
+    trailing_overlay.set_child(Some(&count_lbl));
+
+    if unread_count > 0 {
+        let read_btn = gtk4::Button::builder()
+            .icon_name("fc-check-symbolic")
+            .tooltip_text(tr("Mark Group as Read", "将此分组标为已读"))
+            .halign(gtk4::Align::End)
+            .valign(gtk4::Align::Center)
+            .build();
+        read_btn.add_css_class("flat");
+        read_btn.add_css_class("circular");
+        read_btn.add_css_class("fc-group-action");
+
+        let ctrl = controller.clone();
+        let aid = account_id.clone();
+        let repo = repo_full_name.clone();
+        let batches = unread_by_account.clone();
+        read_btn.connect_clicked(move |_| {
+            if let (Some(a), Some(r)) = (&aid, &repo) {
+                ctrl.mark_repository(a.clone(), r.clone(), false);
+            } else {
+                ctrl.mark_batch(batches.clone(), false);
+            }
+        });
+        trailing_overlay.add_overlay(&read_btn);
+    }
+
+    header_box.append(&trailing_overlay);
+
+    // Right-click context menu for group bulk actions (Mark Group as Read / Mark Group as Done).
+    let can_safe_done = match &account_id {
+        Some(aid) => controller
+            .capabilities_for(aid)
+            .done_semantics
+            .is_safe_for_auto_done(),
+        None => all_by_account.iter().any(|(aid, _)| {
+            controller
+                .capabilities_for(aid)
+                .done_semantics
+                .is_safe_for_auto_done()
+        }),
+    };
+
+    if unread_count > 0 || (can_safe_done && total_count > 0) {
+        let safe_done_batches: Vec<(AccountId, Vec<String>)> = all_by_account
+            .into_iter()
+            .filter(|(a, _)| {
+                controller
+                    .capabilities_for(a)
+                    .done_semantics
+                    .is_safe_for_auto_done()
+            })
+            .collect();
+
+        let gesture = gtk4::GestureClick::new();
+        gesture.set_button(3);
+        let box_ref = header_box.clone();
+        let ctrl = controller;
+        gesture.connect_released(move |g, _n, x, y| {
+            g.set_state(gtk4::EventSequenceState::Claimed);
+            let pop = build_group_context_popover(
+                unread_count > 0,
+                can_safe_done && total_count > 0,
+                account_id.clone(),
+                repo_full_name.clone(),
+                unread_by_account.clone(),
+                safe_done_batches.clone(),
+                ctrl.clone(),
+            );
+            present_context_popover(&box_ref, &pop, x, y);
+        });
+        header_box.add_controller(gesture);
+    }
+
+    header_box
+}
+
+/// Editorial 2-line notification row with zero permanent `...` button, deduplicated metadata,
+/// at most 1 high-signal `.fc-tag`, hover-reveal quick check, and right-click context popover.
+fn build_notification_row_widget(
+    notif: &Notification,
+    group_by: GroupBy,
+    controller: AppController,
+) -> gtk4::Box {
     let now = Utc::now();
     let urgency = notif.effective_urgency();
+    let caps = controller.capabilities_for(&notif.account_id);
+    let can_quick_action = notif.unread || caps.done_semantics.is_safe_for_auto_done();
 
-    // Left column: unread accent dot + subject icon
-    let left_col = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    let row_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+    row_box.add_css_class("fc-notif-row");
+    if can_quick_action {
+        row_box.add_css_class("fc-row-has-quick-action");
+    }
+    row_box.set_valign(gtk4::Align::Center);
+
+    // Leading gutter: 7px unread dot (or invisible spacer) + 16px restrained subject icon
+    let left_col = gtk4::Box::new(gtk4::Orientation::Horizontal, 7);
     left_col.set_valign(gtk4::Align::Start);
     left_col.set_margin_top(3);
 
@@ -835,20 +864,23 @@ fn populate_notification_row(row_box: &gtk4::Box, notif: &Notification, controll
     ));
     subj_icon.set_pixel_size(16);
     if let Some(cls) = subject_icon_class(
+        notif.subject.subject_type,
         notif.subject.state,
         notif.subject.checks.map(|c| c.status),
         urgency,
     ) {
         subj_icon.add_css_class(cls);
+    } else {
+        subj_icon.add_css_class("dimmed");
     }
     left_col.append(&subj_icon);
     row_box.append(&left_col);
 
-    // Center column: title + metadata + semantic pills
-    let center_col = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+    // Main content column: Line 1 (title + time/hover-check) + Line 2 (quiet metadata + max 1 tag)
+    let center_col = gtk4::Box::new(gtk4::Orientation::Vertical, 3);
     center_col.set_hexpand(true);
 
-    // Top row: title + relative time
+    // Line 1: title + top-right timestamp / hover-reveal quick check overlay
     let top_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     let title_lbl = gtk4::Label::new(Some(&notif.subject.title));
     title_lbl.set_xalign(0.0);
@@ -864,68 +896,253 @@ fn populate_notification_row(row_box: &gtk4::Box, notif: &Notification, controll
     });
     top_row.append(&title_lbl);
 
+    let time_overlay = gtk4::Overlay::new();
+    time_overlay.set_valign(gtk4::Align::Start);
+
     let time_lbl = gtk4::Label::new(Some(&i18n::format_relative_time(notif.updated_at, now)));
-    time_lbl.add_css_class("dim-label");
+    time_lbl.add_css_class("dimmed");
     time_lbl.add_css_class("caption");
     time_lbl.add_css_class("numeric");
-    time_lbl.set_valign(gtk4::Align::Start);
-    top_row.append(&time_lbl);
+    time_lbl.add_css_class("fc-row-time");
+    time_lbl.set_halign(gtk4::Align::End);
+    time_lbl.set_valign(gtk4::Align::Center);
+    time_overlay.set_child(Some(&time_lbl));
+
+    if can_quick_action {
+        let is_mark_read = notif.unread;
+        let quick_btn = gtk4::Button::builder()
+            .icon_name(if is_mark_read {
+                "fc-check-symbolic"
+            } else {
+                "fc-done-symbolic"
+            })
+            .tooltip_text(if is_mark_read {
+                i18n::mark_read_tooltip(caps.read_state_ownership)
+            } else {
+                i18n::done_action_label(caps.done_semantics)
+                    .unwrap_or(tr("Mark as Done", "标为完成"))
+            })
+            .halign(gtk4::Align::End)
+            .valign(gtk4::Align::Center)
+            .build();
+        quick_btn.add_css_class("flat");
+        quick_btn.add_css_class("circular");
+        quick_btn.add_css_class("fc-row-quick-action");
+
+        let ctrl = controller.clone();
+        let aid = notif.account_id.clone();
+        let nid = notif.id.clone();
+        let semantics = caps.done_semantics;
+        quick_btn.connect_clicked(move |_| {
+            if is_mark_read {
+                ctrl.mark_as_read(aid.clone(), vec![nid.clone()]);
+            } else {
+                let ok_msg = if semantics == DoneSemantics::LocalDismiss {
+                    tr("Notification dismissed", "通知已忽略")
+                } else {
+                    tr("Marked as done", "已标为完成")
+                };
+                ctrl.mark_as_done(aid.clone(), vec![nid.clone()], ok_msg);
+            }
+        });
+        time_overlay.add_overlay(&quick_btn);
+    }
+
+    top_row.append(&time_overlay);
     center_col.append(&top_row);
 
-    // Bottom metadata row: repo + identifier + pills
+    // Line 2: deduplicated metadata + AT MOST ONE high-signal `.fc-tag` (zero on routine rows!)
     let meta_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
-    let mut meta_text = notif.repository.full_name.clone();
-    if let Some(ident) = notif.subject.identifier(&notif.forge) {
-        meta_text.push(' ');
-        meta_text.push_str(&ident);
-    }
-    let repo_lbl = gtk4::Label::new(Some(&meta_text));
-    repo_lbl.add_css_class("dim-label");
-    repo_lbl.add_css_class("caption");
-    repo_lbl.set_xalign(0.0);
-    repo_lbl.set_hexpand(true);
-    repo_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-    meta_row.append(&repo_lbl);
+    meta_row.set_valign(gtk4::Align::Center);
 
-    // Compact urgency / CI / reason pill (at most 2 pills to keep rows airy and scannable).
-    if matches!(urgency, Urgency::Urgent | Urgency::High) {
-        let u_cls = if urgency == Urgency::Urgent {
-            Some("fc-pill-error")
-        } else {
-            Some("fc-pill-warning")
-        };
-        meta_row.append(&make_pill(i18n::urgency_label(urgency), u_cls));
-    } else if let Some(state) = notif.subject.state {
-        meta_row.append(&make_pill(
-            i18n::subject_state_label(state),
-            state_pill_class(state),
-        ));
-    }
+    let meta_text = format_row_metadata(notif, group_by);
+    let meta_lbl = gtk4::Label::new(Some(&meta_text));
+    meta_lbl.add_css_class("dimmed");
+    meta_lbl.add_css_class("caption");
+    meta_lbl.set_xalign(0.0);
+    meta_lbl.set_hexpand(true);
+    meta_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    meta_row.append(&meta_lbl);
 
-    if let Some(checks) = notif.subject.checks
-        && checks.failed > 0
-    {
-        let ci_txt = format!("CI {}/{}", checks.passed, checks.total);
-        meta_row.append(&make_pill(&ci_txt, Some("fc-pill-error")));
-    } else {
-        let reason_txt = i18n::reason_label(notif.reason);
-        meta_row.append(&make_pill(reason_txt, None));
+    if let Some((tag_text, tag_class)) = pick_single_high_signal_tag(notif, urgency) {
+        meta_row.append(&make_tag(&tag_text, tag_class));
     }
 
     center_col.append(&meta_row);
     row_box.append(&center_col);
 
-    // Right column: subtle row context menu popover button
-    let row_menu_btn = gtk4::MenuButton::builder()
-        .icon_name("fc-more-symbolic")
-        .tooltip_text(tr("Notification Actions", "通知操作"))
-        .valign(gtk4::Align::Center)
-        .build();
-    row_menu_btn.add_css_class("flat");
-    row_menu_btn.add_css_class("circular");
-    let ctx_popover = build_row_context_popover(notif, controller, row_menu_btn.clone().upcast());
-    row_menu_btn.set_popover(Some(&ctx_popover));
-    row_box.append(&row_menu_btn);
+    // Native right-click context popover on the notification row.
+    let gesture = gtk4::GestureClick::new();
+    gesture.set_button(3);
+    let box_ref = row_box.clone();
+    let notif_owned = notif.clone();
+    let ctrl = controller;
+    gesture.connect_released(move |g, _n, x, y| {
+        g.set_state(gtk4::EventSequenceState::Claimed);
+        let pop = build_row_context_popover(
+            &notif_owned,
+            ctrl.clone(),
+            box_ref.clone().upcast::<gtk4::Widget>(),
+        );
+        present_context_popover(&box_ref, &pop, x, y);
+    });
+    row_box.add_controller(gesture);
+
+    row_box
+}
+
+/// Format line-2 subtitle metadata, deduplicating the repository name when already shown
+/// directly above in the Repository group header.
+fn format_row_metadata(notif: &Notification, group_by: GroupBy) -> String {
+    let ident = notif.subject.identifier(&notif.forge);
+    if group_by == GroupBy::Repository {
+        let mut parts: Vec<String> = Vec::with_capacity(2);
+        if let Some(id) = ident {
+            parts.push(id);
+        }
+        if let Some(actor) = notif.effective_actor() {
+            let formatted = format_actor_handle(&actor.login);
+            if !formatted.is_empty() {
+                parts.push(formatted);
+            }
+        }
+        if !parts.is_empty() {
+            return parts.join(" · ");
+        }
+        return notif.forge.display_name().to_string();
+    }
+
+    let container = clean_container_label(&notif.repository.full_name, Some(notif.repository.kind));
+    match ident {
+        Some(id) => format!("{container} · {id}"),
+        None => container.to_string(),
+    }
+}
+
+fn format_actor_handle(login: &str) -> String {
+    let trimmed = login.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if trimmed.contains(' ') || trimmed.starts_with('@') {
+        trimmed.to_string()
+    } else {
+        format!("@{trimmed}")
+    }
+}
+
+/// Choose at most ONE high-signal tag for a notification row (returning `None` for routine items).
+fn pick_single_high_signal_tag(
+    notif: &Notification,
+    urgency: Urgency,
+) -> Option<(String, Option<&'static str>)> {
+    if urgency == Urgency::Urgent {
+        return Some((
+            i18n::urgency_label(Urgency::Urgent).to_string(),
+            Some("fc-tag-error"),
+        ));
+    }
+    if let Some(checks) = notif.subject.checks
+        && checks.failed > 0
+    {
+        return Some((
+            format!("CI {}/{}", checks.passed, checks.total),
+            Some("fc-tag-error"),
+        ));
+    }
+    if matches!(
+        notif.reason,
+        NotificationReason::ReviewRequested | NotificationReason::ApprovalRequested
+    ) {
+        return Some((tr("Review", "评审").to_string(), Some("fc-tag-accent")));
+    }
+    if urgency == Urgency::High {
+        return Some((
+            i18n::urgency_label(Urgency::High).to_string(),
+            Some("fc-tag-warning"),
+        ));
+    }
+    if matches!(
+        notif.reason,
+        NotificationReason::Mention | NotificationReason::TeamMention
+    ) {
+        return Some((tr("Mention", "提及").to_string(), None));
+    }
+    None
+}
+
+fn present_context_popover(
+    anchor: &impl IsA<gtk4::Widget>,
+    popover: &gtk4::Popover,
+    x: f64,
+    y: f64,
+) {
+    popover.set_parent(anchor);
+    popover.set_has_arrow(false);
+    popover.set_halign(gtk4::Align::Start);
+    popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+    popover.connect_closed(|p| {
+        p.unparent();
+    });
+    popover.popup();
+}
+
+fn build_group_context_popover(
+    has_unread: bool,
+    can_safe_done: bool,
+    account_id: Option<AccountId>,
+    repo_full_name: Option<String>,
+    unread_by_account: Vec<(AccountId, Vec<String>)>,
+    safe_done_batches: Vec<(AccountId, Vec<String>)>,
+    controller: AppController,
+) -> gtk4::Popover {
+    let popover = gtk4::Popover::new();
+    let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
+    vbox.set_margin_top(6);
+    vbox.set_margin_bottom(6);
+    vbox.set_margin_start(6);
+    vbox.set_margin_end(6);
+
+    if has_unread {
+        let btn = make_popover_action_button(
+            "fc-check-symbolic",
+            tr("Mark Group as Read", "将此分组标为已读"),
+        );
+        let ctrl = controller.clone();
+        let aid = account_id.clone();
+        let repo = repo_full_name.clone();
+        let pop = popover.clone();
+        btn.connect_clicked(move |_| {
+            pop.popdown();
+            if let (Some(a), Some(r)) = (&aid, &repo) {
+                ctrl.mark_repository(a.clone(), r.clone(), false);
+            } else {
+                ctrl.mark_batch(unread_by_account.clone(), false);
+            }
+        });
+        vbox.append(&btn);
+    }
+
+    if can_safe_done {
+        let btn = make_popover_action_button(
+            "fc-done-symbolic",
+            tr("Mark Group as Done", "将此分组标为完成"),
+        );
+        let ctrl = controller;
+        let pop = popover.clone();
+        btn.connect_clicked(move |_| {
+            pop.popdown();
+            if let (Some(a), Some(r)) = (&account_id, &repo_full_name) {
+                ctrl.mark_repository(a.clone(), r.clone(), true);
+            } else {
+                ctrl.mark_batch(safe_done_batches.clone(), true);
+            }
+        });
+        vbox.append(&btn);
+    }
+
+    popover.set_child(Some(&vbox));
+    popover
 }
 
 fn build_row_context_popover(
@@ -943,7 +1160,7 @@ fn build_row_context_popover(
     let caps = controller.capabilities_for(&notif.account_id);
 
     if notif.unread {
-        let btn = make_popover_action_button("fc-check-symbolic", tr("Mark Read", "标为已读"));
+        let btn = make_popover_action_button("fc-check-symbolic", tr("Mark as Read", "标为已读"));
         btn.set_tooltip_text(Some(i18n::mark_read_tooltip(caps.read_state_ownership)));
         let ctrl = controller.clone();
         let aid = notif.account_id.clone();
@@ -957,13 +1174,19 @@ fn build_row_context_popover(
     }
 
     if let Some(done_label) = i18n::done_action_label(caps.done_semantics) {
-        let icon = if caps.done_semantics == DoneSemantics::DeleteRemote {
+        let is_destructive = caps.done_semantics == DoneSemantics::DeleteRemote;
+        let icon = if is_destructive {
             "fc-trash-symbolic"
         } else {
             "fc-done-symbolic"
         };
-        let btn = make_popover_action_button(icon, done_label);
-        if caps.done_semantics == DoneSemantics::DeleteRemote {
+        let label = if is_destructive {
+            tr("Delete Message…", "删除消息…")
+        } else {
+            done_label
+        };
+        let btn = make_popover_action_button(icon, label);
+        if is_destructive {
             btn.add_css_class("destructive-action");
         }
         let ctrl = controller.clone();
@@ -1026,7 +1249,7 @@ fn build_row_context_popover(
         let aid = notif.account_id.clone();
         let nid = notif.id.clone();
         let pop = popover.clone();
-        let anchor = anchor_widget.clone();
+        let anchor = anchor_widget;
         copy_btn.connect_clicked(move |_| {
             pop.popdown();
             ctrl.copy_link(aid.clone(), nid.clone(), anchor.clone());
@@ -1037,7 +1260,7 @@ fn build_row_context_popover(
     if caps.unsubscribe_thread {
         let unsub_btn =
             make_popover_action_button("fc-mute-symbolic", tr("Unsubscribe", "取消订阅"));
-        let ctrl = controller.clone();
+        let ctrl = controller;
         let aid = notif.account_id.clone();
         let nid = notif.id.clone();
         let pop = popover.clone();
@@ -1063,10 +1286,4 @@ fn make_popover_action_button(icon_name: &str, label: &str) -> gtk4::Button {
     hbox.append(&gtk4::Label::new(Some(label)));
     btn.set_child(Some(&hbox));
     btn
-}
-
-fn clear_box(container: &gtk4::Box) {
-    while let Some(child) = container.first_child() {
-        container.remove(&child);
-    }
 }

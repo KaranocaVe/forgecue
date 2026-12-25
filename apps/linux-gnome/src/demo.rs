@@ -8,13 +8,14 @@
 //! - Local-loopback `DemoGitHubAdapter` registered via `Engine::builder().with_adapter_factory(...)`
 //!   talking real HTTP over `ForgeHttpClient` to `http://127.0.0.1:{port}/gh/...`
 //!
-//! Renders and writes 5 deterministic PNG screenshots via GTK 4's `WidgetPaintable` +
+//! Renders and writes 6 deterministic PNG screenshots via GTK 4's `WidgetPaintable` +
 //! `gtk4::Snapshot` + `native.renderer().render_texture(...)`:
 //! 1. `gnome-inbox-light.png`      (1280×820, ForceLight, rich PR selected)
 //! 2. `gnome-inbox-dark.png`       (1280×820, ForceDark, rich PR selected)
-//! 3. `gnome-narrow-light.png`     (420×800,  ForceLight, adaptive collapsed layout)
-//! 4. `gnome-preferences-light.png`(1280×820, ForceLight, PreferencesDialog open)
-//! 5. `gnome-add-account-light.png`(1280×820, ForceLight, AddAccountDialog open)
+//! 3. `gnome-gotify-light.png`     (1280×820, ForceLight, Gotify destructive Delete CTA selected)
+//! 4. `gnome-preferences-light.png`(1280×820, ForceLight, canonical 640×620 PreferencesDialog)
+//! 5. `gnome-add-account-light.png`(1280×820, ForceLight, 480×600 AddAccountDialog)
+//! 6. `gnome-narrow-light.png`     (420×800,  ForceLight, adaptive collapsed layout)
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -64,7 +65,7 @@ pub fn run_screenshot_demo(app: &adw::Application, out_dir: PathBuf) {
     let app_clone = app.clone();
     runtime::run_on_tokio_then_glib(async move { bootstrap_demo_engine().await }, move |res| {
         match res {
-            Ok((engine, server_cancel, pr_composite_key)) => {
+            Ok((engine, server_cancel, pr_composite_key, gotify_composite_key)) => {
                 glib::spawn_future_local(async move {
                     let _hold = hold_guard;
                     if let Err(err) = capture_all_screenshots(
@@ -72,6 +73,7 @@ pub fn run_screenshot_demo(app: &adw::Application, out_dir: PathBuf) {
                         engine.clone(),
                         &out_dir,
                         &pr_composite_key,
+                        &gotify_composite_key,
                     )
                     .await
                     {
@@ -102,6 +104,7 @@ async fn capture_all_screenshots(
     engine: Engine,
     out_dir: &Path,
     pr_composite_key: &str,
+    gotify_composite_key: &str,
 ) -> Result<(), String> {
     let style_mgr = adw::StyleManager::default();
 
@@ -121,9 +124,18 @@ async fn capture_all_screenshots(
     capture_window_png(&main_win.window, &out_dir.join("gnome-inbox-dark.png"))?;
     info!("saved gnome-inbox-dark.png");
 
-    // 3. PreferencesDialog (1280x820, ForceLight)
+    // 3. Gotify capability-driven destructive CTA view (1280x820, ForceLight)
     style_mgr.set_color_scheme(adw::ColorScheme::ForceLight);
-    settle_ui(220).await;
+    controller.select_notification(Some(gotify_composite_key.to_string()), false);
+    settle_ui(300).await;
+    capture_window_png(&main_win.window, &out_dir.join("gnome-gotify-light.png"))?;
+    info!("saved gnome-gotify-light.png");
+
+    // Restore PR selection for sheet backdrops
+    controller.select_notification(Some(pr_composite_key.to_string()), false);
+    settle_ui(200).await;
+
+    // 4. PreferencesDialog (1280x820, ForceLight, canonical 640x620 sheet)
     let prefs_dlg = main_win.present_preferences();
     settle_ui(340).await;
     capture_window_png(
@@ -134,7 +146,7 @@ async fn capture_all_screenshots(
     prefs_dlg.close();
     settle_ui(180).await;
 
-    // 4. AddAccountDialog (1280x820, ForceLight) showing all 15 categorized sources
+    // 5. AddAccountDialog (1280x820, ForceLight, 480x600 sheet with bespoke provider SVGs)
     let add_dlg = main_win.present_add_account();
     settle_ui(340).await;
     capture_window_png(
@@ -146,7 +158,7 @@ async fn capture_all_screenshots(
     settle_ui(160).await;
     main_win.window.close();
 
-    // 5. Narrow / Mobile Adaptive Mode (420x800, ForceLight) triggering both 1000sp and 680sp breakpoints!
+    // 6. Narrow / Mobile Adaptive Mode (420x800, ForceLight) triggering both 980sp and 680sp breakpoints
     let narrow_ctrl = AppController::new(engine, app.clone(), true);
     let narrow_win = ForgeCueWindow::build(narrow_ctrl, 420, 800);
     narrow_win.outer_split.set_show_sidebar(false);
@@ -202,7 +214,7 @@ fn capture_window_png(window: &adw::ApplicationWindow, path: &Path) -> Result<()
 
 /// Start the loopback mock HTTP server, build a real `EngineConfig::ephemeral()` Engine,
 /// enroll GitHub, Sentry, Gotify, and Atom Feed accounts, and perform a real sync.
-async fn bootstrap_demo_engine() -> Result<(Engine, CancellationToken, String), String> {
+async fn bootstrap_demo_engine() -> Result<(Engine, CancellationToken, String, String), String> {
     let (port, server_cancel) = start_mock_http_server().await?;
     let base_url = Url::parse(&format!("http://127.0.0.1:{port}/"))
         .map_err(|e| format!("invalid loopback base URL: {e}"))?;
@@ -283,7 +295,14 @@ async fn bootstrap_demo_engine() -> Result<(Engine, CancellationToken, String), 
     );
 
     let pr_key = format!("{}:gh-pr-412", gh_acct.id.as_str());
-    Ok((engine, server_cancel, pr_key))
+    let gotify_key = snap
+        .account_notifications
+        .iter()
+        .flat_map(|b| &b.notifications)
+        .find(|n| n.forge == ForgeKind::Gotify)
+        .map(|n| n.composite_key())
+        .ok_or_else(|| "missing synced Gotify notification in demo snapshot".to_string())?;
+    Ok((engine, server_cancel, pr_key, gotify_key))
 }
 
 // ============================================================================
@@ -611,7 +630,7 @@ fn build_demo_github_payload(now: DateTime<Utc>) -> Vec<DemoGhNotificationWire> 
         },
     ];
     pr_subject.excerpt = Some(
-        "Implements the adaptive OverlaySplitView (1000sp) and NavigationSplitView (680sp) shell with virtualized GtkListView, capability-driven actions, and bundled symbolic icons for GNOME 48."
+        "Implements the adaptive OverlaySplitView (980sp) and NavigationSplitView (680sp) shell with virtualized GtkListView, capability-driven actions, and bundled symbolic icons for GNOME 48."
             .to_string(),
     );
     pr_subject.enriched = true;
@@ -919,13 +938,14 @@ mod tests {
     #[test]
     fn demo_engine_syncs_all_four_real_protocols_over_loopback() {
         runtime::runtime().block_on(async {
-            let (engine, cancel, pr_key) = bootstrap_demo_engine()
+            let (engine, cancel, pr_key, gotify_key) = bootstrap_demo_engine()
                 .await
                 .expect("demo engine should bootstrap and sync");
             let snap = engine.snapshot();
             assert_eq!(snap.accounts.len(), 4);
             assert!(snap.total_count >= 6, "expected >= 6 synced demo items");
             assert!(pr_key.ends_with(":gh-pr-412"));
+            assert!(!gotify_key.is_empty());
 
             // Verify Sentry remote_resolve and Gotify delete_remote capabilities from real Engine!
             let sentry = snap

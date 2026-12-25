@@ -1,15 +1,17 @@
 //! Adaptive 3-pane GNOME window shell (`adw::ApplicationWindow`, App ID `io.forgecue.Gnome`).
 //!
-//! Layout hierarchy (100% authentic GNOME HIG / Libadwaita 1.5+):
+//! Layout hierarchy (GNOME 48 / Libadwaita 1.7):
 //! - Root `adw::ToastOverlay`
-//! - Outer `adw::OverlaySplitView` (sidebar 230..290px, collapses < 1000sp via `adw::Breakpoint`)
-//!   - Sidebar (`SidebarView`)
-//!   - Inner `adw::NavigationSplitView` (list pane min 320px, collapses < 680sp via 2nd `adw::Breakpoint`)
-//!     - Sidebar page: `InboxListView`
-//!     - Content page: `DetailView`
+//! - Outer `adw::OverlaySplitView` (sidebar 216..264px, collapses < 980sp via `adw::Breakpoint`)
+//!   - Sidebar (`SidebarView` — native `--sidebar-bg-color`)
+//!   - Inner `adw::NavigationSplitView` (list pane 320..440px, collapses < 680sp via 2nd `adw::Breakpoint`)
+//!     - Sidebar page: `InboxListView` (native `--secondary-sidebar-bg-color`)
+//!     - Content page: `DetailView` (native `--window-bg-color`)
 
 use std::rc::Rc;
 
+use forgecue::DoneSemantics;
+use gtk4::gdk;
 use gtk4::gio;
 use gtk4::prelude::*;
 use libadwaita as adw;
@@ -19,6 +21,7 @@ use crate::i18n::tr;
 use crate::runtime;
 use crate::state::AppController;
 use crate::views::add_account::build_add_account_dialog;
+use crate::views::confirm_destructive_delete;
 use crate::views::detail_view::DetailView;
 use crate::views::inbox_list::InboxListView;
 use crate::views::preferences::build_preferences_dialog;
@@ -43,22 +46,39 @@ impl ForgeCueWindow {
             .height_request(520)
             .build();
 
+        // Sync `.fc-high-contrast` CSS class with AdwStyleManager high-contrast setting.
+        {
+            let style_mgr = adw::StyleManager::default();
+            let sync_hc = {
+                let win = window.clone();
+                move |mgr: &adw::StyleManager| {
+                    if mgr.is_high_contrast() {
+                        win.add_css_class("fc-high-contrast");
+                    } else {
+                        win.remove_css_class("fc-high-contrast");
+                    }
+                }
+            };
+            sync_hc(&style_mgr);
+            style_mgr.connect_high_contrast_notify(sync_hc);
+        }
+
         let toast_overlay = adw::ToastOverlay::new();
         controller.set_toast_overlay(toast_overlay.clone());
 
         // Outer OverlaySplitView (Sidebar + Master/Detail area)
         let outer_split = adw::OverlaySplitView::builder()
-            .sidebar_width_fraction(0.22)
-            .min_sidebar_width(230.0)
-            .max_sidebar_width(290.0)
+            .sidebar_width_fraction(0.20)
+            .min_sidebar_width(216.0)
+            .max_sidebar_width(264.0)
             .pin_sidebar(true)
             .build();
 
         // Inner NavigationSplitView (Inbox List + Detail Reader)
         let inner_split = adw::NavigationSplitView::builder()
-            .sidebar_width_fraction(0.44)
+            .sidebar_width_fraction(0.42)
             .min_sidebar_width(320.0)
-            .max_sidebar_width(480.0)
+            .max_sidebar_width(440.0)
             .build();
 
         // Dialog openers shared with child views
@@ -105,10 +125,10 @@ impl ForgeCueWindow {
         window.set_content(Some(&toast_overlay));
 
         // ---- Adaptive AdwBreakpoints ----
-        // 1. Below 1000sp: collapse outer navigation sidebar into overlay drawer.
+        // 1. Below 980sp: collapse outer navigation sidebar into overlay drawer.
         let bp_outer = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
             adw::BreakpointConditionLengthType::MaxWidth,
-            1000.0,
+            980.0,
             adw::LengthUnit::Sp,
         ));
         bp_outer.add_setter(&outer_split, "collapsed", Some(&true.to_value()));
@@ -129,9 +149,13 @@ impl ForgeCueWindow {
         install_window_actions(
             &window,
             controller.clone(),
+            outer_split.clone(),
             Rc::clone(&inbox_list),
             Rc::clone(&on_open_preferences),
         );
+
+        // ---- Single-key inbox triage shortcuts (m = Mark Read, e = Done/Dismiss, o = Open) ----
+        install_triage_key_controller(&window, controller.clone());
 
         // ---- Window focus refresh (throttled inside Engine) ----
         if !controller.is_demo_mode() {
@@ -204,6 +228,7 @@ impl ForgeCueWindow {
 fn install_window_actions(
     window: &adw::ApplicationWindow,
     controller: AppController,
+    outer_split: adw::OverlaySplitView,
     inbox_list: Rc<InboxListView>,
     on_open_preferences: Rc<dyn Fn()>,
 ) {
@@ -214,6 +239,24 @@ fn install_window_actions(
         act_refresh.connect_activate(move |_, _| ctrl.refresh(true));
     }
     window.add_action(&act_refresh);
+
+    // Mark All Read
+    let act_mark_all_read = gio::SimpleAction::new("mark-all-read", None);
+    {
+        let ctrl = controller;
+        act_mark_all_read.connect_activate(move |_, _| ctrl.mark_all(false));
+    }
+    window.add_action(&act_mark_all_read);
+
+    // Toggle Sidebar (F9)
+    let act_toggle_sidebar = gio::SimpleAction::new("toggle-sidebar", None);
+    {
+        let split = outer_split;
+        act_toggle_sidebar.connect_activate(move |_, _| {
+            split.set_show_sidebar(!split.shows_sidebar());
+        });
+    }
+    window.add_action(&act_toggle_sidebar);
 
     // Search (Ctrl+F)
     let act_search = gio::SimpleAction::new("search", None);
@@ -256,8 +299,8 @@ fn install_window_actions(
                 .website("https://github.com/KaranocaVe/forgecue")
                 .issue_url("https://github.com/KaranocaVe/forgecue/issues")
                 .comments(tr(
-                    "Native GNOME notification inbox powered by ForgeCue Rust Core.",
-                    "由 ForgeCue Rust 核心驱动的原生 GNOME 开发者通知收件箱。",
+                    "Native GNOME notification inbox powered by ForgeCue Rust Core",
+                    "由 ForgeCue Rust 核心驱动的原生 GNOME 开发者通知收件箱",
                 ))
                 .build();
             about.present(Some(&win));
@@ -266,12 +309,82 @@ fn install_window_actions(
     window.add_action(&act_about);
 }
 
+fn install_triage_key_controller(window: &adw::ApplicationWindow, controller: AppController) {
+    let key_ctrl = gtk4::EventControllerKey::new();
+    let win_ref = window.clone();
+    key_ctrl.connect_key_pressed(move |_ctrl, keyval, _keycode, state| {
+        // Ignore modified shortcuts (Ctrl/Alt/Super) and ignore when focus is in an editable input.
+        let mods = state
+            & (gdk::ModifierType::CONTROL_MASK
+                | gdk::ModifierType::ALT_MASK
+                | gdk::ModifierType::SUPER_MASK
+                | gdk::ModifierType::META_MASK);
+        if !mods.is_empty() {
+            return gtk4::glib::Propagation::Proceed;
+        }
+        if let Some(focus) = gtk4::prelude::GtkWindowExt::focus(&win_ref)
+            && (focus.is::<gtk4::Editable>() || focus.is::<gtk4::TextView>())
+        {
+            return gtk4::glib::Propagation::Proceed;
+        }
+
+        let Some(notif) = controller.selected_notification() else {
+            return gtk4::glib::Propagation::Proceed;
+        };
+        let caps = controller.capabilities_for(&notif.account_id);
+
+        match keyval {
+            gdk::Key::m => {
+                if notif.unread {
+                    controller.mark_as_read(notif.account_id, vec![notif.id]);
+                }
+                gtk4::glib::Propagation::Stop
+            }
+            gdk::Key::e => {
+                match caps.done_semantics {
+                    DoneSemantics::ArchiveInbox => {
+                        controller.mark_as_done(
+                            notif.account_id,
+                            vec![notif.id],
+                            tr("Marked as done", "已标为完成"),
+                        );
+                    }
+                    DoneSemantics::LocalDismiss => {
+                        controller.mark_as_done(
+                            notif.account_id,
+                            vec![notif.id],
+                            tr("Notification dismissed", "通知已忽略"),
+                        );
+                    }
+                    DoneSemantics::DeleteRemote => {
+                        confirm_destructive_delete(
+                            &win_ref,
+                            controller.clone(),
+                            notif.account_id,
+                            notif.id,
+                            &notif.subject.title,
+                        );
+                    }
+                    _ => {}
+                }
+                gtk4::glib::Propagation::Stop
+            }
+            gdk::Key::o => {
+                controller.open_notification(notif.account_id, notif.id);
+                gtk4::glib::Propagation::Stop
+            }
+            _ => gtk4::glib::Propagation::Proceed,
+        }
+    });
+    window.add_controller(key_ctrl);
+}
+
 /// Native Libadwaita Keyboard Shortcuts `adw::Dialog` (avoids deprecated `gtk4::ShortcutsWindow`).
 fn build_shortcuts_dialog() -> adw::Dialog {
     let dialog = adw::Dialog::builder()
         .title(tr("Keyboard Shortcuts", "快捷键"))
         .content_width(440)
-        .content_height(400)
+        .content_height(500)
         .build();
 
     let toolbar = adw::ToolbarView::new();
@@ -281,18 +394,32 @@ fn build_shortcuts_dialog() -> adw::Dialog {
     let page = adw::PreferencesPage::new();
 
     let nav_group = adw::PreferencesGroup::builder()
-        .title(tr("General", "通用"))
+        .title(tr("Navigation", "导航"))
         .build();
-    add_shortcut_row(&nav_group, tr("Refresh Inbox", "刷新收件箱"), "Ctrl + R");
+    add_shortcut_row(&nav_group, tr("Toggle Sidebar", "切换侧边栏"), "F9");
     add_shortcut_row(
         &nav_group,
         tr("Search Notifications", "搜索通知"),
         "Ctrl + F",
     );
-    add_shortcut_row(&nav_group, tr("Preferences", "偏好设置"), "Ctrl + ,");
-    add_shortcut_row(&nav_group, tr("Keyboard Shortcuts", "快捷键"), "Ctrl + ?");
-    add_shortcut_row(&nav_group, tr("Quit ForgeCue", "退出 ForgeCue"), "Ctrl + Q");
+    add_shortcut_row(&nav_group, tr("Refresh Inbox", "刷新收件箱"), "Ctrl + R");
     page.add(&nav_group);
+
+    let triage_group = adw::PreferencesGroup::builder()
+        .title(tr("Triage", "快捷处理"))
+        .build();
+    add_shortcut_row(&triage_group, tr("Mark as Read", "标为已读"), "M");
+    add_shortcut_row(&triage_group, tr("Mark as Done", "标为完成"), "E");
+    add_shortcut_row(&triage_group, tr("Open in Browser", "在浏览器中打开"), "O");
+    page.add(&triage_group);
+
+    let app_group = adw::PreferencesGroup::builder()
+        .title(tr("Application", "应用"))
+        .build();
+    add_shortcut_row(&app_group, tr("Preferences", "偏好设置"), "Ctrl + ,");
+    add_shortcut_row(&app_group, tr("Keyboard Shortcuts", "快捷键"), "Ctrl + ?");
+    add_shortcut_row(&app_group, tr("Quit ForgeCue", "退出 ForgeCue"), "Ctrl + Q");
+    page.add(&app_group);
 
     toolbar.set_content(Some(&page));
     dialog.set_child(Some(&toolbar));

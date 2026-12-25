@@ -1,10 +1,10 @@
 //! Bundled GNOME symbolic SVG icons and ForgeCue scalable application icon.
 //!
 //! Pruned `adwaita-icon-theme` 46–48 distributions omit many developer & legacy icon names.
-//! Every icon referenced by ForgeCue is bundled directly as a crisp 16×16 GNOME symbolic SVG
-//! (`*-symbolic.svg`) and registered via `gtk4::IconTheme::add_search_path`, guaranteeing zero
-//! missing-icon placeholders across all Linux desktops while inheriting Light/Dark/High-Contrast
-//! foreground recoloring natively from GTK 4.
+//! Every icon referenced by ForgeCue — including all 15 built-in notification providers — is
+//! bundled directly as a crisp 16×16 GNOME symbolic SVG (`*-symbolic.svg`) and registered via
+//! `gtk4::IconTheme::add_search_path`, guaranteeing zero missing-icon placeholders across all
+//! Linux desktops while inheriting Light/Dark/High-Contrast foreground recoloring natively.
 
 use std::fs;
 use std::path::PathBuf;
@@ -18,13 +18,14 @@ const APP_LOGO_SVG: &str =
 
 /// All bundled `fc-*-symbolic` icons (16×16 viewBox, GNOME symbolic `#241f31` fill/stroke).
 const SYMBOLIC_ICONS: &[(&str, &str)] = &[
+    // ---- Navigation & Smart View icons ----
     (
         "fc-inbox-symbolic",
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M3 2C1.9 2 1 2.9 1 4v8c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2H3zm0 2h10v5h-2.5c-.3 0-.5.2-.6.5-.3.9-1.1 1.5-1.9 1.5s-1.6-.6-1.9-1.5c-.1-.3-.3-.5-.6-.5H3V4z"/></svg>"##,
     ),
     (
         "fc-unread-symbolic",
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5" fill="#241f31"/></svg>"##,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="12.75" cy="3.75" r="2.25" fill="#241f31"/><path fill="#241f31" d="M3 3.5A1.5 1.5 0 0 0 1.5 5v7A1.5 1.5 0 0 0 3 13.5h10a1.5 1.5 0 0 0 1.5-1.5V7.5H13V12H3V5h6V3.5H3zm.3 1.7-.8 1.2L8 10.1l3-2-.8-1.2L8 8.4 3.3 5.2z"/></svg>"##,
     ),
     (
         "fc-review-symbolic",
@@ -46,6 +47,7 @@ const SYMBOLIC_ICONS: &[(&str, &str)] = &[
         "fc-feed-symbolic",
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="3.5" cy="12.5" r="1.75" fill="#241f31"/><path fill="#241f31" d="M2 7.25v1.75A5 5 0 0 1 7 14h1.75A6.75 6.75 0 0 0 2 7.25zm0-4.5V4.5A9.5 9.5 0 0 1 11.5 14h1.75A11.25 11.25 0 0 0 2 2.75z"/></svg>"##,
     ),
+    // ---- Subject icons ----
     (
         "fc-pr-symbolic",
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M4.25 1.5a2.25 2.25 0 0 0-.75 4.37v4.26a2.25 2.25 0 1 0 1.5 0V5.87A2.25 2.25 0 0 0 4.25 1.5zm0 1.5a.75.75 0 1 1 0 1.5.75.75 0 0 1 0-1.5zm0 8.5a.75.75 0 1 1 0 1.5.75.75 0 0 1 0-1.5zm7.5-1.37V5.75A2.75 2.75 0 0 0 9 3H7.5v1.5H9c.69 0 1.25.56 1.25 1.25v4.38a2.25 2.25 0 1 0 1.5 0zm-.75 1.37a.75.75 0 1 1 0 1.5.75.75 0 0 1 0-1.5z"/></svg>"##,
@@ -94,6 +96,7 @@ const SYMBOLIC_ICONS: &[(&str, &str)] = &[
         "fc-bell-symbolic",
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M8 1.5a4.5 4.5 0 0 0-4.5 4.5v2.8L2 11v1h12v-1l-1.5-2.2V6A4.5 4.5 0 0 0 8 1.5zm-1.75 11.5a1.75 1.75 0 0 0 3.5 0h-3.5z"/></svg>"##,
     ),
+    // ---- UI chrome & action icons ----
     (
         "fc-repo-symbolic",
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M3.5 1.5A1.5 1.5 0 0 0 2 3v10a1.5 1.5 0 0 0 1.5 1.5H13v-1.5H3.75a.75.75 0 0 1 0-1.5H13.5V1.5H3.5zm1.5 2h7v6.5H5V3.5z"/></svg>"##,
@@ -199,6 +202,14 @@ const SYMBOLIC_ICONS: &[(&str, &str)] = &[
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M6.2 3.2 5.14 4.26 8.88 8l-3.74 3.74L6.2 12.8 11 8 6.2 3.2z"/></svg>"##,
     ),
     (
+        "fc-chevron-down-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M3.2 5.7 4.26 4.64 8 8.38l3.74-3.74L12.8 5.7 8 10.5 3.2 5.7z"/></svg>"##,
+    ),
+    (
+        "fc-chevron-right-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M5.7 3.2 4.64 4.26 8.38 8l-3.74 3.74L5.7 12.8 10.5 8 5.7 3.2z"/></svg>"##,
+    ),
+    (
         "fc-sliders-symbolic",
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M2 3.5h6v1.5H2V3.5zm9 0h3v1.5h-3V3.5zM8.5 2.25h2v4h-2v-4zM2 7.25h2v1.5H2v-1.5zm5 0h7v1.5H7v-1.5zM4.5 6h2v4h-2V6zM2 11h8v1.5H2V11zm11 0h1v1.5h-1V11zm-2.5-1.25h2v4h-2v-4z"/></svg>"##,
     ),
@@ -209,6 +220,67 @@ const SYMBOLIC_ICONS: &[(&str, &str)] = &[
     (
         "fc-forge-symbolic",
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M5.2 4.2 1.4 8l3.8 3.8 1.06-1.06L3.52 8l2.74-2.74L5.2 4.2zm5.6 0L9.74 5.26 12.48 8l-2.74 2.74 1.06 1.06L14.6 8l-3.8-3.8zM8.7 3l-2.4 10h1.45l2.4-10H8.7z"/></svg>"##,
+    ),
+    // ---- Bespoke 16×16 GNOME symbolic provider icons (all 15 built-in sources) ----
+    (
+        "fc-provider-github-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M8 1.5a6.5 6.5 0 0 0-2.05 12.67c.33.06.45-.14.45-.31v-1.2c-1.82.4-2.2-.78-2.2-.78-.3-.76-.73-.96-.73-.96-.6-.4.04-.4.04-.4.66.05 1 .68 1 .68.59 1 1.54.71 1.92.54.06-.42.23-.71.41-.88-1.45-.16-2.98-.73-2.98-3.24 0-.71.26-1.3.68-1.75-.07-.17-.3-.83.06-1.73 0 0 .56-.18 1.82.67a6.3 6.3 0 0 1 3.32 0c1.26-.85 1.82-.67 1.82-.67.36.9.13 1.56.06 1.73.42.45.68 1.04.68 1.75 0 2.52-1.53 3.07-2.99 3.24.24.2.44.6.44 1.22v1.8c0 .17.12.38.45.31A6.5 6.5 0 0 0 8 1.5z"/></svg>"##,
+    ),
+    (
+        "fc-provider-gitlab-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M14.7 8.5 13 3.2a.5.5 0 0 0-.95 0L10.7 7H5.3L3.95 3.2a.5.5 0 0 0-.95 0L1.3 8.5a1 1 0 0 0 .36 1.12L8 14.2l6.34-4.58a1 1 0 0 0 .36-1.12z"/></svg>"##,
+    ),
+    (
+        "fc-provider-gitea-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M2 4v5.5A3.5 3.5 0 0 0 5.5 13h3A3.5 3.5 0 0 0 12 9.5V9h1a2.5 2.5 0 0 0 0-5H2zm2 2h6v3.5A1.5 1.5 0 0 1 8.5 11h-3A1.5 1.5 0 0 1 4 9.5V6zm8 0h1a.75.75 0 0 1 0 1.5h-1V6zM6.25 7v2.75h1.2V8.7l.95.95.85-.85-1.4-1.4V7h-1.6z"/></svg>"##,
+    ),
+    (
+        "fc-provider-bitbucket-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M2 2.5a.75.75 0 0 0-.74.88l1.62 9.8A1 1 0 0 0 3.86 14h8.28a1 1 0 0 0 .98-.82l1.62-9.8A.75.75 0 0 0 14 2.5H2zm3.4 3.5h5.2l-.7 4.25H6.1L5.4 6z"/></svg>"##,
+    ),
+    (
+        "fc-provider-bitbucket-dc-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M2.5 1.5a.7.7 0 0 0-.69.82l1.2 6.86a.9.9 0 0 0 .88.72h8.22a.9.9 0 0 0 .88-.72l1.2-6.86a.7.7 0 0 0-.69-.82h-11zm3.2 2.5h4.6l-.48 3H6.18l-.48-3zM2 11.5h12a1 1 0 0 1 1 1V13a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1v-.5a1 1 0 0 1 1-1zm2 1v1h1.5v-1H4z"/></svg>"##,
+    ),
+    (
+        "fc-provider-gitee-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zm-.4 3.25h4.15v1.6H7.6a1.1 1.1 0 0 0-1.1 1.1v2.2h3.65v-1.2H7.6v-1.5h4.15v3.3a1 1 0 0 1-1 1H5.8a1 1 0 0 1-1-1V7.45a2.7 2.7 0 0 1 2.8-2.7z"/></svg>"##,
+    ),
+    (
+        "fc-provider-gitcode-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M8 1.25 2 4.75v6.5l6 3.5 6-3.5v-6.5L8 1.25zm0 2.1 4.2 2.45v4.4L8 12.65 3.8 10.2V5.8L8 3.35z"/><circle cx="8" cy="8" r="2" fill="#241f31"/></svg>"##,
+    ),
+    (
+        "fc-provider-huggingface-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M8 2a5.5 5.5 0 1 0 0 11A5.5 5.5 0 0 0 8 2zm0 1.75a3.75 3.75 0 1 1 0 7.5 3.75 3.75 0 0 1 0-7.5zM6.25 6.2a.85.85 0 1 0 0 1.7.85.85 0 0 0 0-1.7zm3.5 0a.85.85 0 1 0 0 1.7.85.85 0 0 0 0-1.7zM5.8 8.8c.45.95 1.3 1.45 2.2 1.45s1.75-.5 2.2-1.45H5.8zM1.25 10.2c0-1.1.75-1.95 1.75-1.95.65 0 1.15.4 1.35.95l-1.2 1.8c-.35.5-.05 1.25.6 1.25h.9v1.5h-1c-1.45 0-2.4-1.1-2.4-2.45v-1.1zm13.5 0v1.1c0 1.35-.95 2.45-2.4 2.45h-1v-1.5h.9c.65 0 .95-.75.6-1.25l-1.2-1.8c.2-.55.7-.95 1.35-.95 1 0 1.75.85 1.75 1.95z"/></svg>"##,
+    ),
+    (
+        "fc-provider-gerrit-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M2 2.5h12v1.75H2V2.5zm0 3.75h8.5V8H2V6.25zm0 3.75h5.5v1.75H2V10zm12.3-1.45-4.1 4.1-1.95-1.95-1.2 1.2 3.15 3.15 5.3-5.3-1.2-1.2z"/></svg>"##,
+    ),
+    (
+        "fc-provider-linear-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M8.5 1.52A6.5 6.5 0 0 1 14.48 7.5a6.5 6.5 0 0 1-5.12 6.86L1.64 6.64A6.5 6.5 0 0 1 8.5 1.52zM1.5 8.85l5.65 5.65a6.55 6.55 0 0 1-1.95-.55L2.05 10.8a6.55 6.55 0 0 1-.55-1.95zm.65 3.1 2.9 2.9a6.6 6.6 0 0 1-2.9-2.9z"/></svg>"##,
+    ),
+    (
+        "fc-provider-discourse-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M8.1 1.5A6.4 6.4 0 0 0 1.7 7.9v6.6l6.4-.01A6.4 6.4 0 1 0 8.1 1.5zm0 2.5a3.9 3.9 0 1 1-1.95 7.28l-2 .47.52-1.9A3.9 3.9 0 0 1 8.1 4zm0 2a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 0 0 0-3.8z"/></svg>"##,
+    ),
+    (
+        "fc-provider-sentry-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M8.87 2.25a1 1 0 0 0-1.74 0L5.1 5.75l1.35.78 1.55-2.7 4.78 8.27h-1.85a6.1 6.1 0 0 0-3.05-5.28l-.78 1.35A4.55 4.55 0 0 1 9.4 12.1H7.9a3 3 0 0 0-1.5-2.6l-.78 1.35A1.45 1.45 0 0 1 6.35 12.1H3.22l1.2-2.08-1.35-.78-1.8 3.11a1 1 0 0 0 .86 1.5h11.74a1 1 0 0 0 .86-1.5L8.87 2.25z"/></svg>"##,
+    ),
+    (
+        "fc-provider-gotify-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="7" r="2" fill="#241f31"/><path fill="#241f31" d="M7.1 9.5h1.8l1.1 5H6l1.1-5zM4.1 3.1a5.5 5.5 0 0 0 0 7.8l1.15-1.15a3.9 3.9 0 0 1 0-5.5L4.1 3.1zm7.8 0-1.15 1.15a3.9 3.9 0 0 1 0 5.5L11.9 10.9a5.5 5.5 0 0 0 0-7.8z"/></svg>"##,
+    ),
+    (
+        "fc-provider-ntfy-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M2.5 2A1.5 1.5 0 0 0 1 3.5v7.5A1.5 1.5 0 0 0 2.5 12.5H4V15l3.2-2.5h6.3A1.5 1.5 0 0 0 15 11V3.5A1.5 1.5 0 0 0 13.5 2h-11zm0 1.75h11V10.75H6.6L5.5 11.6v-.85H2.5v-7zm2 1.2-1.1 1.1L5.1 7.75 3.4 9.45l1.1 1.1 2.8-2.8-2.8-2.8zm3.5 4v1.5h4.25v-1.5H8z"/></svg>"##,
+    ),
+    (
+        "fc-provider-feed-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="3.5" cy="12.5" r="1.75" fill="#241f31"/><path fill="#241f31" d="M2 7v2a5 5 0 0 1 5 5h2a7 7 0 0 0-7-7zm0-5v2a10 10 0 0 1 10 10h2A12 12 0 0 0 2 2z"/></svg>"##,
     ),
 ];
 
@@ -288,9 +360,27 @@ pub fn source_category_icon(cat: SourceCategory) -> &'static str {
     }
 }
 
-/// Symbolic icon name for a provider (`ForgeKind`).
+/// Bespoke per-provider 16×16 GNOME symbolic icon name for every `ForgeKind`.
 pub fn forge_icon(forge: &ForgeKind) -> &'static str {
-    source_category_icon(forge.category())
+    match forge {
+        ForgeKind::GitHub => "fc-provider-github-symbolic",
+        ForgeKind::GitLab => "fc-provider-gitlab-symbolic",
+        ForgeKind::Gitea => "fc-provider-gitea-symbolic",
+        ForgeKind::Bitbucket => "fc-provider-bitbucket-symbolic",
+        ForgeKind::BitbucketDataCenter => "fc-provider-bitbucket-dc-symbolic",
+        ForgeKind::Gitee => "fc-provider-gitee-symbolic",
+        ForgeKind::GitCode => "fc-provider-gitcode-symbolic",
+        ForgeKind::HuggingFace => "fc-provider-huggingface-symbolic",
+        ForgeKind::Gerrit => "fc-provider-gerrit-symbolic",
+        ForgeKind::Linear => "fc-provider-linear-symbolic",
+        ForgeKind::Discourse => "fc-provider-discourse-symbolic",
+        ForgeKind::Sentry => "fc-provider-sentry-symbolic",
+        ForgeKind::Gotify => "fc-provider-gotify-symbolic",
+        ForgeKind::Ntfy => "fc-provider-ntfy-symbolic",
+        ForgeKind::Feed => "fc-provider-feed-symbolic",
+        ForgeKind::Custom(_) => source_category_icon(forge.category()),
+        _ => source_category_icon(forge.category()),
+    }
 }
 
 /// Symbolic icon name for a notification's subject type and optional state.
@@ -331,11 +421,13 @@ pub fn subject_icon(subject_type: SubjectType, state: Option<SubjectState>) -> &
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
 
     #[test]
     fn all_bundled_symbolic_icons_are_valid_svgs() {
-        assert!(SYMBOLIC_ICONS.len() >= 35);
+        assert!(SYMBOLIC_ICONS.len() >= 52);
         for &(name, svg) in SYMBOLIC_ICONS {
             assert!(
                 name.ends_with("-symbolic"),
@@ -345,5 +437,23 @@ mod tests {
             assert!(svg.ends_with("</svg>"), "{name} must close </svg>");
         }
         assert!(APP_LOGO_SVG.contains("<svg"));
+    }
+
+    #[test]
+    fn all_fifteen_builtin_providers_have_distinct_bundled_icons() {
+        let bundled: HashSet<&str> = SYMBOLIC_ICONS.iter().map(|(name, _)| *name).collect();
+        let mut seen = HashSet::new();
+        for forge in ForgeKind::ALL {
+            let icon = forge_icon(forge);
+            assert!(
+                bundled.contains(icon),
+                "provider {forge:?} icon {icon} must be bundled in SYMBOLIC_ICONS"
+            );
+            assert!(
+                seen.insert(icon),
+                "provider {forge:?} must have a unique icon, duplicate {icon}"
+            );
+        }
+        assert_eq!(seen.len(), 15);
     }
 }

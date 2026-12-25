@@ -314,7 +314,20 @@ impl AppController {
                 .accounts()
                 .get(aid)
                 .map_or_else(|| tr("Account", "账户").to_string(), |a| a.display_handle()),
-            NavSelection::Container { full_name, .. } => full_name.clone(),
+            NavSelection::Container {
+                account_id,
+                full_name,
+            } => {
+                let kind = self
+                    .inner
+                    .engine
+                    .notifications()
+                    .container_summaries()
+                    .into_iter()
+                    .find(|c| &c.account_id == account_id && &c.full_name == full_name)
+                    .map(|c| c.container_kind);
+                crate::views::clean_container_label(full_name, kind).to_string()
+            }
         }
     }
 

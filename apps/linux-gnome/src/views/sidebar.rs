@@ -1,13 +1,18 @@
 //! Left navigation sidebar (`adw::ToolbarView` + `adw::HeaderBar` + `.navigation-sidebar`).
 //!
-//! Renders Smart Views (`All`, `Unread`, `Reviews`, `Mentions`, `Alerts`, `Tasks`, `Feeds`),
-//! enrolled `Accounts` (with error dot & unread count), top `Sources` (containers), a bottom
-//! `Add Account` button, and the primary `GtkPopoverMenu`.
+//! GNOME 48 editorial design:
+//! - Calm `adw::HeaderBar` with plain `adw::WindowTitle("ForgeCue", "")` (no full-color logo)
+//!   and primary `GtkMenuButton`.
+//! - Smart Views (`All`, `Unread`, `Reviews`, `Mentions`, `Alerts`, `Tasks`, `Feeds`) with
+//!   muted `.numeric` counts (soft translucent rose tint ONLY for urgent Alerts).
+//! - Collapsible sentence-case `Accounts` section (with trailing flat circular `+` button and
+//!   distinct per-provider 16×16 symbolic SVGs) and collapsible `Sources` section.
+//! - Zero bottom footer bar so the sidebar breathes cleanly from top to bottom.
 
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
-use forgecue::InboxCategory;
+use forgecue::{ContainerKind, InboxCategory};
 use gtk4::gio;
 use gtk4::prelude::*;
 use libadwaita as adw;
@@ -15,6 +20,7 @@ use libadwaita as adw;
 use crate::i18n::{self, tr};
 use crate::icons;
 use crate::state::{AppController, NavSelection};
+use crate::views::clean_container_label;
 
 /// Sidebar view handle returned to the main window shell.
 pub struct SidebarView {
@@ -30,23 +36,19 @@ impl SidebarView {
     ) -> Self {
         let toolbar = adw::ToolbarView::new();
 
-        // Top HeaderBar with brand title and primary popover menu.
+        // Calm HeaderBar: plain window title (no colored logo) + primary menu button.
         let header = adw::HeaderBar::new();
         header.set_show_end_title_buttons(false);
-
-        let title_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-        title_box.set_valign(gtk4::Align::Center);
-        let logo = gtk4::Image::from_icon_name("io.forgecue.Gnome");
-        logo.set_pixel_size(20);
-        let title_lbl = gtk4::Label::new(Some("ForgeCue"));
-        title_lbl.add_css_class("heading");
-        title_box.append(&logo);
-        title_box.append(&title_lbl);
-        header.set_title_widget(Some(&title_box));
+        let win_title = adw::WindowTitle::new("ForgeCue", "");
+        header.set_title_widget(Some(&win_title));
 
         let menu = gio::Menu::new();
         let section_sync = gio::Menu::new();
         section_sync.append(Some(tr("Refresh", "立即刷新")), Some("win.refresh"));
+        section_sync.append(
+            Some(tr("Mark All Read", "全部标为已读")),
+            Some("win.mark-all-read"),
+        );
         menu.append_section(None, &section_sync);
 
         let section_app = gio::Menu::new();
@@ -74,7 +76,7 @@ impl SidebarView {
         header.pack_end(&menu_btn);
         toolbar.add_top_bar(&header);
 
-        // Scrollable `.navigation-sidebar` ListBox.
+        // Scrollable `.navigation-sidebar` ListBox (no bottom footer bar).
         let list_box = gtk4::ListBox::new();
         list_box.add_css_class("navigation-sidebar");
         list_box.set_selection_mode(gtk4::SelectionMode::Single);
@@ -86,39 +88,20 @@ impl SidebarView {
             .build();
         toolbar.set_content(Some(&scrolled));
 
-        // Bottom Add Account bar.
-        let bottom_bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
-        bottom_bar.set_margin_top(6);
-        bottom_bar.set_margin_bottom(8);
-        bottom_bar.set_margin_start(10);
-        bottom_bar.set_margin_end(10);
-
-        let add_btn = gtk4::Button::new();
-        add_btn.add_css_class("flat");
-        add_btn.set_hexpand(true);
-        let add_inner = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-        add_inner.set_halign(gtk4::Align::Center);
-        add_inner.append(&gtk4::Image::from_icon_name("fc-add-symbolic"));
-        let add_lbl = gtk4::Label::new(Some(tr("Add Account", "添加账户")));
-        add_lbl.add_css_class("heading");
-        add_inner.append(&add_lbl);
-        add_btn.set_child(Some(&add_inner));
-        {
-            let cb = Rc::clone(&on_add_account);
-            add_btn.connect_clicked(move |_| cb());
-        }
-        bottom_bar.append(&add_btn);
-        toolbar.add_bottom_bar(&bottom_bar);
+        // Collapsible section state.
+        let accounts_expanded = Rc::new(Cell::new(true));
+        let sources_expanded = Rc::new(Cell::new(true));
 
         // Mapping from ListBoxRow index -> NavSelection (rebuilt when snapshot/facets change).
         let row_targets: Rc<RefCell<Vec<Option<NavSelection>>>> = Rc::new(RefCell::new(Vec::new()));
         let updating = Rc::new(Cell::new(false));
+        let self_refresh: Rc<RefCell<Weak<dyn Fn()>>> = Rc::new(RefCell::new(Weak::<fn()>::new()));
 
         {
             let ctrl = controller.clone();
             let targets = Rc::clone(&row_targets);
             let updating_flag = Rc::clone(&updating);
-            let split = outer_split.clone();
+            let split = outer_split;
             list_box.connect_row_selected(move |_lb, maybe_row| {
                 if updating_flag.get() {
                     return;
@@ -138,10 +121,15 @@ impl SidebarView {
         }
 
         let refresh_fn: Rc<dyn Fn()> = {
-            let ctrl = controller.clone();
-            let lb = list_box.clone();
-            let targets = Rc::clone(&row_targets);
-            let updating_flag = Rc::clone(&updating);
+            let ctrl = controller;
+            let lb = list_box;
+            let targets = row_targets;
+            let updating_flag = updating;
+            let acc_exp = Rc::clone(&accounts_expanded);
+            let src_exp = Rc::clone(&sources_expanded);
+            let add_cb = on_add_account;
+            let self_ref = Rc::clone(&self_refresh);
+
             Rc::new(move || {
                 updating_flag.set(true);
 
@@ -164,20 +152,21 @@ impl SidebarView {
                         InboxCategory::Unread => snap.unread_count,
                         _ => *facets.categories.get(&cat).unwrap_or(&0),
                     };
-                    let pill_class = if cat == InboxCategory::Unread && count > 0 {
-                        Some("fc-count-pill-accent")
-                    } else if cat == InboxCategory::Alerts && snap.urgent_unread_count > 0 {
-                        Some("fc-count-pill-error")
-                    } else {
-                        None
-                    };
+                    let count_style =
+                        if cat == InboxCategory::Alerts && snap.urgent_unread_count > 0 {
+                            CountStyle::Urgent
+                        } else if cat == InboxCategory::Unread && count > 0 {
+                            CountStyle::Active
+                        } else {
+                            CountStyle::Muted
+                        };
                     let nav = NavSelection::SmartView(cat);
                     let row = build_nav_row(
                         icons::smart_view_icon(cat),
                         i18n::smart_view_label(cat),
                         None,
                         count,
-                        pill_class,
+                        count_style,
                         None,
                     );
                     if active_nav == nav {
@@ -187,11 +176,26 @@ impl SidebarView {
                     targets.borrow_mut().push(Some(nav));
                 }
 
-                // 2. Accounts section
-                if !snap.accounts.is_empty() {
-                    lb.append(&build_section_header(tr("Accounts", "账户")));
-                    targets.borrow_mut().push(None);
+                // 2. Collapsible Accounts section (always shown so trailing `+` is 1 click away)
+                let toggle_accounts: Rc<dyn Fn()> = {
+                    let exp = Rc::clone(&acc_exp);
+                    let weak_ref = Rc::clone(&self_ref);
+                    Rc::new(move || {
+                        exp.set(!exp.get());
+                        if let Some(cb) = weak_ref.borrow().upgrade() {
+                            cb();
+                        }
+                    })
+                };
+                lb.append(&build_section_header(
+                    tr("Accounts", "账户"),
+                    acc_exp.get(),
+                    toggle_accounts,
+                    Some(Rc::clone(&add_cb)),
+                ));
+                targets.borrow_mut().push(None);
 
+                if acc_exp.get() {
                     for account in &snap.accounts {
                         let unread = *snap.per_account_unread.get(&account.id).unwrap_or(&0);
                         let bucket = snap
@@ -214,11 +218,7 @@ impl SidebarView {
                             &account.display_handle(),
                             Some(subtitle),
                             unread,
-                            if has_error {
-                                Some("fc-count-pill-error")
-                            } else {
-                                None
-                            },
+                            CountStyle::Muted,
                             Some((has_error, error_tip)),
                         );
                         if active_nav == nav {
@@ -229,30 +229,58 @@ impl SidebarView {
                     }
                 }
 
-                // 3. Sources (top containers) section
+                // 3. Collapsible Sources (top containers) section
                 if !containers.is_empty() {
-                    lb.append(&build_section_header(tr("Sources", "仓库与来源")));
+                    let toggle_sources: Rc<dyn Fn()> = {
+                        let exp = Rc::clone(&src_exp);
+                        let weak_ref = Rc::clone(&self_ref);
+                        Rc::new(move || {
+                            exp.set(!exp.get());
+                            if let Some(cb) = weak_ref.borrow().upgrade() {
+                                cb();
+                            }
+                        })
+                    };
+                    lb.append(&build_section_header(
+                        tr("Sources", "仓库与来源"),
+                        src_exp.get(),
+                        toggle_sources,
+                        None,
+                    ));
                     targets.borrow_mut().push(None);
 
-                    for summary in containers.iter().take(7) {
-                        let nav = NavSelection::Container {
-                            account_id: summary.account_id.clone(),
-                            full_name: summary.full_name.clone(),
-                        };
-                        let row = build_nav_row(
-                            "fc-repo-symbolic",
-                            &summary.display_name,
-                            None,
-                            summary.unread_count,
-                            None,
-                            None,
-                        );
-                        row.set_tooltip_text(Some(&summary.full_name));
-                        if active_nav == nav {
-                            row_to_select = Some(row.clone());
+                    if src_exp.get() {
+                        for summary in containers.iter().take(7) {
+                            let nav = NavSelection::Container {
+                                account_id: summary.account_id.clone(),
+                                full_name: summary.full_name.clone(),
+                            };
+                            let icon_name = match summary.container_kind {
+                                ContainerKind::Repository => "fc-repo-symbolic",
+                                _ => icons::forge_icon(&summary.forge),
+                            };
+                            let display_title = clean_container_label(
+                                &summary.display_name,
+                                Some(summary.container_kind),
+                            );
+                            let row = build_nav_row(
+                                icon_name,
+                                display_title,
+                                None,
+                                summary.unread_count,
+                                CountStyle::Muted,
+                                None,
+                            );
+                            row.set_tooltip_text(Some(clean_container_label(
+                                &summary.full_name,
+                                Some(summary.container_kind),
+                            )));
+                            if active_nav == nav {
+                                row_to_select = Some(row.clone());
+                            }
+                            lb.append(&row);
+                            targets.borrow_mut().push(Some(nav));
                         }
-                        lb.append(&row);
-                        targets.borrow_mut().push(Some(nav));
                     }
                 }
 
@@ -263,6 +291,8 @@ impl SidebarView {
                 updating_flag.set(false);
             })
         };
+
+        *self_refresh.borrow_mut() = Rc::downgrade(&refresh_fn);
 
         Self {
             root: toolbar,
@@ -275,15 +305,70 @@ impl SidebarView {
     }
 }
 
-fn build_section_header(title: &str) -> gtk4::ListBoxRow {
+#[derive(Clone, Copy)]
+enum CountStyle {
+    Muted,
+    Active,
+    Urgent,
+}
+
+fn build_section_header(
+    title: &str,
+    expanded: bool,
+    on_toggle: Rc<dyn Fn()>,
+    on_add: Option<Rc<dyn Fn()>>,
+) -> gtk4::ListBoxRow {
     let row = gtk4::ListBoxRow::new();
     row.set_selectable(false);
     row.set_activatable(false);
+    row.add_css_class("fc-sidebar-section-row");
+
+    let hbox = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+    hbox.add_css_class("fc-sidebar-section-header");
+    hbox.set_valign(gtk4::Align::Center);
+
+    let toggle_btn = gtk4::Button::new();
+    toggle_btn.add_css_class("flat");
+    toggle_btn.add_css_class("fc-sidebar-section-toggle");
+    toggle_btn.set_hexpand(true);
+    toggle_btn.set_halign(gtk4::Align::Start);
+
+    let toggle_inner = gtk4::Box::new(gtk4::Orientation::Horizontal, 5);
+    toggle_inner.set_valign(gtk4::Align::Center);
+
+    let chevron = gtk4::Image::from_icon_name(if expanded {
+        "fc-chevron-down-symbolic"
+    } else {
+        "fc-chevron-right-symbolic"
+    });
+    chevron.set_pixel_size(12);
+    chevron.add_css_class("dimmed");
+    toggle_inner.append(&chevron);
 
     let lbl = gtk4::Label::new(Some(title));
     lbl.set_xalign(0.0);
-    lbl.add_css_class("fc-sidebar-section-label");
-    row.set_child(Some(&lbl));
+    lbl.add_css_class("caption-heading");
+    lbl.add_css_class("dimmed");
+    toggle_inner.append(&lbl);
+
+    toggle_btn.set_child(Some(&toggle_inner));
+    toggle_btn.connect_clicked(move |_| on_toggle());
+    hbox.append(&toggle_btn);
+
+    if let Some(add_cb) = on_add {
+        let add_btn = gtk4::Button::builder()
+            .icon_name("fc-add-symbolic")
+            .tooltip_text(tr("Add Notification Source", "添加通知来源"))
+            .valign(gtk4::Align::Center)
+            .build();
+        add_btn.add_css_class("flat");
+        add_btn.add_css_class("circular");
+        add_btn.add_css_class("fc-sidebar-add-btn");
+        add_btn.connect_clicked(move |_| add_cb());
+        hbox.append(&add_btn);
+    }
+
+    row.set_child(Some(&hbox));
     row
 }
 
@@ -292,7 +377,7 @@ fn build_nav_row(
     title: &str,
     subtitle: Option<&str>,
     count: usize,
-    pill_class: Option<&str>,
+    count_style: CountStyle,
     status_dot: Option<(bool, Option<String>)>,
 ) -> gtk4::ListBoxRow {
     let row = gtk4::ListBoxRow::new();
@@ -315,7 +400,7 @@ fn build_nav_row(
         let sub_lbl = gtk4::Label::new(Some(sub));
         sub_lbl.set_xalign(0.0);
         sub_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-        sub_lbl.add_css_class("dim-label");
+        sub_lbl.add_css_class("dimmed");
         sub_lbl.add_css_class("caption");
         text_box.append(&sub_lbl);
     }
@@ -336,9 +421,10 @@ fn build_nav_row(
     if count > 0 {
         let badge = gtk4::Label::new(Some(&count.to_string()));
         badge.add_css_class("numeric");
-        badge.add_css_class("fc-count-pill");
-        if let Some(cls) = pill_class {
-            badge.add_css_class(cls);
+        match count_style {
+            CountStyle::Muted => badge.add_css_class("fc-sidebar-count"),
+            CountStyle::Active => badge.add_css_class("fc-sidebar-count-active"),
+            CountStyle::Urgent => badge.add_css_class("fc-sidebar-count-urgent"),
         }
         badge.set_valign(gtk4::Align::Center);
         hbox.append(&badge);

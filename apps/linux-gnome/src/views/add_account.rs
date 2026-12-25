@@ -1,14 +1,12 @@
-//! Native `adw::Dialog` + `adw::NavigationView` for enrolling any of ForgeCue's 15 providers.
+//! Native `adw::Dialog` (`480×600`) + `adw::NavigationView` for enrolling any of ForgeCue's
+//! 15 built-in notification sources.
 //!
-//! - Page 1: Dynamically loads all providers from `engine.capabilities().providers()` and groups
-//!   them by `SourceCategory` into `adw::PreferencesGroup`s (zero hardcoded provider switches!).
-//! - Page 2: Dynamic auth form adapting strictly to `ProviderDescriptor`:
-//!   - Personal Access Token / API Key (`adw::PasswordEntryRow`)
-//!   - Optional or required Basic Auth username (`adw::EntryRow`)
-//!   - Public unauthenticated URLs (`CredentialRequirement::Optional`, e.g. Atom/RSS feeds & ntfy)
-//!   - GitHub OAuth Device Flow (`start_github_device_flow` + user code + copy + open verification
-//!     URI + `poll_github_device_flow` + cancel)
-//!   - GitHub CLI (`gh`) discovery (`discover_github_cli_accounts` + `add_github_cli`)
+//! GNOME 48 craft:
+//! - Page 1: Clean single-line header (`Add Notification Source`), instant search filter entry,
+//!   categorized `adw::PreferencesGroup`s with all 15 bespoke per-provider 16×16 GNOME symbolic
+//!   SVGs (`icons::forge_icon(&desc.forge)`), and restrained neutral `.fc-tag` hints.
+//! - Page 2: Dynamic auth form using Libadwaita 1.7 `adw::ToggleGroup` (`.round`) for multi-mode
+//!   providers (Access Token / OAuth Device Flow / GitHub CLI) and `adw::Spinner` during verification.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -27,14 +25,14 @@ use crate::i18n::{self, tr};
 use crate::icons;
 use crate::runtime;
 use crate::state::AppController;
-use crate::views::make_pill;
+use crate::views::make_tag;
 
-/// Construct an `adw::Dialog` hosting the two-step Add Account `adw::NavigationView`.
+/// Construct an `adw::Dialog` (`480×600`) hosting the two-step Add Account `adw::NavigationView`.
 pub fn build_add_account_dialog(controller: AppController) -> adw::Dialog {
     let dialog = adw::Dialog::builder()
         .title(tr("Add Account", "添加账户"))
-        .content_width(520)
-        .content_height(640)
+        .content_width(480)
+        .content_height(600)
         .build();
 
     let nav_view = adw::NavigationView::new();
@@ -52,18 +50,33 @@ fn build_provider_picker_page(
 ) -> adw::NavigationPage {
     let toolbar = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
-    let title = adw::WindowTitle::new(
-        tr("Add Notification Source", "添加通知来源"),
-        tr("15 built-in developer sources", "内置 15 种开发者通知源"),
-    );
+    let title = adw::WindowTitle::new(tr("Add Notification Source", "添加通知来源"), "");
     header.set_title_widget(Some(&title));
     toolbar.add_top_bar(&header);
 
-    let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 18);
-    vbox.set_margin_top(16);
+    let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 16);
+    vbox.set_margin_top(12);
     vbox.set_margin_bottom(24);
     vbox.set_margin_start(16);
     vbox.set_margin_end(16);
+
+    // Search filter entry for instant discovery across all 15 providers.
+    let search_entry = gtk4::SearchEntry::builder()
+        .placeholder_text(tr("Filter sources", "筛选通知来源"))
+        .hexpand(true)
+        .build();
+    vbox.append(&search_entry);
+
+    let empty_search_lbl = gtk4::Label::new(Some(tr(
+        "No notification sources match your search",
+        "未找到匹配的通知来源",
+    )));
+    empty_search_lbl.add_css_class("dimmed");
+    empty_search_lbl.set_margin_top(24);
+    empty_search_lbl.set_visible(false);
+
+    // Track (group, Vec<(search_haystack_lower, row)>) for live filtering.
+    let mut filter_groups: Vec<(adw::PreferencesGroup, Vec<(String, adw::ActionRow)>)> = Vec::new();
 
     let providers = controller.engine().capabilities().providers();
     for &cat in SourceCategory::ALL {
@@ -73,9 +86,12 @@ fn build_provider_picker_page(
             continue;
         }
 
+        let cat_label = i18n::source_category_label(cat);
         let group = adw::PreferencesGroup::builder()
-            .title(glib::markup_escape_text(i18n::source_category_label(cat)))
+            .title(glib::markup_escape_text(cat_label))
             .build();
+
+        let mut group_rows = Vec::with_capacity(matching.len());
 
         for desc in matching {
             let auth_hint = describe_provider_auth(desc);
@@ -85,18 +101,18 @@ fn build_provider_picker_page(
                 .activatable(true)
                 .build();
 
-            let icon = gtk4::Image::from_icon_name(icons::source_category_icon(desc.category));
+            let icon = gtk4::Image::from_icon_name(icons::forge_icon(&desc.forge));
             icon.set_pixel_size(18);
             row.add_prefix(&icon);
 
             if desc.supports_device_flow || desc.supports_cli_auth {
-                row.add_suffix(&make_pill("OAuth / CLI", Some("fc-pill-accent")));
+                row.add_suffix(&make_tag("OAuth / CLI", None));
             } else if desc.credential_requirement == CredentialRequirement::Optional {
-                row.add_suffix(&make_pill(tr("Public", "公开"), Some("fc-pill-success")));
+                row.add_suffix(&make_tag(tr("Public", "公开"), None));
             }
 
             let chevron = gtk4::Image::from_icon_name("fc-arrow-right-symbolic");
-            chevron.add_css_class("dim-label");
+            chevron.add_css_class("dimmed");
             row.add_suffix(&chevron);
 
             let ctrl = controller.clone();
@@ -108,13 +124,44 @@ fn build_provider_picker_page(
                 nav.push(&auth_page);
             });
 
+            let haystack = format!(
+                "{} {} {} {}",
+                desc.display_name, desc.id, cat_label, auth_hint
+            )
+            .to_lowercase();
             group.add(&row);
+            group_rows.push((haystack, row));
         }
 
         vbox.append(&group);
+        filter_groups.push((group, group_rows));
     }
 
-    let clamp = adw::Clamp::builder().maximum_size(520).child(&vbox).build();
+    vbox.append(&empty_search_lbl);
+
+    // Wire live search filter across groups and provider rows.
+    {
+        let empty_lbl = empty_search_lbl;
+        search_entry.connect_search_changed(move |entry| {
+            let needle = entry.text().trim().to_lowercase();
+            let mut any_visible = false;
+            for (group, rows) in &filter_groups {
+                let mut group_visible = false;
+                for (haystack, row) in rows {
+                    let matched = needle.is_empty() || haystack.contains(&needle);
+                    row.set_visible(matched);
+                    if matched {
+                        group_visible = true;
+                        any_visible = true;
+                    }
+                }
+                group.set_visible(group_visible);
+            }
+            empty_lbl.set_visible(!any_visible);
+        });
+    }
+
+    let clamp = adw::Clamp::builder().maximum_size(480).child(&vbox).build();
 
     let scrolled = gtk4::ScrolledWindow::builder()
         .hscrollbar_policy(gtk4::PolicyType::Never)
@@ -124,7 +171,7 @@ fn build_provider_picker_page(
     toolbar.set_content(Some(&scrolled));
 
     adw::NavigationPage::builder()
-        .title(tr("Add Account", "添加账户"))
+        .title(tr("Add Notification Source", "添加通知来源"))
         .tag("providers")
         .child(&toolbar)
         .build()
@@ -185,7 +232,6 @@ fn build_auth_page(
         });
     }
 
-    // Shared feedback label for errors/status.
     let status_lbl = gtk4::Label::new(None);
     status_lbl.set_wrap(true);
     status_lbl.set_xalign(0.0);
@@ -208,23 +254,17 @@ fn build_auth_page(
     );
 
     if has_extra_modes {
-        let switcher = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-        switcher.add_css_class("linked");
-        switcher.set_halign(gtk4::Align::Center);
+        let toggle_group = adw::ToggleGroup::builder()
+            .homogeneous(true)
+            .halign(gtk4::Align::Center)
+            .build();
+        toggle_group.add_css_class("round");
 
-        let token_btn = gtk4::ToggleButton::with_label(tr("Access Token", "访问令牌"));
-        token_btn.set_active(true);
-        {
-            let stk = mode_stack.clone();
-            let err = status_lbl.clone();
-            token_btn.connect_toggled(move |b| {
-                if b.is_active() {
-                    err.set_visible(false);
-                    stk.set_visible_child_name("token");
-                }
-            });
-        }
-        switcher.append(&token_btn);
+        let token_toggle = adw::Toggle::builder()
+            .name("token")
+            .label(tr("Access Token", "访问令牌"))
+            .build();
+        toggle_group.add(token_toggle);
 
         if desc.supports_device_flow {
             mode_stack.add_named(
@@ -237,17 +277,11 @@ fn build_auth_page(
                 ),
                 Some("device"),
             );
-            let dev_btn = gtk4::ToggleButton::with_label(tr("OAuth Device", "设备码登录"));
-            dev_btn.set_group(Some(&token_btn));
-            let stk = mode_stack.clone();
-            let err = status_lbl.clone();
-            dev_btn.connect_toggled(move |b| {
-                if b.is_active() {
-                    err.set_visible(false);
-                    stk.set_visible_child_name("device");
-                }
-            });
-            switcher.append(&dev_btn);
+            let dev_toggle = adw::Toggle::builder()
+                .name("device")
+                .label(tr("OAuth Device", "设备码登录"))
+                .build();
+            toggle_group.add(dev_toggle);
         }
 
         if desc.supports_cli_auth {
@@ -261,27 +295,33 @@ fn build_auth_page(
                 ),
                 Some("cli"),
             );
-            let cli_btn = gtk4::ToggleButton::with_label("GitHub CLI (gh)");
-            cli_btn.set_group(Some(&token_btn));
-            let stk = mode_stack.clone();
-            let err = status_lbl.clone();
-            cli_btn.connect_toggled(move |b| {
-                if b.is_active() {
-                    err.set_visible(false);
-                    stk.set_visible_child_name("cli");
-                }
-            });
-            switcher.append(&cli_btn);
+            let cli_toggle = adw::Toggle::builder()
+                .name("cli")
+                .label("GitHub CLI (gh)")
+                .build();
+            toggle_group.add(cli_toggle);
         }
 
-        root_box.append(&switcher);
+        toggle_group.set_active_name(Some("token"));
+        {
+            let stk = mode_stack.clone();
+            let err = status_lbl.clone();
+            toggle_group.connect_active_name_notify(move |tg| {
+                if let Some(name) = tg.active_name() {
+                    err.set_visible(false);
+                    stk.set_visible_child_name(name.as_str());
+                }
+            });
+        }
+
+        root_box.append(&toggle_group);
     }
 
     root_box.append(&mode_stack);
     root_box.append(&status_lbl);
 
     let clamp = adw::Clamp::builder()
-        .maximum_size(480)
+        .maximum_size(460)
         .child(&root_box)
         .build();
 
@@ -312,20 +352,20 @@ fn build_token_or_public_form(
         .title(tr("Connection Details", "连接配置"))
         .description(match desc.credential_requirement {
             CredentialRequirement::Optional => tr(
-                "Leave credentials blank for public feeds or topics, or provide a token for private sources.",
-                "公开订阅源或主题可直接留空凭据；若为私有来源请填写令牌。",
+                "Leave credentials blank for public feeds or topics, or provide a token for private sources",
+                "公开订阅源或主题可直接留空凭据；若为私有来源请填写令牌",
             ),
             CredentialRequirement::BasicRequired => tr(
-                "Enter your account username/email together with an app password or API token.",
-                "请输入用户名/邮箱以及对应的应用密码或 API 令牌。",
+                "Enter your account username or email together with an app password or API token",
+                "请输入用户名或邮箱以及对应的应用密码或 API 令牌",
             ),
             CredentialRequirement::TokenWithOptionalUsername => tr(
-                "Provide a token. Add a username only when using HTTP Basic Auth or admin API keys.",
-                "请填写访问令牌；仅在使用 HTTP Basic 认证或管理员密钥时填写用户名。",
+                "Provide a token. Add a username only when using HTTP Basic Auth or admin API keys",
+                "请填写访问令牌；仅在使用 HTTP Basic 认证或管理员密钥时填写用户名",
             ),
             _ => tr(
-                "Credentials are stored securely in your system keyring and never written to config.json.",
-                "令牌将安全保存在系统密钥环中，绝不会写入 config.json。",
+                "Credentials are stored securely in your system keyring and never written to config.json",
+                "令牌将安全保存在系统密钥环中，绝不会写入 config.json",
             ),
         })
         .build();
@@ -378,14 +418,13 @@ fn build_token_or_public_form(
 
     let submit_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
     submit_row.set_halign(gtk4::Align::End);
+    submit_row.set_valign(gtk4::Align::Center);
 
-    let spinner = gtk4::Spinner::new();
+    let spinner = adw::Spinner::new();
     spinner.set_visible(false);
     submit_row.append(&spinner);
 
-    let connect_btn = gtk4::Button::builder()
-        .label(tr("Connect Account", "连接账户"))
-        .build();
+    let connect_btn = gtk4::Button::builder().label(tr("Connect", "连接")).build();
     connect_btn.add_css_class("pill");
     connect_btn.add_css_class("suggested-action");
 
@@ -410,7 +449,7 @@ fn build_token_or_public_form(
             if host.is_empty() {
                 set_error(
                     &st_lbl,
-                    tr("Please enter a hostname or URL.", "请输入主机地址或 URL。"),
+                    tr("Please enter a hostname or URL", "请输入主机地址或 URL"),
                 );
                 return;
             }
@@ -419,7 +458,7 @@ fn build_token_or_public_form(
             {
                 set_error(
                     &st_lbl,
-                    tr("Please enter an access token.", "请输入访问令牌。"),
+                    tr("Please enter an access token", "请输入访问令牌"),
                 );
                 return;
             }
@@ -429,8 +468,8 @@ fn build_token_or_public_form(
                 set_error(
                     &st_lbl,
                     tr(
-                        "This provider requires a username or email.",
-                        "此来源需要提供用户名或邮箱。",
+                        "This provider requires a username or email",
+                        "此来源需要提供用户名或邮箱",
                     ),
                 );
                 return;
@@ -439,7 +478,6 @@ fn build_token_or_public_form(
             st_lbl.set_visible(false);
             btn.set_sensitive(false);
             sp.set_visible(true);
-            sp.start();
 
             let cancel = CancellationToken::new();
             *cancel_ref.borrow_mut() = Some(cancel.clone());
@@ -482,7 +520,6 @@ fn build_token_or_public_form(
                     res
                 },
                 move |res| {
-                    sp2.stop();
                     sp2.set_visible(false);
                     b2.set_sensitive(true);
                     match res {
@@ -521,8 +558,8 @@ fn build_device_flow_form(
     let group = adw::PreferencesGroup::builder()
         .title(tr("GitHub OAuth Device Flow", "GitHub OAuth 设备码授权"))
         .description(tr(
-            "Enter your GitHub OAuth App Client ID to sign in safely in your browser without pasting tokens.",
-            "输入你的 GitHub OAuth App Client ID，即可在浏览器安全完成授权而无需粘贴令牌。",
+            "Enter your GitHub OAuth App Client ID to sign in safely in your browser without pasting tokens",
+            "输入你的 GitHub OAuth App Client ID，即可在浏览器安全完成授权而无需粘贴令牌",
         ))
         .build();
 
@@ -555,17 +592,16 @@ fn build_device_flow_form(
     group.add(&scope_row);
     vbox.append(&group);
 
-    // Code display card (revealed once device flow begins)
     let code_card = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
     code_card.add_css_class("card");
-    code_card.add_css_class("fc-detail-card");
+    code_card.add_css_class("fc-excerpt-card");
     code_card.set_visible(false);
 
     let code_hint = gtk4::Label::new(Some(tr(
         "Enter this code on GitHub to authorize ForgeCue:",
         "请在 GitHub 页面中输入以下设备码以授权 ForgeCue：",
     )));
-    code_hint.add_css_class("dim-label");
+    code_hint.add_css_class("dimmed");
     code_hint.set_wrap(true);
     code_card.append(&code_hint);
 
@@ -596,7 +632,7 @@ fn build_device_flow_form(
         "Waiting for browser authorization…",
         "正在等待浏览器确认授权…",
     )));
-    poll_status.add_css_class("dim-label");
+    poll_status.add_css_class("dimmed");
     poll_status.add_css_class("caption");
     code_card.append(&poll_status);
     vbox.append(&code_card);
@@ -664,8 +700,8 @@ fn build_device_flow_form(
                 set_error(
                     &st_lbl,
                     tr(
-                        "Please enter both hostname and OAuth Client ID.",
-                        "请同时填写主机名和 OAuth Client ID。",
+                        "Please enter both hostname and OAuth Client ID",
+                        "请同时填写主机名和 OAuth Client ID",
                     ),
                 );
                 return;
@@ -792,8 +828,8 @@ fn build_gh_cli_form(
     let group = adw::PreferencesGroup::builder()
         .title(tr("GitHub CLI (gh) Discovery", "GitHub CLI (gh) 账户发现"))
         .description(tr(
-            "Reuse an existing authenticated gh CLI session without storing another static token.",
-            "复用本地已认证的 gh CLI 会话，无需额外保存静态令牌。",
+            "Reuse an existing authenticated gh CLI session without storing another static token",
+            "复用本地已认证的 gh CLI 会话，无需额外保存静态令牌",
         ))
         .build();
 
@@ -827,7 +863,10 @@ fn build_gh_cli_form(
         discover_btn.connect_clicked(move |btn| {
             let host = host_row.text().trim().to_string();
             if host.is_empty() {
-                set_error(&st_lbl, tr("Please enter a GitHub hostname.", "请输入 GitHub 主机名。"));
+                set_error(
+                    &st_lbl,
+                    tr("Please enter a GitHub hostname", "请输入 GitHub 主机名"),
+                );
                 return;
             }
             st_lbl.set_visible(false);
@@ -878,10 +917,7 @@ fn build_gh_cli_form(
                                     }
                                     _ => tr("gh CLI Account", "gh CLI 账户").to_string(),
                                 };
-                                let sub = discovered
-                                    .token_source
-                                    .as_deref()
-                                    .unwrap_or("gh CLI");
+                                let sub = discovered.token_source.as_deref().unwrap_or("gh CLI");
                                 let row = adw::ActionRow::builder()
                                     .title(&label)
                                     .subtitle(sub)
