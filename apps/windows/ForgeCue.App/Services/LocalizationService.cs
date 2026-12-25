@@ -69,6 +69,13 @@ public sealed class LocalizationService
         ["AddAccount_Title"] = "Add Account or Source",
         ["AddAccount_Subtitle"] = "Choose from 15 built-in forges, issue trackers, observability queues, push relays, and feeds.",
         ["LocalWatermark_Tooltip"] = "Tracked locally via ForgeCue read watermark (resurfaces automatically on new remote activity).",
+        ["Detail_Summary"] = "Summary",
+        ["Detail_Checks"] = "CI Checks",
+        ["Detail_Reviewers"] = "Reviewers",
+        ["Detail_Metadata"] = "Details & Metadata",
+        ["Detail_Labels"] = "Labels",
+        ["Detail_Reactions"] = "Reactions",
+        ["Detail_BackToList"] = "Back to list",
     };
 
     private static readonly Dictionary<string, string> ZhFallback = new(StringComparer.Ordinal)
@@ -128,6 +135,13 @@ public sealed class LocalizationService
         ["AddAccount_Title"] = "添加账号或订阅源",
         ["AddAccount_Subtitle"] = "从 15 种内置代码托管、议题跟踪、可观测性、推送中继与订阅源中选择。",
         ["LocalWatermark_Tooltip"] = "通过 ForgeCue 本地水位记录已读状态（当远程有新动态时自动重新浮现）。",
+        ["Detail_Summary"] = "摘要",
+        ["Detail_Checks"] = "CI 检查",
+        ["Detail_Reviewers"] = "评审人",
+        ["Detail_Metadata"] = "详情与元数据",
+        ["Detail_Labels"] = "标签",
+        ["Detail_Reactions"] = "互动回应",
+        ["Detail_BackToList"] = "返回列表",
     };
 
     public string ActiveLanguage => _activeLanguage;

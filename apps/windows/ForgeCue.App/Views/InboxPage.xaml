@@ -155,7 +155,7 @@
                     Label="Mark All Done"
                     Click="MarkAllDone_Click">
                     <AppBarButton.Icon>
-                        <FontIcon Glyph="&#xE730;" />
+                        <FontIcon Glyph="&#xE930;" />
                     </AppBarButton.Icon>
                 </AppBarButton>
             </CommandBar>
@@ -256,10 +256,11 @@
                                                 Padding="5,3"
                                                 Background="Transparent"
                                                 BorderThickness="0"
+                                                Visibility="{Binding BulkDoneVisibility}"
                                                 Tag="{Binding}"
                                                 Click="GroupMarkDone_Click"
                                                 ToolTipService.ToolTip="Mark group as done">
-                                                <FontIcon Glyph="&#xE730;" FontSize="12" />
+                                                <FontIcon Glyph="&#xE930;" FontSize="12" />
                                             </Button>
                                         </StackPanel>
                                     </Grid>
@@ -329,7 +330,7 @@
                                                 Text="Resolve"
                                                 Visibility="{x:Bind ResolveVisibility}"
                                                 Click="ContextResolve_Click">
-                                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE730;" /></MenuFlyoutItem.Icon>
+                                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE930;" /></MenuFlyoutItem.Icon>
                                             </MenuFlyoutItem>
                                             <MenuFlyoutItem
                                                 Text="Unsubscribe"
@@ -490,7 +491,7 @@
                             Click="NarrowBackButton_Click">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <FontIcon Glyph="&#xE72B;" FontSize="12" />
-                                <TextBlock Text="Back to list" />
+                                <TextBlock x:Name="NarrowBackButtonText" Text="Back to list" />
                             </StackPanel>
                         </Button>
 
@@ -639,8 +640,8 @@
                                         Visibility="Collapsed"
                                         Click="DetailResolve_Click">
                                         <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <FontIcon Glyph="&#xE730;" FontSize="13" />
-                                            <TextBlock Text="Resolve" />
+                                            <FontIcon Glyph="&#xE930;" FontSize="13" />
+                                            <TextBlock x:Name="DetailResolveButtonText" Text="Resolve" />
                                         </StackPanel>
                                     </Button>
 
@@ -649,8 +650,8 @@
                                         Visibility="Collapsed"
                                         Click="DetailUnsubscribe_Click">
                                         <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <FontIcon Glyph="&#xE711;" FontSize="13" />
-                                            <TextBlock Text="Unsubscribe" />
+                                            <FontIcon Glyph="&#xE74F;" FontSize="13" />
+                                            <TextBlock x:Name="DetailUnsubscribeButtonText" Text="Unsubscribe" />
                                         </StackPanel>
                                     </Button>
 
@@ -659,7 +660,7 @@
                                         Click="DetailCopyLink_Click">
                                         <StackPanel Orientation="Horizontal" Spacing="6">
                                             <FontIcon Glyph="&#xE8C8;" FontSize="13" />
-                                            <TextBlock Text="Copy Link" />
+                                            <TextBlock x:Name="DetailCopyLinkButtonText" Text="Copy Link" />
                                         </StackPanel>
                                     </Button>
                                 </controls:WrapPanel>
@@ -676,7 +677,7 @@
                             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
                             <StackPanel Spacing="6">
-                                <TextBlock Text="Summary" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock x:Name="DetailExcerptHeading" Text="Summary" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                 <TextBlock
                                     x:Name="DetailExcerptText"
                                     Style="{StaticResource BodyTextBlockStyle}"
@@ -697,7 +698,7 @@
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
                             <StackPanel Spacing="8">
                                 <Grid>
-                                    <TextBlock Text="CI Checks" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                    <TextBlock x:Name="DetailChecksHeading" Text="CI Checks" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                     <TextBlock
                                         x:Name="DetailChecksSummaryText"
                                         HorizontalAlignment="Right"
@@ -719,7 +720,7 @@
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
                             <StackPanel Spacing="8">
                                 <Grid>
-                                    <TextBlock Text="Reviewers" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                    <TextBlock x:Name="DetailReviewersHeading" Text="Reviewers" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                     <TextBlock
                                         x:Name="DetailReviewDecisionText"
                                         HorizontalAlignment="Right"
@@ -758,7 +759,7 @@
                             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
                             <StackPanel Spacing="8">
-                                <TextBlock Text="Details &amp; Metadata" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock x:Name="DetailMetadataHeading" Text="Details &amp; Metadata" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                 <ItemsControl x:Name="DetailIssueFieldsList">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="vm:IssueFieldViewModel">
@@ -792,7 +793,7 @@
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
                             <StackPanel Spacing="10">
                                 <StackPanel x:Name="DetailLabelsSection" Visibility="Collapsed" Spacing="6">
-                                    <TextBlock Text="Labels" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                    <TextBlock x:Name="DetailLabelsHeading" Text="Labels" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                     <ItemsControl x:Name="DetailLabelsList">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>
@@ -817,7 +818,7 @@
                                 </StackPanel>
 
                                 <StackPanel x:Name="DetailReactionsSection" Visibility="Collapsed" Spacing="6">
-                                    <TextBlock Text="Reactions" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                    <TextBlock x:Name="DetailReactionsHeading" Text="Reactions" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                     <ItemsControl x:Name="DetailReactionsList">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>

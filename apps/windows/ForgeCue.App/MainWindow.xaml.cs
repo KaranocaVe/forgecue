@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Windows.Graphics;
 using Windows.UI;
 using Windows.Win32;
@@ -17,6 +18,7 @@ namespace ForgeCue.App;
 public sealed partial class MainWindow : Window
 {
     private readonly AppStateController _controller;
+    private readonly bool _isDemoMode;
     private readonly List<object> _dynamicAccountItems = [];
     private readonly List<object> _dynamicSourceItems = [];
     private InboxPage? _inboxPage;
@@ -30,6 +32,7 @@ public sealed partial class MainWindow : Window
     public MainWindow(AppStateController controller, bool isDemoMode = false)
     {
         _controller = controller;
+        _isDemoMode = isDemoMode;
         InitializeComponent();
 
         // Extend Fluent 2 Mica chrome cleanly into tall native TitleBar
@@ -75,6 +78,12 @@ public sealed partial class MainWindow : Window
     public void ApplyTheme(ElementTheme theme)
     {
         ShellRootGrid.RequestedTheme = theme;
+        ContentFrame.RequestedTheme = theme;
+        if (ContentFrame.Content is FrameworkElement page)
+        {
+            page.RequestedTheme = theme;
+        }
+        ShellRootGrid.UpdateLayout();
         UpdateTitleBarCaptionColors(theme);
     }
 
@@ -131,32 +140,61 @@ public sealed partial class MainWindow : Window
     {
         if (ContentFrame.Content is not InboxPage)
         {
-            ContentFrame.Navigate(typeof(InboxPage), _controller);
+            if (_isDemoMode)
+            {
+                ContentFrame.Navigate(typeof(InboxPage), _controller, new SuppressNavigationTransitionInfo());
+            }
+            else
+            {
+                ContentFrame.Navigate(typeof(InboxPage), _controller);
+            }
             _inboxPage = ContentFrame.Content as InboxPage;
             if (_inboxPage is not null)
             {
+                _inboxPage.RequestedTheme = ShellRootGrid.RequestedTheme;
                 _inboxPage.AddAccountRequested += async () => await OpenAddAccountDialogAsync();
                 _inboxPage.OpenSettingsRequested += () => ShowSettings("accounts");
             }
         }
         else
         {
-            _inboxPage?.RefreshView();
+            if (_inboxPage is not null)
+            {
+                _inboxPage.RequestedTheme = ShellRootGrid.RequestedTheme;
+                _inboxPage.RefreshView();
+            }
         }
 
         _inboxPage?.SelectFirstItemIfNoneSelected();
+    }
+
+    public void SelectInboxNotificationByForge(string forge)
+    {
+        _inboxPage?.SelectNotificationByForge(forge);
     }
 
     public void ShowSettings(string tab = "general")
     {
         if (ContentFrame.Content is not SettingsPage)
         {
-            ContentFrame.Navigate(typeof(SettingsPage), _controller);
+            if (_isDemoMode)
+            {
+                ContentFrame.Navigate(typeof(SettingsPage), _controller, new SuppressNavigationTransitionInfo());
+            }
+            else
+            {
+                ContentFrame.Navigate(typeof(SettingsPage), _controller);
+            }
             _settingsPage = ContentFrame.Content as SettingsPage;
             if (_settingsPage is not null)
             {
+                _settingsPage.RequestedTheme = ShellRootGrid.RequestedTheme;
                 _settingsPage.AddAccountRequested += async () => await OpenAddAccountDialogAsync();
             }
+        }
+        else if (_settingsPage is not null)
+        {
+            _settingsPage.RequestedTheme = ShellRootGrid.RequestedTheme;
         }
 
         _settingsPage?.SelectTab(tab);
@@ -211,6 +249,10 @@ public sealed partial class MainWindow : Window
         AccountsNavHeader.Content = _controller.Loc.Get("Nav_AccountsHeader");
         SourcesNavHeader.Content = _controller.Loc.Get("Nav_SourcesHeader");
         AddAccountNavItem.Content = _controller.Loc.Get("Nav_AddAccount");
+        if (NavView.SettingsItem is NavigationViewItem settingsNavItem)
+        {
+            settingsNavItem.Content = _controller.Loc.Get("Nav_Settings");
+        }
         TitleSearchBox.PlaceholderText = _controller.Loc.Get("SearchPlaceholder");
 
         // Smart View InfoBadges
@@ -303,7 +345,11 @@ public sealed partial class MainWindow : Window
             {
                 var item = new NavigationViewItem
                 {
-                    Content = $"@{acct.Login} ({NotificationItemViewModel.FormatProviderName(acct.Forge)})",
+                    Content = new TextBlock
+                    {
+                        Text = $"@{acct.Login} ({NotificationItemViewModel.FormatProviderName(acct.Forge)})",
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                    },
                     Tag = $"account:{acct.Id}",
                     Icon = new FontIcon { Glyph = "\uE77B" },
                 };
@@ -337,7 +383,11 @@ public sealed partial class MainWindow : Window
             {
                 var item = new NavigationViewItem
                 {
-                    Content = container.DisplayName,
+                    Content = new TextBlock
+                    {
+                        Text = container.DisplayName,
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                    },
                     Tag = $"container:{container.AccountId}|{container.FullName}",
                     Icon = new FontIcon { Glyph = "\uE8F1" },
                 };

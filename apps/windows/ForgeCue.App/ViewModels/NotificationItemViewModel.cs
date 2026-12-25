@@ -212,7 +212,7 @@ public sealed class NotificationItemViewModel
         {
             "delete_remote" => (loc.Get("Action_DeleteMessage"), "\uE74D"),
             "local_dismiss" => (loc.Get("Action_Dismiss"), "\uE711"),
-            _ => (loc.Get("Action_MarkDone"), "\uE73E"),
+            _ => (loc.Get("Action_MarkDone"), "\uE930"),
         };
 
         ChecksSummary = Model.ChecksTotal > 0
@@ -367,6 +367,7 @@ public sealed class NotificationGroupViewModel : ObservableCollection<Notificati
         string.Equals(GroupBy, "REPOSITORY", StringComparison.OrdinalIgnoreCase)
         && !string.IsNullOrWhiteSpace(AccountId);
     public Visibility BulkActionsVisibility => CanBulkAct ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility BulkDoneVisibility { get; }
 
     public NotificationGroupViewModel(
         CabiNotificationGroup group,
@@ -385,5 +386,13 @@ public sealed class NotificationGroupViewModel : ObservableCollection<Notificati
         AccountId = group.AccountId;
         Forge = group.Forge;
         UnreadCount = group.UnreadCount;
+
+        bool supportsNonDestructiveDone = !string.IsNullOrWhiteSpace(group.AccountId)
+            && accountsById.TryGetValue(group.AccountId, out CabiAccount? owner)
+            && owner.Capabilities.MarkAsDone
+            && !string.Equals(owner.Capabilities.DoneSemantics, "delete_remote", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(owner.Capabilities.DoneSemantics, "none", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(owner.Capabilities.DoneSemantics, "unsupported", StringComparison.OrdinalIgnoreCase);
+        BulkDoneVisibility = CanBulkAct && supportsNonDestructiveDone ? Visibility.Visible : Visibility.Collapsed;
     }
 }

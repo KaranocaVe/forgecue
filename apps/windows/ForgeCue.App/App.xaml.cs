@@ -165,6 +165,7 @@ public partial class App : Application
 
             _demoServer = new DemoMockServer();
             var loc = new LocalizationService();
+            loc.SetLanguage("en");
             var client = new ForgeCueClient(new CabiEngineConfig
             {
                 InMemoryStorage = true,
@@ -183,40 +184,42 @@ public partial class App : Application
             _mainWindow.ApplyTheme(ElementTheme.Light);
             _mainWindow.Activate();
             _mainWindow.ShowInbox();
-            await Task.Delay(900);
+            _mainWindow.SelectInboxNotificationByForge("bitbucket_dc");
+            await Task.Delay(500);
 
-            // 1. Light Inbox (1280x820)
+            // 1. Light Inbox (1280x820, English)
             await ScreenshotCaptureService.CaptureWindowToPngAsync(
                 _mainWindow,
                 _mainWindow.CaptureRoot,
                 Path.Combine(outDir, "win-inbox-light.png"),
                 isDarkTheme: false);
 
-            // 2. Dark Inbox (1280x820)
+            // 2. Dark Inbox (1280x820, English)
             _mainWindow.ApplyTheme(ElementTheme.Dark);
-            await Task.Delay(600);
+            await Task.Delay(350);
             await ScreenshotCaptureService.CaptureWindowToPngAsync(
                 _mainWindow,
                 _mainWindow.CaptureRoot,
                 Path.Combine(outDir, "win-inbox-dark.png"),
                 isDarkTheme: true);
 
-            // 3. Settings Page Light (1280x820)
+            // 3. Settings Page Light (1280x820, English)
             _mainWindow.ApplyTheme(ElementTheme.Light);
             _mainWindow.ShowSettings("general");
-            await Task.Delay(700);
+            await Task.Delay(450);
             await ScreenshotCaptureService.CaptureWindowToPngAsync(
                 _mainWindow,
                 _mainWindow.CaptureRoot,
                 Path.Combine(outDir, "win-settings-light.png"),
                 isDarkTheme: false);
 
-            // 4. Add Account Dialog Light (1280x820)
+            // 4. Add Account Dialog Light (1280x820, English)
             _mainWindow.ShowInbox();
-            await Task.Delay(350);
+            _mainWindow.SelectInboxNotificationByForge("bitbucket_dc");
+            await Task.Delay(300);
             AddAccountDialog dialog = _mainWindow.CreateAddAccountDialog();
             var showDialogTask = dialog.ShowAsync();
-            await Task.Delay(650);
+            await Task.Delay(450);
             await ScreenshotCaptureService.CaptureWindowToPngAsync(
                 _mainWindow,
                 _mainWindow.CaptureRoot,
@@ -225,21 +228,35 @@ public partial class App : Application
             dialog.Hide();
             try { await showDialogTask; } catch { }
 
-            // 5. DesktopAcrylic Tray Flyout Light (420x600)
+            // 5. DesktopAcrylic Tray Flyout Light (420x600, English)
             _trayFlyout = new TrayFlyoutWindow(_controller, trayService: null)
             {
                 SuppressAutoHide = true,
             };
             _trayFlyout.ApplyTheme(ElementTheme.Light);
             _trayFlyout.ShowAnchored();
-            await Task.Delay(700);
+            await Task.Delay(450);
             await ScreenshotCaptureService.CaptureWindowToPngAsync(
                 _trayFlyout,
                 _trayFlyout.Content,
                 Path.Combine(outDir, "win-tray-flyout-light.png"),
-                isDarkTheme: false);
+                isDarkTheme: false,
+                isAcrylic: true);
             _trayFlyout.Close();
             _trayFlyout = null;
+
+            // 6. Simplified Chinese Inbox Light (1280x820, verifying full zh-CN consistency)
+            loc.SetLanguage("zh-Hans");
+            _controller.ReloadFromEngine();
+            _mainWindow.RefreshShellState();
+            _mainWindow.ShowInbox();
+            _mainWindow.SelectInboxNotificationByForge("bitbucket_dc");
+            await Task.Delay(350);
+            await ScreenshotCaptureService.CaptureWindowToPngAsync(
+                _mainWindow,
+                _mainWindow.CaptureRoot,
+                Path.Combine(outDir, "win-inbox-zh-cn.png"),
+                isDarkTheme: false);
         }
         catch (Exception ex)
         {

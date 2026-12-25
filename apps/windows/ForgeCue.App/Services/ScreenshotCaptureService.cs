@@ -1,193 +1,206 @@
-using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Foundation;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
-using Windows.Win32;
-using Windows.Win32.Foundation;
-using Windows.Win32.Graphics.Gdi;
-using Windows.Win32.Storage.Xps;
 
 namespace ForgeCue.App.Services;
 
 /// <summary>
-/// Deterministic WinUI 3 screenshot capture for <c>--screenshot-demo</c> visual QA.
-/// Captures the full DWM / WinUI 3 / Mica / Acrylic / TitleBar window chrome via
-/// <c>PrintWindow(..., PW_RENDERFULLCONTENT)</c>, falling back cleanly to
-/// <see cref="RenderTargetBitmap"/> composited onto the appropriate Fluent Mica base surface.
+/// Deterministic WinUI 3 visual QA capture for <c>--screenshot-demo</c>.
+/// Rasterizes the live XAML visual tree directly via <see cref="RenderTargetBitmap"/>
+/// (immune to disconnected/locked DWM swapchain stalls), composites authentic Fluent 2
+/// Mica / DesktopAcrylic base surfaces underneath, and alpha-blends any open popups
+/// (such as <c>ContentDialog</c>) on top with a Fluent modal smoke backdrop.
 /// </summary>
 public static class ScreenshotCaptureService
 {
+    public static async Task WaitForFramesAsync(FrameworkElement root, int frameCount = 4)
+    {
+        root.UpdateLayout();
+
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int remaining = Math.Max(1, frameCount);
+
+        void OnRendering(object? sender, object e)
+        {
+            if (--remaining <= 0)
+            {
+                CompositionTarget.Rendering -= OnRendering;
+                tcs.TrySetResult(true);
+            }
+        }
+
+        CompositionTarget.Rendering += OnRendering;
+        try
+        {
+            await Task.WhenAny(tcs.Task, Task.Delay(450));
+        }
+        finally
+        {
+            CompositionTarget.Rendering -= OnRendering;
+        }
+
+        root.UpdateLayout();
+        await Task.Delay(120);
+    }
+
     public static async Task CaptureWindowToPngAsync(
         Window window,
         UIElement rootElement,
         string outputPath,
-        bool isDarkTheme)
+        bool isDarkTheme,
+        bool isAcrylic = false)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
-        nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
 
-        if (TryCaptureViaPrintWindow(hwnd, out byte[]? bgraPixels, out int width, out int height) &&
-            bgraPixels is not null &&
-            HasVisibleContent(bgraPixels))
+        if (rootElement is FrameworkElement fe)
         {
-            await SaveBgraToPngAsync(bgraPixels, (uint)width, (uint)height, outputPath);
-            return;
+            await WaitForFramesAsync(fe, frameCount: 4);
         }
 
-        // Graceful fallback: RenderTargetBitmap composited over Fluent Mica base fill
-        var rtb = new RenderTargetBitmap();
-        await rtb.RenderAsync(rootElement);
-        IBuffer pixelBuffer = await rtb.GetPixelsAsync();
-        byte[] raw = pixelBuffer.ToArray();
-
-        byte bgR = isDarkTheme ? (byte)0x20 : (byte)0xF3;
-        byte bgG = isDarkTheme ? (byte)0x20 : (byte)0xF3;
-        byte bgB = isDarkTheme ? (byte)0x20 : (byte)0xF3;
-
-        for (int i = 0; i + 3 < raw.Length; i += 4)
-        {
-            byte b = raw[i];
-            byte g = raw[i + 1];
-            byte r = raw[i + 2];
-            byte a = raw[i + 3];
-            int invA = 255 - a;
-            raw[i] = (byte)Math.Min(255, b + (bgB * invA + 127) / 255);
-            raw[i + 1] = (byte)Math.Min(255, g + (bgG * invA + 127) / 255);
-            raw[i + 2] = (byte)Math.Min(255, r + (bgR * invA + 127) / 255);
-            raw[i + 3] = 255;
-        }
-
-        await SaveBgraToPngAsync(raw, (uint)rtb.PixelWidth, (uint)rtb.PixelHeight, outputPath);
-    }
-
-    private static unsafe bool TryCaptureViaPrintWindow(
-        nint hwndRaw,
-        out byte[]? pixels,
-        out int width,
-        out int height)
-    {
-        pixels = null;
-        width = 0;
-        height = 0;
-
-        var hwnd = new HWND(hwndRaw);
-        if (!PInvoke.GetWindowRect(hwnd, out RECT rect))
-        {
-            return false;
-        }
-
-        width = rect.right - rect.left;
-        height = rect.bottom - rect.top;
+        var baseRtb = new RenderTargetBitmap();
+        await baseRtb.RenderAsync(rootElement);
+        int width = baseRtb.PixelWidth;
+        int height = baseRtb.PixelHeight;
         if (width <= 0 || height <= 0)
         {
-            return false;
+            throw new InvalidOperationException($"RenderTargetBitmap produced empty frame ({width}x{height}) for {outputPath}");
         }
 
-        HDC screenDc = PInvoke.GetDC(HWND.Null);
-        if (screenDc.IsNull)
+        byte[] canvas = (await baseRtb.GetPixelsAsync()).ToArray();
+
+        // Composite authentic Windows 11 Mica Base or DesktopAcrylic surface behind transparent pixels
+        byte bgR = isDarkTheme ? (isAcrylic ? (byte)0x2B : (byte)0x20) : (isAcrylic ? (byte)0xF7 : (byte)0xF3);
+        byte bgG = bgR;
+        byte bgB = isDarkTheme ? (isAcrylic ? (byte)0x2D : (byte)0x20) : (isAcrylic ? (byte)0xF9 : (byte)0xF3);
+
+        for (int i = 0; i + 3 < canvas.Length; i += 4)
         {
-            return false;
+            byte b = canvas[i];
+            byte g = canvas[i + 1];
+            byte r = canvas[i + 2];
+            byte a = canvas[i + 3];
+            int invA = 255 - a;
+            canvas[i] = (byte)Math.Min(255, b + (bgB * invA + 127) / 255);
+            canvas[i + 1] = (byte)Math.Min(255, g + (bgG * invA + 127) / 255);
+            canvas[i + 2] = (byte)Math.Min(255, r + (bgR * invA + 127) / 255);
+            canvas[i + 3] = 255;
         }
 
-        HDC memDc = PInvoke.CreateCompatibleDC(screenDc);
-        HBITMAP bitmap = HBITMAP.Null;
-        HGDIOBJ oldObj = HGDIOBJ.Null;
-        try
+        // Composite open XAML popups (e.g., ContentDialog) back-to-front
+        if (rootElement.XamlRoot is not null)
         {
-            if (memDc.IsNull)
-            {
-                return false;
-            }
+            double rasterScale = rootElement.XamlRoot.RasterizationScale;
+            if (rasterScale <= 0) rasterScale = 1.0;
 
-            bitmap = PInvoke.CreateCompatibleBitmap(screenDc, width, height);
-            if (bitmap.IsNull)
+            IReadOnlyList<Popup> popups = VisualTreeHelper.GetOpenPopupsForXamlRoot(rootElement.XamlRoot);
+            for (int idx = popups.Count - 1; idx >= 0; idx--)
             {
-                return false;
-            }
-
-            oldObj = PInvoke.SelectObject(memDc, new HGDIOBJ(bitmap.Value));
-            BOOL ok = PInvoke.PrintWindow(hwnd, memDc, (PRINT_WINDOW_FLAGS)Win32Constants.PW_RENDERFULLCONTENT);
-            if (!ok)
-            {
-                return false;
-            }
-
-            var bmi = new BITMAPINFO
-            {
-                bmiHeader = new BITMAPINFOHEADER
+                Popup popup = popups[idx];
+                if (popup.Child is not FrameworkElement popupChild ||
+                    popupChild.Visibility != Visibility.Visible ||
+                    popupChild.ActualWidth <= 1 ||
+                    popupChild.ActualHeight <= 1)
                 {
-                    biSize = (uint)sizeof(BITMAPINFOHEADER),
-                    biWidth = width,
-                    biHeight = -height, // Top-down DIB
-                    biPlanes = 1,
-                    biBitCount = 32,
-                    biCompression = Win32Constants.BI_RGB,
-                },
-            };
-
-            byte[] buffer = new byte[width * height * 4];
-            fixed (byte* pBuf = buffer)
-            {
-                int lines = PInvoke.GetDIBits(
-                    memDc,
-                    bitmap,
-                    0,
-                    (uint)height,
-                    pBuf,
-                    &bmi,
-                    DIB_USAGE.DIB_RGB_COLORS);
-                if (lines <= 0)
-                {
-                    return false;
+                    continue;
                 }
-            }
 
-            // Force opaque alpha channel for clean PNG output
-            for (int i = 3; i < buffer.Length; i += 4)
-            {
-                buffer[i] = 255;
-            }
+                popupChild.UpdateLayout();
 
-            pixels = buffer;
-            return true;
+                bool isModalDialog = !popup.IsLightDismissEnabled;
+                if (isModalDialog)
+                {
+                    // Fluent 2 SmokeFillColorDefaultBrush modal scrim
+                    double scrimAlpha = isDarkTheme ? 0.45 : 0.30;
+                    double keep = 1.0 - scrimAlpha;
+                    for (int i = 0; i + 3 < canvas.Length; i += 4)
+                    {
+                        canvas[i] = (byte)(canvas[i] * keep);
+                        canvas[i + 1] = (byte)(canvas[i + 1] * keep);
+                        canvas[i + 2] = (byte)(canvas[i + 2] * keep);
+                    }
+                }
+
+                var popupRtb = new RenderTargetBitmap();
+                await popupRtb.RenderAsync(popupChild);
+                int pw = popupRtb.PixelWidth;
+                int ph = popupRtb.PixelHeight;
+                if (pw <= 0 || ph <= 0) continue;
+
+                byte[] popupPixels = (await popupRtb.GetPixelsAsync()).ToArray();
+
+                int offsetX = (width - pw) / 2;
+                int offsetY = (height - ph) / 2;
+                try
+                {
+                    GeneralTransform gt = popupChild.TransformToVisual(rootElement);
+                    Point pt = gt.TransformPoint(new Point(0, 0));
+                    int tx = (int)Math.Round(pt.X * rasterScale);
+                    int ty = (int)Math.Round(pt.Y * rasterScale);
+                    if (tx > 0 || ty > 0 || (pw >= width - 4 && ph >= height - 4))
+                    {
+                        offsetX = tx;
+                        offsetY = ty;
+                    }
+                }
+                catch
+                {
+                    // Keep centered fallback when popup is in a separate visual branch.
+                }
+
+                AlphaCompositePremultiplied(canvas, width, height, popupPixels, pw, ph, offsetX, offsetY);
+            }
         }
-        finally
-        {
-            if (!oldObj.IsNull && !memDc.IsNull)
-            {
-                PInvoke.SelectObject(memDc, oldObj);
-            }
-            if (!bitmap.IsNull)
-            {
-                PInvoke.DeleteObject(new HGDIOBJ(bitmap.Value));
-            }
-            if (!memDc.IsNull)
-            {
-                PInvoke.DeleteDC(memDc);
-            }
-            PInvoke.ReleaseDC(HWND.Null, screenDc);
-        }
+
+        await SaveBgraToPngAsync(canvas, (uint)width, (uint)height, outputPath);
     }
 
-    private static bool HasVisibleContent(byte[] bgra)
+    private static void AlphaCompositePremultiplied(
+        byte[] dst,
+        int dstW,
+        int dstH,
+        byte[] src,
+        int srcW,
+        int srcH,
+        int offsetX,
+        int offsetY)
     {
-        if (bgra.Length < 16)
+        for (int sy = 0; sy < srcH; sy++)
         {
-            return false;
-        }
+            int dy = sy + offsetY;
+            if (dy < 0 || dy >= dstH) continue;
 
-        byte b0 = bgra[0], g0 = bgra[1], r0 = bgra[2];
-        int step = Math.Max(4, (bgra.Length / 4096) & ~3);
-        for (int i = 0; i + 3 < bgra.Length; i += step)
-        {
-            if (bgra[i] != b0 || bgra[i + 1] != g0 || bgra[i + 2] != r0)
+            for (int sx = 0; sx < srcW; sx++)
             {
-                return true;
+                int dx = sx + offsetX;
+                if (dx < 0 || dx >= dstW) continue;
+
+                int si = (sy * srcW + sx) * 4;
+                int di = (dy * dstW + dx) * 4;
+                byte sa = src[si + 3];
+                if (sa == 0) continue;
+
+                if (sa == 255)
+                {
+                    dst[di] = src[si];
+                    dst[di + 1] = src[si + 1];
+                    dst[di + 2] = src[si + 2];
+                    dst[di + 3] = 255;
+                }
+                else
+                {
+                    int inv = 255 - sa;
+                    dst[di] = (byte)Math.Min(255, src[si] + (dst[di] * inv + 127) / 255);
+                    dst[di + 1] = (byte)Math.Min(255, src[si + 1] + (dst[di + 1] * inv + 127) / 255);
+                    dst[di + 2] = (byte)Math.Min(255, src[si + 2] + (dst[di + 2] * inv + 127) / 255);
+                    dst[di + 3] = 255;
+                }
             }
         }
-        return false;
     }
 
     private static async Task SaveBgraToPngAsync(byte[] bgraPixels, uint width, uint height, string outputPath)

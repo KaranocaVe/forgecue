@@ -76,10 +76,26 @@ public sealed partial class InboxPage : Page
         }
     }
 
+    public void SelectNotificationByForge(string forge)
+    {
+        if (GroupedNotificationsSource.Source is List<NotificationGroupViewModel> groups)
+        {
+            NotificationItemViewModel? match = groups
+                .SelectMany(g => g)
+                .FirstOrDefault(i => string.Equals(i.Model.Forge, forge, StringComparison.OrdinalIgnoreCase));
+            if (match is not null)
+            {
+                NotificationListView.SelectedItem = match;
+                RenderDetail(match);
+            }
+        }
+    }
+
     public void RefreshView()
     {
         if (_controller is null) return;
 
+        ApplyLocalizedChrome();
         UpdateHeaderTitle();
         ShowReadToggleButton.IsChecked = _controller.ShowRead;
         UpdateStatusInfoBar();
@@ -131,6 +147,30 @@ public sealed partial class InboxPage : Page
             NotificationListView.SelectedItem = nextSelection;
             RenderDetail(nextSelection);
         }
+    }
+
+    private void ApplyLocalizedChrome()
+    {
+        if (_controller is null) return;
+        RefreshBarButton.Label = _controller.Loc.Get("Action_Refresh");
+        GroupByBarButton.Label = _controller.Loc.Get("Action_GroupBy");
+        SortByBarButton.Label = _controller.Loc.Get("Action_SortBy");
+        ShowReadToggleButton.Label = _controller.Loc.Get("Action_ShowRead");
+        MarkAllReadBarButton.Label = _controller.Loc.Get("Action_MarkAllRead");
+        MarkAllDoneBarButton.Label = _controller.Loc.Get("Action_MarkAllDone");
+        DetailOpenButtonText.Text = _controller.Loc.Get("Action_OpenInBrowser");
+        DetailMarkReadButtonText.Text = _controller.Loc.Get("Action_MarkRead");
+        DetailResolveButtonText.Text = _controller.Loc.Get("Action_Resolve");
+        DetailUnsubscribeButtonText.Text = _controller.Loc.Get("Action_Unsubscribe");
+        DetailCopyLinkButtonText.Text = _controller.Loc.Get("Action_CopyLink");
+        DetailExcerptHeading.Text = _controller.Loc.Get("Detail_Summary");
+        DetailChecksHeading.Text = _controller.Loc.Get("Detail_Checks");
+        DetailReviewersHeading.Text = _controller.Loc.Get("Detail_Reviewers");
+        DetailMetadataHeading.Text = _controller.Loc.Get("Detail_Metadata");
+        DetailLabelsHeading.Text = _controller.Loc.Get("Detail_Labels");
+        DetailReactionsHeading.Text = _controller.Loc.Get("Detail_Reactions");
+        NarrowBackButtonText.Text = _controller.Loc.Get("Detail_BackToList");
+        DetailEmptyText.Text = _controller.Loc.Get("Empty_SelectNotification");
     }
 
     private void UpdateHeaderTitle()

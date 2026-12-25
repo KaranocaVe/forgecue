@@ -30,6 +30,13 @@ public sealed class DemoMockServer : IDisposable
     {
         await client.AddAccountPatAsync(new AddAccountPatRequest
         {
+            Forge = "bitbucket_dc",
+            Hostname = $"{BaseUrl}/bbdc",
+            Token = "BBDC-demo-forgecue-win11-token",
+        });
+
+        await client.AddAccountPatAsync(new AddAccountPatRequest
+        {
             Forge = "gitlab",
             Hostname = BaseUrl,
             Token = "glpat-demo-forgecue-win11-token",
@@ -152,6 +159,69 @@ public sealed class DemoMockServer : IDisposable
     private (int Status, string ContentType, string Body) Route(string method, string path)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
+
+        // ---- Bitbucket Data Center (/bbdc/rest/api/1.0/...) ----
+        if (method == "GET" && path == "/bbdc/rest/api/1.0/application-properties")
+        {
+            return (200, "application/json; charset=utf-8", """{"version":"9.4.1"}""");
+        }
+        if (method == "GET" && path == "/bbdc/rest/api/1.0/users")
+        {
+            return (200, "application/json; charset=utf-8",
+                """{"values":[{"id":401,"name":"karano","slug":"karano","displayName":"Karano Chen"}],"isLastPage":true}""");
+        }
+        if (method == "GET" && path == "/bbdc/rest/api/1.0/inbox/pull-requests")
+        {
+            var payload = new
+            {
+                values = new object[]
+                {
+                    new
+                    {
+                        id = 742,
+                        title = "Adopt Fluent 2 Mica Base and DesktopAcrylic flyout chrome",
+                        description = "Wires WinAppSDK 1.8 native TitleBar, NavigationView InfoBadges, CommunityToolkit SettingsCards, and panic-free C99 ABI callbacks.",
+                        state = "OPEN",
+                        createdDate = now.AddHours(-3).ToUnixTimeMilliseconds(),
+                        updatedDate = now.AddMinutes(-2).ToUnixTimeMilliseconds(),
+                        toRef = new
+                        {
+                            repository = new
+                            {
+                                slug = "forgecue-windows",
+                                project = new { key = "FORGE" },
+                                links = new
+                                {
+                                    self = new[]
+                                    {
+                                        new { href = "https://bitbucket.example.com/projects/FORGE/repos/forgecue-windows" }
+                                    },
+                                },
+                            },
+                        },
+                        author = new
+                        {
+                            user = new { name = "elena", slug = "elena", displayName = "Elena Vance" },
+                        },
+                        reviewers = new object[]
+                        {
+                            new { user = new { name = "marcus", slug = "marcus", displayName = "Marcus Chen" }, status = "APPROVED", approved = true },
+                            new { user = new { name = "linnea", slug = "linnea", displayName = "Linnea Holm" }, status = "NEEDS_WORK", approved = false },
+                            new { user = new { name = "alex", slug = "alex", displayName = "Alex Park" }, status = "UNAPPROVED", approved = false },
+                        },
+                        links = new
+                        {
+                            self = new[]
+                            {
+                                new { href = "https://bitbucket.example.com/projects/FORGE/repos/forgecue-windows/pull-requests/742" }
+                            },
+                        },
+                    },
+                },
+                isLastPage = true,
+            };
+            return (200, "application/json; charset=utf-8", JsonSerializer.Serialize(payload));
+        }
 
         // ---- GitLab API v4 ----
         if (method == "GET" && path == "/api/v4/user")
