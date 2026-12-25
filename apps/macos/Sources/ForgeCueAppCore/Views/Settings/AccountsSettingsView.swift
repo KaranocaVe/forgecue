@@ -134,7 +134,6 @@ public struct AccountsSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .forgeCueScrollEdge([.top, .bottom], soft: true)
     }
 
     // MARK: - Apple Account Detail View
@@ -282,7 +281,6 @@ public struct AccountsSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .forgeCueScrollEdge([.top, .bottom], soft: true)
         .navigationTitle("@\(account.login)")
     }
 }

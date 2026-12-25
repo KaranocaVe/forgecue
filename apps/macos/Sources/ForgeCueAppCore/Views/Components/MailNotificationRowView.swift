@@ -176,33 +176,42 @@ public struct MailNotificationRowView: View {
         return isProminent ? .white : .accentColor
     }
 
-    private func metadataSegments(lang: AppLanguage) -> [String] {
-        var parts: [String] = []
-        if showInlineRepo {
-            parts.append(notification.repoName)
-        }
-        if store.config.ui.showNumber, let ident = notification.identifier {
-            parts.append(ident)
-        }
-        if let actor = notification.actorLogin {
-            parts.append("@\(actor)")
-        } else {
-            parts.append(L10n.subjectTypeLabel(notification.subjectType, language: lang))
-        }
-        parts.append(L10n.reasonTitle(notification.reason, language: lang))
-        return parts
-    }
-
     @ViewBuilder
     private func metadataRow(lang: AppLanguage, isProminent: Bool) -> some View {
         let showRich = store.config.ui.showPills && store.config.settings.detailedNotifications
-        let segments = metadataSegments(lang: lang)
 
-        HStack(spacing: 6) {
-            if !segments.isEmpty {
-                Text(segments.joined(separator: " · "))
+        HStack(spacing: 5) {
+            if showInlineRepo {
+                Text(notification.repoName)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text("·")
+                    .opacity(0.6)
+            }
+
+            if store.config.ui.showNumber, let ident = notification.identifier {
+                Text(ident)
+                    .monospacedDigit()
+                    .fixedSize()
+                Text("·")
+                    .opacity(0.6)
+            }
+
+            if let actor = notification.actorLogin {
+                Text("@\(actor)")
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            } else {
+                Text(L10n.subjectTypeLabel(notification.subjectType, language: lang))
                     .lineLimit(1)
             }
+
+            Text("·")
+                .opacity(0.6)
+
+            Text(L10n.reasonTitle(notification.reason, language: lang))
+                .lineLimit(1)
+                .layoutPriority(1)
 
             if showRich {
                 if let checkStatus = notification.checksStatus, notification.checksTotal > 0 {
@@ -217,6 +226,7 @@ public struct MailNotificationRowView: View {
                         Text("\(notification.checksPassed)/\(notification.checksTotal)")
                             .monospacedDigit()
                     }
+                    .fixedSize()
                 }
 
                 if let decision = notification.reviewDecision {
@@ -236,6 +246,7 @@ public struct MailNotificationRowView: View {
                         Text("\(comments)")
                             .monospacedDigit()
                     }
+                    .fixedSize()
                 }
 
                 if let milestone = notification.milestoneTitle {

@@ -91,8 +91,8 @@ public struct MenuBarNotificationCardRow: View {
                             fromEpochMs: notification.updatedAtEpochMs,
                             language: lang
                         ))
-                        .font(.system(size: 11.5).monospacedDigit())
-                        .foregroundStyle(.tertiary)
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
                         .fixedSize()
                     }
 
@@ -148,11 +148,11 @@ public struct MenuBarNotificationCardRow: View {
                     .padding(.bottom, 10)
             }
         }
-        .background(rowBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(rowBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(
-                    isSelected ? Color.accentColor.opacity(colorScheme == .dark ? 0.35 : 0.25) : Color.clear,
+                    isSelected ? Color.accentColor.opacity(colorScheme == .dark ? 0.38 : 0.28) : Color.clear,
                     lineWidth: 0.75
                 )
         )
@@ -254,7 +254,7 @@ public struct MenuBarNotificationCardRow: View {
         return parts
     }
 
-    // MARK: - Floating Liquid Glass Quick Triage Cluster (Zero Layout Reflow)
+    // MARK: - Content-Layer Hover / Selection Quick Triage Pill (Zero Glass-in-Content)
 
     private func quickActionCluster(lang: AppLanguage) -> some View {
         let increased = (contrast == .increased)
@@ -288,11 +288,21 @@ public struct MenuBarNotificationCardRow: View {
         }
         .padding(.horizontal, 3)
         .padding(.vertical, 2)
-        .forgeCueGlassCapsule(
-            interactive: true,
-            reduceTransparency: reduceTransparency,
-            increasedContrast: increased,
-            colorScheme: colorScheme
+        .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(
+                    increased
+                        ? Color.primary.opacity(0.42)
+                        : Color(nsColor: .separatorColor).opacity(0.75),
+                    lineWidth: increased ? 1 : 0.5
+                )
+        )
+        .shadow(
+            color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.08),
+            radius: 2.5,
+            x: 0,
+            y: 1
         )
     }
 
@@ -343,9 +353,7 @@ public struct MenuBarNotificationCardRow: View {
                 } label: {
                     Label(L10n.t("action.open", language: lang), systemImage: "arrow.up.right.square")
                 }
-                .forgeCueProminentGlassButtonStyle()
-                .buttonBorderShape(.capsule)
-                .tint(.accentColor)
+                .buttonStyle(.borderedProminent)
                 .controlSize(.small)
 
                 if notification.unread {
@@ -355,8 +363,7 @@ public struct MenuBarNotificationCardRow: View {
                         } label: {
                             Label(L10n.t("action.done", language: lang), systemImage: "checkmark")
                         }
-                        .forgeCueGlassButtonStyle()
-                        .buttonBorderShape(.capsule)
+                        .buttonStyle(.bordered)
                         .controlSize(.small)
                     }
 
@@ -365,8 +372,7 @@ public struct MenuBarNotificationCardRow: View {
                     } label: {
                         Label(L10n.t("action.read", language: lang), systemImage: "envelope.open")
                     }
-                    .forgeCueGlassButtonStyle()
-                    .buttonBorderShape(.capsule)
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
 
@@ -378,8 +384,7 @@ public struct MenuBarNotificationCardRow: View {
                     } label: {
                         Image(systemName: "bell.slash")
                     }
-                    .forgeCueGlassButtonStyle()
-                    .buttonBorderShape(.capsule)
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
                     .help(L10n.t("action.unsubscribe", language: lang))
                     .accessibilityLabel(L10n.t("action.unsubscribe", language: lang))
@@ -390,8 +395,7 @@ public struct MenuBarNotificationCardRow: View {
                 } label: {
                     Image(systemName: "link")
                 }
-                .forgeCueGlassButtonStyle()
-                .buttonBorderShape(.capsule)
+                .buttonStyle(.bordered)
                 .controlSize(.small)
                 .help(L10n.t("action.copy_link", language: lang))
                 .accessibilityLabel(L10n.t("action.copy_link", language: lang))

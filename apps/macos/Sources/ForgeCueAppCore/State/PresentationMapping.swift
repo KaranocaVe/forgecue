@@ -157,7 +157,7 @@ public enum PresentationMapping {
         case "PullRequest":
             switch st {
             case "merged": return "arrow.triangle.merge"
-            case "closed": return "xmark.circle"
+            case "closed": return "minus.circle"
             case "draft": return "arrow.triangle.pull"
             case "mergequeue", "merge_queue": return "arrow.triangle.branch"
             default: return "arrow.triangle.pull"

@@ -126,9 +126,8 @@ public struct NotificationsSettingsPane: View {
             .disabled(readOnly)
         }
         .formStyle(.grouped)
-        .forgeCueScrollEdge([.top, .bottom], soft: true)
         .frame(width: 560)
-        .frame(minHeight: 560, idealHeight: 680)
+        .frame(minHeight: 650, idealHeight: 680)
         .onChange(of: store.config.platform.notificationVolume) { _, newValue in
             if !isDraggingVolume {
                 draftVolume = Double(newValue)

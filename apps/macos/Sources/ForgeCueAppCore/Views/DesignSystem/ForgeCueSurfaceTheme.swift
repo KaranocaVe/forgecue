@@ -5,13 +5,13 @@ import SwiftUI
 // MARK: - macOS 26+ Liquid Glass & Scroll Edge Primitives
 
 public extension View {
-    /// Applies Apple's `.soft` or `.automatic` scroll edge effect so content smoothly feathers
-    /// beneath floating Liquid Glass controls (`liquid-glass.md › Review checklist #6`).
+    /// Applies Apple's recommended `.automatic` scroll edge effect strictly to scroll views
+    /// that genuinely pass beneath floating bars (`scroll-views.md › Scroll edge effects`).
     @ViewBuilder
-    func forgeCueScrollEdge(_ edges: Edge.Set = .top, soft: Bool = false) -> some View {
+    func forgeCueScrollEdge(_ edges: Edge.Set = .top) -> some View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
-            self.scrollEdgeEffectStyle(soft ? .soft : .automatic, for: edges)
+            self.scrollEdgeEffectStyle(.automatic, for: edges)
         } else {
             self
         }
@@ -20,13 +20,12 @@ public extension View {
         #endif
     }
 
-    /// Applies genuine macOS 26+ Liquid Glass `.regular` capsule material to floating
-    /// functional controls, with crisp opaque/material fallbacks for Reduce Transparency
-    /// and macOS 15 (`liquid-glass.md › Review checklist #5`).
+    /// Applies genuine macOS 26+ Liquid Glass `.regular` capsule material strictly to
+    /// standalone floating functional overlays (such as floating toasts and active filter ribbons),
+    /// with opaque/material fallbacks for Reduce Transparency and macOS 15 (`liquid-glass.md`).
     @ViewBuilder
     func forgeCueGlassCapsule(
         interactive: Bool = false,
-        tint: Color? = nil,
         reduceTransparency: Bool = false,
         increasedContrast: Bool = false,
         colorScheme: ColorScheme = .light
@@ -44,13 +43,7 @@ public extension View {
         } else {
             #if compiler(>=6.2)
             if #available(macOS 26.0, *) {
-                let base: Glass = {
-                    var g = Glass.regular
-                    if let tint { g = g.tint(tint) }
-                    if interactive { g = g.interactive() }
-                    return g
-                }()
-                self.glassEffect(base, in: .capsule)
+                self.glassEffect(interactive ? .regular.interactive() : .regular, in: .capsule)
             } else {
                 self
                     .background(.regularMaterial, in: Capsule())
@@ -75,47 +68,14 @@ public extension View {
             #endif
         }
     }
-
-    /// Applies macOS 26+ native `.buttonStyle(.glass)` with graceful `.bordered` fallback on macOS 15.
-    @ViewBuilder
-    func forgeCueGlassButtonStyle() -> some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            self.buttonStyle(.glass)
-        } else {
-            self.buttonStyle(.bordered)
-        }
-        #else
-        self.buttonStyle(.bordered)
-        #endif
-    }
-
-    /// Applies macOS 26+ native `.buttonStyle(.glassProminent)` with `.borderedProminent` fallback.
-    @ViewBuilder
-    func forgeCueProminentGlassButtonStyle() -> some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            self.buttonStyle(.glassProminent)
-        } else {
-            self.buttonStyle(.borderedProminent)
-        }
-        #else
-        self.buttonStyle(.borderedProminent)
-        #endif
-    }
 }
 
-// MARK: - Two-Layer Menu Bar Shell & Concentric Inset Card Surfaces
+// MARK: - Native Menu Bar Popover Shell & Content Cards
 
-/// Native macOS 26/27 Menu Bar popover backdrop.
-///
-/// On macOS 26+, `MenuBarExtra(.window)` already provides authentic Liquid Glass translucency
-/// with specular perimeter refraction; painting a heavy opaque slab over it kills the Liquid Glass
-/// aesthetic. We preserve the native glass shell with only a whisper-subtle luminance veil so both
-/// Light and Dark modes stay luminous over any desktop wallpaper, falling back to an opaque system
-/// window background when Reduce Transparency is enabled.
+/// Respects macOS 26/27 `MenuBarExtra(.window)`'s native Liquid Glass popover material
+/// without painting opaque washes or fake gradients over it (`materials.md › Liquid Glass`).
+/// Falls back to an opaque system window background when Reduce Transparency is enabled.
 public struct MenuBarShellBackground: View {
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init() {}
@@ -126,37 +86,19 @@ public struct MenuBarShellBackground: View {
         } else {
             #if compiler(>=6.2)
             if #available(macOS 26.0, *) {
-                // Preserve native macOS 26+ MenuBarExtra Liquid Glass shell while keeping Light Mode
-                // crisp and luminous (not dingy mid-grey) over dark behind-window apps.
-                if colorScheme == .light {
-                    Color.white.opacity(0.54)
-                } else {
-                    Color(red: 0.08, green: 0.08, blue: 0.10).opacity(0.24)
-                }
+                Color.clear
             } else {
-                legacyMaterialBackdrop
+                Rectangle().fill(.regularMaterial)
             }
             #else
-            legacyMaterialBackdrop
+            Rectangle().fill(.regularMaterial)
             #endif
-        }
-    }
-
-    private var legacyMaterialBackdrop: some View {
-        ZStack {
-            Rectangle()
-                .fill(.regularMaterial)
-            if colorScheme == .light {
-                Color.white.opacity(0.42)
-            } else {
-                Color(red: 0.08, green: 0.08, blue: 0.10).opacity(0.30)
-            }
         }
     }
 }
 
-/// Elevated concentric surface card for grouping notifications inside the Menu Bar
-/// (`liquid-glass.md › Content layer`: crisp content surfaces, never glass-on-glass).
+/// Calm elevated surface card for grouping notifications inside the Menu Bar content layer
+/// (`materials.md › Liquid Glass`: standard surfaces in the content layer, never glass-on-glass).
 public struct InsetSurfaceCard<Content: View>: View {
     private let cornerRadius: CGFloat
     private let content: () -> Content
@@ -165,7 +107,7 @@ public struct InsetSurfaceCard<Content: View>: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    public init(cornerRadius: CGFloat = 14, @ViewBuilder content: @escaping () -> Content) {
+    public init(cornerRadius: CGFloat = 12, @ViewBuilder content: @escaping () -> Content) {
         self.cornerRadius = cornerRadius
         self.content = content
     }
@@ -179,12 +121,6 @@ public struct InsetSurfaceCard<Content: View>: View {
             .overlay(
                 shape.strokeBorder(borderStyle(increased: increased), lineWidth: increased ? 1 : 0.5)
             )
-            .shadow(
-                color: colorScheme == .light ? Color.black.opacity(0.05) : Color.black.opacity(0.18),
-                radius: 3,
-                x: 0,
-                y: 1
-            )
     }
 
     private var cardFill: Color {
@@ -192,138 +128,15 @@ public struct InsetSurfaceCard<Content: View>: View {
             return Color(nsColor: .controlBackgroundColor)
         }
         return colorScheme == .light
-            ? Color.white.opacity(0.84)
-            : Color.white.opacity(0.085)
+            ? Color(nsColor: .controlBackgroundColor).opacity(0.86)
+            : Color.white.opacity(0.07)
     }
 
     private func borderStyle(increased: Bool) -> Color {
         if increased {
             return Color.primary.opacity(0.34)
         }
-        return colorScheme == .light
-            ? Color.black.opacity(0.07)
-            : Color.white.opacity(0.11)
-    }
-}
-
-// MARK: - Quiet Full-Width Lifted Segmented Track (No Loud Electric-Blue Block)
-
-/// Calm, full-width segmented capsule modeled after macOS 26/27 Control Center & Linear.
-///
-/// Uses a luminous white lifted pill in Light Mode and a crisp frosted pill in Dark Mode
-/// so scope selection harmonizes with the glass shell instead of screaming electric blue.
-///
-/// Motion invariant (`motion.md`): animation is scoped strictly to the pill glide inside this
-/// control (`.animation(..., value: selection)`) — never `withAnimation` around the binding
-/// write, which would otherwise leak spring transitions into the notification list below.
-public struct QuietSegmentedControl<Option: Identifiable & Hashable>: View {
-    let options: [Option]
-    @Binding var selection: Option
-    let title: (Option) -> String
-    let badge: ((Option) -> Int?)?
-
-    @State private var hoveredOption: Option?
-    @Namespace private var activePillNamespace
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    public init(
-        options: [Option],
-        selection: Binding<Option>,
-        title: @escaping (Option) -> String,
-        badge: ((Option) -> Int?)? = nil
-    ) {
-        self.options = options
-        self._selection = selection
-        self.title = title
-        self.badge = badge
-    }
-
-    public var body: some View {
-        let increased = (contrast == .increased)
-
-        HStack(spacing: 2) {
-            ForEach(options) { option in
-                let isSelected = (selection == option)
-                let isHovered = (hoveredOption == option)
-                let count = badge?(option)
-
-                Button {
-                    selection = option
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(title(option))
-                            .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-                            .lineLimit(1)
-
-                        if let count, count > 0 {
-                            Text("\(count)")
-                                .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(isSelected ? Color.secondary : Color.secondary.opacity(0.8))
-                        }
-                    }
-                    .foregroundStyle(
-                        isSelected
-                            ? Color.primary
-                            : (isHovered ? Color.primary.opacity(0.85) : Color.secondary)
-                    )
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 25)
-                    .background {
-                        if isSelected {
-                            Capsule()
-                                .fill(activePillFill)
-                                .overlay(
-                                    Capsule()
-                                        .strokeBorder(
-                                            activePillBorder(increased: increased),
-                                            lineWidth: increased ? 1 : 0.5
-                                        )
-                                )
-                                .shadow(
-                                    color: colorScheme == .light ? Color.black.opacity(0.08) : Color.black.opacity(0.22),
-                                    radius: 2,
-                                    x: 0,
-                                    y: 1
-                                )
-                                .matchedGeometryEffect(id: "activeScopePill", in: activePillNamespace)
-                        }
-                    }
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .onHover { hovering in
-                    hoveredOption = hovering ? option : (hoveredOption == option ? nil : hoveredOption)
-                }
-                .accessibilityAddTraits(isSelected ? [.isSelected] : [])
-            }
-        }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selection)
-        .padding(3)
-        .forgeCueGlassCapsule(
-            interactive: false,
-            reduceTransparency: reduceTransparency,
-            increasedContrast: increased,
-            colorScheme: colorScheme
-        )
-    }
-
-    private var activePillFill: Color {
-        if reduceTransparency {
-            return Color(nsColor: .selectedContentBackgroundColor).opacity(0.18)
-        }
-        return colorScheme == .light
-            ? Color.white.opacity(0.92)
-            : Color.white.opacity(0.18)
-    }
-
-    private func activePillBorder(increased: Bool) -> Color {
-        if increased { return Color.primary.opacity(0.42) }
-        return colorScheme == .light
-            ? Color.black.opacity(0.06)
-            : Color.white.opacity(0.20)
+        return Color(nsColor: .separatorColor).opacity(colorScheme == .light ? 0.55 : 0.45)
     }
 }
 

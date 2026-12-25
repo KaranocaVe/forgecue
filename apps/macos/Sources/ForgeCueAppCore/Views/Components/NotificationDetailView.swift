@@ -130,7 +130,7 @@ public struct NotificationDetailView: View {
             .frame(maxWidth: .infinity, alignment: .center)
         }
         .background(Color(nsColor: .textBackgroundColor))
-        .forgeCueScrollEdge(.top, soft: true)
+        .forgeCueScrollEdge(.top)
     }
 
     // MARK: - Eyebrow Subject/State Pill
@@ -199,6 +199,8 @@ public struct NotificationDetailView: View {
             Int(notification.checksTotal)
         )
 
+        let ratio = min(1.0, max(0.0, Double(notification.checksPassed) / Double(max(1, notification.checksTotal))))
+
         return NativeStatusBanner(
             symbolName: symbol,
             tint: color,
@@ -209,11 +211,19 @@ public struct NotificationDetailView: View {
                 .font(.body.weight(.semibold).monospacedDigit())
                 .foregroundStyle(colorScheme == .light ? color.mix(with: .black, by: 0.12) : color)
         } bottom: {
-            ProgressView(
-                value: Double(notification.checksPassed),
-                total: Double(max(1, notification.checksTotal))
-            )
-            .tint(color)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.10))
+                    Capsule()
+                        .fill(color)
+                        .frame(width: max(ratio > 0 ? 5 : 0, geo.size.width * ratio))
+                }
+            }
+            .frame(height: 5)
+            .accessibilityElement()
+            .accessibilityLabel(title)
+            .accessibilityValue(subtitle)
         }
     }
 
@@ -339,11 +349,14 @@ public struct NotificationDetailView: View {
                         Text(row.0)
                             .font(.body)
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: true, vertical: false)
                         Spacer(minLength: 16)
                         Text(row.1)
                             .font(.body.monospacedDigit())
                             .foregroundStyle(.primary)
                             .multilineTextAlignment(.trailing)
+                            .lineLimit(2)
+                            .layoutPriority(1)
                             .textSelection(.enabled)
                     }
                     .padding(.horizontal, 14)

@@ -2,14 +2,16 @@ import AppKit
 import ForgeCueFFI
 import SwiftUI
 
-/// Redesigned macOS 26/27 Menu Bar Floating Triage Desk (`MenuBarExtra(..., style: .window)`).
+/// Native macOS Menu Bar popover (`MenuBarExtra(..., style: .window)`).
 ///
-/// Built on the two-layer Liquid Glass model (`liquid-glass.md`):
-/// - Floating top bar (compact header + full-width quiet lifted scope switcher + on-demand search)
-///   and floating bottom utility footer anchored via `.safeAreaInset`.
-/// - Luminous inset rounded cards per repository group with genuine scroll-under fade
-///   (`.scrollEdgeEffectStyle(.automatic)`), zero muddying over dark backdrops, and full keyboard
-///   navigation (`↑`/`↓`, `Return`, `Space`, `⌘F`, `Esc`).
+/// Strictly adheres to Apple's macOS 26/27 Liquid Glass guidelines (`materials.md`, `liquid-glass.md`):
+/// - Preserves `MenuBarExtra(.window)`'s native system Liquid Glass surface directly — zero opaque
+///   paint washes, zero gradient smudge scrims, and zero glass-on-glass pill stacking.
+/// - Clean three-zone popover layout (`Header → Divider → ScrollView → Divider → Footer`) matching
+///   Apple's Control Center / Wi-Fi / Focus menu bar popovers so scrolled cards never collide behind
+///   footer controls.
+/// - Native `Picker(.segmented)` scope switcher, calm content-layer cards (`InsetSurfaceCard`),
+///   and full keyboard navigation (`↑`/`↓`, `Return`, `Space`, `⌘F`, `⌘R`, `⌘D`, `⇧⌘R`, `Esc`).
 public struct MenuBarInboxView: View {
     @Bindable var store: AppStore
 
@@ -20,7 +22,6 @@ public struct MenuBarInboxView: View {
     @FocusState private var isSearchFocused: Bool
 
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -32,18 +33,18 @@ public struct MenuBarInboxView: View {
         let lang = store.effectiveLanguage
 
         ZStack(alignment: .bottom) {
-            contentScrollArea(lang: lang)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    floatingTopChrome(lang: lang)
-                }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    floatingFooterBar(lang: lang)
-                }
+            VStack(spacing: 0) {
+                headerChrome(lang: lang)
+                Divider()
+                contentScrollArea(lang: lang)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                Divider()
+                footerBar(lang: lang)
+            }
 
             if let message = store.transientStatusMessage {
                 TransientToastPill(message: message)
-                    .padding(.bottom, 54)
+                    .padding(.bottom, 48)
                     .transition(.opacity)
             }
         }
@@ -99,92 +100,62 @@ public struct MenuBarInboxView: View {
         }
     }
 
-    // MARK: - Floating Liquid Glass Top Chrome (Zero Hard Horizontal Wall)
+    // MARK: - Clean Native Header (Native Segmented Picker + Standard Icon Controls)
 
-    private func floatingTopChrome(lang: AppLanguage) -> some View {
-        VStack(spacing: 9) {
+    private func headerChrome(lang: AppLanguage) -> some View {
+        VStack(spacing: 10) {
             headerRow(lang: lang)
 
             if !store.snapshot.accounts.isEmpty {
-                QuietSegmentedControl(
-                    options: PopoverScope.allCases,
-                    selection: $store.popoverScope,
-                    title: { $0.title(language: lang) },
-                    badge: { scope in
-                        switch scope {
-                        case .all: return nil
-                        case .unread: return store.snapshot.unreadCount > 0 ? Int(store.snapshot.unreadCount) : nil
-                        case .reviews: return store.reviewRequestsCount > 0 ? store.reviewRequestsCount : nil
-                        }
+                Picker(L10n.t("nav.inbox", language: lang), selection: $store.popoverScope) {
+                    ForEach(PopoverScope.allCases) { scope in
+                        Text(scopeLabel(scope, lang: lang)).tag(scope)
                     }
-                )
-                .padding(.horizontal, 12)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(.horizontal, 14)
 
                 if isSearchExpanded {
                     inlineSearchField(lang: lang)
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, 14)
                         .transition(.opacity)
                 }
             }
 
             if store.needsSsoBanner || store.lastErrorMessage != nil {
                 InboxBannerStack(store: store, language: lang, compact: true)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 14)
             }
         }
-        .padding(.bottom, 8)
-        .background(edgeFeatherScrim(topToBottom: true))
+        .padding(.bottom, 10)
     }
 
-    /// Delicate borderless vertical feather scrim behind floating Liquid Glass controls
-    /// so scrolled card text gently softens as it passes behind floating pills without any hard wall.
-    private func edgeFeatherScrim(topToBottom: Bool) -> some View {
-        let baseColor: Color = {
-            if reduceTransparency {
-                return Color(nsColor: .windowBackgroundColor)
-            }
-            return colorScheme == .light
-                ? Color(white: 0.96)
-                : Color(red: 0.11, green: 0.11, blue: 0.12)
-        }()
-        return LinearGradient(
-            stops: topToBottom
-                ? [
-                    .init(color: baseColor.opacity(reduceTransparency ? 1.0 : 0.84), location: 0.0),
-                    .init(color: baseColor.opacity(reduceTransparency ? 1.0 : 0.62), location: 0.72),
-                    .init(color: baseColor.opacity(0.0), location: 1.0),
-                ]
-                : [
-                    .init(color: baseColor.opacity(0.0), location: 0.0),
-                    .init(color: baseColor.opacity(reduceTransparency ? 1.0 : 0.68), location: 0.34),
-                    .init(color: baseColor.opacity(reduceTransparency ? 1.0 : 0.88), location: 1.0),
-                ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-        .allowsHitTesting(false)
+    private func scopeLabel(_ scope: PopoverScope, lang: AppLanguage) -> String {
+        let base = scope.title(language: lang)
+        switch scope {
+        case .all:
+            return base
+        case .unread:
+            return store.snapshot.unreadCount > 0 ? "\(base) (\(store.snapshot.unreadCount))" : base
+        case .reviews:
+            return store.reviewRequestsCount > 0 ? "\(base) (\(store.reviewRequestsCount))" : base
+        }
     }
 
     private func headerRow(lang: AppLanguage) -> some View {
-        let increased = (contrast == .increased)
-
-        return HStack(spacing: 8) {
+        HStack(spacing: 7) {
             Text(L10n.t("nav.inbox", language: lang))
-                .font(.system(size: 15, weight: .semibold))
+                .font(.title3.weight(.semibold))
                 .foregroundStyle(.primary)
 
             if store.snapshot.unreadCount > 0 {
                 Text("\(store.snapshot.unreadCount)")
-                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .font(.subheadline.weight(.medium).monospacedDigit())
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .forgeCueGlassCapsule(
-                        interactive: false,
-                        reduceTransparency: reduceTransparency,
-                        increasedContrast: increased,
-                        colorScheme: colorScheme
-                    )
+                    .padding(.vertical, 1.5)
+                    .background(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08), in: Capsule())
                     .accessibilityLabel(
                         L10n.f("menubar.a11y.unread_count", language: lang, Int(store.snapshot.unreadCount))
                     )
@@ -205,10 +176,8 @@ public struct MenuBarInboxView: View {
         .padding(.top, 12)
     }
 
-    @ViewBuilder
     private func headerActionCluster(lang: AppLanguage) -> some View {
-        let increased = (contrast == .increased)
-        let actionRow = HStack(spacing: 1) {
+        HStack(spacing: 2) {
             if !store.snapshot.accounts.isEmpty {
                 TactileIconButton(
                     systemImage: "magnifyingglass",
@@ -254,34 +223,12 @@ public struct MenuBarInboxView: View {
                 store.onOpenMainWindow?()
             }
         }
-        .padding(.horizontal, 3)
-        .padding(.vertical, 2)
-        .forgeCueGlassCapsule(
-            interactive: true,
-            reduceTransparency: reduceTransparency,
-            increasedContrast: increased,
-            colorScheme: colorScheme
-        )
-
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            GlassEffectContainer(spacing: 6) {
-                actionRow
-            }
-        } else {
-            actionRow
-        }
-        #else
-        actionRow
-        #endif
     }
 
     private func inlineSearchField(lang: AppLanguage) -> some View {
-        let increased = (contrast == .increased)
-
-        return HStack(spacing: 7) {
+        HStack(spacing: 7) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 12, weight: .medium))
+                .font(.callout.weight(.medium))
                 .foregroundStyle(.secondary)
 
             TextField(
@@ -289,33 +236,37 @@ public struct MenuBarInboxView: View {
                 text: $store.searchText
             )
             .textFieldStyle(.plain)
-            .font(.system(size: 12.5))
+            .font(.body)
             .focused($isSearchFocused)
 
             Button {
                 closeSearch()
             } label: {
                 Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 13))
+                    .font(.callout)
                     .foregroundStyle(.secondary)
-                    .frame(width: 20, height: 20)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(L10n.t("action.dismiss", language: lang))
         }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 7)
-        .forgeCueGlassCapsule(
-            interactive: true,
-            reduceTransparency: reduceTransparency,
-            increasedContrast: increased,
-            colorScheme: colorScheme
+        .padding(.leading, 10)
+        .padding(.trailing, 4)
+        .padding(.vertical, 3)
+        .background(
+            reduceTransparency
+                ? Color(nsColor: .textBackgroundColor)
+                : Color(nsColor: .textBackgroundColor).opacity(colorScheme == .dark ? 0.55 : 0.78),
+            in: Capsule()
         )
         .overlay(
             Capsule()
                 .strokeBorder(
-                    isSearchFocused ? Color.accentColor.opacity(0.75) : Color.clear,
-                    lineWidth: isSearchFocused ? 1.5 : 0
+                    isSearchFocused
+                        ? Color.accentColor.opacity(0.75)
+                        : Color(nsColor: .separatorColor).opacity(0.65),
+                    lineWidth: isSearchFocused ? 1.5 : 0.5
                 )
         )
     }
@@ -347,10 +298,8 @@ public struct MenuBarInboxView: View {
                         }
                     }
                     .padding(.horizontal, 12)
-                    .padding(.top, 6)
-                    .padding(.bottom, 12)
+                    .padding(.vertical, 10)
                 }
-                .forgeCueScrollEdge([.top, .bottom], soft: true)
                 .onChange(of: store.popoverSelectedKey) { _, newKey in
                     guard let newKey else { return }
                     if reduceMotion {
@@ -380,7 +329,7 @@ public struct MenuBarInboxView: View {
 
             if !store.collapsedAccountIds.contains(account.id) {
                 if let acctErr = acctSection.error {
-                    InsetSurfaceCard(cornerRadius: 14) {
+                    InsetSurfaceCard(cornerRadius: 12) {
                         HStack(spacing: 8) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundStyle(.red)
@@ -400,7 +349,7 @@ public struct MenuBarInboxView: View {
                         )
                     }
                 } else {
-                    InsetSurfaceCard(cornerRadius: 14) {
+                    InsetSurfaceCard(cornerRadius: 12) {
                         notificationCardBody(
                             notifications: acctSection.notifications,
                             account: account,
@@ -461,9 +410,9 @@ public struct MenuBarInboxView: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: collapsed ? "chevron.right" : "chevron.down")
-                            .font(.system(size: 9.5, weight: .bold))
-                            .foregroundStyle(.tertiary)
-                            .frame(width: 10)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 11)
 
                         if let ownerUrl = repoSection.notifications.first?.repoOwnerAvatarUrl {
                             CircularAvatarView(
@@ -474,13 +423,13 @@ public struct MenuBarInboxView: View {
                         }
 
                         Text(repoSection.repoFullName)
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(Color.primary.opacity(0.82))
                             .lineLimit(1)
 
                         Text("\(repoSection.notifications.count)")
-                            .font(.system(size: 11, weight: .medium).monospacedDigit())
-                            .foregroundStyle(.tertiary)
+                            .font(.subheadline.weight(.medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
                     }
                     .contentShape(Rectangle())
                 }
@@ -558,7 +507,7 @@ public struct MenuBarInboxView: View {
             }
 
             if !collapsed {
-                InsetSurfaceCard(cornerRadius: 14) {
+                InsetSurfaceCard(cornerRadius: 12) {
                     notificationCardBody(
                         notifications: repoSection.notifications,
                         account: account,
@@ -594,7 +543,7 @@ public struct MenuBarInboxView: View {
 
                 if idx < notifications.count - 1 {
                     Rectangle()
-                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.065))
+                        .fill(Color(nsColor: .separatorColor).opacity(0.55))
                         .frame(height: 0.5)
                         // Pixel-exact leading alignment beneath Title text:
                         // 4pt row pad + 10pt inner leading + 6pt dot + 5pt gap + 26pt badge + 10pt gap = 61pt
@@ -606,15 +555,12 @@ public struct MenuBarInboxView: View {
         .padding(.vertical, 4)
     }
 
-    // MARK: - Floating Liquid Glass Bottom Utility Bar (Zero Hard Wall)
+    // MARK: - Calm Native Footer Bar (Cleanly Separated by System Divider, Zero Glass-on-Glass)
 
-    @ViewBuilder
-    private func floatingFooterBar(lang: AppLanguage) -> some View {
+    private func footerBar(lang: AppLanguage) -> some View {
         let canRefresh = !store.snapshot.accounts.isEmpty && !store.syncProgress.inProgress
-        let increased = (contrast == .increased)
 
-        let footerRow = HStack(spacing: 8) {
-            // Left: floating Liquid Glass sync/account status pill (uniform 30pt capsule height)
+        return HStack(spacing: 8) {
             Button {
                 Task { await store.refreshNow(force: true) }
             } label: {
@@ -623,17 +569,17 @@ public struct MenuBarInboxView: View {
                         .fill(footerStatusColor)
                         .frame(width: 7, height: 7)
                     Text(footerStatusText(lang: lang))
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(isFooterStatusHovered && canRefresh ? .primary : .secondary)
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(isFooterStatusHovered && canRefresh ? Color.primary : Color.primary.opacity(0.78))
                         .lineLimit(1)
                 }
-                .padding(.horizontal, 11)
-                .frame(height: 30)
-                .forgeCueGlassCapsule(
-                    interactive: canRefresh,
-                    reduceTransparency: reduceTransparency,
-                    increasedContrast: increased,
-                    colorScheme: colorScheme
+                .padding(.horizontal, 7)
+                .padding(.vertical, 4)
+                .background(
+                    isFooterStatusHovered && canRefresh
+                        ? Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08)
+                        : Color.clear,
+                    in: Capsule()
                 )
             }
             .buttonStyle(TactilePressButtonStyle())
@@ -650,15 +596,15 @@ public struct MenuBarInboxView: View {
                     Task { await store.markAllRead() }
                 } label: {
                     Text(L10n.t("action.mark_all_read", language: lang))
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(isMarkAllHovered ? .primary : .secondary)
-                        .padding(.horizontal, 11)
-                        .frame(height: 30)
-                        .forgeCueGlassCapsule(
-                            interactive: true,
-                            reduceTransparency: reduceTransparency,
-                            increasedContrast: increased,
-                            colorScheme: colorScheme
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(isMarkAllHovered ? Color.primary : Color.primary.opacity(0.78))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(
+                            isMarkAllHovered
+                                ? Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08)
+                                : Color.clear,
+                            in: Capsule()
                         )
                 }
                 .buttonStyle(TactilePressButtonStyle())
@@ -667,7 +613,7 @@ public struct MenuBarInboxView: View {
                 }
             }
 
-            HStack(spacing: 1) {
+            HStack(spacing: 2) {
                 TactileIconButton(
                     systemImage: "gearshape",
                     helpText: L10n.t("menu.settings", language: lang)
@@ -711,31 +657,9 @@ public struct MenuBarInboxView: View {
                 .help(L10n.t("menu.more", language: lang))
                 .accessibilityLabel(L10n.t("menu.more", language: lang))
             }
-            .padding(.horizontal, 3)
-            .frame(height: 30)
-            .forgeCueGlassCapsule(
-                interactive: true,
-                reduceTransparency: reduceTransparency,
-                increasedContrast: increased,
-                colorScheme: colorScheme
-            )
         }
         .padding(.horizontal, 12)
-        .padding(.top, 10)
-        .padding(.bottom, 10)
-        .background(edgeFeatherScrim(topToBottom: false))
-
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            GlassEffectContainer(spacing: 8) {
-                footerRow
-            }
-        } else {
-            footerRow
-        }
-        #else
-        footerRow
-        #endif
+        .padding(.vertical, 7)
     }
 
     private var footerStatusColor: Color {

@@ -253,6 +253,7 @@ public struct MainInboxView: View {
                     ForEach(repos, id: \.name) { entry in
                         Label(entry.name, systemImage: "folder")
                             .lineLimit(1)
+                            .truncationMode(.middle)
                             .help(entry.name)
                             .badge(entry.count)
                             .tag(SidebarDestination.repository(entry.name))
@@ -380,7 +381,7 @@ public struct MainInboxView: View {
 
             Text("\(section.notifications.count)")
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
 
             Spacer(minLength: 6)
 
@@ -420,8 +421,10 @@ public struct MainInboxView: View {
                 .opacity(isHovered ? 1.0 : 0.0)
             }
         }
-        .padding(.top, 6)
-        .padding(.bottom, 4)
+        .padding(.vertical, 5)
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .textBackgroundColor))
         .contentShape(Rectangle())
         .onHover { hovering in
             hoveredRepoSectionId = hovering ? section.id : (hoveredRepoSectionId == section.id ? nil : hoveredRepoSectionId)
