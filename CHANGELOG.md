@@ -4,6 +4,36 @@ All notable changes to **ForgeCue** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While in `0.x`, breaking changes to the Rust SDK or UniFFI contract are documented explicitly before `1.0.0`.
 
+## [0.4.0] — 2026-12-25
+
+Multi-source notification engine expansion (15 built-in adapters + custom SDK adapters), Rust Core & SDK hardening, UniFFI contract `v0.5.0`, and complete macOS 26/27 Apple first-party Liquid Glass GUI redesign.
+
+### Added
+
+- **15 Built-In Notification Source Adapters (`forgecue-adapters`, `forgecue-models`)**:
+  - Expanded beyond GitHub, GitLab, Gitea/Forgejo, and Bitbucket Cloud with 11 new adapters across 7 domain categories (`git_forge`, `code_review`, `issue_tracker`, `community`, `observability`, `push_relay`, `feed`): **Bitbucket Data Center**, **Gitee**, **GitCode**, **Hugging Face Hub**, **Gerrit**, **Linear**, **Discourse**, **Sentry** (Cloud & Self-Hosted), **Gotify**, **ntfy** (Cloud & Self-Hosted), and **Atom / RSS Feeds**.
+  - Added dynamic `ProviderDescriptor` discovery (`source_category`, `auth_methods`, `done_semantics`, `capabilities`, `read_state_mode`), per-account `AccountDeliveryPolicy` (`include_in_badge`, `notify_os`, `min_notify_urgency`), normalized `Urgency` tiers (`urgent`/`high`/`normal`/`low`), `ContainerKind` semantics (`repository`/`project`/`team`/`forum`/`application`/`topic`/`feed`), and notification `excerpt` summaries.
+  - Added safe explicit `remote_resolve` action (e.g., Sentry issue resolution) separated from non-destructive inbox triage (`DoneSemantics`: `ArchiveInbox` vs `LocalDismiss` vs `DeleteRemote`), preventing accidental alert resolution or destructive deletes on open/mark-all.
+- **SQLite Schema v4 & Local Watermarks (`forgecue-core`)**:
+  - Added `local_watermarks` persistence (migration `v3 → v4`, bounded per account) so sources without server-side read bits (Bitbucket DC, Sentry default Done, ntfy, Atom/RSS feeds) track read/dismiss state cleanly across syncs while resurfacing items on newer remote updates.
+- **Generalized Grouping, Facets & Categories (`forgecue-models`, `forgecue-core`, `forgecue-cli`)**:
+  - Added 5 grouping modes (`REPOSITORY`, `DATE`, `ACCOUNT`, `SOURCE_CATEGORY`, `URGENCY`), 7 semantic inbox categories (`all`, `unread`, `reviews`, `mentions`, `alerts`, `tasks`, `feeds`), and per-account badge filtering (`snapshot.badge_count`).
+- **Modular & Extensible Rust SDK (`forgecue`)**:
+  - Added open `ForgeKind::Custom` / `PlatformKind::Custom` support, dynamic `AdapterRegistry` routing, configurable `HttpClientConfig` (custom timeouts, TLS roots, User-Agent), and modular Cargo feature flags (`--no-default-features`, `git-forges`, `all-sources`, `keychain`, `schema`).
+- **macOS 26/27 Apple First-Party GUI Redesign (`apps/macos/`)**:
+  - **Menu Bar Popover**: Pure native `MenuBarExtra(.window)` Liquid Glass with `16pt` borderless translucent modules, Apple Mail-style category capsule bar (`All`/`Unread`/`Reviews`), unified `28×28pt` circular icon controls, Calendar-style capsule footer with `.scrollEdgeEffectStyle(.soft)`, high-contrast `Urgent`/`High` badges, 3-line excerpts, explicit `Resolve` shield control, and zero hover reflow or button truncation.
+  - **Main 3-Column Window**: Apple Reminders/Passwords-inspired `2×3` Smart Tiles (`Inbox`, `Unread`, `Reviews`, `Mentions`, `Alerts`, `Tasks`) + `Feeds` row, source-colored circular `Accounts` badges, generalized `Sources & Projects` container list, Reminders-style bold section headers, and an Apple Passwords-style centered Hero Detail Card with borderless grouped `Summary`, `Information` (semantic container label: `Project`/`Team`/`Forum`/`Repository`), `Labels & Fields`, and `Reactions` cards.
+  - **Settings → Accounts**: Replaced nested `NavigationStack` with an Apple Mail/Xcode-style two-pane master-detail split (`+` grouped 15-provider menu / `−` footer strip + right grouped detail form with `Read State` and `Delivery Policy`), eliminating the AppKit back-button toolbar collision.
+  - Updated bilingual `Localizable.xcstrings` to 452 English and Simplified Chinese (`zh-Hans`) entries with singular/plural count formatting.
+
+### Changed & Hardened
+
+- **Core Concurrency, Security & Reliability (`forgecue-core`, `forgecue-platform`, `forgecue-adapters`)**:
+  - Hardened `sync_single_account` with watch-channel coalescing, cooperative cancellation, Weak `StateStore` subscription teardown, and deterministic watermark reconciliation.
+  - Redacted credentials, query strings, and feed/topic tokens in display hostnames and deterministic account IDs (`redact_hostname_for_display`, `redacted_url_identity`); canonicalized Keychain service isolation; added Hugging Face OAuth notification scope probing and Discourse `403` auth mapping.
+- **UniFFI Contract `v0.5.0` (`forgecue-ffi`, `bindings/swift/`)**:
+  - Isolated OAuth `device_code` secrets inside Rust via opaque `FfiDeviceFlowSession` handles; exposed `FfiProviderDescriptor`, `FfiNotificationGroup`, `urgency`, `excerpt`, `container_kind`, `source_category`, `badge_count`, `delivery_policy`, and `resolve_notifications`.
+
 ## [0.3.1] — 2026-12-24
 
 Patch release fixing packaged macOS `.app` localization bundle lookup and Windows CI `#[cfg(unix)]` lints.

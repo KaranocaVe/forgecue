@@ -203,7 +203,7 @@ Actual measurements collected on the same Apple Silicon machine (Apple M5, 32 Gi
 
 ## Roadmap
 
-- **Current (`0.3.x`)**: Cross-platform Rust Core with 15 built-in notification sources + open custom `ForgeAdapter` support, Public Rust SDK with modular Cargo feature flags, standalone CLI, UniFFI Swift bindings (`0.5.0`), pure SwiftUI macOS 15+/26+ Liquid Glass menu bar & 3-column inbox app, Homebrew tap (`karanocave/forgecue`), Gitify v8.4.0 feature parity, open-source engineering infrastructure.
+- **Current (`0.4.x`)**: Cross-platform Rust Core with 15 built-in notification sources + open custom `ForgeAdapter` support, Public Rust SDK with modular Cargo feature flags, standalone CLI, UniFFI Swift bindings (`0.5.0`), pure SwiftUI macOS 15+/26+ Liquid Glass menu bar & 3-column inbox app, Homebrew tap (`karanocave/forgecue`), Gitify v8.4.0 feature parity, open-source engineering infrastructure.
 - **Planned**: Native Windows GUI (WinUI 3), native Linux GUI (GTK / Qt), additional forge adapters (e.g., Azure DevOps, SourceHut), signed/notarized releases + Homebrew/crates.io distribution, Sparkle 2 auto-update feed.
 - **Potential**: Native iOS & Android apps, terminal UI (TUI), optional headless sync daemon, third-party ecosystem integrations.
 

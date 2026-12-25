@@ -34,8 +34,8 @@ Outputs `dist/ForgeCue.app` (including `LICENSE` and `THIRD_PARTY_NOTICES.md` un
 
 ## Versioning Policy
 
-- **Workspace crates, CLI, and macOS app** initially share a unified `0.x` SemVer (`0.3.1`) for low maintenance overhead, while remaining structurally decoupled for independent versioning if required later.
-- **FFI ABI Contract** is tracked separately via `ffi_contract_version()` (`0.2.0`). Binary ABI compatibility is not promised across `0.x` minor bumps; regenerated Swift bindings must match the compiled XCFramework from the same commit.
+- **Workspace crates, CLI, and macOS app** initially share a unified `0.x` SemVer (`0.4.0`) for low maintenance overhead, while remaining structurally decoupled for independent versioning if required later.
+- **FFI ABI Contract** is tracked separately via `ffi_contract_version()` (`0.5.0`). Binary ABI compatibility is not promised across `0.x` minor bumps; regenerated Swift bindings must match the compiled XCFramework from the same commit.
 
 ## Release Automation & Signing Requirements
 

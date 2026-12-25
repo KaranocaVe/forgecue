@@ -113,7 +113,7 @@ open dist/ForgeCue.app
 
 ## 路线图
 
-- **当前阶段（`0.3.x`）**：覆盖 15 类内置通知源与开放自定义适配器的跨平台 Rust Core、模块化公共 Rust SDK、独立 CLI、Swift UniFFI 绑定（`0.5.0`）、纯 SwiftUI macOS 15+/26+ Liquid Glass 菜单栏与三栏收件箱客户端、Homebrew tap（`karanocave/forgecue`）、Gitify v8.4.0 功能对齐与开源工程基础设施。
+- **当前阶段（`0.4.x`）**：覆盖 15 类内置通知源与开放自定义适配器的跨平台 Rust Core、模块化公共 Rust SDK、独立 CLI、Swift UniFFI 绑定（`0.5.0`）、纯 SwiftUI macOS 15+/26+ Liquid Glass 菜单栏与三栏收件箱客户端、Homebrew tap（`karanocave/forgecue`）、Gitify v8.4.0 功能对齐与开源工程基础设施。
 - **规划中**：Windows 原生 GUI（WinUI 3）、Linux 原生 GUI（GTK / Qt）、更多 Forge 适配器、签名公证发行版与 Homebrew / crates.io 分发、Sparkle 2 自动更新源。
 - **潜在方向**：iOS / Android 原生客户端、终端 TUI、可选后台守护进程与第三方集成。
 
