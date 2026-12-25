@@ -314,43 +314,108 @@ fn cli_lists_all_15_providers_and_syncs_public_atom_feed_with_local_watermarks()
     assert_eq!(items.as_array().expect("arr").len(), 1);
     assert_eq!(items[0]["subject"]["title"], "ForgeCue v0.4.0");
 
-    // 5. Mark read -> persists local watermark in SQLite -> force refresh stays empty!
-    let read_out = Command::new(cli_bin())
-        .args([
-            "--json",
-            "--memory-credentials",
-            "--config-path",
-            cfg_path.to_str().expect("utf8"),
-            "--data-dir",
-            data_dir.to_str().expect("utf8"),
-            "notifications",
-            "read",
-            "--all",
-        ])
-        .output()
-        .expect("read all");
-    assert!(read_out.status.success());
-
-    let second_refresh_out = Command::new(cli_bin())
-        .args([
-            "--json",
-            "--memory-credentials",
-            "--config-path",
-            cfg_path.to_str().expect("utf8"),
-            "--data-dir",
-            data_dir.to_str().expect("utf8"),
-            "notifications",
-            "refresh",
-            "--force",
-        ])
-        .output()
-        .expect("refresh 2");
-    assert!(second_refresh_out.status.success());
-    let snap2: serde_json::Value =
-        serde_json::from_slice(&second_refresh_out.stdout).expect("snap2");
-    assert_eq!(snap2["unread_count"], 0);
-    assert_eq!(snap2["total_count"], 0);
+    let acct_id = acct_json["id"].as_str().expect("acct id");
+    verify_grouped_policy_filters_and_redaction(
+        cfg_path.to_str().expect("utf8"),
+        data_dir.to_str().expect("utf8"),
+        acct_id,
+        &addr.to_string(),
+    );
 
     stop.store(true, Ordering::Relaxed);
     let _ = handle.join();
+}
+
+fn verify_grouped_policy_filters_and_redaction(
+    cfg_path: &str,
+    data_dir: &str,
+    acct_id: &str,
+    addr: &str,
+) {
+    let run_cli = |extra: &[&str]| {
+        let mut args = vec![
+            "--json",
+            "--memory-credentials",
+            "--config-path",
+            cfg_path,
+            "--data-dir",
+            data_dir,
+        ];
+        args.extend_from_slice(extra);
+        let out = Command::new(cli_bin()).args(args).output().expect("cli");
+        assert!(
+            out.status.success(),
+            "stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out.stdout
+    };
+
+    // 4b. --group-by with --json returns grouped NotificationGroups
+    let groups: serde_json::Value = serde_json::from_slice(&run_cli(&[
+        "notifications",
+        "list",
+        "--group-by",
+        "urgency",
+    ]))
+    .expect("groups json");
+    assert_eq!(groups.as_array().expect("groups arr").len(), 1);
+    assert_eq!(groups[0]["key"], "urgency:normal");
+
+    // 4c. accounts capabilities, delivery-policy, and config account-filters
+    let cap_json: serde_json::Value =
+        serde_json::from_slice(&run_cli(&["accounts", "capabilities", acct_id])).expect("cap json");
+    assert_eq!(cap_json["capabilities"]["done_semantics"], "local_dismiss");
+
+    let dp_json: serde_json::Value = serde_json::from_slice(&run_cli(&[
+        "accounts",
+        "delivery-policy",
+        acct_id,
+        "--include-in-badge",
+        "false",
+        "--min-notify-urgency",
+        "high",
+    ]))
+    .expect("dp json");
+    assert_eq!(dp_json["delivery_policy"]["includeInBadge"], false);
+    assert_eq!(dp_json["delivery_policy"]["minNotifyUrgency"], "high");
+
+    let af_json: serde_json::Value = serde_json::from_slice(&run_cli(&[
+        "config",
+        "account-filters",
+        "--account",
+        acct_id,
+    ]))
+    .expect("af json");
+    assert_eq!(af_json.as_array().expect("arr").len(), 1);
+    let _ = run_cli(&["config", "account-filters", "--clear"]);
+
+    // 5. Mark read -> returns unified JSON action field & persists local watermark in SQLite
+    let read_json: serde_json::Value =
+        serde_json::from_slice(&run_cli(&["notifications", "read", "--all"])).expect("read json");
+    assert_eq!(read_json["action"], "read");
+
+    let snap2: serde_json::Value =
+        serde_json::from_slice(&run_cli(&["notifications", "refresh", "--force"])).expect("snap2");
+    assert_eq!(snap2["unread_count"], 0);
+    assert_eq!(snap2["total_count"], 0);
+
+    // 6. Verify accounts refresh --json & notifications refresh --json redact private URL query secrets
+    let secret_feed_url = format!("http://{addr}/feed.xml?token=super_secret_token");
+    let _ = run_cli(&[
+        "--non-interactive",
+        "accounts",
+        "add",
+        "--forge",
+        "feed",
+        "--hostname",
+        &secret_feed_url,
+        "--public",
+    ]);
+    let acct_refresh_text = String::from_utf8_lossy(&run_cli(&["accounts", "refresh"])).to_string();
+    assert!(!acct_refresh_text.contains("super_secret_token"));
+
+    let notif_refresh_text =
+        String::from_utf8_lossy(&run_cli(&["notifications", "refresh", "--force"])).to_string();
+    assert!(!notif_refresh_text.contains("super_secret_token"));
 }

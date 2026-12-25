@@ -10,7 +10,7 @@ use forgecue::{ForgeKind, GroupBy, InboxCategory, SortOrder, SourceCategory, Urg
 #[command(
     name = "forgecue",
     version,
-    about = "Cross-platform Git forge notification client powered by ForgeCue Core",
+    about = "Cross-platform multi-source developer notification client powered by ForgeCue Core",
     propagate_version = true
 )]
 pub(crate) struct Cli {
@@ -60,7 +60,7 @@ pub(crate) struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum Commands {
-    /// Manage enrolled Git forge accounts.
+    /// Manage enrolled notification source accounts.
     Accounts {
         #[command(subcommand)]
         action: AccountsCmd,
@@ -86,15 +86,24 @@ pub(crate) enum Commands {
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub(crate) enum CliForge {
+    #[value(name = "github", alias = "gh")]
     Github,
+    #[value(name = "gitlab", alias = "gl")]
     Gitlab,
+    #[value(name = "gitea", alias = "forgejo", alias = "codeberg")]
     Gitea,
+    #[value(name = "bitbucket", alias = "bb", alias = "bitbucket-cloud")]
     Bitbucket,
-    #[value(name = "bitbucket-dc", alias = "bitbucket_dc", alias = "bbdc")]
+    #[value(
+        name = "bitbucket-dc",
+        alias = "bitbucket_dc",
+        alias = "bbdc",
+        alias = "bitbucket-server"
+    )]
     BitbucketDc,
     Gitee,
     Gitcode,
-    #[value(name = "huggingface", alias = "hf")]
+    #[value(name = "huggingface", alias = "hf", alias = "hugging-face")]
     Huggingface,
     Gerrit,
     Linear,
@@ -102,7 +111,7 @@ pub(crate) enum CliForge {
     Sentry,
     Gotify,
     Ntfy,
-    #[value(name = "feed", alias = "rss", alias = "atom")]
+    #[value(name = "feed", alias = "rss", alias = "atom", alias = "jsonfeed")]
     Feed,
 }
 
@@ -169,6 +178,43 @@ pub(crate) enum AccountsCmd {
     Refresh { account_id: Option<String> },
     /// Inspect OAuth/token scopes for an account.
     Scopes { account_id: String },
+    /// Inspect resolved capabilities and web URLs for an enrolled account.
+    Capabilities { account_id: String },
+    /// Inspect, update, or reset an account's badge & OS notification delivery policy.
+    DeliveryPolicy {
+        account_id: String,
+        /// Include unread items from this account in global badge counts.
+        #[arg(long)]
+        include_in_badge: Option<bool>,
+        /// Emit OS desktop notifications when new items arrive.
+        #[arg(long)]
+        notify_os: Option<bool>,
+        /// Minimum urgency for OS notifications (`urgent`, `high`, `normal`, `low`, or `any` to clear).
+        #[arg(long)]
+        min_notify_urgency: Option<String>,
+        /// Restore provider-specific default delivery policy.
+        #[arg(long, conflicts_with_all = ["include_in_badge", "notify_os", "min_notify_urgency"])]
+        reset: bool,
+    },
+    /// Discover logged-in GitHub CLI (`gh`) accounts for a hostname.
+    DiscoverGh {
+        #[arg(long, default_value = "github.com")]
+        hostname: String,
+    },
+    /// Authenticate a GitHub account via OAuth Device Flow.
+    LoginGithub {
+        #[arg(long, default_value = "github.com")]
+        hostname: String,
+        /// OAuth App client ID.
+        #[arg(long)]
+        client_id: String,
+        /// Request public-repo scopes only instead of full repo scopes.
+        #[arg(long)]
+        public_only: bool,
+        /// Record account method as Custom OAuth App.
+        #[arg(long)]
+        custom_app: bool,
+    },
 }
 
 impl std::fmt::Debug for AccountsCmd {
@@ -216,6 +262,40 @@ impl std::fmt::Debug for AccountsCmd {
             Self::Scopes { account_id } => f
                 .debug_struct("Scopes")
                 .field("account_id", account_id)
+                .finish(),
+            Self::Capabilities { account_id } => f
+                .debug_struct("Capabilities")
+                .field("account_id", account_id)
+                .finish(),
+            Self::DeliveryPolicy {
+                account_id,
+                include_in_badge,
+                notify_os,
+                min_notify_urgency,
+                reset,
+            } => f
+                .debug_struct("DeliveryPolicy")
+                .field("account_id", account_id)
+                .field("include_in_badge", include_in_badge)
+                .field("notify_os", notify_os)
+                .field("min_notify_urgency", min_notify_urgency)
+                .field("reset", reset)
+                .finish(),
+            Self::DiscoverGh { hostname } => f
+                .debug_struct("DiscoverGh")
+                .field("hostname", hostname)
+                .finish(),
+            Self::LoginGithub {
+                hostname,
+                client_id,
+                public_only,
+                custom_app,
+            } => f
+                .debug_struct("LoginGithub")
+                .field("hostname", hostname)
+                .field("client_id", client_id)
+                .field("public_only", public_only)
+                .field("custom_app", custom_app)
                 .finish(),
         }
     }
@@ -375,7 +455,7 @@ pub(crate) enum NotificationsCmd {
         /// List chronologically instead of grouping by container.
         #[arg(long, conflicts_with = "group_by")]
         by_date: bool,
-        /// Grouping dimension for human-readable output (`repository`, `date`, `account`, `source-category`, `urgency`).
+        /// Grouping dimension (`repository`, `date`, `account`, `source-category`, `urgency`; emits grouped JSON when combined with `--json`).
         #[arg(long, value_enum)]
         group_by: Option<CliGroupBy>,
         /// Sort order.
@@ -385,7 +465,7 @@ pub(crate) enum NotificationsCmd {
         #[arg(long)]
         limit: Option<usize>,
     },
-    /// Synchronize notifications from all enrolled forges (or one account).
+    /// Synchronize notifications from all enrolled sources (or one account).
     Refresh {
         /// Bypass conditional ETag/If-Modified-Since cache.
         #[arg(long)]
@@ -465,6 +545,15 @@ pub(crate) enum ConfigCmd {
     ImportGitify {
         /// Path to Gitify's `config.json` (defaults to OS standard Gitify path).
         path: Option<PathBuf>,
+    },
+    /// Inspect, set, or clear device-local account filter IDs.
+    AccountFilters {
+        /// Replace active device-local account filters with these account IDs (repeatable).
+        #[arg(long = "account", conflicts_with = "clear")]
+        accounts: Vec<String>,
+        /// Clear all device-local account filters (include all enrolled accounts).
+        #[arg(long)]
+        clear: bool,
     },
     /// Reset settings to defaults while preserving language and filters.
     ResetSettings,

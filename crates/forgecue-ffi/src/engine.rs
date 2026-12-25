@@ -108,7 +108,7 @@ impl FfiEngine {
     }
 
     pub fn snapshot(&self) -> FfiStateSnapshot {
-        FfiStateSnapshot::from(&self.engine.snapshot())
+        self.map_snapshot(&self.engine.snapshot())
     }
 
     pub async fn subscribe(
@@ -142,7 +142,7 @@ impl FfiEngine {
         ));
 
         Ok(Arc::new(FfiSubscription {
-            initial_snapshot: FfiStateSnapshot::from(&snap),
+            initial_snapshot: self.map_snapshot(&snap),
             cancel: sub_cancel,
         }))
     }
@@ -251,7 +251,7 @@ impl FfiEngine {
             DeviceFlowPollResult::Authorized(acct) => Ok(FfiDeviceFlowPollResult {
                 authorized: true,
                 next_interval_secs: 0,
-                account: Some(FfiAccount::from(acct.as_ref())),
+                account: Some(self.map_account(acct.as_ref())),
             }),
             DeviceFlowPollResult::Pending { next_interval } => Ok(FfiDeviceFlowPollResult {
                 authorized: false,
@@ -259,7 +259,7 @@ impl FfiEngine {
                 account: None,
             }),
             _ => Err(FfiError::Core {
-                kind: "unknown".to_string(),
+                kind: forgecue::ErrorKind::Unknown.to_string(),
                 message: "unexpected device flow poll outcome".to_string(),
                 http_status: None,
                 retry_after_secs: None,
@@ -321,7 +321,7 @@ impl FfiEngine {
             .accounts()
             .add_github_cli(&hostname, identity, tok)
             .await?;
-        Ok(FfiAccount::from(&acct))
+        Ok(self.map_account(&acct))
     }
 
     pub async fn remove_account(&self, account_id: String) -> Result<bool, FfiError> {
@@ -365,7 +365,19 @@ impl FfiEngine {
                 }),
             )
             .await?;
-        Ok(FfiAccount::from(&acct))
+        Ok(self.map_account(&acct))
+    }
+
+    pub async fn reset_account_delivery_policy(
+        &self,
+        account_id: String,
+    ) -> Result<FfiAccount, FfiError> {
+        let acct = self
+            .engine
+            .accounts()
+            .set_delivery_policy(&AccountId::from_raw(account_id), None)
+            .await?;
+        Ok(self.map_account(&acct))
     }
 
     pub async fn refresh_account_metadata(
@@ -379,7 +391,7 @@ impl FfiEngine {
             .accounts()
             .refresh_metadata(&AccountId::from_raw(account_id), tok)
             .await?;
-        Ok(FfiAccount::from(&acct))
+        Ok(self.map_account(&acct))
     }
 
     pub fn account_web_urls(&self, account_id: String) -> Result<FfiAccountWebUrls, FfiError> {
@@ -399,34 +411,46 @@ impl FfiEngine {
 
     // ---- Notifications ----
 
-    pub fn query_notifications(&self, params: FfiQueryParams) -> Vec<FfiNotification> {
-        let query = self.build_query(params);
-        self.engine
+    pub fn query_notifications(
+        &self,
+        params: FfiQueryParams,
+    ) -> Result<Vec<FfiNotification>, FfiError> {
+        let query = self.build_query(params)?;
+        Ok(self
+            .engine
             .notifications()
             .query(&query)
             .iter()
             .map(FfiNotification::from)
-            .collect()
+            .collect())
     }
 
-    pub fn query_grouped_notifications(&self, params: FfiQueryParams) -> Vec<FfiRepositoryGroup> {
-        let query = self.build_query(params);
-        self.engine
+    pub fn query_grouped_notifications(
+        &self,
+        params: FfiQueryParams,
+    ) -> Result<Vec<FfiRepositoryGroup>, FfiError> {
+        let query = self.build_query(params)?;
+        Ok(self
+            .engine
             .notifications()
             .query_grouped(&query)
             .iter()
             .map(FfiRepositoryGroup::from)
-            .collect()
+            .collect())
     }
 
-    pub fn query_groups(&self, params: FfiQueryParams) -> Vec<FfiNotificationGroup> {
-        let query = self.build_query(params);
-        self.engine
+    pub fn query_groups(
+        &self,
+        params: FfiQueryParams,
+    ) -> Result<Vec<FfiNotificationGroup>, FfiError> {
+        let query = self.build_query(params)?;
+        Ok(self
+            .engine
             .notifications()
             .query_groups(&query)
             .iter()
             .map(FfiNotificationGroup::from)
-            .collect()
+            .collect())
     }
 
     pub fn container_summaries(&self) -> Vec<FfiContainerSummary> {
@@ -453,7 +477,7 @@ impl FfiEngine {
     ) -> Result<FfiStateSnapshot, FfiError> {
         let tok = cancel.as_ref().map(|c| &c.token);
         let snap = self.engine.notifications().refresh(force, tok).await?;
-        Ok(FfiStateSnapshot::from(&snap))
+        Ok(self.map_snapshot(&snap))
     }
 
     pub async fn mark_as_read(
@@ -678,6 +702,12 @@ impl FfiEngine {
         dto
     }
 
+    fn map_snapshot(&self, snap: &forgecue::EngineStateSnapshot) -> FfiStateSnapshot {
+        let mut dto = FfiStateSnapshot::from(snap);
+        dto.accounts = snap.accounts.iter().map(|a| self.map_account(a)).collect();
+        dto
+    }
+
     fn parse_forge_kind(&self, raw: &str) -> Result<ForgeKind, FfiError> {
         if let Ok(kind) = ForgeKind::from_str(raw) {
             return Ok(kind);
@@ -692,7 +722,7 @@ impl FfiEngine {
         })
     }
 
-    fn build_query(&self, params: FfiQueryParams) -> NotificationQuery {
+    fn build_query(&self, params: FfiQueryParams) -> Result<NotificationQuery, FfiError> {
         let cfg = self.engine.config().get();
         let accounts = if params.account_ids.is_empty() {
             self.engine.config().local_account_filters()
@@ -703,37 +733,65 @@ impl FfiEngine {
                 .map(AccountId::from_raw)
                 .collect()
         };
-        let extra_reasons: Vec<NotificationReason> = params
-            .reasons
-            .iter()
-            .map(|code| NotificationReason::from_code(code))
-            .collect();
-        let forges: Vec<ForgeKind> = params
-            .forges
-            .iter()
-            .filter_map(|raw| self.parse_forge_kind(raw).ok())
-            .collect();
-        let source_categories: Vec<SourceCategory> = params
-            .source_categories
-            .iter()
-            .filter_map(|raw| SourceCategory::from_str(raw).ok())
-            .collect();
-        let urgencies: Vec<Urgency> = params
-            .urgencies
-            .iter()
-            .filter_map(|raw| Urgency::from_str(raw).ok())
-            .collect();
-        let category = params
-            .category
-            .as_deref()
-            .and_then(InboxCategory::from_slug);
-        let group_by = params
-            .group_by
-            .as_deref()
-            .and_then(|s| GroupBy::from_str(s).ok())
-            .unwrap_or(cfg.ui.group_by);
-        let sort_order = SortOrder::from_str(&params.sort_order).unwrap_or(SortOrder::Stabilized);
-        NotificationQuery {
+
+        let mut extra_reasons = Vec::with_capacity(params.reasons.len());
+        for code in &params.reasons {
+            let trimmed = code.trim();
+            let parsed = NotificationReason::from_code(trimmed);
+            if parsed == NotificationReason::Other && !trimmed.eq_ignore_ascii_case("other") {
+                return Err(FfiError::InvalidInput {
+                    message: format!("unknown notification reason '{trimmed}'"),
+                });
+            }
+            extra_reasons.push(parsed);
+        }
+
+        let mut forges = Vec::with_capacity(params.forges.len());
+        for raw in &params.forges {
+            forges.push(self.parse_forge_kind(raw)?);
+        }
+
+        let mut source_categories = Vec::with_capacity(params.source_categories.len());
+        for raw in &params.source_categories {
+            source_categories.push(
+                SourceCategory::from_str(raw)
+                    .map_err(|message| FfiError::InvalidInput { message })?,
+            );
+        }
+
+        let mut urgencies = Vec::with_capacity(params.urgencies.len());
+        for raw in &params.urgencies {
+            urgencies.push(
+                Urgency::from_str(raw).map_err(|message| FfiError::InvalidInput { message })?,
+            );
+        }
+
+        let category = match params.category.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(slug) => {
+                Some(
+                    InboxCategory::from_slug(slug).ok_or_else(|| FfiError::InvalidInput {
+                        message: format!("unknown inbox category '{slug}'"),
+                    })?,
+                )
+            }
+        };
+
+        let group_by = match params.group_by.as_deref().map(str::trim) {
+            None | Some("") => cfg.ui.group_by,
+            Some(raw) => {
+                GroupBy::from_str(raw).map_err(|message| FfiError::InvalidInput { message })?
+            }
+        };
+
+        let sort_order = if params.sort_order.trim().is_empty() {
+            SortOrder::Stabilized
+        } else {
+            SortOrder::from_str(&params.sort_order)
+                .map_err(|message| FfiError::InvalidInput { message })?
+        };
+
+        Ok(NotificationQuery {
             filters: FilterSet {
                 portable: cfg.filters,
                 accounts,
@@ -752,7 +810,7 @@ impl FfiEngine {
             deduplicate_by_url: params.deduplicate_by_url,
             limit: params.limit.map(|v| v as usize),
             offset: 0,
-        }
+        })
     }
 }
 

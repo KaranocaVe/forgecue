@@ -2,7 +2,7 @@
 
 use std::process::ExitCode;
 
-use forgecue::{Engine, EnginePaths, ForgeCueError};
+use forgecue::{AccountId, Engine, EnginePaths, ForgeCueError};
 
 use crate::cli::ConfigCmd;
 use crate::output::print_json;
@@ -57,6 +57,34 @@ pub(super) async fn handle(
                 println!("Imported Gitify configuration from {}", src.display());
                 for w in warnings {
                     eprintln!("warning: {w}");
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        ConfigCmd::AccountFilters { accounts, clear } => {
+            let filters = if clear {
+                engine
+                    .config()
+                    .set_local_account_filters(Vec::new())
+                    .await?;
+                Vec::new()
+            } else if !accounts.is_empty() {
+                let ids: Vec<AccountId> = accounts.into_iter().map(AccountId::from_raw).collect();
+                engine
+                    .config()
+                    .set_local_account_filters(ids.clone())
+                    .await?;
+                ids
+            } else {
+                engine.config().local_account_filters()
+            };
+            if as_json {
+                print_json(&filters)?;
+            } else if filters.is_empty() {
+                println!("No device-local account filters active (all accounts included).");
+            } else {
+                for id in filters {
+                    println!("{id}");
                 }
             }
             Ok(ExitCode::SUCCESS)

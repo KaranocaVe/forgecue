@@ -31,7 +31,7 @@ uniffi::setup_scaffolding!();
 /// Binary FFI contract version (tracked independently from Rust SDK source compatibility).
 #[uniffi::export]
 pub fn ffi_contract_version() -> String {
-    "0.5.0".to_string()
+    "0.6.0".to_string()
 }
 
 #[cfg(test)]
@@ -91,6 +91,30 @@ mod tests {
 
         let facets = engine.facet_counts();
         assert!(facets.reasons.is_empty());
+        assert!(facets.accounts.is_empty());
+        assert!(snap.per_account_unread.is_empty());
+
+        // Strict query validation: unknown filter values must return InvalidInput, never widen silently
+        let bad_query = FfiQueryParams {
+            search_query: None,
+            account_ids: vec![],
+            unread_only: None,
+            reasons: vec![],
+            forges: vec!["not_a_real_forge".to_string()],
+            source_categories: vec![],
+            urgencies: vec![],
+            repository: None,
+            category: None,
+            group_by: None,
+            sort_order: "stabilized".to_string(),
+            apply_account_filter: true,
+            deduplicate_by_url: false,
+            limit: None,
+        };
+        assert!(matches!(
+            engine.query_notifications(bad_query),
+            Err(FfiError::InvalidInput { .. })
+        ));
 
         let providers = engine.list_providers();
         assert_eq!(providers.len(), 15);

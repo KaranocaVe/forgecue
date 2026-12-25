@@ -41,7 +41,9 @@ struct CliErrorBody<'a> {
 pub(crate) fn exit_code_for(err: &ForgeCueError) -> ExitCode {
     match err.kind {
         ErrorKind::Validation => ExitCode::from(2),
-        ErrorKind::BadCredentials | ErrorKind::MissingScopes => ExitCode::from(3),
+        ErrorKind::BadCredentials | ErrorKind::MissingScopes | ErrorKind::IpAllowlist => {
+            ExitCode::from(3)
+        }
         ErrorKind::ConfigInvalid | ErrorKind::ConfigReadOnly => ExitCode::from(4),
         ErrorKind::Cancelled => ExitCode::from(130),
         _ => ExitCode::from(1),

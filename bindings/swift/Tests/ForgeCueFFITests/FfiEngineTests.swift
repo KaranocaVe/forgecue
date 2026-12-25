@@ -37,7 +37,7 @@ private final class RecordingObserver: FfiEventObserver, @unchecked Sendable {
 struct FfiEngineTests {
     @Test("Full Engine lifecycle, config updates, queries, events, power states, errors, and ARC cleanup")
     func fullProductionFfiContract() async throws {
-        #expect(ffiContractVersion() == "0.5.0")
+        #expect(ffiContractVersion() == "0.6.0")
         let baseline = activeFfiEngineCount()
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("forgecue-swift-test-\(UUID().uuidString)")
@@ -88,6 +88,11 @@ struct FfiEngineTests {
             let facets = engine.facetCounts()
             #expect(facets.reasons.isEmpty)
             #expect(facets.categories.isEmpty)
+            #expect(facets.accounts.isEmpty)
+            #expect(engine.snapshot().badgeCount == 0)
+            #expect(engine.snapshot().urgentUnreadCount == 0)
+            #expect(engine.snapshot().failedAccountCount == 0)
+            #expect(engine.snapshot().perAccountUnread.isEmpty)
             let params = FfiQueryParams(
                 searchQuery: nil,
                 accountIds: [],
@@ -99,16 +104,67 @@ struct FfiEngineTests {
                 repository: nil,
                 category: "reviews",
                 groupBy: "URGENCY",
-                sortOrder: "urgency_desc",
+                sortOrder: "urgency_then_updated",
                 applyAccountFilter: true,
                 deduplicateByUrl: true,
                 limit: 50
             )
-            let grouped = engine.queryGroupedNotifications(params: params)
+            let grouped = try engine.queryGroupedNotifications(params: params)
             #expect(grouped.isEmpty)
-            let groups = engine.queryGroups(params: params)
+            let groups = try engine.queryGroups(params: params)
             #expect(groups.isEmpty)
             #expect(engine.containerSummaries().isEmpty)
+
+            // Invalid filter values must throw InvalidInput (never silently widen)
+            let invalidParams = FfiQueryParams(
+                searchQuery: nil,
+                accountIds: [],
+                unreadOnly: nil,
+                reasons: [],
+                forges: ["nonexistent_provider"],
+                sourceCategories: [],
+                urgencies: [],
+                repository: nil,
+                category: nil,
+                groupBy: nil,
+                sortOrder: "stabilized",
+                applyAccountFilter: true,
+                deduplicateByUrl: false,
+                limit: nil
+            )
+            do {
+                _ = try engine.queryNotifications(params: invalidParams)
+                Issue.record("Expected InvalidInput for invalid forge filter")
+            } catch let err as FfiError {
+                guard case .InvalidInput = err else {
+                    Issue.record("Expected InvalidInput, got \(err)")
+                    return
+                }
+            }
+
+            // Remote resolve & delivery policy reset error cleanly on nonexistent account
+            do {
+                _ = try await engine.resolveNotifications(
+                    accountId: "missing:acct",
+                    notificationIds: ["1"],
+                    cancel: nil
+                )
+                Issue.record("Expected Core not_found error on missing account")
+            } catch let err as FfiError {
+                guard case .Core(let kind, _, _, _, _) = err, kind == "NOT_FOUND" else {
+                    Issue.record("Unexpected FfiError: \(err)")
+                    return
+                }
+            }
+            do {
+                _ = try await engine.resetAccountDeliveryPolicy(accountId: "missing:acct")
+                Issue.record("Expected Core not_found error on reset delivery policy")
+            } catch let err as FfiError {
+                guard case .Core(let kind, _, _, _, _) = err, kind == "NOT_FOUND" else {
+                    Issue.record("Unexpected FfiError: \(err)")
+                    return
+                }
+            }
 
             // Search token validation across FFI
             let canonical = try engine.validateSearchToken(raw: "ORG:ForgeCue")

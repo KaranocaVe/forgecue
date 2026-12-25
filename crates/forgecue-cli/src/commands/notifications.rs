@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use forgecue::{
     AccountId, CancellationToken, Engine, FilterSet, ForgeCueError, ForgeKind, GroupBy,
     Notification, NotificationQuery, PortableFilters, SearchToken, SourceCategory, Urgency,
-    UrlResolveIntent,
+    UrlResolveIntent, redact_hostname_for_display,
 };
 
 use crate::cli::NotificationsCmd;
@@ -229,7 +229,11 @@ fn handle_list(engine: &Engine, args: ListArgs) -> Result<ExitCode, ForgeCueErro
     };
 
     if args.as_json {
-        print_json(&engine.notifications().query(&query))?;
+        if args.group_by.is_some() {
+            print_json(&engine.notifications().query_groups(&query))?;
+        } else {
+            print_json(&engine.notifications().query(&query))?;
+        }
     } else if args.by_date && args.group_by.is_none() {
         let items = engine.notifications().query(&query);
         if items.is_empty() {
@@ -289,8 +293,14 @@ async fn handle_refresh(
     } else {
         engine.notifications().refresh(force, Some(cancel)).await?;
     }
-    let snap = engine.snapshot();
+    let mut snap = engine.snapshot();
     if as_json {
+        for acct in &mut snap.accounts {
+            acct.hostname = redact_hostname_for_display(&acct.hostname);
+        }
+        for bucket in &mut snap.account_notifications {
+            bucket.hostname = redact_hostname_for_display(&bucket.hostname);
+        }
         print_json(&snap)?;
     } else {
         println!(
@@ -380,13 +390,14 @@ async fn handle_bulk_mark(
         ));
     };
 
+    let verb = if as_done { "done" } else { "read" };
     if as_json {
         print_json(&serde_json::json!({
+            "action": verb,
             "succeeded": report.succeeded_ids,
             "failed": report.failed,
         }))?;
     } else {
-        let verb = if as_done { "done" } else { "read" };
         println!(
             "Marked {} notification(s) as {verb} ({} failed)",
             report.succeeded_ids.len(),

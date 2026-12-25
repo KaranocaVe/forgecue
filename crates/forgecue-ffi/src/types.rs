@@ -162,6 +162,7 @@ pub struct FfiAccount {
     pub forge: String,
     pub method: String,
     pub method_compact: String,
+    pub method_slug: String,
     pub platform: String,
     pub hostname: String,
     pub version: Option<String>,
@@ -186,6 +187,7 @@ impl From<&Account> for FfiAccount {
             forge: a.forge.as_str().to_string(),
             method: a.method.display_name().to_string(),
             method_compact: a.method.compact_label().to_string(),
+            method_slug: a.method.slug().to_string(),
             platform: a.platform.display_name().to_string(),
             hostname: redact_hostname_for_display(&a.hostname),
             version: a.version.clone(),
@@ -576,6 +578,7 @@ pub struct FfiStateSnapshot {
     pub badge_count: u64,
     pub urgent_unread_count: u64,
     pub failed_account_count: u64,
+    pub per_account_unread: Vec<FfiFacetEntry>,
     pub action_failures: Vec<FfiActionFailure>,
     pub config_status: FfiConfigStatus,
     pub last_sync_at_iso: Option<String>,
@@ -583,6 +586,15 @@ pub struct FfiStateSnapshot {
 
 impl From<&EngineStateSnapshot> for FfiStateSnapshot {
     fn from(s: &EngineStateSnapshot) -> Self {
+        let mut per_account_unread: Vec<FfiFacetEntry> = s
+            .per_account_unread
+            .iter()
+            .map(|(aid, &count)| FfiFacetEntry {
+                key: aid.as_str().to_string(),
+                count: count as u64,
+            })
+            .collect();
+        per_account_unread.sort_by(|a, b| a.key.cmp(&b.key));
         Self {
             revision: s.revision,
             status: inbox_status_slug(s.status),
@@ -601,6 +613,7 @@ impl From<&EngineStateSnapshot> for FfiStateSnapshot {
             badge_count: s.badge_count as u64,
             urgent_unread_count: s.urgent_unread_count as u64,
             failed_account_count: s.failed_account_count as u64,
+            per_account_unread,
             action_failures: s
                 .action_failures
                 .iter()
@@ -670,6 +683,7 @@ pub struct FfiFacetCounts {
     pub issue_statuses: Vec<FfiFacetEntry>,
     pub reasons: Vec<FfiFacetEntry>,
     pub review_request_types: Vec<FfiFacetEntry>,
+    pub accounts: Vec<FfiFacetEntry>,
     pub categories: Vec<FfiFacetEntry>,
     pub forges: Vec<FfiFacetEntry>,
     pub source_categories: Vec<FfiFacetEntry>,
@@ -703,6 +717,7 @@ impl From<&FilterFacetCounts> for FfiFacetCounts {
             issue_statuses: map_entries(&f.issue_statuses),
             reasons: map_entries(&f.reasons),
             review_request_types: map_entries(&f.review_request_types),
+            accounts: map_entries(&f.accounts),
             categories: map_entries(&f.categories),
             forges: map_entries(&f.forges),
             source_categories: map_entries(&f.source_categories),
