@@ -91,6 +91,22 @@ mod tests {
         let facets = engine.facet_counts();
         assert!(facets.reasons.is_empty());
 
+        let providers = engine.list_providers();
+        assert_eq!(providers.len(), 15);
+        assert!(
+            providers
+                .iter()
+                .any(|p| p.id == "gitee" && p.read_state_ownership == "server")
+        );
+        assert!(providers.iter().any(|p| p.id == "sentry"
+            && p.read_state_ownership == "local_watermark"
+            && p.supports_mark_as_done));
+        assert!(
+            providers
+                .iter()
+                .any(|p| p.id == "feed" && p.credential_requirement == "optional")
+        );
+
         engine.shutdown().await.expect("shutdown");
         assert!(!engine.is_running());
     }
