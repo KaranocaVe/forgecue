@@ -70,11 +70,10 @@ public extension View {
     }
 }
 
-// MARK: - Native Menu Bar Popover Shell & Content Cards
+// MARK: - Native Menu Bar Popover Shell & Apple Control Center Grouped Modules
 
-/// Respects macOS 26/27 `MenuBarExtra(.window)`'s native Liquid Glass popover material
-/// without painting opaque washes or fake gradients over it (`materials.md › Liquid Glass`).
-/// Falls back to an opaque system window background when Reduce Transparency is enabled.
+/// Preserves macOS 26/27 `MenuBarExtra(.window)`'s pure native Liquid Glass popover surface
+/// without fighting the system's adaptive glass luminosity (`materials.md › Liquid Glass`).
 public struct MenuBarShellBackground: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -97,8 +96,11 @@ public struct MenuBarShellBackground: View {
     }
 }
 
-/// Calm elevated surface card for grouping notifications inside the Menu Bar content layer
-/// (`materials.md › Liquid Glass`: standard surfaces in the content layer, never glass-on-glass).
+/// Authentic Apple Control Center / Notification Center translucent grouped container
+/// for organizing notification lists inside the Menu Bar popover (`materials.md › Standard materials`).
+///
+/// Uses a clean translucent surface with an ultra-fine hairline edge — zero opaque paper drop
+/// shadows and zero nested Liquid Glass.
 public struct InsetSurfaceCard<Content: View>: View {
     private let cornerRadius: CGFloat
     private let content: () -> Content
@@ -119,7 +121,12 @@ public struct InsetSurfaceCard<Content: View>: View {
         content()
             .background(cardFill, in: shape)
             .overlay(
-                shape.strokeBorder(borderStyle(increased: increased), lineWidth: increased ? 1 : 0.5)
+                shape.strokeBorder(
+                    increased
+                        ? Color.primary.opacity(0.36)
+                        : (colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.065)),
+                    lineWidth: increased ? 1 : 0.5
+                )
             )
     }
 
@@ -128,15 +135,88 @@ public struct InsetSurfaceCard<Content: View>: View {
             return Color(nsColor: .controlBackgroundColor)
         }
         return colorScheme == .light
-            ? Color(nsColor: .controlBackgroundColor).opacity(0.86)
-            : Color.white.opacity(0.07)
+            ? Color.white.opacity(0.68)
+            : Color.white.opacity(0.085)
+    }
+}
+
+// MARK: - Full-Width Native AppKit Segmented Control (macOS Tahoe Liquid Glass)
+
+/// Genuine AppKit `NSSegmentedControl` configured with `.segmentDistribution = .fillEqually`
+/// so the native macOS 26/27 Liquid Glass segmented control spans the full popover width
+/// cleanly without hand-drawing any custom track or pill (`segmented-controls.md › Best practices`).
+public struct NativeFullWidthSegmentedControl<Option: Identifiable & Hashable>: NSViewRepresentable {
+    let options: [Option]
+    @Binding var selection: Option
+    let title: (Option) -> String
+
+    public init(
+        options: [Option],
+        selection: Binding<Option>,
+        title: @escaping (Option) -> String
+    ) {
+        self.options = options
+        self._selection = selection
+        self.title = title
     }
 
-    private func borderStyle(increased: Bool) -> Color {
-        if increased {
-            return Color.primary.opacity(0.34)
+    public func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    public func makeNSView(context: Context) -> NSSegmentedControl {
+        let labels = options.map(title)
+        let control = NSSegmentedControl(
+            labels: labels,
+            trackingMode: .selectOne,
+            target: context.coordinator,
+            action: #selector(Coordinator.selectionChanged(_:))
+        )
+        control.segmentStyle = .automatic
+        control.segmentDistribution = .fillEqually
+        control.controlSize = .regular
+        control.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        control.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        syncSelection(on: control)
+        return control
+    }
+
+    public func updateNSView(_ control: NSSegmentedControl, context: Context) {
+        context.coordinator.parent = self
+        if control.segmentCount != options.count {
+            control.segmentCount = options.count
         }
-        return Color(nsColor: .separatorColor).opacity(colorScheme == .light ? 0.55 : 0.45)
+        for (index, option) in options.enumerated() {
+            let expected = title(option)
+            if control.label(forSegment: index) != expected {
+                control.setLabel(expected, forSegment: index)
+            }
+        }
+        syncSelection(on: control)
+    }
+
+    private func syncSelection(on control: NSSegmentedControl) {
+        if let idx = options.firstIndex(of: selection), control.selectedSegment != idx {
+            control.selectedSegment = idx
+        }
+    }
+
+    @MainActor
+    public final class Coordinator: NSObject {
+        var parent: NativeFullWidthSegmentedControl
+
+        init(parent: NativeFullWidthSegmentedControl) {
+            self.parent = parent
+        }
+
+        @objc func selectionChanged(_ sender: NSSegmentedControl) {
+            let idx = sender.selectedSegment
+            guard parent.options.indices.contains(idx) else { return }
+            let next = parent.options[idx]
+            if parent.selection != next {
+                parent.selection = next
+            }
+        }
     }
 }
 
@@ -294,9 +374,11 @@ public struct CompactHoverIconButton: View {
     }
 }
 
-// MARK: - Calibrated Semantic Subject Icon Badge (26×26pt / 24×24pt)
+// MARK: - Apple Control Center / Reminders Solid Circular Subject Badge
 
-/// Pre-attentive developer status anchor (Linear + Apple Reminders craft).
+/// Authentic Apple first-party circular icon badge matching Control Center and Reminders:
+/// solid Apple system color fill with a crisp white SF Symbol for active unread items, and
+/// a quiet muted circular fill for read or monochrome items.
 ///
 /// Adapts automatically when placed inside a focused blue `List` row via
 /// `@Environment(\.backgroundProminence)` without breaking unfocused grey selection.
@@ -326,32 +408,51 @@ public struct SubjectIconBadge: View {
 
     public var body: some View {
         let symbol = PresentationMapping.subjectSymbol(subjectType: subjectType, state: state)
+        let isProminentSelection = (backgroundProminence == .increased)
+        let isActiveColored = unread && !monochrome
         let semanticTint = PresentationMapping.subjectColor(
             subjectType: subjectType,
             state: state,
-            monochrome: monochrome || !unread
+            monochrome: !isActiveColored
         )
-        let isProminentSelection = (backgroundProminence == .increased)
 
         ZStack {
             Circle()
-                .fill(
-                    isProminentSelection
-                        ? Color.white.opacity(0.22)
-                        : semanticTint.opacity(colorScheme == .dark ? 0.18 : 0.125)
-                )
+                .fill(circleFill(
+                    isProminentSelection: isProminentSelection,
+                    isActiveColored: isActiveColored,
+                    semanticTint: semanticTint
+                ))
 
             Image(systemName: symbol)
                 .font(.system(size: size * 0.48, weight: .semibold))
-                .foregroundStyle(isProminentSelection ? Color.white : adjustedForeground(semanticTint))
+                .foregroundStyle(glyphColor(
+                    isProminentSelection: isProminentSelection,
+                    isActiveColored: isActiveColored
+                ))
         }
         .frame(width: size, height: size)
     }
 
-    private func adjustedForeground(_ tint: Color) -> Color {
-        guard !monochrome, unread else { return .secondary }
-        // Slightly deepen semantic tints in Light Mode for crisp WCAG AA contrast on white cards
-        return colorScheme == .light ? tint.mix(with: .black, by: 0.10) : tint
+    private func circleFill(
+        isProminentSelection: Bool,
+        isActiveColored: Bool,
+        semanticTint: Color
+    ) -> Color {
+        if isProminentSelection {
+            return Color.white.opacity(0.24)
+        }
+        if isActiveColored {
+            return semanticTint
+        }
+        return Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.09)
+    }
+
+    private func glyphColor(isProminentSelection: Bool, isActiveColored: Bool) -> Color {
+        if isProminentSelection || isActiveColored {
+            return .white
+        }
+        return .secondary
     }
 }
 
@@ -526,12 +627,12 @@ public struct NativeStatusBanner<TrailingContent: View, BottomContent: View>: Vi
             HStack(alignment: .center, spacing: 10) {
                 ZStack {
                     Circle()
-                        .fill(tint.opacity(colorScheme == .dark ? 0.20 : 0.14))
+                        .fill(tint)
                     Image(systemName: symbolName)
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(colorScheme == .light ? tint.mix(with: .black, by: 0.12) : tint)
+                        .foregroundStyle(.white)
                 }
-                .frame(width: 28, height: 28)
+                .frame(width: 26, height: 26)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)

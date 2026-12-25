@@ -378,10 +378,11 @@ public struct MainInboxView: View {
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .truncationMode(.middle)
 
             Text("\(section.notifications.count)")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.tertiary)
 
             Spacer(minLength: 6)
 

@@ -49,11 +49,13 @@ public struct MenuBarNotificationCardRow: View {
     public var body: some View {
         let lang = store.effectiveLanguage
         let monochrome = !store.config.ui.showStatusIconColors
-        let showQuickActions = isHovered || isExpanded || isSelected
+        // Only reveal floating quick triage controls when collapsed (never float a stray circle
+        // over the metadata line when the inline detail tray is already open).
+        let showQuickActions = (isHovered || isSelected) && !isExpanded
 
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 10) {
-                // Leading unread dot + calibrated semantic status badge
+                // Leading unread dot + Apple solid-circle status badge
                 HStack(spacing: 5) {
                     Circle()
                         .fill(notification.unread ? Color.accentColor : Color.clear)
@@ -152,7 +154,7 @@ public struct MenuBarNotificationCardRow: View {
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(
-                    isSelected ? Color.accentColor.opacity(colorScheme == .dark ? 0.38 : 0.28) : Color.clear,
+                    isSelected ? Color.accentColor.opacity(colorScheme == .dark ? 0.35 : 0.25) : Color.clear,
                     lineWidth: 0.75
                 )
         )
@@ -189,10 +191,10 @@ public struct MenuBarNotificationCardRow: View {
         let showRich = store.config.ui.showPills && store.config.settings.detailedNotifications
         let tokens = metadataTextSegments(lang: lang)
 
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
             if !tokens.isEmpty {
                 Text(tokens.joined(separator: " · "))
-                    .font(.system(size: 11.5))
+                    .font(.callout.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -399,6 +401,16 @@ public struct MenuBarNotificationCardRow: View {
                 .controlSize(.small)
                 .help(L10n.t("action.copy_link", language: lang))
                 .accessibilityLabel(L10n.t("action.copy_link", language: lang))
+
+                Button {
+                    onToggleExpand()
+                } label: {
+                    Image(systemName: "chevron.up")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help(L10n.t("action.hide_details", language: lang))
+                .accessibilityLabel(L10n.t("action.hide_details", language: lang))
             }
         }
         .padding(.top, 2)

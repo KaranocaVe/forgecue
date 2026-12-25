@@ -4,14 +4,16 @@ import SwiftUI
 
 /// Native macOS Menu Bar popover (`MenuBarExtra(..., style: .window)`).
 ///
-/// Strictly adheres to Apple's macOS 26/27 Liquid Glass guidelines (`materials.md`, `liquid-glass.md`):
-/// - Preserves `MenuBarExtra(.window)`'s native system Liquid Glass surface directly — zero opaque
-///   paint washes, zero gradient smudge scrims, and zero glass-on-glass pill stacking.
-/// - Clean three-zone popover layout (`Header → Divider → ScrollView → Divider → Footer`) matching
-///   Apple's Control Center / Wi-Fi / Focus menu bar popovers so scrolled cards never collide behind
-///   footer controls.
-/// - Native `Picker(.segmented)` scope switcher, calm content-layer cards (`InsetSurfaceCard`),
-///   and full keyboard navigation (`↑`/`↓`, `Return`, `Space`, `⌘F`, `⌘R`, `⌘D`, `⇧⌘R`, `Esc`).
+/// Designed strictly in Apple's first-party macOS 26/27 popover idiom (Control Center,
+/// Wi-Fi, Focus, Reminders):
+/// - Pure native `MenuBarExtra(.window)` Liquid Glass popover surface — zero glass-on-glass
+///   nested capsules and zero artificial gradient scrims.
+/// - Clean top header with native borderless vibrant controls + authentic system
+///   `Picker(.segmented)` scope switcher.
+/// - Calm translucent Control Center-style grouped plates (`InsetSurfaceCard`) with Apple
+///   solid-circle SF Symbol badges (`SubjectIconBadge`) and pure SF Pro typographic hierarchy.
+/// - Clean inset hairline divider above a calm native popover footer — zero floating bars
+///   colliding with scrolling cards.
 public struct MenuBarInboxView: View {
     @Bindable var store: AppStore
 
@@ -22,6 +24,7 @@ public struct MenuBarInboxView: View {
     @FocusState private var isSearchFocused: Bool
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -35,11 +38,14 @@ public struct MenuBarInboxView: View {
         ZStack(alignment: .bottom) {
             VStack(spacing: 0) {
                 headerChrome(lang: lang)
-                Divider()
+
                 contentScrollArea(lang: lang)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+
                 Divider()
-                footerBar(lang: lang)
+                    .padding(.horizontal, 12)
+
+                popoverFooter(lang: lang)
             }
 
             if let message = store.transientStatusMessage {
@@ -100,25 +106,25 @@ public struct MenuBarInboxView: View {
         }
     }
 
-    // MARK: - Clean Native Header (Native Segmented Picker + Standard Icon Controls)
+    // MARK: - Top Chrome (Native Apple Popover Header + System Segmented Control)
 
     private func headerChrome(lang: AppLanguage) -> some View {
         VStack(spacing: 10) {
             headerRow(lang: lang)
 
             if !store.snapshot.accounts.isEmpty {
-                Picker(L10n.t("nav.inbox", language: lang), selection: $store.popoverScope) {
-                    ForEach(PopoverScope.allCases) { scope in
-                        Text(scopeLabel(scope, lang: lang)).tag(scope)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .padding(.horizontal, 14)
+                NativeFullWidthSegmentedControl(
+                    options: PopoverScope.allCases,
+                    selection: $store.popoverScope,
+                    title: { $0.title(language: lang) }
+                )
+                .frame(maxWidth: .infinity)
+                .frame(height: 24)
+                .padding(.horizontal, 12)
 
                 if isSearchExpanded {
                     inlineSearchField(lang: lang)
-                        .padding(.horizontal, 14)
+                        .padding(.horizontal, 12)
                         .transition(.opacity)
                 }
             }
@@ -131,31 +137,16 @@ public struct MenuBarInboxView: View {
         .padding(.bottom, 10)
     }
 
-    private func scopeLabel(_ scope: PopoverScope, lang: AppLanguage) -> String {
-        let base = scope.title(language: lang)
-        switch scope {
-        case .all:
-            return base
-        case .unread:
-            return store.snapshot.unreadCount > 0 ? "\(base) (\(store.snapshot.unreadCount))" : base
-        case .reviews:
-            return store.reviewRequestsCount > 0 ? "\(base) (\(store.reviewRequestsCount))" : base
-        }
-    }
-
     private func headerRow(lang: AppLanguage) -> some View {
         HStack(spacing: 7) {
             Text(L10n.t("nav.inbox", language: lang))
-                .font(.title3.weight(.semibold))
+                .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(.primary)
 
             if store.snapshot.unreadCount > 0 {
                 Text("\(store.snapshot.unreadCount)")
-                    .font(.subheadline.weight(.medium).monospacedDigit())
+                    .font(.callout.weight(.medium).monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 1.5)
-                    .background(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08), in: Capsule())
                     .accessibilityLabel(
                         L10n.f("menubar.a11y.unread_count", language: lang, Int(store.snapshot.unreadCount))
                     )
@@ -298,8 +289,10 @@ public struct MenuBarInboxView: View {
                         }
                     }
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
+                    .padding(.top, 2)
+                    .padding(.bottom, 12)
                 }
+                .forgeCueScrollEdge([.top, .bottom])
                 .onChange(of: store.popoverSelectedKey) { _, newKey in
                     guard let newKey else { return }
                     if reduceMotion {
@@ -403,8 +396,8 @@ public struct MenuBarInboxView: View {
         let isRepoHovered = hoveredRepoKey == repoSection.id
 
         return VStack(alignment: .leading, spacing: 5) {
-            // Calm eyebrow header sitting cleanly above the rounded card (no grey slab, no double rules)
-            HStack(spacing: 6) {
+            // Calm Apple section title sitting cleanly above the grouped plate
+            HStack(spacing: 5) {
                 Button {
                     toggleCollapse(&store.collapsedRepoKeys, id: repoSection.id)
                 } label: {
@@ -414,22 +407,15 @@ public struct MenuBarInboxView: View {
                             .foregroundStyle(.secondary)
                             .frame(width: 11)
 
-                        if let ownerUrl = repoSection.notifications.first?.repoOwnerAvatarUrl {
-                            CircularAvatarView(
-                                urlString: ownerUrl,
-                                seed: repoSection.repoFullName,
-                                size: 16
-                            )
-                        }
-
                         Text(repoSection.repoFullName)
                             .font(.callout.weight(.semibold))
-                            .foregroundStyle(Color.primary.opacity(0.82))
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
+                            .truncationMode(.middle)
 
                         Text("\(repoSection.notifications.count)")
-                            .font(.subheadline.weight(.medium).monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(.tertiary)
                     }
                     .contentShape(Rectangle())
                 }
@@ -555,31 +541,31 @@ public struct MenuBarInboxView: View {
         .padding(.vertical, 4)
     }
 
-    // MARK: - Calm Native Footer Bar (Cleanly Separated by System Divider, Zero Glass-on-Glass)
+    // MARK: - Native Apple Popover Footer (Calm, Clean, Zero Card Collision)
 
-    private func footerBar(lang: AppLanguage) -> some View {
+    private func popoverFooter(lang: AppLanguage) -> some View {
         let canRefresh = !store.snapshot.accounts.isEmpty && !store.syncProgress.inProgress
 
-        return HStack(spacing: 8) {
+        return HStack(spacing: 6) {
             Button {
                 Task { await store.refreshNow(force: true) }
             } label: {
                 HStack(spacing: 6) {
                     Circle()
                         .fill(footerStatusColor)
-                        .frame(width: 7, height: 7)
+                        .frame(width: 6.5, height: 6.5)
                     Text(footerStatusText(lang: lang))
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(isFooterStatusHovered && canRefresh ? Color.primary : Color.primary.opacity(0.78))
+                        .font(.callout)
+                        .foregroundStyle(isFooterStatusHovered && canRefresh ? .primary : .secondary)
                         .lineLimit(1)
                 }
-                .padding(.horizontal, 7)
-                .padding(.vertical, 4)
+                .padding(.horizontal, 6)
+                .frame(height: 26)
                 .background(
                     isFooterStatusHovered && canRefresh
-                        ? Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08)
+                        ? Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06)
                         : Color.clear,
-                    in: Capsule()
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
                 )
             }
             .buttonStyle(TactilePressButtonStyle())
@@ -589,22 +575,22 @@ public struct MenuBarInboxView: View {
             }
             .help(L10n.t("action.refresh", language: lang))
 
-            Spacer(minLength: 6)
+            Spacer(minLength: 4)
 
             if store.snapshot.unreadCount > 0 {
                 Button {
                     Task { await store.markAllRead() }
                 } label: {
                     Text(L10n.t("action.mark_all_read", language: lang))
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(isMarkAllHovered ? Color.primary : Color.primary.opacity(0.78))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
+                        .font(.callout)
+                        .foregroundStyle(isMarkAllHovered ? .primary : .secondary)
+                        .padding(.horizontal, 8)
+                        .frame(height: 26)
                         .background(
                             isMarkAllHovered
-                                ? Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08)
+                                ? Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06)
                                 : Color.clear,
-                            in: Capsule()
+                            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
                         )
                 }
                 .buttonStyle(TactilePressButtonStyle())
@@ -658,7 +644,7 @@ public struct MenuBarInboxView: View {
                 .accessibilityLabel(L10n.t("menu.more", language: lang))
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 10)
         .padding(.vertical, 7)
     }
 

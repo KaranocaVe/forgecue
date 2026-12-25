@@ -1,12 +1,15 @@
 import ForgeCueFFI
 import SwiftUI
 
-/// Editorial Detail Reader for Column 3 of the Main Window.
+/// Native Apple Mail + Contacts / Finder Get Info style Detail Reader for Column 3.
 ///
 /// Design invariants:
-/// - Constrained `680pt` reading column centered on a calm macOS canvas (eliminates 500pt voids).
-/// - Standard macOS typography scale (`17pt .title2` title, `13pt .body` metadata, `12pt .callout` secondary).
-/// - Grouped native macOS cards (`Color(nsColor: .controlBackgroundColor)`) instead of Notion left-bar boxes.
+/// - Pure calm macOS canvas (`Color(nsColor: .textBackgroundColor)`), zero decorative gradient washes.
+/// - Apple Mail message-header rhythm (status pill + identifier + timestamp, `Title 2` bold subject,
+///   actor row, crisp hairline `Divider()`).
+/// - Apple aligned-spine grouped inspector table (`112pt` right-aligned labels + `14pt` gutter +
+///   left-aligned values) inside a single calm grouped inset card — eliminating both the 400pt
+///   white-river gap and non-Apple Bento dashboard tiles.
 /// - Zero duplicate "Open in Browser" chrome (canonical Open action lives in the window toolbar).
 public struct NotificationDetailView: View {
     let store: AppStore
@@ -28,33 +31,32 @@ public struct NotificationDetailView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                // 1. Subject Type + State Eyebrow Pill & Identifier
-                HStack(spacing: 8) {
-                    subjectStateBadge(monochrome: monochrome, lang: lang)
+                // 1. Apple Mail Message Header: Status Eyebrow + Title + Actor
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 8) {
+                        subjectStateBadge(monochrome: monochrome, lang: lang)
 
-                    if let ident = notification.identifier {
-                        Text(ident)
-                            .font(.callout.monospaced())
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
+                        if let ident = notification.identifier {
+                            Text(ident)
+                                .font(.callout.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                        }
+
+                        Spacer()
+
+                        Text(PresentationMapping.formattedDateTime(
+                            fromEpochMs: notification.updatedAtEpochMs,
+                            language: lang
+                        ))
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
                     }
 
-                    Spacer()
-
-                    Text(PresentationMapping.formattedDateTime(
-                        fromEpochMs: notification.updatedAtEpochMs,
-                        language: lang
-                    ))
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                }
-
-                // 2. Editorial Title (17pt .title2) + Actor / Repository Header
-                VStack(alignment: .leading, spacing: 14) {
                     Text(PresentationMapping.formattedTitle(
                         notification.title,
-                        baseFont: .title2.weight(.semibold),
-                        codeFont: .system(size: 15.5, weight: .semibold, design: .monospaced)
+                        baseFont: .title2.weight(.bold),
+                        codeFont: .system(size: 16, weight: .semibold, design: .monospaced)
                     ))
                     .foregroundStyle(.primary)
                     .lineSpacing(2)
@@ -89,7 +91,9 @@ public struct NotificationDetailView: View {
                     }
                 }
 
-                // 3. Native Grouped Contextual Status Banners (Error / CI Checks / PR Review)
+                Divider()
+
+                // 2. Contextual Status Sections (Error / CI Checks / PR Review)
                 if let failure {
                     NativeStatusBanner(
                         symbolName: "exclamationmark.triangle.fill",
@@ -107,15 +111,15 @@ public struct NotificationDetailView: View {
                     reviewBanner(lang: lang)
                 }
 
-                // 4. Compact Grouped Information Card (13pt body typography)
+                // 3. Apple Aligned-Spine Grouped Inspector Information Table
                 informationCard(account: account, lang: lang)
 
-                // 5. Reviewers Card
+                // 4. Reviewers Card
                 if !notification.reviewers.isEmpty {
                     reviewersCard(lang: lang)
                 }
 
-                // 6. Labels & Reactions Cards
+                // 5. Labels & Reactions Cards
                 if !notification.labels.isEmpty {
                     labelsCard(lang: lang)
                 }
@@ -345,18 +349,18 @@ public struct NotificationDetailView: View {
         return detailCardContainer(title: L10n.t("detail.information", language: lang)) {
             VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { idx, row in
-                    HStack(alignment: .firstTextBaseline, spacing: 16) {
+                    HStack(alignment: .firstTextBaseline, spacing: 14) {
                         Text(row.0)
-                            .font(.body)
+                            .font(.callout)
                             .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: true, vertical: false)
-                        Spacer(minLength: 16)
+                            .frame(width: 112, alignment: .trailing)
+
                         Text(row.1)
                             .font(.body.monospacedDigit())
                             .foregroundStyle(.primary)
-                            .multilineTextAlignment(.trailing)
+                            .multilineTextAlignment(.leading)
                             .lineLimit(2)
-                            .layoutPriority(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
                     }
                     .padding(.horizontal, 14)
@@ -364,7 +368,7 @@ public struct NotificationDetailView: View {
 
                     if idx < rows.count - 1 {
                         Divider()
-                            .padding(.leading, 14)
+                            .padding(.leading, 140)
                     }
                 }
             }

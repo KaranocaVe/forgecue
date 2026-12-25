@@ -248,14 +248,6 @@ public struct MailNotificationRowView: View {
                     }
                     .fixedSize()
                 }
-
-                if let milestone = notification.milestoneTitle {
-                    HStack(spacing: 2.5) {
-                        Image(systemName: "signpost.right")
-                        Text(milestone)
-                            .lineLimit(1)
-                    }
-                }
             }
         }
         .font(.callout)
