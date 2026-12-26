@@ -1,0 +1,58 @@
+id: io.github.karanocave.ForgeCueGnome
+runtime: org.gnome.Platform
+runtime-version: '49'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: forgecue-gnome
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --talk-name=org.freedesktop.secrets
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/forgecue-gnome/cargo
+    CARGO_NET_OFFLINE: 'true'
+
+modules:
+  - name: forgecue-gnome
+    buildsystem: simple
+    build-commands:
+      - |
+        mkdir -p apps/linux-gnome/.cargo
+        if [ -f .cargo/config.toml ]; then
+          cp .cargo/config.toml apps/linux-gnome/.cargo/config.toml
+        elif [ -f .cargo/config ]; then
+          cp .cargo/config apps/linux-gnome/.cargo/config.toml
+        fi
+      - cargo --offline build --manifest-path apps/linux-gnome/Cargo.toml --release --locked
+      - install -Dm755 apps/linux-gnome/target/release/forgecue-gnome /app/bin/forgecue-gnome
+      - |
+        sed -e 's/^Icon=io\.forgecue\.Gnome$/Icon=io.github.karanocave.ForgeCueGnome/' \
+          apps/linux-gnome/data/io.forgecue.Gnome.desktop \
+          > /tmp/io.github.karanocave.ForgeCueGnome.desktop
+        install -Dm644 /tmp/io.github.karanocave.ForgeCueGnome.desktop \
+          /app/share/applications/io.github.karanocave.ForgeCueGnome.desktop
+        rm -f /tmp/io.github.karanocave.ForgeCueGnome.desktop
+      - |
+        sed -e 's|<id>io\.forgecue\.Gnome</id>|<id>io.github.karanocave.ForgeCueGnome</id>|' \
+            -e 's|<launchable type="desktop-id">io\.forgecue\.Gnome\.desktop</launchable>|<launchable type="desktop-id">io.github.karanocave.ForgeCueGnome.desktop</launchable>|' \
+          apps/linux-gnome/data/io.forgecue.Gnome.metainfo.xml \
+          > /tmp/io.github.karanocave.ForgeCueGnome.metainfo.xml
+        install -Dm644 /tmp/io.github.karanocave.ForgeCueGnome.metainfo.xml \
+          /app/share/metainfo/io.github.karanocave.ForgeCueGnome.metainfo.xml
+        rm -f /tmp/io.github.karanocave.ForgeCueGnome.metainfo.xml
+      - install -Dm644 apps/linux-gnome/data/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg /app/share/icons/hicolor/scalable/apps/io.github.karanocave.ForgeCueGnome.svg
+      - install -Dm644 LICENSE /app/share/licenses/io.github.karanocave.ForgeCueGnome/LICENSE
+      - install -Dm644 THIRD_PARTY_NOTICES.md /app/share/licenses/io.github.karanocave.ForgeCueGnome/THIRD_PARTY_NOTICES.md
+      - desktop-file-validate /app/share/applications/io.github.karanocave.ForgeCueGnome.desktop
+      - appstreamcli validate --no-net /app/share/metainfo/io.github.karanocave.ForgeCueGnome.metainfo.xml
+    sources:
+      - type: dir
+        path: ../..
+      - cargo-sources-gnome.json

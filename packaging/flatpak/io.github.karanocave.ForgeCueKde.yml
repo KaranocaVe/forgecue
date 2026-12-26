@@ -1,0 +1,107 @@
+id: io.github.karanocave.ForgeCueKde
+runtime: org.kde.Platform
+runtime-version: '6.10'
+sdk: org.kde.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: forgecue-kde
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.StatusNotifierWatcher
+
+cleanup:
+  - '*.a'
+  - '*.la'
+  - /include
+  - /lib/cmake
+  - /lib/pkgconfig
+  - /man
+  - /share/cmake
+  - /share/man
+  - /share/pkgconfig
+
+modules:
+  - name: kirigami-addons
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_TESTING=OFF
+      - -DBUILD_WITH_QT6=ON
+    sources:
+      - type: archive
+        url: https://download.kde.org/stable/kirigami-addons/kirigami-addons-1.15.0.tar.xz
+        sha256: 82436c7589cdab2e2ee6b2e7d5ab3bedfa049fa7ded5498c01a90a04b9cdbbb3
+        x-checker-data:
+          type: anitya
+          project-id: 242933
+          stable-only: true
+          url-template: https://download.kde.org/stable/kirigami-addons/kirigami-addons-$version.tar.xz
+
+  - name: forgecue-cabi
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/forgecue-cabi/cargo
+        CARGO_NET_OFFLINE: 'true'
+    build-commands:
+      - cargo --offline build -p forgecue-cabi --release --locked
+      - install -Dm755 target/release/libforgecue_cabi.so /app/lib/libforgecue_cabi.so
+      - install -Dm644 crates/forgecue-cabi/include/forgecue_cabi.h /app/include/forgecue_cabi.h
+    sources:
+      - type: dir
+        path: ../..
+      - cargo-sources-cabi.json
+
+  - name: forgecue-kde
+    buildsystem: cmake-ninja
+    subdir: apps/linux-kde
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DCMAKE_INSTALL_PREFIX=/app
+      - -DCMAKE_INSTALL_LIBDIR=lib
+      - -DFORGECUE_ENABLE_VELOPACK=OFF
+      - -DFORGECUE_CABI_LIB_DIR=/app/lib
+      - -DFORGECUE_CABI_INCLUDE_DIR=/app/include
+      - -DBUILD_TESTING=OFF
+    post-install:
+      - |
+        sed -e 's/^Icon=org\.forgecue\.kde$/Icon=io.github.karanocave.ForgeCueKde/' \
+          /app/share/applications/org.forgecue.kde.desktop \
+          > /app/share/applications/io.github.karanocave.ForgeCueKde.desktop
+        if ! grep -q '^StartupWMClass=' /app/share/applications/io.github.karanocave.ForgeCueKde.desktop; then
+          printf 'StartupWMClass=org.forgecue.kde\n' >> /app/share/applications/io.github.karanocave.ForgeCueKde.desktop
+        fi
+        rm -f /app/share/applications/org.forgecue.kde.desktop
+      - |
+        sed -e 's|<id>org\.forgecue\.kde</id>|<id>io.github.karanocave.ForgeCueKde</id>|' \
+            -e 's|<launchable type="desktop-id">org\.forgecue\.kde\.desktop</launchable>|<launchable type="desktop-id">io.github.karanocave.ForgeCueKde.desktop</launchable>|' \
+          /app/share/metainfo/org.forgecue.kde.metainfo.xml \
+          > /app/share/metainfo/io.github.karanocave.ForgeCueKde.metainfo.xml
+        rm -f /app/share/metainfo/org.forgecue.kde.metainfo.xml
+      - mv /app/share/icons/hicolor/scalable/apps/org.forgecue.kde.svg /app/share/icons/hicolor/scalable/apps/io.github.karanocave.ForgeCueKde.svg
+      - |
+        if [ -f /app/share/knotifications6/forgecue.notifyrc ]; then
+          sed -i \
+            -e 's/^IconName=org\.forgecue\.kde$/IconName=io.github.karanocave.ForgeCueKde/' \
+            -e 's/^DesktopEntry=org\.forgecue\.kde$/DesktopEntry=io.github.karanocave.ForgeCueKde/' \
+            /app/share/knotifications6/forgecue.notifyrc
+        fi
+      - |
+        for root in . .. ../..; do
+          if [ -f "$root/LICENSE" ]; then
+            install -Dm644 "$root/LICENSE" /app/share/licenses/io.github.karanocave.ForgeCueKde/LICENSE
+            install -Dm644 "$root/THIRD_PARTY_NOTICES.md" /app/share/licenses/io.github.karanocave.ForgeCueKde/THIRD_PARTY_NOTICES.md
+            break
+          fi
+        done
+      - desktop-file-validate /app/share/applications/io.github.karanocave.ForgeCueKde.desktop
+      - appstreamcli validate --no-net /app/share/metainfo/io.github.karanocave.ForgeCueKde.metainfo.xml
+    sources:
+      - type: dir
+        path: ../..
