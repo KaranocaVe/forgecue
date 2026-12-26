@@ -1,0 +1,40 @@
+title: "[Idea]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Share early ideas, workflow proposals, or architectural RFCs for ForgeCue before filing a formal issue or PR.
+
+        ForgeCue follows **Shared Core, Native Frontends** — ideas that belong in Rust Core benefit the CLI and all four native desktop apps together.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Primary Area
+      options:
+        - Rust Core / Public SDK
+        - Notification Workflow (Filtering, Grouping, Triage, Sync)
+        - Notification Source / Forge Adapter
+        - Native Desktop UX (macOS / Windows 11 / GNOME / KDE)
+        - CLI / Automation
+        - Packaging & Distribution
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Problem or Opportunity
+      description: What workflow or pain point motivates this idea?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Sketch of the Idea
+      description: How might this look or behave? Trade-offs and open questions are welcome.
+    validations:
+      required: true

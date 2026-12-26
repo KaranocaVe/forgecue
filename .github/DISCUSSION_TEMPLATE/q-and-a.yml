@@ -1,0 +1,39 @@
+title: "[Q&A]: "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ask questions about setting up ForgeCue, authenticating with self-hosted forges, scripting the CLI, or embedding the Rust SDK.
+
+        **Security Reminder:** Never paste Personal Access Tokens, `Authorization` headers, or private credentials. Check [SUPPORT.md](https://github.com/KaranocaVe/forgecue/blob/main/SUPPORT.md) first for common troubleshooting steps.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Topic Area
+      options:
+        - Desktop App Usage & Settings (macOS / Windows 11 / GNOME / KDE)
+        - Source Authentication & Self-Hosted Instances
+        - CLI Usage & Automation
+        - Embedding the Public Rust SDK (`forgecue`)
+        - Building from Source / Packaging
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Platform & ForgeCue Version (Optional)
+      placeholder: "e.g., macOS 26.2, ForgeCue 0.6.1, self-hosted GitLab 17.x"
+    validations:
+      required: false
+
+  - type: textarea
+    id: question
+    attributes:
+      label: Your Question
+      description: Explain what you are trying to accomplish and what you have already tried.
+    validations:
+      required: true

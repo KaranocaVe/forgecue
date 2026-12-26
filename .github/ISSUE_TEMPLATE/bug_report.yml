@@ -1,5 +1,6 @@
 name: Bug Report
 description: Report a defect in ForgeCue Core, CLI, source adapters, FFI/C ABI bindings, or native desktop apps (macOS, Windows 11, Linux GNOME, Linux KDE Plasma 6).
+title: "[Bug]: "
 labels: ["bug", "triage"]
 body:
   - type: markdown
@@ -8,6 +9,8 @@ body:
         **Security Reminder:** Before pasting logs, config snippets, or HTTP traces, remove all Personal Access Tokens, `Authorization` / `PRIVATE-TOKEN` headers, Basic Auth strings, and private enterprise URLs.
 
         For security vulnerabilities, **do not open a public issue** — follow [SECURITY.md](https://github.com/KaranocaVe/forgecue/blob/main/SECURITY.md).
+
+        For purely visual, layout, or accessibility issues, use the **UI / Visual / Accessibility Issue** template. For installer or auto-update issues, use **Packaging, Installation & Auto-Update**.
 
   - type: dropdown
     id: component
@@ -31,7 +34,28 @@ body:
     id: version
     attributes:
       label: ForgeCue Version or Commit SHA
-      placeholder: "e.g., 0.6.0 or commit SHA"
+      placeholder: "e.g., 0.6.1 or commit SHA"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install_method
+    attributes:
+      label: Installation Method
+      options:
+        - Homebrew (macOS Cask / CLI Formula)
+        - macOS DMG (Sparkle)
+        - Windows Velopack Installer (Setup.exe)
+        - Windows Scoop
+        - Windows WinGet
+        - Debian / Ubuntu APT (.deb)
+        - Fedora / RPM DNF (.rpm)
+        - Linux Velopack AppImage
+        - Nix Flake
+        - Arch Linux AUR
+        - Flatpak
+        - Portable Archive (.tar.gz / .zip)
+        - Built from Source / Rust SDK Crate
     validations:
       required: true
 

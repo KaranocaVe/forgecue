@@ -1,0 +1,52 @@
+# GitHub automatically generated release notes configuration.
+# Complements Release Please (CHANGELOG.md) when drafting or regenerating GitHub Releases.
+
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+      - duplicate
+      - invalid
+      - wontfix
+      - "autorelease: pending"
+    authors:
+      - release-please[bot]
+      - github-actions[bot]
+
+  categories:
+    - title: Breaking Changes
+      labels:
+        - breaking-change
+    - title: Features
+      labels:
+        - enhancement
+    - title: Source Adapters
+      labels:
+        - forge-adapter
+    - title: Native Desktop UI & Accessibility
+      labels:
+        - ui
+        - accessibility
+        - platform
+        - macos
+        - windows
+        - linux
+    - title: Localization
+      labels:
+        - l10n
+    - title: Bug Fixes
+      labels:
+        - bug
+    - title: Packaging & Distribution
+      labels:
+        - packaging
+    - title: Documentation
+      labels:
+        - documentation
+    - title: Dependencies & Maintenance
+      labels:
+        - dependencies
+        - ci
+    - title: Other Changes
+      labels:
+        - "*"

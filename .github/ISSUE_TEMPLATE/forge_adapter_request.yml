@@ -1,5 +1,6 @@
 name: Source / Forge Adapter Request
 description: Request support for a new Git forge, notification source, or self-hosted deployment variant.
+title: "[Adapter]: "
 labels: ["forge-adapter", "enhancement"]
 body:
   - type: markdown
@@ -12,6 +13,22 @@ body:
     attributes:
       label: Source / Forge Name & Homepage
       placeholder: "e.g., SourceHut, Azure DevOps, Radicle, PagerDuty, Phabricator"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: auth_methods
+    attributes:
+      label: Supported Authentication Methods
+      multiple: true
+      options:
+        - Personal Access Token / API Key
+        - OAuth 2.0 (Authorization Code)
+        - OAuth 2.0 Device Flow
+        - CLI Credential Integration
+        - HTTP Basic Auth
+        - Unauthenticated / Signed Feed URL
+        - Other
     validations:
       required: true
 

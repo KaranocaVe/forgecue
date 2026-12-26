@@ -136,7 +136,7 @@ check-repo:
     for xp in win_xml_files:
         ET.parse(xp)
 
-    # 5. Validate YAML files when PyYAML is available
+    # 5. Validate YAML files and GitHub template schemas when PyYAML is available
     try:
         import yaml  # type: ignore
 
@@ -145,10 +145,88 @@ check-repo:
             + sorted((root / ".github").rglob("*.yaml"))
             + sorted((root / "packaging").rglob("*.yml"))
         )
+        parsed_yaml = {}
         for yp in yaml_paths:
             data = yaml.safe_load(yp.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
                 raise SystemExit(f"error: invalid YAML mapping in {yp}")
+            parsed_yaml[yp] = data
+
+        valid_form_types = {"markdown", "input", "textarea", "dropdown", "checkboxes"}
+
+        def validate_form_body(path: pathlib.Path, body: object) -> None:
+            if not isinstance(body, list) or not body:
+                raise SystemExit(f"error: {path} must define a non-empty 'body' list")
+            seen_ids: set[str] = set()
+            non_md = 0
+            for idx, item in enumerate(body):
+                if not isinstance(item, dict):
+                    raise SystemExit(f"error: {path} body[{idx}] must be a mapping")
+                ftype = item.get("type")
+                if ftype not in valid_form_types:
+                    raise SystemExit(f"error: {path} body[{idx}] has invalid type {ftype!r}")
+                attrs = item.get("attributes")
+                if not isinstance(attrs, dict):
+                    raise SystemExit(f"error: {path} body[{idx}] missing 'attributes' mapping")
+                if ftype == "markdown":
+                    if not isinstance(attrs.get("value"), str) or not attrs["value"].strip():
+                        raise SystemExit(f"error: {path} body[{idx}] markdown missing non-empty 'value'")
+                else:
+                    non_md += 1
+                    fid = item.get("id")
+                    if not isinstance(fid, str) or not fid.strip():
+                        raise SystemExit(f"error: {path} body[{idx}] ({ftype}) missing 'id'")
+                    if fid in seen_ids:
+                        raise SystemExit(f"error: {path} duplicate field id {fid!r}")
+                    seen_ids.add(fid)
+                    if not isinstance(attrs.get("label"), str) or not attrs["label"].strip():
+                        raise SystemExit(f"error: {path} body[{idx}] ({fid}) missing 'label'")
+                    if ftype in {"dropdown", "checkboxes"}:
+                        opts = attrs.get("options")
+                        if not isinstance(opts, list) or not opts:
+                            raise SystemExit(f"error: {path} body[{idx}] ({fid}) missing non-empty 'options'")
+            if non_md == 0:
+                raise SystemExit(f"error: {path} must contain at least one non-markdown field")
+
+        # Validate Issue Forms & config.yml
+        for yp in sorted((root / ".github/ISSUE_TEMPLATE").glob("*.yml")):
+            data = parsed_yaml[yp]
+            if yp.name == "config.yml":
+                if not isinstance(data.get("blank_issues_enabled"), bool):
+                    raise SystemExit(f"error: {yp} must define boolean 'blank_issues_enabled'")
+                for link in data.get("contact_links", []):
+                    if not isinstance(link, dict):
+                        raise SystemExit(f"error: {yp} contact_links entry must be a mapping")
+                    for key in ("name", "url", "about"):
+                        if not isinstance(link.get(key), str) or not link[key].strip():
+                            raise SystemExit(f"error: {yp} contact_link missing {key!r}")
+            else:
+                for key in ("name", "description"):
+                    if not isinstance(data.get(key), str) or not data[key].strip():
+                        raise SystemExit(f"error: {yp} missing required string {key!r}")
+                validate_form_body(yp, data.get("body"))
+
+        # Validate Discussion Category Forms (no root name/description per GitHub schema)
+        disc_dir = root / ".github/DISCUSSION_TEMPLATE"
+        if disc_dir.is_dir():
+            for yp in sorted(disc_dir.glob("*.yml")):
+                data = parsed_yaml[yp]
+                for forbidden in ("name", "description"):
+                    if forbidden in data:
+                        raise SystemExit(
+                            f"error: {yp} must not set top-level {forbidden!r} in a GitHub Discussion form"
+                        )
+                validate_form_body(yp, data.get("body"))
+
+        # Validate .github/release.yml
+        rel_path = root / ".github/release.yml"
+        if rel_path.is_file():
+            cats = (parsed_yaml[rel_path].get("changelog") or {}).get("categories")
+            if not isinstance(cats, list) or not cats:
+                raise SystemExit(f"error: {rel_path} must define non-empty changelog.categories")
+            for idx, cat in enumerate(cats):
+                if not isinstance(cat, dict) or not isinstance(cat.get("title"), str) or not isinstance(cat.get("labels"), list):
+                    raise SystemExit(f"error: {rel_path} changelog.categories[{idx}] requires 'title' and 'labels'")
     except ImportError:
         pass
 
@@ -166,7 +244,9 @@ check-repo:
         ".gitattributes",
         ".github/CODEOWNERS",
         ".github/dependabot.yml",
+        ".github/ISSUE_TEMPLATE/config.yml",
         ".github/PULL_REQUEST_TEMPLATE.md",
+        ".github/release.yml",
     ]:
         if not (root / required).is_file():
             raise SystemExit(f"error: required governance file missing: {required}")
