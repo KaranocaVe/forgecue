@@ -84,7 +84,13 @@
 
             dontUseCmakeConfigure = true;
             preBuild = "unset AWS_LC_SYS_USE_SYSTEM";
-            preCheck = "unset AWS_LC_SYS_USE_SYSTEM";
+            preCheck = ''
+              unset AWS_LC_SYS_USE_SYSTEM
+              export HOME="$TMPDIR"
+              export XDG_CONFIG_HOME="$TMPDIR/.config"
+              export XDG_DATA_HOME="$TMPDIR/.local/share"
+              export XDG_CACHE_HOME="$TMPDIR/.cache"
+            '';
 
             postInstall =
               lib.optionalString (stdenv.buildPlatform.canExecute stdenv.hostPlatform) ''
@@ -126,7 +132,13 @@
 
             dontUseCmakeConfigure = true;
             preBuild = "unset AWS_LC_SYS_USE_SYSTEM";
-            preCheck = "unset AWS_LC_SYS_USE_SYSTEM";
+            preCheck = ''
+              unset AWS_LC_SYS_USE_SYSTEM
+              export HOME="$TMPDIR"
+              export XDG_CONFIG_HOME="$TMPDIR/.config"
+              export XDG_DATA_HOME="$TMPDIR/.local/share"
+              export XDG_CACHE_HOME="$TMPDIR/.cache"
+            '';
 
             postInstall = ''
               if [ ! -f "$out/lib/libforgecue_cabi.so" ]; then
@@ -155,7 +167,13 @@
 
             dontUseCmakeConfigure = true;
             preBuild = "unset AWS_LC_SYS_USE_SYSTEM";
-            preCheck = "unset AWS_LC_SYS_USE_SYSTEM";
+            preCheck = ''
+              unset AWS_LC_SYS_USE_SYSTEM
+              export HOME="$TMPDIR"
+              export XDG_CONFIG_HOME="$TMPDIR/.config"
+              export XDG_DATA_HOME="$TMPDIR/.local/share"
+              export XDG_CACHE_HOME="$TMPDIR/.cache"
+            '';
 
             nativeBuildInputs = [
               pkgs.cmake

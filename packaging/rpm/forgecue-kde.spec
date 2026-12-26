@@ -1,4 +1,4 @@
-%{!?version:%define version 0.5.2}
+%{!?version:%define version 0.6.0}
 %{!?release_num:%define release_num 1}
 %global debug_package %{nil}
 %global _build_id_links none
@@ -60,12 +60,12 @@ if command -v patchelf >/dev/null 2>&1; then
     %{buildroot}%{_libdir}/forgecue-kde/libforgecue_cabi.so
   patchelf --set-rpath '$ORIGIN/../%{_lib}/forgecue-kde' \
     %{buildroot}%{_bindir}/forgecue-kde
-  printf '%%dir %%s\n' '%{_libdir}/forgecue-kde' >> cabi.files
-  printf '%%s\n' '%{_libdir}/forgecue-kde/libforgecue_cabi.so' >> cabi.files
+  echo '%%dir %{_libdir}/forgecue-kde' >> cabi.files
+  echo '%{_libdir}/forgecue-kde/libforgecue_cabi.so' >> cabi.files
 else
   install -Dm755 lib/libforgecue_cabi.so \
     %{buildroot}%{_prefix}/lib/libforgecue_cabi.so
-  printf '%%s\n' '%{_prefix}/lib/libforgecue_cabi.so' >> cabi.files
+  echo '%{_prefix}/lib/libforgecue_cabi.so' >> cabi.files
 fi
 
 install -Dm644 share/applications/org.forgecue.kde.desktop \
@@ -87,5 +87,5 @@ install -Dm644 share/icons/hicolor/scalable/apps/org.forgecue.kde.svg \
 %{_datadir}/icons/hicolor/scalable/apps/org.forgecue.kde.svg
 
 %changelog
-* Sat Dec 26 2026 ForgeCue Contributors <forgecue-packages@users.noreply.github.com> - 0.5.2-1
+* Sat Dec 26 2026 ForgeCue Contributors <forgecue-packages@users.noreply.github.com> - 0.6.0-1
 - Initial Fedora 44 RPM packaging for forgecue-kde

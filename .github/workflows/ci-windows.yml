@@ -91,6 +91,7 @@ jobs:
         env:
           FORGECUE_CABI_DLL: ${{ github.workspace }}\apps\windows\native\${{ matrix.rid }}\forgecue_cabi.dll
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $cargoToml = Get-Content -Raw Cargo.toml
           if ($cargoToml -match '(?m)^version\s*=\s*"([^"]+)"') {
             $ver = $Matches[1]
@@ -183,6 +184,7 @@ jobs:
         if: matrix.rid == 'win-x64'
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $cargoToml = Get-Content -Raw Cargo.toml
           $ver = if ($cargoToml -match '(?m)^version\s*=\s*"([^"]+)"') { $Matches[1] } else { throw "No version" }
 

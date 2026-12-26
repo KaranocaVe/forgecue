@@ -378,6 +378,7 @@ jobs:
           FORGECUE_CABI_DLL: ${{ github.workspace }}\apps\windows\native\${{ matrix.rid }}\forgecue_cabi.dll
           GH_TOKEN: ${{ github.token }}
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $ver = $env:GITHUB_REF_NAME -replace '^v', ''
           $numericVer = ($ver -split '-')[0]
           $outDir = "dist-win/publish-${{ matrix.rid }}"
