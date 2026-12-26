@@ -521,7 +521,7 @@
                             </controls:SettingsExpander.HeaderIcon>
                             <TextBlock
                                 x:Name="AboutVersionText"
-                                Text="Version 0.5.1"
+                                Text="Version 0.5.2"
                                 Style="{StaticResource CaptionTextBlockStyle}"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 IsTextSelectionEnabled="True"
@@ -591,6 +591,19 @@
                                 </controls:SettingsCard>
                             </controls:SettingsExpander.Items>
                         </controls:SettingsExpander>
+
+                        <controls:SettingsCard
+                            x:Name="TestNotificationCard"
+                            Header="Test notification"
+                            Description="Send a sample Windows 11 notification using your current sound settings.">
+                            <controls:SettingsCard.HeaderIcon>
+                                <FontIcon Glyph="&#xE724;" />
+                            </controls:SettingsCard.HeaderIcon>
+                            <Button
+                                x:Name="SendTestNotificationButton"
+                                Content="Send test notification"
+                                Click="SendTestNotification_Click" />
+                        </controls:SettingsCard>
 
                         <controls:SettingsCard
                             x:Name="TrayCountCard"

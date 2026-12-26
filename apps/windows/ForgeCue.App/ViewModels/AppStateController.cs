@@ -51,6 +51,7 @@ public sealed class AppStateController : IAsyncDisposable
     public event Action<CabiSyncProgress>? SyncProgressUpdated;
     public event Action<ForgeCueConfigDocument>? ConfigUpdated;
     public event Action<IReadOnlyList<CabiNotification>>? NewNotificationsArrived;
+    public event Action<IReadOnlyList<string>, bool>? NotificationsCleared;
     public event Action<string>? StatusMessagePublished;
 
     public AppStateController(
@@ -63,9 +64,17 @@ public sealed class AppStateController : IAsyncDisposable
         _dispatcher = dispatcher;
     }
 
-    public async Task InitializeAsync()
+    /// <summary>
+    /// Loads initial providers, configuration, and snapshot and subscribes to Rust Core
+    /// events BEFORE starting background sync so host event hooks (tray, toast, UI) can be
+    /// attached prior to <see cref="StartEngineAsync"/>.
+    /// </summary>
+    public void InitializeCoreStateAndSubscribe()
     {
-        await Client.StartAsync();
+        if (_disposed || _subscription is not null)
+        {
+            return;
+        }
 
         Providers = Client.ListProviders();
         Config = Client.GetConfig();
@@ -81,6 +90,32 @@ public sealed class AppStateController : IAsyncDisposable
         Snapshot = _subscription.InitialSnapshot;
         RefreshDerivedReads();
         StateChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Starts the Rust Core engine and background schedulers after subscriptions and UI/platform
+    /// listeners have been wired.
+    /// </summary>
+    public async Task StartEngineAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        await Client.StartAsync();
+        if (_disposed)
+        {
+            return;
+        }
+
+        RefreshSnapshotOnly();
+    }
+
+    public async Task InitializeAsync()
+    {
+        InitializeCoreStateAndSubscribe();
+        await StartEngineAsync();
     }
 
     public void SetEffectiveDarkTheme(bool isDark)
@@ -192,6 +227,13 @@ public sealed class AppStateController : IAsyncDisposable
             Snapshot = Client.GetSnapshot();
             ClearStaleSelectionIfAccountMissing();
             RefreshDerivedReads();
+
+            if (string.Equals(ev.Type, "notificationsCleared", StringComparison.Ordinal) &&
+                ev.CompositeKeys is { Count: > 0 })
+            {
+                NotificationsCleared?.Invoke(ev.CompositeKeys, Snapshot.UnreadCount > 0);
+            }
+
             StateChanged?.Invoke();
         });
     }
@@ -293,7 +335,7 @@ public sealed class AppStateController : IAsyncDisposable
             Category = string.Equals(ActiveCategory, "all", StringComparison.OrdinalIgnoreCase) ? null : ActiveCategory,
             UnreadOnly = string.Equals(ActiveCategory, "unread", StringComparison.OrdinalIgnoreCase)
                 ? true
-                : (ShowRead ? null : true),
+                : ((ShowRead || Config.Settings.DelayNotificationState) ? null : true),
             GroupBy = GroupBy,
             SortOrder = SortOrder,
             ApplyAccountFilter = true,
@@ -494,8 +536,8 @@ public sealed class AppStateController : IAsyncDisposable
     {
         try
         {
-            string url = await Client.OpenNotificationAsync(item.AccountId, item.Id);
-            OpenExternalUrl(url);
+            // Rust Core `open` already launches the resolved URL via SystemUrlOpener.
+            _ = await Client.OpenNotificationAsync(item.AccountId, item.Id);
             RefreshSnapshotOnly();
         }
         catch (Exception ex)

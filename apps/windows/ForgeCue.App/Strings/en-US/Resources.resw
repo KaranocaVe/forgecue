@@ -92,6 +92,7 @@
   <data name="Action_StartDeviceFlow" xml:space="preserve"><value>Start device flow</value></data>
   <data name="Action_CancelFlow" xml:space="preserve"><value>Cancel flow</value></data>
   <data name="Action_DiscoverGhCli" xml:space="preserve"><value>Discover gh CLI accounts</value></data>
+  <data name="Action_SendTestNotification" xml:space="preserve"><value>Send test notification</value></data>
   <data name="Status_Synced" xml:space="preserve"><value>Up to date</value></data>
   <data name="Status_Ready" xml:space="preserve"><value>Ready</value></data>
   <data name="Status_Syncing" xml:space="preserve"><value>Syncing…</value></data>
@@ -103,6 +104,8 @@
   <data name="Tray_TooltipWithCount" xml:space="preserve"><value>ForgeCue — {0} unread ({1})</value></data>
   <data name="Tray_TooltipNoCount" xml:space="preserve"><value>ForgeCue — {0}</value></data>
   <data name="Toast_BatchTitle" xml:space="preserve"><value>ForgeCue — {0} new notifications</value></data>
+  <data name="Toast_TestTitle" xml:space="preserve"><value>ForgeCue — Test notification</value></data>
+  <data name="Toast_TestBody" xml:space="preserve"><value>Windows notifications are working with your current ForgeCue settings.</value></data>
   <data name="Badge_Bot" xml:space="preserve"><value>BOT</value></data>
   <data name="Banner_ActionError" xml:space="preserve"><value>Action error</value></data>
   <data name="Banner_OfflineMessage" xml:space="preserve"><value>Showing cached notifications. ForgeCue will sync automatically when connectivity returns.</value></data>
@@ -289,7 +292,7 @@
   <data name="Settings_Sec_About" xml:space="preserve"><value>About</value></data>
   <data name="Settings_About_Header" xml:space="preserve"><value>ForgeCue for Windows 11</value></data>
   <data name="Settings_About_Desc" xml:space="preserve"><value>Unified developer notification inbox powered by shared Rust Core.</value></data>
-  <data name="Settings_About_Version" xml:space="preserve"><value>Version 0.5.1</value></data>
+  <data name="Settings_About_Version" xml:space="preserve"><value>Version 0.5.2</value></data>
   <data name="Settings_About_CoreHeader" xml:space="preserve"><value>Rust Core C-ABI contract</value></data>
   <data name="Settings_About_CoreDesc" xml:space="preserve"><value>All sync, capability enforcement, and query semantics execute inside forgecue_cabi.dll.</value></data>
   <data name="Settings_Sec_WinNotif" xml:space="preserve"><value>Windows notifications &amp; system tray</value></data>
@@ -298,6 +301,8 @@
   <data name="Settings_Sound_Header" xml:space="preserve"><value>Notification sound</value></data>
   <data name="Settings_Sound_Desc" xml:space="preserve"><value>Play a sound alert when new notifications arrive.</value></data>
   <data name="Settings_Volume_Header" xml:space="preserve"><value>Sound volume</value></data>
+  <data name="Settings_TestNotif_Header" xml:space="preserve"><value>Test notification</value></data>
+  <data name="Settings_TestNotif_Desc" xml:space="preserve"><value>Send a sample Windows 11 notification using your current sound settings.</value></data>
   <data name="Settings_TrayCount_Header" xml:space="preserve"><value>Show unread count in tray tooltip</value></data>
   <data name="Settings_TrayCount_Desc" xml:space="preserve"><value>Display unread badge summary in the Windows notification area.</value></data>
   <data name="Settings_TrayAppearance_Header" xml:space="preserve"><value>Tray icon appearance</value></data>
@@ -358,6 +363,8 @@
   <data name="Settings_Msg_HotKeyUpdated" xml:space="preserve"><value>Global shortcut updated to {0}.</value></data>
   <data name="Settings_Msg_HotKeyInvalid" xml:space="preserve"><value>Invalid shortcut accelerator. Example: Ctrl+Shift+G</value></data>
   <data name="Settings_Msg_HotKeyRegisterFailed" xml:space="preserve"><value>Shortcut saved, but Windows could not register '{0}' (it may be in use by another app).</value></data>
+  <data name="Settings_Msg_TestNotifSent" xml:space="preserve"><value>Test notification sent.</value></data>
+  <data name="Settings_Msg_TestNotifUnavailable" xml:space="preserve"><value>Windows notifications are unavailable in this session.</value></data>
   <data name="Settings_Msg_StartupFailed" xml:space="preserve"><value>Could not update Windows sign-in startup setting.</value></data>
   <data name="Settings_Msg_TokenAdded" xml:space="preserve"><value>Added filter token '{0}'.</value></data>
   <data name="Settings_Msg_ConfigReloaded" xml:space="preserve"><value>Configuration reloaded from disk.</value></data>

@@ -14,6 +14,8 @@ public struct AdvancedSettingsPane: View {
     public var body: some View {
         let lang = store.effectiveLanguage
         let readOnly = store.snapshot.configStatus.readOnly
+        let updateAvailability = UpdateAvailability.inspect()
+        let updatesAvailable = (updateAvailability != .unsignedLocalBuild)
 
         Form {
             if readOnly {
@@ -29,16 +31,16 @@ public struct AdvancedSettingsPane: View {
                     Text(L10n.t("settings.update_policy.auto", language: lang)).tag("enabled")
                     Text(L10n.t("settings.update_policy.disabled", language: lang)).tag("disabled")
                 }
-                .disabled(readOnly)
+                .disabled(readOnly || !updatesAvailable)
 
                 Toggle(L10n.t("settings.update_notifications", language: lang), isOn: Binding(
                     get: { store.config.platform.showUpdateNotifications },
                     set: { v in store.updateConfig { $0.platform.showUpdateNotifications = v } }
                 ))
-                .disabled(readOnly)
+                .disabled(readOnly || !updatesAvailable)
 
                 LabeledContent(L10n.t("settings.update_channel", language: lang)) {
-                    switch UpdateAvailability.inspect() {
+                    switch updateAvailability {
                     case .sparkleConfigured(let feed):
                         Text(feed)
                             .font(.callout.monospaced())

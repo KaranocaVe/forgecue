@@ -80,6 +80,7 @@ public sealed class LocalizationService
         ["Action_StartDeviceFlow"] = "Start device flow",
         ["Action_CancelFlow"] = "Cancel flow",
         ["Action_DiscoverGhCli"] = "Discover gh CLI accounts",
+        ["Action_SendTestNotification"] = "Send test notification",
 
         // Sync & Status
         ["Status_Synced"] = "Up to date",
@@ -93,6 +94,8 @@ public sealed class LocalizationService
         ["Tray_TooltipWithCount"] = "ForgeCue — {0} unread ({1})",
         ["Tray_TooltipNoCount"] = "ForgeCue — {0}",
         ["Toast_BatchTitle"] = "ForgeCue — {0} new notifications",
+        ["Toast_TestTitle"] = "ForgeCue — Test notification",
+        ["Toast_TestBody"] = "Windows notifications are working with your current ForgeCue settings.",
         ["Badge_Bot"] = "BOT",
 
         // Banners
@@ -295,7 +298,7 @@ public sealed class LocalizationService
         ["Settings_Sec_About"] = "About",
         ["Settings_About_Header"] = "ForgeCue for Windows 11",
         ["Settings_About_Desc"] = "Unified developer notification inbox powered by shared Rust Core.",
-        ["Settings_About_Version"] = "Version 0.5.1",
+        ["Settings_About_Version"] = "Version 0.5.2",
         ["Settings_About_CoreHeader"] = "Rust Core C-ABI contract",
         ["Settings_About_CoreDesc"] = "All sync, capability enforcement, and query semantics execute inside forgecue_cabi.dll.",
 
@@ -306,6 +309,8 @@ public sealed class LocalizationService
         ["Settings_Sound_Header"] = "Notification sound",
         ["Settings_Sound_Desc"] = "Play a sound alert when new notifications arrive.",
         ["Settings_Volume_Header"] = "Sound volume",
+        ["Settings_TestNotif_Header"] = "Test notification",
+        ["Settings_TestNotif_Desc"] = "Send a sample Windows 11 notification using your current sound settings.",
         ["Settings_TrayCount_Header"] = "Show unread count in tray tooltip",
         ["Settings_TrayCount_Desc"] = "Display unread badge summary in the Windows notification area.",
         ["Settings_TrayAppearance_Header"] = "Tray icon appearance",
@@ -372,6 +377,8 @@ public sealed class LocalizationService
         ["Settings_Msg_HotKeyUpdated"] = "Global shortcut updated to {0}.",
         ["Settings_Msg_HotKeyInvalid"] = "Invalid shortcut accelerator. Example: Ctrl+Shift+G",
         ["Settings_Msg_HotKeyRegisterFailed"] = "Shortcut saved, but Windows could not register '{0}' (it may be in use by another app).",
+        ["Settings_Msg_TestNotifSent"] = "Test notification sent.",
+        ["Settings_Msg_TestNotifUnavailable"] = "Windows notifications are unavailable in this session.",
         ["Settings_Msg_StartupFailed"] = "Could not update Windows sign-in startup setting.",
         ["Settings_Msg_TokenAdded"] = "Added filter token '{0}'.",
         ["Settings_Msg_ConfigReloaded"] = "Configuration reloaded from disk.",
@@ -502,6 +509,7 @@ public sealed class LocalizationService
         ["Action_StartDeviceFlow"] = "启动设备流",
         ["Action_CancelFlow"] = "取消授权",
         ["Action_DiscoverGhCli"] = "扫描 gh CLI 账号",
+        ["Action_SendTestNotification"] = "发送测试通知",
 
         // Sync & Status
         ["Status_Synced"] = "已是最新",
@@ -515,6 +523,8 @@ public sealed class LocalizationService
         ["Tray_TooltipWithCount"] = "ForgeCue — {0} 条未读（{1}）",
         ["Tray_TooltipNoCount"] = "ForgeCue — {0}",
         ["Toast_BatchTitle"] = "ForgeCue — {0} 条新通知",
+        ["Toast_TestTitle"] = "ForgeCue — 测试通知",
+        ["Toast_TestBody"] = "Windows 系统通知已按当前 ForgeCue 设置正常工作。",
         ["Badge_Bot"] = "机器人",
 
         // Banners
@@ -717,7 +727,7 @@ public sealed class LocalizationService
         ["Settings_Sec_About"] = "关于",
         ["Settings_About_Header"] = "ForgeCue for Windows 11",
         ["Settings_About_Desc"] = "由共享 Rust Core 驱动的统一开发者通知收件箱。",
-        ["Settings_About_Version"] = "版本 0.5.1",
+        ["Settings_About_Version"] = "版本 0.5.2",
         ["Settings_About_CoreHeader"] = "Rust Core C-ABI 契约",
         ["Settings_About_CoreDesc"] = "全部同步、能力约束与查询逻辑均在 forgecue_cabi.dll 内执行。",
 
@@ -728,6 +738,8 @@ public sealed class LocalizationService
         ["Settings_Sound_Header"] = "通知提示音",
         ["Settings_Sound_Desc"] = "收到新通知时播放提示音效。",
         ["Settings_Volume_Header"] = "提示音量",
+        ["Settings_TestNotif_Header"] = "测试通知",
+        ["Settings_TestNotif_Desc"] = "使用当前提示音设置发送一条 Windows 11 示例通知。",
         ["Settings_TrayCount_Header"] = "在托盘提示中显示未读数",
         ["Settings_TrayCount_Desc"] = "在 Windows 任务栏通知区域展示未读摘要。",
         ["Settings_TrayAppearance_Header"] = "托盘图标外观",
@@ -794,6 +806,8 @@ public sealed class LocalizationService
         ["Settings_Msg_HotKeyUpdated"] = "全局快捷键已更新为 {0}。",
         ["Settings_Msg_HotKeyInvalid"] = "快捷键格式无效。示例：Ctrl+Shift+G",
         ["Settings_Msg_HotKeyRegisterFailed"] = "快捷键已保存，但 Windows 无法注册“{0}”（可能已被其他应用占用）。",
+        ["Settings_Msg_TestNotifSent"] = "已发送测试通知。",
+        ["Settings_Msg_TestNotifUnavailable"] = "当前会话无法发送 Windows 系统通知。",
         ["Settings_Msg_StartupFailed"] = "无法更新 Windows 登录时启动设置。",
         ["Settings_Msg_TokenAdded"] = "已添加筛选令牌“{0}”。",
         ["Settings_Msg_ConfigReloaded"] = "已从磁盘重新加载配置。",

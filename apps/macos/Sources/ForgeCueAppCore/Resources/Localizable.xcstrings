@@ -2791,6 +2791,57 @@
         }
       }
     },
+    "error.notifications_banners_disabled": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notification banners are turned off for ForgeCue in macOS. Set alert style to Banners or Alerts in System Settings → Notifications."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ForgeCue 的通知横幅在 macOS 中已关闭。请在“系统设置”→“通知”中将提醒样式设为“横幅”或“提醒”。"
+          }
+        }
+      }
+    },
+    "error.notifications_denied": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS notifications are disabled for ForgeCue. Enable them in System Settings → Notifications."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 已禁止 ForgeCue 发送通知。请在“系统设置”→“通知”中启用。"
+          }
+        }
+      }
+    },
+    "error.notifications_unbundled": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System notifications require running ForgeCue from a packaged .app bundle."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统通知需要从打包后的 .app 应用运行 ForgeCue。"
+          }
+        }
+      }
+    },
     "error.offline.desc": {
       "extractionState": "manual",
       "localizations": {
@@ -4469,6 +4520,23 @@
         }
       }
     },
+    "notification.summary_body_preview": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You have %d new notifications: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你有 %d 条新通知：%@"
+          }
+        }
+      }
+    },
     "notification.test_body": {
       "extractionState": "manual",
       "localizations": {
@@ -5346,6 +5414,159 @@
           "stringUnit": {
             "state": "translated",
             "value": "取消订阅时自动标为完成"
+          }
+        }
+      }
+    },
+    "settings.notifications.allow_button": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Notifications"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许通知"
+          }
+        }
+      }
+    },
+    "settings.notifications.banners_disabled_desc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ForgeCue is allowed, but macOS alert style is set to None. Choose Banners or Alerts in System Settings to see incoming alerts."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ForgeCue 已获授权，但 macOS 提醒样式设为“无”。请在“系统设置”中选择“横幅”或“提醒”以显示新通知。"
+          }
+        }
+      }
+    },
+    "settings.notifications.banners_disabled_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notification banners are disabled in macOS"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 通知横幅已停用"
+          }
+        }
+      }
+    },
+    "settings.notifications.denied_desc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS is currently blocking ForgeCue alerts. Enable Allow Notifications in System Settings (local ad-hoc builds may need re-enabling after updates)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 当前已拦截 ForgeCue 通知。请在“系统设置”中开启“允许通知”（本地临时签名构建更新后可能需要重新允许）。"
+          }
+        }
+      }
+    },
+    "settings.notifications.denied_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notifications are turned off in macOS"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在 macOS 中关闭通知"
+          }
+        }
+      }
+    },
+    "settings.notifications.open_system_settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open System Settings…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开“系统设置”…"
+          }
+        }
+      }
+    },
+    "settings.notifications.permission_not_requested": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow macOS notification banners for ForgeCue"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许 ForgeCue 发送 macOS 系统通知"
+          }
+        }
+      }
+    },
+    "settings.notifications.status_allowed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allowed in System Settings"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在系统设置中允许"
+          }
+        }
+      }
+    },
+    "settings.notifications.system_permission_label": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS Permission"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 通知权限"
           }
         }
       }
@@ -7037,6 +7258,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在同步…"
+          }
+        }
+      }
+    },
+    "status.test_notification_sent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test notification sent"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已发送测试通知"
           }
         }
       }

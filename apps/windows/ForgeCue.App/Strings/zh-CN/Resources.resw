@@ -92,6 +92,7 @@
   <data name="Action_StartDeviceFlow" xml:space="preserve"><value>启动设备流</value></data>
   <data name="Action_CancelFlow" xml:space="preserve"><value>取消授权</value></data>
   <data name="Action_DiscoverGhCli" xml:space="preserve"><value>扫描 gh CLI 账号</value></data>
+  <data name="Action_SendTestNotification" xml:space="preserve"><value>发送测试通知</value></data>
   <data name="Status_Synced" xml:space="preserve"><value>已是最新</value></data>
   <data name="Status_Ready" xml:space="preserve"><value>就绪</value></data>
   <data name="Status_Syncing" xml:space="preserve"><value>正在同步…</value></data>
@@ -103,6 +104,8 @@
   <data name="Tray_TooltipWithCount" xml:space="preserve"><value>ForgeCue — {0} 条未读（{1}）</value></data>
   <data name="Tray_TooltipNoCount" xml:space="preserve"><value>ForgeCue — {0}</value></data>
   <data name="Toast_BatchTitle" xml:space="preserve"><value>ForgeCue — {0} 条新通知</value></data>
+  <data name="Toast_TestTitle" xml:space="preserve"><value>ForgeCue — 测试通知</value></data>
+  <data name="Toast_TestBody" xml:space="preserve"><value>Windows 系统通知已按当前 ForgeCue 设置正常工作。</value></data>
   <data name="Badge_Bot" xml:space="preserve"><value>机器人</value></data>
   <data name="Banner_ActionError" xml:space="preserve"><value>操作失败</value></data>
   <data name="Banner_OfflineMessage" xml:space="preserve"><value>当前显示缓存通知，网络恢复后 ForgeCue 将自动同步。</value></data>
@@ -289,7 +292,7 @@
   <data name="Settings_Sec_About" xml:space="preserve"><value>关于</value></data>
   <data name="Settings_About_Header" xml:space="preserve"><value>ForgeCue for Windows 11</value></data>
   <data name="Settings_About_Desc" xml:space="preserve"><value>由共享 Rust Core 驱动的统一开发者通知收件箱。</value></data>
-  <data name="Settings_About_Version" xml:space="preserve"><value>版本 0.5.1</value></data>
+  <data name="Settings_About_Version" xml:space="preserve"><value>版本 0.5.2</value></data>
   <data name="Settings_About_CoreHeader" xml:space="preserve"><value>Rust Core C-ABI 契约</value></data>
   <data name="Settings_About_CoreDesc" xml:space="preserve"><value>全部同步、能力约束与查询逻辑均在 forgecue_cabi.dll 内执行。</value></data>
   <data name="Settings_Sec_WinNotif" xml:space="preserve"><value>Windows 通知与系统托盘</value></data>
@@ -298,6 +301,8 @@
   <data name="Settings_Sound_Header" xml:space="preserve"><value>通知提示音</value></data>
   <data name="Settings_Sound_Desc" xml:space="preserve"><value>收到新通知时播放提示音效。</value></data>
   <data name="Settings_Volume_Header" xml:space="preserve"><value>提示音量</value></data>
+  <data name="Settings_TestNotif_Header" xml:space="preserve"><value>测试通知</value></data>
+  <data name="Settings_TestNotif_Desc" xml:space="preserve"><value>使用当前提示音设置发送一条 Windows 11 示例通知。</value></data>
   <data name="Settings_TrayCount_Header" xml:space="preserve"><value>在托盘提示中显示未读数</value></data>
   <data name="Settings_TrayCount_Desc" xml:space="preserve"><value>在 Windows 任务栏通知区域展示未读摘要。</value></data>
   <data name="Settings_TrayAppearance_Header" xml:space="preserve"><value>托盘图标外观</value></data>
@@ -358,6 +363,8 @@
   <data name="Settings_Msg_HotKeyUpdated" xml:space="preserve"><value>全局快捷键已更新为 {0}。</value></data>
   <data name="Settings_Msg_HotKeyInvalid" xml:space="preserve"><value>快捷键格式无效。示例：Ctrl+Shift+G</value></data>
   <data name="Settings_Msg_HotKeyRegisterFailed" xml:space="preserve"><value>快捷键已保存，但 Windows 无法注册“{0}”（可能已被其他应用占用）。</value></data>
+  <data name="Settings_Msg_TestNotifSent" xml:space="preserve"><value>已发送测试通知。</value></data>
+  <data name="Settings_Msg_TestNotifUnavailable" xml:space="preserve"><value>当前会话无法发送 Windows 系统通知。</value></data>
   <data name="Settings_Msg_StartupFailed" xml:space="preserve"><value>无法更新 Windows 登录时启动设置。</value></data>
   <data name="Settings_Msg_TokenAdded" xml:space="preserve"><value>已添加筛选令牌“{0}”。</value></data>
   <data name="Settings_Msg_ConfigReloaded" xml:space="preserve"><value>已从磁盘重新加载配置。</value></data>

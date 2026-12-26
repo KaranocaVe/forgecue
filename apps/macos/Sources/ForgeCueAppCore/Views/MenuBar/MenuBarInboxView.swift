@@ -17,6 +17,7 @@ public struct MenuBarInboxView: View {
 
     @State private var isSearchExpanded: Bool = false
     @State private var hoveredRepoKey: String?
+    @FocusState private var isContainerFocused: Bool
     @FocusState private var isSearchFocused: Bool
 
     @Environment(\.colorScheme) private var colorScheme
@@ -43,6 +44,7 @@ public struct MenuBarInboxView: View {
         .frame(width: 420, height: 580)
         .background(MenuBarShellBackground())
         .focusable()
+        .focused($isContainerFocused)
         .focusEffectDisabled()
         .onKeyPress(.downArrow) {
             movePopoverSelection(delta: 1)
@@ -53,7 +55,7 @@ public struct MenuBarInboxView: View {
             return .handled
         }
         .onKeyPress(.return) {
-            guard !isSearchFocused, let notif = selectedPopoverNotification else { return .ignored }
+            guard !isSearchFocused, let notif = store.selectedPopoverNotification else { return .ignored }
             Task { await store.openNotification(accountId: notif.accountId, notificationId: notif.id) }
             return .handled
         }
@@ -97,10 +99,16 @@ public struct MenuBarInboxView: View {
             openSearch()
         }
         .onAppear {
+            store.isMenuBarPopoverActive = true
             store.handleSurfaceFocused()
             if !store.searchText.isEmpty {
                 isSearchExpanded = true
+            } else {
+                isContainerFocused = true
             }
+        }
+        .onDisappear {
+            store.isMenuBarPopoverActive = false
         }
         .onChange(of: store.searchFocusRequestToken) { _, _ in
             openSearch()
@@ -806,11 +814,6 @@ public struct MenuBarInboxView: View {
 
     // MARK: - Search & Keyboard Navigation Helpers
 
-    private var selectedPopoverNotification: FfiNotification? {
-        guard let key = store.popoverSelectedKey else { return nil }
-        return store.popoverItems.first(where: { $0.compositeKey == key })
-    }
-
     private func openSearch() {
         if reduceMotion {
             isSearchExpanded = true
@@ -832,6 +835,7 @@ public struct MenuBarInboxView: View {
                 isSearchExpanded = false
             }
         }
+        isContainerFocused = true
     }
 
     private func toggleExpanded(_ key: String) {
@@ -882,7 +886,7 @@ public struct MenuBarInboxView: View {
             return .handled
         }
 
-        guard !isSearchFocused, let notif = selectedPopoverNotification else { return .ignored }
+        guard !isSearchFocused, let notif = store.selectedPopoverNotification else { return .ignored }
         let account = store.account(for: notif.accountId)
 
         if key == "d" && !hasShift {

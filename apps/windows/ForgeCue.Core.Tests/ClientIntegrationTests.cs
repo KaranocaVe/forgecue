@@ -142,6 +142,65 @@ public sealed class ClientIntegrationTests
     }
 
     [Fact]
+    public async Task Subscribe_BeforeStart_ReceivesEngineStartedEvent()
+    {
+        var sawStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await using var client = CreateInMemoryClient();
+        Assert.False(client.IsRunning);
+
+        // Pre-start synchronous reads & subscription must succeed before StartAsync() (P1-15).
+        Assert.Equal(15, client.ListProviders().Count);
+        ForgeCueConfigDocument cfg = client.GetConfig();
+        Assert.NotNull(cfg);
+
+        using ForgeCueSubscriptionHandle sub = client.Subscribe(onEvent: ev =>
+        {
+            if (string.Equals(ev.Type, "engineStarted", StringComparison.Ordinal))
+            {
+                sawStarted.TrySetResult(true);
+            }
+        });
+        Assert.NotNull(sub.InitialSnapshot);
+
+        await client.StartAsync();
+        Assert.True(client.IsRunning);
+
+        Task completed = await Task.WhenAny(sawStarted.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+        Assert.Same(sawStarted.Task, completed);
+    }
+
+    [Fact]
+    public async Task OpenShortcut_ConfigValidation_RequiresCanonicalCommandOrControl()
+    {
+        await using var client = CreateInMemoryClient();
+        await client.StartAsync();
+
+        ForgeCueConfigDocument cfg = client.GetConfig();
+        cfg.Platform.OpenShortcut = "CommandOrControl+Shift+Alt+K";
+        ForgeCueConfigDocument saved = client.UpdateConfig(cfg);
+        Assert.Equal("CommandOrControl+Shift+Alt+K", saved.Platform.OpenShortcut);
+
+        ForgeCueConfigDocument invalidCfg = client.GetConfig();
+        invalidCfg.Platform.OpenShortcut = "Ctrl+Shift+G";
+        Assert.Throws<ForgeCueException>(() => client.UpdateConfig(invalidCfg));
+    }
+
+    [Fact]
+    public void StateEvent_NotificationsCleared_DeserializesCompositeKeys()
+    {
+        const string json = """
+            {"type":"notificationsCleared","revision":42,"compositeKeys":["acc1:101","acc1:102"]}
+            """;
+        CabiStateEvent? ev = JsonSerializer.Deserialize<CabiStateEvent>(json, ForgeCueJson.ReadOptions);
+        Assert.NotNull(ev);
+        Assert.Equal("notificationsCleared", ev.Type);
+        Assert.Equal(42UL, ev.Revision);
+        Assert.NotNull(ev.CompositeKeys);
+        Assert.Equal(["acc1:101", "acc1:102"], ev.CompositeKeys);
+    }
+
+    [Fact]
     public async Task LoopbackHttpServer_EnrollRefreshQueryMarkReadAndDone()
     {
         using var server = new LoopbackMockForgeServer();

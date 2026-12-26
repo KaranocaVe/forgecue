@@ -73,13 +73,14 @@ fn main() -> glib::ExitCode {
     let active_engine: Rc<RefCell<Option<Engine>>> = Rc::new(RefCell::new(None));
     let active_controller: Rc<RefCell<Option<AppController>>> = Rc::new(RefCell::new(None));
 
-    // Startup: install bundled symbolic icon theme, load Adwaita semantic CSS, register global shortcuts.
+    // Startup: install bundled symbolic icon theme, load Adwaita semantic CSS, register global actions & shortcuts.
     {
         let guard_slot = Rc::clone(&icon_guard);
+        let ctrl_slot = Rc::clone(&active_controller);
         app.connect_startup(move |app| {
             *guard_slot.borrow_mut() = Some(icons::install_icon_theme());
             style::load_css();
-            register_app_actions_and_accels(app);
+            register_app_actions_and_accels(app, Rc::clone(&ctrl_slot));
         });
     }
 
@@ -121,8 +122,6 @@ fn main() -> glib::ExitCode {
             controller.start_event_bridge();
             platform::attach_network_monitor(engine.clone());
             platform::spawn_logind_sleep_monitor(engine.clone());
-
-            wire_desktop_notification_actions(app, controller.clone());
 
             let main_win = ForgeCueWindow::build(controller.clone(), 1240, 800);
             main_win.window.present();
@@ -176,7 +175,10 @@ fn main() -> glib::ExitCode {
     app.run_with_args(&gtk_args)
 }
 
-fn register_app_actions_and_accels(app: &adw::Application) {
+fn register_app_actions_and_accels(
+    app: &adw::Application,
+    ctrl_slot: Rc<RefCell<Option<AppController>>>,
+) {
     let act_quit = gio::SimpleAction::new("quit", None);
     {
         let app_c = app.clone();
@@ -190,10 +192,14 @@ fn register_app_actions_and_accels(app: &adw::Application) {
         act_present.connect_activate(move |_, _| {
             if let Some(win) = app_c.active_window() {
                 win.present();
+            } else {
+                app_c.activate();
             }
         });
     }
     app.add_action(&act_present);
+
+    wire_desktop_notification_actions(app, ctrl_slot);
 
     app.set_accels_for_action("app.quit", &["<Primary>q"]);
     app.set_accels_for_action("win.refresh", &["<Primary>r"]);
@@ -203,15 +209,24 @@ fn register_app_actions_and_accels(app: &adw::Application) {
     app.set_accels_for_action("win.shortcuts", &["<Primary>question"]);
 }
 
-fn wire_desktop_notification_actions(app: &adw::Application, controller: AppController) {
+fn wire_desktop_notification_actions(
+    app: &adw::Application,
+    ctrl_slot: Rc<RefCell<Option<AppController>>>,
+) {
     let str_param = Some(glib::VariantTy::STRING);
 
     let act_open = gio::SimpleAction::new("open-notification", str_param);
     {
-        let ctrl = controller.clone();
+        let ctrl_slot_c = Rc::clone(&ctrl_slot);
         let app_c = app.clone();
         act_open.connect_activate(move |_, param| {
-            if let Some(key) = param.and_then(|v| v.str())
+            let needs_activate = ctrl_slot_c.borrow().is_none();
+            if needs_activate {
+                app_c.activate();
+            }
+            let maybe_ctrl = ctrl_slot_c.borrow().clone();
+            if let Some(ctrl) = maybe_ctrl
+                && let Some(key) = param.and_then(|v| v.str())
                 && let Some((aid, nid)) = ctrl.find_account_and_id_by_composite_key(key)
             {
                 ctrl.focus_notification_by_key(key.to_string());
@@ -219,6 +234,8 @@ fn wire_desktop_notification_actions(app: &adw::Application, controller: AppCont
             }
             if let Some(win) = app_c.active_window() {
                 win.present();
+            } else {
+                app_c.activate();
             }
         });
     }
@@ -226,9 +243,16 @@ fn wire_desktop_notification_actions(app: &adw::Application, controller: AppCont
 
     let act_mark_read = gio::SimpleAction::new("mark-read-notification", str_param);
     {
-        let ctrl = controller;
+        let ctrl_slot_c = ctrl_slot;
+        let app_c = app.clone();
         act_mark_read.connect_activate(move |_, param| {
-            if let Some(key) = param.and_then(|v| v.str())
+            let needs_activate = ctrl_slot_c.borrow().is_none();
+            if needs_activate {
+                app_c.activate();
+            }
+            let maybe_ctrl = ctrl_slot_c.borrow().clone();
+            if let Some(ctrl) = maybe_ctrl
+                && let Some(key) = param.and_then(|v| v.str())
                 && let Some((aid, nid)) = ctrl.find_account_and_id_by_composite_key(key)
             {
                 ctrl.mark_as_read(aid, vec![nid]);

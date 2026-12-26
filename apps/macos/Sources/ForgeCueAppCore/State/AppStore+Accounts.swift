@@ -22,6 +22,7 @@ public extension AppStore {
             username: cleanUser?.isEmpty == true ? nil : cleanUser,
             cancel: nil
         )
+        lastErrorMessage = nil
         presentingAddAccountForge = nil
         presentingAddAccountHostname = nil
         addAccountSheetHost = nil
@@ -45,6 +46,7 @@ public extension AppStore {
             cliLogin: login,
             cancel: nil
         )
+        lastErrorMessage = nil
         presentingAddAccountForge = nil
         presentingAddAccountHostname = nil
         addAccountSheetHost = nil
@@ -107,6 +109,7 @@ public extension AppStore {
                     self.activeDeviceFlow = nil
                     self.deviceFlowPolling = false
                     self.deviceFlowErrorMessage = nil
+                    self.lastErrorMessage = nil
                     self.presentingAddAccountForge = nil
                     self.addAccountSheetHost = nil
                     await self.refreshNow(force: true)
@@ -114,13 +117,12 @@ public extension AppStore {
                 }
                 delaySecs = max(5, res.nextIntervalSecs)
             } catch {
-                // Clear activeDeviceFlow so the sheet never traps the user in an infinite spinner
+                // Clear activeDeviceFlow so the sheet never traps the user in an infinite spinner;
+                // keep the modal error scoped to AddAccountSheet instead of leaking into global `lastErrorMessage`.
                 self.activeDeviceFlow = nil
                 self.deviceFlowPolling = false
                 if !(error is FfiError) || !cancel.isCancelled() {
-                    let msg = L10n.presentError(error, language: effectiveLanguage)
-                    self.deviceFlowErrorMessage = msg
-                    self.lastErrorMessage = msg
+                    self.deviceFlowErrorMessage = L10n.presentError(error, language: effectiveLanguage)
                 }
                 return
             }
@@ -130,6 +132,7 @@ public extension AppStore {
     func removeAccount(_ accountId: String) async {
         do {
             _ = try await engine.removeAccount(accountId: accountId)
+            self.lastErrorMessage = nil
             switch sidebarSelection {
             case .account(let aid) where aid == accountId,
                  .container(let aid, _) where aid == accountId:

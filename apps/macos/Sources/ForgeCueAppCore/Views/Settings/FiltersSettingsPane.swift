@@ -234,7 +234,7 @@ public struct FiltersSettingsPane: View {
         }
         .formStyle(.grouped)
         .frame(width: 580)
-        .frame(minHeight: 740, idealHeight: 820)
+        .frame(minHeight: 520, idealHeight: 640)
     }
 
     private func facetDisclosure<Content: View>(

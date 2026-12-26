@@ -29,7 +29,7 @@
 #include <memory>
 
 #ifndef FORGECUE_KDE_VERSION
-#define FORGECUE_KDE_VERSION "0.5.1"
+#define FORGECUE_KDE_VERSION "0.5.2"
 #endif
 
 int main(int argc, char *argv[]) {
@@ -193,6 +193,19 @@ int main(int argc, char *argv[]) {
             mainWindow->requestActivate();
             bridge.notifyWindowFocused();
         };
+
+        if (!screenshotDemo) {
+            QObject::connect(
+                mainWindow,
+                &QQuickWindow::activeChanged,
+                mainWindow,
+                [mainWindow, &bridge]() {
+                    if (mainWindow->isActive()) {
+                        bridge.notifyWindowFocused();
+                    }
+                }
+            );
+        }
 
         QObject::connect(
             &notifController,

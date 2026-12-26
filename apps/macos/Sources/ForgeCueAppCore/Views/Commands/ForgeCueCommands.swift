@@ -101,17 +101,17 @@ public struct ForgeCueCommands: Commands {
 
         // Dedicated app-specific Notification menu (`the-menu-bar.md`)
         CommandMenu(L10n.t("menu.notification", language: lang)) {
-            let selected = store.selectedNotification
+            let selected = store.activeActionNotification
             let selectedAccount = selected.flatMap { store.account(for: $0.accountId) }
 
             Button(L10n.t("action.open_in_browser", language: lang)) {
-                store.openSelectedNotification()
+                store.openActiveNotification()
             }
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(selected == nil)
 
             Button(L10n.t("action.copy_link", language: lang)) {
-                store.copySelectedNotificationLink()
+                store.copyActiveNotificationLink()
             }
             .keyboardShortcut("c", modifiers: [.command, .shift])
             .disabled(selected == nil)
@@ -119,7 +119,7 @@ public struct ForgeCueCommands: Commands {
             Divider()
 
             Button(L10n.t("action.mark_read", language: lang)) {
-                store.markSelectedAsRead()
+                store.markActiveAsRead()
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
             .disabled(selected?.unread != true)
@@ -127,19 +127,19 @@ public struct ForgeCueCommands: Commands {
             let canDone = selected.map { PresentationMapping.canMarkAsDone($0, account: selectedAccount) } ?? false
 
             Button(L10n.doneActionLabel(doneSemantics: selectedAccount?.capabilities.doneSemantics, language: lang)) {
-                store.markSelectedAsDone()
+                store.markActiveAsDone()
             }
             .keyboardShortcut("d", modifiers: .command)
             .disabled(!canDone)
 
             Button(L10n.t("action.unsubscribe", language: lang)) {
-                store.unsubscribeSelected()
+                store.unsubscribeActive()
             }
             .keyboardShortcut("u", modifiers: [.command, .shift])
             .disabled(selected == nil || selectedAccount?.capabilities.unsubscribeThread != true)
 
             Button(L10n.t("action.resolve_remote", language: lang)) {
-                store.resolveSelectedNotification()
+                store.resolveActiveNotification()
             }
             .keyboardShortcut("r", modifiers: [.command, .shift, .option])
             .disabled(selected == nil || selectedAccount?.capabilities.remoteResolve != true)

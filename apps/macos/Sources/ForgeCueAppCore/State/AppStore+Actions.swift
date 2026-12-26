@@ -23,6 +23,8 @@ public extension AppStore {
             let report = try await engine.markAsRead(accountId: accountId, notificationIds: ids, cancel: nil)
             if let err = report.firstError {
                 self.lastErrorMessage = L10n.errorDescription(err.kind, language: effectiveLanguage)
+            } else {
+                self.lastErrorMessage = nil
             }
             refreshSnapshotFromCore()
         } catch {
@@ -35,6 +37,8 @@ public extension AppStore {
             let report = try await engine.markAsDone(accountId: accountId, notificationIds: ids, cancel: nil)
             if let err = report.firstError {
                 self.lastErrorMessage = L10n.errorDescription(err.kind, language: effectiveLanguage)
+            } else {
+                self.lastErrorMessage = nil
             }
             refreshSnapshotFromCore()
         } catch {
@@ -48,6 +52,8 @@ public extension AppStore {
             let report = try await engine.resolveNotifications(accountId: accountId, notificationIds: ids, cancel: nil)
             if let err = report.firstError {
                 self.lastErrorMessage = L10n.errorDescription(err.kind, language: effectiveLanguage)
+            } else {
+                self.lastErrorMessage = nil
             }
             refreshSnapshotFromCore()
         } catch {
@@ -65,6 +71,8 @@ public extension AppStore {
             )
             if let err = report.firstError {
                 self.lastErrorMessage = L10n.errorDescription(err.kind, language: effectiveLanguage)
+            } else {
+                self.lastErrorMessage = nil
             }
             refreshSnapshotFromCore()
         } catch {
@@ -77,6 +85,8 @@ public extension AppStore {
             let report = try await engine.markAll(asDone: false, cancel: nil)
             if let err = report.firstError {
                 self.lastErrorMessage = L10n.errorDescription(err.kind, language: effectiveLanguage)
+            } else {
+                self.lastErrorMessage = nil
             }
             refreshSnapshotFromCore()
         } catch {
@@ -87,6 +97,7 @@ public extension AppStore {
     func unsubscribe(accountId: String, notificationId: String) async {
         do {
             try await engine.unsubscribe(accountId: accountId, notificationId: notificationId, cancel: nil)
+            self.lastErrorMessage = nil
             refreshSnapshotFromCore()
         } catch {
             self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
@@ -102,6 +113,7 @@ public extension AppStore {
                 notificationId: notificationId,
                 cancel: nil
             )
+            self.lastErrorMessage = nil
             refreshSnapshotFromCore()
         } catch {
             self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
@@ -118,6 +130,7 @@ public extension AppStore {
             )
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(link, forType: .string)
+            self.lastErrorMessage = nil
             showTransientStatus(L10n.t("status.link_copied", language: effectiveLanguage))
         } catch {
             self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
@@ -134,7 +147,7 @@ public extension AppStore {
         NSWorkspace.shared.open(url, configuration: openConfig)
     }
 
-    // Selected-notification command helpers (called by SwiftUI Commands & Toolbar)
+    // Selected-notification command helpers (MainInboxView toolbar & active-surface SwiftUI Commands)
 
     func openSelectedNotification() {
         guard let item = selectedNotification else { return }
@@ -148,6 +161,21 @@ public extension AppStore {
 
     func markSelectedAsRead() {
         guard let item = selectedNotification, item.unread else { return }
+        Task { await markAsRead(accountId: item.accountId, ids: [item.id]) }
+    }
+
+    func openActiveNotification() {
+        guard let item = activeActionNotification else { return }
+        Task { await openNotification(accountId: item.accountId, notificationId: item.id) }
+    }
+
+    func copyActiveNotificationLink() {
+        guard let item = activeActionNotification else { return }
+        Task { await copyShareableLink(accountId: item.accountId, notificationId: item.id) }
+    }
+
+    func markActiveAsRead() {
+        guard let item = activeActionNotification, item.unread else { return }
         Task { await markAsRead(accountId: item.accountId, ids: [item.id]) }
     }
 
@@ -187,6 +215,27 @@ public extension AppStore {
 
     func resolveSelectedNotification() {
         guard let item = selectedNotification,
+              account(for: item.accountId)?.capabilities.remoteResolve == true
+        else { return }
+        Task { await resolveNotifications(accountId: item.accountId, ids: [item.id]) }
+    }
+
+    func markActiveAsDone() {
+        guard let item = activeActionNotification,
+              PresentationMapping.canMarkAsDone(item, account: account(for: item.accountId))
+        else { return }
+        requestMarkAsDone(accountId: item.accountId, ids: [item.id], title: item.title)
+    }
+
+    func unsubscribeActive() {
+        guard let item = activeActionNotification,
+              account(for: item.accountId)?.capabilities.unsubscribeThread == true
+        else { return }
+        Task { await unsubscribe(accountId: item.accountId, notificationId: item.id) }
+    }
+
+    func resolveActiveNotification() {
+        guard let item = activeActionNotification,
               account(for: item.accountId)?.capabilities.remoteResolve == true
         else { return }
         Task { await resolveNotifications(accountId: item.accountId, ids: [item.id]) }

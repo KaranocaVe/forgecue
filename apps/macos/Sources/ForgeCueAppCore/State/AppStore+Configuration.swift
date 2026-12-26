@@ -20,8 +20,8 @@ public extension AppStore {
     }
 
     func toggleParticipating() {
+        // Rust Core `update_config` wakes background sync when `participating` changes.
         updateConfig { $0.settings.participating.toggle() }
-        Task { await refreshNow(force: true) }
     }
 
     func addSearchToken(raw: String, exclude: Bool) -> String? {
@@ -45,7 +45,8 @@ public extension AppStore {
     }
 
     func toggleLocalAccountFilter(_ accountId: String) {
-        // Optimistically update on MainActor so rapid consecutive toggles never lose an item
+        // Optimistically update the selection so rapid consecutive toggles never lose an item,
+        // and await Core persistence before re-querying so empty `accountIds` never falls back to stale Core filters.
         var next = localAccountFilters
         if let idx = next.firstIndex(of: accountId) {
             next.remove(at: idx)
@@ -53,19 +54,31 @@ public extension AppStore {
             next.append(accountId)
         }
         localAccountFilters = next
-        requeryAllSurfaces()
+        pendingLocalAccountFilters = next
+        localAccountFilterGeneration &+= 1
+        let generation = localAccountFilterGeneration
 
-        Task {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
             do {
-                try await engine.setLocalAccountFilters(accountIds: next)
+                try await self.engine.setLocalAccountFilters(accountIds: next)
+                guard generation == self.localAccountFilterGeneration else { return }
+                self.pendingLocalAccountFilters = nil
+                self.lastErrorMessage = nil
+                self.refreshSnapshotFromCore()
             } catch {
-                self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
-                refreshSnapshotFromCore()
+                guard generation == self.localAccountFilterGeneration else { return }
+                self.pendingLocalAccountFilters = nil
+                self.lastErrorMessage = L10n.presentError(error, language: self.effectiveLanguage)
+                self.refreshSnapshotFromCore()
             }
         }
     }
 
     func clearAllFilters() {
+        let hadLocalAccountFilters = !localAccountFilters.isEmpty || !engine.localAccountFilters().isEmpty
+        let hadPortableFilters = config.filters.hasActivePortableFilters
+
         suppressRequery = true
         searchText = ""
         sidebarSelection = .inbox
@@ -74,18 +87,40 @@ public extension AppStore {
         localAccountFilters = []
         suppressRequery = false
 
-        if config.filters.hasActivePortableFilters {
-            updateConfig { $0.filters = PortableFiltersModel() }
-        } else {
-            requeryAllSurfaces()
-        }
-        Task {
+        if hadPortableFilters {
+            var next = self.config
+            next.filters = PortableFiltersModel()
             do {
-                try await engine.setLocalAccountFilters(accountIds: [])
-                refreshSnapshotFromCore()
+                let saved = try engine.updateConfigJson(jsonStr: next.encodePretty())
+                self.config = AppConfigModel.decode(from: saved)
+                notificationsDelivery.refreshCategories(language: effectiveLanguage)
+                syncGlobalShortcutIfChanged()
             } catch {
                 self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
             }
+        }
+
+        if hadLocalAccountFilters {
+            pendingLocalAccountFilters = []
+            localAccountFilterGeneration &+= 1
+            let generation = localAccountFilterGeneration
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                do {
+                    try await self.engine.setLocalAccountFilters(accountIds: [])
+                    guard generation == self.localAccountFilterGeneration else { return }
+                    self.pendingLocalAccountFilters = nil
+                    self.lastErrorMessage = nil
+                    self.refreshSnapshotFromCore()
+                } catch {
+                    guard generation == self.localAccountFilterGeneration else { return }
+                    self.pendingLocalAccountFilters = nil
+                    self.lastErrorMessage = L10n.presentError(error, language: self.effectiveLanguage)
+                    self.refreshSnapshotFromCore()
+                }
+            }
+        } else {
+            refreshSnapshotFromCore()
         }
     }
 
@@ -173,12 +208,31 @@ public extension AppStore {
         }
     }
 
-    func sendTestNotification() {
-        notificationsDelivery.sendTestNotification(
+    func sendTestNotification() async {
+        let result = await notificationsDelivery.sendTestNotification(
             language: effectiveLanguage,
             playSound: config.platform.playSound,
             volume: config.platform.notificationVolume
         )
+        osNotificationStatus = result.status
+        switch result.outcome {
+        case .delivered:
+            lastErrorMessage = nil
+            showTransientStatus(L10n.t("status.test_notification_sent", language: effectiveLanguage))
+        case .blocked(let status):
+            let key: String
+            switch status {
+            case .bannersDisabled:
+                key = "error.notifications_banners_disabled"
+            case .unbundled:
+                key = "error.notifications_unbundled"
+            default:
+                key = "error.notifications_denied"
+            }
+            lastErrorMessage = L10n.t(key, language: effectiveLanguage)
+        case .failed(let message):
+            lastErrorMessage = message
+        }
     }
 
     func toggleLaunchAtLogin(_ enabled: Bool) {

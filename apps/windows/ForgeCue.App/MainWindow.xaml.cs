@@ -47,6 +47,7 @@ public sealed partial class MainWindow : Window
     public bool IsDarkDimmed => _isDarkDimmed;
 
     public event Action<ElementTheme>? EffectiveThemeChanged;
+    public event Func<bool, int, bool>? TestNotificationRequested;
 
     public MainWindow(AppStateController controller, bool isDemoMode = false)
     {
@@ -340,6 +341,8 @@ public sealed partial class MainWindow : Window
                 _settingsPage.RequestedTheme = ShellRootGrid.RequestedTheme;
                 _settingsPage.AddAccountRequested -= OnPageAddAccountRequested;
                 _settingsPage.AddAccountRequested += OnPageAddAccountRequested;
+                _settingsPage.TestNotificationRequested -= OnSettingsTestNotificationRequested;
+                _settingsPage.TestNotificationRequested += OnSettingsTestNotificationRequested;
             }
         }
         else if (_settingsPage is not null)
@@ -379,6 +382,11 @@ public sealed partial class MainWindow : Window
     private void OnInboxOpenSettingsRequested()
     {
         ShowSettings("accounts");
+    }
+
+    private bool OnSettingsTestNotificationRequested(bool playSound, int volume)
+    {
+        return TestNotificationRequested?.Invoke(playSound, volume) ?? false;
     }
 
     public AddAccountDialog CreateAddAccountDialog()
@@ -742,6 +750,7 @@ public sealed partial class MainWindow : Window
         if (_settingsPage is not null)
         {
             _settingsPage.AddAccountRequested -= OnPageAddAccountRequested;
+            _settingsPage.TestNotificationRequested -= OnSettingsTestNotificationRequested;
             _settingsPage.UnbindController();
         }
     }

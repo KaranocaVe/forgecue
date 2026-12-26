@@ -106,15 +106,19 @@ pub(super) fn compute_snapshot_metrics(
             if matches_base_filters_with_providers(n, &cfg.filters, providers)
                 && matches_detailed_filters(n, &cfg.filters, cfg.settings.detailed_notifications)
             {
-                metrics.total_count += 1;
                 if n.unread {
-                    metrics.unread_count += 1;
                     acct_unread += 1;
-                    if include_in_badge {
-                        metrics.badge_count += 1;
-                    }
-                    if n.effective_urgency_with_providers(providers) >= Urgency::High {
-                        metrics.urgent_unread_count += 1;
+                }
+                if account_selected {
+                    metrics.total_count += 1;
+                    if n.unread {
+                        metrics.unread_count += 1;
+                        if include_in_badge {
+                            metrics.badge_count += 1;
+                        }
+                        if n.effective_urgency_with_providers(providers) >= Urgency::High {
+                            metrics.urgent_unread_count += 1;
+                        }
                     }
                 }
             }
@@ -131,12 +135,16 @@ pub(super) fn compute_snapshot_metrics(
 
 pub(super) fn count_filtered(
     buckets: &[AccountNotifications],
+    local_account_filters: &[AccountId],
     cfg: &ForgeCueConfig,
     providers: Option<&HashMap<ForgeKind, ProviderDescriptor>>,
 ) -> (usize, usize) {
     let mut total = 0usize;
     let mut unread = 0usize;
     for b in buckets {
+        if !local_account_filters.is_empty() && !local_account_filters.contains(&b.account_id) {
+            continue;
+        }
         for n in &b.notifications {
             if matches_base_filters_with_providers(n, &cfg.filters, providers)
                 && matches_detailed_filters(n, &cfg.filters, cfg.settings.detailed_notifications)

@@ -860,7 +860,7 @@ public struct CircularAvatarView: View {
     var size: CGFloat = 40
     var customTint: Color? = nil
 
-    @State private var loadedImage: NSImage?
+    @State private var loadedEntry: (url: String, image: NSImage)?
     @Environment(\.colorScheme) private var colorScheme
 
     public init(
@@ -888,7 +888,8 @@ public struct CircularAvatarView: View {
 
     public var body: some View {
         let tint = customTint ?? PresentationMapping.avatarTint(for: seed)
-        let image = loadedImage ?? validatedUrl.flatMap { AvatarImageCache.shared.cachedImage(for: $0) }
+        let matchingLoaded = (loadedEntry?.url == urlString) ? loadedEntry?.image : nil
+        let image = matchingLoaded ?? validatedUrl.flatMap { AvatarImageCache.shared.cachedImage(for: $0) }
 
         Group {
             if let image {
@@ -906,15 +907,21 @@ public struct CircularAvatarView: View {
                 .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
         )
         .task(id: urlString) {
-            guard let url = validatedUrl else {
-                loadedImage = nil
+            guard let raw = urlString, let url = validatedUrl else {
+                loadedEntry = nil
                 return
             }
             if let hit = AvatarImageCache.shared.cachedImage(for: url) {
-                loadedImage = hit
+                loadedEntry = (raw, hit)
                 return
             }
-            loadedImage = await AvatarImageCache.shared.loadImage(for: url)
+            let fetched = await AvatarImageCache.shared.loadImage(for: url)
+            guard !Task.isCancelled else { return }
+            if let fetched {
+                loadedEntry = (raw, fetched)
+            } else if loadedEntry?.url != raw {
+                loadedEntry = nil
+            }
         }
         .accessibilityHidden(true)
     }

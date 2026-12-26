@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using ForgeCue.Core;
 using Microsoft.Windows.AppLifecycle;
 using Microsoft.Windows.AppNotifications;
@@ -13,7 +15,15 @@ namespace ForgeCue.App.Services;
 /// </summary>
 public sealed class ToastNotificationService : IDisposable
 {
+    internal const string NotificationGroup = "forgecue";
+    internal const string BatchTag = "batch";
+    internal const string TestTag = "test";
+    private const int MaxIndividualToasts = 3;
+
     private readonly LocalizationService _loc;
+    private readonly object _batchLock = new();
+    private readonly HashSet<string> _activeBatchKeys = new(StringComparer.Ordinal);
+    private bool _hasActiveBatch;
     private bool _registered;
 
     public event Action<string, string, string>? ActionInvoked; // (action, accountId, notificationId)
@@ -46,41 +56,67 @@ public sealed class ToastNotificationService : IDisposable
         }
     }
 
-    public void ShowNewNotifications(IReadOnlyList<CabiNotification> items, bool playSound)
+    /// <summary>
+    /// Computes a deterministic, Action-Center-safe ASCII tag (32 lowercase hex chars, &lt;= 64 limit)
+    /// derived from <paramref name="compositeKey"/> so toasts can be updated or withdrawn reliably.
+    /// </summary>
+    internal static string TagForCompositeKey(string compositeKey)
+    {
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(compositeKey));
+        return Convert.ToHexString(hash, 0, 16).ToLowerInvariant();
+    }
+
+    private static string ResolveCompositeKey(CabiNotification notification)
+    {
+        return !string.IsNullOrWhiteSpace(notification.CompositeKey)
+            ? notification.CompositeKey
+            : $"{notification.AccountId}:{notification.Id}";
+    }
+
+    public void ShowNewNotifications(IReadOnlyList<CabiNotification> items, bool playSound, int volume = 100)
     {
         if (!_registered || items.Count == 0)
         {
             return;
         }
 
+        bool shouldPlaySound = playSound && volume > 0;
+
         try
         {
-            if (items.Count == 1)
+            if (items.Count <= MaxIndividualToasts)
             {
-                CabiNotification n = items[0];
-                var builder = new AppNotificationBuilder()
-                    .AddArgument("action", "open")
-                    .AddArgument("accountId", n.AccountId)
-                    .AddArgument("notificationId", n.Id)
-                    .AddText(n.Title)
-                    .AddText(string.IsNullOrWhiteSpace(n.Excerpt)
-                        ? n.RepoFullName
-                        : $"{n.RepoFullName} — {n.Excerpt}")
-                    .AddButton(new AppNotificationButton(_loc.Get("Action_OpenInBrowser"))
+                for (int i = 0; i < items.Count; i++)
+                {
+                    CabiNotification n = items[i];
+                    var builder = new AppNotificationBuilder()
                         .AddArgument("action", "open")
                         .AddArgument("accountId", n.AccountId)
-                        .AddArgument("notificationId", n.Id))
-                    .AddButton(new AppNotificationButton(_loc.Get("Action_MarkRead"))
-                        .AddArgument("action", "mark_read")
-                        .AddArgument("accountId", n.AccountId)
-                        .AddArgument("notificationId", n.Id));
+                        .AddArgument("notificationId", n.Id)
+                        .AddText(n.Title)
+                        .AddText(string.IsNullOrWhiteSpace(n.Excerpt)
+                            ? n.RepoFullName
+                            : $"{n.RepoFullName} — {n.Excerpt}")
+                        .AddButton(new AppNotificationButton(_loc.Get("Action_OpenInBrowser"))
+                            .AddArgument("action", "open")
+                            .AddArgument("accountId", n.AccountId)
+                            .AddArgument("notificationId", n.Id))
+                        .AddButton(new AppNotificationButton(_loc.Get("Action_MarkRead"))
+                            .AddArgument("action", "mark_read")
+                            .AddArgument("accountId", n.AccountId)
+                            .AddArgument("notificationId", n.Id));
 
-                if (!playSound)
-                {
-                    builder.MuteAudio();
+                    // Mute when sound is disabled, volume is 0, or on subsequent toasts in a burst.
+                    if (!shouldPlaySound || i > 0)
+                    {
+                        builder.MuteAudio();
+                    }
+
+                    AppNotification notification = builder.BuildNotification();
+                    notification.Tag = TagForCompositeKey(ResolveCompositeKey(n));
+                    notification.Group = NotificationGroup;
+                    AppNotificationManager.Default.Show(notification);
                 }
-
-                AppNotificationManager.Default.Show(builder.BuildNotification());
             }
             else
             {
@@ -89,17 +125,136 @@ public sealed class ToastNotificationService : IDisposable
                     .AddText(_loc.Format("Toast_BatchTitle", items.Count))
                     .AddText(string.Join(" · ", items.Take(3).Select(i => i.Title)));
 
-                if (!playSound)
+                if (!shouldPlaySound)
                 {
                     builder.MuteAudio();
                 }
 
-                AppNotificationManager.Default.Show(builder.BuildNotification());
+                AppNotification notification = builder.BuildNotification();
+                notification.Tag = BatchTag;
+                notification.Group = NotificationGroup;
+
+                lock (_batchLock)
+                {
+                    _activeBatchKeys.Clear();
+                    foreach (CabiNotification item in items)
+                    {
+                        _activeBatchKeys.Add(ResolveCompositeKey(item));
+                    }
+                    _hasActiveBatch = true;
+                }
+
+                AppNotificationManager.Default.Show(notification);
             }
         }
         catch
         {
             // Never crash UI on toast delivery failure.
+        }
+    }
+
+    public bool ShowTestNotification(bool playSound, int volume)
+    {
+        if (!_registered)
+        {
+            return false;
+        }
+
+        try
+        {
+            var builder = new AppNotificationBuilder()
+                .AddArgument("action", "focus")
+                .AddText(_loc.Get("Toast_TestTitle"))
+                .AddText(_loc.Get("Toast_TestBody"));
+
+            if (!playSound || volume <= 0)
+            {
+                builder.MuteAudio();
+            }
+
+            AppNotification notification = builder.BuildNotification();
+            notification.Tag = TestTag;
+            notification.Group = NotificationGroup;
+            AppNotificationManager.Default.Show(notification);
+            return true;
+        }
+        catch
+        {
+            // Never crash UI on toast delivery failure.
+            return false;
+        }
+    }
+
+    public async Task WithdrawNotificationsAsync(IReadOnlyList<string> compositeKeys, bool hasRemainingUnread)
+    {
+        if (!_registered)
+        {
+            return;
+        }
+
+        try
+        {
+            foreach (string key in compositeKeys)
+            {
+                if (string.IsNullOrWhiteSpace(key))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    string tag = TagForCompositeKey(key);
+                    await AppNotificationManager.Default.RemoveByTagAndGroupAsync(tag, NotificationGroup);
+                }
+                catch
+                {
+                    // Ignore per-item removal errors so remaining keys still withdraw.
+                }
+            }
+
+            bool shouldWithdrawBatch;
+            lock (_batchLock)
+            {
+                foreach (string key in compositeKeys)
+                {
+                    if (!string.IsNullOrWhiteSpace(key))
+                    {
+                        _activeBatchKeys.Remove(key);
+                    }
+                }
+
+                if (!hasRemainingUnread)
+                {
+                    _activeBatchKeys.Clear();
+                    _hasActiveBatch = false;
+                    shouldWithdrawBatch = true;
+                }
+                else if (_hasActiveBatch && _activeBatchKeys.Count == 0)
+                {
+                    _hasActiveBatch = false;
+                    shouldWithdrawBatch = true;
+                }
+                else
+                {
+                    shouldWithdrawBatch = false;
+                }
+            }
+
+            if (shouldWithdrawBatch)
+            {
+                try
+                {
+                    await AppNotificationManager.Default.RemoveByTagAndGroupAsync(BatchTag, NotificationGroup);
+                }
+                catch
+                {
+                    // Ignore unpackaged/OS removal errors.
+                }
+            }
+        }
+        catch
+        {
+            // Never crash UI on toast withdrawal failure.
         }
     }
 
@@ -125,6 +280,12 @@ public sealed class ToastNotificationService : IDisposable
         }
 
         _registered = false;
+        lock (_batchLock)
+        {
+            _activeBatchKeys.Clear();
+            _hasActiveBatch = false;
+        }
+
         try
         {
             AppNotificationManager manager = AppNotificationManager.Default;

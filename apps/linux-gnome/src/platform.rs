@@ -4,6 +4,9 @@
 //! - `zbus` system D-Bus subscription to `org.freedesktop.login1.Manager::PrepareForSleep`
 //!   wired directly to `engine.notify_system_sleep()` / `engine.notify_system_wake()`
 
+use std::cell::RefCell;
+use std::collections::HashSet;
+
 use forgecue::{Engine, Notification};
 use gtk4::gio;
 use gtk4::glib;
@@ -93,6 +96,12 @@ fn futures_poll_stream(
     stream.poll_next(cx)
 }
 
+const BATCH_NOTIFICATION_ID: &str = "forgecue-batch";
+
+thread_local! {
+    static ACTIVE_BATCH_KEYS: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+}
+
 /// Emit native GNOME desktop notifications (`gio::Notification`) for newly arrived unread items.
 pub fn send_desktop_notifications(app: &adw::Application, items: &[Notification]) {
     if items.is_empty() {
@@ -108,7 +117,12 @@ pub fn send_desktop_notifications(app: &adw::Application, items: &[Notification]
         );
         notif.set_body(Some(&body));
         notif.set_default_action("app.present-window");
-        app.send_notification(Some("forgecue-batch"), &notif);
+        ACTIVE_BATCH_KEYS.with(|slot| {
+            let mut keys = slot.borrow_mut();
+            keys.clear();
+            keys.extend(items.iter().map(Notification::composite_key));
+        });
+        app.send_notification(Some(BATCH_NOTIFICATION_ID), &notif);
         return;
     }
 
@@ -133,8 +147,32 @@ pub fn send_desktop_notifications(app: &adw::Application, items: &[Notification]
 }
 
 /// Withdraw GNOME desktop notifications whose composite keys have been read/cleared.
-pub fn withdraw_desktop_notifications(app: &adw::Application, composite_keys: &[String]) {
+/// Also withdraws the coalesced batch notification when no unread notifications remain
+/// or once every item represented by the active batch has been cleared.
+pub fn withdraw_desktop_notifications(
+    app: &adw::Application,
+    composite_keys: &[String],
+    has_remaining_unread: bool,
+) {
     for key in composite_keys {
         app.withdraw_notification(key);
+    }
+
+    let should_withdraw_batch = ACTIVE_BATCH_KEYS.with(|slot| {
+        let mut keys = slot.borrow_mut();
+        let had_batch = !keys.is_empty();
+        for key in composite_keys {
+            keys.remove(key);
+        }
+        if !has_remaining_unread {
+            keys.clear();
+            true
+        } else {
+            had_batch && keys.is_empty()
+        }
+    });
+
+    if should_withdraw_batch {
+        app.withdraw_notification(BATCH_NOTIFICATION_ID);
     }
 }
