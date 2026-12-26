@@ -24,8 +24,22 @@ build-core:
 
 # Build standalone release CLI binary (optionally for an explicit Rust target triple)
 [group('core')]
+[unix]
 build-cli target="":
     cargo build --release --locked -p forgecue-cli {{ if target != "" { "--target " + target } else { "" } }}
+
+# Build standalone release CLI binary on Windows with static MSVC CRT (zero VCRUNTIME140.dll dependency)
+[group('core')]
+[windows]
+[extension('.ps1')]
+build-cli target="":
+    #!/usr/bin/env pwsh
+    $ErrorActionPreference = "Stop"
+    $env:RUSTFLAGS = if ($env:RUSTFLAGS) { "$env:RUSTFLAGS -C target-feature=+crt-static" } else { "-C target-feature=+crt-static" }
+    $cargoArgs = @("build", "--release", "--locked", "-p", "forgecue-cli")
+    if ("{{target}}" -ne "") { $cargoArgs += @("--target", "{{target}}") }
+    & cargo @cargoArgs
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # Build panic-free C99 ABI shared/static library (for Windows & KDE frontends)
 [group('core')]

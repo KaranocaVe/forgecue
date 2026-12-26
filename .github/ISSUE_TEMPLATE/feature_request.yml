@@ -1,5 +1,6 @@
 name: Feature Request
 description: Propose a new capability or improvement for ForgeCue Core, CLI, SDK, or native desktop apps (macOS, Windows 11, Linux GNOME, Linux KDE Plasma 6).
+title: "[Feature]: "
 labels: ["enhancement", "triage"]
 body:
   - type: markdown
@@ -19,6 +20,7 @@ body:
         - Native Windows 11 App
         - Native Linux GNOME App
         - Native Linux KDE Plasma 6 App
+        - Localization & Accessibility
         - Security / Authentication
         - Build / CI / Packaging
         - Documentation / Developer Experience

@@ -1,0 +1,2157 @@
+# Simplified Chinese translations for ForgeCue KDE Plasma 6.
+# Copyright (C) 2026 ForgeCue Contributors
+# This file is distributed under the MIT license.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: forgecue-kde 0.6.1\n"
+"Report-Msgid-Bugs-To: https://github.com/KaranocaVe/forgecue/issues\n"
+"POT-Creation-Date: 2026-12-26 15:47+0000\n"
+"PO-Revision-Date: 2026-12-26 15:47+0000\n"
+"Last-Translator: ForgeCue Contributors\n"
+"Language-Team: Chinese (Simplified) <zh_CN@li.org>\n"
+"Language: zh_CN\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+"X-Qt-Contexts: false\n"
+
+#. appName
+#: src/platform/I18nHelper.cpp
+msgid "ForgeCue"
+msgstr "ForgeCue"
+
+#. showForgeCue
+#: src/platform/I18nHelper.cpp
+msgid "Show ForgeCue"
+msgstr "显示 ForgeCue"
+
+#. quit
+#: src/platform/I18nHelper.cpp
+msgid "Quit"
+msgstr "退出"
+
+#. smartViews
+#: src/platform/I18nHelper.cpp
+msgid "Smart Views"
+msgstr "智能视图"
+
+#. viewAll
+#: src/platform/I18nHelper.cpp
+msgid "All Inbox"
+msgstr "全部收件箱"
+
+#. viewAllShort, allCategories
+#: src/platform/I18nHelper.cpp
+msgid "All"
+msgstr "全部"
+
+#. viewUnread
+#: src/platform/I18nHelper.cpp
+msgid "Unread"
+msgstr "未读"
+
+#. viewReviews
+#: src/platform/I18nHelper.cpp
+msgid "Reviews"
+msgstr "评审"
+
+#. viewMentions
+#: src/platform/I18nHelper.cpp
+msgid "Mentions"
+msgstr "提及"
+
+#. viewAlerts
+#: src/platform/I18nHelper.cpp
+msgid "Alerts & CI"
+msgstr "告警与构建"
+
+#. viewAlertsShort
+#: src/platform/I18nHelper.cpp
+msgid "Alerts"
+msgstr "告警"
+
+#. viewTasks
+#: src/platform/I18nHelper.cpp
+msgid "Tasks"
+msgstr "任务"
+
+#. viewFeeds, sourceCat_feed
+#: src/platform/I18nHelper.cpp
+msgid "Feeds"
+msgstr "订阅源"
+
+#. accounts, settingsAccounts
+#: src/platform/I18nHelper.cpp
+msgid "Accounts"
+msgstr "账户"
+
+#. sources
+#: src/platform/I18nHelper.cpp
+msgid "Repositories & Sources"
+msgstr "仓库与数据源"
+
+#. toggleSidebar
+#: src/platform/I18nHelper.cpp
+msgid "Toggle Sidebar"
+msgstr "切换侧边栏"
+
+#. showSidebar
+#: src/platform/I18nHelper.cpp
+msgid "Show Sidebar"
+msgstr "显示侧边栏"
+
+#. addAccount
+#: src/platform/I18nHelper.cpp
+msgid "Add Account"
+msgstr "添加账户"
+
+#. addAccountEllipsis
+#: src/platform/I18nHelper.cpp
+msgid "Add Account…"
+msgstr "添加账户…"
+
+#. addAccountTooltip
+#: src/platform/I18nHelper.cpp
+msgid "Connect a new notification source"
+msgstr "连接新的通知数据源"
+
+#. settings
+#: src/platform/I18nHelper.cpp
+msgid "Settings"
+msgstr "设置"
+
+#. settingsEllipsis
+#: src/platform/I18nHelper.cpp
+msgid "Settings…"
+msgstr "设置…"
+
+#. settingsTooltip
+#: src/platform/I18nHelper.cpp
+msgid "Configure ForgeCue (Ctrl+,)"
+msgstr "配置 ForgeCue (Ctrl+,)"
+
+#. refresh
+#: src/platform/I18nHelper.cpp
+msgid "Refresh"
+msgstr "刷新"
+
+#. groupBy
+#: src/platform/I18nHelper.cpp
+msgid "Group By"
+msgstr "分组方式"
+
+#. groupShort
+#: src/platform/I18nHelper.cpp
+msgid "Group"
+msgstr "分组"
+
+#. sortBy
+#: src/platform/I18nHelper.cpp
+msgid "Sort"
+msgstr "排序"
+
+#. select
+#: src/platform/I18nHelper.cpp
+msgid "Select"
+msgstr "多选"
+
+#. selectMultiple
+#: src/platform/I18nHelper.cpp
+msgid "Select Multiple"
+msgstr "批量多选"
+
+#. selectTooltip
+#: src/platform/I18nHelper.cpp
+msgid "Toggle multi-select batch mode (X)"
+msgstr "切换多选批量模式 (X)"
+
+#. selectItems
+#: src/platform/I18nHelper.cpp
+msgid "Select items"
+msgstr "选择通知"
+
+#. selectedSuffix
+#: src/platform/I18nHelper.cpp
+msgid "selected"
+msgstr "项已选"
+
+#. selectAllVisible
+#: src/platform/I18nHelper.cpp
+msgid "Select all visible notifications"
+msgstr "全选当前列表通知"
+
+#. deselectAllVisible
+#: src/platform/I18nHelper.cpp
+msgid "Clear selection"
+msgstr "取消全选"
+
+#. exitSelection
+#: src/platform/I18nHelper.cpp
+msgid "Exit selection mode (Esc)"
+msgstr "退出多选模式 (Esc)"
+
+#. selectForBatch
+#: src/platform/I18nHelper.cpp
+msgid "Select for Batch Action"
+msgstr "加入批量选择"
+
+#. markAllRead
+#: src/platform/I18nHelper.cpp
+msgid "Mark All Read"
+msgstr "全部标为已读"
+
+#. markAllDone
+#: src/platform/I18nHelper.cpp
+msgid "Mark All Done"
+msgstr "全部标为已完成"
+
+#. searchPlaceholder
+#: src/platform/I18nHelper.cpp
+msgid "Search notifications"
+msgstr "搜索通知"
+
+#. clearFilters
+#: src/platform/I18nHelper.cpp
+msgid "Clear Filters"
+msgstr "清除筛选"
+
+#. compactDensity
+#: src/platform/I18nHelper.cpp
+msgid "Compact Density"
+msgstr "紧凑密度"
+
+#. comfortableDensity
+#: src/platform/I18nHelper.cpp
+msgid "Comfortable Density"
+msgstr "舒适密度"
+
+#. density
+#: src/platform/I18nHelper.cpp
+msgid "Inbox Density"
+msgstr "列表密度"
+
+#. densityComfortable
+#: src/platform/I18nHelper.cpp
+msgid "Comfortable"
+msgstr "舒适"
+
+#. densityCompact
+#: src/platform/I18nHelper.cpp
+msgid "Compact"
+msgstr "紧凑"
+
+#. densityDesc
+#: src/platform/I18nHelper.cpp
+msgid "Switch between comfortable 2-line rows and Dolphin-style alternating compact rows."
+msgstr "在舒适双行条目与 Dolphin 风格交替条纹紧凑行之间切换。"
+
+#. offlineBanner
+#: src/platform/I18nHelper.cpp
+msgid "Offline — showing cached notifications."
+msgstr "当前离线 — 正在显示本地缓存的通知。"
+
+#. ssoErrorBanner
+#: src/platform/I18nHelper.cpp
+msgid "SSO authorization required for one or more connected accounts."
+msgstr "一个或多个已连接账户需要重新进行 SSO 授权。"
+
+#. syncFailedAccountsBanner
+#: src/platform/I18nHelper.cpp
+msgid "%1 account(s) failed to synchronize."
+msgstr "%1 个账户同步失败。"
+
+#. configReadOnlyBanner
+#: src/platform/I18nHelper.cpp
+msgid "Configuration file is in read-only mode."
+msgstr "配置文件处于只读模式。"
+
+#. urgent, urgencyGroup_urgent
+#: src/platform/I18nHelper.cpp
+msgid "Urgent"
+msgstr "紧急"
+
+#. highPriority
+#: src/platform/I18nHelper.cpp
+msgid "High priority"
+msgstr "高优先级"
+
+#. reasonReviewRequested
+#: src/platform/I18nHelper.cpp
+msgid "Review requested"
+msgstr "请求评审"
+
+#. reasonApprovalRequested
+#: src/platform/I18nHelper.cpp
+msgid "Approval requested"
+msgstr "请求批准"
+
+#. reasonMention
+#: src/platform/I18nHelper.cpp
+msgid "Mentioned"
+msgstr "提及了你"
+
+#. reasonTeamMention
+#: src/platform/I18nHelper.cpp
+msgid "Team mention"
+msgstr "提及团队"
+
+#. reasonAssign
+#: src/platform/I18nHelper.cpp
+msgid "Assigned"
+msgstr "已指派"
+
+#. reasonCiActivity
+#: src/platform/I18nHelper.cpp
+msgid "CI activity"
+msgstr "CI 活动"
+
+#. reasonAlert
+#: src/platform/I18nHelper.cpp
+msgid "Alert"
+msgstr "告警"
+
+#. reasonSecurityAlert
+#: src/platform/I18nHelper.cpp
+msgid "Security alert"
+msgstr "安全告警"
+
+#. reasonBroadcast
+#: src/platform/I18nHelper.cpp
+msgid "Broadcast"
+msgstr "广播"
+
+#. reasonComment
+#: src/platform/I18nHelper.cpp
+msgctxt "notification reason"
+msgid "Commented"
+msgstr "新评论"
+
+#. reasonSubscribed
+#: src/platform/I18nHelper.cpp
+msgid "Subscribed"
+msgstr "已订阅"
+
+#. stateOpen
+#: src/platform/I18nHelper.cpp
+msgctxt "issue or pull request state"
+msgid "Open"
+msgstr "开启"
+
+#. stateMerged
+#: src/platform/I18nHelper.cpp
+msgid "Merged"
+msgstr "已合并"
+
+#. stateClosed
+#: src/platform/I18nHelper.cpp
+msgid "Closed"
+msgstr "已关闭"
+
+#. stateCompleted
+#: src/platform/I18nHelper.cpp
+msgid "Completed"
+msgstr "已完成"
+
+#. stateResolved
+#: src/platform/I18nHelper.cpp
+msgid "Resolved"
+msgstr "已解决"
+
+#. stateSuccess
+#: src/platform/I18nHelper.cpp
+msgid "Passed"
+msgstr "已通过"
+
+#. stateFailure
+#: src/platform/I18nHelper.cpp
+msgid "Failed"
+msgstr "已失败"
+
+#. stateDraft
+#: src/platform/I18nHelper.cpp
+msgid "Draft"
+msgstr "草稿"
+
+#. statePending
+#: src/platform/I18nHelper.cpp
+msgid "Pending"
+msgstr "进行中"
+
+#. reviewerApproved
+#: src/platform/I18nHelper.cpp
+msgid "Approved"
+msgstr "已批准"
+
+#. reviewerChangesRequested
+#: src/platform/I18nHelper.cpp
+msgid "Changes requested"
+msgstr "需要修改"
+
+#. reviewerCommented
+#: src/platform/I18nHelper.cpp
+msgctxt "review state"
+msgid "Commented"
+msgstr "已评论"
+
+#. reviewerDismissed
+#: src/platform/I18nHelper.cpp
+msgid "Dismissed"
+msgstr "已撤销"
+
+#. reviewerPending
+#: src/platform/I18nHelper.cpp
+msgid "Pending review"
+msgstr "待评审"
+
+#. serverReadState
+#: src/platform/I18nHelper.cpp
+msgid "Server-synced read state"
+msgstr "远端同步已读状态"
+
+#. localWatermarkReadState
+#: src/platform/I18nHelper.cpp
+msgid "Local watermark read state"
+msgstr "本地水位线已读状态"
+
+#. remoteResolveCap
+#: src/platform/I18nHelper.cpp
+msgid "Remote resolve"
+msgstr "远端解决"
+
+#. confirmedRemoteDelete
+#: src/platform/I18nHelper.cpp
+msgid "Confirmed remote delete"
+msgstr "确认后远端删除"
+
+#. labelsTitle
+#: src/platform/I18nHelper.cpp
+msgid "Labels & Milestone"
+msgstr "标签与里程碑"
+
+#. primaryAccount
+#: src/platform/I18nHelper.cpp
+msgid "Primary"
+msgstr "主账户"
+
+#. accountError
+#: src/platform/I18nHelper.cpp
+msgid "Error"
+msgstr "错误"
+
+#. accountSsoRequired
+#: src/platform/I18nHelper.cpp
+msgid "SSO Required"
+msgstr "需要 SSO"
+
+#. relJustNow
+#: src/platform/I18nHelper.cpp
+msgid "just now"
+msgstr "刚刚"
+
+#. relMinutesAgo
+#: src/platform/I18nHelper.cpp
+msgid "%1m ago"
+msgstr "%1 分钟前"
+
+#. relHoursAgo
+#: src/platform/I18nHelper.cpp
+msgid "%1h ago"
+msgstr "%1 小时前"
+
+#. relDaysAgo
+#: src/platform/I18nHelper.cpp
+msgid "%1d ago"
+msgstr "%1 天前"
+
+#. relNow
+#: src/platform/I18nHelper.cpp
+msgid "now"
+msgstr "刚刚"
+
+#. relShortMin
+#: src/platform/I18nHelper.cpp
+msgid "%1m"
+msgstr "%1分钟"
+
+#. relShortHour
+#: src/platform/I18nHelper.cpp
+msgid "%1h"
+msgstr "%1小时"
+
+#. relShortDay
+#: src/platform/I18nHelper.cpp
+msgid "%1d"
+msgstr "%1天"
+
+#. trayOffline
+#: src/platform/I18nHelper.cpp
+msgid "Offline"
+msgstr "离线"
+
+#. trayAllCaughtUp
+#: src/platform/I18nHelper.cpp
+msgid "All caught up"
+msgstr "已全部处理"
+
+#. trayOneUnread
+#: src/platform/I18nHelper.cpp
+msgid "1 unread notification"
+msgstr "1 条未读通知"
+
+#. trayManyUnread
+#: src/platform/I18nHelper.cpp
+msgid "%1 unread notifications"
+msgstr "%1 条未读通知"
+
+#. notifBurstText
+#: src/platform/I18nHelper.cpp
+msgid "%1 new notifications arrived"
+msgstr "收到 %1 条新通知"
+
+#. deviceFlowWaiting
+#: src/platform/I18nHelper.cpp
+msgid "Waiting for browser authorization…"
+msgstr "等待浏览器授权…"
+
+#. toastMarkedRead
+#: src/platform/I18nHelper.cpp
+msgid "Marked as read"
+msgstr "已标为已读"
+
+#. toastMarkedDone
+#: src/platform/I18nHelper.cpp
+msgid "Marked as done"
+msgstr "已标为已完成"
+
+#. toastBatchMarkedRead
+#: src/platform/I18nHelper.cpp
+msgid "Marked %1 notification(s) as read"
+msgstr "已将 %1 条通知标为已读"
+
+#. toastBatchMarkedDone
+#: src/platform/I18nHelper.cpp
+msgid "Completed %1 notification(s)"
+msgstr "已完成 %1 条通知"
+
+#. toastResolved
+#: src/platform/I18nHelper.cpp
+msgid "Resolved remotely"
+msgstr "已在远端解决"
+
+#. toastUnsubscribed
+#: src/platform/I18nHelper.cpp
+msgid "Unsubscribed from thread"
+msgstr "已取消订阅该会话"
+
+#. toastLinkCopied
+#: src/platform/I18nHelper.cpp
+msgid "Link copied to clipboard"
+msgstr "链接已复制到剪贴板"
+
+#. toastGroupDone
+#: src/platform/I18nHelper.cpp
+msgid "Group marked as done"
+msgstr "该分组已标为已完成"
+
+#. toastGroupRead
+#: src/platform/I18nHelper.cpp
+msgid "Group marked as read"
+msgstr "该分组已标为已读"
+
+#. toastAllDone
+#: src/platform/I18nHelper.cpp
+msgid "All eligible items marked as done"
+msgstr "所有可处理项已标为已完成"
+
+#. toastAllRead
+#: src/platform/I18nHelper.cpp
+msgid "All notifications marked as read"
+msgstr "所有通知已标为已读"
+
+#. toastAccountConnected
+#: src/platform/I18nHelper.cpp
+msgid "Account connected"
+msgstr "账户已连接"
+
+#. toastPublicSourceConnected
+#: src/platform/I18nHelper.cpp
+msgid "Public source connected"
+msgstr "公开数据源已连接"
+
+#. toastGitHubAuthorized
+#: src/platform/I18nHelper.cpp
+msgid "GitHub account authorized"
+msgstr "GitHub 账户已授权"
+
+#. toastGhCliConnected
+#: src/platform/I18nHelper.cpp
+msgid "GitHub CLI account connected"
+msgstr "GitHub CLI 账户已连接"
+
+#. toastAccountRemoved
+#: src/platform/I18nHelper.cpp
+msgid "Account removed"
+msgstr "账户已移除"
+
+#. toastAccountMetadataRefreshed
+#: src/platform/I18nHelper.cpp
+msgid "Account metadata refreshed"
+msgstr "账户元数据已刷新"
+
+#. toastImportedGitify
+#: src/platform/I18nHelper.cpp
+msgid "Imported Gitify configuration"
+msgstr "已导入 Gitify 配置"
+
+#. toastSettingsReset
+#: src/platform/I18nHelper.cpp
+msgid "Settings reset to defaults"
+msgstr "设置已重置为默认值"
+
+#. toastConfigFileReset
+#: src/platform/I18nHelper.cpp
+msgid "Configuration file reset"
+msgstr "配置文件已重置"
+
+#. toastFullResetDone
+#: src/platform/I18nHelper.cpp
+msgid "ForgeCue reset completed"
+msgstr "ForgeCue 完全重置已完成"
+
+#. errEngineNotInitialized
+#: src/platform/I18nHelper.cpp
+msgid "Engine not initialized"
+msgstr "引擎尚未初始化"
+
+#. statusSynced
+#: src/platform/I18nHelper.cpp
+msgid "Synced"
+msgstr "已同步"
+
+#. statusSyncedAt
+#: src/platform/I18nHelper.cpp
+msgid "Synced %1"
+msgstr "%1已同步"
+
+#. statusSyncing
+#: src/platform/I18nHelper.cpp
+msgid "Syncing"
+msgstr "正在同步"
+
+#. statusSyncingFmt
+#: src/platform/I18nHelper.cpp
+msgid "Syncing %1 / %2 sources…"
+msgstr "正在同步 %1 / %2 个数据源…"
+
+#. statusOffline
+#: src/platform/I18nHelper.cpp
+msgid "Offline · Cached view"
+msgstr "离线 · 本地缓存"
+
+#. statusSources
+#: src/platform/I18nHelper.cpp
+msgid "sources"
+msgstr "个数据源"
+
+#. statusSourcesFmt
+#: src/platform/I18nHelper.cpp
+msgid "%1 sources"
+msgstr "%1个数据源"
+
+#. statusUnread
+#: src/platform/I18nHelper.cpp
+msgid "unread"
+msgstr "条未读"
+
+#. statusUnreadFmt
+#: src/platform/I18nHelper.cpp
+msgid "%1 unread"
+msgstr "%1条未读"
+
+#. statusUrgent
+#: src/platform/I18nHelper.cpp
+msgid "urgent"
+msgstr "条紧急"
+
+#. statusUrgentFmt
+#: src/platform/I18nHelper.cpp
+msgid "%1 urgent"
+msgstr "%1条紧急"
+
+#. statusFailed
+#: src/platform/I18nHelper.cpp
+msgctxt "status bar account failure unit"
+msgid "failed"
+msgstr "个异常"
+
+#. statusFailedFmt
+#: src/platform/I18nHelper.cpp
+msgid "%1 failed"
+msgstr "%1个异常"
+
+#. shortcutsHint
+#: src/platform/I18nHelper.cpp
+msgid "J/K · R · E · O · ?"
+msgstr "J/K · R · E · O · ?"
+
+#. shortcutsTooltip
+#: src/platform/I18nHelper.cpp
+msgid "View keyboard triage shortcuts (?)"
+msgstr "查看键盘快捷键 (?)"
+
+#. keyboardShortcuts
+#: src/platform/I18nHelper.cpp
+msgid "Keyboard Shortcuts"
+msgstr "键盘快捷键"
+
+#. keyboardShortcutsEllipsis
+#: src/platform/I18nHelper.cpp
+msgid "Keyboard Shortcuts…"
+msgstr "键盘快捷键…"
+
+#. shortcutsSubtitle
+#: src/platform/I18nHelper.cpp
+msgid "Triage your entire inbox without leaving the keyboard."
+msgstr "无需离开键盘即可高效处理收件箱。"
+
+#. shortcutNext
+#: src/platform/I18nHelper.cpp
+msgid "Next notification"
+msgstr "下一条通知"
+
+#. shortcutPrev
+#: src/platform/I18nHelper.cpp
+msgid "Previous notification"
+msgstr "上一条通知"
+
+#. shortcutMarkRead
+#: src/platform/I18nHelper.cpp
+msgid "Mark active or selected read"
+msgstr "将当前或选中项标为已读"
+
+#. shortcutDone
+#: src/platform/I18nHelper.cpp
+msgid "Mark done / dismiss active item"
+msgstr "标为已完成或忽略当前项"
+
+#. shortcutOpen
+#: src/platform/I18nHelper.cpp
+msgid "Open in browser (or detail on narrow)"
+msgstr "在浏览器打开（窄屏打开详情）"
+
+#. shortcutSelect
+#: src/platform/I18nHelper.cpp
+msgid "Toggle multi-select on active row"
+msgstr "切换当前项的批量选中状态"
+
+#. shortcutSearch
+#: src/platform/I18nHelper.cpp
+msgid "Focus search field"
+msgstr "聚焦搜索框"
+
+#. shortcutRefresh
+#: src/platform/I18nHelper.cpp
+msgid "Refresh all sources"
+msgstr "刷新全部数据源"
+
+#. shortcutSettings
+#: src/platform/I18nHelper.cpp
+msgid "Open Settings"
+msgstr "打开设置"
+
+#. shortcutHelp
+#: src/platform/I18nHelper.cpp
+msgid "Show this shortcut reference"
+msgstr "显示此快捷键列表"
+
+#. shortcutEscape
+#: src/platform/I18nHelper.cpp
+msgid "Exit multi-select / clear search / back"
+msgstr "退出多选 / 清空搜索 / 返回"
+
+#. groupRepository
+#: src/platform/I18nHelper.cpp
+msgid "Repository / Source"
+msgstr "仓库 / 数据源"
+
+#. groupDate
+#: src/platform/I18nHelper.cpp
+msgid "Date"
+msgstr "日期"
+
+#. groupAccount
+#: src/platform/I18nHelper.cpp
+msgid "Account"
+msgstr "账户"
+
+#. groupCategory
+#: src/platform/I18nHelper.cpp
+msgid "Source Category"
+msgstr "数据源分类"
+
+#. groupUrgency
+#: src/platform/I18nHelper.cpp
+msgid "Urgency"
+msgstr "紧急程度"
+
+#. dateToday
+#: src/platform/I18nHelper.cpp
+msgid "Today"
+msgstr "今天"
+
+#. dateYesterday
+#: src/platform/I18nHelper.cpp
+msgid "Yesterday"
+msgstr "昨天"
+
+#. urgencyGroup_high
+#: src/platform/I18nHelper.cpp
+msgid "High"
+msgstr "高优先级"
+
+#. urgencyGroup_normal
+#: src/platform/I18nHelper.cpp
+msgid "Normal"
+msgstr "普通"
+
+#. urgencyGroup_low
+#: src/platform/I18nHelper.cpp
+msgid "Low"
+msgstr "低优先级"
+
+#. sourceCat_git_forge
+#: src/platform/I18nHelper.cpp
+msgid "Git Forges"
+msgstr "代码托管平台"
+
+#. sourceCat_code_review
+#: src/platform/I18nHelper.cpp
+msgid "Code Review"
+msgstr "代码评审"
+
+#. sourceCat_issue_tracker
+#: src/platform/I18nHelper.cpp
+msgid "Issue Trackers"
+msgstr "问题追踪"
+
+#. sourceCat_community
+#: src/platform/I18nHelper.cpp
+msgid "Developer Communities"
+msgstr "开发者社区"
+
+#. sourceCat_observability
+#: src/platform/I18nHelper.cpp
+msgid "Observability & Alerts"
+msgstr "监控与告警"
+
+#. sourceCat_push_relay
+#: src/platform/I18nHelper.cpp
+msgid "Push Relays"
+msgstr "推送中继"
+
+#. authMethod_oauth
+#: src/platform/I18nHelper.cpp
+msgid "OAuth Device Flow"
+msgstr "OAuth 设备授权"
+
+#. authMethod_custom_oauth
+#: src/platform/I18nHelper.cpp
+msgid "Custom OAuth App"
+msgstr "自定义 OAuth 应用"
+
+#. authMethod_gh_cli, authGhCli
+#: src/platform/I18nHelper.cpp
+msgid "GitHub CLI"
+msgstr "GitHub CLI"
+
+#. authMethod_pat
+#: src/platform/I18nHelper.cpp
+msgid "Personal Access Token"
+msgstr "个人访问令牌"
+
+#. authMethod_none, authMethod_public
+#: src/platform/I18nHelper.cpp
+msgid "Public (No Auth)"
+msgstr "公开源（无需认证）"
+
+#. sortStabilized
+#: src/platform/I18nHelper.cpp
+msgid "Stabilized"
+msgstr "稳定顺序"
+
+#. sortNewest
+#: src/platform/I18nHelper.cpp
+msgid "Newest First"
+msgstr "最新优先"
+
+#. sortOldest
+#: src/platform/I18nHelper.cpp
+msgid "Oldest First"
+msgstr "最早优先"
+
+#. sortUrgency
+#: src/platform/I18nHelper.cpp
+msgid "Urgency First"
+msgstr "紧急优先"
+
+#. markRead
+#: src/platform/I18nHelper.cpp
+msgid "Mark Read"
+msgstr "标为已读"
+
+#. markDone, doneSemMarkDone
+#: src/platform/I18nHelper.cpp
+msgid "Mark as Done"
+msgstr "标为已完成"
+
+#. dismiss
+#: src/platform/I18nHelper.cpp
+msgid "Dismiss"
+msgstr "忽略"
+
+#. dismissGroup
+#: src/platform/I18nHelper.cpp
+msgid "Dismiss all in group"
+msgstr "忽略此分组全部通知"
+
+#. markGroupRead
+#: src/platform/I18nHelper.cpp
+msgid "Mark all in group read"
+msgstr "此分组全部标为已读"
+
+#. markGroupDone
+#: src/platform/I18nHelper.cpp
+msgid "Mark all in group as done"
+msgstr "此分组全部标为已完成"
+
+#. deleteMessage
+#: src/platform/I18nHelper.cpp
+msgid "Delete Message"
+msgstr "删除消息"
+
+#. resolve
+#: src/platform/I18nHelper.cpp
+msgid "Resolve"
+msgstr "解决"
+
+#. unsubscribe
+#: src/platform/I18nHelper.cpp
+msgid "Unsubscribe"
+msgstr "取消订阅"
+
+#. openInBrowser
+#: src/platform/I18nHelper.cpp
+msgctxt "action button"
+msgid "Open"
+msgstr "打开"
+
+#. copyLink
+#: src/platform/I18nHelper.cpp
+msgid "Copy Link"
+msgstr "复制链接"
+
+#. retry
+#: src/platform/I18nHelper.cpp
+msgid "Retry"
+msgstr "重试"
+
+#. cancel
+#: src/platform/I18nHelper.cpp
+msgid "Cancel"
+msgstr "取消"
+
+#. connect
+#: src/platform/I18nHelper.cpp
+msgid "Connect"
+msgstr "连接"
+
+#. close
+#: src/platform/I18nHelper.cpp
+msgid "Close"
+msgstr "关闭"
+
+#. save
+#: src/platform/I18nHelper.cpp
+msgid "Save"
+msgstr "保存"
+
+#. remove
+#: src/platform/I18nHelper.cpp
+msgid "Remove"
+msgstr "移除"
+
+#. detailEmptyTitle
+#: src/platform/I18nHelper.cpp
+msgid "Select a Notification"
+msgstr "选择一条通知"
+
+#. detailEmptyDesc
+#: src/platform/I18nHelper.cpp
+msgid "Choose an item from the list to inspect CI checks, reviewers, labels, and actions."
+msgstr "从列表中选择通知以查看构建检查、评审状态、标签及操作。"
+
+#. inboxEmptyTitle
+#: src/platform/I18nHelper.cpp
+msgid "All Caught Up"
+msgstr "全部处理完毕"
+
+#. inboxEmptyDesc
+#: src/platform/I18nHelper.cpp
+msgid "No notifications match your current filter."
+msgstr "当前筛选条件下没有通知。"
+
+#. inboxAllClearDesc
+#: src/platform/I18nHelper.cpp
+msgid "You have no notifications right now."
+msgstr "当前没有待处理的通知。"
+
+#. noAccountsTitle
+#: src/platform/I18nHelper.cpp
+msgid "Connect Your First Source"
+msgstr "连接你的第一个数据源"
+
+#. noAccountsDesc
+#: src/platform/I18nHelper.cpp
+msgid "Add GitHub, GitLab, Gitea, Linear, Sentry, Gotify, or RSS feeds to unify your developer inbox."
+msgstr "添加 GitHub、GitLab、Gitea、Linear、Sentry、Gotify 或 RSS 订阅源。"
+
+#. summary
+#: src/platform/I18nHelper.cpp
+msgid "Summary"
+msgstr "摘要"
+
+#. ciChecks
+#: src/platform/I18nHelper.cpp
+msgid "CI Checks"
+msgstr "持续集成检查"
+
+#. passed
+#: src/platform/I18nHelper.cpp
+msgid "passed"
+msgstr "通过"
+
+#. failed
+#: src/platform/I18nHelper.cpp
+msgctxt "CI checks status"
+msgid "failed"
+msgstr "失败"
+
+#. pending
+#: src/platform/I18nHelper.cpp
+msgid "pending"
+msgstr "进行中"
+
+#. checksTotal
+#: src/platform/I18nHelper.cpp
+msgid "checks total"
+msgstr "项检查"
+
+#. reviewers
+#: src/platform/I18nHelper.cpp
+msgid "Reviewers"
+msgstr "评审人"
+
+#. threads
+#: src/platform/I18nHelper.cpp
+msgid "threads"
+msgstr "个讨论串"
+
+#. labelsAndMilestone
+#: src/platform/I18nHelper.cpp
+msgid "Labels, Milestone & Reactions"
+msgstr "标签、里程碑与互动"
+
+#. milestone
+#: src/platform/I18nHelper.cpp
+msgid "Milestone"
+msgstr "里程碑"
+
+#. details
+#: src/platform/I18nHelper.cpp
+msgid "Source & Synchronization"
+msgstr "来源与同步信息"
+
+#. issueFieldsTitle
+#: src/platform/I18nHelper.cpp
+msgid "Issue Fields & Progress"
+msgstr "问题字段与进度"
+
+#. reactions
+#: src/platform/I18nHelper.cpp
+msgid "Reactions"
+msgstr "互动回应"
+
+#. linkedIssues
+#: src/platform/I18nHelper.cpp
+msgid "Linked Issues"
+msgstr "关联问题"
+
+#. linkedIssuesCount
+#: src/platform/I18nHelper.cpp
+msgid "linked issues"
+msgstr "个关联问题"
+
+#. commentsLabel
+#: src/platform/I18nHelper.cpp
+msgid "comments"
+msgstr "条评论"
+
+#. stackLabel
+#: src/platform/I18nHelper.cpp
+msgid "Stack"
+msgstr "堆叠 PR"
+
+#. botLabel
+#: src/platform/I18nHelper.cpp
+msgid "Bot"
+msgstr "机器人"
+
+#. subIssuesProgress
+#: src/platform/I18nHelper.cpp
+msgid "Sub-issues: %1 of %2 completed"
+msgstr "子任务：已完成 %1 / %2"
+
+#. repositoryLabel
+#: src/platform/I18nHelper.cpp
+msgid "Repository"
+msgstr "仓库 / 容器"
+
+#. sourceLabel
+#: src/platform/I18nHelper.cpp
+msgid "Source"
+msgstr "数据源"
+
+#. reasonLabel
+#: src/platform/I18nHelper.cpp
+msgid "Reason"
+msgstr "通知原因"
+
+#. readStateLabel
+#: src/platform/I18nHelper.cpp
+msgid "Read state"
+msgstr "已读状态"
+
+#. readStateLocalWatermark
+#: src/platform/I18nHelper.cpp
+msgid "Local watermark (non-destructive)"
+msgstr "本地水位线（不修改远端）"
+
+#. readStateServer
+#: src/platform/I18nHelper.cpp
+msgid "Synchronized with server"
+msgstr "与服务器同步"
+
+#. doneSemArchive
+#: src/platform/I18nHelper.cpp
+msgid "Archive / Mark as Done"
+msgstr "归档 / 标为已完成"
+
+#. doneSemLocalDismiss
+#: src/platform/I18nHelper.cpp
+msgid "Local dismiss (non-destructive)"
+msgstr "本地忽略（不修改远端）"
+
+#. doneSemDeleteRemote
+#: src/platform/I18nHelper.cpp
+msgid "Remote delete (confirmation required)"
+msgstr "远端删除（需确认）"
+
+#. doneSemNone
+#: src/platform/I18nHelper.cpp
+msgid "Read-only / browser open"
+msgstr "只读 / 浏览器打开"
+
+#. availableActions
+#: src/platform/I18nHelper.cpp
+msgid "Actions"
+msgstr "可用操作"
+
+#. localWatermarkShort
+#: src/platform/I18nHelper.cpp
+msgid "Local watermark · Remote read state is not modified"
+msgstr "本地水位线 · 不会修改远端已读状态"
+
+#. localWatermarkHint
+#: src/platform/I18nHelper.cpp
+msgid "This source does not expose a remote read-state API. Marking items read or dismissing them is tracked safely in ForgeCue's local watermark database without altering remote data."
+msgstr "此数据源未提供远端已读状态 API。标为已读或忽略将安全地记录在本地水位线中，不会更改远端数据。"
+
+#. deleteConfirmTitle
+#: src/platform/I18nHelper.cpp
+msgid "Delete Remote Message?"
+msgstr "永久删除远端消息？"
+
+#. deleteConfirmBody
+#: src/platform/I18nHelper.cpp
+msgid "This permanently deletes the message from the Gotify server and cannot be undone."
+msgstr "此操作将从 Gotify 服务器永久删除该消息，且无法撤销。"
+
+#. batchDeleteConfirmTitle
+#: src/platform/I18nHelper.cpp
+msgid "Delete Selected Remote Messages?"
+msgstr "永久删除选中的远端消息？"
+
+#. batchDeleteConfirmBody
+#: src/platform/I18nHelper.cpp
+msgid "Your selection includes Gotify messages that will be permanently deleted on the server. Other items will be marked done or dismissed normally."
+msgstr "当前选择包含 Gotify 消息，将在服务器上被永久删除；其余通知将正常标为已完成或忽略。"
+
+#. removeAccountConfirmTitle
+#: src/platform/I18nHelper.cpp
+msgid "Remove Connected Account?"
+msgstr "移除已连接的账户？"
+
+#. removeAccountConfirmBody
+#: src/platform/I18nHelper.cpp
+msgid "This removes the account, its stored credentials, and its cached notifications from ForgeCue."
+msgstr "此操作将从 ForgeCue 移除该账户、其保存的凭据以及本地缓存的通知。"
+
+#. resetConfigConfirmTitle
+#: src/platform/I18nHelper.cpp
+msgid "Reset Configuration File?"
+msgstr "重置配置文件？"
+
+#. resetConfigConfirmBody
+#: src/platform/I18nHelper.cpp
+msgid "This rewrites config.json with clean default settings. Enrolled accounts remain intact."
+msgstr "此操作将以干净的默认设置重写 config.json，已连接的账户不受影响。"
+
+#. fullResetTitle
+#: src/platform/I18nHelper.cpp
+msgid "Full Reset ForgeCue?"
+msgstr "完全重置 ForgeCue？"
+
+#. fullResetBody
+#: src/platform/I18nHelper.cpp
+msgid "This clears all accounts, credentials, cached notifications, and settings."
+msgstr "这将清除所有账户、凭据、本地通知缓存与设置。"
+
+#. settingsGeneral
+#: src/platform/I18nHelper.cpp
+msgid "General"
+msgstr "常规"
+
+#. settingsNotifications
+#: src/platform/I18nHelper.cpp
+msgid "Notifications"
+msgstr "通知"
+
+#. settingsFilters
+#: src/platform/I18nHelper.cpp
+msgid "Filters"
+msgstr "筛选器"
+
+#. settingsAdvanced
+#: src/platform/I18nHelper.cpp
+msgid "Data & Storage"
+msgstr "数据与存储"
+
+#. aboutForgeCue
+#: src/platform/I18nHelper.cpp
+msgid "About ForgeCue"
+msgstr "关于 ForgeCue"
+
+#. aboutCategory
+#: src/platform/I18nHelper.cpp
+msgid "About"
+msgstr "关于"
+
+#. systemDefault
+#: src/platform/I18nHelper.cpp
+msgid "System Default"
+msgstr "跟随系统"
+
+#. minutesShort
+#: src/platform/I18nHelper.cpp
+msgid "min"
+msgstr "分钟"
+
+#. invalidSearchToken
+#: src/platform/I18nHelper.cpp
+msgid "Invalid search token"
+msgstr "无效的搜索词条"
+
+#. appearance
+#: src/platform/I18nHelper.cpp
+msgid "Appearance & Density"
+msgstr "外观与密度"
+
+#. theme
+#: src/platform/I18nHelper.cpp
+msgid "Color Scheme"
+msgstr "配色方案"
+
+#. themeSystem
+#: src/platform/I18nHelper.cpp
+msgid "Follow Plasma"
+msgstr "跟随 Plasma"
+
+#. themeLight
+#: src/platform/I18nHelper.cpp
+msgid "Breeze Light"
+msgstr "Breeze 浅色"
+
+#. themeDark
+#: src/platform/I18nHelper.cpp
+msgid "Breeze Dark"
+msgstr "Breeze 深色"
+
+#. language
+#: src/platform/I18nHelper.cpp
+msgid "Language"
+msgstr "语言"
+
+#. languageDesc
+#: src/platform/I18nHelper.cpp
+msgid "Override the system locale for ForgeCue menus, labels, and tooltips."
+msgstr "覆盖系统区域设置以指定 ForgeCue 的界面语言。"
+
+#. syncBehavior
+#: src/platform/I18nHelper.cpp
+msgid "Synchronization"
+msgstr "同步行为"
+
+#. fetchInterval
+#: src/platform/I18nHelper.cpp
+msgid "Poll Interval"
+msgstr "轮询间隔"
+
+#. fetchIntervalDesc
+#: src/platform/I18nHelper.cpp
+msgid "How often background sync checks connected sources for new activity."
+msgstr "后台同步检查各已连接数据源新动态的频率。"
+
+#. detailedNotifications
+#: src/platform/I18nHelper.cpp
+msgid "Enrich Details (CI, Labels, Reviewers)"
+msgstr "拉取详情（CI、标签、评审人）"
+
+#. detailedNotificationsDesc
+#: src/platform/I18nHelper.cpp
+msgid "Fetch GraphQL check suites, reviewer threads, colored labels, and milestones."
+msgstr "通过 GraphQL 拉取 CI 检查状态、评审讨论串、彩色标签和里程碑。"
+
+#. participatingOnly
+#: src/platform/I18nHelper.cpp
+msgid "Participating Only"
+msgstr "仅我参与的"
+
+#. participatingOnlyDesc
+#: src/platform/I18nHelper.cpp
+msgid "Show only threads where you are directly participating or mentioned."
+msgstr "仅显示你直接参与或被提及的会话。"
+
+#. fetchRead
+#: src/platform/I18nHelper.cpp
+msgid "Include Read Notifications"
+msgstr "包含已读通知"
+
+#. fetchReadDesc
+#: src/platform/I18nHelper.cpp
+msgid "Keep already-read notifications visible alongside unread items."
+msgstr "在列表中同时保留已读与未读通知。"
+
+#. markDoneOnOpen
+#: src/platform/I18nHelper.cpp
+msgid "Mark Done on Open"
+msgstr "打开时标为已完成"
+
+#. markDoneOnOpenDesc
+#: src/platform/I18nHelper.cpp
+msgid "Automatically complete or dismiss threads after opening them in your browser."
+msgstr "在浏览器中打开通知后自动将其标为已完成或忽略。"
+
+#. delayState
+#: src/platform/I18nHelper.cpp
+msgid "Delay Notification State Change"
+msgstr "延迟状态变更"
+
+#. delayStateDesc
+#: src/platform/I18nHelper.cpp
+msgid "Hold read and done transitions briefly so rows do not jump immediately while triaging."
+msgstr "短暂延迟状态切换，避免快速处理时列表条目立刻跳动。"
+
+#. desktopAlerts
+#: src/platform/I18nHelper.cpp
+msgid "Desktop Notifications & Tray"
+msgstr "桌面通知与系统托盘"
+
+#. showOsNotifications
+#: src/platform/I18nHelper.cpp
+msgid "Show Plasma Notifications"
+msgstr "显示 Plasma 系统通知"
+
+#. showOsNotificationsDesc
+#: src/platform/I18nHelper.cpp
+msgid "Deliver native Plasma desktop alerts via KNotification with Open and Mark Read actions."
+msgstr "通过 KNotification 发送原生 Plasma 桌面通知，支持打开与标为已读操作。"
+
+#. playSound
+#: src/platform/I18nHelper.cpp
+msgid "Play Notification Sound"
+msgstr "播放提示音"
+
+#. playSoundDesc
+#: src/platform/I18nHelper.cpp
+msgid "Play a subtle Plasma alert tone when new high-priority notifications arrive."
+msgstr "收到新的高优先级通知时播放 Plasma 提示音。"
+
+#. showTrayCount
+#: src/platform/I18nHelper.cpp
+msgid "Show Unread Status in System Tray"
+msgstr "在系统托盘显示未读状态"
+
+#. showTrayCountDesc
+#: src/platform/I18nHelper.cpp
+msgid "Keep the Plasma StatusNotifierItem active whenever unread items require attention."
+msgstr "存在未读通知时保持 Plasma 系统托盘图标处于激活状态。"
+
+#. hideBots
+#: src/platform/I18nHelper.cpp
+msgid "Hide Bot Notifications"
+msgstr "隐藏机器人通知"
+
+#. hideBotsDesc
+#: src/platform/I18nHelper.cpp
+msgid "Exclude bot-authored threads while preserving system alerts and push relays."
+msgstr "排除机器人发起的会话，同时保留系统告警与推送消息。"
+
+#. includeTokens
+#: src/platform/I18nHelper.cpp
+msgid "Include Search Tokens"
+msgstr "包含搜索词条"
+
+#. excludeTokens
+#: src/platform/I18nHelper.cpp
+msgid "Exclude Search Tokens"
+msgstr "排除搜索词条"
+
+#. addFilterTokenLabel
+#: src/platform/I18nHelper.cpp
+msgid "Add filter token"
+msgstr "添加筛选词条"
+
+#. addTokenPlaceholder
+#: src/platform/I18nHelper.cpp
+msgid "e.g. org:kde, source:sentry, urgency:high"
+msgstr "例如 org:kde、source:sentry、urgency:high"
+
+#. addToken
+#: src/platform/I18nHelper.cpp
+msgid "Add"
+msgstr "添加"
+
+#. includeInBadge
+#: src/platform/I18nHelper.cpp
+msgid "Include in Unread Badge"
+msgstr "计入未读角标"
+
+#. deliverDesktopNotifications
+#: src/platform/I18nHelper.cpp
+msgid "Deliver Plasma Desktop Notifications"
+msgstr "发送 Plasma 桌面通知"
+
+#. minNotifyUrgency
+#: src/platform/I18nHelper.cpp
+msgid "Minimum Notification Urgency"
+msgstr "最低桌面通知级别"
+
+#. minNotifyUrgencyDesc
+#: src/platform/I18nHelper.cpp
+msgid "Only deliver desktop notifications at or above this urgency tier."
+msgstr "仅发送达到或高于此紧急程度的桌面通知。"
+
+#. urgencyAll
+#: src/platform/I18nHelper.cpp
+msgid "All urgencies"
+msgstr "所有级别"
+
+#. urgencyLow
+#: src/platform/I18nHelper.cpp
+msgid "Low and above"
+msgstr "低及以上"
+
+#. urgencyNormal
+#: src/platform/I18nHelper.cpp
+msgid "Normal and above"
+msgstr "普通及以上"
+
+#. urgencyHigh
+#: src/platform/I18nHelper.cpp
+msgid "High and above"
+msgstr "高及以上"
+
+#. urgencyUrgent
+#: src/platform/I18nHelper.cpp
+msgid "Urgent only"
+msgstr "仅紧急"
+
+#. oauthScopeHealth
+#: src/platform/I18nHelper.cpp
+msgid "OAuth Scope Health"
+msgstr "OAuth 权限范围检查"
+
+#. missingScopesPrefix
+#: src/platform/I18nHelper.cpp
+msgid "Missing scopes:"
+msgstr "缺少权限："
+
+#. runCliRefreshHint
+#: src/platform/I18nHelper.cpp
+msgid "run: %1"
+msgstr "请运行：%1"
+
+#. copyCommand
+#: src/platform/I18nHelper.cpp
+msgid "Copy Command"
+msgstr "复制命令"
+
+#. setPrimaryAccount
+#: src/platform/I18nHelper.cpp
+msgid "Set as Primary Account"
+msgstr "设为主账户"
+
+#. openWebNotifications
+#: src/platform/I18nHelper.cpp
+msgid "Open Web Notifications"
+msgstr "打开网页通知"
+
+#. refreshAccountMetadata
+#: src/platform/I18nHelper.cpp
+msgid "Refresh Account Metadata"
+msgstr "刷新账户元数据"
+
+#. configFile
+#: src/platform/I18nHelper.cpp
+msgid "Configuration & Diagnostics"
+msgstr "配置文件与诊断"
+
+#. updatesSection
+#: src/platform/I18nHelper.cpp
+msgid "Updates"
+msgstr "软件更新"
+
+#. updatePolicy
+#: src/platform/I18nHelper.cpp
+msgid "Automatic Updates"
+msgstr "自动更新策略"
+
+#. updatePolicyDesc
+#: src/platform/I18nHelper.cpp
+msgid "Choose how ForgeCue checks for AppImage updates."
+msgstr "选择 ForgeCue 检查 AppImage 更新的方式。"
+
+#. updatePolicyDefault
+#: src/platform/I18nHelper.cpp
+msgid "Default"
+msgstr "默认"
+
+#. updatePolicyAuto
+#: src/platform/I18nHelper.cpp
+msgid "Automatically"
+msgstr "自动下载"
+
+#. updatePolicyNever
+#: src/platform/I18nHelper.cpp
+msgid "Never"
+msgstr "从不"
+
+#. showUpdateNotifications
+#: src/platform/I18nHelper.cpp
+msgid "Show Update Notifications"
+msgstr "显示更新通知"
+
+#. showUpdateNotificationsDesc
+#: src/platform/I18nHelper.cpp
+msgid "Notify when a new ForgeCue release is available or ready to apply."
+msgstr "当发现新版本或更新已下载就绪时发送提示。"
+
+#. checkForUpdates
+#: src/platform/I18nHelper.cpp
+msgid "Check for Updates"
+msgstr "检查更新"
+
+#. checkingUpdates
+#: src/platform/I18nHelper.cpp
+msgid "Checking…"
+msgstr "正在检查…"
+
+#. downloadAndRestart
+#: src/platform/I18nHelper.cpp
+msgid "Download & Restart"
+msgstr "下载并重启更新"
+
+#. downloadingUpdate
+#: src/platform/I18nHelper.cpp
+msgid "Downloading…"
+msgstr "正在下载…"
+
+#. installSourceAppImage
+#: src/platform/I18nHelper.cpp
+msgid "AppImage (Velopack)"
+msgstr "AppImage (Velopack)"
+
+#. installSourceFlatpak
+#: src/platform/I18nHelper.cpp
+msgid "Flatpak"
+msgstr "Flatpak"
+
+#. installSourceNix
+#: src/platform/I18nHelper.cpp
+msgid "Nix"
+msgstr "Nix"
+
+#. installSourceSystem
+#: src/platform/I18nHelper.cpp
+msgid "System Package"
+msgstr "系统软件包"
+
+#. installSourcePortable
+#: src/platform/I18nHelper.cpp
+msgid "Portable Archive"
+msgstr "便携压缩包"
+
+#. updateStatusReady
+#: src/platform/I18nHelper.cpp
+msgid "Ready to check for AppImage updates via GitHub Releases."
+msgstr "可通过 GitHub Releases 检查 AppImage 更新。"
+
+#. updateManagedFlatpak
+#: src/platform/I18nHelper.cpp
+msgid "Updates are managed by Flatpak."
+msgstr "更新由 Flatpak 管理。"
+
+#. updateManagedNix
+#: src/platform/I18nHelper.cpp
+msgid "Updates are managed by Nix."
+msgstr "更新由 Nix 管理。"
+
+#. updateManagedSystem
+#: src/platform/I18nHelper.cpp
+msgid "Updates are managed by your distribution package manager."
+msgstr "更新由系统包管理器管理。"
+
+#. updateManagedPortable
+#: src/platform/I18nHelper.cpp
+msgid "Download newer releases manually from GitHub Releases."
+msgstr "请从 GitHub Releases 手动下载新版本。"
+
+#. updateStatusChecking
+#: src/platform/I18nHelper.cpp
+msgid "Checking GitHub Releases for updates…"
+msgstr "正在检查 GitHub Releases 更新…"
+
+#. updateStatusUpToDate
+#: src/platform/I18nHelper.cpp
+msgid "You are running the latest version."
+msgstr "当前已是最新版本。"
+
+#. updateStatusAvailableFmt
+#: src/platform/I18nHelper.cpp
+msgid "Update available: %1"
+msgstr "发现新版本：%1"
+
+#. updateStatusDownloading
+#: src/platform/I18nHelper.cpp
+msgid "Downloading update…"
+msgstr "正在下载更新…"
+
+#. updateStatusDownloadingFmt
+#: src/platform/I18nHelper.cpp
+msgid "Downloading update… %1%"
+msgstr "正在下载更新… %1%"
+
+#. updateStatusReadyApplyFmt
+#: src/platform/I18nHelper.cpp
+msgid "Update ready to apply: %1"
+msgstr "更新已下载就绪：%1"
+
+#. updateStatusRestarting
+#: src/platform/I18nHelper.cpp
+msgid "Restarting to apply update…"
+msgstr "正在重启以应用更新…"
+
+#. updateStatusError
+#: src/platform/I18nHelper.cpp
+msgid "Failed to check for updates."
+msgstr "检查更新失败。"
+
+#. updateDownloadError
+#: src/platform/I18nHelper.cpp
+msgid "Failed to download update."
+msgstr "下载更新失败。"
+
+#. updateToastAvailableFmt
+#: src/platform/I18nHelper.cpp
+msgid "ForgeCue %1 is available — update in Settings → Data & Storage."
+msgstr "发现新版本 ForgeCue %1 — 请在设置 → 数据与存储中更新。"
+
+#. updateToastDownloadedFmt
+#: src/platform/I18nHelper.cpp
+msgid "ForgeCue %1 downloaded — restart in Settings → Data & Storage to apply."
+msgstr "ForgeCue %1 已下载就绪 — 请在设置 → 数据与存储中重启更新。"
+
+#. configPathLabel
+#: src/platform/I18nHelper.cpp
+msgid "Config Path"
+msgstr "配置路径"
+
+#. inMemorySession
+#: src/platform/I18nHelper.cpp
+msgid "(in-memory session)"
+msgstr "（内存会话）"
+
+#. checkConfig
+#: src/platform/I18nHelper.cpp
+msgid "Run Strict Config Check"
+msgstr "运行严格配置检查"
+
+#. configValidMessage
+#: src/platform/I18nHelper.cpp
+msgid "Configuration is valid and up to date."
+msgstr "配置文件有效且为最新格式。"
+
+#. configCheckFailed
+#: src/platform/I18nHelper.cpp
+msgid "Configuration check failed."
+msgstr "配置检查失败。"
+
+#. importGitify
+#: src/platform/I18nHelper.cpp
+msgid "Import Gitify Config"
+msgstr "导入 Gitify 配置"
+
+#. browseAction
+#: src/platform/I18nHelper.cpp
+msgid "Browse…"
+msgstr "浏览…"
+
+#. selectGitifyConfigTitle
+#: src/platform/I18nHelper.cpp
+msgid "Select Gitify Configuration"
+msgstr "选择 Gitify 配置文件"
+
+#. jsonFilesFilter
+#: src/platform/I18nHelper.cpp
+msgid "JSON files (*.json)"
+msgstr "JSON 文件 (*.json)"
+
+#. allFilesFilter
+#: src/platform/I18nHelper.cpp
+msgid "All files (*)"
+msgstr "所有文件 (*)"
+
+#. importAction
+#: src/platform/I18nHelper.cpp
+msgid "Import"
+msgstr "导入"
+
+#. dangerZone
+#: src/platform/I18nHelper.cpp
+msgid "Reset Options"
+msgstr "重置选项"
+
+#. resetSettings
+#: src/platform/I18nHelper.cpp
+msgid "Reset Settings"
+msgstr "重置设置"
+
+#. resetSettingsDesc
+#: src/platform/I18nHelper.cpp
+msgid "Reset preferences to defaults while keeping accounts and filters."
+msgstr "将偏好设置重置为默认值，保留账户与筛选器。"
+
+#. resetConfigFile
+#: src/platform/I18nHelper.cpp
+msgid "Reset Config File"
+msgstr "重置配置文件"
+
+#. resetConfigFileDesc
+#: src/platform/I18nHelper.cpp
+msgid "Rewrite config.json with clean default settings."
+msgstr "以干净的默认设置重写 config.json。"
+
+#. fullReset
+#: src/platform/I18nHelper.cpp
+msgid "Full Factory Reset"
+msgstr "完全恢复出厂设置"
+
+#. fullResetDesc
+#: src/platform/I18nHelper.cpp
+msgid "Remove all enrolled accounts, tokens, local cache, and settings."
+msgstr "移除所有已连接账户、令牌、本地缓存与设置。"
+
+#. addAccountTitle
+#: src/platform/I18nHelper.cpp
+msgid "Add Notification Source"
+msgstr "添加通知数据源"
+
+#. searchProviders
+#: src/platform/I18nHelper.cpp
+msgid "Filter 15 sources"
+msgstr "筛选 15 个数据源"
+
+#. hostname
+#: src/platform/I18nHelper.cpp
+msgid "Host / URL"
+msgstr "主机 / 地址"
+
+#. token, authPat
+#: src/platform/I18nHelper.cpp
+msgid "Access Token"
+msgstr "访问令牌"
+
+#. username
+#: src/platform/I18nHelper.cpp
+msgid "Username"
+msgstr "用户名"
+
+#. usernameRequiredPlaceholder
+#: src/platform/I18nHelper.cpp
+msgid "Required username or email"
+msgstr "必填用户名或邮箱"
+
+#. usernameOptionalPlaceholder
+#: src/platform/I18nHelper.cpp
+msgid "Optional (for Basic Auth / admin API)"
+msgstr "可选（用于 Basic Auth / 管理员 API）"
+
+#. tokenPlaceholder
+#: src/platform/I18nHelper.cpp
+msgid "Paste personal access token or API key"
+msgstr "粘贴个人访问令牌或 API 密钥"
+
+#. clientIdPlaceholder
+#: src/platform/I18nHelper.cpp
+msgid "GitHub OAuth App Client ID"
+msgstr "GitHub OAuth App Client ID"
+
+#. authMode
+#: src/platform/I18nHelper.cpp
+msgid "Authentication Method"
+msgstr "认证方式"
+
+#. authPublic
+#: src/platform/I18nHelper.cpp
+msgid "Public URL"
+msgstr "公开地址"
+
+#. authDeviceFlow
+#: src/platform/I18nHelper.cpp
+msgid "Device Flow"
+msgstr "设备码登录"
+
+#. clientId
+#: src/platform/I18nHelper.cpp
+msgid "OAuth Client ID"
+msgstr "OAuth Client ID"
+
+#. fullScopes
+#: src/platform/I18nHelper.cpp
+msgid "Request Private Repo Scopes"
+msgstr "请求私有仓库权限"
+
+#. startDeviceFlow
+#: src/platform/I18nHelper.cpp
+msgid "Start Device Flow"
+msgstr "开始设备授权"
+
+#. discoverGhCli
+#: src/platform/I18nHelper.cpp
+msgid "Discover gh CLI Accounts"
+msgstr "扫描 gh CLI 账户"
+
+#. ghTokenEnv
+#: src/platform/I18nHelper.cpp
+msgid "GH_TOKEN environment"
+msgstr "GH_TOKEN 环境变量"
+
+#. ghCliActiveSuffix
+#: src/platform/I18nHelper.cpp
+msgid " (active)"
+msgstr "（当前活跃）"
+
+#. ghCliDiscovering
+#: src/platform/I18nHelper.cpp
+msgid "Scanning gh CLI sessions…"
+msgstr "正在扫描 gh CLI 会话…"
+
+#. ghCliEmptyHint
+#: src/platform/I18nHelper.cpp
+msgid "No authenticated gh CLI accounts found for this host. Run \"gh auth login\" in your terminal and try again."
+msgstr "未找到此主机的已登录 gh CLI 账户。请先在终端运行 \"gh auth login\" 后重试。"
+
+#. deviceFlowEnterCode
+#: src/platform/I18nHelper.cpp
+msgid "Enter this code on GitHub:"
+msgstr "请在 GitHub 页面输入此验证码："
+
+#. copyCode
+#: src/platform/I18nHelper.cpp
+msgid "Copy Code"
+msgstr "复制验证码"
+
+#. openGitHub
+#: src/platform/I18nHelper.cpp
+msgid "Open GitHub"
+msgstr "打开 GitHub"
+
+#. verifyingCredentials
+#: src/platform/I18nHelper.cpp
+msgid "Verifying credentials…"
+msgstr "正在验证凭据…"
+
+#. providerDesc_github
+#: src/platform/I18nHelper.cpp
+msgid "Sync pull request reviews, GraphQL CI check suites, mentions, and discussions from GitHub Cloud or Enterprise Server."
+msgstr "从 GitHub Cloud 或 Enterprise Server 同步拉取请求评审、GraphQL CI 检查套件、提及与讨论。"
+
+#. providerDesc_gitlab
+#: src/platform/I18nHelper.cpp
+msgid "Monitor merge request reviews, pipeline failures, and issue to-dos from GitLab.com or self-managed instances."
+msgstr "监控来自 GitLab.com 或自托管实例的合并请求评审、流水线失败与待办事项。"
+
+#. providerDesc_gitea
+#: src/platform/I18nHelper.cpp
+msgid "Receive pull request, review, and issue activity from self-hosted Gitea or Forgejo servers."
+msgstr "接收自托管 Gitea 或 Forgejo 服务器的拉取请求、评审与问题动态。"
+
+#. providerDesc_bitbucket
+#: src/platform/I18nHelper.cpp
+msgid "Track Bitbucket Cloud pull request reviews, mentions, and build statuses across your workspaces."
+msgstr "跨工作区跟踪 Bitbucket Cloud 的拉取请求评审、提及与构建状态。"
+
+#. providerDesc_bitbucket_dc
+#: src/platform/I18nHelper.cpp
+msgid "Track Bitbucket Data Center pull request inbox reviews with non-destructive local read-state tracking."
+msgstr "跟踪 Bitbucket Data Center 拉取请求评审收件箱，并通过本地水位线安全记录已读状态。"
+
+#. providerDesc_gitee
+#: src/platform/I18nHelper.cpp
+msgid "Sync Gitee pull request reviews, issue assignments, and @mentions in your unified desktop inbox."
+msgstr "在统一桌面收件箱中同步 Gitee 拉取请求评审、任务指派与 @提及。"
+
+#. providerDesc_gitcode
+#: src/platform/I18nHelper.cpp
+msgid "Monitor GitCode merge requests, issue mentions, and repository notifications from your account."
+msgstr "监控 GitCode 账户的合并请求、问题提及与仓库通知。"
+
+#. providerDesc_huggingface
+#: src/platform/I18nHelper.cpp
+msgid "Follow Hugging Face Hub model, dataset, and Space pull requests, discussions, and @mentions."
+msgstr "关注 Hugging Face Hub 的模型、数据集与 Space 拉取请求、讨论及 @提及。"
+
+#. providerDesc_gerrit
+#: src/platform/I18nHelper.cpp
+msgid "Follow Gerrit Code Review attention set changes, patchset updates, and inline review comments."
+msgstr "跟踪 Gerrit Code Review 的关注集变更、补丁集更新与行内评审意见。"
+
+#. providerDesc_linear
+#: src/platform/I18nHelper.cpp
+msgid "Track assigned issues, status updates, and team mentions from Linear workspaces."
+msgstr "跟踪 Linear 工作区中的指派问题、状态更新与团队提及。"
+
+#. providerDesc_discourse
+#: src/platform/I18nHelper.cpp
+msgid "Stay up to date with replies, mentions, and group messages across Discourse forums and communities."
+msgstr "随时掌握 Discourse 论坛与社区的回复、提及与群组消息。"
+
+#. providerDesc_sentry
+#: src/platform/I18nHelper.cpp
+msgid "Triage unresolved production exceptions with one-click remote issue resolution."
+msgstr "处理未解决的生产环境异常，支持一键远端解决。"
+
+#. providerDesc_gotify
+#: src/platform/I18nHelper.cpp
+msgid "Receive real-time self-hosted push alerts with confirmed remote message deletion."
+msgstr "接收自托管实时推送告警，并支持确认后远端删除消息。"
+
+#. providerDesc_ntfy
+#: src/platform/I18nHelper.cpp
+msgid "Subscribe to public or authenticated ntfy.sh topics for instant operational alerts."
+msgstr "订阅公开或需认证的 ntfy.sh 主题以接收实时运维告警。"
+
+#. providerDesc_feed
+#: src/platform/I18nHelper.cpp
+msgid "Follow RSS 2.0 and Atom 1.0 release notes, security advisories, and engineering blogs."
+msgstr "订阅 RSS 2.0 与 Atom 1.0 发布说明、安全通告与工程博客。"
+
+#. providerDescDefault
+#: src/platform/I18nHelper.cpp
+msgid "Connect this %1 source into your unified ForgeCue inbox."
+msgstr "将此 %1 数据源连接到 ForgeCue 统一收件箱。"
+
+#. scopeGuide_github_device
+#: src/platform/I18nHelper.cpp
+msgid "Create a GitHub OAuth App with Device Flow enabled and paste its Client ID above."
+msgstr "创建启用了 Device Flow 的 GitHub OAuth App，并将 Client ID 粘贴到上方。"
+
+#. scopeGuide_github_ghcli
+#: src/platform/I18nHelper.cpp
+msgid "Uses authenticated sessions from the local gh CLI without copying tokens manually."
+msgstr "直接使用本地 gh CLI 已登录的会话，无需手动复制令牌。"
+
+#. scopeGuide_github
+#: src/platform/I18nHelper.cpp
+msgid "Requires notifications and read:user scopes (add repo for private repositories and GraphQL enrichment)."
+msgstr "需要 notifications 与 read:user 权限（如需私有仓库及 GraphQL 详情拉取请添加 repo）。"
+
+#. scopeGuide_gitlab
+#: src/platform/I18nHelper.cpp
+msgid "Create a Personal Access Token with api (or read_api + read_user) scope to mark to-dos done remotely."
+msgstr "创建包含 api（或 read_api + read_user）权限的个人访问令牌以支持远端完成待办。"
+
+#. scopeGuide_gitea
+#: src/platform/I18nHelper.cpp
+msgid "Generate a Gitea / Forgejo access token with read:user and write:notification permissions."
+msgstr "生成包含 read:user 与 write:notification 权限的 Gitea / Forgejo 访问令牌。"
+
+#. scopeGuide_bitbucket
+#: src/platform/I18nHelper.cpp
+msgid "Use your Atlassian account email and a Bitbucket Cloud API token with pullrequest:read and account:read."
+msgstr "请使用你的 Atlassian 账户邮箱以及包含 pullrequest:read 与 account:read 权限的 Bitbucket Cloud API 令牌。"
+
+#. scopeGuide_bitbucket_dc
+#: src/platform/I18nHelper.cpp
+msgid "Uses an HTTP Access Token (Bearer) or username + password. Read state is tracked safely via local watermark."
+msgstr "使用 HTTP 访问令牌（Bearer）或用户名与密码。已读状态将通过本地水位线安全记录。"
+
+#. scopeGuide_gitee
+#: src/platform/I18nHelper.cpp
+msgid "Create a Gitee Personal Access Token with user_info, projects, and notifications scopes."
+msgstr "创建包含 user_info、projects 与 notifications 权限的 Gitee 个人访问令牌。"
+
+#. scopeGuide_gitcode
+#: src/platform/I18nHelper.cpp
+msgid "Create a GitCode Personal Access Token with read_user and notification access."
+msgstr "创建包含 read_user 与通知访问权限的 GitCode 个人访问令牌。"
+
+#. scopeGuide_huggingface
+#: src/platform/I18nHelper.cpp
+msgid "Paste a Hugging Face User Access Token (read scope) to monitor discussions and pull requests."
+msgstr "粘贴具有 read 权限的 Hugging Face 用户访问令牌以监控讨论与拉取请求。"
+
+#. scopeGuide_gerrit
+#: src/platform/I18nHelper.cpp
+msgid "Provide your Gerrit HTTP username and generated HTTP password from Gerrit Settings → HTTP Credentials."
+msgstr "请输入在 Gerrit 设置 → HTTP Credentials 中生成的 HTTP 用户名与密码。"
+
+#. scopeGuide_linear
+#: src/platform/I18nHelper.cpp
+msgid "Generate a Personal API Key in Linear Settings → Security & Access to sync inbox notifications."
+msgstr "在 Linear 设置 → Security & Access 中生成 Personal API Key 以同步收件箱通知。"
+
+#. scopeGuide_discourse
+#: src/platform/I18nHelper.cpp
+msgid "Create a User API Key (or Admin API Key with username) with notifications read/write scope."
+msgstr "创建具有通知读写权限的 User API Key（或配合用户名使用的 Admin API Key）。"
+
+#. scopeGuide_sentry
+#: src/platform/I18nHelper.cpp
+msgid "Use an Auth Token with event:read and project:write scopes to enable remote issue resolution."
+msgstr "使用包含 event:read 与 project:write 权限的 Auth Token 以启用远端问题解决。"
+
+#. scopeGuide_gotify
+#: src/platform/I18nHelper.cpp
+msgid "Provide a Gotify Client Token (starts with C…), not an Application Token."
+msgstr "请提供 Gotify 客户端令牌（以 C… 开头），而非应用令牌。"
+
+#. scopeGuide_ntfy
+#: src/platform/I18nHelper.cpp
+msgid "Enter a topic URL such as https://ntfy.sh/my-alerts. Add an Access Token only for protected topics."
+msgstr "输入主题地址（如 https://ntfy.sh/my-alerts），仅受保护主题需要填写访问令牌。"
+
+#. scopeGuide_feed
+#: src/platform/I18nHelper.cpp
+msgid "Paste any Atom 1.0 or RSS 2.0 URL. Most feeds work directly with Public URL mode."
+msgstr "粘贴任意 Atom 1.0 或 RSS 2.0 订阅地址，大多数订阅源可直接使用公开地址模式。"
+
+#. scopeGuideDefault
+#: src/platform/I18nHelper.cpp
+msgid "Credentials are stored securely in your system keyring and never written to config.json."
+msgstr "凭据将安全存储在系统密钥环中，绝不会写入 config.json。"
+
+#. KAboutData shortDescription
+#: src/main.cpp
+msgid "Unified native developer notification hub for KDE Plasma"
+msgstr "适用于 KDE Plasma 的原生统一开发者通知中心"
+
+#. KAboutData copyrightStatement
+#: src/main.cpp
+msgid "© 2026 ForgeCue Contributors (upstream Gitify attribution)"
+msgstr "© 2026 ForgeCue 贡献者（上游致谢 Gitify）"
+
+#. KAboutData otherText
+#: src/main.cpp
+msgid "Monitors Git forges, issue trackers, observability alerts, push relays, and feeds."
+msgstr "统一监控代码托管平台、问题追踪器、可观测性告警、推送中继与订阅源。"
+
+#. platform display name
+#: src/platform/I18nHelper.cpp
+msgid "Atom / RSS Feed"
+msgstr "Atom / RSS 订阅源"
+
+#. platform display name
+#: src/platform/I18nHelper.cpp
+msgid "Gerrit Code Review"
+msgstr "Gerrit 代码评审"
+
+#. platform hosting suffix
+#: src/platform/I18nHelper.cpp
+msgid "Self-Managed"
+msgstr "自托管"
+
+#. platform hosting suffix
+#: src/platform/I18nHelper.cpp
+msgid "Self-Hosted"
+msgstr "自托管"
+
+#. dateGroupFormat
+#: src/platform/I18nHelper.cpp
+msgctxt "group header full date format (Qt QDate format)"
+msgid "MMM d, yyyy"
+msgstr "yyyy年M月d日"
+
+#. relShortDateFormat
+#: src/platform/I18nHelper.cpp
+msgctxt "relative timestamp short month and day (Qt QDate format)"
+msgid "MMM d"
+msgstr "M月d日"
+
+#. trPlural
+#: src/platform/TrayController.cpp
+msgid "%1 unread notification"
+msgid_plural "%1 unread notifications"
+msgstr[0] "%1 条未读通知"
+
+#. trPlural
+#: src/platform/NotificationController.cpp
+msgid "%1 new notification arrived"
+msgid_plural "%1 new notifications arrived"
+msgstr[0] "收到 %1 条新通知"
+
+#. trPlural
+#: src/core/CoreBridge.cpp
+msgid "Marked %1 notification as read"
+msgid_plural "Marked %1 notifications as read"
+msgstr[0] "已将 %1 条通知标为已读"
+
+#. trPlural
+#: src/core/CoreBridge.cpp
+msgid "Completed %1 notification"
+msgid_plural "Completed %1 notifications"
+msgstr[0] "已完成 %1 条通知"
+
+#. trPlural
+#: qml/NotificationListPage.qml
+msgid "%1 account failed to synchronize."
+msgid_plural "%1 accounts failed to synchronize."
+msgstr[0] "%1 个账户同步失败。"
+
+#. trPlural
+#: qml/components/StatusBar.qml
+msgid "%1 source"
+msgid_plural "%1 sources"
+msgstr[0] "%1个数据源"

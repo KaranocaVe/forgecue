@@ -264,7 +264,7 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
 
         let body: String
         if previewTitles.isEmpty {
-            body = L10n.f("notification.summary_body", language: language, notifications.count)
+            body = L10n.plural("notification.summary_body", count: notifications.count, language: language)
         } else {
             let preview = previewTitles.joined(separator: " · ") + " · …"
             body = L10n.f("notification.summary_body_preview", language: language, notifications.count, preview)

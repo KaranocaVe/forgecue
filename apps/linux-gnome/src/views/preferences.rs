@@ -22,7 +22,7 @@ use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
-use crate::i18n::{self, tr};
+use crate::i18n::{self, tr, tr_fmt, trc, trn};
 use crate::icons;
 use crate::runtime;
 use crate::state::{AppController, plain_toast};
@@ -40,7 +40,7 @@ pub fn build_preferences_dialog(
     on_open_add_account: Rc<dyn Fn()>,
 ) -> adw::PreferencesDialog {
     let dialog = adw::PreferencesDialog::builder()
-        .title(tr("Preferences", "偏好设置"))
+        .title(tr("Preferences"))
         .content_width(640)
         .content_height(690)
         .search_enabled(true)
@@ -75,7 +75,7 @@ pub fn build_preferences_dialog(
 
         Rc::new(move || {
             let active_page_name = dlg.visible_page_name();
-            dlg.set_title(tr("Preferences", "偏好设置"));
+            dlg.set_title(tr("Preferences"));
 
             let old_state = pages_ref.borrow_mut().take();
             if let Some(old) = old_state {
@@ -199,7 +199,7 @@ fn build_general_page(
 ) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::builder()
         .name("general")
-        .title(tr("General", "常规"))
+        .title(tr("General"))
         .icon_name("fc-settings-symbolic")
         .build();
 
@@ -207,7 +207,7 @@ fn build_general_page(
 
     // ---- Appearance group (GNOME Settings 48 3-Card Visual Style Picker + Language) ----
     let appearance = adw::PreferencesGroup::builder()
-        .title(tr("Appearance", "外观"))
+        .title(tr("Appearance"))
         .build();
 
     appearance.add(&build_style_selector_row(
@@ -216,16 +216,15 @@ fn build_general_page(
         StyleVariant::from_theme(cfg.ui.theme),
     ));
 
-    let lang_items =
-        gtk4::StringList::new(&[tr("System Default", "跟随系统语言"), "English", "简体中文"]);
-    let initial_lang_idx = match cfg.ui.language {
-        None => 0,
-        Some(Language::En) => 1,
-        Some(Language::ZhHans) => 2,
-        _ => 0,
-    };
+    let mut lang_labels: Vec<&str> = Vec::with_capacity(Language::ALL.len() + 1);
+    lang_labels.push(tr("System Default"));
+    for &lang in Language::ALL {
+        lang_labels.push(lang.native_name());
+    }
+    let lang_items = gtk4::StringList::new(&lang_labels);
+    let initial_lang_idx = language_to_combo_index(cfg.ui.language);
     let lang_row = adw::ComboRow::builder()
-        .title(tr("Language", "语言"))
+        .title(tr("Language"))
         .model(&lang_items)
         .selected(initial_lang_idx)
         .build();
@@ -243,11 +242,7 @@ fn build_general_page(
             if sel == last_idx.get() {
                 return;
             }
-            let next = match sel {
-                1 => Some(Language::En),
-                2 => Some(Language::ZhHans),
-                _ => None,
-            };
+            let next = combo_index_to_language(sel);
             match ctrl.engine().config().modify(|c| c.ui.language = next) {
                 Ok(_) => {
                     last_idx.set(sel);
@@ -268,9 +263,7 @@ fn build_general_page(
     page.add(&appearance);
 
     // ---- Inbox group (concise GNOME Settings 48 rhythm — zero filler subtitles) ----
-    let inbox_group = adw::PreferencesGroup::builder()
-        .title(tr("Inbox", "收件箱"))
-        .build();
+    let inbox_group = adw::PreferencesGroup::builder().title(tr("Inbox")).build();
 
     let group_modes = [
         GroupBy::Repository,
@@ -289,7 +282,7 @@ fn build_general_page(
         .position(|g| *g == cfg.ui.group_by)
         .unwrap_or(0) as u32;
     let group_row = adw::ComboRow::builder()
-        .title(tr("Group By", "分组方式"))
+        .title(tr("Group By"))
         .model(&group_model)
         .selected(group_selected)
         .build();
@@ -340,7 +333,7 @@ fn build_general_page(
         .position(|s| *s == controller.ui_state().sort_order)
         .unwrap_or(0) as u32;
     let sort_row = adw::ComboRow::builder()
-        .title(tr("Sort Order", "排序顺序"))
+        .title(trc("preferences", "Sort Order"))
         .model(&sort_model)
         .selected(sort_selected)
         .build();
@@ -355,7 +348,7 @@ fn build_general_page(
     inbox_group.add(&sort_row);
 
     let done_on_open = adw::SwitchRow::builder()
-        .title(tr("Mark as Done on Open", "打开时标为完成"))
+        .title(tr("Mark as Done on Open"))
         .active(cfg.settings.mark_as_done_on_open)
         .build();
     connect_config_switch(
@@ -368,11 +361,8 @@ fn build_general_page(
     inbox_group.add(&done_on_open);
 
     let detailed_row = adw::SwitchRow::builder()
-        .title(tr("Detailed Enrichment", "富信息详情抓取"))
-        .subtitle(tr(
-            "Fetch CI checks, reviews, and labels",
-            "获取 CI 检查、评审与标签详情",
-        ))
+        .title(tr("Detailed Enrichment"))
+        .subtitle(tr("Fetch CI checks, reviews, and labels"))
         .active(cfg.settings.detailed_notifications)
         .build();
     connect_config_switch(
@@ -385,7 +375,7 @@ fn build_general_page(
     inbox_group.add(&detailed_row);
 
     let participating_row = adw::SwitchRow::builder()
-        .title(tr("Participating Only", "仅同步参与的会话"))
+        .title(tr("Participating Only"))
         .active(cfg.settings.participating)
         .build();
     connect_config_switch(
@@ -400,15 +390,14 @@ fn build_general_page(
 
     // ---- Desktop Notifications group (honest GNOME UX: only controls backed by gio::Notification) ----
     let alerts_group = adw::PreferencesGroup::builder()
-        .title(tr("Desktop Notifications", "桌面通知"))
+        .title(tr("Desktop Notifications"))
         .description(tr(
             "Delivered through GNOME desktop notifications with quick actions",
-            "通过 GNOME 系统通知发送，并支持快捷操作",
         ))
         .build();
 
     let os_alerts = adw::SwitchRow::builder()
-        .title(tr("Show Desktop Notifications", "显示系统通知"))
+        .title(tr("Show Desktop Notifications"))
         .active(cfg.platform.show_notifications)
         .build();
     connect_config_switch(
@@ -423,17 +412,14 @@ fn build_general_page(
 
     // ---- Synchronization group ----
     let sync_group = adw::PreferencesGroup::builder()
-        .title(tr("Synchronization", "同步"))
+        .title(tr("Synchronization"))
         .build();
 
     let initial_mins = (cfg.settings.fetch_interval_ms / 60_000).clamp(1, 60);
     let interval_adj = gtk4::Adjustment::new(initial_mins as f64, 1.0, 60.0, 1.0, 5.0, 0.0);
     let interval_row = adw::SpinRow::builder()
-        .title(tr("Fetch Interval (minutes)", "同步间隔（分钟）"))
-        .subtitle(tr(
-            "Background polling interval (1–60 minutes)",
-            "后台轮询周期（1–60 分钟）",
-        ))
+        .title(tr("Fetch Interval (minutes)"))
+        .subtitle(tr("Background polling interval (1–60 minutes)"))
         .adjustment(&interval_adj)
         .numeric(true)
         .build();
@@ -476,7 +462,7 @@ fn build_general_page(
         _ => 0,
     };
     let open_row = adw::ComboRow::builder()
-        .title(tr("Open Links In", "链接打开方式"))
+        .title(tr("Open Links In"))
         .model(&open_items)
         .selected(initial_open_idx)
         .build();
@@ -526,7 +512,7 @@ fn build_style_selector_row(
     active_variant: StyleVariant,
 ) -> adw::PreferencesRow {
     let row = adw::PreferencesRow::builder()
-        .title(tr("Color Scheme", "配色方案"))
+        .title(tr("Color Scheme"))
         .activatable(false)
         .selectable(false)
         .focusable(false)
@@ -921,21 +907,20 @@ fn build_filters_page(
 ) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::builder()
         .name("filters")
-        .title(tr("Filters", "筛选器"))
+        .title(tr("Filters"))
         .icon_name("fc-filter-symbolic")
         .build();
 
     let cfg = controller.engine().config().get();
 
     let quick_group = adw::PreferencesGroup::builder()
-        .title(tr("Visibility", "可见性过滤"))
+        .title(tr("Visibility"))
         .build();
 
     let hide_bots = adw::SwitchRow::builder()
-        .title(tr("Hide Bot Notifications", "隐藏机器人通知"))
+        .title(tr("Hide Bot Notifications"))
         .subtitle(tr(
             "Filter Dependabot, Renovate, and other bot-authored events without hiding alerts",
-            "过滤 Dependabot、Renovate 等机器人通知，同时保留告警",
         ))
         .active(cfg.filters.hide_bots)
         .build();
@@ -949,11 +934,8 @@ fn build_filters_page(
     quick_group.add(&hide_bots);
 
     let hide_read = adw::SwitchRow::builder()
-        .title(tr("Hide Read Notifications", "隐藏已读通知"))
-        .subtitle(tr(
-            "Only show unread notifications in the inbox",
-            "仅在收件箱中显示未读通知",
-        ))
+        .title(tr("Hide Read Notifications"))
+        .subtitle(tr("Only show unread notifications in the inbox"))
         .active(!controller.ui_state().show_read)
         .build();
     {
@@ -980,22 +962,16 @@ fn build_filters_page(
         controller.clone(),
         dialog.clone(),
         true,
-        tr("Include Tokens", "包含筛选词条"),
-        tr(
-            "Only show notifications matching tokens such as org:forgecue, repo:org/app, source:github, urgency:high",
-            "仅显示匹配词条的通知，例如 org:forgecue、repo:org/app、source:github、urgency:high",
-        ),
+        tr("Include Tokens"),
+        tr("Only show notifications matching tokens such as org:forgecue, repo:org/app, source:github, urgency:high"),
     ));
 
     page.add(&build_token_group(
         controller,
         dialog,
         false,
-        tr("Exclude Tokens", "排除筛选词条"),
-        tr(
-            "Hide notifications matching tokens such as author:dependabot, title:chore, source:feed",
-            "隐藏匹配词条的通知，例如 author:dependabot、title:chore、source:feed",
-        ),
+        tr("Exclude Tokens"),
+        tr("Hide notifications matching tokens such as author:dependabot, title:chore, source:feed"),
     ));
 
     page
@@ -1016,7 +992,6 @@ fn build_token_group(
     let entry = adw::EntryRow::builder()
         .title(tr(
             "Add token (org:, repo:, title:, author:, source:, urgency:)",
-            "添加词条（支持 org:、repo:、title:、author:、source:、urgency:）",
         ))
         .show_apply_button(true)
         .build();
@@ -1083,7 +1058,7 @@ fn build_token_group(
                 rm_icon.add_css_class("dimmed");
                 let rm_btn = gtk4::Button::builder()
                     .child(&rm_icon)
-                    .tooltip_text(tr("Remove token", "移除词条"))
+                    .tooltip_text(tr("Remove token"))
                     .valign(gtk4::Align::Center)
                     .build();
                 rm_btn.add_css_class("flat");
@@ -1169,7 +1144,7 @@ fn build_token_group(
                             err_lbl.set_visible(false);
                             rebuild();
                             ctrl.notify_listeners();
-                            dlg.add_toast(plain_toast(tr("Filter token saved", "筛选词条已保存")));
+                            dlg.add_toast(plain_toast(tr("Filter token saved")));
                         }
                         Err(err) => {
                             err_lbl.set_text(err.message());
@@ -1200,15 +1175,14 @@ fn build_accounts_page(
 ) -> (adw::PreferencesPage, Rc<dyn Fn()>) {
     let page = adw::PreferencesPage::builder()
         .name("accounts")
-        .title(tr("Accounts", "账户"))
+        .title(tr("Accounts"))
         .icon_name("fc-user-symbolic")
         .build();
 
     let accounts_group = adw::PreferencesGroup::builder()
-        .title(tr("Connected Accounts", "已连接账户"))
+        .title(tr("Connected Accounts"))
         .description(tr(
             "Select an account to manage alert policy, OAuth scopes, and shortcuts",
-            "选择任意账户以管理提醒策略、OAuth 权限与快捷入口",
         ))
         .build();
 
@@ -1244,10 +1218,9 @@ fn build_accounts_page(
             let accounts = ctrl.engine().accounts().list();
             if accounts.is_empty() {
                 let empty = adw::ActionRow::builder()
-                    .title(tr("No accounts connected", "尚未连接任何账户"))
+                    .title(tr("No accounts connected"))
                     .subtitle(tr(
                         "Add GitHub, GitLab, Sentry, Gotify, or Atom/RSS feeds to begin",
-                        "添加 GitHub、GitLab、Sentry、Gotify 或订阅源以开始使用",
                     ))
                     .use_markup(false)
                     .build();
@@ -1278,7 +1251,7 @@ fn build_accounts_page(
                     row.add_prefix(&icon);
 
                     if account.position == 0 {
-                        let primary_lbl = gtk4::Label::new(Some(tr("Primary", "主账户")));
+                        let primary_lbl = gtk4::Label::new(Some(tr("Primary")));
                         primary_lbl.add_css_class("caption-heading");
                         primary_lbl.add_css_class("fc-icon-accent");
                         primary_lbl.set_valign(gtk4::Align::Center);
@@ -1321,7 +1294,7 @@ fn build_accounts_page(
 
             // Native GNOME Settings-style bottom AdwButtonRow ("Add Account…")
             let add_row = adw::ButtonRow::builder()
-                .title(tr("Add Account…", "添加账户…"))
+                .title(tr("Add Account…"))
                 .start_icon_name("fc-add-symbolic")
                 .build();
             {
@@ -1379,23 +1352,19 @@ fn build_account_detail_subpage(
 
     // ---- 1. Priority & Alerts ----
     let alerts_group = adw::PreferencesGroup::builder()
-        .title(glib::markup_escape_text(tr(
-            "Priority & Alerts",
-            "优先级与提醒",
-        )))
+        .title(glib::markup_escape_text(tr("Priority & Alerts")))
         .build();
 
     if account.position > 0 {
         let primary_row = adw::ActionRow::builder()
-            .title(tr("Primary Account", "主账户"))
+            .title(tr("Primary Account"))
             .subtitle(tr(
                 "Place this account first in the sidebar and default ordering",
-                "将该账户置顶为默认主账户",
             ))
             .use_markup(false)
             .build();
         let promote_btn = gtk4::Button::builder()
-            .label(tr("Make Primary", "设为主账户"))
+            .label(tr("Make Primary"))
             .valign(gtk4::Align::Center)
             .build();
         let ctrl = controller.clone();
@@ -1419,7 +1388,7 @@ fn build_account_detail_subpage(
                         prow2.set_visible(false);
                         refresh_accts();
                         c2.notify_listeners();
-                        d2.add_toast(plain_toast(tr("Primary account updated", "已更新主账户")));
+                        d2.add_toast(plain_toast(tr("Primary account updated")));
                     }
                     Err(e) => {
                         btn2.set_sensitive(true);
@@ -1436,22 +1405,22 @@ fn build_account_detail_subpage(
     let policy_syncing = Rc::new(Cell::new(false));
 
     let badge_switch = adw::SwitchRow::builder()
-        .title(tr("Include in Unread Badge", "计入未读角标"))
+        .title(tr("Include in Unread Badge"))
         .active(policy.borrow().include_in_badge)
         .build();
     let os_switch = adw::SwitchRow::builder()
-        .title(tr("Desktop Alert Popups", "发送系统弹窗提醒"))
+        .title(tr("Desktop Alert Popups"))
         .active(policy.borrow().notify_os)
         .build();
 
     let urgency_opts = gtk4::StringList::new(&[
-        tr("Any Urgency", "所有级别"),
+        tr("Any Urgency"),
         i18n::urgency_label(Urgency::Normal),
         i18n::urgency_label(Urgency::High),
         i18n::urgency_label(Urgency::Urgent),
     ]);
     let urgency_row = adw::ComboRow::builder()
-        .title(tr("Minimum Alert Urgency", "最低提醒紧急度"))
+        .title(tr("Minimum Alert Urgency"))
         .model(&urgency_opts)
         .selected(urgency_to_index(policy.borrow().min_notify_urgency))
         .build();
@@ -1546,14 +1515,11 @@ fn build_account_detail_subpage(
 
     // ---- 2. Authentication & Scopes (.property rows) ----
     let auth_group = adw::PreferencesGroup::builder()
-        .title(glib::markup_escape_text(tr(
-            "Authentication & Scopes",
-            "认证与权限范围",
-        )))
+        .title(glib::markup_escape_text(tr("Authentication & Scopes")))
         .build();
 
     let host_row = adw::ActionRow::builder()
-        .title(tr("Host", "主机地址"))
+        .title(tr("Host"))
         .subtitle(account.display_hostname())
         .subtitle_selectable(true)
         .use_markup(false)
@@ -1562,7 +1528,7 @@ fn build_account_detail_subpage(
     auth_group.add(&host_row);
 
     let platform_row = adw::ActionRow::builder()
-        .title(tr("Platform", "平台"))
+        .title(tr("Platform"))
         .subtitle(i18n::platform_label(&account.platform))
         .subtitle_selectable(true)
         .use_markup(false)
@@ -1571,7 +1537,7 @@ fn build_account_detail_subpage(
     auth_group.add(&platform_row);
 
     let method_row = adw::ActionRow::builder()
-        .title(tr("Authentication Method", "认证方式"))
+        .title(tr("Authentication Method"))
         .subtitle(i18n::auth_method_label(account.method))
         .subtitle_selectable(true)
         .use_markup(false)
@@ -1590,12 +1556,11 @@ fn build_account_detail_subpage(
                     None
                 };
             (
-                format!(
-                    "{}: {}",
-                    tr("Missing required scopes", "缺少必要权限"),
-                    scope_status.missing_required.join(", ")
+                tr_fmt(
+                    tr("Missing required scopes: {scopes}"),
+                    &[("scopes", &scope_status.missing_required.join(", "))],
                 ),
-                tr("Missing Required", "缺少必要权限"),
+                tr("Missing Required"),
                 "fc-icon-error",
                 cmd,
             )
@@ -1607,26 +1572,25 @@ fn build_account_detail_subpage(
                     None
                 };
             (
-                format!(
-                    "{}: {}",
-                    tr("Recommended scope missing", "建议补充权限"),
-                    scope_status.missing_recommended.join(", ")
+                tr_fmt(
+                    tr("Recommended scope missing: {scopes}"),
+                    &[("scopes", &scope_status.missing_recommended.join(", "))],
                 ),
-                tr("Partial Scopes", "部分权限"),
+                tr("Partial Scopes"),
                 "fc-icon-warning",
                 cmd,
             )
         } else {
             let sub = if scope_status.granted.is_empty() {
-                tr("All required scopes verified", "所需权限均已验证").to_string()
+                tr("All required scopes verified").to_string()
             } else {
                 scope_status.granted.join(", ")
             };
-            (sub, tr("Healthy", "正常"), "fc-icon-success", None)
+            (sub, tr("Healthy"), "fc-icon-success", None)
         };
 
         let scope_row = adw::ActionRow::builder()
-            .title(tr("OAuth Scopes", "OAuth 权限范围"))
+            .title(tr("OAuth Scopes"))
             .subtitle(&status_sub)
             .subtitle_selectable(true)
             .use_markup(false)
@@ -1642,7 +1606,7 @@ fn build_account_detail_subpage(
 
         if let Some(cmd) = cli_cmd {
             let cmd_row = adw::ActionRow::builder()
-                .title(tr("Refresh CLI Scopes", "刷新 CLI 权限命令"))
+                .title(tr("Refresh CLI Scopes"))
                 .subtitle(cmd)
                 .subtitle_selectable(true)
                 .use_markup(false)
@@ -1651,14 +1615,14 @@ fn build_account_detail_subpage(
             cmd_row.add_css_class("fc-mono-value");
             let copy_btn = gtk4::Button::builder()
                 .icon_name("fc-copy-symbolic")
-                .tooltip_text(tr("Copy Command", "复制命令"))
+                .tooltip_text(tr("Copy Command"))
                 .valign(gtk4::Align::Center)
                 .build();
             copy_btn.add_css_class("flat");
             let dlg = dialog.clone();
             copy_btn.connect_clicked(move |btn| {
                 btn.clipboard().set_text(cmd);
-                dlg.add_toast(plain_toast(tr("Command copied", "命令已复制")));
+                dlg.add_toast(plain_toast(tr("Command copied")));
             });
             cmd_row.add_suffix(&copy_btn);
             auth_group.add(&cmd_row);
@@ -1668,18 +1632,12 @@ fn build_account_detail_subpage(
 
     // ---- 3. Quick Links & Maintenance ----
     let links_group = adw::PreferencesGroup::builder()
-        .title(glib::markup_escape_text(tr(
-            "Quick Links & Maintenance",
-            "快捷入口与维护",
-        )))
+        .title(glib::markup_escape_text(tr("Quick Links & Maintenance")))
         .build();
 
     let refresh_row = adw::ActionRow::builder()
-        .title(tr("Refresh Account Metadata", "刷新账户资料"))
-        .subtitle(tr(
-            "Re-verify handle, scopes, and platform version",
-            "重新验证用户名、权限与平台版本",
-        ))
+        .title(tr("Refresh Account Metadata"))
+        .subtitle(tr("Re-verify handle, scopes, and platform version"))
         .use_markup(false)
         .activatable(true)
         .build();
@@ -1703,10 +1661,7 @@ fn build_account_detail_subpage(
                     Ok(_) => {
                         refresh_accts();
                         c2.notify_listeners();
-                        d2.add_toast(plain_toast(tr(
-                            "Account metadata refreshed",
-                            "账户资料已更新",
-                        )));
+                        d2.add_toast(plain_toast(tr("Account metadata refreshed")));
                     }
                     Err(e) => d2.add_toast(plain_toast(e.message())),
                 },
@@ -1718,22 +1673,19 @@ fn build_account_detail_subpage(
     if let Ok(urls) = controller.engine().capabilities().web_urls(&account.id) {
         let mut shortcuts: Vec<(&str, String)> = Vec::new();
         if let Some(u) = urls.notifications {
-            shortcuts.push((
-                tr("Open Notifications Page", "打开网页通知页"),
-                u.to_string(),
-            ));
+            shortcuts.push((tr("Open Notifications Page"), u.to_string()));
         }
         if let Some(u) = urls.profile {
-            shortcuts.push((tr("Open Profile", "打开个人主页"), u.to_string()));
+            shortcuts.push((tr("Open Profile"), u.to_string()));
         }
         if let Some(u) = urls.pull_requests {
-            shortcuts.push((tr("Open Pull Requests", "打开拉取请求"), u.to_string()));
+            shortcuts.push((tr("Open Pull Requests"), u.to_string()));
         }
         if let Some(u) = urls.issues {
-            shortcuts.push((tr("Open Issues", "打开议题列表"), u.to_string()));
+            shortcuts.push((tr("Open Issues"), u.to_string()));
         }
         if let Some(u) = urls.pat_settings {
-            shortcuts.push((tr("Manage Access Tokens", "管理访问令牌"), u.to_string()));
+            shortcuts.push((tr("Manage Access Tokens"), u.to_string()));
         }
 
         for (label, url) in shortcuts {
@@ -1758,7 +1710,7 @@ fn build_account_detail_subpage(
     // ---- 4. Destructive Remove Account AdwButtonRow ----
     let danger_group = adw::PreferencesGroup::new();
     let remove_row = adw::ButtonRow::builder()
-        .title(tr("Remove Account…", "移除账户…"))
+        .title(tr("Remove Account…"))
         .build();
     remove_row.add_css_class("destructive-action");
     {
@@ -1768,18 +1720,12 @@ fn build_account_detail_subpage(
         let dlg = dialog;
         let on_changed = on_accounts_changed;
         remove_row.connect_activated(move |_| {
-            let body = match i18n::current_language() {
-                Language::ZhHans => format!("将清除以下账户的凭证和本地通知缓存：{handle}。"),
-                _ => format!(
-                    "Stored credentials and cached notifications will be removed for {handle}."
-                ),
-            };
-            let confirm =
-                adw::AlertDialog::new(Some(tr("Remove Account?", "确认移除账户？")), Some(&body));
-            confirm.add_responses(&[
-                ("cancel", tr("Cancel", "取消")),
-                ("remove", tr("Remove Account", "移除账户")),
-            ]);
+            let body = tr_fmt(
+                tr("Stored credentials and cached notifications will be removed for {account}."),
+                &[("account", &handle)],
+            );
+            let confirm = adw::AlertDialog::new(Some(tr("Remove Account?")), Some(&body));
+            confirm.add_responses(&[("cancel", tr("Cancel")), ("remove", tr("Remove Account"))]);
             confirm.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
             confirm.set_default_response(Some("cancel"));
             confirm.set_close_response("cancel");
@@ -1801,7 +1747,7 @@ fn build_account_detail_subpage(
                                 d3.pop_subpage();
                                 refresh_accts();
                                 c3.notify_listeners();
-                                d3.add_toast(plain_toast(tr("Account removed", "账户已移除")));
+                                d3.add_toast(plain_toast(tr("Account removed")));
                             }
                             Err(err) => d3.add_toast(plain_toast(err.message())),
                         },
@@ -1881,7 +1827,7 @@ fn build_advanced_page(
 ) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::builder()
         .name("advanced")
-        .title(tr("Advanced", "高级"))
+        .title(tr("Advanced"))
         .icon_name("fc-sliders-symbolic")
         .build();
 
@@ -1890,12 +1836,12 @@ fn build_advanced_page(
 
     // ---- Configuration (.property rows) ----
     let cfg_group = adw::PreferencesGroup::builder()
-        .title(tr("Configuration", "配置"))
+        .title(tr("Configuration"))
         .build();
 
     let cfg_path = controller.engine().config().path().display().to_string();
     let path_row = adw::ActionRow::builder()
-        .title(tr("Config File", "配置文件路径"))
+        .title(tr("Config File"))
         .subtitle(&cfg_path)
         .subtitle_selectable(true)
         .use_markup(false)
@@ -1904,7 +1850,7 @@ fn build_advanced_page(
     path_row.add_css_class("fc-mono-value");
     let copy_path_btn = gtk4::Button::builder()
         .icon_name("fc-copy-symbolic")
-        .tooltip_text(tr("Copy Path", "复制路径"))
+        .tooltip_text(tr("Copy Path"))
         .valign(gtk4::Align::Center)
         .build();
     copy_path_btn.add_css_class("flat");
@@ -1913,7 +1859,7 @@ fn build_advanced_page(
         let dlg = dialog.clone();
         copy_path_btn.connect_clicked(move |btn| {
             btn.clipboard().set_text(&p);
-            dlg.add_toast(plain_toast(tr("Config path copied", "配置路径已复制")));
+            dlg.add_toast(plain_toast(tr("Config path copied")));
         });
     }
     path_row.add_suffix(&copy_path_btn);
@@ -1921,16 +1867,13 @@ fn build_advanced_page(
 
     let check = controller.engine().config().check_strict();
     let health_row = adw::ActionRow::builder()
-        .title(tr("Schema Status", "配置结构校验"))
+        .title(tr("Schema Status"))
         .subtitle(
             check
                 .error
                 .as_deref()
                 .or(check.detail.as_deref())
-                .unwrap_or(tr(
-                    "Schema and keys validated cleanly",
-                    "配置结构与字段全部校验通过",
-                )),
+                .unwrap_or(tr("Schema and keys validated cleanly")),
         )
         .subtitle_selectable(true)
         .use_markup(false)
@@ -1938,9 +1881,9 @@ fn build_advanced_page(
     health_row.add_css_class("property");
 
     let status_lbl = gtk4::Label::new(Some(if check.valid {
-        tr("Valid", "正常")
+        tr("Valid")
     } else {
-        tr("Invalid", "异常")
+        tr("Invalid")
     }));
     status_lbl.add_css_class("caption-heading");
     status_lbl.add_css_class(if check.valid {
@@ -1953,7 +1896,7 @@ fn build_advanced_page(
 
     let recheck_btn = gtk4::Button::builder()
         .icon_name("fc-refresh-symbolic")
-        .tooltip_text(tr("Run Strict Check", "重新校验"))
+        .tooltip_text(tr("Run Strict Check"))
         .valign(gtk4::Align::Center)
         .build();
     recheck_btn.add_css_class("flat");
@@ -1968,15 +1911,12 @@ fn build_advanced_page(
                     .error
                     .as_deref()
                     .or(report.detail.as_deref())
-                    .unwrap_or(tr(
-                        "Schema and keys validated cleanly",
-                        "配置结构与字段全部校验通过",
-                    )),
+                    .unwrap_or(tr("Schema and keys validated cleanly")),
             );
             lbl.set_text(if report.valid {
-                tr("Valid", "正常")
+                tr("Valid")
             } else {
-                tr("Invalid", "异常")
+                tr("Invalid")
             });
             lbl.remove_css_class("fc-icon-success");
             lbl.remove_css_class("fc-icon-error");
@@ -1991,7 +1931,7 @@ fn build_advanced_page(
     cfg_group.add(&health_row);
 
     let creds_row = adw::ActionRow::builder()
-        .title(tr("Credential Backend", "凭证存储后端"))
+        .title(tr("Credential Backend"))
         .subtitle(controller.engine().credential_backend_name())
         .subtitle_selectable(true)
         .use_markup(false)
@@ -2000,10 +1940,9 @@ fn build_advanced_page(
     cfg_group.add(&creds_row);
 
     let import_row = adw::ActionRow::builder()
-        .title(tr("Import from Gitify…", "从 Gitify 导入…"))
+        .title(tr("Import from Gitify…"))
         .subtitle(tr(
             "Imports preferences and filters from a Gitify config.json without reading tokens",
-            "导入 Gitify config.json 中的设置与筛选器（自动忽略凭据）",
         ))
         .use_markup(false)
         .activatable(true)
@@ -2017,7 +1956,7 @@ fn build_advanced_page(
         let rebuild = Rc::clone(&on_rebuild);
         import_row.connect_activated(move |row| {
             let file_dialog = gtk4::FileDialog::builder()
-                .title(tr("Select Gitify config.json", "选择 Gitify config.json"))
+                .title(tr("Select Gitify config.json"))
                 .build();
             let filter = gtk4::FileFilter::new();
             filter.add_mime_type("application/json");
@@ -2041,14 +1980,17 @@ fn build_advanced_page(
                             c2.notify_listeners();
                             rebuild2();
                             let msg = if warnings.is_empty() {
-                                tr("Gitify configuration imported", "Gitify 配置导入成功")
-                                    .to_string()
+                                tr("Gitify configuration imported").to_string()
                             } else {
-                                format!(
-                                    "{} ({} {})",
-                                    tr("Gitify configuration imported", "Gitify 配置导入成功"),
-                                    warnings.len(),
-                                    tr("warnings", "条提示")
+                                let count = warnings.len() as u64;
+                                let count_str = count.to_string();
+                                tr_fmt(
+                                    trn(
+                                        "Gitify configuration imported ({n} warning)",
+                                        "Gitify configuration imported ({n} warnings)",
+                                        count,
+                                    ),
+                                    &[("n", &count_str)],
                                 )
                             };
                             d2.add_toast(plain_toast(&msg));
@@ -2064,23 +2006,21 @@ fn build_advanced_page(
 
     // ---- 3-Level Reset ----
     let reset_group = adw::PreferencesGroup::builder()
-        .title(tr("Reset", "重置"))
+        .title(tr("Reset"))
         .description(tr(
             "Three-level reset lets you restore defaults without losing connected accounts",
-            "三级重置支持在不丢失已连接账户的情况下恢复默认配置",
         ))
         .build();
 
     let reset_l1 = adw::ActionRow::builder()
-        .title(tr("Reset Settings", "重置偏好设置"))
+        .title(tr("Reset Settings"))
         .subtitle(tr(
             "Restore default preferences while keeping language, filters, and accounts",
-            "恢复默认设置，保留语言、筛选器和已连接账户",
         ))
         .use_markup(false)
         .build();
     let l1_btn = gtk4::Button::builder()
-        .label(tr("Reset", "重置"))
+        .label(trc("action", "Reset"))
         .valign(gtk4::Align::Center)
         .build();
     {
@@ -2092,10 +2032,7 @@ fn build_advanced_page(
                 apply_config_side_effects(&ctrl, &cfg);
                 ctrl.notify_listeners();
                 rebuild();
-                dlg.add_toast(plain_toast(tr(
-                    "Settings reset to defaults",
-                    "偏好设置已重置",
-                )));
+                dlg.add_toast(plain_toast(tr("Settings reset to defaults")));
             }
             Err(e) => dlg.add_toast(plain_toast(e.message())),
         });
@@ -2104,15 +2041,14 @@ fn build_advanced_page(
     reset_group.add(&reset_l1);
 
     let reset_l2 = adw::ActionRow::builder()
-        .title(tr("Reset Filters & Configuration", "重置筛选器与配置文件"))
+        .title(tr("Reset Filters & Configuration"))
         .subtitle(tr(
             "Reset config.json including filters and language while keeping connected accounts",
-            "重置 config.json（包含筛选器和语言），保留已连接账户",
         ))
         .use_markup(false)
         .build();
     let l2_btn = gtk4::Button::builder()
-        .label(tr("Reset File…", "重置文件…"))
+        .label(tr("Reset File…"))
         .valign(gtk4::Align::Center)
         .build();
     {
@@ -2121,18 +2057,12 @@ fn build_advanced_page(
         let rebuild = on_rebuild;
         l2_btn.connect_clicked(move |_| {
             let alert = adw::AlertDialog::new(
-                Some(tr(
-                    "Reset Filters & Configuration?",
-                    "确认重置筛选器与配置文件？",
-                )),
-                Some(tr(
-                    "This will reset config.json, including your filter tokens, theme, and language preferences. Connected accounts will be kept.",
-                    "此操作将重置 config.json（包含筛选词条、外观与语言偏好），但会保留已连接账户。",
-                )),
+                Some(tr("Reset Filters & Configuration?")),
+                Some(tr("This will reset config.json, including your filter tokens, theme, and language preferences. Connected accounts will be kept.")),
             );
             alert.add_responses(&[
-                ("cancel", tr("Cancel", "取消")),
-                ("reset", tr("Reset File", "重置文件")),
+                ("cancel", tr("Cancel")),
+                ("reset", tr("Reset File")),
             ]);
             alert.set_response_appearance("reset", adw::ResponseAppearance::Destructive);
             alert.set_default_response(Some("cancel"));
@@ -2148,10 +2078,7 @@ fn build_advanced_page(
                             apply_config_side_effects(&c2, &cfg);
                             c2.notify_listeners();
                             rebuild2();
-                            d2.add_toast(plain_toast(tr(
-                                "Configuration file reset",
-                                "配置文件已重置",
-                            )));
+                            d2.add_toast(plain_toast(tr("Configuration file reset")));
                         }
                         Err(e) => d2.add_toast(plain_toast(e.message())),
                     }
@@ -2166,7 +2093,7 @@ fn build_advanced_page(
     // Level 3: Destructive `adw::ButtonRow` ("Reset Everything…") opening confirmation `adw::AlertDialog`
     let full_reset_group = adw::PreferencesGroup::new();
     let reset_l3 = adw::ButtonRow::builder()
-        .title(tr("Reset Everything…", "完全重置…"))
+        .title(tr("Reset Everything…"))
         .build();
     reset_l3.add_css_class("destructive-action");
     {
@@ -2174,15 +2101,12 @@ fn build_advanced_page(
         let dlg = dialog;
         reset_l3.connect_activated(move |_| {
             let alert = adw::AlertDialog::new(
-                Some(tr("Reset Everything?", "确认完全重置？")),
-                Some(tr(
-                    "This will sign out all enrolled accounts, remove all stored tokens from your keyring, wipe the local notification database, and restore factory configuration. This cannot be undone.",
-                    "此操作将注销所有已连接账户、删除密钥环中的令牌、清空本地通知数据库并恢复出厂配置，且无法撤销。",
-                )),
+                Some(tr("Reset Everything?")),
+                Some(tr("This will sign out all enrolled accounts, remove all stored tokens from your keyring, wipe the local notification database, and restore factory configuration. This cannot be undone.")),
             );
             alert.add_responses(&[
-                ("cancel", tr("Cancel", "取消")),
-                ("reset", tr("Reset Everything", "完全重置")),
+                ("cancel", tr("Cancel")),
+                ("reset", tr("Reset Everything")),
             ]);
             alert.set_response_appearance("reset", adw::ResponseAppearance::Destructive);
             alert.set_default_response(Some("cancel"));
@@ -2203,7 +2127,7 @@ fn build_advanced_page(
                                 apply_config_side_effects(&c3, &cfg);
                                 c3.reset_ui_state();
                                 d3.close();
-                                c3.show_toast(tr("ForgeCue fully reset", "ForgeCue 已完全重置"));
+                                c3.show_toast(tr("ForgeCue fully reset"));
                             }
                             Err(err) => d3.add_toast(plain_toast(err.message())),
                         },
@@ -2227,7 +2151,7 @@ fn build_updates_group(
     let self_update_supported = install_source.supports_self_update();
 
     let updates_group = adw::PreferencesGroup::builder()
-        .title(tr("Updates", "软件更新"))
+        .title(tr("Updates"))
         .build();
 
     // 1. Update Policy ComboRow (`Default` / `Automatically` / `Never`)
@@ -2236,22 +2160,15 @@ fn build_updates_group(
         AutomaticUpdates::Enabled,
         AutomaticUpdates::Disabled,
     ];
-    let policy_items = gtk4::StringList::new(&[
-        tr("Default", "默认"),
-        tr("Automatically", "自动下载"),
-        tr("Never", "从不"),
-    ]);
+    let policy_items = gtk4::StringList::new(&[tr("Default"), tr("Automatically"), tr("Never")]);
     let initial_policy_idx = match cfg.platform.automatic_updates {
         AutomaticUpdates::Enabled => 1,
         AutomaticUpdates::Disabled => 2,
         _ => 0,
     };
     let policy_row = adw::ComboRow::builder()
-        .title(tr("Automatic Updates", "自动更新策略"))
-        .subtitle(tr(
-            "Choose how ForgeCue checks for AppImage updates",
-            "选择 ForgeCue 检查 AppImage 更新的方式",
-        ))
+        .title(tr("Automatic Updates"))
+        .subtitle(tr("Choose how ForgeCue checks for AppImage updates"))
         .model(&policy_items)
         .selected(initial_policy_idx)
         .build();
@@ -2289,10 +2206,9 @@ fn build_updates_group(
 
     // 2. Show Update Notifications SwitchRow
     let notif_row = adw::SwitchRow::builder()
-        .title(tr("Show Update Notifications", "显示更新通知"))
+        .title(tr("Show Update Notifications"))
         .subtitle(tr(
             "Notify when a new ForgeCue release is available or ready to apply",
-            "当发现新版本或更新已下载就绪时发送提示",
         ))
         .active(cfg.platform.show_update_notifications)
         .build();
@@ -2319,9 +2235,9 @@ fn build_updates_group(
     } else if let Some(ref upd) = cached {
         let tag = updater::format_version_tag(&upd.info.TargetFullRelease.Version);
         if upd.downloaded {
-            format!("{} {tag}", tr("Update ready to apply:", "更新已下载就绪："))
+            tr_fmt(tr("Update ready to apply: {version}"), &[("version", &tag)])
         } else {
-            format!("{} {tag}", tr("Update available:", "发现新版本："))
+            tr_fmt(tr("Update available: {version}"), &[("version", &tag)])
         }
     } else {
         install_source.description().to_string()
@@ -2335,9 +2251,9 @@ fn build_updates_group(
 
     let action_btn = gtk4::Button::builder()
         .label(if has_pending_update.get() {
-            tr("Download & Restart", "下载并重启更新")
+            tr("Download & Restart")
         } else {
-            tr("Check for Updates", "检查更新")
+            tr("Check for Updates")
         })
         .valign(gtk4::Align::Center)
         .sensitive(self_update_supported)
@@ -2356,9 +2272,9 @@ fn build_updates_group(
             btn.set_sensitive(false);
 
             if pending_flag.get() {
-                btn.set_label(tr("Downloading…", "正在下载…"));
+                btn.set_label(tr("Downloading…"));
                 if let Some(row) = row_weak.upgrade() {
-                    row.set_subtitle(tr("Downloading update…", "正在下载更新…"));
+                    row.set_subtitle(tr("Downloading update…"));
                 }
 
                 let row_prog = row_weak.clone();
@@ -2371,20 +2287,18 @@ fn build_updates_group(
                     move |pct| {
                         if let Some(row) = row_prog.upgrade() {
                             if pct >= 100 {
-                                row.set_subtitle(tr(
-                                    "Restarting to apply update…",
-                                    "正在重启以应用更新…",
-                                ));
+                                row.set_subtitle(tr("Restarting to apply update…"));
                             } else {
-                                row.set_subtitle(&format!(
-                                    "{} {pct}%",
-                                    tr("Downloading update…", "正在下载更新…")
+                                let pct_str = pct.to_string();
+                                row.set_subtitle(&tr_fmt(
+                                    tr("Downloading update… {percent}%"),
+                                    &[("percent", &pct_str)],
                                 ));
                             }
                         }
                         if let Some(b) = btn_prog.upgrade() {
                             if pct >= 100 {
-                                b.set_label(tr("Restarting…", "正在重启…"));
+                                b.set_label(tr("Restarting…"));
                             } else {
                                 b.set_label(&format!("{pct}%"));
                             }
@@ -2395,7 +2309,7 @@ fn build_updates_group(
                             row.set_subtitle(&err);
                         }
                         if let Some(b) = btn_err.upgrade() {
-                            b.set_label(tr("Download & Restart", "下载并重启更新"));
+                            b.set_label(tr("Download & Restart"));
                             b.set_sensitive(true);
                         }
                         if let Some(dlg) = dlg_err.upgrade() {
@@ -2404,9 +2318,9 @@ fn build_updates_group(
                     },
                 );
             } else {
-                btn.set_label(tr("Checking…", "正在检查…"));
+                btn.set_label(tr("Checking…"));
                 if let Some(row) = row_weak.upgrade() {
-                    row.set_subtitle(tr("Checking for updates…", "正在检查更新…"));
+                    row.set_subtitle(tr("Checking for updates…"));
                 }
 
                 let row_done = row_weak.clone();
@@ -2418,12 +2332,12 @@ fn build_updates_group(
                     Ok(Some(version)) => {
                         let tag = updater::format_version_tag(&version);
                         pending_done.set(true);
-                        let msg = format!("{} {tag}", tr("Update available:", "发现新版本："));
+                        let msg = tr_fmt(tr("Update available: {version}"), &[("version", &tag)]);
                         if let Some(row) = row_done.upgrade() {
                             row.set_subtitle(&msg);
                         }
                         if let Some(b) = btn_done.upgrade() {
-                            b.set_label(tr("Download & Restart", "下载并重启更新"));
+                            b.set_label(tr("Download & Restart"));
                             b.add_css_class("suggested-action");
                             b.set_sensitive(true);
                         }
@@ -2433,12 +2347,12 @@ fn build_updates_group(
                     }
                     Ok(None) => {
                         pending_done.set(false);
-                        let msg = tr("You are running the latest version", "当前已是最新版本");
+                        let msg = tr("You are running the latest version");
                         if let Some(row) = row_done.upgrade() {
                             row.set_subtitle(msg);
                         }
                         if let Some(b) = btn_done.upgrade() {
-                            b.set_label(tr("Check for Updates", "检查更新"));
+                            b.set_label(tr("Check for Updates"));
                             b.remove_css_class("suggested-action");
                             b.set_sensitive(true);
                         }
@@ -2451,7 +2365,7 @@ fn build_updates_group(
                             row.set_subtitle(&err);
                         }
                         if let Some(b) = btn_done.upgrade() {
-                            b.set_label(tr("Check for Updates", "检查更新"));
+                            b.set_label(tr("Check for Updates"));
                             b.set_sensitive(true);
                         }
                         if let Some(dlg) = dlg_done.upgrade() {
@@ -2468,6 +2382,19 @@ fn build_updates_group(
     updates_group
 }
 
+fn language_to_combo_index(lang: Option<Language>) -> u32 {
+    lang.and_then(|target| Language::ALL.iter().position(|&l| l == target))
+        .map_or(0, |idx| (idx + 1) as u32)
+}
+
+fn combo_index_to_language(idx: u32) -> Option<Language> {
+    if idx == 0 {
+        None
+    } else {
+        Language::ALL.get((idx - 1) as usize).copied()
+    }
+}
+
 fn apply_config_side_effects(ctrl: &AppController, cfg: &ForgeCueConfig) {
     i18n::set_language(cfg.ui.language);
     if !ctrl.is_demo_mode() {
@@ -2479,6 +2406,20 @@ fn apply_config_side_effects(ctrl: &AppController, cfg: &ForgeCueConfig) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn language_combo_index_roundtrip_covers_all_twelve_languages() {
+        assert_eq!(language_to_combo_index(None), 0);
+        assert_eq!(combo_index_to_language(0), None);
+        assert_eq!(Language::ALL.len(), 12);
+
+        for (pos, &lang) in Language::ALL.iter().enumerate() {
+            let expected_idx = (pos + 1) as u32;
+            assert_eq!(language_to_combo_index(Some(lang)), expected_idx);
+            assert_eq!(combo_index_to_language(expected_idx), Some(lang));
+        }
+        assert_eq!(combo_index_to_language(999), None);
+    }
 
     #[test]
     fn urgency_index_roundtrip_is_consistent() {

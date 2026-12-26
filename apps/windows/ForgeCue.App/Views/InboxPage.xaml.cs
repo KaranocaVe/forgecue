@@ -317,7 +317,7 @@ public sealed partial class InboxPage : Page
             ? loc.Get("Empty_NoAccountsDetail")
             : loc.Get("Empty_SelectNotification");
 
-        DetailCtxLabelColumn.Width = new GridLength(loc.IsChinese ? 108.0 : 148.0);
+        DetailCtxLabelColumn.Width = new GridLength(loc.IsCompactScript ? 116.0 : 168.0);
         DetailCtxRepoLabel.Text = loc.Get("Detail_Ctx_Repository");
         DetailCtxAccountLabel.Text = loc.Get("Detail_Ctx_Account");
         DetailCtxReasonLabel.Text = loc.Get("Detail_Ctx_Reason");
@@ -643,8 +643,8 @@ public sealed partial class InboxPage : Page
         }
 
         // 8. Always-On Details & Thread Context Specification Table
-        bool isChinese = loc.IsChinese;
-        DetailCtxLabelColumn.Width = new GridLength(isChinese ? 108.0 : 148.0);
+        bool isCompactScript = loc.IsCompactScript;
+        DetailCtxLabelColumn.Width = new GridLength(isCompactScript ? 116.0 : 168.0);
         var fields = new List<IssueFieldViewModel>(item.IssueFields);
         if (!string.IsNullOrWhiteSpace(item.Model.IssueStatusName))
         {
@@ -652,7 +652,7 @@ public sealed partial class InboxPage : Page
             {
                 Name = loc.Get("Detail_Field_Status"),
                 Value = item.Model.IssueStatusName,
-            }, isChinese));
+            }, isCompactScript));
         }
         if (!string.IsNullOrWhiteSpace(item.Model.MilestoneTitle))
         {
@@ -660,7 +660,7 @@ public sealed partial class InboxPage : Page
             {
                 Name = loc.Get("Detail_Field_Milestone"),
                 Value = item.Model.MilestoneTitle,
-            }, isChinese));
+            }, isCompactScript));
         }
         if (!string.IsNullOrWhiteSpace(item.Model.IssueTypeName))
         {
@@ -668,7 +668,7 @@ public sealed partial class InboxPage : Page
             {
                 Name = loc.Get("Detail_Field_Type"),
                 Value = item.Model.IssueTypeName,
-            }, isChinese));
+            }, isCompactScript));
         }
         if (item.Model.LinkedIssuesCount > 0)
         {
@@ -676,7 +676,7 @@ public sealed partial class InboxPage : Page
             {
                 Name = loc.Get("Detail_Field_LinkedIssues"),
                 Value = loc.Format("Detail_LinkedIssuesFormat", item.Model.LinkedIssuesCount),
-            }, isChinese));
+            }, isCompactScript));
         }
 
         bool showIssueFields = fields.Count > 0 || item.HasSubIssues;

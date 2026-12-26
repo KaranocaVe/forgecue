@@ -816,7 +816,7 @@ public struct MenuBarInboxView: View {
         if count == 1, let acct = store.snapshot.accounts.first {
             return (.green, PresentationMapping.displayAccountHandle(acct))
         }
-        return (.green, L10n.f("status.accounts_count", language: lang, count))
+        return (.green, L10n.plural("status.accounts_count", count: count, language: lang))
     }
 
     // MARK: - Search & Keyboard Navigation Helpers

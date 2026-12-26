@@ -78,6 +78,10 @@ install -Dm644 share/knotifications6/forgecue.notifyrc \
   %{buildroot}%{_datadir}/knotifications6/forgecue.notifyrc
 install -Dm644 share/icons/hicolor/scalable/apps/org.forgecue.kde.svg \
   %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/org.forgecue.kde.svg
+if [ -d share/locale ]; then
+  mkdir -p %{buildroot}%{_datadir}/locale
+  cp -a share/locale/. %{buildroot}%{_datadir}/locale/
+fi
 
 %files -f cabi.files
 %license LICENSE THIRD_PARTY_NOTICES.md
@@ -87,6 +91,7 @@ install -Dm644 share/icons/hicolor/scalable/apps/org.forgecue.kde.svg \
 %dir %{_datadir}/knotifications6
 %{_datadir}/knotifications6/forgecue.notifyrc
 %{_datadir}/icons/hicolor/scalable/apps/org.forgecue.kde.svg
+%{_datadir}/locale/*/LC_MESSAGES/forgecue-kde.mo
 
 %changelog
 * Sat Dec 26 2026 ForgeCue Contributors <forgecue-packages@users.noreply.github.com> - 0.6.1-1

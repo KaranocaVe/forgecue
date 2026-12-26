@@ -5,4 +5,7 @@ contact_links:
     about: Report security vulnerabilities privately via GitHub Security Advisories — never use public issues.
   - name: Documentation & Troubleshooting
     url: https://github.com/KaranocaVe/forgecue/blob/main/SUPPORT.md
-    about: Read setup guides, CLI diagnostics, and architecture docs before opening an issue.
+    about: Read setup guides, CLI diagnostics, and troubleshooting notes before opening an issue.
+  - name: Downloads & Release Notes
+    url: https://github.com/KaranocaVe/forgecue/releases
+    about: Check the latest release notes and platform installers for macOS, Windows 11, Linux, and CLI.

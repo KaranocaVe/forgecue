@@ -30,6 +30,11 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    ignore:
+      # Keep single zbus 4.x aligned with forgecue-platform's keyring/oo7 D-Bus stack;
+      # zbus 6.x splits proxy behind a separate feature and would duplicate both major versions.
+      - dependency-name: "zbus"
+        update-types: ["version-update:semver-major"]
     labels:
       - "dependencies"
       - "rust"
@@ -67,6 +72,9 @@ updates:
       github-actions-updates:
         patterns:
           - "*"
+    ignore:
+      # dtolnay/rust-toolchain@1.89.0 pins our declared MSRV, not a GitHub Action release tag.
+      - dependency-name: "dtolnay/rust-toolchain"
     labels:
       - "dependencies"
       - "ci"

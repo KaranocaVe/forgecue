@@ -95,7 +95,9 @@ Rectangle {
                     ? I18n.strings.statusSyncedAt.replace("%1", Core.lastSyncRelativeTime)
                     : I18n.strings.statusSynced
                 parts.push(syncPart)
-                parts.push(I18n.strings.statusSourcesFmt.replace("%1", String(Core.accounts.count)))
+                parts.push(I18n.language.length > 0
+                    ? I18n.trPlural("%1 source", "%1 sources", Core.accounts.count)
+                    : "")
                 parts.push(I18n.strings.statusUnreadFmt.replace("%1", String(Core.unreadCount)))
                 return parts.join(" · ")
             }

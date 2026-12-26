@@ -10,7 +10,7 @@
 
 `apps/macos/` is a pure **SwiftUI** macOS application (`@main struct ForgeCueApp: App`) modeled directly after Apple's first-party macOS 26/27 apps (Mail, Finder, System Settings) and Apple's Human Interface Guidelines (`designing-for-macos`, `liquid-glass`, `sidebars`, `toolbars`, `popovers`, `settings`, `lists-and-tables`, `dark-mode`, `accessibility`), powered in-process by `ForgeCueFFI.xcframework` (`bindings/swift`).
 
-- **Zero duplicated business logic:** Swift owns presentation, native SwiftUI scenes & commands, `UNUserNotificationCenter` delivery, `SMAppService` Launch at Login, `NWPathMonitor`, `NSWorkspace` sleep/wake hooks, sound playback, global hotkey registration, and `Localizable.xcstrings` localization (`en` + `zh-Hans`).
+- **Zero duplicated business logic:** Swift owns presentation, native SwiftUI scenes & commands, `UNUserNotificationCenter` delivery, `SMAppService` Launch at Login, `NWPathMonitor`, `NSWorkspace` sleep/wake hooks, sound playback, global hotkey registration, and `Localizable.xcstrings` localization across all 12 supported languages (delegating language metadata & locale matching to `ForgeCueFFI`).
 - **Core owns all state:** `AppStore` (`@Observable @MainActor`) subscribes to `FfiEngine` via `FfiEventObserver` and reacts to revisioned `FfiStateEvent` callbacks without polling.
 
 ### Three Pure SwiftUI Scenes (`ForgeCueApp.swift`)

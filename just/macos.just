@@ -130,6 +130,17 @@ test-ffi-swift:
 test-macos:
     #!/usr/bin/env bash
     set -euo pipefail
+    shopt -s nullglob
+    if ! xcodebuild -version >/dev/null 2>&1; then
+      if [[ -d "/Applications/Xcode.app/Contents/Developer" ]]; then
+        export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
+      else
+        XCODE_CANDIDATES=(/Applications/Xcode*.app/Contents/Developer)
+        if (( ${#XCODE_CANDIDATES[@]} > 0 )); then
+          export DEVELOPER_DIR="${XCODE_CANDIDATES[${#XCODE_CANDIDATES[@]}-1]}"
+        fi
+      fi
+    fi
     if [[ ! -d bindings/swift/Frameworks/ForgeCueFFI.xcframework ]]; then
       "{{just_executable()}}" swift-bindings debug 0
     fi
@@ -249,6 +260,12 @@ build-macos profile=env("FORGECUE_BUILD_PROFILE", "release") universal=env("FORG
       exit 1
     fi
 
+    # Create top-level <lang>.lproj directories so AppKit standard macOS menus and dialogs localize natively.
+    MACOS_LOCALIZATIONS=(en zh-Hans zh-Hant ja ko de fr es pt-BR ru it pl)
+    for lang in "${MACOS_LOCALIZATIONS[@]}"; do
+      mkdir -p "$APP_BUNDLE/Contents/Resources/${lang}.lproj"
+    done
+
     ICON_COMPOSER_SRC="$ROOT_DIR/apps/macos/Assets/AppIcon.icon"
     XCASSETS_SRC="$ROOT_DIR/apps/macos/Assets/Assets.xcassets"
     TMP_ICON_PLIST="$TMP_WORK/icon.plist"
@@ -304,6 +321,16 @@ build-macos profile=env("FORGECUE_BUILD_PROFILE", "release") universal=env("FORG
         <array>
             <string>en</string>
             <string>zh-Hans</string>
+            <string>zh-Hant</string>
+            <string>ja</string>
+            <string>ko</string>
+            <string>de</string>
+            <string>fr</string>
+            <string>es</string>
+            <string>pt-BR</string>
+            <string>ru</string>
+            <string>it</string>
+            <string>pl</string>
         </array>
         <key>CFBundleDisplayName</key>
         <string>ForgeCue</string>
@@ -406,8 +433,10 @@ verify-macos app="dist/ForgeCue.app" verify_dmg="0":
     test -d "$APP/Contents/Resources/ForgeCueMacOS_ForgeCueAppCore.bundle"
 
     LOC_XML="$(plutil -extract CFBundleLocalizations xml1 -o - "$PLIST")"
-    grep -Fq '<string>en</string>' <<< "$LOC_XML"
-    grep -Fq '<string>zh-Hans</string>' <<< "$LOC_XML"
+    for lang in en zh-Hans zh-Hant ja ko de fr es pt-BR ru it pl; do
+      grep -Fq "<string>${lang}</string>" <<< "$LOC_XML"
+      test -d "$APP/Contents/Resources/${lang}.lproj"
+    done
 
     if strings "$APP/Contents/MacOS/ForgeCue" | grep -Fq 'could not load resource bundle'; then
       echo "error: binary embeds SwiftPM resource_bundle_accessor (crashes outside build dir)" >&2
@@ -421,6 +450,7 @@ verify-macos app="dist/ForgeCue.app" verify_dmg="0":
       trap 'hdiutil detach "$MOUNT_DIR" -force >/dev/null 2>&1 || true; rm -rf "$MOUNT_DIR"' EXIT
       hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MOUNT_DIR"
       test -d "$MOUNT_DIR/ForgeCue.app"
+      test -L "$MOUNT_DIR/Applications"
       codesign --verify --deep --strict "$MOUNT_DIR/ForgeCue.app"
       hdiutil detach "$MOUNT_DIR"
     fi

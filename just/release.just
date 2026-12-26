@@ -152,7 +152,6 @@ build-apt-repo debs output existing="" keep_versions="3" base_url="https://karan
     URIs: ${BASE_URL%/}
     Suites: ${SUITE}
     Components: ${COMPONENT}
-    Architectures: ${ARCHITECTURES[*]}
     Signed-By: /usr/share/keyrings/forgecue-archive-keyring.gpg
     EOF
 
@@ -483,6 +482,9 @@ release-package-cli target tag deb_arch="":
     set -euo pipefail
     JUST_BIN="{{just_executable()}}"
     mkdir -p dist-cli
+    if [[ "$(uname -s)" == "Darwin" ]] && command -v codesign >/dev/null 2>&1; then
+      codesign --force --sign - "target/{{target}}/release/forgecue"
+    fi
     tar -czf "dist-cli/forgecue-{{tag}}-{{target}}.tar.gz" \
       -C "target/{{target}}/release" "forgecue" \
       -C "$PWD" LICENSE THIRD_PARTY_NOTICES.md
@@ -497,6 +499,7 @@ release-package-cli target tag deb_arch="":
 # Package release CLI archive (Windows)
 [group('release')]
 [windows]
+[extension('.ps1')]
 [private]
 release-package-cli target tag deb_arch="":
     #!/usr/bin/env pwsh
@@ -735,8 +738,8 @@ release-sync-lockfiles:
     rm -rf pr-repo
     git clone --depth=1 --branch "$PR_BRANCH" "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" pr-repo
     cd pr-repo
-    cargo update --workspace --offline
-    cargo update --workspace --offline --manifest-path apps/linux-gnome/Cargo.toml
+    cargo update --workspace
+    cargo update --workspace --manifest-path apps/linux-gnome/Cargo.toml
     if git diff --quiet Cargo.lock apps/linux-gnome/Cargo.lock; then
       echo "Cargo.lock files are already in sync."
       exit 0

@@ -15,12 +15,12 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::{Rc, Weak};
 
-use forgecue::{AccountId, ContainerKind, ContainerSummary, InboxCategory, Language};
+use forgecue::{AccountId, ContainerKind, ContainerSummary, InboxCategory};
 use gtk4::gio;
 use gtk4::prelude::*;
 use libadwaita as adw;
 
-use crate::i18n::{self, tr};
+use crate::i18n::{self, tr, tr_fmt, trn};
 use crate::icons;
 use crate::state::{AppController, NavSelection};
 use crate::views::clean_container_label;
@@ -57,7 +57,7 @@ impl SidebarView {
         let menu = build_primary_menu();
         let menu_btn = gtk4::MenuButton::builder()
             .icon_name("fc-menu-symbolic")
-            .tooltip_text(tr("Main Menu", "主菜单"))
+            .tooltip_text(tr("Main Menu"))
             .menu_model(&menu)
             .primary(true)
             .build();
@@ -134,7 +134,7 @@ impl SidebarView {
                 if cur_lang != lang_cell.get() {
                     lang_cell.set(cur_lang);
                     m_btn.set_menu_model(Some(&build_primary_menu()));
-                    m_btn.set_tooltip_text(Some(tr("Main Menu", "主菜单")));
+                    m_btn.set_tooltip_text(Some(tr("Main Menu")));
                 }
 
                 updating_flag.set(true);
@@ -233,7 +233,7 @@ impl SidebarView {
 
                 // 3. Unified Accounts Header (no section collapse chevron; trailing flat circular `+`)
                 lb.append(&build_accounts_section_header(
-                    tr("Accounts", "账户"),
+                    tr("Accounts"),
                     Rc::clone(&add_cb),
                 ));
                 targets.borrow_mut().push(None);
@@ -268,7 +268,7 @@ impl SidebarView {
                     let has_error = bucket.is_some_and(|b| b.error.is_some() || b.sso_required);
                     let error_tip = bucket.and_then(|b| {
                         if b.sso_required {
-                            Some(tr("SSO authorization required", "需要 SSO 授权").to_string())
+                            Some(tr("SSO authorization required").to_string())
                         } else {
                             b.error.as_ref().map(|e| e.message.clone())
                         }
@@ -346,11 +346,10 @@ impl SidebarView {
                         }
 
                         if children.len() > 6 {
-                            let extra = children.len() - 6;
-                            let more_text = match i18n::current_language() {
-                                Language::ZhHans => format!("还有 {extra} 项"),
-                                _ => format!("+{extra} more"),
-                            };
+                            let extra = (children.len() - 6) as u64;
+                            let extra_str = extra.to_string();
+                            let more_text =
+                                tr_fmt(trn("+{n} more", "+{n} more", extra), &[("n", &extra_str)]);
                             lb.append(&build_more_children_row(&more_text));
                             targets.borrow_mut().push(None);
                         }
@@ -390,27 +389,18 @@ enum CountStyle {
 fn build_primary_menu() -> gio::Menu {
     let menu = gio::Menu::new();
     let section_sync = gio::Menu::new();
-    section_sync.append(Some(tr("Refresh", "立即刷新")), Some("win.refresh"));
-    section_sync.append(
-        Some(tr("Mark All Read", "全部标为已读")),
-        Some("win.mark-all-read"),
-    );
+    section_sync.append(Some(tr("Refresh")), Some("win.refresh"));
+    section_sync.append(Some(tr("Mark All Read")), Some("win.mark-all-read"));
     menu.append_section(None, &section_sync);
 
     let section_app = gio::Menu::new();
-    section_app.append(Some(tr("Preferences", "偏好设置")), Some("win.preferences"));
-    section_app.append(
-        Some(tr("Keyboard Shortcuts", "快捷键")),
-        Some("win.shortcuts"),
-    );
-    section_app.append(
-        Some(tr("About ForgeCue", "关于 ForgeCue")),
-        Some("win.about"),
-    );
+    section_app.append(Some(tr("Preferences")), Some("win.preferences"));
+    section_app.append(Some(tr("Keyboard Shortcuts")), Some("win.shortcuts"));
+    section_app.append(Some(tr("About ForgeCue")), Some("win.about"));
     menu.append_section(None, &section_app);
 
     let section_quit = gio::Menu::new();
-    section_quit.append(Some(tr("Quit", "退出")), Some("app.quit"));
+    section_quit.append(Some(tr("Quit")), Some("app.quit"));
     menu.append_section(None, &section_quit);
     menu
 }
@@ -454,7 +444,7 @@ fn build_accounts_section_header(title: &str, on_add: Rc<dyn Fn()>) -> gtk4::Lis
 
     let add_btn = gtk4::Button::builder()
         .icon_name("fc-add-symbolic")
-        .tooltip_text(tr("Add Notification Source", "添加通知来源"))
+        .tooltip_text(tr("Add Notification Source"))
         .valign(gtk4::Align::Center)
         .build();
     add_btn.add_css_class("flat");
@@ -525,9 +515,9 @@ fn build_account_tree_row(
             .child(&exp_icon)
             .valign(gtk4::Align::Center)
             .tooltip_text(if is_expanded {
-                tr("Collapse Sources", "收起来源")
+                tr("Collapse Sources")
             } else {
-                tr("Expand Sources", "展开来源")
+                tr("Expand Sources")
             })
             .build();
         exp_btn.add_css_class("flat");

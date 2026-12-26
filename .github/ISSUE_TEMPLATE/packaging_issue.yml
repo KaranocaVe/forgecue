@@ -1,0 +1,99 @@
+name: Packaging, Installation & Auto-Update
+description: Report an issue with Homebrew, DMG/Sparkle, Velopack, WinGet, Scoop, APT, DNF, AppImage, Nix, AUR, or Flatpak.
+title: "[Packaging]: "
+labels: ["packaging", "bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form for installation, repository signing, auto-update (Sparkle 2 / Velopack), desktop integration, or package manifest defects.
+
+        **First-launch reminder:** macOS builds are currently ad-hoc signed and Windows binaries are unsigned — check the first-launch notes in [README.md](https://github.com/KaranocaVe/forgecue#download) before filing a Gatekeeper or SmartScreen issue.
+
+  - type: dropdown
+    id: channel
+    attributes:
+      label: Distribution Channel
+      options:
+        - Homebrew Cask (macOS — forgecue)
+        - Homebrew Formula (macOS / Linux — forgecue-cli)
+        - macOS DMG + Sparkle 2 Auto-Update
+        - Windows Velopack Installer (Setup.exe)
+        - Windows Scoop (scoop-forgecue)
+        - Windows WinGet (KaranocaVe.ForgeCue)
+        - Debian / Ubuntu APT Repository (.deb)
+        - Fedora / RPM DNF Repository (.rpm)
+        - Linux Velopack AppImage (GNOME / KDE)
+        - Nix Flake
+        - Arch Linux AUR (PKGBUILD)
+        - Flatpak
+        - Portable Archive (.tar.gz / .zip)
+        - Source Build (`just` / Cargo)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: target
+    attributes:
+      label: Package Target
+      options:
+        - Desktop App (macOS / Windows / GNOME / KDE)
+        - Standalone CLI (`forgecue`)
+        - Both Desktop App and CLI
+    validations:
+      required: true
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: Issue Category
+      options:
+        - Installation failure
+        - Auto-update failure (Sparkle 2 / Velopack)
+        - Repository metadata, GPG key, or SHA-256 verification failure
+        - Desktop entry, icon, tray, or launch-at-login integration
+        - Upgrade or uninstall issue
+        - Missing dependency or library linkage error
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: OS / Distribution, Version & Architecture
+      placeholder: "e.g., Fedora 44 x86_64, Ubuntu 25.04 arm64, macOS 26.2 arm64, Windows 11 24H2 x64"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: ForgeCue Version(s)
+      placeholder: "e.g., installing 0.6.1, or updating 0.6.0 → 0.6.1"
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Commands Executed & Behavior Observed
+      description: Include the exact install/update command and what went wrong.
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Terminal / Updater Output (Scrubbed)
+      description: Paste full error output with any proxy credentials or private tokens removed.
+      render: bash
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: scrubbed
+    attributes:
+      label: Privacy Confirmation
+      options:
+        - label: I have verified that no credentials, proxy passwords, or private tokens are included above.
+          required: true

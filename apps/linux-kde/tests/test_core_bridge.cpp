@@ -315,11 +315,103 @@ private Q_SLOTS:
 
     void testI18nLanguageSwitching() {
         I18nHelper i18n;
-        i18n.setLanguage(QStringLiteral("en"));
-        QCOMPARE(i18n.trKey(QStringLiteral("settings")), QStringLiteral("Settings"));
 
+        // Core CABI supportedLanguages() exposes all 12 canonical LTR languages
+        const QVariantList langs = i18n.supportedLanguages();
+        QCOMPARE(langs.size(), 12);
+        const QStringList expectedCodes = {
+            QStringLiteral("en"),
+            QStringLiteral("zh-Hans"),
+            QStringLiteral("zh-Hant"),
+            QStringLiteral("ja"),
+            QStringLiteral("ko"),
+            QStringLiteral("de"),
+            QStringLiteral("fr"),
+            QStringLiteral("es"),
+            QStringLiteral("pt-BR"),
+            QStringLiteral("ru"),
+            QStringLiteral("it"),
+            QStringLiteral("pl"),
+        };
+        QStringList actualCodes;
+        for (const QVariant &v : langs) {
+            const QVariantMap entry = v.toMap();
+            const QString code = entry.value(QStringLiteral("code")).toString();
+            actualCodes.append(code);
+            QVERIFY(!entry.value(QStringLiteral("nativeName")).toString().isEmpty());
+            QVERIFY(!entry.value(QStringLiteral("englishName")).toString().isEmpty());
+            QVERIFY(!entry.value(QStringLiteral("posixLocale")).toString().isEmpty());
+            if (code == QStringLiteral("zh-Hant")) {
+                QCOMPARE(entry.value(QStringLiteral("posixLocale")).toString(), QStringLiteral("zh_TW"));
+            } else if (code == QStringLiteral("pt-BR")) {
+                QCOMPARE(entry.value(QStringLiteral("posixLocale")).toString(), QStringLiteral("pt_BR"));
+            }
+        }
+        QCOMPARE(actualCodes, expectedCodes);
+
+        // Locale matching delegates to forgecue_resolve_language across all 12 languages
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh-Hans")}), QStringLiteral("zh-Hans"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh_CN.UTF-8")}), QStringLiteral("zh-Hans"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh-SG")}), QStringLiteral("zh-Hans"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh-Hans-US")}), QStringLiteral("zh-Hans"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh-Hant")}), QStringLiteral("zh-Hant"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh-TW")}), QStringLiteral("zh-Hant"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh_HK.UTF-8")}), QStringLiteral("zh-Hant"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh-MO")}), QStringLiteral("zh-Hant"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("pt-PT")}), QStringLiteral("pt-BR"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("ja-JP")}), QStringLiteral("ja"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("ko_KR.UTF-8")}), QStringLiteral("ko"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("de-AT")}), QStringLiteral("de"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("fr-FR")}), QStringLiteral("fr"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("es-MX")}), QStringLiteral("es"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("ru_RU.UTF-8")}), QStringLiteral("ru"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("it-CH")}), QStringLiteral("it"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("pl-PL")}), QStringLiteral("pl"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("sv-SE")}), QStringLiteral("en"));
+        QCOMPARE(I18nHelper::resolveLanguage(QStringLiteral("zh-TW"), {QStringLiteral("zh-CN")}), QStringLiteral("zh-Hant"));
+        QCOMPARE(I18nHelper::resolveLanguage(QStringLiteral("zh-CN"), {QStringLiteral("en-US")}), QStringLiteral("zh-Hans"));
+        QCOMPARE(I18nHelper::resolveLanguage(QStringLiteral("pl-PL"), {QStringLiteral("en-US")}), QStringLiteral("pl"));
+
+        // Verify live KI18n .mo catalog switching across all 12 languages + msgctxt disambiguation
+        struct LangExpectation {
+            const char *code;
+            const char *settings;
+            const char *stateOpen;
+            const char *openAction;
+        };
+        const LangExpectation expectations[] = {
+            {"en", "Settings", "Open", "Open"},
+            {"zh-Hans", "设置", "开启", "打开"},
+            {"zh-Hant", "設定", "開啟中", "開啟"},
+            {"ja", "設定", "オープン", "開く"},
+            {"ko", "설정", "열림", "열기"},
+            {"de", "Einstellungen", "Offen", "Öffnen"},
+            {"fr", "Paramètres", "Ouvert", "Ouvrir"},
+            {"es", "Preferencias", "Abierto", "Abrir"},
+            {"pt-BR", "Configurações", "Aberto", "Abrir"},
+            {"ru", "Параметры", "Открыто", "Открыть"},
+            {"it", "Impostazioni", "Aperto", "Apri"},
+            {"pl", "Ustawienia", "Otwarte", "Otwórz"},
+        };
+
+        for (const auto &exp : expectations) {
+            i18n.setLanguage(QString::fromLatin1(exp.code));
+            QCOMPARE(i18n.language(), QString::fromLatin1(exp.code));
+            QCOMPARE(i18n.trKey(QStringLiteral("settings")), QString::fromUtf8(exp.settings));
+            QCOMPARE(i18n.trKey(QStringLiteral("stateOpen")), QString::fromUtf8(exp.stateOpen));
+            QCOMPARE(i18n.trKey(QStringLiteral("openInBrowser")), QString::fromUtf8(exp.openAction));
+            // Format templates must preserve %1 / %2 cleanly with zero KI18n missing-argument markers
+            const QString syncingFmt = i18n.trKey(QStringLiteral("statusSyncingFmt"));
+            QVERIFY(syncingFmt.contains(QStringLiteral("%1")));
+            QVERIFY(syncingFmt.contains(QStringLiteral("%2")));
+            QVERIFY(!syncingFmt.contains(QStringLiteral("I18N_ARGUMENT_MISSING")));
+            const QString dlFmt = i18n.trKey(QStringLiteral("updateStatusDownloadingFmt"));
+            QVERIFY(dlFmt.contains(QStringLiteral("%1%")));
+            QVERIFY(!dlFmt.contains(QStringLiteral("I18N_ARGUMENT_MISSING")));
+        }
+
+        // Verify Simplified Chinese platform, auth method, and group title helpers
         i18n.setLanguage(QStringLiteral("zh-Hans"));
-        QCOMPARE(i18n.trKey(QStringLiteral("settings")), QStringLiteral("设置"));
         QCOMPARE(i18n.trKey(QStringLiteral("sourceCat_issue_tracker")), QStringLiteral("问题追踪"));
         QCOMPARE(i18n.localizePlatform(QStringLiteral("GitLab Self-Managed"), QStringLiteral("zh-Hans")),
                  QStringLiteral("GitLab 自托管"));
@@ -332,18 +424,36 @@ private Q_SLOTS:
         QCOMPARE(i18n.localizeGroupTitle(QStringLiteral("SOURCE_CATEGORY"), QStringLiteral("category:push_relay"), QStringLiteral("Push Relays"), QStringLiteral("zh-Hans")),
                  QStringLiteral("推送中继"));
 
-        // Locale matching parity with forgecue::Language::match_locale_tag
-        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh-Hans")}), QStringLiteral("zh-Hans"));
-        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh_CN.UTF-8")}), QStringLiteral("zh-Hans"));
-        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh-SG")}), QStringLiteral("zh-Hans"));
-        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh-Hans-US")}), QStringLiteral("zh-Hans"));
-        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh-Hant")}), QStringLiteral("en"));
-        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh-TW")}), QStringLiteral("en"));
-        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh_HK")}), QStringLiteral("en"));
-        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh-MO")}), QStringLiteral("en"));
-        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("fr-FR")}), QStringLiteral("en"));
-        QCOMPARE(I18nHelper::resolveLanguage(QStringLiteral("zh-TW"), {QStringLiteral("zh-CN")}), QStringLiteral("en"));
-        QCOMPARE(I18nHelper::resolveLanguage(QStringLiteral("zh-CN"), {QStringLiteral("en-US")}), QStringLiteral("zh-Hans"));
+        // Verify German platform localization
+        QCOMPARE(i18n.localizePlatform(QStringLiteral("GitLab Self-Managed"), QStringLiteral("de")),
+                 QStringLiteral("GitLab Selbstverwaltet"));
+
+        // Verify 3-form Slavic gettext plurals via ki18ndp (Russian & Polish)
+        i18n.setLanguage(QStringLiteral("ru"));
+        QCOMPARE(i18n.trPlural(QStringLiteral("%1 unread notification"), QStringLiteral("%1 unread notifications"), 1),
+                 QStringLiteral("1 непрочитанное уведомление"));
+        QCOMPARE(i18n.trPlural(QStringLiteral("%1 unread notification"), QStringLiteral("%1 unread notifications"), 2),
+                 QStringLiteral("2 непрочитанных уведомления"));
+        QCOMPARE(i18n.trPlural(QStringLiteral("%1 unread notification"), QStringLiteral("%1 unread notifications"), 5),
+                 QStringLiteral("5 непрочитанных уведомлений"));
+        QCOMPARE(i18n.trPlural(QStringLiteral("%1 unread notification"), QStringLiteral("%1 unread notifications"), 21),
+                 QStringLiteral("21 непрочитанное уведомление"));
+
+        i18n.setLanguage(QStringLiteral("pl"));
+        QCOMPARE(i18n.trPlural(QStringLiteral("%1 unread notification"), QStringLiteral("%1 unread notifications"), 1),
+                 QStringLiteral("1 nieprzeczytane powiadomienie"));
+        QCOMPARE(i18n.trPlural(QStringLiteral("%1 unread notification"), QStringLiteral("%1 unread notifications"), 2),
+                 QStringLiteral("2 nieprzeczytane powiadomienia"));
+        QCOMPARE(i18n.trPlural(QStringLiteral("%1 unread notification"), QStringLiteral("%1 unread notifications"), 5),
+                 QStringLiteral("5 nieprzeczytanych powiadomień"));
+
+        // Switching back to English restores untranslated source strings cleanly
+        i18n.setLanguage(QStringLiteral("en"));
+        QCOMPARE(i18n.trKey(QStringLiteral("settings")), QStringLiteral("Settings"));
+        QCOMPARE(i18n.trPlural(QStringLiteral("%1 unread notification"), QStringLiteral("%1 unread notifications"), 1),
+                 QStringLiteral("1 unread notification"));
+        QCOMPARE(i18n.trPlural(QStringLiteral("%1 unread notification"), QStringLiteral("%1 unread notifications"), 3),
+                 QStringLiteral("3 unread notifications"));
     }
 };
 

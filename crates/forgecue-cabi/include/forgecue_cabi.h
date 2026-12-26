@@ -77,6 +77,21 @@ void forgecue_string_free(char* ptr);
 /* Free both `data` and `error` inside a `ForgeCueJsonResult` (safe on NULL fields). */
 void forgecue_json_result_free(ForgeCueJsonResult result);
 
+/* ---- Localization Metadata & Locale Resolution ---- */
+
+/* Returns JSON array of canonical LanguageDescriptor objects for all supported UI languages. */
+ForgeCueJsonResult forgecue_supported_languages(void);
+
+/*
+ * Resolve an optional language preference (NULL, "", "system", or BCP-47/POSIX tag) against
+ * a JSON array of ordered OS system locale tags (NULL or "[]" if unavailable).
+ * Returns a JSON string with the canonical BCP-47 language code (e.g. `"zh-Hant"`).
+ */
+ForgeCueJsonResult forgecue_resolve_language(
+    const char* preference,
+    const char* system_locales_json
+);
+
 /* ---- Cancellation Tokens ---- */
 
 ForgeCueCancelToken* forgecue_cancel_token_new(void);

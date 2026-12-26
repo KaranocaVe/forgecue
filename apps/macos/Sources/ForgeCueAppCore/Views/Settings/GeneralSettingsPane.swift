@@ -98,12 +98,21 @@ public struct GeneralSettingsPane: View {
                 }
 
                 Picker(L10n.t("settings.language", language: lang), selection: Binding(
-                    get: { store.config.ui.language ?? "system" },
+                    get: {
+                        guard let raw = store.config.ui.language?.trimmingCharacters(in: .whitespacesAndNewlines),
+                              !raw.isEmpty,
+                              raw.caseInsensitiveCompare("system") != .orderedSame
+                        else {
+                            return "system"
+                        }
+                        return AppLanguage.resolveEffective(preference: raw).rawValue
+                    },
                     set: { val in store.updateConfig { $0.ui.language = (val == "system") ? nil : val } }
                 )) {
                     Text(L10n.t("settings.language.system", language: lang)).tag("system")
-                    Text("English").tag("en")
-                    Text("简体中文").tag("zh-Hans")
+                    ForEach(AppLanguage.supportedLanguages, id: \.code) { descriptor in
+                        Text(descriptor.nativeName).tag(descriptor.code)
+                    }
                 }
             }
             .disabled(readOnly)

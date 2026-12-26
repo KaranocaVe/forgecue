@@ -2,60 +2,114 @@ import ForgeCueFFI
 import Foundation
 
 /// Runtime-switchable localization helper backed by Apple's Xcode String Catalog
-/// (`Localizable.xcstrings` -> `en.lproj` & `zh-Hans.lproj` in `ForgeCueMacOS_ForgeCueAppCore.bundle`).
+/// (`Localizable.xcstrings` -> compiled `<lang>.lproj` tables in `ForgeCueMacOS_ForgeCueAppCore.bundle`).
 ///
-/// Rust Core emits structured error, reason, state, and subject identifiers;
-/// the native macOS layer resolves all user-facing copy here with cached bundles & locales.
+/// Rust Core emits structured error, reason, state, and subject identifiers, and owns the
+/// canonical supported-language list and BCP-47/POSIX locale resolution rules; the native
+/// macOS layer resolves all user-facing copy here with cached bundles, locales, and CLDR plurals.
 public enum AppLanguage: String, CaseIterable, Sendable {
     case system = "system"
     case english = "en"
     case simplifiedChinese = "zh-Hans"
+    case traditionalChinese = "zh-Hant"
+    case japanese = "ja"
+    case korean = "ko"
+    case german = "de"
+    case french = "fr"
+    case spanish = "es"
+    case portugueseBrazil = "pt-BR"
+    case russian = "ru"
+    case italian = "it"
+    case polish = "pl"
 
-    private static let enLocale = Locale(identifier: "en")
-    private static let zhHansLocale = Locale(identifier: "zh-Hans")
+    /// All 12 concrete UI languages (excluding `.system`) in canonical display order.
+    public static let localizedCases: [AppLanguage] = [
+        .english,
+        .simplifiedChinese,
+        .traditionalChinese,
+        .japanese,
+        .korean,
+        .german,
+        .french,
+        .spanish,
+        .portugueseBrazil,
+        .russian,
+        .italian,
+        .polish,
+    ]
 
-    public static func resolveEffective(preference: String?) -> AppLanguage {
-        if let pref = preference {
-            if pref == "zh-Hans" { return .simplifiedChinese }
-            if pref == "en" { return .english }
+    private static let cachedLocales: [AppLanguage: Locale] = {
+        var map: [AppLanguage: Locale] = [:]
+        map.reserveCapacity(localizedCases.count)
+        for lang in localizedCases {
+            map[lang] = Locale(identifier: lang.rawValue)
         }
-        for locale in Locale.preferredLanguages {
-            let norm = locale.replacingOccurrences(of: "_", with: "-")
-            let parts = norm.split(separator: "-").map(String.init)
-            guard let lang = parts.first?.lowercased() else { continue }
-            if lang == "en" { return .english }
-            if lang == "zh" {
-                let rest = parts.dropFirst()
-                if rest.contains(where: { $0.caseInsensitiveCompare("Hans") == .orderedSame }) {
-                    return .simplifiedChinese
-                }
-                if rest.contains(where: { $0.caseInsensitiveCompare("Hant") == .orderedSame }) {
-                    continue
-                }
-                if rest.contains(where: { ["TW", "HK", "MO"].contains($0.uppercased()) }) {
-                    continue
-                }
-                return .simplifiedChinese
-            }
-        }
-        return .english
+        return map
+    }()
+
+    /// Canonical supported language descriptors (including native autonyms) sourced directly from Rust Core.
+    public static var supportedLanguages: [FfiLanguageDescriptor] {
+        ForgeCueFFI.supportedLanguages()
+    }
+
+    /// Resolve an optional UI language preference against ordered OS locale tags via Rust Core.
+    public static func resolveEffective(
+        preference: String?,
+        systemLocales: [String] = Locale.preferredLanguages
+    ) -> AppLanguage {
+        let code = ForgeCueFFI.resolveLanguage(preference: preference, systemLocales: systemLocales)
+        return AppLanguage(rawValue: code) ?? .english
+    }
+
+    /// Canonical BCP-47 language code for resource lookup (`.system` falls back to `"en"`).
+    public var languageCode: String {
+        self == .system ? AppLanguage.english.rawValue : rawValue
     }
 
     public var locale: Locale {
-        self == .simplifiedChinese ? Self.zhHansLocale : Self.enLocale
+        Self.cachedLocales[self] ?? Self.cachedLocales[.english] ?? Locale(identifier: "en")
     }
 }
 
 public enum L10n {
+    public enum PluralCategory: String, Sendable {
+        case zero
+        case one
+        case few
+        case many
+        case other
+    }
+
     private struct StringCatalog: Decodable {
         struct Entry: Decodable {
+            struct Unit: Decodable { let value: String }
+            struct PluralLeaf: Decodable { let stringUnit: Unit? }
+            struct Variations: Decodable { let plural: [String: PluralLeaf]? }
+            struct Substitution: Decodable {
+                let argNum: Int?
+                let formatSpecifier: String?
+                let variations: Variations?
+            }
             struct Localization: Decodable {
-                struct Unit: Decodable { let value: String }
                 let stringUnit: Unit?
+                let variations: Variations?
+                let substitutions: [String: Substitution]?
             }
             let localizations: [String: Localization]?
         }
         let strings: [String: Entry]
+    }
+
+    private struct CatalogSubstitution: Sendable {
+        let argNum: Int
+        let formatSpecifier: String
+        let pluralForms: [String: String]
+    }
+
+    private struct CatalogValue: Sendable {
+        let value: String?
+        let pluralForms: [String: String]?
+        let substitutions: [String: CatalogSubstitution]?
     }
 
     private final class BundleToken {}
@@ -91,10 +145,12 @@ public enum L10n {
         return Bundle.main
     }()
 
-    /// Cached per-language `.lproj` bundles so repeated UI renders avoid per-call filesystem hits.
+    /// Cached per-language `.lproj` bundles across all 12 languages so repeated UI renders
+    /// avoid per-call filesystem hits.
     private static let languageBundles: [String: Bundle] = {
         var map: [String: Bundle] = [:]
-        for code in ["en", "zh-Hans"] {
+        for lang in AppLanguage.localizedCases {
+            let code = lang.rawValue
             if let path = resourceBundle.path(forResource: code, ofType: "lproj"),
                let bundle = Bundle(path: path)
             {
@@ -104,20 +160,55 @@ public enum L10n {
         return map
     }()
 
-    private static let rawCatalog: [String: [String: String]] = {
+    private static let rawCatalog: [String: [String: CatalogValue]] = {
         guard let url = resourceBundle.url(forResource: "Localizable", withExtension: "xcstrings"),
               let data = try? Data(contentsOf: url),
               let parsed = try? JSONDecoder().decode(StringCatalog.self, from: data)
         else {
             return [:]
         }
-        var out: [String: [String: String]] = [:]
+        var out: [String: [String: CatalogValue]] = [:]
+        out.reserveCapacity(parsed.strings.count)
         for (key, entry) in parsed.strings {
             guard let locs = entry.localizations else { continue }
-            var map: [String: String] = [:]
+            var map: [String: CatalogValue] = [:]
             for (lang, loc) in locs {
-                if let val = loc.stringUnit?.value {
-                    map[lang] = val
+                let pluralForms: [String: String]? = loc.variations?.plural.flatMap { rawPlural in
+                    var forms: [String: String] = [:]
+                    for (cat, leaf) in rawPlural {
+                        if let val = leaf.stringUnit?.value {
+                            forms[cat] = val
+                        }
+                    }
+                    return forms.isEmpty ? nil : forms
+                }
+                let substitutions: [String: CatalogSubstitution]? = loc.substitutions.flatMap { rawSubs in
+                    var subs: [String: CatalogSubstitution] = [:]
+                    for (name, sub) in rawSubs {
+                        var forms: [String: String] = [:]
+                        if let rawPlural = sub.variations?.plural {
+                            for (cat, leaf) in rawPlural {
+                                if let val = leaf.stringUnit?.value {
+                                    forms[cat] = val
+                                }
+                            }
+                        }
+                        if !forms.isEmpty {
+                            subs[name] = CatalogSubstitution(
+                                argNum: sub.argNum ?? 1,
+                                formatSpecifier: sub.formatSpecifier ?? "d",
+                                pluralForms: forms
+                            )
+                        }
+                    }
+                    return subs.isEmpty ? nil : subs
+                }
+                if loc.stringUnit != nil || pluralForms != nil || substitutions != nil {
+                    map[lang] = CatalogValue(
+                        value: loc.stringUnit?.value,
+                        pluralForms: pluralForms,
+                        substitutions: substitutions
+                    )
                 }
             }
             out[key] = map
@@ -125,25 +216,122 @@ public enum L10n {
         return out
     }()
 
+    /// CLDR cardinal plural category for integer counts across all 12 supported languages.
+    public static func pluralCategory(for count: Int, language: AppLanguage) -> PluralCategory {
+        let n = count == Int.min ? Int.max : abs(count)
+        switch language {
+        case .simplifiedChinese, .traditionalChinese, .japanese, .korean:
+            return .other
+        case .russian:
+            let mod10 = n % 10
+            let mod100 = n % 100
+            if mod10 == 1 && mod100 != 11 {
+                return .one
+            }
+            if (2...4).contains(mod10) && !(12...14).contains(mod100) {
+                return .few
+            }
+            return .many
+        case .polish:
+            if n == 1 {
+                return .one
+            }
+            let mod10 = n % 10
+            let mod100 = n % 100
+            if (2...4).contains(mod10) && !(12...14).contains(mod100) {
+                return .few
+            }
+            return .many
+        case .french, .portugueseBrazil:
+            return (n == 0 || n == 1) ? .one : .other
+        case .system, .english, .german, .spanish, .italian:
+            return n == 1 ? .one : .other
+        }
+    }
+
+    private static func extractInt(_ arg: CVarArg) -> Int? {
+        switch arg {
+        case let v as Int: return v
+        case let v as Int64: return Int(clamping: v)
+        case let v as Int32: return Int(v)
+        case let v as UInt: return Int(clamping: v)
+        case let v as UInt64: return Int(clamping: v)
+        case let v as UInt32: return Int(v)
+        case let v as NSNumber: return v.intValue
+        default: return nil
+        }
+    }
+
+    private static func selectPluralForm(_ forms: [String: String], count: Int, language: AppLanguage) -> String? {
+        let category = pluralCategory(for: count, language: language).rawValue
+        return forms[category] ?? forms[PluralCategory.other.rawValue] ?? forms.values.first
+    }
+
     /// Resolve a localization key from compiled `.lproj` bundles (Xcode 26+/Swift 6.2+)
     /// with automatic fallback to `Localizable.xcstrings` JSON (SwiftPM 6.0 / Xcode 16).
     public static func t(_ key: String, language: AppLanguage = .english) -> String {
-        let langCode = language == .simplifiedChinese ? "zh-Hans" : "en"
+        let langCode = language.languageCode
         if let langBundle = languageBundles[langCode] {
             let value = langBundle.localizedString(forKey: key, value: nil, table: "Localizable")
             if value != key {
                 return value
             }
         }
-        if let val = rawCatalog[key]?[langCode] ?? rawCatalog[key]?["en"] {
-            return val
+        if let entry = rawCatalog[key]?[langCode] ?? rawCatalog[key]?["en"] {
+            if let val = entry.value {
+                return val
+            }
+            if let forms = entry.pluralForms,
+               let fallback = forms[PluralCategory.other.rawValue] ?? forms.values.first
+            {
+                return fallback
+            }
         }
         return NSLocalizedString(key, tableName: "Localizable", bundle: resourceBundle, comment: "")
     }
 
     public static func f(_ key: String, language: AppLanguage, _ args: CVarArg...) -> String {
-        let format = t(key, language: language)
-        return String(format: format, locale: language.locale, arguments: args)
+        format(key, language: language, arguments: args)
+    }
+
+    private static func format(_ key: String, language: AppLanguage, arguments: [CVarArg]) -> String {
+        let langCode = language.languageCode
+        if let langBundle = languageBundles[langCode] {
+            let template = langBundle.localizedString(forKey: key, value: nil, table: "Localizable")
+            if template != key {
+                return String(format: template, locale: language.locale, arguments: arguments)
+            }
+        }
+        if let entry = rawCatalog[key]?[langCode] ?? rawCatalog[key]?["en"] {
+            if let substitutions = entry.substitutions, var template = entry.value {
+                for (name, sub) in substitutions {
+                    let argIndex = sub.argNum - 1
+                    let count = (argIndex >= 0 && argIndex < arguments.count)
+                        ? (extractInt(arguments[argIndex]) ?? 0)
+                        : 0
+                    if let selected = selectPluralForm(sub.pluralForms, count: count, language: language) {
+                        let expanded = selected.replacingOccurrences(
+                            of: "%arg",
+                            with: "%\(sub.argNum)$\(sub.formatSpecifier)"
+                        )
+                        template = template.replacingOccurrences(of: "%\(sub.argNum)$#@\(name)@", with: expanded)
+                        template = template.replacingOccurrences(of: "%#@\(name)@", with: expanded)
+                    }
+                }
+                return String(format: template, locale: language.locale, arguments: arguments)
+            }
+            if let forms = entry.pluralForms {
+                let count = arguments.compactMap(extractInt).first ?? 0
+                if let template = selectPluralForm(forms, count: count, language: language) {
+                    return String(format: template, locale: language.locale, arguments: arguments)
+                }
+            }
+            if let val = entry.value {
+                return String(format: val, locale: language.locale, arguments: arguments)
+            }
+        }
+        let fallback = NSLocalizedString(key, tableName: "Localizable", bundle: resourceBundle, comment: "")
+        return String(format: fallback, locale: language.locale, arguments: arguments)
     }
 
     /// Convert any Rust `FfiError` or Swift `Error` into clean, localized user-facing copy
@@ -314,8 +502,38 @@ public enum L10n {
         }
     }
 
+    /// Format a pluralized localization key using Apple-native `variations.plural`
+    /// (compiled `.stringsdict` or `Localizable.xcstrings` JSON fallback with exact CLDR rules),
+    /// with seamless fallback to legacy `"\(baseKey)_one"` / `baseKey` entries.
     public static func plural(_ baseKey: String, count: Int, language: AppLanguage) -> String {
-        let key = count == 1 ? "\(baseKey)_one" : baseKey
-        return f(key, language: language, count)
+        let langCode = language.languageCode
+        if let langBundle = languageBundles[langCode] {
+            let baseVal = langBundle.localizedString(forKey: baseKey, value: nil, table: "Localizable")
+            if baseVal != baseKey {
+                if baseVal.contains("#@") {
+                    return String(format: baseVal, locale: language.locale, arguments: [count])
+                }
+                if pluralCategory(for: count, language: language) == .one {
+                    let oneKey = "\(baseKey)_one"
+                    let oneVal = langBundle.localizedString(forKey: oneKey, value: nil, table: "Localizable")
+                    if oneVal != oneKey {
+                        return String(format: oneVal, locale: language.locale, arguments: [count])
+                    }
+                }
+                return String(format: baseVal, locale: language.locale, arguments: [count])
+            }
+        }
+        if let entry = rawCatalog[baseKey]?[langCode] ?? rawCatalog[baseKey]?["en"],
+           entry.pluralForms != nil || entry.substitutions != nil
+        {
+            return format(baseKey, language: language, arguments: [count])
+        }
+        if pluralCategory(for: count, language: language) == .one {
+            let oneKey = "\(baseKey)_one"
+            if rawCatalog[oneKey]?[langCode] != nil || rawCatalog[oneKey]?["en"] != nil {
+                return format(oneKey, language: language, arguments: [count])
+            }
+        }
+        return format(baseKey, language: language, arguments: [count])
     }
 }

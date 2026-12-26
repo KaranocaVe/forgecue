@@ -17,7 +17,7 @@ use gtk4::prelude::*;
 use libadwaita as adw;
 use tracing::{debug, warn};
 
-use crate::i18n::{self, tr};
+use crate::i18n::{self, tr, tr_fmt, trn};
 use crate::platform;
 use crate::runtime;
 use crate::style;
@@ -442,7 +442,7 @@ impl AppController {
                 .engine
                 .accounts()
                 .get(aid)
-                .map_or_else(|| tr("Account", "账户").to_string(), |a| a.display_handle()),
+                .map_or_else(|| tr("Account").to_string(), |a| a.display_handle()),
             NavSelection::Container {
                 account_id,
                 full_name,
@@ -559,10 +559,11 @@ impl AppController {
             move |res| match res {
                 Ok(snap) => {
                     ctrl.notify_listeners();
-                    let msg = format!(
-                        "{} ({})",
-                        tr("Synced notifications", "通知已同步"),
-                        snap.total_count
+                    let count = snap.total_count as u64;
+                    let count_str = count.to_string();
+                    let msg = tr_fmt(
+                        trn("Synced {n} notification", "Synced {n} notifications", count),
+                        &[("n", &count_str)],
                     );
                     ctrl.show_toast(&msg);
                 }
@@ -603,7 +604,7 @@ impl AppController {
                     if let Some((_, first_err)) = report.failed.first() {
                         ctrl.show_toast(&first_err.message);
                     } else {
-                        ctrl.show_toast(tr("Marked as read", "已标为已读"));
+                        ctrl.show_toast(tr("Marked as read"));
                     }
                 }
                 Err(err) => ctrl.show_toast(err.message()),
@@ -657,7 +658,7 @@ impl AppController {
                     if let Some((_, first_err)) = report.failed.first() {
                         ctrl.show_toast(&first_err.message);
                     } else {
-                        ctrl.show_toast(tr("Resolved remote issue", "已在远端解决"));
+                        ctrl.show_toast(tr("Resolved remote issue"));
                     }
                 }
                 Err(err) => ctrl.show_toast(err.message()),
@@ -678,7 +679,7 @@ impl AppController {
             move |res| match res {
                 Ok(()) => {
                     ctrl.notify_listeners();
-                    ctrl.show_toast(tr("Unsubscribed from thread", "已取消订阅"));
+                    ctrl.show_toast(tr("Unsubscribed from thread"));
                 }
                 Err(err) => ctrl.show_toast(err.message()),
             },
@@ -715,7 +716,7 @@ impl AppController {
             move |res| match res {
                 Ok(url) => {
                     widget.clipboard().set_text(url.as_str());
-                    ctrl.show_toast(tr("Link copied to clipboard", "链接已复制到剪贴板"));
+                    ctrl.show_toast(tr("Link copied to clipboard"));
                 }
                 Err(err) => ctrl.show_toast(err.message()),
             },
@@ -762,9 +763,9 @@ impl AppController {
                 if let Some(msg) = maybe_err {
                     ctrl.show_toast(&msg);
                 } else if as_done {
-                    ctrl.show_toast(tr("Group marked as done", "分组已标为完成"));
+                    ctrl.show_toast(tr("Group marked as done"));
                 } else {
-                    ctrl.show_toast(tr("Group marked as read", "分组已标为已读"));
+                    ctrl.show_toast(tr("Group marked as read"));
                 }
             },
         );
@@ -781,9 +782,9 @@ impl AppController {
                     if let Some((_, first_err)) = report.failed.first() {
                         ctrl.show_toast(&first_err.message);
                     } else if as_done {
-                        ctrl.show_toast(tr("Marked all as done", "已全部标为完成"));
+                        ctrl.show_toast(tr("Marked all as done"));
                     } else {
-                        ctrl.show_toast(tr("Marked all as read", "已全部标为已读"));
+                        ctrl.show_toast(tr("Marked all as read"));
                     }
                 }
                 Err(err) => ctrl.show_toast(err.message()),

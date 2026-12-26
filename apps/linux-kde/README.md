@@ -7,7 +7,7 @@ Native Linux KDE Plasma 6 frontend for ForgeCue built with **C++20**, **Qt 6**, 
 - **Zero duplicated business logic:** All notification sync, filtering, grouping, capability discovery, search token validation, and configuration persistence run in Rust Core via `crates/forgecue-cabi/include/forgecue_cabi.h`.
 - **Thread-safe C++20 `CoreBridge` (`src/core/`):** Marshals all Rust async callbacks and subscription events onto Qt's GUI thread via `Qt::QueuedConnection` using a `std::shared_ptr<CallbackGuard>` released strictly once inside `on_drop`.
 - **Reactive Qt Models (`src/core/`):** `NotificationListModel` (grouped section roles for `ListView.section`), `AccountListModel`, `ProviderListModel` (all 15 sources), and `ContainerListModel`.
-- **Native Plasma 6 Integration (`src/platform/`):** `KStatusNotifierItem`, `KNotification` (`forgecue.notifyrc`), `KColorSchemeManager` (Breeze Light / Breeze Dark / System), `QNetworkInformation`, `org.freedesktop.login1` `PrepareForSleep` D-Bus signal, and live `en` / `zh-Hans` localization.
+- **Native Plasma 6 Integration (`src/platform/`):** `KStatusNotifierItem`, `KNotification` (`forgecue.notifyrc`), `KColorSchemeManager` (Breeze Light / Breeze Dark / System), `QNetworkInformation`, `org.freedesktop.login1` `PrepareForSleep` D-Bus signal, and live 12-language `KF6::I18n` (`KI18n`) localization (`po/`).
 - **Authentic Kirigami 6 UI (`qml/`):** `org.kde.desktop` QQC2 style + `breeze` QStyle + Breeze semantic theme tokens (`Kirigami.Theme.*`, `Kirigami.Units.*`), adaptive `Kirigami.PageRow` (`DynamicColumns` / `SingleColumn`), `Settings.ConfigurationView` + `FormCard.FormCardPage`, and `AddAccountDialog`.
 
 ## Building & Testing

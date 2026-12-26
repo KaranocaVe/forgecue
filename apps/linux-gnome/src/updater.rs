@@ -8,11 +8,11 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::sync::mpsc;
 
-use forgecue::{AutomaticUpdates, Language};
+use forgecue::AutomaticUpdates;
 use gtk4::glib;
 use tracing::{debug, info, warn};
 
-use crate::i18n::{self, tr};
+use crate::i18n::{tr, tr_fmt};
 use crate::runtime;
 use crate::state::AppController;
 
@@ -37,31 +37,22 @@ impl InstallSource {
     /// Honest, user-facing label describing how this copy of ForgeCue was installed.
     pub fn label(self) -> &'static str {
         match self {
-            Self::VelopackAppImage => tr("AppImage (Velopack)", "AppImage (Velopack)"),
-            Self::Flatpak => tr("Flatpak", "Flatpak"),
-            Self::Nix => tr("Nix", "Nix"),
-            Self::SystemPackage => tr("System Package", "系统软件包"),
-            Self::PortableArchive => tr("Portable Archive", "便携压缩包"),
+            Self::VelopackAppImage => "AppImage (Velopack)",
+            Self::Flatpak => "Flatpak",
+            Self::Nix => "Nix",
+            Self::SystemPackage => tr("System Package"),
+            Self::PortableArchive => tr("Portable Archive"),
         }
     }
 
     /// Secondary guidance explaining where updates come from for this install source.
     pub fn description(self) -> &'static str {
         match self {
-            Self::VelopackAppImage => tr(
-                "Ready to check for AppImage updates via GitHub Releases",
-                "可通过 GitHub Releases 检查 AppImage 更新",
-            ),
-            Self::Flatpak => tr("Updates are managed by Flatpak", "更新由 Flatpak 管理"),
-            Self::Nix => tr("Updates are managed by Nix", "更新由 Nix 管理"),
-            Self::SystemPackage => tr(
-                "Updates are managed by your distribution package manager",
-                "更新由系统包管理器管理",
-            ),
-            Self::PortableArchive => tr(
-                "Download newer releases manually from GitHub Releases",
-                "请从 GitHub Releases 手动下载新版本",
-            ),
+            Self::VelopackAppImage => tr("Ready to check for AppImage updates via GitHub Releases"),
+            Self::Flatpak => tr("Updates are managed by Flatpak"),
+            Self::Nix => tr("Updates are managed by Nix"),
+            Self::SystemPackage => tr("Updates are managed by your distribution package manager"),
+            Self::PortableArchive => tr("Download newer releases manually from GitHub Releases"),
         }
     }
 }
@@ -143,7 +134,10 @@ where
 
             match join {
                 Ok(res) => res,
-                Err(err) => Err(format!("Update check task failed: {err}")),
+                Err(err) => Err(tr_fmt(
+                    tr("Update check task failed: {error}"),
+                    &[("error", &err.to_string())],
+                )),
             }
         },
         move |res| match res {
@@ -224,7 +218,7 @@ where
                             velopack::UpdateCheck::UpdateAvailable(info) => *info,
                             velopack::UpdateCheck::NoUpdateAvailable
                             | velopack::UpdateCheck::RemoteIsEmpty => {
-                                return Err("No update available".to_string());
+                                return Err(tr("No update available").to_string());
                             }
                         }
                     }
@@ -241,7 +235,10 @@ where
 
             match join {
                 Ok(res) => res,
-                Err(err) => Err(format!("Update download task failed: {err}")),
+                Err(err) => Err(tr_fmt(
+                    tr("Update download task failed: {error}"),
+                    &[("error", &err.to_string())],
+                )),
             }
         },
         move |res| {
@@ -286,14 +283,12 @@ pub fn run_startup_check(controller: AppController) {
                     info!(version = %version, "ForgeCue update available");
                     if show_notifications {
                         let tag = format_version_tag(&version);
-                        let msg = match i18n::current_language() {
-                            Language::ZhHans => {
-                                format!("发现新版本 ForgeCue {tag} — 请在偏好设置 → 高级中更新")
-                            }
-                            _ => format!(
-                                "ForgeCue {tag} is available — update in Preferences → Advanced"
+                        let msg = tr_fmt(
+                            tr(
+                                "ForgeCue {version} is available — update in Preferences → Advanced",
                             ),
-                        };
+                            &[("version", &tag)],
+                        );
                         controller.show_toast(&msg);
                     }
                 }
@@ -326,7 +321,10 @@ pub fn run_startup_check(controller: AppController) {
 
                     match join {
                         Ok(res) => res,
-                        Err(err) => Err(format!("Automatic update task failed: {err}")),
+                        Err(err) => Err(tr_fmt(
+                            tr("Automatic update task failed: {error}"),
+                            &[("error", &err.to_string())],
+                        )),
                     }
                 },
                 move |res| match res {
@@ -341,14 +339,12 @@ pub fn run_startup_check(controller: AppController) {
                         });
                         if show_notifications {
                             let tag = format_version_tag(&version);
-                            let msg = match i18n::current_language() {
-                                Language::ZhHans => format!(
-                                    "ForgeCue {tag} 已下载就绪 — 请在偏好设置 → 高级中重启更新"
+                            let msg = tr_fmt(
+                                tr(
+                                    "ForgeCue {version} downloaded — restart in Preferences → Advanced to apply",
                                 ),
-                                _ => format!(
-                                    "ForgeCue {tag} downloaded — restart in Preferences → Advanced to apply"
-                                ),
-                            };
+                                &[("version", &tag)],
+                            );
                             controller.show_toast(&msg);
                         }
                     }

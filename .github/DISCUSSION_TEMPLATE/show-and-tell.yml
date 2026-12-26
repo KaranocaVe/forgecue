@@ -1,0 +1,30 @@
+title: "[Show & Tell]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Share custom Rust SDK integrations, third-party `ForgeAdapter` plugins, shell/CLI workflows, Nix configs, or multi-monitor desktop setups built around ForgeCue.
+
+        **Privacy Reminder:** Make sure screenshots and snippets do not expose tokens or private internal endpoints.
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: What Are You Sharing?
+      options:
+        - Custom Source / Forge Adapter
+        - Rust SDK Integration or Custom Frontend
+        - CLI Script / Automation Workflow
+        - Desktop Setup / Filter Configuration
+        - Packaging / Nix / Distro Integration
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Description & Links
+      description: Tell the community what you built, how it works, and share a link or screenshots if applicable.
+    validations:
+      required: true

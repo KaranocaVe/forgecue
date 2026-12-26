@@ -1,0 +1,466 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+              <xsd:attribute name="type" type="xsd:string" />
+              <xsd:attribute name="mimetype" type="xsd:string" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="resheader">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="AppTitle" xml:space="preserve"><value>ForgeCue</value></data>
+  <data name="SearchPlaceholder" xml:space="preserve"><value>Поиск уведомлений, репозиториев, авторов (Ctrl+K)</value></data>
+  <data name="Nav_All" xml:space="preserve"><value>Все входящие</value></data>
+  <data name="Nav_Unread" xml:space="preserve"><value>Непрочитанные</value></data>
+  <data name="Nav_Reviews" xml:space="preserve"><value>Ревью</value></data>
+  <data name="Nav_Mentions" xml:space="preserve"><value>Упоминания</value></data>
+  <data name="Nav_Alerts" xml:space="preserve"><value>Оповещения</value></data>
+  <data name="Nav_Tasks" xml:space="preserve"><value>Задачи</value></data>
+  <data name="Nav_Feeds" xml:space="preserve"><value>Ленты</value></data>
+  <data name="Nav_AccountsHeader" xml:space="preserve"><value>Учётные записи</value></data>
+  <data name="Nav_SourcesHeader" xml:space="preserve"><value>Репозитории и источники</value></data>
+  <data name="Nav_AddAccount" xml:space="preserve"><value>Добавить учётную запись</value></data>
+  <data name="Nav_Settings" xml:space="preserve"><value>Параметры</value></data>
+  <data name="Toggle_On" xml:space="preserve"><value>Вкл.</value></data>
+  <data name="Toggle_Off" xml:space="preserve"><value>Выкл.</value></data>
+  <data name="Action_Refresh" xml:space="preserve"><value>Обновить</value></data>
+  <data name="Action_RefreshTooltip" xml:space="preserve"><value>Обновить сейчас (Ctrl+R)</value></data>
+  <data name="Action_GroupBy" xml:space="preserve"><value>Группировка</value></data>
+  <data name="Action_SortBy" xml:space="preserve"><value>Сортировка</value></data>
+  <data name="Action_ShowRead" xml:space="preserve"><value>Показать прочитанные</value></data>
+  <data name="Action_MarkRead" xml:space="preserve"><value>Отметить как прочитанное</value></data>
+  <data name="Action_MarkGroupRead" xml:space="preserve"><value>Отметить группу прочитанной</value></data>
+  <data name="Action_MarkGroupDone" xml:space="preserve"><value>Отметить группу выполненной</value></data>
+  <data name="Action_MarkAllRead" xml:space="preserve"><value>Отметить всё прочитанным</value></data>
+  <data name="Action_MarkAllDone" xml:space="preserve"><value>Отметить всё выполненным</value></data>
+  <data name="Action_MarkDone" xml:space="preserve"><value>Отметить как выполненное</value></data>
+  <data name="Action_Dismiss" xml:space="preserve"><value>Скрыть</value></data>
+  <data name="Action_DeleteMessage" xml:space="preserve"><value>Удалить сообщение</value></data>
+  <data name="Action_Resolve" xml:space="preserve"><value>Решить</value></data>
+  <data name="Action_Unsubscribe" xml:space="preserve"><value>Отписаться</value></data>
+  <data name="Action_OpenInBrowser" xml:space="preserve"><value>Открыть в браузере</value></data>
+  <data name="Action_CopyLink" xml:space="preserve"><value>Копировать ссылку</value></data>
+  <data name="Action_Copied" xml:space="preserve"><value>Скопировано</value></data>
+  <data name="Action_Cancel" xml:space="preserve"><value>Отмена</value></data>
+  <data name="Action_Retry" xml:space="preserve"><value>Повторить</value></data>
+  <data name="Action_OpenSettings" xml:space="preserve"><value>Открыть параметры</value></data>
+  <data name="Action_OpenForgeCue" xml:space="preserve"><value>Открыть ForgeCue</value></data>
+  <data name="Action_OpenFullWindow" xml:space="preserve"><value>Открыть полное окно</value></data>
+  <data name="Action_Exit" xml:space="preserve"><value>Выход</value></data>
+  <data name="Action_Add" xml:space="preserve"><value>Добавить</value></data>
+  <data name="Action_Apply" xml:space="preserve"><value>Применить</value></data>
+  <data name="Action_Back" xml:space="preserve"><value>Назад</value></data>
+  <data name="Action_Connect" xml:space="preserve"><value>Подключить</value></data>
+  <data name="Action_Remove" xml:space="preserve"><value>Удалить</value></data>
+  <data name="Action_Reload" xml:space="preserve"><value>Перезагрузить</value></data>
+  <data name="Action_Import" xml:space="preserve"><value>Импортировать</value></data>
+  <data name="Action_RunCheck" xml:space="preserve"><value>Проверить</value></data>
+  <data name="Action_SetPrimary" xml:space="preserve"><value>Сделать основной</value></data>
+  <data name="Action_RefreshMetadata" xml:space="preserve"><value>Обновить метаданные</value></data>
+  <data name="Action_ResetPolicy" xml:space="preserve"><value>Сбросить политику</value></data>
+  <data name="Action_WebInbox" xml:space="preserve"><value>Веб-входящие</value></data>
+  <data name="Action_TokenSettings" xml:space="preserve"><value>Настройки токена</value></data>
+  <data name="Action_ResetSettings" xml:space="preserve"><value>Сбросить параметры</value></data>
+  <data name="Action_ResetConfigFile" xml:space="preserve"><value>Сбросить файл конфигурации</value></data>
+  <data name="Action_FullReset" xml:space="preserve"><value>Полный сброс…</value></data>
+  <data name="Action_FullResetConfirm" xml:space="preserve"><value>Полный сброс</value></data>
+  <data name="Action_CopyCode" xml:space="preserve"><value>Копировать код</value></data>
+  <data name="Action_OpenVerificationUrl" xml:space="preserve"><value>Открыть URL подтверждения</value></data>
+  <data name="Action_StartDeviceFlow" xml:space="preserve"><value>Начать авторизацию устройства</value></data>
+  <data name="Action_CancelFlow" xml:space="preserve"><value>Отменить авторизацию</value></data>
+  <data name="Action_DiscoverGhCli" xml:space="preserve"><value>Найти учётные записи gh CLI</value></data>
+  <data name="Action_SendTestNotification" xml:space="preserve"><value>Отправить тестовое уведомление</value></data>
+  <data name="Status_Synced" xml:space="preserve"><value>Актуально</value></data>
+  <data name="Status_Ready" xml:space="preserve"><value>Готово</value></data>
+  <data name="Status_Syncing" xml:space="preserve"><value>Синхронизация…</value></data>
+  <data name="Status_SyncingProgress" xml:space="preserve"><value>Синхронизация {0}/{1}…</value></data>
+  <data name="Status_Offline" xml:space="preserve"><value>Не в сети</value></data>
+  <data name="Status_Paused" xml:space="preserve"><value>Приостановлено</value></data>
+  <data name="Status_Error" xml:space="preserve"><value>Ошибка синхронизации</value></data>
+  <data name="Status_LinkCopied" xml:space="preserve"><value>Ссылка скопирована в буфер обмена</value></data>
+  <data name="Tray_TooltipWithCount" xml:space="preserve"><value>ForgeCue — непрочитанных: {0} ({1})</value></data>
+  <data name="Tray_TooltipNoCount" xml:space="preserve"><value>ForgeCue — {0}</value></data>
+  <data name="Toast_BatchTitle" xml:space="preserve"><value>ForgeCue — новых уведомлений: {0}</value></data>
+  <data name="Toast_TestTitle" xml:space="preserve"><value>ForgeCue — Тестовое уведомление</value></data>
+  <data name="Toast_TestBody" xml:space="preserve"><value>Уведомления Windows работают с вашими текущими параметрами ForgeCue.</value></data>
+  <data name="Badge_Bot" xml:space="preserve"><value>БОТ</value></data>
+  <data name="Banner_ActionError" xml:space="preserve"><value>Ошибка действия</value></data>
+  <data name="Banner_OfflineMessage" xml:space="preserve"><value>Показаны кэшированные уведомления. ForgeCue автоматически выполнит синхронизацию при восстановлении соединения.</value></data>
+  <data name="Banner_SsoTitle" xml:space="preserve"><value>Требуется авторизация SSO</value></data>
+  <data name="Banner_SsoMessage" xml:space="preserve"><value>Выполните авторизацию SAML SSO для @{0} ({1}), чтобы возобновить синхронизацию.</value></data>
+  <data name="Banner_SyncFailedFallback" xml:space="preserve"><value>Сбой последней синхронизации для учётных записей: {0}.</value></data>
+  <data name="Banner_ConfigWarningTitle" xml:space="preserve"><value>Предупреждение конфигурации</value></data>
+  <data name="Banner_ConfigNewerSchema" xml:space="preserve"><value>Файл конфигурации имеет более новую версию схемы и сейчас доступен только для чтения.</value></data>
+  <data name="Empty_NoAccountsTitle" xml:space="preserve"><value>Подключите первый источник</value></data>
+  <data name="Empty_NoAccountsSubtitle" xml:space="preserve"><value>Объедините pull request, задачи, оповещения Sentry, ретрансляторы Gotify и ленты Atom/RSS в одном нативном приложении для Windows.</value></data>
+  <data name="Empty_AllCaughtUpTitle" xml:space="preserve"><value>Всё просмотрено</value></data>
+  <data name="Empty_AllCaughtUpSubtitle" xml:space="preserve"><value>Нет уведомлений, соответствующих текущим фильтрам.</value></data>
+  <data name="Empty_FlyoutSubtitle" xml:space="preserve"><value>В этом разделе нет уведомлений.</value></data>
+  <data name="Empty_SelectNotification" xml:space="preserve"><value>Выберите уведомление, чтобы просмотреть подробности, проверки CI и действия.</value></data>
+  <data name="Empty_NoAccountsDetail" xml:space="preserve"><value>Подключите учётную запись, чтобы начать синхронизацию уведомлений, проверок CI и веток ревью.</value></data>
+  <data name="Confirm_DeleteGotifyTitle" xml:space="preserve"><value>Удалить сообщение с сервера Gotify?</value></data>
+  <data name="Confirm_DeleteGotifyBody" xml:space="preserve"><value>Сообщение будет безвозвратно удалено на удалённом сервере Gotify. Это действие нельзя отменить.</value></data>
+  <data name="Confirm_RemoveAccountTitle" xml:space="preserve"><value>Удалить учётную запись?</value></data>
+  <data name="Confirm_RemoveAccountBody" xml:space="preserve"><value>Удалить {0} ({1}) из ForgeCue? Сохранённые учётные данные и локальный статус прочтения для этой учётной записи будут удалены.</value></data>
+  <data name="Confirm_FullResetTitle" xml:space="preserve"><value>Сбросить все учётные записи, кэш и параметры?</value></data>
+  <data name="Confirm_FullResetBody" xml:space="preserve"><value>Все добавленные учётные записи, локальные метки прочтения и настройки конфигурации будут безвозвратно очищены.</value></data>
+  <data name="Group_Repository" xml:space="preserve"><value>Репозиторий / контейнер</value></data>
+  <data name="Group_Date" xml:space="preserve"><value>Дата</value></data>
+  <data name="Group_Account" xml:space="preserve"><value>Учётная запись</value></data>
+  <data name="Group_Category" xml:space="preserve"><value>Категория источника</value></data>
+  <data name="Group_Urgency" xml:space="preserve"><value>Срочность</value></data>
+  <data name="Sort_Stabilized" xml:space="preserve"><value>Стабильный порядок</value></data>
+  <data name="Sort_Newest" xml:space="preserve"><value>Сначала новые</value></data>
+  <data name="Sort_Oldest" xml:space="preserve"><value>Сначала старые</value></data>
+  <data name="Sort_Urgency" xml:space="preserve"><value>Сначала срочные</value></data>
+  <data name="Reason_AgentSessionFinished" xml:space="preserve"><value>Сеанс агента завершён</value></data>
+  <data name="Reason_Alert" xml:space="preserve"><value>Оповещение</value></data>
+  <data name="Reason_ApprovalRequested" xml:space="preserve"><value>Подтверждение</value></data>
+  <data name="Reason_Assigned" xml:space="preserve"><value>Назначено</value></data>
+  <data name="Reason_AttentionRequested" xml:space="preserve"><value>Требуется внимание</value></data>
+  <data name="Reason_Author" xml:space="preserve"><value>Автор</value></data>
+  <data name="Reason_Broadcast" xml:space="preserve"><value>Рассылка</value></data>
+  <data name="Reason_CiActivity" xml:space="preserve"><value>Событие CI</value></data>
+  <data name="Reason_Comment" xml:space="preserve"><value>Комментарий</value></data>
+  <data name="Reason_Invitation" xml:space="preserve"><value>Приглашение</value></data>
+  <data name="Reason_Manual" xml:space="preserve"><value>Вручную</value></data>
+  <data name="Reason_MemberFeatureRequested" xml:space="preserve"><value>Запрос функции</value></data>
+  <data name="Reason_Mention" xml:space="preserve"><value>Упоминание</value></data>
+  <data name="Reason_Reply" xml:space="preserve"><value>Ответ</value></data>
+  <data name="Reason_ReviewRequested" xml:space="preserve"><value>Запрошено ревью</value></data>
+  <data name="Reason_SecurityAdvisoryCredit" xml:space="preserve"><value>Упоминание в бюллетене безопасности</value></data>
+  <data name="Reason_SecurityAlert" xml:space="preserve"><value>Оповещение безопасности</value></data>
+  <data name="Reason_StateChange" xml:space="preserve"><value>Смена статуса</value></data>
+  <data name="Reason_Subscribed" xml:space="preserve"><value>Подписка</value></data>
+  <data name="Reason_TeamMention" xml:space="preserve"><value>Упоминание команды</value></data>
+  <data name="Reason_Other" xml:space="preserve"><value>Обновление</value></data>
+  <data name="State_Open" xml:space="preserve"><value>Открыто</value></data>
+  <data name="State_Reopened" xml:space="preserve"><value>Открыто повторно</value></data>
+  <data name="State_Merged" xml:space="preserve"><value>Слито</value></data>
+  <data name="State_Closed" xml:space="preserve"><value>Закрыто</value></data>
+  <data name="State_Completed" xml:space="preserve"><value>Завершено</value></data>
+  <data name="State_Duplicate" xml:space="preserve"><value>Дубликат</value></data>
+  <data name="State_NotPlanned" xml:space="preserve"><value>Не запланировано</value></data>
+  <data name="State_Draft" xml:space="preserve"><value>Черновик</value></data>
+  <data name="State_Resolved" xml:space="preserve"><value>Решено</value></data>
+  <data name="State_Unresolved" xml:space="preserve"><value>Не решено</value></data>
+  <data name="State_Answered" xml:space="preserve"><value>Есть ответ</value></data>
+  <data name="State_Outdated" xml:space="preserve"><value>Устарело</value></data>
+  <data name="State_ActionRequired" xml:space="preserve"><value>Требуется действие</value></data>
+  <data name="State_Cancelled" xml:space="preserve"><value>Отменено</value></data>
+  <data name="State_Failed" xml:space="preserve"><value>Сбой</value></data>
+  <data name="State_Passing" xml:space="preserve"><value>Успешно</value></data>
+  <data name="State_InProgress" xml:space="preserve"><value>Выполняется</value></data>
+  <data name="State_Pending" xml:space="preserve"><value>Ожидание</value></data>
+  <data name="State_Queued" xml:space="preserve"><value>В очереди</value></data>
+  <data name="State_Requested" xml:space="preserve"><value>Запрошено</value></data>
+  <data name="State_Skipped" xml:space="preserve"><value>Пропущено</value></data>
+  <data name="State_Stale" xml:space="preserve"><value>Неактивно</value></data>
+  <data name="State_TimedOut" xml:space="preserve"><value>Время истекло</value></data>
+  <data name="State_Waiting" xml:space="preserve"><value>В ожидании</value></data>
+  <data name="State_MergeQueue" xml:space="preserve"><value>Очередь слияния</value></data>
+  <data name="State_Unknown" xml:space="preserve"><value>Неизвестно</value></data>
+  <data name="Urgency_Urgent" xml:space="preserve"><value>Срочно</value></data>
+  <data name="Urgency_High" xml:space="preserve"><value>Высокая</value></data>
+  <data name="Urgency_Normal" xml:space="preserve"><value>Обычная</value></data>
+  <data name="Urgency_Low" xml:space="preserve"><value>Низкая</value></data>
+  <data name="Review_Approved" xml:space="preserve"><value>Одобрено</value></data>
+  <data name="Review_ChangesRequested" xml:space="preserve"><value>Требуются правки</value></data>
+  <data name="Review_ReviewRequired" xml:space="preserve"><value>Требуется ревью</value></data>
+  <data name="Review_Pending" xml:space="preserve"><value>Ожидает ревью</value></data>
+  <data name="Review_Commented" xml:space="preserve"><value>С комментариями</value></data>
+  <data name="Review_Dismissed" xml:space="preserve"><value>Отклонено</value></data>
+  <data name="Review_ThreadsResolved" xml:space="preserve"><value>Решено веток: {0}/{1}</value></data>
+  <data name="Time_Now" xml:space="preserve"><value>сейчас</value></data>
+  <data name="Time_MinutesAgo" xml:space="preserve"><value>{0} мин</value></data>
+  <data name="Time_HoursAgo" xml:space="preserve"><value>{0} ч</value></data>
+  <data name="Time_DaysAgo" xml:space="preserve"><value>{0} дн</value></data>
+  <data name="Time_RelativeAgo" xml:space="preserve"><value>{0} назад</value></data>
+  <data name="Date_ShortFormat" xml:space="preserve"><value>d MMM</value></data>
+  <data name="Date_FullFormat" xml:space="preserve"><value>d MMM yyyy, HH:mm</value></data>
+  <data name="Comments_Format" xml:space="preserve"><value>Комментариев: {0}</value></data>
+  <data name="Comments_Single" xml:space="preserve"><value>1 комментарий</value></data>
+  <data name="Checks_SummaryFormat" xml:space="preserve"><value>Пройдено: {0} · Сбой: {1} · Всего: {2}</value></data>
+  <data name="Checks_PassedInline" xml:space="preserve"><value>Пройдено: {0}</value></data>
+  <data name="Checks_FailedInline" xml:space="preserve"><value>Сбой: {0}</value></data>
+  <data name="Checks_PendingInline" xml:space="preserve"><value>Ожидание: {0}</value></data>
+  <data name="Checks_TotalInline" xml:space="preserve"><value>Всего: {0}</value></data>
+  <data name="Checks_PassedLabel" xml:space="preserve"><value>Пройдено</value></data>
+  <data name="Checks_FailedLabel" xml:space="preserve"><value>Сбой</value></data>
+  <data name="Checks_PendingLabel" xml:space="preserve"><value>Ожидание</value></data>
+  <data name="Checks_TotalLabel" xml:space="preserve"><value>Всего</value></data>
+  <data name="Tray_ChecksPassed" xml:space="preserve"><value>Пройдено проверок: {0}/{1}</value></data>
+  <data name="Tray_ChecksFailed" xml:space="preserve"><value>Сбой проверок: {0} ({1}/{2})</value></data>
+  <data name="Tooltip_FilterAndGroup" xml:space="preserve"><value>Фильтр и группировка</value></data>
+  <data name="Tooltip_MoreActions" xml:space="preserve"><value>Другие действия</value></data>
+  <data name="SubIssues_Format" xml:space="preserve"><value>Выполнено подзадач: {0} из {1}</value></data>
+  <data name="StackedPr_Format" xml:space="preserve"><value>PR в стеке {0}/{1}</value></data>
+  <data name="Detail_Summary" xml:space="preserve"><value>Сводка</value></data>
+  <data name="Detail_Checks" xml:space="preserve"><value>Проверки CI</value></data>
+  <data name="Detail_Reviewers" xml:space="preserve"><value>Ревьюеры</value></data>
+  <data name="Detail_Metadata" xml:space="preserve"><value>Подробности и контекст ветки</value></data>
+  <data name="Detail_ThreadContext" xml:space="preserve"><value>Контекст ветки</value></data>
+  <data name="Detail_Labels" xml:space="preserve"><value>Метки</value></data>
+  <data name="Detail_Reactions" xml:space="preserve"><value>Реакции</value></data>
+  <data name="Detail_BackToList" xml:space="preserve"><value>Назад к списку</value></data>
+  <data name="Detail_Field_Status" xml:space="preserve"><value>Статус</value></data>
+  <data name="Detail_Field_Milestone" xml:space="preserve"><value>Веха</value></data>
+  <data name="Detail_Field_Type" xml:space="preserve"><value>Тип</value></data>
+  <data name="Detail_Field_LinkedIssues" xml:space="preserve"><value>Связанные задачи</value></data>
+  <data name="Detail_Ctx_Repository" xml:space="preserve"><value>Репозиторий / контейнер</value></data>
+  <data name="Detail_Ctx_Account" xml:space="preserve"><value>Исходная учётная запись</value></data>
+  <data name="Detail_Ctx_Reason" xml:space="preserve"><value>Причина уведомления</value></data>
+  <data name="Detail_Ctx_ReadState" xml:space="preserve"><value>Синхронизация прочтения</value></data>
+  <data name="Detail_Ctx_Updated" xml:space="preserve"><value>Обновлено</value></data>
+  <data name="Detail_Ctx_Url" xml:space="preserve"><value>Ссылка</value></data>
+  <data name="Detail_ReadStateServer" xml:space="preserve"><value>Синхронизация с сервером</value></data>
+  <data name="Detail_ReadStateLocal" xml:space="preserve"><value>Локальная метка (всплывёт при обновлении)</value></data>
+  <data name="LocalWatermark_Tooltip" xml:space="preserve"><value>Отслеживается локально по метке прочтения ForgeCue (автоматически вернётся при новой удалённой активности).</value></data>
+  <data name="Detail_LinkedIssuesFormat" xml:space="preserve"><value>Связано: {0}</value></data>
+  <data name="Flyout_UnreadCountFormat" xml:space="preserve"><value>Непрочитанных: {0}</value></data>
+  <data name="Flyout_SourcesFormat" xml:space="preserve"><value>Источников: {0}</value></data>
+  <data name="Flyout_ShowMoreFormat" xml:space="preserve"><value>Показать ещё {0} в ForgeCue</value></data>
+  <data name="Flyout_AllTab" xml:space="preserve"><value>Все</value></data>
+  <data name="Settings_Title" xml:space="preserve"><value>Параметры</value></data>
+  <data name="Settings_General" xml:space="preserve"><value>Основные</value></data>
+  <data name="Settings_Notifications" xml:space="preserve"><value>Уведомления</value></data>
+  <data name="Settings_Filters" xml:space="preserve"><value>Фильтры</value></data>
+  <data name="Settings_Accounts" xml:space="preserve"><value>Учётные записи</value></data>
+  <data name="Settings_Advanced" xml:space="preserve"><value>Дополнительные</value></data>
+  <data name="Settings_Sec_Appearance" xml:space="preserve"><value>Оформление и запуск</value></data>
+  <data name="Settings_Theme_Header" xml:space="preserve"><value>Тема приложения</value></data>
+  <data name="Settings_Theme_Desc" xml:space="preserve"><value>Выберите цветовую тему Fluent для отображения в ForgeCue.</value></data>
+  <data name="Theme_System" xml:space="preserve"><value>Как в системе</value></data>
+  <data name="Theme_SystemShort" xml:space="preserve"><value>Системная</value></data>
+  <data name="Theme_Light" xml:space="preserve"><value>Светлая</value></data>
+  <data name="Theme_Dark" xml:space="preserve"><value>Тёмная</value></data>
+  <data name="Theme_DarkDimmed" xml:space="preserve"><value>Приглушённая тёмная</value></data>
+  <data name="Settings_Lang_Header" xml:space="preserve"><value>Язык</value></data>
+  <data name="Settings_Lang_Desc" xml:space="preserve"><value>Выберите язык интерфейса ForgeCue.</value></data>
+  <data name="Lang_System" xml:space="preserve"><value>По умолчанию (система)</value></data>
+  <data name="Settings_Startup_Header" xml:space="preserve"><value>Запуск при входе в систему</value></data>
+  <data name="Settings_Startup_Desc" xml:space="preserve"><value>Запускать ForgeCue свёрнутым в область уведомлений при входе в Windows.</value></data>
+  <data name="Settings_Sec_InboxSync" xml:space="preserve"><value>Входящие и синхронизация</value></data>
+  <data name="Settings_GroupBy_Header" xml:space="preserve"><value>Группировка по умолчанию</value></data>
+  <data name="Settings_GroupBy_Desc" xml:space="preserve"><value>Выберите способ группировки уведомлений в основном списке входящих.</value></data>
+  <data name="Settings_Interval_Header" xml:space="preserve"><value>Интервал синхронизации (минуты)</value></data>
+  <data name="Settings_Interval_Desc" xml:space="preserve"><value>Периодичность опроса от 1 до 60 минут. Условные заголовки ETag минимизируют расход квоты API.</value></data>
+  <data name="Settings_OpenLinks_Header" xml:space="preserve"><value>Открытие ссылок</value></data>
+  <data name="Settings_OpenLinks_Desc" xml:space="preserve"><value>Выберите, выводить ли браузер на передний план при открытии уведомления.</value></data>
+  <data name="OpenLinks_Foreground" xml:space="preserve"><value>На переднем плане</value></data>
+  <data name="OpenLinks_Background" xml:space="preserve"><value>В фоновом режиме</value></data>
+  <data name="Settings_SyncTriage_Header" xml:space="preserve"><value>Синхронизация и разбор</value></data>
+  <data name="Settings_SyncTriage_Desc" xml:space="preserve"><value>Постраничная загрузка, обогащение, режим фокуса и автоматические правила прочтения и выполнения.</value></data>
+  <data name="Settings_SyncTriage_SummaryOnOff" xml:space="preserve"><value>Обогащение: {0} · Фокус: {1}</value></data>
+  <data name="Settings_FetchAll_Header" xml:space="preserve"><value>Загружать все страницы уведомлений</value></data>
+  <data name="Settings_FetchAll_Desc" xml:space="preserve"><value>Загружать страницы уведомлений помимо первой у всех подключённых провайдеров.</value></data>
+  <data name="Settings_Enrich_Header" xml:space="preserve"><value>Подробное обогащение уведомлений</value></data>
+  <data name="Settings_Enrich_Desc" xml:space="preserve"><value>Загружать метаданные GraphQL/REST (проверки CI, ревьюеры, метки, поля задач).</value></data>
+  <data name="Settings_Participating_Header" xml:space="preserve"><value>Только с вашим участием (режим фокуса)</value></data>
+  <data name="Settings_Participating_Desc" xml:space="preserve"><value>Показывать только ветки, в которых вы непосредственно участвуете или упомянуты.</value></data>
+  <data name="Settings_FetchRead_Header" xml:space="preserve"><value>Включать прочитанные уведомления</value></data>
+  <data name="Settings_FetchRead_Desc" xml:space="preserve"><value>Загружать недавно прочитанные уведомления вместе с непрочитанными.</value></data>
+  <data name="Settings_MarkDoneOpen_Header" xml:space="preserve"><value>Отмечать как выполненное при открытии</value></data>
+  <data name="Settings_MarkDoneOpen_Desc" xml:space="preserve"><value>Применяется только к провайдерам с недеструктивным статусом «Выполнено» (никогда для Gotify).</value></data>
+  <data name="Settings_MarkDoneUnsub_Header" xml:space="preserve"><value>Отмечать как выполненное при отписке</value></data>
+  <data name="Settings_MarkDoneUnsub_Desc" xml:space="preserve"><value>Архивировать ветки локально или на сервере после отписки.</value></data>
+  <data name="Settings_DelayState_Header" xml:space="preserve"><value>Задерживать скрытие обработанных уведомлений</value></data>
+  <data name="Settings_DelayState_Desc" xml:space="preserve"><value>Оставлять обработанные уведомления видимыми как прочитанные до следующего цикла синхронизации.</value></data>
+  <data name="Settings_WrapTitle_Header" xml:space="preserve"><value>Переносить длинные заголовки уведомлений</value></data>
+  <data name="Settings_WrapTitle_Desc" xml:space="preserve"><value>Отображать заголовки полностью без обрезки до двух строк.</value></data>
+  <data name="Settings_Sec_About" xml:space="preserve"><value>О приложении</value></data>
+  <data name="Settings_About_Header" xml:space="preserve"><value>ForgeCue для Windows 11</value></data>
+  <data name="Settings_About_Desc" xml:space="preserve"><value>Единый центр уведомлений для разработчиков на базе общего ядра Rust Core.</value></data>
+  <data name="Settings_About_CoreHeader" xml:space="preserve"><value>Контракт C-ABI ядра Rust Core</value></data>
+  <data name="Settings_About_CoreDesc" xml:space="preserve"><value>Вся синхронизация, контроль возможностей и логика запросов выполняются внутри forgecue_cabi.dll.</value></data>
+  <data name="Settings_Sec_WinNotif" xml:space="preserve"><value>Уведомления Windows и трей</value></data>
+  <data name="Settings_ShowToasts_Header" xml:space="preserve"><value>Показывать уведомления Windows</value></data>
+  <data name="Settings_ShowToasts_Desc" xml:space="preserve"><value>Отправлять нативные интерактивные уведомления Windows 11 при поступлении новых событий.</value></data>
+  <data name="Settings_Sound_Header" xml:space="preserve"><value>Звук уведомления</value></data>
+  <data name="Settings_Sound_Desc" xml:space="preserve"><value>Воспроизводить звуковой сигнал при получении новых уведомлений.</value></data>
+  <data name="Settings_Volume_Header" xml:space="preserve"><value>Громкость звука</value></data>
+  <data name="Settings_TestNotif_Header" xml:space="preserve"><value>Тестовое уведомление</value></data>
+  <data name="Settings_TestNotif_Desc" xml:space="preserve"><value>Отправить пробное уведомление Windows 11 с текущими настройками звука.</value></data>
+  <data name="Settings_TrayCount_Header" xml:space="preserve"><value>Показывать счётчик непрочитанных в подсказке трея</value></data>
+  <data name="Settings_TrayCount_Desc" xml:space="preserve"><value>Отображать число непрочитанных в области уведомлений Windows.</value></data>
+  <data name="Settings_TrayAppearance_Header" xml:space="preserve"><value>Вид значка в трее</value></data>
+  <data name="Settings_TrayAppearance_Desc" xml:space="preserve"><value>Автоматически подстраиваться под тему панели задач Windows или принудительно использовать светлый/тёмный значок.</value></data>
+  <data name="TrayAppearance_Auto" xml:space="preserve"><value>Авто (как панель задач)</value></data>
+  <data name="Settings_HotKey_Header" xml:space="preserve"><value>Глобальное сочетание клавиш</value></data>
+  <data name="Settings_HotKey_Desc" xml:space="preserve"><value>Открывать и скрывать ForgeCue из любого приложения Windows.</value></data>
+  <data name="Settings_HotKeyAccel_Header" xml:space="preserve"><value>Комбинация клавиш</value></data>
+  <data name="Settings_HotKeyAccel_Desc" xml:space="preserve"><value>Пример: Ctrl+Shift+G</value></data>
+  <data name="Settings_KeepOnBlur_Header" xml:space="preserve"><value>Не закрывать панель трея при потере фокуса</value></data>
+  <data name="Settings_KeepOnBlur_Desc" xml:space="preserve"><value>Не скрывать всплывающую панель автоматически при нажатии вне её области.</value></data>
+  <data name="Settings_Sec_Filters" xml:space="preserve"><value>Переносимые фильтры</value></data>
+  <data name="Settings_HideBots_Header" xml:space="preserve"><value>Скрывать уведомления от ботов</value></data>
+  <data name="Settings_HideBots_Desc" xml:space="preserve"><value>Исключать ветки, созданные ботами, сохраняя оповещения мониторинга и push-ретрансляторы.</value></data>
+  <data name="Settings_IncludeTokens_Header" xml:space="preserve"><value>Включающие токены поиска</value></data>
+  <data name="Settings_IncludeTokens_Desc" xml:space="preserve"><value>Показывать только уведомления, соответствующие этим проверенным квалификаторам (org:, repo:, title:, author:, source:, urgency:).</value></data>
+  <data name="Settings_AddInclude_Header" xml:space="preserve"><value>Добавить включающий токен</value></data>
+  <data name="Settings_AddInclude_Placeholder" xml:space="preserve"><value>напр., org:forgecue или source:sentry</value></data>
+  <data name="Settings_ActiveInclude_Header" xml:space="preserve"><value>Активные включающие токены</value></data>
+  <data name="Settings_ExcludeTokens_Header" xml:space="preserve"><value>Исключающие токены поиска</value></data>
+  <data name="Settings_ExcludeTokens_Desc" xml:space="preserve"><value>Скрывать уведомления, соответствующие любому из этих проверенных квалификаторов.</value></data>
+  <data name="Settings_AddExclude_Header" xml:space="preserve"><value>Добавить исключающий токен</value></data>
+  <data name="Settings_AddExclude_Placeholder" xml:space="preserve"><value>напр., author:dependabot[bot]</value></data>
+  <data name="Settings_ActiveExclude_Header" xml:space="preserve"><value>Активные исключающие токены</value></data>
+  <data name="Settings_TokensNone" xml:space="preserve"><value>Не настроены</value></data>
+  <data name="Settings_RemoveTokenTooltip" xml:space="preserve"><value>Удалить {0}</value></data>
+  <data name="Settings_Sec_Accounts" xml:space="preserve"><value>Подключённые учётные записи и источники</value></data>
+  <data name="Settings_Accounts_Empty" xml:space="preserve"><value>Подключённых учётных записей пока нет.</value></data>
+  <data name="Settings_Accounts_Summary" xml:space="preserve"><value>Подключённых источников: {0} (провайдеров: {1}).</value></data>
+  <data name="Settings_Account_PrimaryTag" xml:space="preserve"><value> · Основная</value></data>
+  <data name="Settings_Account_MissingScopes" xml:space="preserve"><value>Недостающие права доступа: {0}</value></data>
+  <data name="Settings_Account_IncludeBadge" xml:space="preserve"><value>Учитывать в счётчике непрочитанных</value></data>
+  <data name="Settings_Account_ShowNotif" xml:space="preserve"><value>Показывать уведомления Windows</value></data>
+  <data name="Settings_Account_MinUrgency" xml:space="preserve"><value>Минимальная срочность уведомлений</value></data>
+  <data name="Settings_Account_Actions" xml:space="preserve"><value>Действия и быстрые ссылки</value></data>
+  <data name="Urgency_Any" xml:space="preserve"><value>Любая срочность</value></data>
+  <data name="Urgency_LowPlus" xml:space="preserve"><value>Низкая и выше</value></data>
+  <data name="Urgency_NormalPlus" xml:space="preserve"><value>Обычная и выше</value></data>
+  <data name="Urgency_HighPlus" xml:space="preserve"><value>Высокая и выше</value></data>
+  <data name="Urgency_UrgentOnly" xml:space="preserve"><value>Только срочные</value></data>
+  <data name="Settings_Sec_Maintenance" xml:space="preserve"><value>Конфигурация и обслуживание</value></data>
+  <data name="Settings_ConfigFile_Header" xml:space="preserve"><value>Файл конфигурации</value></data>
+  <data name="Settings_ConfigFile_Desc" xml:space="preserve"><value>Переносимый файл настроек JSON, общий для всех клиентов ForgeCue.</value></data>
+  <data name="Settings_ConfigInMemory" xml:space="preserve"><value>(в памяти)</value></data>
+  <data name="Settings_ConfigCheck_Header" xml:space="preserve"><value>Строгая проверка конфигурации</value></data>
+  <data name="Settings_ConfigCheck_Desc" xml:space="preserve"><value>Проверить версию схемы, допустимые значения и токены поиска через Rust Core.</value></data>
+  <data name="Settings_ImportGitify_Header" xml:space="preserve"><value>Импорт config.json из Gitify</value></data>
+  <data name="Settings_ImportGitify_Desc" xml:space="preserve"><value>Импортировать переносимые неконфиденциальные настройки и фильтры из файла конфигурации Gitify.</value></data>
+  <data name="Settings_Reset_Header" xml:space="preserve"><value>Сброс ForgeCue</value></data>
+  <data name="Settings_Reset_Desc" xml:space="preserve"><value>Трёхуровневый сброс: от восстановления параметров до полной очистки данных.</value></data>
+  <data name="Settings_ResetSettings_Header" xml:space="preserve"><value>Сбросить параметры</value></data>
+  <data name="Settings_ResetSettings_Desc" xml:space="preserve"><value>Восстанавливает значения по умолчанию, сохраняя учётные записи, язык и фильтры.</value></data>
+  <data name="Settings_ResetConfig_Header" xml:space="preserve"><value>Сбросить файл конфигурации</value></data>
+  <data name="Settings_ResetConfig_Desc" xml:space="preserve"><value>Перезаписывает config.json заводскими значениями по умолчанию (учётные записи сохраняются).</value></data>
+  <data name="Settings_FullReset_Header" xml:space="preserve"><value>Полный сброс</value></data>
+  <data name="Settings_FullReset_Desc" xml:space="preserve"><value>Безвозвратно удаляет все учётные записи, локальные метки прочтения, кэш и параметры.</value></data>
+  <data name="Settings_Msg_MetaRefreshed" xml:space="preserve"><value>Метаданные учётной записи обновлены.</value></data>
+  <data name="Settings_Msg_HotKeyUpdated" xml:space="preserve"><value>Глобальное сочетание клавиш изменено на {0}.</value></data>
+  <data name="Settings_Msg_HotKeyInvalid" xml:space="preserve"><value>Недопустимая комбинация клавиш. Пример: Ctrl+Shift+G</value></data>
+  <data name="Settings_Msg_HotKeyRegisterFailed" xml:space="preserve"><value>Сочетание клавиш сохранено, но Windows не удалось зарегистрировать «{0}» (возможно, оно занято другим приложением).</value></data>
+  <data name="Settings_Msg_TestNotifSent" xml:space="preserve"><value>Тестовое уведомление отправлено.</value></data>
+  <data name="Settings_Msg_TestNotifUnavailable" xml:space="preserve"><value>Уведомления Windows недоступны в этом сеансе.</value></data>
+  <data name="Settings_Msg_StartupFailed" xml:space="preserve"><value>Не удалось обновить параметр автозапуска Windows.</value></data>
+  <data name="Settings_Msg_TokenAdded" xml:space="preserve"><value>Добавлен токен фильтра «{0}».</value></data>
+  <data name="Settings_Msg_ConfigReloaded" xml:space="preserve"><value>Конфигурация перезагружена с диска.</value></data>
+  <data name="Settings_Msg_ConfigValid" xml:space="preserve"><value>Конфигурация в {0} корректна.</value></data>
+  <data name="Settings_Msg_GitifyImported" xml:space="preserve"><value>Конфигурация Gitify успешно импортирована.</value></data>
+  <data name="Settings_Msg_GitifyImportedNotes" xml:space="preserve"><value>Импортировано с примечаниями: {0}</value></data>
+  <data name="Settings_Msg_SettingsReset" xml:space="preserve"><value>Параметры сброшены к значениям по умолчанию (учётные записи и фильтры сохранены).</value></data>
+  <data name="Settings_Msg_ConfigReset" xml:space="preserve"><value>Файл конфигурации сброшен к заводским настройкам.</value></data>
+  <data name="Settings_Msg_FullResetDone" xml:space="preserve"><value>Все учётные записи, кэш и параметры были очищены.</value></data>
+  <data name="AddAccount_Title" xml:space="preserve"><value>Добавить учётную запись или источник</value></data>
+  <data name="AddAccount_Subtitle" xml:space="preserve"><value>Выберите из 15 встроенных Git-хостингов, трекеров задач, систем мониторинга, push-ретрансляторов и лент.</value></data>
+  <data name="AddAccount_SearchPlaceholder" xml:space="preserve"><value>Поиск по 15 провайдерам</value></data>
+  <data name="AddAccount_Step1Breadcrumb" xml:space="preserve"><value>Выбор источника</value></data>
+  <data name="AddAccount_Cat_GitForges" xml:space="preserve"><value>Git-хостинги и код-ревью</value></data>
+  <data name="AddAccount_Cat_IssuesCommunity" xml:space="preserve"><value>Задачи и сообщества разработчиков</value></data>
+  <data name="AddAccount_Cat_AlertsFeeds" xml:space="preserve"><value>Оповещения, push-ретрансляторы и ленты</value></data>
+  <data name="AddAccount_NoSearchResults" xml:space="preserve"><value>Провайдеры по вашему запросу не найдены.</value></data>
+  <data name="Auth_TokenPat" xml:space="preserve"><value>Токен / PAT</value></data>
+  <data name="Auth_Basic" xml:space="preserve"><value>Базовая авторизация</value></data>
+  <data name="Auth_Public" xml:space="preserve"><value>Публичный (без авторизации)</value></data>
+  <data name="Auth_TokenOrBasic" xml:space="preserve"><value>Токен / базовая авторизация</value></data>
+  <data name="Auth_DeviceFlow" xml:space="preserve"><value>Авторизация устройства (OAuth)</value></data>
+  <data name="Auth_GhCli" xml:space="preserve"><value>GitHub CLI (gh)</value></data>
+  <data name="Field_Hostname" xml:space="preserve"><value>Имя хоста или URL</value></data>
+  <data name="Field_Username" xml:space="preserve"><value>Имя пользователя (необязательно)</value></data>
+  <data name="Field_UsernameReq" xml:space="preserve"><value>Имя пользователя или эл. почта (обязательно)</value></data>
+  <data name="Field_UsernamePlaceholder" xml:space="preserve"><value>Имя пользователя или эл. почта</value></data>
+  <data name="Field_Token" xml:space="preserve"><value>Персональный токен доступа / ключ API</value></data>
+  <data name="Field_TokenPlaceholder" xml:space="preserve"><value>Вставьте токен или ключ API</value></data>
+  <data name="Field_DeviceClientId" xml:space="preserve"><value>Client ID приложения GitHub OAuth</value></data>
+  <data name="Field_DeviceFullScopes" xml:space="preserve"><value>Запросить полные права для приватных репозиториев (notifications, read:user, repo)</value></data>
+  <data name="AddAccount_PublicInfo" xml:space="preserve"><value>Учётные данные не требуются. ForgeCue проверит и будет опрашивать этот публичный источник напрямую.</value></data>
+  <data name="AddAccount_DeviceEnterCode" xml:space="preserve"><value>Введите этот код на GitHub для авторизации ForgeCue:</value></data>
+  <data name="AddAccount_DeviceWaiting" xml:space="preserve"><value>Ожидание авторизации в браузере по адресу {0}…</value></data>
+  <data name="AddAccount_DeviceCancelled" xml:space="preserve"><value>Авторизация устройства отменена.</value></data>
+  <data name="AddAccount_DeviceNeedClientId" xml:space="preserve"><value>Введите Client ID приложения GitHub OAuth, чтобы начать авторизацию устройства.</value></data>
+  <data name="AddAccount_TokenRequired" xml:space="preserve"><value>Введите персональный токен доступа или ключ API для подключения.</value></data>
+  <data name="AddAccount_GhCliNone" xml:space="preserve"><value>Не найдено авторизованных учётных записей gh CLI для {0}.</value></data>
+  <data name="AddAccount_GhCliEnvToken" xml:space="preserve"><value>Токен из переменной окружения ({0})</value></data>
+  <data name="AddAccount_GhCliActiveSuffix" xml:space="preserve"><value> (активна)</value></data>
+  <data name="Semantics_DeleteRemoteWarn" xml:space="preserve"><value>Удаление уведомления в ForgeCue безвозвратно удаляет сообщение на вашем сервере Gotify.</value></data>
+  <data name="Semantics_LocalWatermarkInfo" xml:space="preserve"><value>Статус прочтения отслеживается локально по метке ForgeCue; новая удалённая активность автоматически вернёт элемент во входящие.</value></data>
+  <data name="Semantics_ArchiveInboxGitHubInfo" xml:space="preserve"><value>Статусы прочтения и выполнения синхронизируются напрямую с удалёнными входящими. Рекомендуемые права: notifications, read:user, repo.</value></data>
+  <data name="Semantics_ArchiveInboxInfo" xml:space="preserve"><value>Статусы прочтения и выполнения синхронизируются напрямую с удалёнными входящими.</value></data>
+  <data name="Semantics_MarkReadOnlyInfo" xml:space="preserve"><value>Отметка о прочтении синхронизируется с удалённым сервисом; удалённое архивирование не поддерживается этим провайдером.</value></data>
+  <data name="ProviderSub_github" xml:space="preserve"><value>PR, задачи, CI и ревью</value></data>
+  <data name="ProviderSub_gitlab" xml:space="preserve"><value>Merge request и задачи</value></data>
+  <data name="ProviderSub_gitea" xml:space="preserve"><value>Собственный Git и Forgejo</value></data>
+  <data name="ProviderSub_bitbucket" xml:space="preserve"><value>Облачные PR и упоминания</value></data>
+  <data name="ProviderSub_bitbucket_dc" xml:space="preserve"><value>Входящие PR Enterprise Server</value></data>
+  <data name="ProviderSub_gitee" xml:space="preserve"><value>Входящие китайского Git-хостинга</value></data>
+  <data name="ProviderSub_gitcode" xml:space="preserve"><value>PR и задачи GitCode</value></data>
+  <data name="ProviderSub_huggingface" xml:space="preserve"><value>PR и обсуждения Hub</value></data>
+  <data name="ProviderSub_gerrit" xml:space="preserve"><value>Ревью списка внимания</value></data>
+  <data name="ProviderSub_linear" xml:space="preserve"><value>Циклы, задачи и упоминания</value></data>
+  <data name="ProviderSub_discourse" xml:space="preserve"><value>Темы форума и ответы</value></data>
+  <data name="ProviderSub_sentry" xml:space="preserve"><value>Оповещения об ошибках и решение</value></data>
+  <data name="ProviderSub_gotify" xml:space="preserve"><value>Собственный push-ретранслятор</value></data>
+  <data name="ProviderSub_ntfy" xml:space="preserve"><value>Оповещения по темам pub-sub</value></data>
+  <data name="ProviderSub_feed" xml:space="preserve"><value>Релизы Atom и RSS</value></data>
+  <data name="Settings_Sec_Updates" xml:space="preserve"><value>Обновления</value></data>
+  <data name="Settings_Updates_Header" xml:space="preserve"><value>Обновления приложения</value></data>
+  <data name="Settings_Updates_Desc" xml:space="preserve"><value>Проверяйте наличие новых релизов ForgeCue на GitHub и настраивайте поведение обновлений.</value></data>
+  <data name="Settings_UpdateChannel_Header" xml:space="preserve"><value>Канал установки</value></data>
+  <data name="Settings_UpdateChannel_Desc" xml:space="preserve"><value>Способ установки ForgeCue определяет доступность встроенного автообновления.</value></data>
+  <data name="Settings_UpdatePolicy_Header" xml:space="preserve"><value>Автоматические обновления</value></data>
+  <data name="Settings_UpdatePolicy_Desc" xml:space="preserve"><value>Выберите, будет ли ForgeCue проверять обновления при запуске, загружать их в фоне или пропускать автоматическую проверку.</value></data>
+  <data name="UpdatePolicy_Default" xml:space="preserve"><value>Проверять и уведомлять</value></data>
+  <data name="UpdatePolicy_Enabled" xml:space="preserve"><value>Загружать автоматически</value></data>
+  <data name="UpdatePolicy_Disabled" xml:space="preserve"><value>Отключено</value></data>
+  <data name="Settings_UpdateNotify_Header" xml:space="preserve"><value>Показывать уведомления об обновлениях</value></data>
+  <data name="Settings_UpdateNotify_Desc" xml:space="preserve"><value>Показывать уведомление Windows, когда доступен новый релиз ForgeCue или требуется перезапуск.</value></data>
+  <data name="Action_CheckForUpdates" xml:space="preserve"><value>Проверить обновления</value></data>
+  <data name="Action_DownloadAndInstall" xml:space="preserve"><value>Загрузить и установить</value></data>
+  <data name="Action_RestartToApply" xml:space="preserve"><value>Перезапустить и применить</value></data>
+  <data name="UpdateChannel_Velopack" xml:space="preserve"><value>Установщик Windows (Velopack)</value></data>
+  <data name="UpdateChannel_Portable" xml:space="preserve"><value>Портативный ZIP</value></data>
+  <data name="UpdateChannel_Scoop" xml:space="preserve"><value>Пакет Scoop</value></data>
+  <data name="UpdateChannel_Development" xml:space="preserve"><value>Сборка для разработки</value></data>
+  <data name="UpdateBtn_ManagedByScoop" xml:space="preserve"><value>Управляется Scoop</value></data>
+  <data name="UpdateBtn_PortableZip" xml:space="preserve"><value>Портативная ZIP-сборка</value></data>
+  <data name="UpdateBtn_Development" xml:space="preserve"><value>Сборка для разработки</value></data>
+  <data name="UpdateStatus_Idle" xml:space="preserve"><value>Версия {0}</value></data>
+  <data name="UpdateStatus_Checking" xml:space="preserve"><value>Проверка обновлений…</value></data>
+  <data name="UpdateStatus_UpToDate" xml:space="preserve"><value>Установлена последняя версия (v{0}).</value></data>
+  <data name="UpdateStatus_Available" xml:space="preserve"><value>Доступна версия ForgeCue v{0}.</value></data>
+  <data name="UpdateStatus_Downloading" xml:space="preserve"><value>Загрузка v{0}… {1}%</value></data>
+  <data name="UpdateStatus_ReadyToRestart" xml:space="preserve"><value>Версия ForgeCue v{0} готова. Перезапустите приложение для применения.</value></data>
+  <data name="UpdateStatus_Error" xml:space="preserve"><value>Не удалось проверить обновления: {0}</value></data>
+  <data name="UpdateStatus_UnsupportedScoop" xml:space="preserve"><value>Обновления управляются через Scoop. Выполните 'scoop update forgecue' для обновления.</value></data>
+  <data name="UpdateStatus_UnsupportedPortable" xml:space="preserve"><value>Встроенное автообновление отключено для портативных ZIP-сборок. Скачивайте новые релизы с GitHub.</value></data>
+  <data name="UpdateStatus_UnsupportedDev" xml:space="preserve"><value>Встроенное автообновление отключено в сборках для разработки.</value></data>
+  <data name="Toast_UpdateAvailableTitle" xml:space="preserve"><value>Доступна версия ForgeCue v{0}</value></data>
+  <data name="Toast_UpdateAvailableBody" xml:space="preserve"><value>Откройте «Параметры», чтобы загрузить и установить последний релиз.</value></data>
+  <data name="Toast_UpdateReadyTitle" xml:space="preserve"><value>Версия ForgeCue v{0} готова к установке</value></data>
+  <data name="Toast_UpdateReadyBody" xml:space="preserve"><value>Откройте «Параметры» и перезапустите ForgeCue для завершения обновления.</value></data>
+  <data name="Settings_About_VersionFormat" xml:space="preserve"><value>Версия {0}</value></data>
+</root>

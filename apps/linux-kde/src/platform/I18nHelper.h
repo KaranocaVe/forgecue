@@ -1,11 +1,11 @@
 #pragma once
 
+#include <QDate>
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QVariantList>
 #include <QVariantMap>
-
-#include <optional>
 
 namespace forgecue {
 
@@ -13,6 +13,7 @@ class I18nHelper : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY languageChanged)
     Q_PROPERTY(QVariantMap strings READ strings NOTIFY languageChanged)
+    Q_PROPERTY(QVariantList supportedLanguages READ supportedLanguages CONSTANT)
 
 public:
     explicit I18nHelper(QObject *parent = nullptr);
@@ -21,8 +22,11 @@ public:
     void setLanguage(const QString &lang);
 
     QVariantMap strings() const { return m_strings; }
+    QVariantList supportedLanguages() const { return m_supportedLanguages; }
+
     Q_INVOKABLE QString trKey(const QString &key) const;
     QString trKeyOr(const QString &key, const QString &fallback) const;
+    Q_INVOKABLE QString trPlural(const QString &singular, const QString &plural, int count) const;
     Q_INVOKABLE QString localizePlatform(const QString &platform, const QString &lang) const;
     Q_INVOKABLE QString localizeAuthMethod(const QString &methodSlug, const QString &fallback, const QString &lang) const;
     Q_INVOKABLE QString localizeGroupTitle(
@@ -31,17 +35,22 @@ public:
         const QString &rawTitle,
         const QString &lang
     ) const;
+    QString formatShortMonthDay(const QDate &date) const;
 
-    static std::optional<QString> matchLocaleTag(const QString &raw);
     static QString resolveLanguage(const QString &preference, const QStringList &systemLocales);
+    static void registerDomainLocaleDirs();
 
 Q_SIGNALS:
     void languageChanged();
 
 private:
+    void applyKLocalizedLanguages();
     void rebuildStrings();
+    static QVariantList loadSupportedLanguages();
+    static QStringList localeListForCode(const QString &canonicalCode);
     static QStringList systemLocaleTags();
 
+    QVariantList m_supportedLanguages;
     QString m_language = QStringLiteral("en");
     QVariantMap m_strings;
 };

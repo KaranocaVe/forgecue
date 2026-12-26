@@ -108,11 +108,11 @@ public sealed class IssueFieldViewModel
     public Visibility HasDotVisibility { get; }
     public GridLength LabelColumnWidth { get; }
 
-    public IssueFieldViewModel(CabiIssueField f, bool isChinese = false)
+    public IssueFieldViewModel(CabiIssueField f, bool isCompactScript = false)
     {
         Name = f.Name;
         Value = f.Value;
-        LabelColumnWidth = new GridLength(isChinese ? 108.0 : 148.0);
+        LabelColumnWidth = new GridLength(isCompactScript ? 116.0 : 168.0);
         if (!string.IsNullOrWhiteSpace(f.FillColor))
         {
             DotBrush = new SolidColorBrush(ParseAccentOrHex(f.FillColor));
@@ -340,8 +340,7 @@ public sealed class NotificationItemViewModel
         _providerPathData = FluentIconHelper.ResolveProviderPathData(model.Forge, model.SourceCategory);
 
         ProviderBadge = FormatProviderName(model.Forge);
-        RelativeTime = FormatRelativeTime(model.UpdatedAtEpochMs, loc);
-        RelativeTimeWithAgo = FormatRelativeTimeWithAgo(RelativeTime, loc);
+        (RelativeTime, RelativeTimeWithAgo) = FormatRelativeTimes(model.UpdatedAtEpochMs, loc);
         FullUpdatedTimeDisplay = FormatFullTimestamp(model.UpdatedAtEpochMs, RelativeTimeWithAgo, loc);
 
         RepoAndActorLine = !string.IsNullOrWhiteSpace(model.ActorLogin)
@@ -503,7 +502,7 @@ public sealed class NotificationItemViewModel
         Labels = model.Labels.Select(l => new LabelBadgeViewModel(l, isDark)).ToList();
         Reviewers = model.Reviewers.Select(r => new ReviewerViewModel(r, loc, isDark)).ToList();
         Reactions = model.Reactions.Select(r => new ReactionViewModel(r)).ToList();
-        IssueFields = model.IssueFields.Select(f => new IssueFieldViewModel(f, loc.IsChinese)).ToList();
+        IssueFields = model.IssueFields.Select(f => new IssueFieldViewModel(f, loc.IsCompactScript)).ToList();
     }
 
     public static string FormatAccountHandle(CabiAccount account)
@@ -615,37 +614,72 @@ public sealed class NotificationItemViewModel
         };
     }
 
-    private static string FormatRelativeTime(long epochMs, LocalizationService loc)
+    private static (string Compact, string WithAgo) FormatRelativeTimes(long epochMs, LocalizationService loc)
     {
         if (epochMs <= 0)
         {
-            return string.Empty;
+            return (string.Empty, string.Empty);
         }
 
         DateTimeOffset dt = DateTimeOffset.FromUnixTimeMilliseconds(epochMs);
         TimeSpan delta = DateTimeOffset.UtcNow - dt;
-        if (delta.TotalMinutes < 1) return loc.Get("Time_Now");
-        if (delta.TotalMinutes < 60) return loc.Format("Time_MinutesAgo", (int)delta.TotalMinutes);
-        if (delta.TotalHours < 24) return loc.Format("Time_HoursAgo", (int)delta.TotalHours);
-        if (delta.TotalDays < 30) return loc.Format("Time_DaysAgo", (int)delta.TotalDays);
-        CultureInfo culture = loc.IsChinese ? CultureInfo.GetCultureInfo("zh-CN") : CultureInfo.InvariantCulture;
-        return dt.LocalDateTime.ToString(loc.IsChinese ? "M月d日" : "MMM d", culture);
-    }
+        if (delta.TotalMinutes < 1)
+        {
+            string now = loc.Get("Time_Now");
+            return (now, now);
+        }
+        if (delta.TotalMinutes < 60)
+        {
+            string compact = loc.Format("Time_MinutesAgo", (int)delta.TotalMinutes);
+            return (compact, loc.Format("Time_RelativeAgo", compact));
+        }
+        if (delta.TotalHours < 24)
+        {
+            string compact = loc.Format("Time_HoursAgo", (int)delta.TotalHours);
+            return (compact, loc.Format("Time_RelativeAgo", compact));
+        }
+        if (delta.TotalDays < 30)
+        {
+            string compact = loc.Format("Time_DaysAgo", (int)delta.TotalDays);
+            return (compact, loc.Format("Time_RelativeAgo", compact));
+        }
 
-    private static string FormatRelativeTimeWithAgo(string relative, LocalizationService loc)
-    {
-        if (string.IsNullOrEmpty(relative)) return string.Empty;
-        if (relative == loc.Get("Time_Now")) return relative;
-        return loc.Format("Time_RelativeAgo", relative);
+        string shortDate = FormatLocalizedDate(dt.LocalDateTime, loc.Get("Date_ShortFormat"), "m", loc.Culture);
+        return (shortDate, shortDate);
     }
 
     private static string FormatFullTimestamp(long epochMs, string relativeWithAgo, LocalizationService loc)
     {
         if (epochMs <= 0) return relativeWithAgo;
         DateTimeOffset dt = DateTimeOffset.FromUnixTimeMilliseconds(epochMs);
-        CultureInfo culture = loc.IsChinese ? CultureInfo.GetCultureInfo("zh-CN") : CultureInfo.InvariantCulture;
-        string formatted = dt.LocalDateTime.ToString(loc.IsChinese ? "yyyy年M月d日 HH:mm" : "MMM d, yyyy HH:mm", culture);
-        return string.IsNullOrEmpty(relativeWithAgo) ? formatted : $"{formatted} · {relativeWithAgo}";
+        string formatted = FormatLocalizedDate(dt.LocalDateTime, loc.Get("Date_FullFormat"), "g", loc.Culture);
+        TimeSpan delta = DateTimeOffset.UtcNow - dt;
+        if (delta.TotalDays >= 30 || string.IsNullOrEmpty(relativeWithAgo))
+        {
+            return formatted;
+        }
+        return $"{formatted} · {relativeWithAgo}";
+    }
+
+    private static string FormatLocalizedDate(
+        DateTime localTime,
+        string pattern,
+        string fallbackStandardFormat,
+        CultureInfo culture)
+    {
+        if (!string.IsNullOrWhiteSpace(pattern) && !pattern.StartsWith("Date_", StringComparison.Ordinal))
+        {
+            try
+            {
+                return localTime.ToString(pattern, culture);
+            }
+            catch (FormatException)
+            {
+                // Fall through to standard localized format.
+            }
+        }
+
+        return localTime.ToString(fallbackStandardFormat, culture);
     }
 }
 

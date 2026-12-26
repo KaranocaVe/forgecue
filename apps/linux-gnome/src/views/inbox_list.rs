@@ -24,7 +24,7 @@ use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
-use crate::i18n::{self, tr};
+use crate::i18n::{self, tr, tr_fmt, trc, trn};
 use crate::icons;
 use crate::model::{GroupHeaderData, InboxRow, filter_safe_done_batches, flatten_groups};
 use crate::state::AppController;
@@ -52,13 +52,13 @@ impl InboxListView {
 
         // ---- HeaderBar ----
         let header = adw::HeaderBar::new();
-        let window_title = adw::WindowTitle::new(tr("All", "全部"), "");
+        let window_title = adw::WindowTitle::new(tr("All"), "");
         header.set_title_widget(Some(&window_title));
 
         // Sidebar toggle button: visible only when outer OverlaySplitView collapses (< 980sp).
         let sidebar_btn = gtk4::ToggleButton::builder()
             .icon_name("fc-sidebar-symbolic")
-            .tooltip_text(tr("Toggle Sidebar (F9)", "切换侧边栏 (F9)"))
+            .tooltip_text(tr("Toggle Sidebar (F9)"))
             .visible(outer_split.is_collapsed())
             .build();
         outer_split
@@ -75,7 +75,7 @@ impl InboxListView {
         // Search toggle button.
         let search_btn = gtk4::ToggleButton::builder()
             .icon_name("fc-search-symbolic")
-            .tooltip_text(tr("Search (Ctrl+F)", "搜索 (Ctrl+F)"))
+            .tooltip_text(tr("Search (Ctrl+F)"))
             .build();
         header.pack_start(&search_btn);
 
@@ -83,7 +83,7 @@ impl InboxListView {
         let options_popover = build_view_options_popover(controller.clone(), inner_split.clone());
         let options_btn = gtk4::MenuButton::builder()
             .icon_name("fc-sliders-symbolic")
-            .tooltip_text(tr("View Options", "视图选项"))
+            .tooltip_text(tr("View Options"))
             .popover(&options_popover)
             .build();
         header.pack_end(&options_btn);
@@ -99,7 +99,7 @@ impl InboxListView {
 
         let refresh_btn = gtk4::Button::builder()
             .child(&refresh_stack)
-            .tooltip_text(tr("Refresh (Ctrl+R)", "刷新 (Ctrl+R)"))
+            .tooltip_text(tr("Refresh (Ctrl+R)"))
             .visible(!inner_split.is_collapsed())
             .build();
         refresh_btn.add_css_class("flat");
@@ -121,10 +121,7 @@ impl InboxListView {
         // ---- Inline Collapsible SearchBar ----
         let search_entry = gtk4::SearchEntry::builder()
             .hexpand(true)
-            .placeholder_text(tr(
-                "Search notifications, org:, repo:, source:",
-                "搜索通知，支持 org:、repo:、source:",
-            ))
+            .placeholder_text(tr("Search notifications, org:, repo:, source:"))
             .build();
         let search_clamp = adw::Clamp::builder()
             .maximum_size(460)
@@ -180,7 +177,7 @@ impl InboxListView {
         loading_box.set_halign(gtk4::Align::Center);
         let spinner = adw::Spinner::new();
         spinner.set_size_request(32, 32);
-        let loading_lbl = gtk4::Label::new(Some(tr("Syncing notifications…", "正在同步通知…")));
+        let loading_lbl = gtk4::Label::new(Some(tr("Syncing notifications…")));
         loading_lbl.add_css_class("dimmed");
         loading_box.append(&spinner);
         loading_box.append(&loading_lbl);
@@ -189,14 +186,11 @@ impl InboxListView {
         // 2. Onboarding page (no accounts enrolled)
         let onboarding = adw::StatusPage::builder()
             .icon_name("io.forgecue.Gnome")
-            .title(tr("Welcome to ForgeCue", "欢迎使用 ForgeCue"))
-            .description(tr(
-                "Connect GitHub, GitLab, Gitea, Linear, Sentry, Gotify, or Atom/RSS feeds to unify your developer inbox",
-                "连接 GitHub、GitLab、Gitea、Linear、Sentry、Gotify 或 Atom/RSS 订阅源，统一管理你的开发者通知",
-            ))
+            .title(tr("Welcome to ForgeCue"))
+            .description(tr("Connect GitHub, GitLab, Gitea, Linear, Sentry, Gotify, or Atom/RSS feeds to unify your developer inbox"))
             .build();
         let onboard_btn = gtk4::Button::builder()
-            .label(tr("Add Account", "添加账户"))
+            .label(tr("Add Account"))
             .halign(gtk4::Align::Center)
             .build();
         onboard_btn.add_css_class("pill");
@@ -211,14 +205,11 @@ impl InboxListView {
         // 3. Empty inbox / no matches page
         let empty_page = adw::StatusPage::builder()
             .icon_name("fc-inbox-symbolic")
-            .title(tr("All Caught Up", "全部处理完毕"))
-            .description(tr(
-                "No notifications match the current view",
-                "当前视图下没有通知",
-            ))
+            .title(tr("All Caught Up"))
+            .description(tr("No notifications match the current view"))
             .build();
         let clear_search_btn = gtk4::Button::builder()
-            .label(tr("Clear Search", "清除搜索"))
+            .label(tr("Clear Search"))
             .halign(gtk4::Align::Center)
             .visible(false)
             .build();
@@ -307,7 +298,7 @@ impl InboxListView {
         toolbar.set_content(Some(&stack));
 
         let page = adw::NavigationPage::builder()
-            .title(tr("Inbox", "收件箱"))
+            .title(tr("Inbox"))
             .tag("inbox")
             .child(&toolbar)
             .build();
@@ -342,22 +333,18 @@ impl InboxListView {
                 let cur_lang = i18n::current_language();
                 if cur_lang != lang_cell.get() {
                     lang_cell.set(cur_lang);
-                    sb_btn.set_tooltip_text(Some(tr("Toggle Sidebar (F9)", "切换侧边栏 (F9)")));
-                    srch_btn.set_tooltip_text(Some(tr("Search (Ctrl+F)", "搜索 (Ctrl+F)")));
-                    opt_btn.set_tooltip_text(Some(tr("View Options", "视图选项")));
-                    ref_btn.set_tooltip_text(Some(tr("Refresh (Ctrl+R)", "刷新 (Ctrl+R)")));
+                    sb_btn.set_tooltip_text(Some(tr("Toggle Sidebar (F9)")));
+                    srch_btn.set_tooltip_text(Some(tr("Search (Ctrl+F)")));
+                    opt_btn.set_tooltip_text(Some(tr("View Options")));
+                    ref_btn.set_tooltip_text(Some(tr("Refresh (Ctrl+R)")));
                     srch_entry.set_placeholder_text(Some(tr(
                         "Search notifications, org:, repo:, source:",
-                        "搜索通知，支持 org:、repo:、source:",
                     )));
-                    load_lbl.set_text(tr("Syncing notifications…", "正在同步通知…"));
-                    onboard_p.set_title(tr("Welcome to ForgeCue", "欢迎使用 ForgeCue"));
-                    onboard_p.set_description(Some(tr(
-                        "Connect GitHub, GitLab, Gitea, Linear, Sentry, Gotify, or Atom/RSS feeds to unify your developer inbox",
-                        "连接 GitHub、GitLab、Gitea、Linear、Sentry、Gotify 或 Atom/RSS 订阅源，统一管理你的开发者通知",
-                    )));
-                    onboard_b.set_label(tr("Add Account", "添加账户"));
-                    clear_btn.set_label(tr("Clear Search", "清除搜索"));
+                    load_lbl.set_text(tr("Syncing notifications…"));
+                    onboard_p.set_title(tr("Welcome to ForgeCue"));
+                    onboard_p.set_description(Some(tr("Connect GitHub, GitLab, Gitea, Linear, Sentry, Gotify, or Atom/RSS feeds to unify your developer inbox")));
+                    onboard_b.set_label(tr("Add Account"));
+                    clear_btn.set_label(tr("Clear Search"));
                 }
 
                 let snap = ctrl.snapshot();
@@ -386,16 +373,18 @@ impl InboxListView {
                 nav_page.set_title(&view_title);
 
                 let subtitle = if prog.in_progress && prog.total_accounts > 0 {
-                    format!(
-                        "{} {}/{}…",
-                        tr("Syncing", "正在同步"),
-                        prog.completed_accounts,
-                        prog.total_accounts
+                    let completed = prog.completed_accounts.to_string();
+                    let total = prog.total_accounts.to_string();
+                    tr_fmt(
+                        tr("Syncing {completed}/{total}…"),
+                        &[("completed", &completed), ("total", &total)],
                     )
                 } else if !snap.is_online || snap.status == InboxStatus::Offline {
-                    tr("Offline", "离线").to_string()
+                    tr("Offline").to_string()
                 } else if visible_unread > 0 {
-                    format!("{visible_unread} {}", tr("unread", "未读"))
+                    let count = visible_unread as u64;
+                    let count_str = count.to_string();
+                    tr_fmt(trn("{n} unread", "{n} unread", count), &[("n", &count_str)])
                 } else {
                     String::new()
                 };
@@ -411,33 +400,34 @@ impl InboxListView {
                         snap.config_status
                             .error
                             .as_deref()
-                            .unwrap_or(tr("Configuration error", "配置文件错误")),
+                            .unwrap_or(tr("Configuration error")),
                     );
-                    bnr.set_button_label(Some(tr("Preferences", "偏好设置")));
+                    bnr.set_button_label(Some(tr("Preferences")));
                     bnr_prefs.set(true);
                     bnr.set_revealed(true);
                 } else if !snap.is_online || snap.status == InboxStatus::Offline {
-                    bnr.set_title(tr("Offline — cached view", "离线 — 已缓存"));
-                    bnr.set_button_label(Some(tr("Retry", "重试")));
+                    bnr.set_title(tr("Offline — cached view"));
+                    bnr.set_button_label(Some(tr("Retry")));
                     bnr_prefs.set(false);
                     bnr.set_revealed(true);
                 } else if any_sso {
-                    bnr.set_title(tr("SAML SSO authorization required", "需要 SAML SSO 授权"));
-                    bnr.set_button_label(Some(tr("Accounts", "查看账户")));
+                    bnr.set_title(tr("SAML SSO authorization required"));
+                    bnr.set_button_label(Some(trc("banner-action", "Accounts")));
                     bnr_prefs.set(true);
                     bnr.set_revealed(true);
                 } else if snap.failed_account_count > 0 {
-                    bnr.set_title(&format!(
-                        "{} {}",
-                        snap.failed_account_count,
-                        tr("account(s) failed", "个账户同步失败")
+                    let failed = snap.failed_account_count as u64;
+                    let failed_str = failed.to_string();
+                    bnr.set_title(&tr_fmt(
+                        trn("{n} account failed", "{n} accounts failed", failed),
+                        &[("n", &failed_str)],
                     ));
-                    bnr.set_button_label(Some(tr("Retry", "重试")));
+                    bnr.set_button_label(Some(tr("Retry")));
                     bnr_prefs.set(false);
                     bnr.set_revealed(true);
                 } else if let Some(err) = &snap.global_error {
                     bnr.set_title(&err.message);
-                    bnr.set_button_label(Some(tr("Retry", "重试")));
+                    bnr.set_button_label(Some(tr("Retry")));
                     bnr_prefs.set(false);
                     bnr.set_revealed(true);
                 } else {
@@ -460,16 +450,14 @@ impl InboxListView {
                     } else {
                         let has_search = !ui.search_query.trim().is_empty();
                         if has_search {
-                            empty_p.set_title(tr("No Matching Notifications", "未找到匹配通知"));
+                            empty_p.set_title(tr("No Matching Notifications"));
                             empty_p.set_description(Some(tr(
                                 "Try a different search keyword or clear your filters",
-                                "请尝试更换搜索关键词或清除筛选条件",
                             )));
                         } else {
-                            empty_p.set_title(tr("All Caught Up", "全部处理完毕"));
+                            empty_p.set_title(tr("All Caught Up"));
                             empty_p.set_description(Some(tr(
                                 "There are no notifications in this view",
-                                "当前视图中没有待处理通知",
                             )));
                         }
                         clear_btn.set_visible(has_search);
@@ -551,7 +539,7 @@ fn build_view_options_popover(
     // states when opening the popover never fires user actions or immediately self-closes it.
     let syncing = Rc::new(Cell::new(false));
 
-    let grp_title = gtk4::Label::new(Some(tr("Group By", "分组方式")));
+    let grp_title = gtk4::Label::new(Some(tr("Group By")));
     grp_title.set_xalign(0.0);
     grp_title.add_css_class("dimmed");
     grp_title.add_css_class("caption-heading");
@@ -593,7 +581,7 @@ fn build_view_options_popover(
 
     vbox.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
 
-    let sort_title = gtk4::Label::new(Some(tr("Sort Order", "排序方式")));
+    let sort_title = gtk4::Label::new(Some(tr("Sort Order")));
     sort_title.set_xalign(0.0);
     sort_title.add_css_class("dimmed");
     sort_title.add_css_class("caption-heading");
@@ -634,7 +622,7 @@ fn build_view_options_popover(
 
     vbox.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
 
-    let show_read_btn = gtk4::CheckButton::with_label(tr("Show Read", "显示已读"));
+    let show_read_btn = gtk4::CheckButton::with_label(tr("Show Read"));
     show_read_btn.set_active(controller.ui_state().show_read);
     {
         let ctrl = controller.clone();
@@ -657,7 +645,7 @@ fn build_view_options_popover(
     vbox.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
 
     let (refresh_pop_btn, refresh_pop_lbl) =
-        make_popover_action_button_with_label("fc-refresh-symbolic", tr("Refresh", "立即刷新"));
+        make_popover_action_button_with_label("fc-refresh-symbolic", tr("Refresh"));
     refresh_pop_btn.set_visible(inner_split.is_collapsed());
     {
         let ctrl = controller.clone();
@@ -669,10 +657,8 @@ fn build_view_options_popover(
     }
     vbox.append(&refresh_pop_btn);
 
-    let (mark_all_read, mark_all_read_lbl) = make_popover_action_button_with_label(
-        "fc-check-symbolic",
-        tr("Mark All Read", "全部标为已读"),
-    );
+    let (mark_all_read, mark_all_read_lbl) =
+        make_popover_action_button_with_label("fc-check-symbolic", tr("Mark All Read"));
     {
         let ctrl = controller.clone();
         let pop = popover.clone();
@@ -683,10 +669,8 @@ fn build_view_options_popover(
     }
     vbox.append(&mark_all_read);
 
-    let (mark_all_done, mark_all_done_lbl) = make_popover_action_button_with_label(
-        "fc-done-symbolic",
-        tr("Mark All Done", "全部标为完成"),
-    );
+    let (mark_all_done, mark_all_done_lbl) =
+        make_popover_action_button_with_label("fc-done-symbolic", tr("Mark All Done"));
     {
         let ctrl = controller.clone();
         let pop = popover.clone();
@@ -703,14 +687,14 @@ fn build_view_options_popover(
         let inner = inner_split;
         popover.connect_show(move |_| {
             sync_flag.set(true);
-            grp_title.set_text(tr("Group By", "分组方式"));
-            sort_title.set_text(tr("Sort Order", "排序方式"));
-            show_read_btn.set_label(Some(tr("Show Read", "显示已读")));
-            refresh_pop_lbl.set_text(tr("Refresh", "立即刷新"));
+            grp_title.set_text(tr("Group By"));
+            sort_title.set_text(tr("Sort Order"));
+            show_read_btn.set_label(Some(tr("Show Read")));
+            refresh_pop_lbl.set_text(tr("Refresh"));
             refresh_pop_btn.set_visible(inner.is_collapsed());
             refresh_pop_btn.set_sensitive(!ctrl.progress().in_progress);
-            mark_all_read_lbl.set_text(tr("Mark All Read", "全部标为已读"));
-            mark_all_done_lbl.set_text(tr("Mark All Done", "全部标为完成"));
+            mark_all_read_lbl.set_text(tr("Mark All Read"));
+            mark_all_done_lbl.set_text(tr("Mark All Done"));
 
             let active_group = ctrl.engine().config().get().ui.group_by;
             for (mode, btn) in &group_btns {
@@ -884,14 +868,14 @@ fn build_group_header_widget(hdr: GroupHeaderData, controller: AppController) ->
         let (icon_name, tooltip, as_done, quick_batches) = if has_unread {
             (
                 "fc-check-symbolic",
-                tr("Mark Group as Read", "将此分组标为已读"),
+                tr("Mark Group as Read"),
                 false,
                 unread_batches.clone(),
             )
         } else {
             (
                 "fc-done-symbolic",
-                tr("Mark Group as Done", "将此分组标为完成"),
+                tr("Mark Group as Done"),
                 true,
                 safe_done_batches.clone(),
             )
@@ -1033,8 +1017,7 @@ fn build_notification_row_widget(
             .tooltip_text(if is_mark_read {
                 i18n::mark_read_tooltip(caps.read_state_ownership)
             } else {
-                i18n::done_action_label(caps.done_semantics)
-                    .unwrap_or(tr("Mark as Done", "标为完成"))
+                i18n::done_action_label(caps.done_semantics).unwrap_or(tr("Mark as Done"))
             })
             .halign(gtk4::Align::End)
             .valign(gtk4::Align::Center)
@@ -1052,9 +1035,9 @@ fn build_notification_row_widget(
                 ctrl.mark_as_read(aid.clone(), vec![nid.clone()]);
             } else {
                 let ok_msg = if semantics == DoneSemantics::LocalDismiss {
-                    tr("Notification dismissed", "通知已忽略")
+                    tr("Notification dismissed")
                 } else {
-                    tr("Marked as done", "已标为完成")
+                    tr("Marked as done")
                 };
                 ctrl.mark_as_done(aid.clone(), vec![nid.clone()], ok_msg);
             }
@@ -1211,10 +1194,7 @@ fn build_group_context_popover(
     vbox.set_margin_end(6);
 
     if !unread_batches.is_empty() {
-        let btn = make_popover_action_button(
-            "fc-check-symbolic",
-            tr("Mark Group as Read", "将此分组标为已读"),
-        );
+        let btn = make_popover_action_button("fc-check-symbolic", tr("Mark Group as Read"));
         let ctrl = controller.clone();
         let pop = popover.clone();
         btn.connect_clicked(move |_| {
@@ -1225,10 +1205,7 @@ fn build_group_context_popover(
     }
 
     if !safe_done_batches.is_empty() {
-        let btn = make_popover_action_button(
-            "fc-done-symbolic",
-            tr("Mark Group as Done", "将此分组标为完成"),
-        );
+        let btn = make_popover_action_button("fc-done-symbolic", tr("Mark Group as Done"));
         let ctrl = controller;
         let pop = popover.clone();
         btn.connect_clicked(move |_| {
@@ -1257,7 +1234,7 @@ fn build_row_context_popover(
     let caps = controller.capabilities_for(&notif.account_id);
 
     if notif.unread {
-        let btn = make_popover_action_button("fc-check-symbolic", tr("Mark as Read", "标为已读"));
+        let btn = make_popover_action_button("fc-check-symbolic", tr("Mark as Read"));
         btn.set_tooltip_text(Some(i18n::mark_read_tooltip(caps.read_state_ownership)));
         let ctrl = controller.clone();
         let aid = notif.account_id.clone();
@@ -1278,7 +1255,7 @@ fn build_row_context_popover(
             "fc-done-symbolic"
         };
         let label = if is_destructive {
-            tr("Delete Message…", "删除消息…")
+            tr("Delete Message…")
         } else {
             done_label
         };
@@ -1296,9 +1273,9 @@ fn build_row_context_popover(
                 confirm_destructive_delete(&anchor, ctrl.clone(), aid.clone(), nid.clone(), &title);
             } else {
                 let ok_msg = if semantics == DoneSemantics::LocalDismiss {
-                    tr("Notification dismissed", "通知已忽略")
+                    tr("Notification dismissed")
                 } else {
-                    tr("Marked as done", "已标为完成")
+                    tr("Marked as done")
                 };
                 ctrl.mark_as_done(aid.clone(), vec![nid.clone()], ok_msg);
             }
@@ -1307,7 +1284,7 @@ fn build_row_context_popover(
     }
 
     if caps.remote_resolve {
-        let btn = make_popover_action_button("fc-resolve-symbolic", tr("Resolve", "解决"));
+        let btn = make_popover_action_button("fc-resolve-symbolic", tr("Resolve"));
         let ctrl = controller.clone();
         let aid = notif.account_id.clone();
         let nid = notif.id.clone();
@@ -1321,10 +1298,7 @@ fn build_row_context_popover(
 
     vbox.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
 
-    let open_btn = make_popover_action_button(
-        "fc-external-symbolic",
-        tr("Open in Browser", "在浏览器中打开"),
-    );
+    let open_btn = make_popover_action_button("fc-external-symbolic", tr("Open in Browser"));
     {
         let ctrl = controller.clone();
         let aid = notif.account_id.clone();
@@ -1337,7 +1311,7 @@ fn build_row_context_popover(
     }
     vbox.append(&open_btn);
 
-    let copy_btn = make_popover_action_button("fc-copy-symbolic", tr("Copy Link", "复制链接"));
+    let copy_btn = make_popover_action_button("fc-copy-symbolic", tr("Copy Link"));
     {
         let ctrl = controller.clone();
         let aid = notif.account_id.clone();
@@ -1352,8 +1326,7 @@ fn build_row_context_popover(
     vbox.append(&copy_btn);
 
     if caps.unsubscribe_thread {
-        let unsub_btn =
-            make_popover_action_button("fc-mute-symbolic", tr("Unsubscribe", "取消订阅"));
+        let unsub_btn = make_popover_action_button("fc-mute-symbolic", tr("Unsubscribe"));
         let ctrl = controller;
         let aid = notif.account_id.clone();
         let nid = notif.id.clone();

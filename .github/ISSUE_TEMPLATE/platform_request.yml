@@ -1,11 +1,14 @@
 name: Platform Frontend Request
-description: Propose or coordinate a new native frontend or distribution package (iOS, Android, TUI, Flatpak, MSIX, etc.).
+description: Propose or coordinate a new native frontend or host integration (iOS, Android, TUI, BSD, editor plugin, etc.).
+title: "[Platform]: "
 labels: ["platform", "enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        ForgeCue follows **Shared Core, Native Frontends**. First-party desktop frontends already exist for **macOS (SwiftUI / Liquid Glass)**, **Windows 11 (WinUI 3 / Fluent 2)**, **Linux GNOME (GTK 4 / Libadwaita)**, and **Linux KDE Plasma 6 (Qt 6 / Kirigami 6 / Breeze)**. See [docs/ADDING_A_FRONTEND.md](https://github.com/KaranocaVe/forgecue/blob/main/docs/ADDING_A_FRONTEND.md) and [docs/ROADMAP.md](https://github.com/KaranocaVe/forgecue/blob/main/docs/ROADMAP.md).
+        ForgeCue follows **Shared Core, Native Frontends**. First-party desktop frontends already ship for **macOS (SwiftUI / Liquid Glass)**, **Windows 11 (WinUI 3 / Fluent 2)**, **Linux GNOME (GTK 4 / Libadwaita)**, and **Linux KDE Plasma 6 (Qt 6 / Kirigami 6 / Breeze)**.
+
+        For installer or distro package issues on existing desktop apps, use **Packaging, Installation & Auto-Update** instead. See [docs/ADDING_A_FRONTEND.md](https://github.com/KaranocaVe/forgecue/blob/main/docs/ADDING_A_FRONTEND.md) and [docs/ROADMAP.md](https://github.com/KaranocaVe/forgecue/blob/main/docs/ROADMAP.md).
 
   - type: dropdown
     id: platform
@@ -15,9 +18,9 @@ body:
         - iOS / iPadOS (SwiftUI)
         - Android (Kotlin / Jetpack Compose)
         - Terminal UI (TUI)
-        - Linux Packaging (Flatpak / AppImage / Distro)
-        - Windows Packaging (MSIX / winget)
-        - Headless Daemon / Editor Integration
+        - Linux (Other Desktop Environment / Wayland Panel)
+        - FreeBSD / BSD Desktop
+        - Headless Daemon / Editor Integration (VS Code, Neovim, Zed, etc.)
         - Other
     validations:
       required: true

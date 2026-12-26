@@ -38,9 +38,10 @@ just test-macos
 
 ### Windows 11, Linux GNOME & Linux KDE Plasma 6 Clients
 
-- **Windows 11 (`apps/windows/`)**: Requires .NET 8 SDK and Windows 11 SDK (`10.0.26100.0`). Build `forgecue-cabi` first, then run `dotnet test apps/windows/ForgeCue.Core.Tests/ForgeCue.Core.Tests.csproj -c Release` and `dotnet publish apps/windows/ForgeCue.App/ForgeCue.App.csproj`.
-- **Linux GNOME 48 (`apps/linux-gnome/`)**: Requires GTK 4.14+ and Libadwaita 1.7+. Run `cargo fmt --manifest-path apps/linux-gnome/Cargo.toml -- --check`, `cargo clippy --manifest-path apps/linux-gnome/Cargo.toml --all-targets -- -D warnings`, and `cargo test --manifest-path apps/linux-gnome/Cargo.toml`.
-- **Linux KDE Plasma 6 (`apps/linux-kde/`)**: Requires Qt 6.6+, CMake 3.24+, Ninja, Extra CMake Modules, KF6 Kirigami 6, and Breeze. Build `forgecue-cabi` first, configure/build with CMake, and run `ctest --test-dir build-kde --output-on-failure`.
+- **Windows 11 (`apps/windows/`)**: Requires .NET 8 SDK and Windows 11 SDK (`10.0.26100.0`). Run `just test-windows-core` on any host (or `just build-cabi` + `dotnet test apps/windows/ForgeCue.Core.Tests/ForgeCue.Core.Tests.csproj -c Release` and `dotnet publish apps/windows/ForgeCue.App/ForgeCue.App.csproj` on Windows).
+- **Linux GNOME 48 (`apps/linux-gnome/`)**: Requires GTK 4.14+ and Libadwaita 1.7+. Run `just test-gnome` and `just gnome-check-metadata`.
+- **Linux KDE Plasma 6 (`apps/linux-kde/`)**: Requires Qt 6.6+, CMake 3.24+, Ninja, Extra CMake Modules, KF6 Kirigami 6, and Breeze. Run `just test-kde` and `just kde-check-metadata`.
+- **Localization (12 languages)**: Native catalogs live per platform (`Localizable.xcstrings`, MRT Core `.resw`, GNU gettext `.po`, KDE `KI18n` `.po`; see [ADR-0012](docs/adr/0012-native-per-platform-localization.md)). Run `just check-l10n` whenever UI strings change.
 
 See [docs/BUILD_AND_RELEASE.md](docs/BUILD_AND_RELEASE.md) for exact platform build and packaging commands.
 
@@ -48,13 +49,14 @@ See [docs/BUILD_AND_RELEASE.md](docs/BUILD_AND_RELEASE.md) for exact platform bu
 
 - **Adding a new notification source / Git forge** (e.g., Azure DevOps, SourceHut): see [docs/ADDING_A_FORGE.md](docs/ADDING_A_FORGE.md). Include `wiremock` contract tests covering identity, notifications, actions, URL safety, and HTTP 401/403/429/5xx error mapping.
 - **Working on native frontends or adding a new one** (macOS, Windows 11, Linux GNOME, Linux KDE Plasma 6, or new iOS, Android, TUI clients): see [docs/ADDING_A_FRONTEND.md](docs/ADDING_A_FRONTEND.md) and [docs/FFI.md](docs/FFI.md).
+- **Improving or adding translations**: see [docs/adr/0012-native-per-platform-localization.md](docs/adr/0012-native-per-platform-localization.md) and verify parity with `just check-l10n`.
 - **Changing Core architecture or public SDK contracts**: open an issue first and include an ADR under `docs/adr/` if introducing a new architectural decision.
 
 ## Commit & Pull Request Conventions
 
 - Use [Conventional Commits](https://www.conventionalcommits.org/) (e.g., `feat(adapters): ...`, `fix(core): ...`, `docs: ...`, `test(core): ...`).
 - Keep pull requests focused and atomic.
-- Fill out all relevant sections of `.github/PULL_REQUEST_TEMPLATE.md`, including cross-platform impact and security considerations.
+- Fill out all relevant sections of `.github/PULL_REQUEST_TEMPLATE.md` (or use a specialized template via `?template=forge_adapter.md`, `?template=frontend_ui.md`, or `?template=localization.md`), including cross-platform impact and security considerations.
 - Update `docs/FEATURE_PARITY.md` if your change affects upstream parity behavior.
 
 ## Security & Sensitive Data

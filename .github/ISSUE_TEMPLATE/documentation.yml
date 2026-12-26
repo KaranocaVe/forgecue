@@ -1,0 +1,42 @@
+name: Documentation Improvement
+description: Report missing, outdated, broken, or unclear documentation across README, docs/, or Rustdoc.
+title: "[Docs]: "
+labels: ["documentation"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Documentation Area
+      options:
+        - README (README.md / README.zh-CN.md)
+        - Architecture & ADRs (docs/ARCHITECTURE.md, docs/adr/)
+        - Public Rust SDK & Rustdoc (docs/CORE_API.md)
+        - Adding a Source Adapter / Frontend (docs/ADDING_A_*.md)
+        - Build, Packaging & Release (docs/BUILD_AND_RELEASE.md)
+        - Contributor, Security & Support Guides (CONTRIBUTING.md, SECURITY.md, SUPPORT.md)
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: location
+    attributes:
+      label: File Path, Section, or URL
+      placeholder: "e.g., docs/BUILD_AND_RELEASE.md#linux-packaging or README.md"
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: What Is Missing, Outdated, or Unclear?
+      description: Describe the discrepancy or gap you ran into.
+    validations:
+      required: true
+
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested Improvement (Optional)
+    validations:
+      required: false

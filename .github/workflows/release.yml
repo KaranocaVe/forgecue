@@ -263,7 +263,7 @@ jobs:
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates curl git pkg-config build-essential binutils patchelf just \
+            ca-certificates curl git pkg-config build-essential binutils patchelf just gettext \
             dpkg-dev librsvg2-bin squashfs-tools zstd libicu-dev tar gzip \
             desktop-file-utils appstream \
             libgtk-4-dev libadwaita-1-dev adwaita-icon-theme gsettings-desktop-schemas hicolor-icon-theme
@@ -307,7 +307,7 @@ jobs:
       - name: Install GTK 4, Libadwaita, RPM tools, just & Rust
         run: |
           dnf -y install --setopt=install_weak_deps=False \
-            git curl ca-certificates pkgconf-pkg-config gcc binutils rpm-build tar gzip just \
+            git curl ca-certificates pkgconf-pkg-config gcc binutils rpm-build tar gzip just gettext \
             desktop-file-utils appstream \
             gtk4-devel libadwaita-devel adwaita-icon-theme gsettings-desktop-schemas hicolor-icon-theme
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
@@ -345,7 +345,7 @@ jobs:
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates curl unzip git pkg-config build-essential binutils cmake ninja-build patchelf just \
+            ca-certificates curl unzip git pkg-config build-essential binutils cmake ninja-build patchelf just gettext locales \
             dpkg-dev librsvg2-bin squashfs-tools zstd libicu-dev tar gzip \
             desktop-file-utils appstream \
             qt6-base-dev qt6-declarative-dev qt6-tools-dev qt6-svg-dev \
@@ -359,6 +359,8 @@ jobs:
             qml6-module-org-kde-kirigamiaddons-delegates qml6-module-org-kde-desktop \
             qml6-module-org-kde-breeze breeze-icon-theme \
             xvfb xauth dbus libgl1
+          sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen
+          locale-gen en_US.UTF-8
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
             | sh -s -- -y --default-toolchain stable --profile minimal
           curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
@@ -399,7 +401,7 @@ jobs:
       - name: Install Qt 6, KF6 Kirigami, Breeze, RPM tools, just & Rust
         run: |
           dnf -y install --setopt=install_weak_deps=False \
-            git curl ca-certificates pkgconf-pkg-config gcc gcc-c++ binutils patchelf cmake ninja-build just \
+            git curl ca-certificates pkgconf-pkg-config gcc gcc-c++ binutils patchelf cmake ninja-build just gettext \
             rpm-build tar gzip desktop-file-utils appstream \
             qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qttools-devel qt6-qtsvg-devel \
             extra-cmake-modules \

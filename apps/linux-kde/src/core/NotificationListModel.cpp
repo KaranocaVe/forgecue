@@ -454,8 +454,8 @@ QString NotificationListModel::formatRelativeTime(qint64 epochMs, const I18nHelp
     }
 
     const QDate date = QDateTime::fromMSecsSinceEpoch(epochMs).date();
-    if (i18n != nullptr && i18n->language() == QStringLiteral("zh-Hans")) {
-        return QLocale(QLocale::Chinese, QLocale::China).toString(date, QStringLiteral("M月d日"));
+    if (i18n != nullptr) {
+        return i18n->formatShortMonthDay(date);
     }
     return QLocale(QLocale::English).toString(date, QStringLiteral("MMM d"));
 }

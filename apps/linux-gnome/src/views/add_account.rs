@@ -22,7 +22,7 @@ use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
-use crate::i18n::{self, tr};
+use crate::i18n::{self, tr, tr_fmt, trc};
 use crate::icons;
 use crate::runtime;
 use crate::state::AppController;
@@ -41,7 +41,7 @@ pub fn build_add_account_dialog_for_demo(
     preview_device_code: Option<&str>,
 ) -> adw::Dialog {
     let dialog = adw::Dialog::builder()
-        .title(tr("Add Account", "添加账户"))
+        .title(tr("Add Account"))
         .content_width(480)
         .content_height(648)
         .build();
@@ -80,13 +80,13 @@ fn build_provider_picker_page(
 ) -> adw::NavigationPage {
     let toolbar = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
-    let title = adw::WindowTitle::new(tr("Add Notification Source", "添加通知来源"), "");
+    let title = adw::WindowTitle::new(tr("Add Notification Source"), "");
     header.set_title_widget(Some(&title));
     toolbar.add_top_bar(&header);
 
     // Pinned non-scrolling search strip in ToolbarView top bar (GNOME Contacts pattern).
     let search_entry = gtk4::SearchEntry::builder()
-        .placeholder_text(tr("Filter sources", "筛选通知来源"))
+        .placeholder_text(tr("Filter sources"))
         .hexpand(true)
         .build();
     let search_clamp = adw::Clamp::builder()
@@ -105,10 +105,7 @@ fn build_provider_picker_page(
     vbox.set_margin_start(16);
     vbox.set_margin_end(16);
 
-    let empty_search_lbl = gtk4::Label::new(Some(tr(
-        "No notification sources match your search",
-        "未找到匹配的通知来源",
-    )));
+    let empty_search_lbl = gtk4::Label::new(Some(tr("No notification sources match your search")));
     empty_search_lbl.add_css_class("dimmed");
     empty_search_lbl.set_margin_top(24);
     empty_search_lbl.set_visible(false);
@@ -224,7 +221,7 @@ fn build_provider_picker_page(
     }
 
     adw::NavigationPage::builder()
-        .title(tr("Add Notification Source", "添加通知来源"))
+        .title(tr("Add Notification Source"))
         .tag("providers")
         .child(&toolbar)
         .build()
@@ -233,20 +230,20 @@ fn build_provider_picker_page(
 fn describe_provider_auth(desc: &ProviderDescriptor) -> String {
     let mut parts: Vec<&str> = Vec::new();
     match desc.credential_requirement {
-        CredentialRequirement::TokenRequired => parts.push(tr("Access Token", "访问令牌")),
+        CredentialRequirement::TokenRequired => parts.push(tr("Access Token")),
         CredentialRequirement::BasicRequired => {
-            parts.push(tr("Username + App Token", "用户名与令牌"));
+            parts.push(tr("Username + App Token"));
         }
         CredentialRequirement::TokenWithOptionalUsername => {
-            parts.push(tr("Token or Basic Auth", "令牌或基础认证"));
+            parts.push(tr("Token or Basic Auth"));
         }
         CredentialRequirement::Optional => {
-            parts.push(tr("Public URL or Token", "公开 URL 或令牌"));
+            parts.push(tr("Public URL or Token"));
         }
-        _ => parts.push(tr("Token", "令牌")),
+        _ => parts.push(trc("credential-hint", "Token")),
     }
     if desc.supports_device_flow {
-        parts.push(tr("OAuth Device Flow", "OAuth 设备码"));
+        parts.push(tr("OAuth Device Flow"));
     }
     if desc.supports_cli_auth {
         parts.push("gh CLI");
@@ -321,7 +318,7 @@ fn build_auth_page_inner(
 
         let token_toggle = adw::Toggle::builder()
             .name("token")
-            .label(tr("Access Token", "访问令牌"))
+            .label(tr("Access Token"))
             .build();
         toggle_group.add(token_toggle);
 
@@ -339,7 +336,7 @@ fn build_auth_page_inner(
             );
             let dev_toggle = adw::Toggle::builder()
                 .name("device")
-                .label(tr("OAuth Device", "设备码登录"))
+                .label(tr("OAuth Device"))
                 .build();
             toggle_group.add(dev_toggle);
         }
@@ -421,31 +418,19 @@ fn build_token_or_public_form(
     let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 14);
 
     let group = adw::PreferencesGroup::builder()
-        .title(tr("Connection Details", "连接配置"))
+        .title(tr("Connection Details"))
         .description(match desc.credential_requirement {
-            CredentialRequirement::Optional => tr(
-                "Leave credentials blank for public feeds or topics, or provide a token for private sources",
-                "公开订阅源或主题可直接留空凭据；若为私有来源请填写令牌",
-            ),
-            CredentialRequirement::BasicRequired => tr(
-                "Enter your account username or email together with an app password or API token",
-                "请输入用户名或邮箱以及对应的应用密码或 API 令牌",
-            ),
-            CredentialRequirement::TokenWithOptionalUsername => tr(
-                "Provide a token. Add a username only when using HTTP Basic Auth or admin API keys",
-                "请填写访问令牌；仅在使用 HTTP Basic 认证或管理员密钥时填写用户名",
-            ),
-            _ => tr(
-                "Credentials are stored securely in your system keyring and never written to config.json",
-                "令牌将安全保存在系统密钥环中，绝不会写入 config.json",
-            ),
+            CredentialRequirement::Optional => tr("Leave credentials blank for public feeds or topics, or provide a token for private sources"),
+            CredentialRequirement::BasicRequired => tr("Enter your account username or email together with an app password or API token"),
+            CredentialRequirement::TokenWithOptionalUsername => tr("Provide a token. Add a username only when using HTTP Basic Auth or admin API keys"),
+            _ => tr("Credentials are stored securely in your system keyring and never written to config.json"),
         })
         .build();
 
     let host_title = if desc.credential_requirement == CredentialRequirement::Optional {
-        tr("URL or Hostname", "URL 或主机地址")
+        tr("URL or Hostname")
     } else {
-        tr("Hostname / Instance URL", "主机名 / 实例地址")
+        tr("Hostname / Instance URL")
     };
     let fixed_host = initial_host_text(&desc).to_string();
     let host_row: Option<adw::EntryRow> = if desc.hostname_editable {
@@ -478,9 +463,9 @@ fn build_token_or_public_form(
     );
     let user_row = if show_username {
         let title = if desc.credential_requirement == CredentialRequirement::BasicRequired {
-            tr("Username / Email", "用户名 / 邮箱")
+            tr("Username / Email")
         } else {
-            tr("Username (optional)", "用户名（可选）")
+            tr("Username (optional)")
         };
         let r = adw::EntryRow::builder().title(title).build();
         group.add(&r);
@@ -490,9 +475,9 @@ fn build_token_or_public_form(
     };
 
     let token_title = if desc.credential_requirement == CredentialRequirement::Optional {
-        tr("Access Token (optional)", "访问令牌（可选）")
+        tr("Access Token (optional)")
     } else {
-        tr("Personal Access Token / API Key", "个人访问令牌 / API 密钥")
+        tr("Personal Access Token / API Key")
     };
     let token_row = adw::PasswordEntryRow::builder().title(token_title).build();
     group.add(&token_row);
@@ -500,7 +485,8 @@ fn build_token_or_public_form(
     vbox.append(&group);
 
     if let Some(example) = host_example_hint(&desc) {
-        let hint_lbl = gtk4::Label::new(Some(&format!("{}: {example}", tr("Example", "示例"))));
+        let hint_text = tr_fmt(tr("Example: {example}"), &[("example", example)]);
+        let hint_lbl = gtk4::Label::new(Some(&hint_text));
         hint_lbl.add_css_class("caption");
         hint_lbl.add_css_class("dimmed");
         hint_lbl.set_xalign(0.0);
@@ -519,7 +505,7 @@ fn build_token_or_public_form(
     spinner.set_visible(false);
     submit_row.append(&spinner);
 
-    let connect_btn = gtk4::Button::builder().label(tr("Connect", "连接")).build();
+    let connect_btn = gtk4::Button::builder().label(tr("Connect")).build();
     connect_btn.add_css_class("pill");
     connect_btn.add_css_class("suggested-action");
 
@@ -545,31 +531,19 @@ fn build_token_or_public_form(
                 .filter(|s| !s.is_empty());
 
             if host.is_empty() {
-                set_error(
-                    &st_lbl,
-                    tr("Please enter a hostname or URL", "请输入主机地址或 URL"),
-                );
+                set_error(&st_lbl, tr("Please enter a hostname or URL"));
                 return;
             }
             if desc_c.credential_requirement != CredentialRequirement::Optional
                 && token_raw.is_empty()
             {
-                set_error(
-                    &st_lbl,
-                    tr("Please enter an access token", "请输入访问令牌"),
-                );
+                set_error(&st_lbl, tr("Please enter an access token"));
                 return;
             }
             if desc_c.credential_requirement == CredentialRequirement::BasicRequired
                 && username.is_none()
             {
-                set_error(
-                    &st_lbl,
-                    tr(
-                        "This provider requires a username or email",
-                        "此来源需要提供用户名或邮箱",
-                    ),
-                );
+                set_error(&st_lbl, tr("This provider requires a username or email"));
                 return;
             }
 
@@ -624,10 +598,9 @@ fn build_token_or_public_form(
                         Ok(acct) => {
                             c2.notify_listeners();
                             d2.close();
-                            c2.show_toast(&format!(
-                                "{} {}",
-                                tr("Connected", "已连接"),
-                                acct.display_handle()
+                            c2.show_toast(&tr_fmt(
+                                tr("Connected {account}"),
+                                &[("account", &acct.display_handle())],
                             ));
                         }
                         Err(err) => {
@@ -657,36 +630,27 @@ fn build_device_flow_form(
     let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 14);
 
     let group = adw::PreferencesGroup::builder()
-        .title(tr("GitHub OAuth Device Flow", "GitHub OAuth 设备码授权"))
-        .description(tr(
-            "Enter your GitHub OAuth App Client ID to sign in safely in your browser without pasting tokens",
-            "输入你的 GitHub OAuth App Client ID，即可在浏览器安全完成授权而无需粘贴令牌",
-        ))
+        .title(tr("GitHub OAuth Device Flow"))
+        .description(tr("Enter your GitHub OAuth App Client ID to sign in safely in your browser without pasting tokens"))
         .build();
 
     let host_row = adw::EntryRow::builder()
-        .title(tr("GitHub Hostname", "GitHub 主机名"))
+        .title(tr("GitHub Hostname"))
         .text(desc.default_hostname.as_deref().unwrap_or("github.com"))
         .build();
     group.add(&host_row);
 
     let client_id_row = adw::EntryRow::builder()
-        .title(tr("OAuth App Client ID", "OAuth App Client ID"))
+        .title(tr("OAuth App Client ID"))
         .build();
     group.add(&client_id_row);
 
     let scope_items = gtk4::StringList::new(&[
-        tr(
-            "Full (notifications, read:user, repo)",
-            "完整权限（含私有仓库）",
-        ),
-        tr(
-            "Public Only (notifications, read:user, public_repo)",
-            "仅公开仓库",
-        ),
+        tr("Full (notifications, read:user, repo)"),
+        tr("Public Only (notifications, read:user, public_repo)"),
     ]);
     let scope_row = adw::ComboRow::builder()
-        .title(tr("OAuth Scope Preset", "授权权限范围"))
+        .title(tr("OAuth Scope Preset"))
         .model(&scope_items)
         .selected(0)
         .build();
@@ -698,10 +662,7 @@ fn build_device_flow_form(
     code_card.add_css_class("fc-device-card");
     code_card.set_visible(false);
 
-    let code_hint = gtk4::Label::new(Some(tr(
-        "Enter this code on GitHub to authorize ForgeCue:",
-        "请在 GitHub 页面中输入以下设备码以授权 ForgeCue：",
-    )));
+    let code_hint = gtk4::Label::new(Some(tr("Enter this code on GitHub to authorize ForgeCue:")));
     code_hint.add_css_class("dimmed");
     code_hint.set_wrap(true);
     code_card.append(&code_hint);
@@ -720,16 +681,14 @@ fn build_device_flow_form(
         .halign(gtk4::Align::Center)
         .build();
 
-    let copy_code_btn = gtk4::Button::builder()
-        .label(tr("Copy Code", "复制设备码"))
-        .build();
+    let copy_code_btn = gtk4::Button::builder().label(tr("Copy Code")).build();
     copy_code_btn.add_css_class("pill");
     let open_uri_btn = gtk4::Button::builder()
-        .label(tr("Open Verification Page", "打开验证页面"))
+        .label(tr("Open Verification Page"))
         .build();
     open_uri_btn.add_css_class("pill");
     open_uri_btn.add_css_class("suggested-action");
-    let cancel_btn = gtk4::Button::builder().label(tr("Cancel", "取消")).build();
+    let cancel_btn = gtk4::Button::builder().label(tr("Cancel")).build();
     cancel_btn.add_css_class("pill");
     cancel_btn.add_css_class("flat");
     code_actions.append(&copy_code_btn);
@@ -742,10 +701,7 @@ fn build_device_flow_form(
     poll_row.set_valign(gtk4::Align::Center);
     let poll_spinner = adw::Spinner::new();
     poll_row.append(&poll_spinner);
-    let poll_status = gtk4::Label::new(Some(tr(
-        "Waiting for browser authorization…",
-        "正在等待浏览器确认授权…",
-    )));
+    let poll_status = gtk4::Label::new(Some(tr("Waiting for browser authorization…")));
     poll_status.add_css_class("dimmed");
     poll_status.add_css_class("caption");
     poll_row.append(&poll_status);
@@ -765,7 +721,7 @@ fn build_device_flow_form(
     start_row.append(&start_spinner);
 
     let start_btn = gtk4::Button::builder()
-        .label(tr("Start Device Flow", "开始设备码登录"))
+        .label(tr("Start Device Flow"))
         .build();
     start_btn.add_css_class("pill");
     start_btn.add_css_class("suggested-action");
@@ -787,7 +743,7 @@ fn build_device_flow_form(
             let code = code_ref.borrow().clone();
             if !code.is_empty() {
                 btn.clipboard().set_text(&code);
-                ctrl.show_toast(tr("Device code copied", "设备码已复制"));
+                ctrl.show_toast(tr("Device code copied"));
             }
         });
     }
@@ -836,10 +792,7 @@ fn build_device_flow_form(
             if host.is_empty() || cid.is_empty() {
                 set_error(
                     &st_lbl,
-                    tr(
-                        "Please enter both hostname and OAuth Client ID",
-                        "请同时填写主机名和 OAuth Client ID",
-                    ),
+                    tr("Please enter both hostname and OAuth Client ID"),
                 );
                 return;
             }
@@ -904,7 +857,7 @@ fn build_device_flow_form(
                                     loop {
                                         if cancel.is_cancelled() {
                                             return Err(
-                                                tr("Sign-in cancelled", "登录已取消").to_string()
+                                                tr("Sign-in cancelled").to_string()
                                             );
                                         }
                                         match engine_poll
@@ -926,17 +879,14 @@ fn build_device_flow_form(
                                             Ok(DeviceFlowPollResult::Pending { next_interval }) => {
                                                 tokio::select! {
                                                     () = cancel.cancelled() => {
-                                                        return Err(tr("Sign-in cancelled", "登录已取消").to_string());
+                                                        return Err(tr("Sign-in cancelled").to_string());
                                                     }
                                                     () = tokio::time::sleep(next_interval) => {}
                                                 }
                                             }
                                             Err(e) => return Err(e.message().to_string()),
                                             _ => {
-                                                return Err(tr(
-                                                    "Unexpected device flow state",
-                                                    "设备码状态异常",
-                                                )
+                                                return Err(tr("Unexpected device flow state")
                                                 .to_string());
                                             }
                                         }
@@ -950,10 +900,9 @@ fn build_device_flow_form(
                                         Ok(acct) => {
                                             c3.notify_listeners();
                                             d3.close();
-                                            c3.show_toast(&format!(
-                                                "{} {}",
-                                                tr("Connected", "已连接"),
-                                                acct.display_handle()
+                                            c3.show_toast(&tr_fmt(
+                                                tr("Connected {account}"),
+                                                &[("account", &acct.display_handle())],
                                             ));
                                         }
                                         Err(msg) => {
@@ -992,15 +941,14 @@ fn build_gh_cli_form(
     let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 14);
 
     let group = adw::PreferencesGroup::builder()
-        .title(tr("GitHub CLI (gh) Discovery", "GitHub CLI (gh) 账户发现"))
+        .title(tr("GitHub CLI (gh) Discovery"))
         .description(tr(
             "Reuse an existing authenticated gh CLI session without storing another static token",
-            "复用本地已认证的 gh CLI 会话，无需额外保存静态令牌",
         ))
         .build();
 
     let host_row = adw::EntryRow::builder()
-        .title(tr("GitHub Hostname", "GitHub 主机名"))
+        .title(tr("GitHub Hostname"))
         .text(desc.default_hostname.as_deref().unwrap_or("github.com"))
         .build();
     group.add(&host_row);
@@ -1016,7 +964,7 @@ fn build_gh_cli_form(
     discover_row.append(&discover_spinner);
 
     let discover_btn = gtk4::Button::builder()
-        .label(tr("Discover gh Accounts", "扫描 gh 已登录账户"))
+        .label(tr("Discover gh Accounts"))
         .build();
     discover_btn.add_css_class("pill");
     discover_btn.add_css_class("suggested-action");
@@ -1041,7 +989,7 @@ fn build_gh_cli_form(
             if host.is_empty() {
                 set_error(
                     &st_lbl,
-                    tr("Please enter a GitHub hostname", "请输入 GitHub 主机名"),
+                    tr("Please enter a GitHub hostname"),
                 );
                 return;
             }
@@ -1083,10 +1031,7 @@ fn build_gh_cli_form(
                             list2.set_visible(false);
                             set_error(
                                 &st2,
-                                tr(
-                                    "No authenticated gh CLI accounts found for this host. Run `gh auth login` first.",
-                                    "未找到此主机的 gh CLI 登录账户，请先运行 `gh auth login`。",
-                                ),
+                                tr("No authenticated gh CLI accounts found for this host. Run `gh auth login` first."),
                             );
                         }
                         Ok(accounts) => {
@@ -1095,10 +1040,10 @@ fn build_gh_cli_form(
                                 let label = match &discovered.identity {
                                     GitHubCliIdentity::Account { login } => format!("@{login}"),
                                     GitHubCliIdentity::Environment => {
-                                        tr("Environment Token (GH_TOKEN)", "环境变量令牌 (GH_TOKEN)")
+                                        tr("Environment Token (GH_TOKEN)")
                                             .to_string()
                                     }
-                                    _ => tr("gh CLI Account", "gh CLI 账户").to_string(),
+                                    _ => tr("gh CLI Account").to_string(),
                                 };
                                 let sub = discovered.token_source.as_deref().unwrap_or("gh CLI");
                                 let row = adw::ActionRow::builder()
@@ -1110,7 +1055,7 @@ fn build_gh_cli_form(
                                 row.add_prefix(&icon);
 
                                 let conn_btn = gtk4::Button::builder()
-                                    .label(tr("Connect", "连接"))
+                                    .label(tr("Connect"))
                                     .valign(gtk4::Align::Center)
                                     .build();
                                 conn_btn.add_css_class("suggested-action");
@@ -1152,10 +1097,9 @@ fn build_gh_cli_form(
                                                 Ok(acct) => {
                                                     c4.notify_listeners();
                                                     d4.close();
-                                                    c4.show_toast(&format!(
-                                                        "{} {}",
-                                                        tr("Connected", "已连接"),
-                                                        acct.display_handle()
+                                                    c4.show_toast(&tr_fmt(
+                                                        tr("Connected {account}"),
+                                                        &[("account", &acct.display_handle())],
                                                     ));
                                                 }
                                                 Err(e) => {

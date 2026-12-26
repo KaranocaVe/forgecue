@@ -745,7 +745,13 @@ Rectangle {
                 ? I18n.strings.ssoErrorBanner
                 : (Core.globalError.length > 0
                     ? Core.globalError
-                    : I18n.strings.syncFailedAccountsBanner.replace("%1", String(Core.failedAccountCount)))
+                    : (I18n.language.length > 0
+                        ? I18n.trPlural(
+                            "%1 account failed to synchronize.",
+                            "%1 accounts failed to synchronize.",
+                            Core.failedAccountCount
+                        )
+                        : ""))
             actions: [
                 Kirigami.Action {
                     text: I18n.strings.retry

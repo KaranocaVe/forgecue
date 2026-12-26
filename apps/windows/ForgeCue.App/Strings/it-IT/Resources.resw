@@ -1,0 +1,466 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+              <xsd:attribute name="type" type="xsd:string" />
+              <xsd:attribute name="mimetype" type="xsd:string" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="resheader">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="AppTitle" xml:space="preserve"><value>ForgeCue</value></data>
+  <data name="SearchPlaceholder" xml:space="preserve"><value>Cerca notifiche, repository, autori (Ctrl+K)</value></data>
+  <data name="Nav_All" xml:space="preserve"><value>In arrivo</value></data>
+  <data name="Nav_Unread" xml:space="preserve"><value>Non lette</value></data>
+  <data name="Nav_Reviews" xml:space="preserve"><value>Revisioni</value></data>
+  <data name="Nav_Mentions" xml:space="preserve"><value>Menzioni</value></data>
+  <data name="Nav_Alerts" xml:space="preserve"><value>Avvisi</value></data>
+  <data name="Nav_Tasks" xml:space="preserve"><value>Attività</value></data>
+  <data name="Nav_Feeds" xml:space="preserve"><value>Feed</value></data>
+  <data name="Nav_AccountsHeader" xml:space="preserve"><value>Account</value></data>
+  <data name="Nav_SourcesHeader" xml:space="preserve"><value>Repository e origini</value></data>
+  <data name="Nav_AddAccount" xml:space="preserve"><value>Aggiungi account</value></data>
+  <data name="Nav_Settings" xml:space="preserve"><value>Impostazioni</value></data>
+  <data name="Toggle_On" xml:space="preserve"><value>Attivato</value></data>
+  <data name="Toggle_Off" xml:space="preserve"><value>Disattivato</value></data>
+  <data name="Action_Refresh" xml:space="preserve"><value>Aggiorna</value></data>
+  <data name="Action_RefreshTooltip" xml:space="preserve"><value>Aggiorna ora (Ctrl+R)</value></data>
+  <data name="Action_GroupBy" xml:space="preserve"><value>Raggruppa</value></data>
+  <data name="Action_SortBy" xml:space="preserve"><value>Ordina</value></data>
+  <data name="Action_ShowRead" xml:space="preserve"><value>Mostra lette</value></data>
+  <data name="Action_MarkRead" xml:space="preserve"><value>Segna come letta</value></data>
+  <data name="Action_MarkGroupRead" xml:space="preserve"><value>Segna gruppo come letto</value></data>
+  <data name="Action_MarkGroupDone" xml:space="preserve"><value>Segna gruppo come completato</value></data>
+  <data name="Action_MarkAllRead" xml:space="preserve"><value>Segna tutte come lette</value></data>
+  <data name="Action_MarkAllDone" xml:space="preserve"><value>Segna tutte come completate</value></data>
+  <data name="Action_MarkDone" xml:space="preserve"><value>Segna come completata</value></data>
+  <data name="Action_Dismiss" xml:space="preserve"><value>Ignora</value></data>
+  <data name="Action_DeleteMessage" xml:space="preserve"><value>Elimina messaggio</value></data>
+  <data name="Action_Resolve" xml:space="preserve"><value>Risolvi</value></data>
+  <data name="Action_Unsubscribe" xml:space="preserve"><value>Annulla iscrizione</value></data>
+  <data name="Action_OpenInBrowser" xml:space="preserve"><value>Apri nel browser</value></data>
+  <data name="Action_CopyLink" xml:space="preserve"><value>Copia link</value></data>
+  <data name="Action_Copied" xml:space="preserve"><value>Copiato</value></data>
+  <data name="Action_Cancel" xml:space="preserve"><value>Annulla</value></data>
+  <data name="Action_Retry" xml:space="preserve"><value>Riprova</value></data>
+  <data name="Action_OpenSettings" xml:space="preserve"><value>Apri impostazioni</value></data>
+  <data name="Action_OpenForgeCue" xml:space="preserve"><value>Apri ForgeCue</value></data>
+  <data name="Action_OpenFullWindow" xml:space="preserve"><value>Apri finestra completa</value></data>
+  <data name="Action_Exit" xml:space="preserve"><value>Esci</value></data>
+  <data name="Action_Add" xml:space="preserve"><value>Aggiungi</value></data>
+  <data name="Action_Apply" xml:space="preserve"><value>Applica</value></data>
+  <data name="Action_Back" xml:space="preserve"><value>Indietro</value></data>
+  <data name="Action_Connect" xml:space="preserve"><value>Connetti</value></data>
+  <data name="Action_Remove" xml:space="preserve"><value>Rimuovi</value></data>
+  <data name="Action_Reload" xml:space="preserve"><value>Ricarica</value></data>
+  <data name="Action_Import" xml:space="preserve"><value>Importa</value></data>
+  <data name="Action_RunCheck" xml:space="preserve"><value>Esegui verifica</value></data>
+  <data name="Action_SetPrimary" xml:space="preserve"><value>Imposta come principale</value></data>
+  <data name="Action_RefreshMetadata" xml:space="preserve"><value>Aggiorna metadati</value></data>
+  <data name="Action_ResetPolicy" xml:space="preserve"><value>Reimposta criteri</value></data>
+  <data name="Action_WebInbox" xml:space="preserve"><value>Inbox web</value></data>
+  <data name="Action_TokenSettings" xml:space="preserve"><value>Impostazioni token</value></data>
+  <data name="Action_ResetSettings" xml:space="preserve"><value>Reimposta impostazioni</value></data>
+  <data name="Action_ResetConfigFile" xml:space="preserve"><value>Reimposta file config</value></data>
+  <data name="Action_FullReset" xml:space="preserve"><value>Ripristino completo…</value></data>
+  <data name="Action_FullResetConfirm" xml:space="preserve"><value>Ripristino completo</value></data>
+  <data name="Action_CopyCode" xml:space="preserve"><value>Copia codice</value></data>
+  <data name="Action_OpenVerificationUrl" xml:space="preserve"><value>Apri URL di verifica</value></data>
+  <data name="Action_StartDeviceFlow" xml:space="preserve"><value>Avvia flusso dispositivo</value></data>
+  <data name="Action_CancelFlow" xml:space="preserve"><value>Annulla flusso</value></data>
+  <data name="Action_DiscoverGhCli" xml:space="preserve"><value>Rileva account gh CLI</value></data>
+  <data name="Action_SendTestNotification" xml:space="preserve"><value>Invia notifica di prova</value></data>
+  <data name="Status_Synced" xml:space="preserve"><value>Aggiornato</value></data>
+  <data name="Status_Ready" xml:space="preserve"><value>Pronto</value></data>
+  <data name="Status_Syncing" xml:space="preserve"><value>Sincronizzazione…</value></data>
+  <data name="Status_SyncingProgress" xml:space="preserve"><value>Sincronizzazione {0}/{1}…</value></data>
+  <data name="Status_Offline" xml:space="preserve"><value>Offline</value></data>
+  <data name="Status_Paused" xml:space="preserve"><value>In pausa</value></data>
+  <data name="Status_Error" xml:space="preserve"><value>Errore di sincronizzazione</value></data>
+  <data name="Status_LinkCopied" xml:space="preserve"><value>Link copiato negli appunti</value></data>
+  <data name="Tray_TooltipWithCount" xml:space="preserve"><value>ForgeCue — {0} non lette ({1})</value></data>
+  <data name="Tray_TooltipNoCount" xml:space="preserve"><value>ForgeCue — {0}</value></data>
+  <data name="Toast_BatchTitle" xml:space="preserve"><value>ForgeCue — {0} nuove notifiche</value></data>
+  <data name="Toast_TestTitle" xml:space="preserve"><value>ForgeCue — Notifica di prova</value></data>
+  <data name="Toast_TestBody" xml:space="preserve"><value>Le notifiche di Windows funzionano con le attuali impostazioni di ForgeCue.</value></data>
+  <data name="Badge_Bot" xml:space="preserve"><value>BOT</value></data>
+  <data name="Banner_ActionError" xml:space="preserve"><value>Errore azione</value></data>
+  <data name="Banner_OfflineMessage" xml:space="preserve"><value>Visualizzazione delle notifiche in cache. ForgeCue si sincronizzerà automaticamente al ripristino della connessione.</value></data>
+  <data name="Banner_SsoTitle" xml:space="preserve"><value>Autorizzazione SSO richiesta</value></data>
+  <data name="Banner_SsoMessage" xml:space="preserve"><value>Autorizza SAML SSO per @{0} ({1}) per riprendere la sincronizzazione.</value></data>
+  <data name="Banner_SyncFailedFallback" xml:space="preserve"><value>Ultima sincronizzazione non riuscita per {0} account.</value></data>
+  <data name="Banner_ConfigWarningTitle" xml:space="preserve"><value>Avviso di configurazione</value></data>
+  <data name="Banner_ConfigNewerSchema" xml:space="preserve"><value>Il file di configurazione ha una versione dello schema più recente ed è attualmente in sola lettura.</value></data>
+  <data name="Empty_NoAccountsTitle" xml:space="preserve"><value>Connetti la tua prima origine</value></data>
+  <data name="Empty_NoAccountsSubtitle" xml:space="preserve"><value>Raccogli pull request, issue, avvisi Sentry, relay Gotify e feed Atom/RSS in un'unica inbox nativa di Windows.</value></data>
+  <data name="Empty_AllCaughtUpTitle" xml:space="preserve"><value>Tutto aggiornato</value></data>
+  <data name="Empty_AllCaughtUpSubtitle" xml:space="preserve"><value>Nessuna notifica corrisponde ai filtri attivi.</value></data>
+  <data name="Empty_FlyoutSubtitle" xml:space="preserve"><value>Nessuna notifica in questa vista.</value></data>
+  <data name="Empty_SelectNotification" xml:space="preserve"><value>Seleziona una notifica per visualizzare dettagli, controlli CI e azioni.</value></data>
+  <data name="Empty_NoAccountsDetail" xml:space="preserve"><value>Connetti un account per iniziare a sincronizzare notifiche, controlli CI e thread di revisione.</value></data>
+  <data name="Confirm_DeleteGotifyTitle" xml:space="preserve"><value>Eliminare il messaggio dal server Gotify?</value></data>
+  <data name="Confirm_DeleteGotifyBody" xml:space="preserve"><value>Questa operazione elimina definitivamente il messaggio sul server Gotify remoto e non può essere annullata.</value></data>
+  <data name="Confirm_RemoveAccountTitle" xml:space="preserve"><value>Rimuovere l'account?</value></data>
+  <data name="Confirm_RemoveAccountBody" xml:space="preserve"><value>Rimuovere {0} ({1}) da ForgeCue? Le credenziali salvate e lo stato di lettura locale per questo account verranno eliminati.</value></data>
+  <data name="Confirm_FullResetTitle" xml:space="preserve"><value>Ripristinare tutti gli account, la cache e le impostazioni?</value></data>
+  <data name="Confirm_FullResetBody" xml:space="preserve"><value>Tutti gli account registrati, i marcatori locali e le preferenze di configurazione verranno eliminati definitivamente.</value></data>
+  <data name="Group_Repository" xml:space="preserve"><value>Repository / Contenitore</value></data>
+  <data name="Group_Date" xml:space="preserve"><value>Data</value></data>
+  <data name="Group_Account" xml:space="preserve"><value>Account</value></data>
+  <data name="Group_Category" xml:space="preserve"><value>Categoria origine</value></data>
+  <data name="Group_Urgency" xml:space="preserve"><value>Urgenza</value></data>
+  <data name="Sort_Stabilized" xml:space="preserve"><value>Stabilizzato</value></data>
+  <data name="Sort_Newest" xml:space="preserve"><value>Più recenti prima</value></data>
+  <data name="Sort_Oldest" xml:space="preserve"><value>Meno recenti prima</value></data>
+  <data name="Sort_Urgency" xml:space="preserve"><value>Urgenza prima</value></data>
+  <data name="Reason_AgentSessionFinished" xml:space="preserve"><value>Sessione agente completata</value></data>
+  <data name="Reason_Alert" xml:space="preserve"><value>Avviso</value></data>
+  <data name="Reason_ApprovalRequested" xml:space="preserve"><value>Approvazione</value></data>
+  <data name="Reason_Assigned" xml:space="preserve"><value>Assegnata</value></data>
+  <data name="Reason_AttentionRequested" xml:space="preserve"><value>Attenzione richiesta</value></data>
+  <data name="Reason_Author" xml:space="preserve"><value>Autore</value></data>
+  <data name="Reason_Broadcast" xml:space="preserve"><value>Annuncio</value></data>
+  <data name="Reason_CiActivity" xml:space="preserve"><value>Attività CI</value></data>
+  <data name="Reason_Comment" xml:space="preserve"><value>Commento</value></data>
+  <data name="Reason_Invitation" xml:space="preserve"><value>Invito</value></data>
+  <data name="Reason_Manual" xml:space="preserve"><value>Manuale</value></data>
+  <data name="Reason_MemberFeatureRequested" xml:space="preserve"><value>Funzionalità richiesta</value></data>
+  <data name="Reason_Mention" xml:space="preserve"><value>Menzione</value></data>
+  <data name="Reason_Reply" xml:space="preserve"><value>Risposta</value></data>
+  <data name="Reason_ReviewRequested" xml:space="preserve"><value>Revisione richiesta</value></data>
+  <data name="Reason_SecurityAdvisoryCredit" xml:space="preserve"><value>Credito in avviso di sicurezza</value></data>
+  <data name="Reason_SecurityAlert" xml:space="preserve"><value>Avviso di sicurezza</value></data>
+  <data name="Reason_StateChange" xml:space="preserve"><value>Cambio di stato</value></data>
+  <data name="Reason_Subscribed" xml:space="preserve"><value>Iscritto</value></data>
+  <data name="Reason_TeamMention" xml:space="preserve"><value>Menzione del team</value></data>
+  <data name="Reason_Other" xml:space="preserve"><value>Aggiornamento</value></data>
+  <data name="State_Open" xml:space="preserve"><value>Aperto</value></data>
+  <data name="State_Reopened" xml:space="preserve"><value>Riaperto</value></data>
+  <data name="State_Merged" xml:space="preserve"><value>Unito</value></data>
+  <data name="State_Closed" xml:space="preserve"><value>Chiuso</value></data>
+  <data name="State_Completed" xml:space="preserve"><value>Completato</value></data>
+  <data name="State_Duplicate" xml:space="preserve"><value>Duplicato</value></data>
+  <data name="State_NotPlanned" xml:space="preserve"><value>Non pianificato</value></data>
+  <data name="State_Draft" xml:space="preserve"><value>Bozza</value></data>
+  <data name="State_Resolved" xml:space="preserve"><value>Risolto</value></data>
+  <data name="State_Unresolved" xml:space="preserve"><value>Non risolto</value></data>
+  <data name="State_Answered" xml:space="preserve"><value>Con risposta</value></data>
+  <data name="State_Outdated" xml:space="preserve"><value>Obsoleto</value></data>
+  <data name="State_ActionRequired" xml:space="preserve"><value>Azione richiesta</value></data>
+  <data name="State_Cancelled" xml:space="preserve"><value>Annullato</value></data>
+  <data name="State_Failed" xml:space="preserve"><value>Fallito</value></data>
+  <data name="State_Passing" xml:space="preserve"><value>Superato</value></data>
+  <data name="State_InProgress" xml:space="preserve"><value>In corso</value></data>
+  <data name="State_Pending" xml:space="preserve"><value>In sospeso</value></data>
+  <data name="State_Queued" xml:space="preserve"><value>In coda</value></data>
+  <data name="State_Requested" xml:space="preserve"><value>Richiesto</value></data>
+  <data name="State_Skipped" xml:space="preserve"><value>Saltato</value></data>
+  <data name="State_Stale" xml:space="preserve"><value>Inattivo</value></data>
+  <data name="State_TimedOut" xml:space="preserve"><value>Timeout scaduto</value></data>
+  <data name="State_Waiting" xml:space="preserve"><value>In attesa</value></data>
+  <data name="State_MergeQueue" xml:space="preserve"><value>Coda di merge</value></data>
+  <data name="State_Unknown" xml:space="preserve"><value>Sconosciuto</value></data>
+  <data name="Urgency_Urgent" xml:space="preserve"><value>Urgente</value></data>
+  <data name="Urgency_High" xml:space="preserve"><value>Alta</value></data>
+  <data name="Urgency_Normal" xml:space="preserve"><value>Normale</value></data>
+  <data name="Urgency_Low" xml:space="preserve"><value>Bassa</value></data>
+  <data name="Review_Approved" xml:space="preserve"><value>Approvata</value></data>
+  <data name="Review_ChangesRequested" xml:space="preserve"><value>Modifiche richieste</value></data>
+  <data name="Review_ReviewRequired" xml:space="preserve"><value>Revisione richiesta</value></data>
+  <data name="Review_Pending" xml:space="preserve"><value>Revisione in sospeso</value></data>
+  <data name="Review_Commented" xml:space="preserve"><value>Commentata</value></data>
+  <data name="Review_Dismissed" xml:space="preserve"><value>Ignorata</value></data>
+  <data name="Review_ThreadsResolved" xml:space="preserve"><value>{0}/{1} thread risolti</value></data>
+  <data name="Time_Now" xml:space="preserve"><value>ora</value></data>
+  <data name="Time_MinutesAgo" xml:space="preserve"><value>{0} min</value></data>
+  <data name="Time_HoursAgo" xml:space="preserve"><value>{0} h</value></data>
+  <data name="Time_DaysAgo" xml:space="preserve"><value>{0} g</value></data>
+  <data name="Time_RelativeAgo" xml:space="preserve"><value>{0} fa</value></data>
+  <data name="Date_ShortFormat" xml:space="preserve"><value>d MMM</value></data>
+  <data name="Date_FullFormat" xml:space="preserve"><value>d MMM yyyy, HH:mm</value></data>
+  <data name="Comments_Format" xml:space="preserve"><value>{0} commenti</value></data>
+  <data name="Comments_Single" xml:space="preserve"><value>1 commento</value></data>
+  <data name="Checks_SummaryFormat" xml:space="preserve"><value>{0} superati · {1} falliti · {2} totali</value></data>
+  <data name="Checks_PassedInline" xml:space="preserve"><value>{0} superati</value></data>
+  <data name="Checks_FailedInline" xml:space="preserve"><value>{0} falliti</value></data>
+  <data name="Checks_PendingInline" xml:space="preserve"><value>{0} in sospeso</value></data>
+  <data name="Checks_TotalInline" xml:space="preserve"><value>{0} totali</value></data>
+  <data name="Checks_PassedLabel" xml:space="preserve"><value>Superati</value></data>
+  <data name="Checks_FailedLabel" xml:space="preserve"><value>Falliti</value></data>
+  <data name="Checks_PendingLabel" xml:space="preserve"><value>In sospeso</value></data>
+  <data name="Checks_TotalLabel" xml:space="preserve"><value>Totali</value></data>
+  <data name="Tray_ChecksPassed" xml:space="preserve"><value>{0}/{1} controlli superati</value></data>
+  <data name="Tray_ChecksFailed" xml:space="preserve"><value>Controlli falliti: {0} ({1}/{2})</value></data>
+  <data name="Tooltip_FilterAndGroup" xml:space="preserve"><value>Filtra e raggruppa</value></data>
+  <data name="Tooltip_MoreActions" xml:space="preserve"><value>Altre azioni</value></data>
+  <data name="SubIssues_Format" xml:space="preserve"><value>{0} di {1} sub-issue completate</value></data>
+  <data name="StackedPr_Format" xml:space="preserve"><value>PR in stack {0}/{1}</value></data>
+  <data name="Detail_Summary" xml:space="preserve"><value>Riepilogo</value></data>
+  <data name="Detail_Checks" xml:space="preserve"><value>Controlli CI</value></data>
+  <data name="Detail_Reviewers" xml:space="preserve"><value>Revisori</value></data>
+  <data name="Detail_Metadata" xml:space="preserve"><value>Dettagli e contesto del thread</value></data>
+  <data name="Detail_ThreadContext" xml:space="preserve"><value>Contesto del thread</value></data>
+  <data name="Detail_Labels" xml:space="preserve"><value>Etichette</value></data>
+  <data name="Detail_Reactions" xml:space="preserve"><value>Reazioni</value></data>
+  <data name="Detail_BackToList" xml:space="preserve"><value>Torna all'elenco</value></data>
+  <data name="Detail_Field_Status" xml:space="preserve"><value>Stato</value></data>
+  <data name="Detail_Field_Milestone" xml:space="preserve"><value>Milestone</value></data>
+  <data name="Detail_Field_Type" xml:space="preserve"><value>Tipo</value></data>
+  <data name="Detail_Field_LinkedIssues" xml:space="preserve"><value>Issue collegate</value></data>
+  <data name="Detail_Ctx_Repository" xml:space="preserve"><value>Repository / Contenitore</value></data>
+  <data name="Detail_Ctx_Account" xml:space="preserve"><value>Account di origine</value></data>
+  <data name="Detail_Ctx_Reason" xml:space="preserve"><value>Motivo della notifica</value></data>
+  <data name="Detail_Ctx_ReadState" xml:space="preserve"><value>Sincronizzazione stato lettura</value></data>
+  <data name="Detail_Ctx_Updated" xml:space="preserve"><value>Aggiornato</value></data>
+  <data name="Detail_Ctx_Url" xml:space="preserve"><value>Link</value></data>
+  <data name="Detail_ReadStateServer" xml:space="preserve"><value>Sincronizzato con il server</value></data>
+  <data name="Detail_ReadStateLocal" xml:space="preserve"><value>Marcatore locale (riappare in caso di aggiornamento remoto)</value></data>
+  <data name="LocalWatermark_Tooltip" xml:space="preserve"><value>Tracciato localmente tramite marcatore di lettura ForgeCue (riappare automaticamente con nuove attività remote).</value></data>
+  <data name="Detail_LinkedIssuesFormat" xml:space="preserve"><value>{0} collegate</value></data>
+  <data name="Flyout_UnreadCountFormat" xml:space="preserve"><value>{0} non lette</value></data>
+  <data name="Flyout_SourcesFormat" xml:space="preserve"><value>{0} origini</value></data>
+  <data name="Flyout_ShowMoreFormat" xml:space="preserve"><value>Mostra altre {0} in ForgeCue</value></data>
+  <data name="Flyout_AllTab" xml:space="preserve"><value>Tutte</value></data>
+  <data name="Settings_Title" xml:space="preserve"><value>Impostazioni</value></data>
+  <data name="Settings_General" xml:space="preserve"><value>Generali</value></data>
+  <data name="Settings_Notifications" xml:space="preserve"><value>Notifiche</value></data>
+  <data name="Settings_Filters" xml:space="preserve"><value>Filtri</value></data>
+  <data name="Settings_Accounts" xml:space="preserve"><value>Account</value></data>
+  <data name="Settings_Advanced" xml:space="preserve"><value>Avanzate</value></data>
+  <data name="Settings_Sec_Appearance" xml:space="preserve"><value>Aspetto e avvio</value></data>
+  <data name="Settings_Theme_Header" xml:space="preserve"><value>Tema dell'app</value></data>
+  <data name="Settings_Theme_Desc" xml:space="preserve"><value>Seleziona il tema di colori Fluent visualizzato da ForgeCue.</value></data>
+  <data name="Theme_System" xml:space="preserve"><value>Usa impostazione di sistema</value></data>
+  <data name="Theme_SystemShort" xml:space="preserve"><value>Sistema</value></data>
+  <data name="Theme_Light" xml:space="preserve"><value>Chiaro</value></data>
+  <data name="Theme_Dark" xml:space="preserve"><value>Scuro</value></data>
+  <data name="Theme_DarkDimmed" xml:space="preserve"><value>Scuro attenuato</value></data>
+  <data name="Settings_Lang_Header" xml:space="preserve"><value>Lingua</value></data>
+  <data name="Settings_Lang_Desc" xml:space="preserve"><value>Scegli la lingua di visualizzazione di ForgeCue.</value></data>
+  <data name="Lang_System" xml:space="preserve"><value>Predefinita di sistema</value></data>
+  <data name="Settings_Startup_Header" xml:space="preserve"><value>Avvia all'accesso</value></data>
+  <data name="Settings_Startup_Desc" xml:space="preserve"><value>Avvia ForgeCue ridotto a icona nell'area di notifica all'accesso a Windows.</value></data>
+  <data name="Settings_Sec_InboxSync" xml:space="preserve"><value>Inbox e sincronizzazione</value></data>
+  <data name="Settings_GroupBy_Header" xml:space="preserve"><value>Raggruppamento predefinito</value></data>
+  <data name="Settings_GroupBy_Desc" xml:space="preserve"><value>Scegli come raggruppare le notifiche nell'inbox principale.</value></data>
+  <data name="Settings_Interval_Header" xml:space="preserve"><value>Intervallo di sincronizzazione (minuti)</value></data>
+  <data name="Settings_Interval_Desc" xml:space="preserve"><value>Frequenza di polling tra 1 e 60 minuti. Le intestazioni ETag condizionali riducono al minimo il consumo della quota API.</value></data>
+  <data name="Settings_OpenLinks_Header" xml:space="preserve"><value>Apertura link</value></data>
+  <data name="Settings_OpenLinks_Desc" xml:space="preserve"><value>Scegli se l'apertura di una notifica porta il browser in primo piano.</value></data>
+  <data name="OpenLinks_Foreground" xml:space="preserve"><value>Primo piano</value></data>
+  <data name="OpenLinks_Background" xml:space="preserve"><value>Background</value></data>
+  <data name="Settings_SyncTriage_Header" xml:space="preserve"><value>Sincronizzazione e gestione</value></data>
+  <data name="Settings_SyncTriage_Desc" xml:space="preserve"><value>Paginazione, arricchimento, modalità solo partecipazioni e regole automatiche di lettura/completamento.</value></data>
+  <data name="Settings_SyncTriage_SummaryOnOff" xml:space="preserve"><value>Arricchimento: {0} · Focus: {1}</value></data>
+  <data name="Settings_FetchAll_Header" xml:space="preserve"><value>Recupera tutte le pagine di notifiche</value></data>
+  <data name="Settings_FetchAll_Desc" xml:space="preserve"><value>Recupera anche le pagine successive alla prima sui provider connessi.</value></data>
+  <data name="Settings_Enrich_Header" xml:space="preserve"><value>Arricchimento dettagliato delle notifiche</value></data>
+  <data name="Settings_Enrich_Desc" xml:space="preserve"><value>Recupera metadati GraphQL/REST (controlli CI, revisori, etichette, campi delle issue).</value></data>
+  <data name="Settings_Participating_Header" xml:space="preserve"><value>Solo partecipazioni (modalità focus)</value></data>
+  <data name="Settings_Participating_Desc" xml:space="preserve"><value>Limita ai thread a cui partecipi direttamente o in cui sei menzionato.</value></data>
+  <data name="Settings_FetchRead_Header" xml:space="preserve"><value>Includi notifiche già lette</value></data>
+  <data name="Settings_FetchRead_Desc" xml:space="preserve"><value>Recupera le notifiche lette di recente insieme agli elementi non letti.</value></data>
+  <data name="Settings_MarkDoneOpen_Header" xml:space="preserve"><value>Segna come completata all'apertura</value></data>
+  <data name="Settings_MarkDoneOpen_Desc" xml:space="preserve"><value>Si applica solo ai provider con semantica di completamento non distruttiva (mai a Gotify).</value></data>
+  <data name="Settings_MarkDoneUnsub_Header" xml:space="preserve"><value>Segna come completata all'annullamento iscrizione</value></data>
+  <data name="Settings_MarkDoneUnsub_Desc" xml:space="preserve"><value>Archivia i thread localmente o da remoto dopo l'annullamento dell'iscrizione.</value></data>
+  <data name="Settings_DelayState_Header" xml:space="preserve"><value>Ritarda rimozione stato notifica</value></data>
+  <data name="Settings_DelayState_Desc" xml:space="preserve"><value>Mantieni visibili come lette le notifiche gestite fino al ciclo di sincronizzazione successivo.</value></data>
+  <data name="Settings_WrapTitle_Header" xml:space="preserve"><value>A capo per titoli lunghi</value></data>
+  <data name="Settings_WrapTitle_Desc" xml:space="preserve"><value>Mostra i titoli completi senza troncamento su due righe.</value></data>
+  <data name="Settings_Sec_About" xml:space="preserve"><value>Informazioni</value></data>
+  <data name="Settings_About_Header" xml:space="preserve"><value>ForgeCue per Windows 11</value></data>
+  <data name="Settings_About_Desc" xml:space="preserve"><value>Inbox di notifiche unificata per sviluppatori basata su Rust Core condiviso.</value></data>
+  <data name="Settings_About_CoreHeader" xml:space="preserve"><value>Contratto C-ABI di Rust Core</value></data>
+  <data name="Settings_About_CoreDesc" xml:space="preserve"><value>Tutta la sincronizzazione, il controllo delle capacità e la semantica delle query vengono eseguiti all'interno di forgecue_cabi.dll.</value></data>
+  <data name="Settings_Sec_WinNotif" xml:space="preserve"><value>Notifiche di Windows e area di notifica</value></data>
+  <data name="Settings_ShowToasts_Header" xml:space="preserve"><value>Mostra notifiche di Windows</value></data>
+  <data name="Settings_ShowToasts_Desc" xml:space="preserve"><value>Invia notifiche native interattive di Windows 11 all'arrivo di nuove notifiche.</value></data>
+  <data name="Settings_Sound_Header" xml:space="preserve"><value>Suono di notifica</value></data>
+  <data name="Settings_Sound_Desc" xml:space="preserve"><value>Riproduci un avviso sonoro all'arrivo di nuove notifiche.</value></data>
+  <data name="Settings_Volume_Header" xml:space="preserve"><value>Volume suono</value></data>
+  <data name="Settings_TestNotif_Header" xml:space="preserve"><value>Notifica di prova</value></data>
+  <data name="Settings_TestNotif_Desc" xml:space="preserve"><value>Invia una notifica di esempio di Windows 11 usando le attuali impostazioni audio.</value></data>
+  <data name="Settings_TrayCount_Header" xml:space="preserve"><value>Mostra conteggio non lette nel tooltip della barra</value></data>
+  <data name="Settings_TrayCount_Desc" xml:space="preserve"><value>Mostra il riepilogo delle notifiche non lette nell'area di notifica di Windows.</value></data>
+  <data name="Settings_TrayAppearance_Header" xml:space="preserve"><value>Aspetto icona nell'area di notifica</value></data>
+  <data name="Settings_TrayAppearance_Desc" xml:space="preserve"><value>Adatta automaticamente al tema della barra delle applicazioni di Windows o forza icone chiare/scure.</value></data>
+  <data name="TrayAppearance_Auto" xml:space="preserve"><value>Automatico (segui barra delle applicazioni)</value></data>
+  <data name="Settings_HotKey_Header" xml:space="preserve"><value>Scorciatoia da tastiera globale</value></data>
+  <data name="Settings_HotKey_Desc" xml:space="preserve"><value>Mostra o nascondi ForgeCue da qualsiasi app Windows.</value></data>
+  <data name="Settings_HotKeyAccel_Header" xml:space="preserve"><value>Combinazione di tasti</value></data>
+  <data name="Settings_HotKeyAccel_Desc" xml:space="preserve"><value>Esempio: Ctrl+Shift+G</value></data>
+  <data name="Settings_KeepOnBlur_Header" xml:space="preserve"><value>Mantieni aperto il riquadro al cambio di focus</value></data>
+  <data name="Settings_KeepOnBlur_Desc" xml:space="preserve"><value>Impedisce la chiusura automatica del riquadro a comparsa quando fai clic all'esterno.</value></data>
+  <data name="Settings_Sec_Filters" xml:space="preserve"><value>Filtri portatili</value></data>
+  <data name="Settings_HideBots_Header" xml:space="preserve"><value>Nascondi notifiche dei bot</value></data>
+  <data name="Settings_HideBots_Desc" xml:space="preserve"><value>Esclude i thread creati dai bot mantenendo gli avvisi di osservabilità e i relay push.</value></data>
+  <data name="Settings_IncludeTokens_Header" xml:space="preserve"><value>Token di ricerca da includere</value></data>
+  <data name="Settings_IncludeTokens_Desc" xml:space="preserve"><value>Mostra solo le notifiche che corrispondono a questi qualificatori validati (org:, repo:, title:, author:, source:, urgency:).</value></data>
+  <data name="Settings_AddInclude_Header" xml:space="preserve"><value>Aggiungi token di inclusione</value></data>
+  <data name="Settings_AddInclude_Placeholder" xml:space="preserve"><value>es. org:forgecue o source:sentry</value></data>
+  <data name="Settings_ActiveInclude_Header" xml:space="preserve"><value>Token di inclusione attivi</value></data>
+  <data name="Settings_ExcludeTokens_Header" xml:space="preserve"><value>Token di ricerca da escludere</value></data>
+  <data name="Settings_ExcludeTokens_Desc" xml:space="preserve"><value>Nasconde le notifiche che corrispondono a uno qualsiasi di questi qualificatori validati.</value></data>
+  <data name="Settings_AddExclude_Header" xml:space="preserve"><value>Aggiungi token di esclusione</value></data>
+  <data name="Settings_AddExclude_Placeholder" xml:space="preserve"><value>es. author:dependabot[bot]</value></data>
+  <data name="Settings_ActiveExclude_Header" xml:space="preserve"><value>Token di esclusione attivi</value></data>
+  <data name="Settings_TokensNone" xml:space="preserve"><value>Nessuno configurato</value></data>
+  <data name="Settings_RemoveTokenTooltip" xml:space="preserve"><value>Rimuovi {0}</value></data>
+  <data name="Settings_Sec_Accounts" xml:space="preserve"><value>Account e origini connessi</value></data>
+  <data name="Settings_Accounts_Empty" xml:space="preserve"><value>Nessun account ancora connesso.</value></data>
+  <data name="Settings_Accounts_Summary" xml:space="preserve"><value>Origini connesse: {0} su {1} provider.</value></data>
+  <data name="Settings_Account_PrimaryTag" xml:space="preserve"><value> · Principale</value></data>
+  <data name="Settings_Account_MissingScopes" xml:space="preserve"><value>Scope mancanti: {0}</value></data>
+  <data name="Settings_Account_IncludeBadge" xml:space="preserve"><value>Includi nel conteggio del badge non lette</value></data>
+  <data name="Settings_Account_ShowNotif" xml:space="preserve"><value>Mostra notifiche di Windows</value></data>
+  <data name="Settings_Account_MinUrgency" xml:space="preserve"><value>Urgenza minima delle notifiche</value></data>
+  <data name="Settings_Account_Actions" xml:space="preserve"><value>Azioni e scorciatoie account</value></data>
+  <data name="Urgency_Any" xml:space="preserve"><value>Qualsiasi urgenza</value></data>
+  <data name="Urgency_LowPlus" xml:space="preserve"><value>Bassa+</value></data>
+  <data name="Urgency_NormalPlus" xml:space="preserve"><value>Normale+</value></data>
+  <data name="Urgency_HighPlus" xml:space="preserve"><value>Alta+</value></data>
+  <data name="Urgency_UrgentOnly" xml:space="preserve"><value>Solo urgente</value></data>
+  <data name="Settings_Sec_Maintenance" xml:space="preserve"><value>Configurazione e manutenzione</value></data>
+  <data name="Settings_ConfigFile_Header" xml:space="preserve"><value>File di configurazione</value></data>
+  <data name="Settings_ConfigFile_Desc" xml:space="preserve"><value>File di impostazioni JSON portatile condiviso tra i frontend di ForgeCue.</value></data>
+  <data name="Settings_ConfigInMemory" xml:space="preserve"><value>(in memoria)</value></data>
+  <data name="Settings_ConfigCheck_Header" xml:space="preserve"><value>Verifica rigorosa della configurazione</value></data>
+  <data name="Settings_ConfigCheck_Desc" xml:space="preserve"><value>Convalida versione dello schema, limiti e token di ricerca tramite Rust Core.</value></data>
+  <data name="Settings_ImportGitify_Header" xml:space="preserve"><value>Importa config.json di Gitify</value></data>
+  <data name="Settings_ImportGitify_Desc" xml:space="preserve"><value>Importa impostazioni portatili non sensibili e filtri da un file di configurazione Gitify esistente.</value></data>
+  <data name="Settings_Reset_Header" xml:space="preserve"><value>Ripristina ForgeCue</value></data>
+  <data name="Settings_Reset_Desc" xml:space="preserve"><value>Opzioni di ripristino su tre livelli, dalle sole preferenze fino al ripristino completo di fabbrica.</value></data>
+  <data name="Settings_ResetSettings_Header" xml:space="preserve"><value>Reimposta impostazioni</value></data>
+  <data name="Settings_ResetSettings_Desc" xml:space="preserve"><value>Ripristina i valori predefiniti mantenendo account, lingua e filtri.</value></data>
+  <data name="Settings_ResetConfig_Header" xml:space="preserve"><value>Reimposta file di configurazione</value></data>
+  <data name="Settings_ResetConfig_Desc" xml:space="preserve"><value>Riscrive config.json con i valori predefiniti di fabbrica (mantiene gli account registrati).</value></data>
+  <data name="Settings_FullReset_Header" xml:space="preserve"><value>Ripristino completo</value></data>
+  <data name="Settings_FullReset_Desc" xml:space="preserve"><value>Rimuove definitivamente tutti gli account, i marcatori locali, la cache e le impostazioni.</value></data>
+  <data name="Settings_Msg_MetaRefreshed" xml:space="preserve"><value>Metadati dell'account aggiornati.</value></data>
+  <data name="Settings_Msg_HotKeyUpdated" xml:space="preserve"><value>Scorciatoia globale aggiornata a {0}.</value></data>
+  <data name="Settings_Msg_HotKeyInvalid" xml:space="preserve"><value>Combinazione di tasti non valida. Esempio: Ctrl+Shift+G</value></data>
+  <data name="Settings_Msg_HotKeyRegisterFailed" xml:space="preserve"><value>Scorciatoia salvata, ma Windows non è riuscito a registrare '{0}' (potrebbe essere in uso da un'altra app).</value></data>
+  <data name="Settings_Msg_TestNotifSent" xml:space="preserve"><value>Notifica di prova inviata.</value></data>
+  <data name="Settings_Msg_TestNotifUnavailable" xml:space="preserve"><value>Le notifiche di Windows non sono disponibili in questa sessione.</value></data>
+  <data name="Settings_Msg_StartupFailed" xml:space="preserve"><value>Impossibile aggiornare l'impostazione di avvio all'accesso a Windows.</value></data>
+  <data name="Settings_Msg_TokenAdded" xml:space="preserve"><value>Token filtro '{0}' aggiunto.</value></data>
+  <data name="Settings_Msg_ConfigReloaded" xml:space="preserve"><value>Configurazione ricaricata dal disco.</value></data>
+  <data name="Settings_Msg_ConfigValid" xml:space="preserve"><value>La configurazione in {0} è valida.</value></data>
+  <data name="Settings_Msg_GitifyImported" xml:space="preserve"><value>Configurazione Gitify importata correttamente.</value></data>
+  <data name="Settings_Msg_GitifyImportedNotes" xml:space="preserve"><value>Importata con note: {0}</value></data>
+  <data name="Settings_Msg_SettingsReset" xml:space="preserve"><value>Impostazioni ripristinate ai valori predefiniti (account e filtri mantenuti).</value></data>
+  <data name="Settings_Msg_ConfigReset" xml:space="preserve"><value>File di configurazione ripristinato ai valori predefiniti di fabbrica.</value></data>
+  <data name="Settings_Msg_FullResetDone" xml:space="preserve"><value>Tutti gli account, la cache e le impostazioni sono stati eliminati.</value></data>
+  <data name="AddAccount_Title" xml:space="preserve"><value>Aggiungi account o origine</value></data>
+  <data name="AddAccount_Subtitle" xml:space="preserve"><value>Scegli tra 15 piattaforme Git, issue tracker, code di osservabilità, relay push e feed integrati.</value></data>
+  <data name="AddAccount_SearchPlaceholder" xml:space="preserve"><value>Cerca tra 15 provider</value></data>
+  <data name="AddAccount_Step1Breadcrumb" xml:space="preserve"><value>Scegli origine</value></data>
+  <data name="AddAccount_Cat_GitForges" xml:space="preserve"><value>Piattaforme Git e code review</value></data>
+  <data name="AddAccount_Cat_IssuesCommunity" xml:space="preserve"><value>Issue e community di sviluppatori</value></data>
+  <data name="AddAccount_Cat_AlertsFeeds" xml:space="preserve"><value>Avvisi, relay push e feed</value></data>
+  <data name="AddAccount_NoSearchResults" xml:space="preserve"><value>Nessun provider corrisponde alla ricerca.</value></data>
+  <data name="Auth_TokenPat" xml:space="preserve"><value>Token / PAT</value></data>
+  <data name="Auth_Basic" xml:space="preserve"><value>Autenticazione di base</value></data>
+  <data name="Auth_Public" xml:space="preserve"><value>Pubblico (senza autenticazione)</value></data>
+  <data name="Auth_TokenOrBasic" xml:space="preserve"><value>Token / Autenticazione di base</value></data>
+  <data name="Auth_DeviceFlow" xml:space="preserve"><value>Flusso dispositivo OAuth</value></data>
+  <data name="Auth_GhCli" xml:space="preserve"><value>GitHub CLI (gh)</value></data>
+  <data name="Field_Hostname" xml:space="preserve"><value>Nome host o URL</value></data>
+  <data name="Field_Username" xml:space="preserve"><value>Nome utente (facoltativo)</value></data>
+  <data name="Field_UsernameReq" xml:space="preserve"><value>Nome utente o e-mail (obbligatorio)</value></data>
+  <data name="Field_UsernamePlaceholder" xml:space="preserve"><value>Nome utente o e-mail</value></data>
+  <data name="Field_Token" xml:space="preserve"><value>Token di accesso personale / chiave API</value></data>
+  <data name="Field_TokenPlaceholder" xml:space="preserve"><value>Incolla token o chiave API</value></data>
+  <data name="Field_DeviceClientId" xml:space="preserve"><value>Client ID della OAuth App GitHub</value></data>
+  <data name="Field_DeviceFullScopes" xml:space="preserve"><value>Richiedi gli scope completi per i repository privati (notifications, read:user, repo)</value></data>
+  <data name="AddAccount_PublicInfo" xml:space="preserve"><value>Nessuna credenziale richiesta. ForgeCue verificherà ed eseguirà il polling diretto di questa origine pubblica.</value></data>
+  <data name="AddAccount_DeviceEnterCode" xml:space="preserve"><value>Inserisci questo codice su GitHub per autorizzare ForgeCue:</value></data>
+  <data name="AddAccount_DeviceWaiting" xml:space="preserve"><value>In attesa dell'autorizzazione nel browser su {0}…</value></data>
+  <data name="AddAccount_DeviceCancelled" xml:space="preserve"><value>Flusso dispositivo annullato.</value></data>
+  <data name="AddAccount_DeviceNeedClientId" xml:space="preserve"><value>Inserisci un Client ID di una OAuth App GitHub per avviare il flusso dispositivo.</value></data>
+  <data name="AddAccount_TokenRequired" xml:space="preserve"><value>Inserisci un token di accesso personale o una chiave API per connetterti.</value></data>
+  <data name="AddAccount_GhCliNone" xml:space="preserve"><value>Nessun account gh CLI autenticato trovato per {0}.</value></data>
+  <data name="AddAccount_GhCliEnvToken" xml:space="preserve"><value>Token d'ambiente ({0})</value></data>
+  <data name="AddAccount_GhCliActiveSuffix" xml:space="preserve"><value> (attivo)</value></data>
+  <data name="Semantics_DeleteRemoteWarn" xml:space="preserve"><value>L'eliminazione di una notifica in ForgeCue elimina definitivamente il messaggio dal tuo server Gotify.</value></data>
+  <data name="Semantics_LocalWatermarkInfo" xml:space="preserve"><value>Lo stato di lettura è tracciato localmente tramite marcatore ForgeCue; nuove attività remote riportano automaticamente l'elemento in evidenza.</value></data>
+  <data name="Semantics_ArchiveInboxGitHubInfo" xml:space="preserve"><value>Lo stato di lettura e completamento viene sincronizzato direttamente con l'inbox remota. Scope consigliati: notifications, read:user, repo.</value></data>
+  <data name="Semantics_ArchiveInboxInfo" xml:space="preserve"><value>Lo stato di lettura e completamento viene sincronizzato direttamente con l'inbox remota.</value></data>
+  <data name="Semantics_MarkReadOnlyInfo" xml:space="preserve"><value>Segna come letta si sincronizza con il servizio remoto; l'archiviazione remota non è supportata da questo provider.</value></data>
+  <data name="ProviderSub_github" xml:space="preserve"><value>PR, issue, CI e revisioni</value></data>
+  <data name="ProviderSub_gitlab" xml:space="preserve"><value>Merge request e to-do</value></data>
+  <data name="ProviderSub_gitea" xml:space="preserve"><value>Git self-hosted e Forgejo</value></data>
+  <data name="ProviderSub_bitbucket" xml:space="preserve"><value>PR cloud e menzioni</value></data>
+  <data name="ProviderSub_bitbucket_dc" xml:space="preserve"><value>Inbox PR Enterprise Server</value></data>
+  <data name="ProviderSub_gitee" xml:space="preserve"><value>Inbox piattaforma Git cinese</value></data>
+  <data name="ProviderSub_gitcode" xml:space="preserve"><value>PR e issue GitCode</value></data>
+  <data name="ProviderSub_huggingface" xml:space="preserve"><value>PR e discussioni Hub</value></data>
+  <data name="ProviderSub_gerrit" xml:space="preserve"><value>Revisioni attention set</value></data>
+  <data name="ProviderSub_linear" xml:space="preserve"><value>Cicli, issue e menzioni</value></data>
+  <data name="ProviderSub_discourse" xml:space="preserve"><value>Discussioni e risposte del forum</value></data>
+  <data name="ProviderSub_sentry" xml:space="preserve"><value>Avvisi di errore e risoluzione</value></data>
+  <data name="ProviderSub_gotify" xml:space="preserve"><value>Relay push self-hosted</value></data>
+  <data name="ProviderSub_ntfy" xml:space="preserve"><value>Avvisi pub-sub per topic</value></data>
+  <data name="ProviderSub_feed" xml:space="preserve"><value>Rilasci Atom e RSS</value></data>
+  <data name="Settings_Sec_Updates" xml:space="preserve"><value>Aggiornamenti</value></data>
+  <data name="Settings_Updates_Header" xml:space="preserve"><value>Aggiornamenti dell'app</value></data>
+  <data name="Settings_Updates_Desc" xml:space="preserve"><value>Controlla le nuove versioni di ForgeCue su GitHub e gestisci il comportamento degli aggiornamenti.</value></data>
+  <data name="Settings_UpdateChannel_Header" xml:space="preserve"><value>Canale di installazione</value></data>
+  <data name="Settings_UpdateChannel_Desc" xml:space="preserve"><value>Il metodo con cui è stato installato ForgeCue determina se gli aggiornamenti automatici integrati sono disponibili.</value></data>
+  <data name="Settings_UpdatePolicy_Header" xml:space="preserve"><value>Aggiornamenti automatici</value></data>
+  <data name="Settings_UpdatePolicy_Desc" xml:space="preserve"><value>Scegli se ForgeCue controlla all'avvio, scarica gli aggiornamenti in modo silenzioso o salta i controlli automatici.</value></data>
+  <data name="UpdatePolicy_Default" xml:space="preserve"><value>Controlla e notifica</value></data>
+  <data name="UpdatePolicy_Enabled" xml:space="preserve"><value>Scarica automaticamente</value></data>
+  <data name="UpdatePolicy_Disabled" xml:space="preserve"><value>Disattivati</value></data>
+  <data name="Settings_UpdateNotify_Header" xml:space="preserve"><value>Mostra notifiche di aggiornamento</value></data>
+  <data name="Settings_UpdateNotify_Desc" xml:space="preserve"><value>Mostra una notifica di Windows quando una nuova versione di ForgeCue è disponibile o pronta per il riavvio.</value></data>
+  <data name="Action_CheckForUpdates" xml:space="preserve"><value>Controlla aggiornamenti</value></data>
+  <data name="Action_DownloadAndInstall" xml:space="preserve"><value>Scarica e installa</value></data>
+  <data name="Action_RestartToApply" xml:space="preserve"><value>Riavvia per applicare</value></data>
+  <data name="UpdateChannel_Velopack" xml:space="preserve"><value>Programma di installazione Windows (Velopack)</value></data>
+  <data name="UpdateChannel_Portable" xml:space="preserve"><value>ZIP portatile</value></data>
+  <data name="UpdateChannel_Scoop" xml:space="preserve"><value>Pacchetto Scoop</value></data>
+  <data name="UpdateChannel_Development" xml:space="preserve"><value>Build di sviluppo</value></data>
+  <data name="UpdateBtn_ManagedByScoop" xml:space="preserve"><value>Gestito da Scoop</value></data>
+  <data name="UpdateBtn_PortableZip" xml:space="preserve"><value>Build ZIP portatile</value></data>
+  <data name="UpdateBtn_Development" xml:space="preserve"><value>Build di sviluppo</value></data>
+  <data name="UpdateStatus_Idle" xml:space="preserve"><value>Versione {0}</value></data>
+  <data name="UpdateStatus_Checking" xml:space="preserve"><value>Controllo aggiornamenti…</value></data>
+  <data name="UpdateStatus_UpToDate" xml:space="preserve"><value>L'app è aggiornata (v{0}).</value></data>
+  <data name="UpdateStatus_Available" xml:space="preserve"><value>ForgeCue v{0} è disponibile.</value></data>
+  <data name="UpdateStatus_Downloading" xml:space="preserve"><value>Download v{0}… {1}%</value></data>
+  <data name="UpdateStatus_ReadyToRestart" xml:space="preserve"><value>ForgeCue v{0} è pronto. Riavvia per applicare.</value></data>
+  <data name="UpdateStatus_Error" xml:space="preserve"><value>Controllo aggiornamenti non riuscito: {0}</value></data>
+  <data name="UpdateStatus_UnsupportedScoop" xml:space="preserve"><value>Gli aggiornamenti sono gestiti da Scoop. Esegui 'scoop update forgecue' per aggiornare.</value></data>
+  <data name="UpdateStatus_UnsupportedPortable" xml:space="preserve"><value>L'aggiornamento automatico integrato è disattivato per le build ZIP portatili. Scarica le nuove versioni da GitHub.</value></data>
+  <data name="UpdateStatus_UnsupportedDev" xml:space="preserve"><value>L'aggiornamento automatico integrato è disattivato nelle build di sviluppo.</value></data>
+  <data name="Toast_UpdateAvailableTitle" xml:space="preserve"><value>ForgeCue v{0} è disponibile</value></data>
+  <data name="Toast_UpdateAvailableBody" xml:space="preserve"><value>Apri le Impostazioni per scaricare e installare l'ultima versione.</value></data>
+  <data name="Toast_UpdateReadyTitle" xml:space="preserve"><value>ForgeCue v{0} è pronto per l'installazione</value></data>
+  <data name="Toast_UpdateReadyBody" xml:space="preserve"><value>Apri le Impostazioni e riavvia ForgeCue per completare l'aggiornamento.</value></data>
+  <data name="Settings_About_VersionFormat" xml:space="preserve"><value>Versione {0}</value></data>
+</root>

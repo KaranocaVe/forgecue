@@ -125,7 +125,14 @@ void NotificationController::onNewNotifications(const QVariantList &notification
         notif->setComponentName(QStringLiteral("forgecue"));
         notif->setIconName(QStringLiteral("org.forgecue.kde"));
         notif->setTitle(trStr("appName", "ForgeCue"));
-        notif->setText(trStr("notifBurstText", "%1 new notifications arrived").arg(count).toHtmlEscaped());
+        const QString burstText = m_i18n
+            ? m_i18n->trPlural(
+                  QStringLiteral("%1 new notification arrived"),
+                  QStringLiteral("%1 new notifications arrived"),
+                  count
+              )
+            : QStringLiteral("%1 new notifications arrived").arg(count);
+        notif->setText(burstText.toHtmlEscaped());
 
         auto *showAct = notif->addDefaultAction(trStr("showForgeCue", "Show ForgeCue"));
         connect(showAct, &KNotificationAction::activated, this, [this]() {

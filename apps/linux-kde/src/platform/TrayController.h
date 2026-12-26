@@ -36,7 +36,7 @@ private:
     QPointer<I18nHelper> m_i18n;
     QPointer<QWindow> m_window;
     KStatusNotifierItem *m_sni = nullptr;
-    QMenu *m_menu = nullptr;
+    QPointer<QMenu> m_menu;
     QAction *m_showAction = nullptr;
     QAction *m_refreshAction = nullptr;
     QAction *m_markAllReadAction = nullptr;

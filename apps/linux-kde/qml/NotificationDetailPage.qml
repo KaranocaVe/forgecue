@@ -36,7 +36,11 @@ Rectangle {
         ? Qt.lighter(Kirigami.Theme.negativeTextColor, 1.24)
         : Kirigami.Theme.negativeTextColor
 
-    readonly property int specLabelWidth: I18n.language === "zh-Hans" ? 96 : 120
+    readonly property bool isCompactCjk: I18n.language === "zh-Hans"
+        || I18n.language === "zh-Hant"
+        || I18n.language === "ja"
+        || I18n.language === "ko"
+    readonly property int specLabelWidth: isCompactCjk ? 96 : 136
 
     QQC2.Label {
         id: smallProbe

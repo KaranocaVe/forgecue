@@ -1,0 +1,1852 @@
+# Brazilian Portuguese translations for ForgeCue GNOME.
+# Copyright (C) 2026 ForgeCue Contributors
+# This file is distributed under the same license as the forgecue-gnome package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: forgecue-gnome 0.6.1\n"
+"Report-Msgid-Bugs-To: https://github.com/KaranocaVe/forgecue/issues\n"
+"POT-Creation-Date: 2026-04-01 00:00+0000\n"
+"PO-Revision-Date: 2026-04-01 00:00+0000\n"
+"Last-Translator: ForgeCue Contributors\n"
+"Language-Team: Brazilian Portuguese\n"
+"Language: pt_BR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+#: src/i18n.rs:579 src/i18n.rs:586 src/views/inbox_list.rs:55
+msgid "All"
+msgstr "Todas"
+
+#: src/i18n.rs:580
+msgid "Unread"
+msgstr "Não lidas"
+
+#: src/i18n.rs:581
+msgctxt "smart-view"
+msgid "Reviews"
+msgstr "Revisões"
+
+#: src/i18n.rs:582
+msgid "Mentions"
+msgstr "Menções"
+
+#: src/i18n.rs:583
+msgid "Alerts"
+msgstr "Alertas"
+
+#: src/i18n.rs:584
+msgid "Tasks"
+msgstr "Tarefas"
+
+#: src/i18n.rs:585
+msgctxt "smart-view"
+msgid "Feeds"
+msgstr "Feeds"
+
+#: src/i18n.rs:593
+msgid "Git Forges"
+msgstr "Forjas Git"
+
+#: src/i18n.rs:594
+msgid "Code Review"
+msgstr "Revisão de código"
+
+#: src/i18n.rs:595
+msgid "Issue Trackers"
+msgstr "Rastreadores de issues"
+
+#: src/i18n.rs:596
+msgid "Developer Communities"
+msgstr "Comunidades de desenvolvedores"
+
+#: src/i18n.rs:597
+msgid "Observability & Alerts"
+msgstr "Observabilidade e alertas"
+
+#: src/i18n.rs:598
+msgid "Push Relays"
+msgstr "Retransmissores push"
+
+#: src/i18n.rs:599
+msgctxt "source-category"
+msgid "Feeds"
+msgstr "Feeds"
+
+#: src/i18n.rs:600
+msgid "Other Sources"
+msgstr "Outras fontes"
+
+#: src/i18n.rs:607 src/i18n.rs:612
+msgid "Repository"
+msgstr "Repositório"
+
+#: src/i18n.rs:608
+msgid "Date"
+msgstr "Data"
+
+#: src/i18n.rs:609 src/state.rs:445
+msgid "Account"
+msgstr "Conta"
+
+#: src/i18n.rs:610
+msgid "Source"
+msgstr "Fonte"
+
+#: src/i18n.rs:611
+msgctxt "group-by"
+msgid "Urgency"
+msgstr "Urgência"
+
+#: src/i18n.rs:619 src/i18n.rs:624
+msgid "Stabilized"
+msgstr "Estabilizada"
+
+#: src/i18n.rs:620
+msgid "Newest First"
+msgstr "Mais recentes primeiro"
+
+#: src/i18n.rs:621
+msgid "Oldest First"
+msgstr "Mais antigas primeiro"
+
+#: src/i18n.rs:622
+msgctxt "sort-order"
+msgid "Urgency"
+msgstr "Urgência"
+
+#: src/i18n.rs:623
+msgid "Repository A–Z"
+msgstr "Repositório A–Z"
+
+#: src/i18n.rs:631 src/i18n.rs:636
+msgid "Follow System"
+msgstr "Seguir o sistema"
+
+#: src/i18n.rs:632
+msgid "Light"
+msgstr "Claro"
+
+#: src/i18n.rs:634
+msgid "Dark"
+msgstr "Escuro"
+
+#: src/i18n.rs:643 src/i18n.rs:645
+msgid "Foreground"
+msgstr "Primeiro plano"
+
+#: src/i18n.rs:644
+msgid "Background"
+msgstr "Segundo plano"
+
+#: src/i18n.rs:652
+msgid "Urgent"
+msgstr "Urgente"
+
+#: src/i18n.rs:653
+msgid "High"
+msgstr "Alta"
+
+#: src/i18n.rs:654 src/i18n.rs:656
+msgid "Normal"
+msgstr "Normal"
+
+#: src/i18n.rs:655
+msgid "Low"
+msgstr "Baixa"
+
+#: src/i18n.rs:663
+msgid "Review requested"
+msgstr "Revisão solicitada"
+
+#: src/i18n.rs:664
+msgid "Approval requested"
+msgstr "Aprovação solicitada"
+
+#: src/i18n.rs:665
+msgid "Attention requested"
+msgstr "Atenção solicitada"
+
+#: src/i18n.rs:666
+msgid "Mentioned"
+msgstr "Mencionado"
+
+#: src/i18n.rs:667
+msgid "Team mention"
+msgstr "Menção à equipe"
+
+#: src/i18n.rs:668
+msgid "Assigned"
+msgstr "Atribuído"
+
+#: src/i18n.rs:669
+msgid "Author"
+msgstr "Autor"
+
+#: src/i18n.rs:670
+msgid "Comment"
+msgstr "Comentário"
+
+#: src/i18n.rs:671
+msgid "Reply"
+msgstr "Resposta"
+
+#: src/i18n.rs:672
+msgid "CI activity"
+msgstr "Atividade de CI"
+
+#: src/i18n.rs:673
+msgid "Security alert"
+msgstr "Alerta de segurança"
+
+#: src/i18n.rs:674
+msgid "Security advisory"
+msgstr "Boletim de segurança"
+
+#: src/i18n.rs:675 src/i18n.rs:727
+msgid "Alert"
+msgstr "Alerta"
+
+#: src/i18n.rs:676
+msgid "State change"
+msgstr "Alteração de estado"
+
+#: src/i18n.rs:677
+msgid "Subscribed"
+msgstr "Inscrito"
+
+#: src/i18n.rs:678
+msgid "Feed"
+msgstr "Feed"
+
+#: src/i18n.rs:679
+msgid "Invitation"
+msgstr "Convite"
+
+#: src/i18n.rs:680
+msgid "Manual"
+msgstr "Manual"
+
+#: src/i18n.rs:681
+msgid "Feature request"
+msgstr "Solicitação de recurso"
+
+#: src/i18n.rs:682
+msgid "Agent finished"
+msgstr "Agente concluído"
+
+#: src/i18n.rs:683
+msgid "Activity"
+msgstr "Atividade"
+
+#: src/i18n.rs:690
+msgctxt "subject-state"
+msgid "Open"
+msgstr "Aberto"
+
+#: src/i18n.rs:691
+msgid "Reopened"
+msgstr "Reaberto"
+
+#: src/i18n.rs:692 src/views/detail_view.rs:825
+msgid "Closed"
+msgstr "Fechado"
+
+#: src/i18n.rs:693
+msgid "Completed"
+msgstr "Concluído"
+
+#: src/i18n.rs:694
+msgid "Duplicate"
+msgstr "Duplicado"
+
+#: src/i18n.rs:695
+msgid "Not Planned"
+msgstr "Não planejado"
+
+#: src/i18n.rs:696
+msgid "Resolved"
+msgstr "Resolvido"
+
+#: src/i18n.rs:697
+msgid "Merged"
+msgstr "Mesclado"
+
+#: src/i18n.rs:698
+msgid "Draft"
+msgstr "Rascunho"
+
+#: src/i18n.rs:699
+msgid "Merge Queue"
+msgstr "Fila de mesclagem"
+
+#: src/i18n.rs:700
+msgid "Answered"
+msgstr "Respondido"
+
+#: src/i18n.rs:701
+msgid "Outdated"
+msgstr "Desatualizado"
+
+#: src/i18n.rs:702
+msgid "Action Required"
+msgstr "Ação necessária"
+
+#: src/i18n.rs:703
+msgid "Cancelled"
+msgstr "Cancelado"
+
+#: src/i18n.rs:704
+msgid "Failed"
+msgstr "Falhou"
+
+#: src/i18n.rs:705
+msgid "In Progress"
+msgstr "Em andamento"
+
+#: src/i18n.rs:706
+msgctxt "subject-state"
+msgid "Pending"
+msgstr "Pendente"
+
+#: src/i18n.rs:707
+msgid "Queued"
+msgstr "Na fila"
+
+#: src/i18n.rs:708
+msgid "Requested"
+msgstr "Solicitado"
+
+#: src/i18n.rs:709
+msgid "Skipped"
+msgstr "Ignorado"
+
+#: src/i18n.rs:710
+msgid "Stale"
+msgstr "Obsoleto"
+
+#: src/i18n.rs:711
+msgid "Passed"
+msgstr "Passou"
+
+#: src/i18n.rs:712
+msgid "Timed Out"
+msgstr "Tempo esgotado"
+
+#: src/i18n.rs:713
+msgid "Waiting"
+msgstr "Aguardando"
+
+#: src/i18n.rs:714
+msgid "Active"
+msgstr "Ativo"
+
+#: src/i18n.rs:721
+msgid "Pull Request"
+msgstr "Pull Request"
+
+#: src/i18n.rs:722
+msgid "Issue"
+msgstr "Issue"
+
+#: src/i18n.rs:723
+msgid "CI Workflow"
+msgstr "Fluxo de trabalho de CI"
+
+#: src/i18n.rs:724
+msgid "Discussion"
+msgstr "Discussão"
+
+#: src/i18n.rs:725
+msgid "Release"
+msgstr "Lançamento"
+
+#: src/i18n.rs:726
+msgid "Commit"
+msgstr "Commit"
+
+#: src/i18n.rs:730
+msgid "Security"
+msgstr "Segurança"
+
+#: src/i18n.rs:731
+msgid "Feed Entry"
+msgstr "Item de feed"
+
+#: src/i18n.rs:732
+msgid "Push Message"
+msgstr "Mensagem push"
+
+#: src/i18n.rs:733
+msgid "Task"
+msgstr "Tarefa"
+
+#: src/i18n.rs:734
+msgid "Change"
+msgstr "Alteração"
+
+#: src/i18n.rs:735
+msgid "Topic"
+msgstr "Tópico"
+
+#: src/i18n.rs:736
+msgid "To-Do"
+msgstr "Pendência"
+
+#: src/i18n.rs:737
+msgid "Notification"
+msgstr "Notificação"
+
+#: src/i18n.rs:744
+msgid "Done"
+msgstr "Concluir"
+
+#: src/i18n.rs:745
+msgid "Dismiss"
+msgstr "Dispensar"
+
+#: src/i18n.rs:746
+msgid "Delete"
+msgstr "Excluir"
+
+#: src/i18n.rs:755
+msgid "Mark as Read (tracked locally; resurfaces on remote updates)"
+msgstr "Marcar como lida (rastreado localmente; reaparece em atualizações remotas)"
+
+#: src/i18n.rs:757 src/views/inbox_list.rs:1237 src/window.rs:456
+msgid "Mark as Read"
+msgstr "Marcar como lida"
+
+#: src/i18n.rs:764 src/i18n.rs:774
+msgid "Approved"
+msgstr "Aprovado"
+
+#: src/i18n.rs:765
+msgctxt "review-decision"
+msgid "Changes requested"
+msgstr "Alterações solicitadas"
+
+#: src/i18n.rs:766
+msgid "Review required"
+msgstr "Revisão obrigatória"
+
+#: src/i18n.rs:767
+msgid "In review"
+msgstr "Em revisão"
+
+#: src/i18n.rs:775
+msgctxt "review-state"
+msgid "Changes requested"
+msgstr "Alterações solicitadas"
+
+#: src/i18n.rs:776
+msgid "Commented"
+msgstr "Comentado"
+
+#: src/i18n.rs:777
+msgid "Dismissed"
+msgstr "Descartado"
+
+#: src/i18n.rs:778
+msgctxt "review-state"
+msgid "Pending"
+msgstr "Pendente"
+
+#: src/i18n.rs:779
+msgid "Reviewed"
+msgstr "Revisado"
+
+#: src/i18n.rs:786
+msgid "All checks passed"
+msgstr "Todas as verificações passaram"
+
+#: src/i18n.rs:787
+msgid "Checks failing"
+msgstr "Verificações com falha"
+
+#: src/i18n.rs:788
+msgid "Checks running"
+msgstr "Verificações em andamento"
+
+#: src/i18n.rs:789
+msgid "Checks"
+msgstr "Verificações"
+
+#: src/i18n.rs:796
+msgid "OAuth"
+msgstr "OAuth"
+
+#: src/i18n.rs:797
+msgid "Custom OAuth"
+msgstr "OAuth personalizado"
+
+#: src/i18n.rs:799 src/i18n.rs:801
+msgctxt "auth-method"
+msgid "Token"
+msgstr "Token"
+
+#: src/i18n.rs:800
+msgid "Public"
+msgstr "Público"
+
+#: src/i18n.rs:809 src/i18n.rs:826
+msgid "Atom / RSS Feed"
+msgstr "Feed Atom / RSS"
+
+#: src/i18n.rs:818
+msgid "GitHub Enterprise Cloud with Data Residency"
+msgstr "GitHub Enterprise Cloud com residência de dados"
+
+#: src/i18n.rs:820
+msgid "GitHub Enterprise Server"
+msgstr "GitHub Enterprise Server"
+
+#: src/i18n.rs:821
+msgid "GitLab Self-Managed"
+msgstr "GitLab autogerenciado"
+
+#: src/i18n.rs:822
+msgid "Gitee Enterprise"
+msgstr "Gitee Enterprise"
+
+#: src/i18n.rs:823
+msgid "Gerrit Code Review"
+msgstr "Gerrit Code Review"
+
+#: src/i18n.rs:824
+msgid "Sentry Self-Hosted"
+msgstr "Sentry auto-hospedado"
+
+#: src/i18n.rs:825
+msgid "ntfy Self-Hosted"
+msgstr "ntfy auto-hospedado"
+
+#: src/i18n.rs:862 src/i18n.rs:874
+msgctxt "month-short"
+msgid "Jan"
+msgstr "jan."
+
+#: src/i18n.rs:863
+msgctxt "month-short"
+msgid "Feb"
+msgstr "fev."
+
+#: src/i18n.rs:864
+msgctxt "month-short"
+msgid "Mar"
+msgstr "mar."
+
+#: src/i18n.rs:865
+msgctxt "month-short"
+msgid "Apr"
+msgstr "abr."
+
+#: src/i18n.rs:866
+msgctxt "month-short"
+msgid "May"
+msgstr "mai."
+
+#: src/i18n.rs:867
+msgctxt "month-short"
+msgid "Jun"
+msgstr "jun."
+
+#: src/i18n.rs:868
+msgctxt "month-short"
+msgid "Jul"
+msgstr "jul."
+
+#: src/i18n.rs:869
+msgctxt "month-short"
+msgid "Aug"
+msgstr "ago."
+
+#: src/i18n.rs:870
+msgctxt "month-short"
+msgid "Sep"
+msgstr "set."
+
+#: src/i18n.rs:871
+msgctxt "month-short"
+msgid "Oct"
+msgstr "out."
+
+#: src/i18n.rs:872
+msgctxt "month-short"
+msgid "Nov"
+msgstr "nov."
+
+#: src/i18n.rs:873
+msgctxt "month-short"
+msgid "Dec"
+msgstr "dez."
+
+#: src/i18n.rs:881
+msgctxt "date-format"
+msgid "{month} {day}"
+msgstr "{day} de {month}"
+
+#: src/i18n.rs:890
+msgctxt "date-format"
+msgid "{month} {day}, {year}"
+msgstr "{day} de {month} de {year}"
+
+#: src/i18n.rs:905
+msgid "Today"
+msgstr "Hoje"
+
+#: src/i18n.rs:908
+msgid "Yesterday"
+msgstr "Ontem"
+
+#: src/i18n.rs:921 src/i18n.rs:954
+msgid "just now"
+msgstr "agora mesmo"
+
+#: src/i18n.rs:927
+msgctxt "relative-time"
+msgid "{n}m"
+msgid_plural "{n}m"
+msgstr[0] "há {n} min"
+msgstr[1] "há {n} min"
+
+#: src/i18n.rs:935
+msgctxt "relative-time"
+msgid "{n}h"
+msgid_plural "{n}h"
+msgstr[0] "há {n} h"
+msgstr[1] "há {n} h"
+
+#: src/i18n.rs:943
+msgctxt "relative-time"
+msgid "{n}d"
+msgid_plural "{n}d"
+msgstr[0] "há {n} dia"
+msgstr[1] "há {n} dias"
+
+#: src/i18n.rs:959
+msgctxt "compact-time"
+msgid "{n}m"
+msgid_plural "{n}m"
+msgstr[0] "{n} min"
+msgstr[1] "{n} min"
+
+#: src/i18n.rs:965
+msgctxt "compact-time"
+msgid "{n}h"
+msgid_plural "{n}h"
+msgstr[0] "{n} h"
+msgstr[1] "{n} h"
+
+#: src/i18n.rs:972
+msgctxt "compact-time"
+msgid "{n}d"
+msgid_plural "{n}d"
+msgstr[0] "{n} d"
+msgstr[1] "{n} d"
+
+#: src/platform.rs:116
+msgid "{n} new developer notification"
+msgid_plural "{n} new developer notifications"
+msgstr[0] "{n} nova notificação de desenvolvimento"
+msgstr[1] "{n} novas notificações de desenvolvimento"
+
+#: src/platform.rs:146
+msgid "Mark Read"
+msgstr "Marcar como lida"
+
+#: src/state.rs:565
+msgid "Synced {n} notification"
+msgid_plural "Synced {n} notifications"
+msgstr[0] "{n} notificação sincronizada"
+msgstr[1] "{n} notificações sincronizadas"
+
+#: src/state.rs:607
+msgid "Marked as read"
+msgstr "Marcada como lida"
+
+#: src/state.rs:661
+msgid "Resolved remote issue"
+msgstr "Issue remota resolvida"
+
+#: src/state.rs:682
+msgid "Unsubscribed from thread"
+msgstr "Inscrição na conversa cancelada"
+
+#: src/state.rs:719
+msgid "Link copied to clipboard"
+msgstr "Link copiado para a área de transferência"
+
+#: src/state.rs:766
+msgid "Group marked as done"
+msgstr "Grupo marcado como concluído"
+
+#: src/state.rs:768
+msgid "Group marked as read"
+msgstr "Grupo marcado como lido"
+
+#: src/state.rs:785
+msgid "Marked all as done"
+msgstr "Todas marcadas como concluídas"
+
+#: src/state.rs:787
+msgid "Marked all as read"
+msgstr "Todas marcadas como lidas"
+
+#: src/updater.rs:43
+msgid "System Package"
+msgstr "Pacote do sistema"
+
+#: src/updater.rs:44
+msgid "Portable Archive"
+msgstr "Pacote portátil"
+
+#: src/updater.rs:51
+msgid "Ready to check for AppImage updates via GitHub Releases"
+msgstr "Pronto para verificar atualizações do AppImage via GitHub Releases"
+
+#: src/updater.rs:52
+msgid "Updates are managed by Flatpak"
+msgstr "As atualizações são gerenciadas pelo Flatpak"
+
+#: src/updater.rs:53
+msgid "Updates are managed by Nix"
+msgstr "As atualizações são gerenciadas pelo Nix"
+
+#: src/updater.rs:54
+msgid "Updates are managed by your distribution package manager"
+msgstr "As atualizações são gerenciadas pelo gerenciador de pacotes da sua distribuição"
+
+#: src/updater.rs:55
+msgid "Download newer releases manually from GitHub Releases"
+msgstr "Baixe lançamentos mais recentes manualmente no GitHub Releases"
+
+#: src/updater.rs:138
+msgid "Update check task failed: {error}"
+msgstr "Falha na tarefa de verificação de atualizações: {error}"
+
+#: src/updater.rs:221
+msgid "No update available"
+msgstr "Nenhuma atualização disponível"
+
+#: src/updater.rs:239
+msgid "Update download task failed: {error}"
+msgstr "Falha na tarefa de download da atualização: {error}"
+
+#: src/updater.rs:287
+msgid "ForgeCue {version} is available — update in Preferences → Advanced"
+msgstr "ForgeCue {version} disponível — atualize em Preferências → Avançado"
+
+#: src/updater.rs:325
+msgid "Automatic update task failed: {error}"
+msgstr "Falha na tarefa de atualização automática: {error}"
+
+#: src/updater.rs:343
+msgid "ForgeCue {version} downloaded — restart in Preferences → Advanced to apply"
+msgstr "ForgeCue {version} baixado — reinicie em Preferências → Avançado para aplicar"
+
+#: src/views/add_account.rs:44 src/views/inbox_list.rs:193 src/views/inbox_list.rs:346
+msgid "Add Account"
+msgstr "Adicionar conta"
+
+#: src/views/add_account.rs:83 src/views/add_account.rs:224 src/views/sidebar.rs:447
+msgid "Add Notification Source"
+msgstr "Adicionar fonte de notificação"
+
+#: src/views/add_account.rs:89
+msgid "Filter sources"
+msgstr "Filtrar fontes"
+
+#: src/views/add_account.rs:108
+msgid "No notification sources match your search"
+msgstr "Nenhuma fonte de notificação corresponde à sua pesquisa"
+
+#: src/views/add_account.rs:233 src/views/add_account.rs:321
+msgid "Access Token"
+msgstr "Token de acesso"
+
+#: src/views/add_account.rs:235
+msgid "Username + App Token"
+msgstr "Nome de usuário + token de aplicativo"
+
+#: src/views/add_account.rs:238
+msgid "Token or Basic Auth"
+msgstr "Token ou autenticação básica"
+
+#: src/views/add_account.rs:241
+msgid "Public URL or Token"
+msgstr "URL pública ou token"
+
+#: src/views/add_account.rs:243
+msgctxt "credential-hint"
+msgid "Token"
+msgstr "Token"
+
+#: src/views/add_account.rs:246
+msgid "OAuth Device Flow"
+msgstr "Fluxo de dispositivo OAuth"
+
+#: src/views/add_account.rs:339
+msgid "OAuth Device"
+msgstr "Dispositivo OAuth"
+
+#: src/views/add_account.rs:421
+msgid "Connection Details"
+msgstr "Detalhes da conexão"
+
+#: src/views/add_account.rs:423
+msgid "Leave credentials blank for public feeds or topics, or provide a token for private sources"
+msgstr "Deixe as credenciais em branco para feeds ou tópicos públicos, ou informe um token para fontes privadas"
+
+#: src/views/add_account.rs:424
+msgid "Enter your account username or email together with an app password or API token"
+msgstr "Informe o nome de usuário ou e-mail da conta junto com uma senha de aplicativo ou token de API"
+
+#: src/views/add_account.rs:425
+msgid "Provide a token. Add a username only when using HTTP Basic Auth or admin API keys"
+msgstr "Informe um token. Adicione um nome de usuário apenas ao usar HTTP Basic Auth ou chaves de API de administrador"
+
+#: src/views/add_account.rs:426
+msgid "Credentials are stored securely in your system keyring and never written to config.json"
+msgstr "As credenciais são armazenadas com segurança no chaveiro do sistema e nunca são gravadas em config.json"
+
+#: src/views/add_account.rs:431
+msgid "URL or Hostname"
+msgstr "URL ou nome de host"
+
+#: src/views/add_account.rs:433
+msgid "Hostname / Instance URL"
+msgstr "Nome de host / URL da instância"
+
+#: src/views/add_account.rs:466
+msgid "Username / Email"
+msgstr "Nome de usuário / E-mail"
+
+#: src/views/add_account.rs:468
+msgid "Username (optional)"
+msgstr "Nome de usuário (opcional)"
+
+#: src/views/add_account.rs:478
+msgid "Access Token (optional)"
+msgstr "Token de acesso (opcional)"
+
+#: src/views/add_account.rs:480
+msgid "Personal Access Token / API Key"
+msgstr "Token de acesso pessoal / Chave de API"
+
+#: src/views/add_account.rs:488
+msgid "Example: {example}"
+msgstr "Exemplo: {example}"
+
+#: src/views/add_account.rs:508 src/views/add_account.rs:1058
+msgid "Connect"
+msgstr "Conectar"
+
+#: src/views/add_account.rs:534
+msgid "Please enter a hostname or URL"
+msgstr "Informe um nome de host ou URL"
+
+#: src/views/add_account.rs:540
+msgid "Please enter an access token"
+msgstr "Informe um token de acesso"
+
+#: src/views/add_account.rs:546
+msgid "This provider requires a username or email"
+msgstr "Este provedor exige um nome de usuário ou e-mail"
+
+#: src/views/add_account.rs:602 src/views/add_account.rs:904 src/views/add_account.rs:1101
+msgid "Connected {account}"
+msgstr "Conectado a {account}"
+
+#: src/views/add_account.rs:633
+msgid "GitHub OAuth Device Flow"
+msgstr "Fluxo de dispositivo OAuth do GitHub"
+
+#: src/views/add_account.rs:634
+msgid "Enter your GitHub OAuth App Client ID to sign in safely in your browser without pasting tokens"
+msgstr "Informe o Client ID do seu aplicativo OAuth do GitHub para entrar com segurança no navegador sem colar tokens"
+
+#: src/views/add_account.rs:638 src/views/add_account.rs:951
+msgid "GitHub Hostname"
+msgstr "Nome de host do GitHub"
+
+#: src/views/add_account.rs:644
+msgid "OAuth App Client ID"
+msgstr "Client ID do aplicativo OAuth"
+
+#: src/views/add_account.rs:649
+msgid "Full (notifications, read:user, repo)"
+msgstr "Completo (notifications, read:user, repo)"
+
+#: src/views/add_account.rs:650
+msgid "Public Only (notifications, read:user, public_repo)"
+msgstr "Apenas públicos (notifications, read:user, public_repo)"
+
+#: src/views/add_account.rs:653
+msgid "OAuth Scope Preset"
+msgstr "Predefinição de escopos OAuth"
+
+#: src/views/add_account.rs:665
+msgid "Enter this code on GitHub to authorize ForgeCue:"
+msgstr "Digite este código no GitHub para autorizar o ForgeCue:"
+
+#: src/views/add_account.rs:684
+msgid "Copy Code"
+msgstr "Copiar código"
+
+#: src/views/add_account.rs:687
+msgid "Open Verification Page"
+msgstr "Abrir página de verificação"
+
+#: src/views/add_account.rs:691 src/views/mod.rs:38 src/views/preferences.rs:1728 src/views/preferences.rs:2064 src/views/preferences.rs:2108
+msgid "Cancel"
+msgstr "Cancelar"
+
+#: src/views/add_account.rs:704
+msgid "Waiting for browser authorization…"
+msgstr "Aguardando autorização no navegador…"
+
+#: src/views/add_account.rs:724
+msgid "Start Device Flow"
+msgstr "Iniciar fluxo de dispositivo"
+
+#: src/views/add_account.rs:746
+msgid "Device code copied"
+msgstr "Código do dispositivo copiado"
+
+#: src/views/add_account.rs:795
+msgid "Please enter both hostname and OAuth Client ID"
+msgstr "Informe o nome de host e o Client ID OAuth"
+
+#: src/views/add_account.rs:860 src/views/add_account.rs:882
+msgid "Sign-in cancelled"
+msgstr "Login cancelado"
+
+#: src/views/add_account.rs:889
+msgid "Unexpected device flow state"
+msgstr "Estado inesperado no fluxo de dispositivo"
+
+#: src/views/add_account.rs:944
+msgid "GitHub CLI (gh) Discovery"
+msgstr "Descoberta via GitHub CLI (gh)"
+
+#: src/views/add_account.rs:945
+msgid "Reuse an existing authenticated gh CLI session without storing another static token"
+msgstr "Reutilize uma sessão autenticada existente da CLI gh sem armazenar outro token estático"
+
+#: src/views/add_account.rs:967
+msgid "Discover gh Accounts"
+msgstr "Descobrir contas do gh"
+
+#: src/views/add_account.rs:992
+msgid "Please enter a GitHub hostname"
+msgstr "Informe um nome de host do GitHub"
+
+#: src/views/add_account.rs:1034
+msgid "No authenticated gh CLI accounts found for this host. Run `gh auth login` first."
+msgstr "Nenhuma conta autenticada da CLI gh foi encontrada para este host. Execute `gh auth login` primeiro."
+
+#: src/views/add_account.rs:1043
+msgid "Environment Token (GH_TOKEN)"
+msgstr "Token de ambiente (GH_TOKEN)"
+
+#: src/views/add_account.rs:1046
+msgid "gh CLI Account"
+msgstr "Conta da CLI gh"
+
+#: src/views/detail_view.rs:62 src/views/detail_view.rs:111
+msgid "Select a Notification"
+msgstr "Selecione uma notificação"
+
+#: src/views/detail_view.rs:63 src/views/detail_view.rs:112
+msgid "Pick a notification from the list to inspect checks, reviews, metadata, and actions"
+msgstr "Escolha uma notificação na lista para inspecionar verificações, revisões, metadados e ações"
+
+#: src/views/detail_view.rs:90 src/views/detail_view.rs:121
+msgid "Details"
+msgstr "Detalhes"
+
+#: src/views/detail_view.rs:168
+msgid "Metadata"
+msgstr "Metadados"
+
+#: src/views/detail_view.rs:232 src/views/inbox_list.rs:1038 src/views/inbox_list.rs:1276 src/window.rs:407
+msgid "Notification dismissed"
+msgstr "Notificação dispensada"
+
+#: src/views/detail_view.rs:234 src/views/inbox_list.rs:1040 src/views/inbox_list.rs:1278 src/window.rs:400
+msgid "Marked as done"
+msgstr "Marcada como concluída"
+
+#: src/views/detail_view.rs:244
+msgid "More Actions"
+msgstr "Mais ações"
+
+#: src/views/detail_view.rs:255 src/views/detail_view.rs:549 src/views/inbox_list.rs:1301 src/window.rs:458
+msgid "Open in Browser"
+msgstr "Abrir no navegador"
+
+#: src/views/detail_view.rs:268 src/views/detail_view.rs:598 src/views/inbox_list.rs:1314
+msgid "Copy Link"
+msgstr "Copiar link"
+
+#: src/views/detail_view.rs:283
+msgid "Resolve Issue"
+msgstr "Resolver issue"
+
+#: src/views/detail_view.rs:296 src/views/inbox_list.rs:1329
+msgid "Unsubscribe"
+msgstr "Cancelar inscrição"
+
+#: src/views/detail_view.rs:310 src/views/detail_view.rs:580 src/views/inbox_list.rs:1258
+msgid "Delete Message…"
+msgstr "Excluir mensagem…"
+
+#: src/views/detail_view.rs:422
+msgid "Stack {position}/{depth}"
+msgstr "Pilha {position}/{depth}"
+
+#: src/views/detail_view.rs:426
+msgid "Stack"
+msgstr "Pilha"
+
+#: src/views/detail_view.rs:485
+msgid "Bot"
+msgstr "Bot"
+
+#: src/views/detail_view.rs:501
+msgid "{n} comment"
+msgid_plural "{n} comments"
+msgstr[0] "{n} comentário"
+msgstr[1] "{n} comentários"
+
+#: src/views/detail_view.rs:507
+msgid "Local read tracking"
+msgstr "Rastreamento local de leitura"
+
+#: src/views/detail_view.rs:564 src/views/inbox_list.rs:1287
+msgid "Resolve"
+msgstr "Resolver"
+
+#: src/views/detail_view.rs:565
+msgid "Resolve issue on remote server"
+msgstr "Resolver issue no servidor remoto"
+
+#: src/views/detail_view.rs:581
+msgid "Permanently delete message on Gotify server"
+msgstr "Excluir mensagem permanentemente no servidor Gotify"
+
+#: src/views/detail_view.rs:619
+msgid "CI Checks"
+msgstr "Verificações de CI"
+
+#: src/views/detail_view.rs:655
+msgid "{passed} passed · {failed} failed · {pending} pending"
+msgstr "{passed} com sucesso · {failed} com falha · {pending} pendentes"
+
+#: src/views/detail_view.rs:696
+msgctxt "detail-section"
+msgid "Reviews"
+msgstr "Revisões"
+
+#: src/views/detail_view.rs:725
+msgid "No individual reviews yet"
+msgstr "Nenhuma revisão individual ainda"
+
+#: src/views/detail_view.rs:745
+msgid "{resolved}/{n} thread resolved"
+msgid_plural "{resolved}/{n} threads resolved"
+msgstr[0] "{resolved}/{n} conversa resolvida"
+msgstr[1] "{resolved}/{n} conversas resolvidas"
+
+#: src/views/detail_view.rs:792
+msgid "Labels"
+msgstr "Rótulos"
+
+#: src/views/detail_view.rs:815
+msgid "Milestone"
+msgstr "Marco"
+
+#: src/views/detail_view.rs:823
+msgctxt "milestone-state"
+msgid "Open"
+msgstr "Aberto"
+
+#: src/views/detail_view.rs:840
+msgid "Issue Type"
+msgstr "Tipo de issue"
+
+#: src/views/detail_view.rs:851
+msgid "Workflow Status"
+msgstr "Status do fluxo de trabalho"
+
+#: src/views/detail_view.rs:862
+msgid "Parent Issue"
+msgstr "Issue pai"
+
+#: src/views/detail_view.rs:876
+msgid "{completed}/{total} completed ({percent}%)"
+msgstr "{completed}/{total} concluídas ({percent}%)"
+
+#: src/views/detail_view.rs:884
+msgid "Sub-Issues"
+msgstr "Sub-issues"
+
+#: src/views/detail_view.rs:918
+msgid "Linked Issues"
+msgstr "Issues vinculadas"
+
+#: src/views/detail_view.rs:948
+msgid "Reactions"
+msgstr "Reações"
+
+#: src/views/inbox_list.rs:61 src/views/inbox_list.rs:336
+msgid "Toggle Sidebar (F9)"
+msgstr "Alternar barra lateral (F9)"
+
+#: src/views/inbox_list.rs:78 src/views/inbox_list.rs:337
+msgid "Search (Ctrl+F)"
+msgstr "Pesquisar (Ctrl+F)"
+
+#: src/views/inbox_list.rs:86 src/views/inbox_list.rs:338
+msgid "View Options"
+msgstr "Opções de visualização"
+
+#: src/views/inbox_list.rs:102 src/views/inbox_list.rs:339
+msgid "Refresh (Ctrl+R)"
+msgstr "Atualizar (Ctrl+R)"
+
+#: src/views/inbox_list.rs:124 src/views/inbox_list.rs:340
+msgid "Search notifications, org:, repo:, source:"
+msgstr "Pesquisar notificações, org:, repo:, source:"
+
+#: src/views/inbox_list.rs:180 src/views/inbox_list.rs:343
+msgid "Syncing notifications…"
+msgstr "Sincronizando notificações…"
+
+#: src/views/inbox_list.rs:189 src/views/inbox_list.rs:344
+msgid "Welcome to ForgeCue"
+msgstr "Bem-vindo ao ForgeCue"
+
+#: src/views/inbox_list.rs:190 src/views/inbox_list.rs:345
+msgid "Connect GitHub, GitLab, Gitea, Linear, Sentry, Gotify, or Atom/RSS feeds to unify your developer inbox"
+msgstr "Conecte GitHub, GitLab, Gitea, Linear, Sentry, Gotify ou feeds Atom/RSS para unificar sua caixa de entrada de desenvolvimento"
+
+#: src/views/inbox_list.rs:208 src/views/inbox_list.rs:458
+msgid "All Caught Up"
+msgstr "Tudo em dia"
+
+#: src/views/inbox_list.rs:209
+msgid "No notifications match the current view"
+msgstr "Nenhuma notificação corresponde à visualização atual"
+
+#: src/views/inbox_list.rs:212 src/views/inbox_list.rs:347
+msgid "Clear Search"
+msgstr "Limpar pesquisa"
+
+#: src/views/inbox_list.rs:301 src/views/preferences.rs:266
+msgid "Inbox"
+msgstr "Caixa de entrada"
+
+#: src/views/inbox_list.rs:379
+msgid "Syncing {completed}/{total}…"
+msgstr "Sincronizando {completed}/{total}…"
+
+#: src/views/inbox_list.rs:383
+msgid "Offline"
+msgstr "Offline"
+
+#: src/views/inbox_list.rs:387
+msgid "{n} unread"
+msgid_plural "{n} unread"
+msgstr[0] "{n} não lida"
+msgstr[1] "{n} não lidas"
+
+#: src/views/inbox_list.rs:403
+msgid "Configuration error"
+msgstr "Erro de configuração"
+
+#: src/views/inbox_list.rs:405 src/views/preferences.rs:43 src/views/preferences.rs:78 src/views/sidebar.rs:397 src/window.rs:464
+msgid "Preferences"
+msgstr "Preferências"
+
+#: src/views/inbox_list.rs:409
+msgid "Offline — cached view"
+msgstr "Offline — visualização em cache"
+
+#: src/views/inbox_list.rs:410 src/views/inbox_list.rs:425 src/views/inbox_list.rs:430
+msgid "Retry"
+msgstr "Tentar novamente"
+
+#: src/views/inbox_list.rs:414
+msgid "SAML SSO authorization required"
+msgstr "Autorização SAML SSO necessária"
+
+#: src/views/inbox_list.rs:415
+msgctxt "banner-action"
+msgid "Accounts"
+msgstr "Contas"
+
+#: src/views/inbox_list.rs:422
+msgid "{n} account failed"
+msgid_plural "{n} accounts failed"
+msgstr[0] "{n} conta falhou"
+msgstr[1] "{n} contas falharam"
+
+#: src/views/inbox_list.rs:453
+msgid "No Matching Notifications"
+msgstr "Nenhuma notificação correspondente"
+
+#: src/views/inbox_list.rs:454
+msgid "Try a different search keyword or clear your filters"
+msgstr "Tente outra palavra-chave de pesquisa ou limpe seus filtros"
+
+#: src/views/inbox_list.rs:459
+msgid "There are no notifications in this view"
+msgstr "Não há notificações nesta visualização"
+
+#: src/views/inbox_list.rs:542 src/views/inbox_list.rs:690 src/views/preferences.rs:285
+msgid "Group By"
+msgstr "Agrupar por"
+
+#: src/views/inbox_list.rs:584 src/views/inbox_list.rs:691
+msgid "Sort Order"
+msgstr "Ordenação"
+
+#: src/views/inbox_list.rs:625 src/views/inbox_list.rs:692
+msgid "Show Read"
+msgstr "Mostrar lidas"
+
+#: src/views/inbox_list.rs:648 src/views/inbox_list.rs:693 src/views/sidebar.rs:392
+msgid "Refresh"
+msgstr "Atualizar"
+
+#: src/views/inbox_list.rs:661 src/views/inbox_list.rs:696 src/views/sidebar.rs:393
+msgid "Mark All Read"
+msgstr "Marcar todas como lidas"
+
+#: src/views/inbox_list.rs:673 src/views/inbox_list.rs:697
+msgid "Mark All Done"
+msgstr "Marcar todas como concluídas"
+
+#: src/views/inbox_list.rs:871 src/views/inbox_list.rs:1197
+msgid "Mark Group as Read"
+msgstr "Marcar grupo como lido"
+
+#: src/views/inbox_list.rs:878 src/views/inbox_list.rs:1208
+msgid "Mark Group as Done"
+msgstr "Marcar grupo como concluído"
+
+#: src/views/inbox_list.rs:1020 src/window.rs:457
+msgid "Mark as Done"
+msgstr "Marcar como concluída"
+
+#: src/views/mod.rs:28
+msgid "Delete Message on Server?"
+msgstr "Excluir mensagem no servidor?"
+
+#: src/views/mod.rs:30
+msgid ""
+"Gotify does not have a non-destructive archive. Deleting this notification permanently removes the message from your Gotify server.\n"
+"\n"
+"“{title}”"
+msgstr ""
+"O Gotify não possui arquivamento não destrutivo. Excluir esta notificação remove permanentemente a mensagem do seu servidor Gotify.\n"
+"\n"
+"“{title}”"
+
+#: src/views/mod.rs:39
+msgid "Delete Permanently"
+msgstr "Excluir permanentemente"
+
+#: src/views/mod.rs:50
+msgid "Deleted remote message"
+msgstr "Mensagem remota excluída"
+
+#: src/views/preferences.rs:202
+msgid "General"
+msgstr "Geral"
+
+#: src/views/preferences.rs:210
+msgid "Appearance"
+msgstr "Aparência"
+
+#: src/views/preferences.rs:220
+msgid "System Default"
+msgstr "Padrão do sistema"
+
+#: src/views/preferences.rs:227
+msgid "Language"
+msgstr "Idioma"
+
+#: src/views/preferences.rs:336
+msgctxt "preferences"
+msgid "Sort Order"
+msgstr "Ordem de classificação"
+
+#: src/views/preferences.rs:351
+msgid "Mark as Done on Open"
+msgstr "Marcar como concluída ao abrir"
+
+#: src/views/preferences.rs:364
+msgid "Detailed Enrichment"
+msgstr "Enriquecimento detalhado"
+
+#: src/views/preferences.rs:365
+msgid "Fetch CI checks, reviews, and labels"
+msgstr "Obter verificações de CI, revisões e rótulos"
+
+#: src/views/preferences.rs:378
+msgid "Participating Only"
+msgstr "Apenas em que participo"
+
+#: src/views/preferences.rs:393
+msgid "Desktop Notifications"
+msgstr "Notificações da área de trabalho"
+
+#: src/views/preferences.rs:394
+msgid "Delivered through GNOME desktop notifications with quick actions"
+msgstr "Enviadas pelas notificações da área de trabalho do GNOME com ações rápidas"
+
+#: src/views/preferences.rs:400
+msgid "Show Desktop Notifications"
+msgstr "Mostrar notificações da área de trabalho"
+
+#: src/views/preferences.rs:415
+msgid "Synchronization"
+msgstr "Sincronização"
+
+#: src/views/preferences.rs:421
+msgid "Fetch Interval (minutes)"
+msgstr "Intervalo de sincronização (minutos)"
+
+#: src/views/preferences.rs:422
+msgid "Background polling interval (1–60 minutes)"
+msgstr "Intervalo de verificação em segundo plano (1–60 minutos)"
+
+#: src/views/preferences.rs:465
+msgid "Open Links In"
+msgstr "Abrir links em"
+
+#: src/views/preferences.rs:515
+msgid "Color Scheme"
+msgstr "Esquema de cores"
+
+#: src/views/preferences.rs:910
+msgid "Filters"
+msgstr "Filtros"
+
+#: src/views/preferences.rs:917
+msgid "Visibility"
+msgstr "Visibilidade"
+
+#: src/views/preferences.rs:921
+msgid "Hide Bot Notifications"
+msgstr "Ocultar notificações de bots"
+
+#: src/views/preferences.rs:922
+msgid "Filter Dependabot, Renovate, and other bot-authored events without hiding alerts"
+msgstr "Filtrar Dependabot, Renovate e outros eventos gerados por bots sem ocultar alertas"
+
+#: src/views/preferences.rs:937
+msgid "Hide Read Notifications"
+msgstr "Ocultar notificações lidas"
+
+#: src/views/preferences.rs:938
+msgid "Only show unread notifications in the inbox"
+msgstr "Mostrar apenas notificações não lidas na caixa de entrada"
+
+#: src/views/preferences.rs:965
+msgid "Include Tokens"
+msgstr "Termos de inclusão"
+
+#: src/views/preferences.rs:966
+msgid "Only show notifications matching tokens such as org:forgecue, repo:org/app, source:github, urgency:high"
+msgstr "Mostrar apenas notificações que correspondam a termos como org:forgecue, repo:org/app, source:github, urgency:high"
+
+#: src/views/preferences.rs:973
+msgid "Exclude Tokens"
+msgstr "Termos de exclusão"
+
+#: src/views/preferences.rs:974
+msgid "Hide notifications matching tokens such as author:dependabot, title:chore, source:feed"
+msgstr "Ocultar notificações que correspondam a termos como author:dependabot, title:chore, source:feed"
+
+#: src/views/preferences.rs:993
+msgid "Add token (org:, repo:, title:, author:, source:, urgency:)"
+msgstr "Adicionar termo (org:, repo:, title:, author:, source:, urgency:)"
+
+#: src/views/preferences.rs:1061
+msgid "Remove token"
+msgstr "Remover termo"
+
+#: src/views/preferences.rs:1147
+msgid "Filter token saved"
+msgstr "Termo de filtro salvo"
+
+#: src/views/preferences.rs:1178 src/views/sidebar.rs:236
+msgid "Accounts"
+msgstr "Contas"
+
+#: src/views/preferences.rs:1183
+msgid "Connected Accounts"
+msgstr "Contas conectadas"
+
+#: src/views/preferences.rs:1184
+msgid "Select an account to manage alert policy, OAuth scopes, and shortcuts"
+msgstr "Selecione uma conta para gerenciar a política de alertas, os escopos OAuth e os atalhos"
+
+#: src/views/preferences.rs:1221
+msgid "No accounts connected"
+msgstr "Nenhuma conta conectada"
+
+#: src/views/preferences.rs:1222
+msgid "Add GitHub, GitLab, Sentry, Gotify, or Atom/RSS feeds to begin"
+msgstr "Adicione GitHub, GitLab, Sentry, Gotify ou feeds Atom/RSS para começar"
+
+#: src/views/preferences.rs:1254
+msgid "Primary"
+msgstr "Principal"
+
+#: src/views/preferences.rs:1297
+msgid "Add Account…"
+msgstr "Adicionar conta…"
+
+#: src/views/preferences.rs:1355
+msgid "Priority & Alerts"
+msgstr "Prioridade e alertas"
+
+#: src/views/preferences.rs:1360
+msgid "Primary Account"
+msgstr "Conta principal"
+
+#: src/views/preferences.rs:1361
+msgid "Place this account first in the sidebar and default ordering"
+msgstr "Colocar esta conta em primeiro lugar na barra lateral e na ordenação padrão"
+
+#: src/views/preferences.rs:1367
+msgid "Make Primary"
+msgstr "Definir como principal"
+
+#: src/views/preferences.rs:1391
+msgid "Primary account updated"
+msgstr "Conta principal atualizada"
+
+#: src/views/preferences.rs:1408
+msgid "Include in Unread Badge"
+msgstr "Incluir no contador de não lidas"
+
+#: src/views/preferences.rs:1412
+msgid "Desktop Alert Popups"
+msgstr "Alertas pop-up na área de trabalho"
+
+#: src/views/preferences.rs:1417
+msgid "Any Urgency"
+msgstr "Qualquer urgência"
+
+#: src/views/preferences.rs:1423
+msgid "Minimum Alert Urgency"
+msgstr "Urgência mínima de alerta"
+
+#: src/views/preferences.rs:1518
+msgid "Authentication & Scopes"
+msgstr "Autenticação e escopos"
+
+#: src/views/preferences.rs:1522
+msgid "Host"
+msgstr "Host"
+
+#: src/views/preferences.rs:1531
+msgid "Platform"
+msgstr "Plataforma"
+
+#: src/views/preferences.rs:1540
+msgid "Authentication Method"
+msgstr "Método de autenticação"
+
+#: src/views/preferences.rs:1560
+msgid "Missing required scopes: {scopes}"
+msgstr "Escopos obrigatórios ausentes: {scopes}"
+
+#: src/views/preferences.rs:1563
+msgid "Missing Required"
+msgstr "Obrigatórios ausentes"
+
+#: src/views/preferences.rs:1576
+msgid "Recommended scope missing: {scopes}"
+msgstr "Escopo recomendado ausente: {scopes}"
+
+#: src/views/preferences.rs:1579
+msgid "Partial Scopes"
+msgstr "Escopos parciais"
+
+#: src/views/preferences.rs:1585
+msgid "All required scopes verified"
+msgstr "Todos os escopos obrigatórios verificados"
+
+#: src/views/preferences.rs:1589
+msgid "Healthy"
+msgstr "Saudável"
+
+#: src/views/preferences.rs:1593
+msgid "OAuth Scopes"
+msgstr "Escopos OAuth"
+
+#: src/views/preferences.rs:1609
+msgid "Refresh CLI Scopes"
+msgstr "Atualizar escopos da CLI"
+
+#: src/views/preferences.rs:1618
+msgid "Copy Command"
+msgstr "Copiar comando"
+
+#: src/views/preferences.rs:1625
+msgid "Command copied"
+msgstr "Comando copiado"
+
+#: src/views/preferences.rs:1635
+msgid "Quick Links & Maintenance"
+msgstr "Links rápidos e manutenção"
+
+#: src/views/preferences.rs:1639
+msgid "Refresh Account Metadata"
+msgstr "Atualizar metadados da conta"
+
+#: src/views/preferences.rs:1640
+msgid "Re-verify handle, scopes, and platform version"
+msgstr "Verificar novamente o identificador, os escopos e a versão da plataforma"
+
+#: src/views/preferences.rs:1664
+msgid "Account metadata refreshed"
+msgstr "Metadados da conta atualizados"
+
+#: src/views/preferences.rs:1676
+msgid "Open Notifications Page"
+msgstr "Abrir página de notificações"
+
+#: src/views/preferences.rs:1679
+msgid "Open Profile"
+msgstr "Abrir perfil"
+
+#: src/views/preferences.rs:1682
+msgid "Open Pull Requests"
+msgstr "Abrir Pull Requests"
+
+#: src/views/preferences.rs:1685
+msgid "Open Issues"
+msgstr "Abrir issues"
+
+#: src/views/preferences.rs:1688
+msgid "Manage Access Tokens"
+msgstr "Gerenciar tokens de acesso"
+
+#: src/views/preferences.rs:1713
+msgid "Remove Account…"
+msgstr "Remover conta…"
+
+#: src/views/preferences.rs:1724
+msgid "Stored credentials and cached notifications will be removed for {account}."
+msgstr "As credenciais armazenadas e as notificações em cache de {account} serão removidas."
+
+#: src/views/preferences.rs:1727
+msgid "Remove Account?"
+msgstr "Remover conta?"
+
+#: src/views/preferences.rs:1728
+msgid "Remove Account"
+msgstr "Remover conta"
+
+#: src/views/preferences.rs:1750
+msgid "Account removed"
+msgstr "Conta removida"
+
+#: src/views/preferences.rs:1830
+msgid "Advanced"
+msgstr "Avançado"
+
+#: src/views/preferences.rs:1839
+msgid "Configuration"
+msgstr "Configuração"
+
+#: src/views/preferences.rs:1844
+msgid "Config File"
+msgstr "Arquivo de configuração"
+
+#: src/views/preferences.rs:1853
+msgid "Copy Path"
+msgstr "Copiar caminho"
+
+#: src/views/preferences.rs:1862
+msgid "Config path copied"
+msgstr "Caminho de configuração copiado"
+
+#: src/views/preferences.rs:1870
+msgid "Schema Status"
+msgstr "Status do esquema"
+
+#: src/views/preferences.rs:1876 src/views/preferences.rs:1914
+msgid "Schema and keys validated cleanly"
+msgstr "Esquema e chaves validados sem erros"
+
+#: src/views/preferences.rs:1884 src/views/preferences.rs:1917
+msgid "Valid"
+msgstr "Válido"
+
+#: src/views/preferences.rs:1886 src/views/preferences.rs:1919
+msgid "Invalid"
+msgstr "Inválido"
+
+#: src/views/preferences.rs:1899
+msgid "Run Strict Check"
+msgstr "Executar verificação estrita"
+
+#: src/views/preferences.rs:1934
+msgid "Credential Backend"
+msgstr "Backend de credenciais"
+
+#: src/views/preferences.rs:1943
+msgid "Import from Gitify…"
+msgstr "Importar do Gitify…"
+
+#: src/views/preferences.rs:1944
+msgid "Imports preferences and filters from a Gitify config.json without reading tokens"
+msgstr "Importa preferências e filtros de um config.json do Gitify sem ler tokens"
+
+#: src/views/preferences.rs:1959
+msgid "Select Gitify config.json"
+msgstr "Selecionar config.json do Gitify"
+
+#: src/views/preferences.rs:1983
+msgid "Gitify configuration imported"
+msgstr "Configuração do Gitify importada"
+
+#: src/views/preferences.rs:1988
+msgid "Gitify configuration imported ({n} warning)"
+msgid_plural "Gitify configuration imported ({n} warnings)"
+msgstr[0] "Configuração do Gitify importada ({n} aviso)"
+msgstr[1] "Configuração do Gitify importada ({n} avisos)"
+
+#: src/views/preferences.rs:2009
+msgid "Reset"
+msgstr "Redefinição"
+
+#: src/views/preferences.rs:2010
+msgid "Three-level reset lets you restore defaults without losing connected accounts"
+msgstr "A redefinição em três níveis permite restaurar os padrões sem perder as contas conectadas"
+
+#: src/views/preferences.rs:2016
+msgid "Reset Settings"
+msgstr "Redefinir configurações"
+
+#: src/views/preferences.rs:2017
+msgid "Restore default preferences while keeping language, filters, and accounts"
+msgstr "Restaurar preferências padrão mantendo idioma, filtros e contas"
+
+#: src/views/preferences.rs:2023
+msgctxt "action"
+msgid "Reset"
+msgstr "Redefinir"
+
+#: src/views/preferences.rs:2035
+msgid "Settings reset to defaults"
+msgstr "Configurações redefinidas para os padrões"
+
+#: src/views/preferences.rs:2044
+msgid "Reset Filters & Configuration"
+msgstr "Redefinir filtros e configuração"
+
+#: src/views/preferences.rs:2045
+msgid "Reset config.json including filters and language while keeping connected accounts"
+msgstr "Redefinir config.json, incluindo filtros e idioma, mantendo as contas conectadas"
+
+#: src/views/preferences.rs:2051
+msgid "Reset File…"
+msgstr "Redefinir arquivo…"
+
+#: src/views/preferences.rs:2060
+msgid "Reset Filters & Configuration?"
+msgstr "Redefinir filtros e configuração?"
+
+#: src/views/preferences.rs:2061
+msgid "This will reset config.json, including your filter tokens, theme, and language preferences. Connected accounts will be kept."
+msgstr "Isso redefinirá o config.json, incluindo seus termos de filtro, tema e preferências de idioma. As contas conectadas serão mantidas."
+
+#: src/views/preferences.rs:2065
+msgid "Reset File"
+msgstr "Redefinir arquivo"
+
+#: src/views/preferences.rs:2081
+msgid "Configuration file reset"
+msgstr "Arquivo de configuração redefinido"
+
+#: src/views/preferences.rs:2096
+msgid "Reset Everything…"
+msgstr "Redefinir tudo…"
+
+#: src/views/preferences.rs:2104
+msgid "Reset Everything?"
+msgstr "Redefinir tudo?"
+
+#: src/views/preferences.rs:2105
+msgid "This will sign out all enrolled accounts, remove all stored tokens from your keyring, wipe the local notification database, and restore factory configuration. This cannot be undone."
+msgstr "Isso desconectará todas as contas cadastradas, removerá todos os tokens armazenados do chaveiro, apagará o banco de dados local de notificações e restaurará a configuração de fábrica. Esta ação não pode ser desfeita."
+
+#: src/views/preferences.rs:2109
+msgid "Reset Everything"
+msgstr "Redefinir tudo"
+
+#: src/views/preferences.rs:2130
+msgid "ForgeCue fully reset"
+msgstr "ForgeCue completamente redefinido"
+
+#: src/views/preferences.rs:2154
+msgid "Updates"
+msgstr "Atualizações"
+
+#: src/views/preferences.rs:2163
+msgid "Default"
+msgstr "Padrão"
+
+#: src/views/preferences.rs:2163
+msgid "Automatically"
+msgstr "Automaticamente"
+
+#: src/views/preferences.rs:2163
+msgid "Never"
+msgstr "Nunca"
+
+#: src/views/preferences.rs:2170
+msgid "Automatic Updates"
+msgstr "Atualizações automáticas"
+
+#: src/views/preferences.rs:2171
+msgid "Choose how ForgeCue checks for AppImage updates"
+msgstr "Escolha como o ForgeCue verifica atualizações do AppImage"
+
+#: src/views/preferences.rs:2209
+msgid "Show Update Notifications"
+msgstr "Mostrar notificações de atualização"
+
+#: src/views/preferences.rs:2210
+msgid "Notify when a new ForgeCue release is available or ready to apply"
+msgstr "Notificar quando um novo lançamento do ForgeCue estiver disponível ou pronto para aplicar"
+
+#: src/views/preferences.rs:2238
+msgid "Update ready to apply: {version}"
+msgstr "Atualização pronta para aplicar: {version}"
+
+#: src/views/preferences.rs:2240 src/views/preferences.rs:2335
+msgid "Update available: {version}"
+msgstr "Atualização disponível: {version}"
+
+#: src/views/preferences.rs:2254 src/views/preferences.rs:2312 src/views/preferences.rs:2340
+msgid "Download & Restart"
+msgstr "Baixar e reiniciar"
+
+#: src/views/preferences.rs:2256 src/views/preferences.rs:2355 src/views/preferences.rs:2368
+msgid "Check for Updates"
+msgstr "Verificar atualizações"
+
+#: src/views/preferences.rs:2275
+msgid "Downloading…"
+msgstr "Baixando…"
+
+#: src/views/preferences.rs:2277
+msgid "Downloading update…"
+msgstr "Baixando atualização…"
+
+#: src/views/preferences.rs:2290
+msgid "Restarting to apply update…"
+msgstr "Reiniciando para aplicar a atualização…"
+
+#: src/views/preferences.rs:2294
+msgid "Downloading update… {percent}%"
+msgstr "Baixando atualização… {percent}%"
+
+#: src/views/preferences.rs:2301
+msgid "Restarting…"
+msgstr "Reiniciando…"
+
+#: src/views/preferences.rs:2321
+msgid "Checking…"
+msgstr "Verificando…"
+
+#: src/views/preferences.rs:2323
+msgid "Checking for updates…"
+msgstr "Verificando atualizações…"
+
+#: src/views/preferences.rs:2350
+msgid "You are running the latest version"
+msgstr "Você está usando a versão mais recente"
+
+#: src/views/sidebar.rs:60 src/views/sidebar.rs:137
+msgid "Main Menu"
+msgstr "Menu principal"
+
+#: src/views/sidebar.rs:271
+msgid "SSO authorization required"
+msgstr "Autorização SSO necessária"
+
+#: src/views/sidebar.rs:352
+msgid "+{n} more"
+msgid_plural "+{n} more"
+msgstr[0] "+{n} a mais"
+msgstr[1] "+{n} a mais"
+
+#: src/views/sidebar.rs:398 src/window.rs:436 src/window.rs:465
+msgid "Keyboard Shortcuts"
+msgstr "Atalhos de teclado"
+
+#: src/views/sidebar.rs:399
+msgid "About ForgeCue"
+msgstr "Sobre o ForgeCue"
+
+#: src/views/sidebar.rs:403
+msgid "Quit"
+msgstr "Sair"
+
+#: src/views/sidebar.rs:518
+msgid "Collapse Sources"
+msgstr "Recolher fontes"
+
+#: src/views/sidebar.rs:520
+msgid "Expand Sources"
+msgstr "Expandir fontes"
+
+#: src/window.rs:344
+msgid "ForgeCue Contributors"
+msgstr "Colaboradores do ForgeCue"
+
+#: src/window.rs:348
+msgid "Native GNOME notification inbox powered by ForgeCue Rust Core"
+msgstr "Caixa de entrada nativa do GNOME para notificações, com tecnologia ForgeCue Rust Core"
+
+#: src/window.rs:448
+msgid "Navigation"
+msgstr "Navegação"
+
+#: src/window.rs:450
+msgid "Toggle Sidebar"
+msgstr "Alternar barra lateral"
+
+#: src/window.rs:451
+msgid "Search Notifications"
+msgstr "Pesquisar notificações"
+
+#: src/window.rs:452
+msgid "Refresh Inbox"
+msgstr "Atualizar caixa de entrada"
+
+#: src/window.rs:455
+msgid "Triage"
+msgstr "Triagem"
+
+#: src/window.rs:462
+msgid "Application"
+msgstr "Aplicativo"
+
+#: src/window.rs:466
+msgid "Quit ForgeCue"
+msgstr "Sair do ForgeCue"

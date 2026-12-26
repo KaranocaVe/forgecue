@@ -43,6 +43,10 @@ install -Dm644 share/metainfo/io.forgecue.Gnome.metainfo.xml \
   %{buildroot}%{_datadir}/metainfo/io.forgecue.Gnome.metainfo.xml
 install -Dm644 share/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg \
   %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg
+if [ -d share/locale ]; then
+  mkdir -p %{buildroot}%{_datadir}/locale
+  cp -a share/locale/. %{buildroot}%{_datadir}/locale/
+fi
 
 %files
 %license LICENSE THIRD_PARTY_NOTICES.md
@@ -50,6 +54,7 @@ install -Dm644 share/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg \
 %{_datadir}/applications/io.forgecue.Gnome.desktop
 %{_datadir}/metainfo/io.forgecue.Gnome.metainfo.xml
 %{_datadir}/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg
+%{_datadir}/locale/*/LC_MESSAGES/forgecue-gnome.mo
 
 %changelog
 * Sat Dec 26 2026 ForgeCue Contributors <forgecue-packages@users.noreply.github.com> - 0.6.1-1

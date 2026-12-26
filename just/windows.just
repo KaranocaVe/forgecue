@@ -9,6 +9,7 @@ test-windows-core: build-cabi
 # Run Windows C-ABI .NET Core integration tests (Windows host)
 [group('windows')]
 [windows]
+[extension('.ps1')]
 test-windows-core platform="x64" rid="win-x64":
     #!/usr/bin/env pwsh
     $ErrorActionPreference = "Stop"
@@ -27,6 +28,7 @@ test-windows-core platform="x64" rid="win-x64":
 # Build forgecue_cabi.dll for a Windows target and stage it under apps/windows/native/<rid>
 [group('windows')]
 [windows]
+[extension('.ps1')]
 windows-build-cabi rust_target rid:
     #!/usr/bin/env pwsh
     $ErrorActionPreference = "Stop"
@@ -42,7 +44,8 @@ windows-build-cabi rust_target rid:
 # Publish self-contained WinUI 3 app and pack with Velopack (optionally downloading prior release for deltas)
 [group('windows')]
 [windows]
-windows-publish-velopack platform rid version="" download_prior="0" vpk_out="dist/vpk-{{rid}}":
+[extension('.ps1')]
+windows-publish-velopack platform rid version="" download_prior="0" vpk_out="":
     #!/usr/bin/env pwsh
     $ErrorActionPreference = "Stop"
     $PSNativeCommandUseErrorActionPreference = $true
@@ -70,12 +73,36 @@ windows-publish-velopack platform rid version="" download_prior="0" vpk_out="dis
     Copy-Item -Force LICENSE "$outDir/LICENSE"
     Copy-Item -Force THIRD_PARTY_NOTICES.md "$outDir/THIRD_PARTY_NOTICES.md"
 
-    foreach ($required in @("ForgeCue.exe", "forgecue_cabi.dll", "Assets/ForgeCue.ico", "Assets/ForgeCue-48.png", "LICENSE", "THIRD_PARTY_NOTICES.md")) {
+    foreach ($required in @("ForgeCue.exe", "forgecue_cabi.dll", "ForgeCue.pri", "Assets/ForgeCue.ico", "Assets/ForgeCue-48.png", "LICENSE", "THIRD_PARTY_NOTICES.md")) {
       $p = Join-Path $outDir $required
       if (-not (Test-Path $p)) { throw "Published bundle missing required file: $p" }
     }
 
-    $vpkDir = "{{vpk_out}}"
+    # Verify all 12 MRT Core Resources.resw languages are compiled inside ForgeCue.pri
+    $makePri = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter "makepri.exe" -Recurse -ErrorAction SilentlyContinue |
+      Where-Object { $_.FullName -match '\\(arm64|x64)\\makepri\.exe$' } |
+      Sort-Object FullName -Descending |
+      Select-Object -First 1
+    if ($makePri) {
+      $priDump = Join-Path ([System.IO.Path]::GetTempPath()) "forgecue-pri-dump-{{rid}}.xml"
+      try {
+        & $makePri.FullName dump /if (Join-Path $outDir "ForgeCue.pri") /of $priDump /dt basic /o | Out-Null
+        $dumpXml = Get-Content -Raw -Encoding utf8 $priDump
+        foreach ($langTag in @("EN-US", "ZH-HANS", "ZH-HANT", "JA-JP", "KO-KR", "DE-DE", "FR-FR", "ES-ES", "PT-BR", "RU-RU", "IT-IT", "PL-PL")) {
+          if ($dumpXml -notmatch [regex]::Escape("Language-$langTag")) {
+            throw "ForgeCue.pri missing compiled MRT language qualifier Language-$langTag"
+          }
+        }
+        if ($dumpXml -notmatch 'name="Settings_Title"') {
+          throw "ForgeCue.pri missing compiled Resources.resw string table (Settings_Title)"
+        }
+        Write-Host "==> Verified all 12 MRT Core languages inside $outDir/ForgeCue.pri"
+      } finally {
+        Remove-Item -Force -ErrorAction SilentlyContinue $priDump
+      }
+    }
+
+    $vpkDir = if ("{{vpk_out}}") { "{{vpk_out}}" } else { "dist/vpk-{{rid}}" }
     New-Item -ItemType Directory -Force -Path $vpkDir | Out-Null
 
     if ("{{download_prior}}" -eq "1") {
@@ -113,11 +140,13 @@ windows-publish-velopack platform rid version="" download_prior="0" vpk_out="dis
 # Stage curated Windows Velopack artifacts for GitHub Release upload
 [group('windows')]
 [windows]
+[extension('.ps1')]
 [private]
-windows-stage-release rid version vpk_dir="dist/vpk-{{rid}}" upload_dir="dist-upload":
+windows-stage-release rid version vpk_dir="" upload_dir="dist-upload":
     #!/usr/bin/env pwsh
     $ErrorActionPreference = "Stop"
     $ver = ("{{version}}" -replace '^v', '').Trim()
+    $vpkDir = if ("{{vpk_dir}}") { "{{vpk_dir}}" } else { "dist/vpk-{{rid}}" }
     New-Item -ItemType Directory -Force -Path "{{upload_dir}}" | Out-Null
     foreach ($pattern in @(
       "ForgeCue-{{rid}}-Setup.exe",
@@ -127,23 +156,25 @@ windows-stage-release rid version vpk_dir="dist/vpk-{{rid}}" upload_dir="dist-up
       "RELEASES-{{rid}}",
       "assets.{{rid}}.json"
     )) {
-      Get-ChildItem "{{vpk_dir}}" -Filter $pattern -ErrorAction SilentlyContinue | Copy-Item -Destination "{{upload_dir}}" -Force
+      Get-ChildItem $vpkDir -Filter $pattern -ErrorAction SilentlyContinue | Copy-Item -Destination "{{upload_dir}}" -Force
     }
     Get-ChildItem "{{upload_dir}}" | Format-Table Name, Length
 
 # Smoke-test Velopack Setup.exe silent install and Update.exe silent uninstall
 [group('windows')]
 [windows]
-windows-smoke-velopack rid setup_dir="dist/vpk-{{rid}}":
+[extension('.ps1')]
+windows-smoke-velopack rid setup_dir="":
     #!/usr/bin/env pwsh
     $ErrorActionPreference = "Stop"
-    $setup = Join-Path "{{setup_dir}}" "ForgeCue-{{rid}}-Setup.exe"
+    $setupDir = if ("{{setup_dir}}") { "{{setup_dir}}" } else { "dist/vpk-{{rid}}" }
+    $setup = Join-Path $setupDir "ForgeCue-{{rid}}-Setup.exe"
     $installRoot = Join-Path $env:LOCALAPPDATA "ForgeCue"
 
     $proc = Start-Process -FilePath $setup -ArgumentList "--silent" -Wait -PassThru
     if ($proc.ExitCode -ne 0) { throw "Velopack Setup.exe --silent exited with code $($proc.ExitCode)" }
 
-    foreach ($installed in @("Update.exe", "current/ForgeCue.exe", "current/forgecue_cabi.dll", "current/sq.version")) {
+    foreach ($installed in @("Update.exe", "current/ForgeCue.exe", "current/ForgeCue.pri", "current/forgecue_cabi.dll", "current/sq.version")) {
       $p = Join-Path $installRoot $installed
       if (-not (Test-Path $p)) { throw "Installed Velopack layout missing expected file: $p" }
     }
@@ -159,6 +190,7 @@ windows-smoke-velopack rid setup_dir="dist/vpk-{{rid}}":
 # Verify Windows WinGet 1.12.0 & Scoop manifests end-to-end on x64 CI runner
 [group('windows')]
 [windows]
+[extension('.ps1')]
 windows-verify-pkg-managers:
     #!/usr/bin/env pwsh
     $ErrorActionPreference = "Stop"

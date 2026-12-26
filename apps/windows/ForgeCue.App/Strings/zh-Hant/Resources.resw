@@ -1,0 +1,466 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+              <xsd:attribute name="type" type="xsd:string" />
+              <xsd:attribute name="mimetype" type="xsd:string" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="resheader">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="AppTitle" xml:space="preserve"><value>ForgeCue</value></data>
+  <data name="SearchPlaceholder" xml:space="preserve"><value>搜尋通知、儲存庫、作者 (Ctrl+K)</value></data>
+  <data name="Nav_All" xml:space="preserve"><value>全部收件匣</value></data>
+  <data name="Nav_Unread" xml:space="preserve"><value>未讀</value></data>
+  <data name="Nav_Reviews" xml:space="preserve"><value>程式碼審查</value></data>
+  <data name="Nav_Mentions" xml:space="preserve"><value>提及我</value></data>
+  <data name="Nav_Alerts" xml:space="preserve"><value>警示</value></data>
+  <data name="Nav_Tasks" xml:space="preserve"><value>工作</value></data>
+  <data name="Nav_Feeds" xml:space="preserve"><value>訂閱來源</value></data>
+  <data name="Nav_AccountsHeader" xml:space="preserve"><value>帳號</value></data>
+  <data name="Nav_SourcesHeader" xml:space="preserve"><value>儲存庫與來源</value></data>
+  <data name="Nav_AddAccount" xml:space="preserve"><value>新增帳號</value></data>
+  <data name="Nav_Settings" xml:space="preserve"><value>設定</value></data>
+  <data name="Toggle_On" xml:space="preserve"><value>開啟</value></data>
+  <data name="Toggle_Off" xml:space="preserve"><value>關閉</value></data>
+  <data name="Action_Refresh" xml:space="preserve"><value>重新整理</value></data>
+  <data name="Action_RefreshTooltip" xml:space="preserve"><value>立即重新整理 (Ctrl+R)</value></data>
+  <data name="Action_GroupBy" xml:space="preserve"><value>分組</value></data>
+  <data name="Action_SortBy" xml:space="preserve"><value>排序</value></data>
+  <data name="Action_ShowRead" xml:space="preserve"><value>顯示已讀</value></data>
+  <data name="Action_MarkRead" xml:space="preserve"><value>標為已讀</value></data>
+  <data name="Action_MarkGroupRead" xml:space="preserve"><value>將此群組標為已讀</value></data>
+  <data name="Action_MarkGroupDone" xml:space="preserve"><value>將此群組標為完成</value></data>
+  <data name="Action_MarkAllRead" xml:space="preserve"><value>全部標為已讀</value></data>
+  <data name="Action_MarkAllDone" xml:space="preserve"><value>全部標為完成</value></data>
+  <data name="Action_MarkDone" xml:space="preserve"><value>標為完成</value></data>
+  <data name="Action_Dismiss" xml:space="preserve"><value>略過</value></data>
+  <data name="Action_DeleteMessage" xml:space="preserve"><value>刪除訊息</value></data>
+  <data name="Action_Resolve" xml:space="preserve"><value>解決</value></data>
+  <data name="Action_Unsubscribe" xml:space="preserve"><value>取消訂閱</value></data>
+  <data name="Action_OpenInBrowser" xml:space="preserve"><value>在瀏覽器中開啟</value></data>
+  <data name="Action_CopyLink" xml:space="preserve"><value>複製連結</value></data>
+  <data name="Action_Copied" xml:space="preserve"><value>已複製</value></data>
+  <data name="Action_Cancel" xml:space="preserve"><value>取消</value></data>
+  <data name="Action_Retry" xml:space="preserve"><value>重試</value></data>
+  <data name="Action_OpenSettings" xml:space="preserve"><value>開啟設定</value></data>
+  <data name="Action_OpenForgeCue" xml:space="preserve"><value>開啟 ForgeCue</value></data>
+  <data name="Action_OpenFullWindow" xml:space="preserve"><value>開啟完整視窗</value></data>
+  <data name="Action_Exit" xml:space="preserve"><value>結束</value></data>
+  <data name="Action_Add" xml:space="preserve"><value>新增</value></data>
+  <data name="Action_Apply" xml:space="preserve"><value>套用</value></data>
+  <data name="Action_Back" xml:space="preserve"><value>返回</value></data>
+  <data name="Action_Connect" xml:space="preserve"><value>連線</value></data>
+  <data name="Action_Remove" xml:space="preserve"><value>移除</value></data>
+  <data name="Action_Reload" xml:space="preserve"><value>重新載入</value></data>
+  <data name="Action_Import" xml:space="preserve"><value>匯入</value></data>
+  <data name="Action_RunCheck" xml:space="preserve"><value>執行檢查</value></data>
+  <data name="Action_SetPrimary" xml:space="preserve"><value>設為主要帳號</value></data>
+  <data name="Action_RefreshMetadata" xml:space="preserve"><value>重新整理中繼資料</value></data>
+  <data name="Action_ResetPolicy" xml:space="preserve"><value>重設原則</value></data>
+  <data name="Action_WebInbox" xml:space="preserve"><value>網頁收件匣</value></data>
+  <data name="Action_TokenSettings" xml:space="preserve"><value>權杖設定</value></data>
+  <data name="Action_ResetSettings" xml:space="preserve"><value>重設設定</value></data>
+  <data name="Action_ResetConfigFile" xml:space="preserve"><value>重設設定檔</value></data>
+  <data name="Action_FullReset" xml:space="preserve"><value>完全重設…</value></data>
+  <data name="Action_FullResetConfirm" xml:space="preserve"><value>完全重設</value></data>
+  <data name="Action_CopyCode" xml:space="preserve"><value>複製代碼</value></data>
+  <data name="Action_OpenVerificationUrl" xml:space="preserve"><value>開啟驗證 URL</value></data>
+  <data name="Action_StartDeviceFlow" xml:space="preserve"><value>啟動裝置流程</value></data>
+  <data name="Action_CancelFlow" xml:space="preserve"><value>取消流程</value></data>
+  <data name="Action_DiscoverGhCli" xml:space="preserve"><value>探索 gh CLI 帳號</value></data>
+  <data name="Action_SendTestNotification" xml:space="preserve"><value>傳送測試通知</value></data>
+  <data name="Status_Synced" xml:space="preserve"><value>已是最新狀態</value></data>
+  <data name="Status_Ready" xml:space="preserve"><value>就緒</value></data>
+  <data name="Status_Syncing" xml:space="preserve"><value>正在同步…</value></data>
+  <data name="Status_SyncingProgress" xml:space="preserve"><value>正在同步 {0}/{1}…</value></data>
+  <data name="Status_Offline" xml:space="preserve"><value>離線</value></data>
+  <data name="Status_Paused" xml:space="preserve"><value>已暫停</value></data>
+  <data name="Status_Error" xml:space="preserve"><value>同步錯誤</value></data>
+  <data name="Status_LinkCopied" xml:space="preserve"><value>已將連結複製到剪貼簿</value></data>
+  <data name="Tray_TooltipWithCount" xml:space="preserve"><value>ForgeCue — {0} 則未讀（{1}）</value></data>
+  <data name="Tray_TooltipNoCount" xml:space="preserve"><value>ForgeCue — {0}</value></data>
+  <data name="Toast_BatchTitle" xml:space="preserve"><value>ForgeCue — {0} 則新通知</value></data>
+  <data name="Toast_TestTitle" xml:space="preserve"><value>ForgeCue — 測試通知</value></data>
+  <data name="Toast_TestBody" xml:space="preserve"><value>Windows 通知已依您目前的 ForgeCue 設定正常運作。</value></data>
+  <data name="Badge_Bot" xml:space="preserve"><value>機器人</value></data>
+  <data name="Banner_ActionError" xml:space="preserve"><value>操作錯誤</value></data>
+  <data name="Banner_OfflineMessage" xml:space="preserve"><value>目前顯示已快取的通知。連線恢復後，ForgeCue 將自動同步。</value></data>
+  <data name="Banner_SsoTitle" xml:space="preserve"><value>需要 SSO 授權</value></data>
+  <data name="Banner_SsoMessage" xml:space="preserve"><value>請為 @{0}（{1}）授權 SAML SSO 以恢復同步。</value></data>
+  <data name="Banner_SyncFailedFallback" xml:space="preserve"><value>上次同步時有 {0} 個帳號失敗。</value></data>
+  <data name="Banner_ConfigWarningTitle" xml:space="preserve"><value>設定檔警告</value></data>
+  <data name="Banner_ConfigNewerSchema" xml:space="preserve"><value>設定檔使用較新的結構描述版本，目前為唯讀狀態。</value></data>
+  <data name="Empty_NoAccountsTitle" xml:space="preserve"><value>連結您的第一個來源</value></data>
+  <data name="Empty_NoAccountsSubtitle" xml:space="preserve"><value>在單一原生 Windows 收件匣中彙整 Pull Request、議題、Sentry 警示、Gotify 推播中繼與 Atom/RSS 訂閱來源。</value></data>
+  <data name="Empty_AllCaughtUpTitle" xml:space="preserve"><value>已全部處理完畢</value></data>
+  <data name="Empty_AllCaughtUpSubtitle" xml:space="preserve"><value>沒有符合目前篩選條件的通知。</value></data>
+  <data name="Empty_FlyoutSubtitle" xml:space="preserve"><value>此檢視中沒有通知。</value></data>
+  <data name="Empty_SelectNotification" xml:space="preserve"><value>選取通知以檢視詳細資料、CI 檢查與可用操作。</value></data>
+  <data name="Empty_NoAccountsDetail" xml:space="preserve"><value>連結帳號即可開始同步通知、CI 檢查與程式碼審查討論串。</value></data>
+  <data name="Confirm_DeleteGotifyTitle" xml:space="preserve"><value>要從 Gotify 伺服器刪除此訊息嗎？</value></data>
+  <data name="Confirm_DeleteGotifyBody" xml:space="preserve"><value>此操作將永久刪除遠端 Gotify 伺服器上的訊息，且無法復原。</value></data>
+  <data name="Confirm_RemoveAccountTitle" xml:space="preserve"><value>要移除此帳號嗎？</value></data>
+  <data name="Confirm_RemoveAccountBody" xml:space="preserve"><value>確定要從 ForgeCue 移除 {0}（{1}）嗎？此帳號已儲存的憑證與本機已讀狀態將會一併刪除。</value></data>
+  <data name="Confirm_FullResetTitle" xml:space="preserve"><value>要重設所有帳號、快取與設定嗎？</value></data>
+  <data name="Confirm_FullResetBody" xml:space="preserve"><value>所有已註冊的帳號、本機水位標記與設定偏好將會被永久清除。</value></data>
+  <data name="Group_Repository" xml:space="preserve"><value>儲存庫 / 容器</value></data>
+  <data name="Group_Date" xml:space="preserve"><value>日期</value></data>
+  <data name="Group_Account" xml:space="preserve"><value>帳號</value></data>
+  <data name="Group_Category" xml:space="preserve"><value>來源類別</value></data>
+  <data name="Group_Urgency" xml:space="preserve"><value>緊急程度</value></data>
+  <data name="Sort_Stabilized" xml:space="preserve"><value>穩定排序</value></data>
+  <data name="Sort_Newest" xml:space="preserve"><value>由新到舊</value></data>
+  <data name="Sort_Oldest" xml:space="preserve"><value>由舊到新</value></data>
+  <data name="Sort_Urgency" xml:space="preserve"><value>依緊急程度</value></data>
+  <data name="Reason_AgentSessionFinished" xml:space="preserve"><value>代理程式工作階段已完成</value></data>
+  <data name="Reason_Alert" xml:space="preserve"><value>警示</value></data>
+  <data name="Reason_ApprovalRequested" xml:space="preserve"><value>要求核准</value></data>
+  <data name="Reason_Assigned" xml:space="preserve"><value>指派給我</value></data>
+  <data name="Reason_AttentionRequested" xml:space="preserve"><value>需要關注</value></data>
+  <data name="Reason_Author" xml:space="preserve"><value>作者</value></data>
+  <data name="Reason_Broadcast" xml:space="preserve"><value>廣播</value></data>
+  <data name="Reason_CiActivity" xml:space="preserve"><value>CI 活動</value></data>
+  <data name="Reason_Comment" xml:space="preserve"><value>留言</value></data>
+  <data name="Reason_Invitation" xml:space="preserve"><value>邀請</value></data>
+  <data name="Reason_Manual" xml:space="preserve"><value>手動訂閱</value></data>
+  <data name="Reason_MemberFeatureRequested" xml:space="preserve"><value>功能要求</value></data>
+  <data name="Reason_Mention" xml:space="preserve"><value>提及我</value></data>
+  <data name="Reason_Reply" xml:space="preserve"><value>回覆</value></data>
+  <data name="Reason_ReviewRequested" xml:space="preserve"><value>要求審查</value></data>
+  <data name="Reason_SecurityAdvisoryCredit" xml:space="preserve"><value>安全性公告致謝</value></data>
+  <data name="Reason_SecurityAlert" xml:space="preserve"><value>安全性警示</value></data>
+  <data name="Reason_StateChange" xml:space="preserve"><value>狀態變更</value></data>
+  <data name="Reason_Subscribed" xml:space="preserve"><value>已訂閱</value></data>
+  <data name="Reason_TeamMention" xml:space="preserve"><value>提及團隊</value></data>
+  <data name="Reason_Other" xml:space="preserve"><value>更新</value></data>
+  <data name="State_Open" xml:space="preserve"><value>開啟</value></data>
+  <data name="State_Reopened" xml:space="preserve"><value>重新開啟</value></data>
+  <data name="State_Merged" xml:space="preserve"><value>已合併</value></data>
+  <data name="State_Closed" xml:space="preserve"><value>已關閉</value></data>
+  <data name="State_Completed" xml:space="preserve"><value>已完成</value></data>
+  <data name="State_Duplicate" xml:space="preserve"><value>重複</value></data>
+  <data name="State_NotPlanned" xml:space="preserve"><value>未規劃</value></data>
+  <data name="State_Draft" xml:space="preserve"><value>草稿</value></data>
+  <data name="State_Resolved" xml:space="preserve"><value>已解決</value></data>
+  <data name="State_Unresolved" xml:space="preserve"><value>未解決</value></data>
+  <data name="State_Answered" xml:space="preserve"><value>已解答</value></data>
+  <data name="State_Outdated" xml:space="preserve"><value>已過時</value></data>
+  <data name="State_ActionRequired" xml:space="preserve"><value>需要處理</value></data>
+  <data name="State_Cancelled" xml:space="preserve"><value>已取消</value></data>
+  <data name="State_Failed" xml:space="preserve"><value>失敗</value></data>
+  <data name="State_Passing" xml:space="preserve"><value>通過</value></data>
+  <data name="State_InProgress" xml:space="preserve"><value>進行中</value></data>
+  <data name="State_Pending" xml:space="preserve"><value>等待中</value></data>
+  <data name="State_Queued" xml:space="preserve"><value>佇列中</value></data>
+  <data name="State_Requested" xml:space="preserve"><value>已要求</value></data>
+  <data name="State_Skipped" xml:space="preserve"><value>已略過</value></data>
+  <data name="State_Stale" xml:space="preserve"><value>久未更新</value></data>
+  <data name="State_TimedOut" xml:space="preserve"><value>已逾時</value></data>
+  <data name="State_Waiting" xml:space="preserve"><value>等待核准</value></data>
+  <data name="State_MergeQueue" xml:space="preserve"><value>合併佇列</value></data>
+  <data name="State_Unknown" xml:space="preserve"><value>未知</value></data>
+  <data name="Urgency_Urgent" xml:space="preserve"><value>緊急</value></data>
+  <data name="Urgency_High" xml:space="preserve"><value>高</value></data>
+  <data name="Urgency_Normal" xml:space="preserve"><value>一般</value></data>
+  <data name="Urgency_Low" xml:space="preserve"><value>低</value></data>
+  <data name="Review_Approved" xml:space="preserve"><value>已核准</value></data>
+  <data name="Review_ChangesRequested" xml:space="preserve"><value>要求變更</value></data>
+  <data name="Review_ReviewRequired" xml:space="preserve"><value>需要審查</value></data>
+  <data name="Review_Pending" xml:space="preserve"><value>待審查</value></data>
+  <data name="Review_Commented" xml:space="preserve"><value>已留言</value></data>
+  <data name="Review_Dismissed" xml:space="preserve"><value>已撤銷</value></data>
+  <data name="Review_ThreadsResolved" xml:space="preserve"><value>已解決 {0}/{1} 個討論串</value></data>
+  <data name="Time_Now" xml:space="preserve"><value>剛剛</value></data>
+  <data name="Time_MinutesAgo" xml:space="preserve"><value>{0} 分鐘前</value></data>
+  <data name="Time_HoursAgo" xml:space="preserve"><value>{0} 小時前</value></data>
+  <data name="Time_DaysAgo" xml:space="preserve"><value>{0} 天前</value></data>
+  <data name="Time_RelativeAgo" xml:space="preserve"><value>{0}</value></data>
+  <data name="Date_ShortFormat" xml:space="preserve"><value>M月d日</value></data>
+  <data name="Date_FullFormat" xml:space="preserve"><value>yyyy年M月d日 HH:mm</value></data>
+  <data name="Comments_Format" xml:space="preserve"><value>{0} 則留言</value></data>
+  <data name="Comments_Single" xml:space="preserve"><value>1 則留言</value></data>
+  <data name="Checks_SummaryFormat" xml:space="preserve"><value>{0} 通過 · {1} 失敗 · 共 {2} 項</value></data>
+  <data name="Checks_PassedInline" xml:space="preserve"><value>{0} 通過</value></data>
+  <data name="Checks_FailedInline" xml:space="preserve"><value>{0} 失敗</value></data>
+  <data name="Checks_PendingInline" xml:space="preserve"><value>{0} 等待中</value></data>
+  <data name="Checks_TotalInline" xml:space="preserve"><value>共 {0} 項</value></data>
+  <data name="Checks_PassedLabel" xml:space="preserve"><value>通過</value></data>
+  <data name="Checks_FailedLabel" xml:space="preserve"><value>失敗</value></data>
+  <data name="Checks_PendingLabel" xml:space="preserve"><value>等待中</value></data>
+  <data name="Checks_TotalLabel" xml:space="preserve"><value>總計</value></data>
+  <data name="Tray_ChecksPassed" xml:space="preserve"><value>{0}/{1} 項檢查通過</value></data>
+  <data name="Tray_ChecksFailed" xml:space="preserve"><value>{0} 項檢查失敗 ({1}/{2})</value></data>
+  <data name="Tooltip_FilterAndGroup" xml:space="preserve"><value>篩選與分組</value></data>
+  <data name="Tooltip_MoreActions" xml:space="preserve"><value>更多操作</value></data>
+  <data name="SubIssues_Format" xml:space="preserve"><value>已完成 {0} / {1} 個子議題</value></data>
+  <data name="StackedPr_Format" xml:space="preserve"><value>堆疊 PR {0}/{1}</value></data>
+  <data name="Detail_Summary" xml:space="preserve"><value>摘要</value></data>
+  <data name="Detail_Checks" xml:space="preserve"><value>CI 檢查</value></data>
+  <data name="Detail_Reviewers" xml:space="preserve"><value>審查者</value></data>
+  <data name="Detail_Metadata" xml:space="preserve"><value>詳細資料與討論串資訊</value></data>
+  <data name="Detail_ThreadContext" xml:space="preserve"><value>討論串資訊</value></data>
+  <data name="Detail_Labels" xml:space="preserve"><value>標籤</value></data>
+  <data name="Detail_Reactions" xml:space="preserve"><value>表情回應</value></data>
+  <data name="Detail_BackToList" xml:space="preserve"><value>返回清單</value></data>
+  <data name="Detail_Field_Status" xml:space="preserve"><value>狀態</value></data>
+  <data name="Detail_Field_Milestone" xml:space="preserve"><value>里程碑</value></data>
+  <data name="Detail_Field_Type" xml:space="preserve"><value>類型</value></data>
+  <data name="Detail_Field_LinkedIssues" xml:space="preserve"><value>關聯議題</value></data>
+  <data name="Detail_Ctx_Repository" xml:space="preserve"><value>儲存庫 / 容器</value></data>
+  <data name="Detail_Ctx_Account" xml:space="preserve"><value>來源帳號</value></data>
+  <data name="Detail_Ctx_Reason" xml:space="preserve"><value>通知原因</value></data>
+  <data name="Detail_Ctx_ReadState" xml:space="preserve"><value>已讀狀態同步</value></data>
+  <data name="Detail_Ctx_Updated" xml:space="preserve"><value>更新時間</value></data>
+  <data name="Detail_Ctx_Url" xml:space="preserve"><value>連結</value></data>
+  <data name="Detail_ReadStateServer" xml:space="preserve"><value>伺服器同步</value></data>
+  <data name="Detail_ReadStateLocal" xml:space="preserve"><value>本機水位標記（遠端更新時自動重新顯示）</value></data>
+  <data name="LocalWatermark_Tooltip" xml:space="preserve"><value>透過 ForgeCue 本機已讀水位追蹤（遠端有新動態時自動重新顯示）。</value></data>
+  <data name="Detail_LinkedIssuesFormat" xml:space="preserve"><value>已關聯 {0} 項</value></data>
+  <data name="Flyout_UnreadCountFormat" xml:space="preserve"><value>{0} 則未讀</value></data>
+  <data name="Flyout_SourcesFormat" xml:space="preserve"><value>{0} 個來源</value></data>
+  <data name="Flyout_ShowMoreFormat" xml:space="preserve"><value>在 ForgeCue 中顯示其餘 {0} 則</value></data>
+  <data name="Flyout_AllTab" xml:space="preserve"><value>全部</value></data>
+  <data name="Settings_Title" xml:space="preserve"><value>設定</value></data>
+  <data name="Settings_General" xml:space="preserve"><value>一般</value></data>
+  <data name="Settings_Notifications" xml:space="preserve"><value>通知</value></data>
+  <data name="Settings_Filters" xml:space="preserve"><value>篩選</value></data>
+  <data name="Settings_Accounts" xml:space="preserve"><value>帳號</value></data>
+  <data name="Settings_Advanced" xml:space="preserve"><value>進階</value></data>
+  <data name="Settings_Sec_Appearance" xml:space="preserve"><value>外觀與啟動</value></data>
+  <data name="Settings_Theme_Header" xml:space="preserve"><value>應用程式主題</value></data>
+  <data name="Settings_Theme_Desc" xml:space="preserve"><value>選擇 ForgeCue 顯示的 Fluent 色彩主題。</value></data>
+  <data name="Theme_System" xml:space="preserve"><value>使用系統設定</value></data>
+  <data name="Theme_SystemShort" xml:space="preserve"><value>系統</value></data>
+  <data name="Theme_Light" xml:space="preserve"><value>淺色</value></data>
+  <data name="Theme_Dark" xml:space="preserve"><value>深色</value></data>
+  <data name="Theme_DarkDimmed" xml:space="preserve"><value>柔和深色</value></data>
+  <data name="Settings_Lang_Header" xml:space="preserve"><value>語言</value></data>
+  <data name="Settings_Lang_Desc" xml:space="preserve"><value>選擇 ForgeCue 的顯示語言。</value></data>
+  <data name="Lang_System" xml:space="preserve"><value>系統預設</value></data>
+  <data name="Settings_Startup_Header" xml:space="preserve"><value>登入時啟動</value></data>
+  <data name="Settings_Startup_Desc" xml:space="preserve"><value>登入 Windows 時自動啟動 ForgeCue 並最小化至系統匣。</value></data>
+  <data name="Settings_Sec_InboxSync" xml:space="preserve"><value>收件匣與同步</value></data>
+  <data name="Settings_GroupBy_Header" xml:space="preserve"><value>預設分組方式</value></data>
+  <data name="Settings_GroupBy_Desc" xml:space="preserve"><value>選擇主收件匣中通知的預設分組方式。</value></data>
+  <data name="Settings_Interval_Header" xml:space="preserve"><value>同步間隔（分鐘）</value></data>
+  <data name="Settings_Interval_Desc" xml:space="preserve"><value>輪詢週期介於 1 至 60 分鐘之間。使用條件式 ETag 標頭以盡量減少 API 配額消耗。</value></data>
+  <data name="Settings_OpenLinks_Header" xml:space="preserve"><value>開啟連結方式</value></data>
+  <data name="Settings_OpenLinks_Desc" xml:space="preserve"><value>選擇開啟通知時是否將瀏覽器帶至前景。</value></data>
+  <data name="OpenLinks_Foreground" xml:space="preserve"><value>前景</value></data>
+  <data name="OpenLinks_Background" xml:space="preserve"><value>背景</value></data>
+  <data name="Settings_SyncTriage_Header" xml:space="preserve"><value>同步與整理行為</value></data>
+  <data name="Settings_SyncTriage_Desc" xml:space="preserve"><value>分頁擷取、詳細資料擴充、僅限參與專注模式，以及自動已讀/完成規則。</value></data>
+  <data name="Settings_SyncTriage_SummaryOnOff" xml:space="preserve"><value>詳細擴充：{0} · 專注模式：{1}</value></data>
+  <data name="Settings_FetchAll_Header" xml:space="preserve"><value>擷取全部通知分頁</value></data>
+  <data name="Settings_FetchAll_Desc" xml:space="preserve"><value>在所有已註冊的服務提供者中，自動翻頁擷取第一頁之後的通知。</value></data>
+  <data name="Settings_Enrich_Header" xml:space="preserve"><value>詳細通知資料擴充</value></data>
+  <data name="Settings_Enrich_Desc" xml:space="preserve"><value>透過 GraphQL/REST 擷取中繼資料（CI 檢查、審查者、標籤與議題欄位）。</value></data>
+  <data name="Settings_Participating_Header" xml:space="preserve"><value>僅限參與項目（專注模式）</value></data>
+  <data name="Settings_Participating_Desc" xml:space="preserve"><value>僅顯示您直接參與或被提及的討論串。</value></data>
+  <data name="Settings_FetchRead_Header" xml:space="preserve"><value>包含已讀通知</value></data>
+  <data name="Settings_FetchRead_Desc" xml:space="preserve"><value>在擷取未讀項目的同時，一併擷取最近已讀的通知。</value></data>
+  <data name="Settings_MarkDoneOpen_Header" xml:space="preserve"><value>開啟時標為完成</value></data>
+  <data name="Settings_MarkDoneOpen_Desc" xml:space="preserve"><value>僅適用於具備非破壞性完成語意的服務提供者（絕不套用於 Gotify）。</value></data>
+  <data name="Settings_MarkDoneUnsub_Header" xml:space="preserve"><value>取消訂閱時標為完成</value></data>
+  <data name="Settings_MarkDoneUnsub_Desc" xml:space="preserve"><value>取消訂閱後在本機或遠端自動封存討論串。</value></data>
+  <data name="Settings_DelayState_Header" xml:space="preserve"><value>延遲移除已處理狀態</value></data>
+  <data name="Settings_DelayState_Desc" xml:space="preserve"><value>在下次同步週期前，將已處理的通知保留並顯示為已讀。</value></data>
+  <data name="Settings_WrapTitle_Header" xml:space="preserve"><value>長標題自動換行</value></data>
+  <data name="Settings_WrapTitle_Desc" xml:space="preserve"><value>完整顯示通知標題，不限制為兩行截斷。</value></data>
+  <data name="Settings_Sec_About" xml:space="preserve"><value>關於</value></data>
+  <data name="Settings_About_Header" xml:space="preserve"><value>ForgeCue for Windows 11</value></data>
+  <data name="Settings_About_Desc" xml:space="preserve"><value>由共用 Rust Core 驅動的統一開發者通知收件匣。</value></data>
+  <data name="Settings_About_CoreHeader" xml:space="preserve"><value>Rust Core C-ABI 介面契約</value></data>
+  <data name="Settings_About_CoreDesc" xml:space="preserve"><value>所有同步、功能限制與查詢語意皆於 forgecue_cabi.dll 內執行。</value></data>
+  <data name="Settings_Sec_WinNotif" xml:space="preserve"><value>Windows 通知與系統匣</value></data>
+  <data name="Settings_ShowToasts_Header" xml:space="preserve"><value>顯示 Windows 通知</value></data>
+  <data name="Settings_ShowToasts_Desc" xml:space="preserve"><value>收到新通知時傳送原生互動式 Windows 11 快顯通知。</value></data>
+  <data name="Settings_Sound_Header" xml:space="preserve"><value>通知音效</value></data>
+  <data name="Settings_Sound_Desc" xml:space="preserve"><value>收到新通知時播放提示音效。</value></data>
+  <data name="Settings_Volume_Header" xml:space="preserve"><value>音效音量</value></data>
+  <data name="Settings_TestNotif_Header" xml:space="preserve"><value>測試通知</value></data>
+  <data name="Settings_TestNotif_Desc" xml:space="preserve"><value>使用目前的音效設定傳送一則 Windows 11 範例通知。</value></data>
+  <data name="Settings_TrayCount_Header" xml:space="preserve"><value>在系統匣工具提示中顯示未讀數</value></data>
+  <data name="Settings_TrayCount_Desc" xml:space="preserve"><value>在 Windows 通知區域顯示未讀徽章摘要。</value></data>
+  <data name="Settings_TrayAppearance_Header" xml:space="preserve"><value>系統匣圖示外觀</value></data>
+  <data name="Settings_TrayAppearance_Desc" xml:space="preserve"><value>自動配合 Windows 工作列主題，或強制使用淺色/深色圖示。</value></data>
+  <data name="TrayAppearance_Auto" xml:space="preserve"><value>自動（配合工作列）</value></data>
+  <data name="Settings_HotKey_Header" xml:space="preserve"><value>全域快速鍵</value></data>
+  <data name="Settings_HotKey_Desc" xml:space="preserve"><value>從任意 Windows 應用程式切換顯示 ForgeCue。</value></data>
+  <data name="Settings_HotKeyAccel_Header" xml:space="preserve"><value>快速鍵組合</value></data>
+  <data name="Settings_HotKeyAccel_Desc" xml:space="preserve"><value>範例：Ctrl+Shift+G</value></data>
+  <data name="Settings_KeepOnBlur_Header" xml:space="preserve"><value>失去焦點時保持系統匣快顯視窗開啟</value></data>
+  <data name="Settings_KeepOnBlur_Desc" xml:space="preserve"><value>在外部點擊時防止快顯視窗自動關閉。</value></data>
+  <data name="Settings_Sec_Filters" xml:space="preserve"><value>可攜式篩選規則</value></data>
+  <data name="Settings_HideBots_Header" xml:space="preserve"><value>隱藏機器人通知</value></data>
+  <data name="Settings_HideBots_Desc" xml:space="preserve"><value>排除機器人發起的討論串，同時保留可觀測性警示與推播中繼。</value></data>
+  <data name="Settings_IncludeTokens_Header" xml:space="preserve"><value>包含篩選條件</value></data>
+  <data name="Settings_IncludeTokens_Desc" xml:space="preserve"><value>僅顯示符合這些驗證限定詞的通知（org:、repo:、title:、author:、source:、urgency:）。</value></data>
+  <data name="Settings_AddInclude_Header" xml:space="preserve"><value>新增包含條件</value></data>
+  <data name="Settings_AddInclude_Placeholder" xml:space="preserve"><value>例如 org:forgecue 或 source:sentry</value></data>
+  <data name="Settings_ActiveInclude_Header" xml:space="preserve"><value>作用中的包含條件</value></data>
+  <data name="Settings_ExcludeTokens_Header" xml:space="preserve"><value>排除篩選條件</value></data>
+  <data name="Settings_ExcludeTokens_Desc" xml:space="preserve"><value>隱藏符合下列任一驗證限定詞的通知。</value></data>
+  <data name="Settings_AddExclude_Header" xml:space="preserve"><value>新增排除條件</value></data>
+  <data name="Settings_AddExclude_Placeholder" xml:space="preserve"><value>例如 author:dependabot[bot]</value></data>
+  <data name="Settings_ActiveExclude_Header" xml:space="preserve"><value>作用中的排除條件</value></data>
+  <data name="Settings_TokensNone" xml:space="preserve"><value>尚未設定</value></data>
+  <data name="Settings_RemoveTokenTooltip" xml:space="preserve"><value>移除 {0}</value></data>
+  <data name="Settings_Sec_Accounts" xml:space="preserve"><value>已連結的帳號與來源</value></data>
+  <data name="Settings_Accounts_Empty" xml:space="preserve"><value>尚未連結任何帳號。</value></data>
+  <data name="Settings_Accounts_Summary" xml:space="preserve"><value>已連結 {0} 個來源，涵蓋 {1} 個服務提供者。</value></data>
+  <data name="Settings_Account_PrimaryTag" xml:space="preserve"><value> · 主要</value></data>
+  <data name="Settings_Account_MissingScopes" xml:space="preserve"><value>缺少權限範圍：{0}</value></data>
+  <data name="Settings_Account_IncludeBadge" xml:space="preserve"><value>計入未讀徽章計數</value></data>
+  <data name="Settings_Account_ShowNotif" xml:space="preserve"><value>顯示 Windows 通知</value></data>
+  <data name="Settings_Account_MinUrgency" xml:space="preserve"><value>最低通知緊急程度</value></data>
+  <data name="Settings_Account_Actions" xml:space="preserve"><value>帳號操作與捷徑</value></data>
+  <data name="Urgency_Any" xml:space="preserve"><value>任何緊急程度</value></data>
+  <data name="Urgency_LowPlus" xml:space="preserve"><value>低以上</value></data>
+  <data name="Urgency_NormalPlus" xml:space="preserve"><value>一般以上</value></data>
+  <data name="Urgency_HighPlus" xml:space="preserve"><value>高以上</value></data>
+  <data name="Urgency_UrgentOnly" xml:space="preserve"><value>僅限緊急</value></data>
+  <data name="Settings_Sec_Maintenance" xml:space="preserve"><value>設定與維護</value></data>
+  <data name="Settings_ConfigFile_Header" xml:space="preserve"><value>設定檔</value></data>
+  <data name="Settings_ConfigFile_Desc" xml:space="preserve"><value>跨 ForgeCue 前端共用的可攜式 JSON 設定檔。</value></data>
+  <data name="Settings_ConfigInMemory" xml:space="preserve"><value>（僅限記憶體）</value></data>
+  <data name="Settings_ConfigCheck_Header" xml:space="preserve"><value>嚴格設定檢查</value></data>
+  <data name="Settings_ConfigCheck_Desc" xml:space="preserve"><value>透過 Rust Core 驗證結構描述版本、數值範圍與篩選條件。</value></data>
+  <data name="Settings_ImportGitify_Header" xml:space="preserve"><value>匯入 Gitify config.json</value></data>
+  <data name="Settings_ImportGitify_Desc" xml:space="preserve"><value>從現有的 Gitify 設定檔匯入可攜式非敏感設定與篩選規則。</value></data>
+  <data name="Settings_Reset_Header" xml:space="preserve"><value>重設 ForgeCue</value></data>
+  <data name="Settings_Reset_Desc" xml:space="preserve"><value>提供從僅重設偏好到完全恢復原廠設定的三級重設選項。</value></data>
+  <data name="Settings_ResetSettings_Header" xml:space="preserve"><value>重設設定</value></data>
+  <data name="Settings_ResetSettings_Desc" xml:space="preserve"><value>還原預設值，同時保留帳號、語言與篩選規則。</value></data>
+  <data name="Settings_ResetConfig_Header" xml:space="preserve"><value>重設設定檔</value></data>
+  <data name="Settings_ResetConfig_Desc" xml:space="preserve"><value>將 config.json 覆寫為乾淨的原廠預設值（保留已註冊的帳號）。</value></data>
+  <data name="Settings_FullReset_Header" xml:space="preserve"><value>完全重設</value></data>
+  <data name="Settings_FullReset_Desc" xml:space="preserve"><value>永久移除所有帳號、本機水位標記、快取與設定。</value></data>
+  <data name="Settings_Msg_MetaRefreshed" xml:space="preserve"><value>已重新整理帳號中繼資料。</value></data>
+  <data name="Settings_Msg_HotKeyUpdated" xml:space="preserve"><value>已將全域快速鍵更新為 {0}。</value></data>
+  <data name="Settings_Msg_HotKeyInvalid" xml:space="preserve"><value>快速鍵組合無效。範例：Ctrl+Shift+G</value></data>
+  <data name="Settings_Msg_HotKeyRegisterFailed" xml:space="preserve"><value>快速鍵已儲存，但 Windows 無法註冊「{0}」（可能已被其他應用程式使用）。</value></data>
+  <data name="Settings_Msg_TestNotifSent" xml:space="preserve"><value>已傳送測試通知。</value></data>
+  <data name="Settings_Msg_TestNotifUnavailable" xml:space="preserve"><value>目前工作階段無法使用 Windows 通知。</value></data>
+  <data name="Settings_Msg_StartupFailed" xml:space="preserve"><value>無法更新 Windows 登入時啟動設定。</value></data>
+  <data name="Settings_Msg_TokenAdded" xml:space="preserve"><value>已新增篩選條件「{0}」。</value></data>
+  <data name="Settings_Msg_ConfigReloaded" xml:space="preserve"><value>已從磁碟重新載入設定。</value></data>
+  <data name="Settings_Msg_ConfigValid" xml:space="preserve"><value>{0} 的設定檔有效。</value></data>
+  <data name="Settings_Msg_GitifyImported" xml:space="preserve"><value>已成功匯入 Gitify 設定。</value></data>
+  <data name="Settings_Msg_GitifyImportedNotes" xml:space="preserve"><value>匯入完成，備註：{0}</value></data>
+  <data name="Settings_Msg_SettingsReset" xml:space="preserve"><value>設定已重設為預設值（已保留帳號與篩選規則）。</value></data>
+  <data name="Settings_Msg_ConfigReset" xml:space="preserve"><value>設定檔已重設為原廠預設值。</value></data>
+  <data name="Settings_Msg_FullResetDone" xml:space="preserve"><value>已清除所有帳號、快取與設定。</value></data>
+  <data name="AddAccount_Title" xml:space="preserve"><value>新增帳號或來源</value></data>
+  <data name="AddAccount_Subtitle" xml:space="preserve"><value>從 15 種內建程式碼託管平台、議題追蹤、可觀測性佇列、推播中繼與訂閱來源中選擇。</value></data>
+  <data name="AddAccount_SearchPlaceholder" xml:space="preserve"><value>搜尋 15 種服務提供者</value></data>
+  <data name="AddAccount_Step1Breadcrumb" xml:space="preserve"><value>選擇來源</value></data>
+  <data name="AddAccount_Cat_GitForges" xml:space="preserve"><value>Git 託管與程式碼審查</value></data>
+  <data name="AddAccount_Cat_IssuesCommunity" xml:space="preserve"><value>議題追蹤與開發者社群</value></data>
+  <data name="AddAccount_Cat_AlertsFeeds" xml:space="preserve"><value>警示、推播中繼與訂閱來源</value></data>
+  <data name="AddAccount_NoSearchResults" xml:space="preserve"><value>沒有符合搜尋條件的服務提供者。</value></data>
+  <data name="Auth_TokenPat" xml:space="preserve"><value>存取權杖 / PAT</value></data>
+  <data name="Auth_Basic" xml:space="preserve"><value>基本驗證</value></data>
+  <data name="Auth_Public" xml:space="preserve"><value>公開（無須驗證）</value></data>
+  <data name="Auth_TokenOrBasic" xml:space="preserve"><value>權杖 / 基本驗證</value></data>
+  <data name="Auth_DeviceFlow" xml:space="preserve"><value>OAuth 裝置流程</value></data>
+  <data name="Auth_GhCli" xml:space="preserve"><value>GitHub CLI (gh)</value></data>
+  <data name="Field_Hostname" xml:space="preserve"><value>主機名稱或 URL</value></data>
+  <data name="Field_Username" xml:space="preserve"><value>使用者名稱（選填）</value></data>
+  <data name="Field_UsernameReq" xml:space="preserve"><value>使用者名稱或電子郵件（必填）</value></data>
+  <data name="Field_UsernamePlaceholder" xml:space="preserve"><value>使用者名稱或電子郵件</value></data>
+  <data name="Field_Token" xml:space="preserve"><value>個人存取權杖 / API 金鑰</value></data>
+  <data name="Field_TokenPlaceholder" xml:space="preserve"><value>貼上權杖或 API 金鑰</value></data>
+  <data name="Field_DeviceClientId" xml:space="preserve"><value>GitHub OAuth 應用程式 Client ID</value></data>
+  <data name="Field_DeviceFullScopes" xml:space="preserve"><value>要求完整私有儲存庫權限範圍（notifications, read:user, repo）</value></data>
+  <data name="AddAccount_PublicInfo" xml:space="preserve"><value>無須憑證。ForgeCue 將直接驗證並輪詢此公開來源。</value></data>
+  <data name="AddAccount_DeviceEnterCode" xml:space="preserve"><value>請在 GitHub 輸入此代碼以授權 ForgeCue：</value></data>
+  <data name="AddAccount_DeviceWaiting" xml:space="preserve"><value>正在等待瀏覽器於 {0} 完成授權…</value></data>
+  <data name="AddAccount_DeviceCancelled" xml:space="preserve"><value>已取消裝置流程。</value></data>
+  <data name="AddAccount_DeviceNeedClientId" xml:space="preserve"><value>請輸入 GitHub OAuth 應用程式 Client ID 以啟動裝置流程。</value></data>
+  <data name="AddAccount_TokenRequired" xml:space="preserve"><value>請輸入個人存取權杖或 API 金鑰以進行連線。</value></data>
+  <data name="AddAccount_GhCliNone" xml:space="preserve"><value>找不到 {0} 已驗證的 gh CLI 帳號。</value></data>
+  <data name="AddAccount_GhCliEnvToken" xml:space="preserve"><value>環境變數權杖（{0}）</value></data>
+  <data name="AddAccount_GhCliActiveSuffix" xml:space="preserve"><value>（使用中）</value></data>
+  <data name="Semantics_DeleteRemoteWarn" xml:space="preserve"><value>在 ForgeCue 中刪除通知會永久刪除 Gotify 伺服器上的對應訊息。</value></data>
+  <data name="Semantics_LocalWatermarkInfo" xml:space="preserve"><value>已讀狀態由 ForgeCue 本機水位追蹤；當遠端有新動態時，項目會自動重新顯示。</value></data>
+  <data name="Semantics_ArchiveInboxGitHubInfo" xml:space="preserve"><value>已讀與完成狀態會直接與遠端收件匣同步。建議權限範圍：notifications, read:user, repo。</value></data>
+  <data name="Semantics_ArchiveInboxInfo" xml:space="preserve"><value>已讀與完成狀態會直接與遠端收件匣同步。</value></data>
+  <data name="Semantics_MarkReadOnlyInfo" xml:space="preserve"><value>標為已讀會與遠端服務同步；此服務提供者不支援遠端封存。</value></data>
+  <data name="ProviderSub_github" xml:space="preserve"><value>PR、議題、CI 與審查</value></data>
+  <data name="ProviderSub_gitlab" xml:space="preserve"><value>合併請求與待辦事項</value></data>
+  <data name="ProviderSub_gitea" xml:space="preserve"><value>自架 Git 與 Forgejo</value></data>
+  <data name="ProviderSub_bitbucket" xml:space="preserve"><value>雲端 PR 與提及</value></data>
+  <data name="ProviderSub_bitbucket_dc" xml:space="preserve"><value>Enterprise Server PR 收件匣</value></data>
+  <data name="ProviderSub_gitee" xml:space="preserve"><value>中國 Git 託管收件匣</value></data>
+  <data name="ProviderSub_gitcode" xml:space="preserve"><value>GitCode PR 與議題</value></data>
+  <data name="ProviderSub_huggingface" xml:space="preserve"><value>Hub PR 與討論</value></data>
+  <data name="ProviderSub_gerrit" xml:space="preserve"><value>關注清單審查</value></data>
+  <data name="ProviderSub_linear" xml:space="preserve"><value>週期、議題與提及</value></data>
+  <data name="ProviderSub_discourse" xml:space="preserve"><value>論壇主題與回覆</value></data>
+  <data name="ProviderSub_sentry" xml:space="preserve"><value>錯誤警示與解決</value></data>
+  <data name="ProviderSub_gotify" xml:space="preserve"><value>自架推播中繼</value></data>
+  <data name="ProviderSub_ntfy" xml:space="preserve"><value>主題發佈/訂閱警示</value></data>
+  <data name="ProviderSub_feed" xml:space="preserve"><value>Atom 與 RSS 發布來源</value></data>
+  <data name="Settings_Sec_Updates" xml:space="preserve"><value>更新</value></data>
+  <data name="Settings_Updates_Header" xml:space="preserve"><value>應用程式更新</value></data>
+  <data name="Settings_Updates_Desc" xml:space="preserve"><value>從 GitHub 檢查 ForgeCue 新版本並管理更新行為。</value></data>
+  <data name="Settings_UpdateChannel_Header" xml:space="preserve"><value>安裝管道</value></data>
+  <data name="Settings_UpdateChannel_Desc" xml:space="preserve"><value>ForgeCue 的安裝方式決定了是否可使用內建自動更新功能。</value></data>
+  <data name="Settings_UpdatePolicy_Header" xml:space="preserve"><value>自動更新</value></data>
+  <data name="Settings_UpdatePolicy_Desc" xml:space="preserve"><value>選擇 ForgeCue 是在啟動時檢查、靜默下載更新，或略過自動檢查。</value></data>
+  <data name="UpdatePolicy_Default" xml:space="preserve"><value>檢查並通知</value></data>
+  <data name="UpdatePolicy_Enabled" xml:space="preserve"><value>自動下載</value></data>
+  <data name="UpdatePolicy_Disabled" xml:space="preserve"><value>已停用</value></data>
+  <data name="Settings_UpdateNotify_Header" xml:space="preserve"><value>顯示更新通知</value></data>
+  <data name="Settings_UpdateNotify_Desc" xml:space="preserve"><value>當有新的 ForgeCue 版本可用或已準備好重新啟動時，顯示 Windows 通知。</value></data>
+  <data name="Action_CheckForUpdates" xml:space="preserve"><value>檢查更新</value></data>
+  <data name="Action_DownloadAndInstall" xml:space="preserve"><value>下載並安裝</value></data>
+  <data name="Action_RestartToApply" xml:space="preserve"><value>重新啟動以套用</value></data>
+  <data name="UpdateChannel_Velopack" xml:space="preserve"><value>Windows 安裝程式（Velopack）</value></data>
+  <data name="UpdateChannel_Portable" xml:space="preserve"><value>可攜式 ZIP</value></data>
+  <data name="UpdateChannel_Scoop" xml:space="preserve"><value>Scoop 套件</value></data>
+  <data name="UpdateChannel_Development" xml:space="preserve"><value>開發組建</value></data>
+  <data name="UpdateBtn_ManagedByScoop" xml:space="preserve"><value>由 Scoop 管理</value></data>
+  <data name="UpdateBtn_PortableZip" xml:space="preserve"><value>可攜式 ZIP 組建</value></data>
+  <data name="UpdateBtn_Development" xml:space="preserve"><value>開發組建</value></data>
+  <data name="UpdateStatus_Idle" xml:space="preserve"><value>版本 {0}</value></data>
+  <data name="UpdateStatus_Checking" xml:space="preserve"><value>正在檢查更新…</value></data>
+  <data name="UpdateStatus_UpToDate" xml:space="preserve"><value>目前已是最新版本（v{0}）。</value></data>
+  <data name="UpdateStatus_Available" xml:space="preserve"><value>有可用的 ForgeCue v{0}。</value></data>
+  <data name="UpdateStatus_Downloading" xml:space="preserve"><value>正在下載 v{0}… {1}%</value></data>
+  <data name="UpdateStatus_ReadyToRestart" xml:space="preserve"><value>ForgeCue v{0} 已準備就緒，請重新啟動以套用。</value></data>
+  <data name="UpdateStatus_Error" xml:space="preserve"><value>檢查更新失敗：{0}</value></data>
+  <data name="UpdateStatus_UnsupportedScoop" xml:space="preserve"><value>更新由 Scoop 管理。請執行「scoop update forgecue」進行升級。</value></data>
+  <data name="UpdateStatus_UnsupportedPortable" xml:space="preserve"><value>可攜式 ZIP 組建已停用內建自動更新。請從 GitHub 下載新版本。</value></data>
+  <data name="UpdateStatus_UnsupportedDev" xml:space="preserve"><value>開發組建已停用內建自動更新。</value></data>
+  <data name="Toast_UpdateAvailableTitle" xml:space="preserve"><value>有可用的 ForgeCue v{0}</value></data>
+  <data name="Toast_UpdateAvailableBody" xml:space="preserve"><value>開啟設定以下載並安裝最新版本。</value></data>
+  <data name="Toast_UpdateReadyTitle" xml:space="preserve"><value>ForgeCue v{0} 已準備好安裝</value></data>
+  <data name="Toast_UpdateReadyBody" xml:space="preserve"><value>開啟設定並重新啟動 ForgeCue 以完成更新。</value></data>
+  <data name="Settings_About_VersionFormat" xml:space="preserve"><value>版本 {0}</value></data>
+</root>

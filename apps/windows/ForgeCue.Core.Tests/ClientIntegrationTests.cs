@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using System.Xml.Linq;
 using ForgeCue.Core;
 using Xunit;
 
@@ -36,6 +38,124 @@ public sealed class ClientIntegrationTests
         }
 
         Assert.Equal(baseline, ForgeCueClient.ActiveEngineCount);
+    }
+
+    [Fact]
+    public void Localization_SupportedLanguages_And_ResolveLanguage()
+    {
+        IReadOnlyList<CabiLanguageDescriptor> languages = ForgeCueClient.SupportedLanguages;
+        Assert.Equal(12, languages.Count);
+
+        string[] expectedCodes =
+        [
+            "en", "zh-Hans", "zh-Hant", "ja", "ko", "de",
+            "fr", "es", "pt-BR", "ru", "it", "pl",
+        ];
+        string[] expectedWindowsTags =
+        [
+            "en-US", "zh-Hans", "zh-Hant", "ja-JP", "ko-KR", "de-DE",
+            "fr-FR", "es-ES", "pt-BR", "ru-RU", "it-IT", "pl-PL",
+        ];
+
+        Assert.Equal(expectedCodes, languages.Select(l => l.Code).ToArray());
+        Assert.Equal(expectedWindowsTags, languages.Select(l => l.WindowsTag).ToArray());
+
+        foreach (CabiLanguageDescriptor lang in languages)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(lang.NativeName));
+            Assert.False(string.IsNullOrWhiteSpace(lang.EnglishName));
+            Assert.False(string.IsNullOrWhiteSpace(lang.PosixLocale));
+            Assert.False(lang.IsRtl);
+        }
+
+        CabiLanguageDescriptor ptBr = Assert.Single(languages, l => l.Code == "pt-BR");
+        Assert.Equal("Português (Brasil)", ptBr.NativeName);
+        Assert.Equal("pt_BR", ptBr.PosixLocale);
+
+        // Explicit preferences (including regional & POSIX tags)
+        Assert.Equal("zh-Hant", ForgeCueClient.ResolveLanguage("zh-TW"));
+        Assert.Equal("zh-Hant", ForgeCueClient.ResolveLanguage("zh_HK.UTF-8"));
+        Assert.Equal("zh-Hans", ForgeCueClient.ResolveLanguage("zh-CN"));
+        Assert.Equal("pt-BR", ForgeCueClient.ResolveLanguage("pt-PT"));
+        Assert.Equal("ru", ForgeCueClient.ResolveLanguage("ru_RU.UTF-8"));
+        Assert.Equal("ja", ForgeCueClient.ResolveLanguage("ja-JP", ["de-DE"]));
+        Assert.Equal("pl", ForgeCueClient.ResolveLanguage("pl-PL"));
+
+        // System-default resolution with ordered OS fallback locales
+        Assert.Equal("zh-Hant", ForgeCueClient.ResolveLanguage(null, ["zh-TW", "en-US"]));
+        Assert.Equal("pt-BR", ForgeCueClient.ResolveLanguage("system", ["pt-PT"]));
+        Assert.Equal("ru", ForgeCueClient.ResolveLanguage("", ["ru_RU.UTF-8"]));
+        Assert.Equal("de", ForgeCueClient.ResolveLanguage(null, ["sv-SE", "de-AT"]));
+        Assert.Equal("en", ForgeCueClient.ResolveLanguage(null, ["sv-SE"]));
+        Assert.Equal("en", ForgeCueClient.ResolveLanguage(null));
+
+        // Every WindowsTag returned by Core must resolve to a valid .NET CultureInfo and matching .resw catalog
+        DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
+        string? stringsRoot = null;
+        while (dir is not null)
+        {
+            string candidate = Path.Combine(dir.FullName, "ForgeCue.App", "Strings");
+            if (Directory.Exists(candidate))
+            {
+                stringsRoot = candidate;
+                break;
+            }
+            dir = dir.Parent;
+        }
+
+        Assert.NotNull(stringsRoot);
+        var sampleTime = new DateTime(2026, 12, 26, 15, 46, 0);
+
+        Dictionary<string, string> enEntries = LoadReswEntries(Path.Combine(stringsRoot!, "en-US", "Resources.resw"));
+        Assert.DoesNotContain("Settings_About_Version", enEntries.Keys);
+        Assert.Contains("Settings_About_VersionFormat", enEntries.Keys);
+        Assert.Contains("Date_ShortFormat", enEntries.Keys);
+        Assert.Contains("Date_FullFormat", enEntries.Keys);
+
+        foreach (CabiLanguageDescriptor lang in languages)
+        {
+            CultureInfo culture = CultureInfo.GetCultureInfo(lang.WindowsTag);
+            Assert.NotNull(culture);
+
+            string reswPath = Path.Combine(stringsRoot!, lang.WindowsTag, "Resources.resw");
+            Assert.True(File.Exists(reswPath), $"Missing MRT Core resource file: {reswPath}");
+
+            Dictionary<string, string> entries = LoadReswEntries(reswPath);
+            Assert.Equal(enEntries.Count, entries.Count);
+
+            foreach (string key in enEntries.Keys)
+            {
+                Assert.True(entries.TryGetValue(key, out string? value) && !string.IsNullOrWhiteSpace(value),
+                    $"Missing or empty key '{key}' in {lang.WindowsTag}/Resources.resw");
+
+                if (value.Contains("{0}", StringComparison.Ordinal))
+                {
+                    string formatted = string.Format(culture, value, "alpha", "beta", "gamma");
+                    Assert.False(string.IsNullOrWhiteSpace(formatted));
+                }
+            }
+
+            string shortDate = sampleTime.ToString(entries["Date_ShortFormat"], culture);
+            string fullDate = sampleTime.ToString(entries["Date_FullFormat"], culture);
+            Assert.False(string.IsNullOrWhiteSpace(shortDate));
+            Assert.False(string.IsNullOrWhiteSpace(fullDate));
+        }
+    }
+
+    private static Dictionary<string, string> LoadReswEntries(string path)
+    {
+        XDocument doc = XDocument.Load(path);
+        Assert.NotNull(doc.Root);
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (XElement data in doc.Root!.Elements("data"))
+        {
+            string? name = data.Attribute("name")?.Value;
+            string? val = data.Element("value")?.Value;
+            Assert.False(string.IsNullOrEmpty(name));
+            Assert.NotNull(val);
+            Assert.True(map.TryAdd(name!, val!), $"Duplicate key '{name}' in {path}");
+        }
+        return map;
     }
 
     [Fact]
