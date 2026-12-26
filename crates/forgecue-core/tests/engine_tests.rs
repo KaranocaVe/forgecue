@@ -2461,3 +2461,1019 @@ async fn mark_as_done_reconciles_remote_deletion_despite_late_cancellation() {
     );
     engine.shutdown().await.expect("shutdown");
 }
+
+#[tokio::test]
+async fn regression_scheduler_wakes_immediately_after_offline_and_sleep_and_cancels_on_shutdown() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    use async_trait::async_trait;
+    use forgecue_adapters::{
+        AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
+        ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
+    };
+    use forgecue_models::{
+        Account, AuthenticatedUser, ContainerKind, CoreError, Notification, NotificationReason,
+        PlatformKind, Repository, RepositoryOwner, Subject, SubjectType, UserType,
+    };
+    use forgecue_platform::NetworkMonitor;
+    use tokio::sync::Notify;
+
+    struct SchedulerProbeAdapter {
+        list_calls: AtomicUsize,
+        block_next_sync: AtomicBool,
+        sync_started: Notify,
+        sync_done: Notify,
+    }
+
+    #[async_trait]
+    impl ForgeAdapter for SchedulerProbeAdapter {
+        fn forge_kind(&self) -> ForgeKind {
+            ForgeKind::GitHub
+        }
+        fn validate_hostname(&self, h: &str) -> Result<String, CoreError> {
+            Ok(h.trim().to_string())
+        }
+        fn validate_token(&self, _: &str) -> Result<(), CoreError> {
+            Ok(())
+        }
+        async fn fetch_authenticated_user(
+            &self,
+            _: &AuthVerifyRequest,
+            _: &CancellationToken,
+        ) -> Result<AuthenticatedAccountInfo, CoreError> {
+            Ok(AuthenticatedAccountInfo {
+                user: AuthenticatedUser {
+                    id: "u-sched".to_string(),
+                    login: "sched".to_string(),
+                    name: None,
+                    avatar_url: None,
+                },
+                platform: PlatformKind::GitHubCloud,
+                version: None,
+                scopes: vec!["notifications".to_string()],
+                resolved_cli_identity: None,
+            })
+        }
+        async fn list_notifications(
+            &self,
+            account: &Account,
+            _: &ResolvedAuth,
+            _: &ListNotificationsOptions,
+            cancel: &CancellationToken,
+        ) -> Result<ListNotificationsOutcome, CoreError> {
+            self.list_calls.fetch_add(1, Ordering::SeqCst);
+            self.sync_started.notify_waiters();
+            if self.block_next_sync.load(Ordering::SeqCst) {
+                tokio::select! {
+                    () = cancel.cancelled() => return Err(CoreError::cancelled()),
+                    () = tokio::time::sleep(Duration::from_secs(10)) => {}
+                }
+            }
+            self.sync_done.notify_waiters();
+            Ok(ListNotificationsOutcome::Fetched {
+                notifications: vec![Notification {
+                    id: "n-1".to_string(),
+                    account_id: account.id.clone(),
+                    forge: ForgeKind::GitHub,
+                    unread: true,
+                    updated_at: Utc::now(),
+                    reason: NotificationReason::Mention,
+                    subject: Subject::base("Ping", SubjectType::Issue, None, None),
+                    repository: Repository {
+                        name: "repo".to_string(),
+                        full_name: "org/repo".to_string(),
+                        html_url: Url::parse("https://github.com/org/repo").expect("url"),
+                        owner: RepositoryOwner {
+                            login: "org".to_string(),
+                            avatar_url: None,
+                            user_type: UserType::Organization,
+                        },
+                        kind: ContainerKind::Repository,
+                    },
+                    order: 0,
+                    forge_metadata: None,
+                }],
+                etag: Some("\"e-sched\"".to_string()),
+                last_modified: None,
+                poll_interval_secs: None,
+                rate_limit_reset_at: None,
+                sso_required: false,
+            })
+        }
+        async fn mark_as_read(
+            &self,
+            _: &Account,
+            _: &ResolvedAuth,
+            ids: &[String],
+            _: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            ActionOutcome::all_ok(ids)
+        }
+        async fn mark_as_done(
+            &self,
+            _: &Account,
+            _: &ResolvedAuth,
+            ids: &[String],
+            _: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            ActionOutcome::all_ok(ids)
+        }
+        async fn unsubscribe(
+            &self,
+            _: &Account,
+            _: &ResolvedAuth,
+            _: &str,
+            _: &CancellationToken,
+        ) -> Result<(), CoreError> {
+            Ok(())
+        }
+        async fn resolve_notification_url(
+            &self,
+            _: &Account,
+            _: &ResolvedAuth,
+            n: &Notification,
+            _: UrlResolveIntent,
+            _: &CancellationToken,
+        ) -> Result<Url, CoreError> {
+            Ok(n.default_web_url())
+        }
+        fn account_web_urls(&self, _: &Account) -> AccountWebUrls {
+            AccountWebUrls::default()
+        }
+    }
+
+    async fn wait_for_calls(adapter: &SchedulerProbeAdapter, expected: usize) {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        while adapter.list_calls.load(Ordering::SeqCst) < expected {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "timed out waiting for {expected} sync calls (got {})",
+                adapter.list_calls.load(Ordering::SeqCst)
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    async fn wait_until_recovered(engine: &CoreEngine) {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        while engine.snapshot().is_recovering {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "is_recovering stayed stuck true after reconnect/wake"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    let tmp = TempDir::new().expect("tmp");
+    let net = Arc::new(AtomicNetworkMonitor::new(true));
+    let adapter = Arc::new(SchedulerProbeAdapter {
+        list_calls: AtomicUsize::new(0),
+        block_next_sync: AtomicBool::new(false),
+        sync_started: Notify::new(),
+        sync_done: Notify::new(),
+    });
+    let mut reg = AdapterRegistry::new();
+    reg.register(adapter.clone());
+
+    let mut opts = CoreEngineOptions::with_paths(AppPaths::in_directory(tmp.path()));
+    opts.in_memory_storage = true;
+    opts.in_memory_config = true;
+    opts.credential_store = Some(Arc::new(InMemoryCredentialStore::new()));
+    opts.network_monitor = Some(net.clone());
+    opts.registry = Some(reg);
+    opts.enable_background_scheduler = true;
+
+    let engine = CoreEngine::build(opts).expect("build");
+    engine.start().await.expect("start");
+
+    engine
+        .add_account_pat(
+            ForgeKind::GitHub,
+            "github.com",
+            SecretString::from("tok".to_string()),
+            None,
+            None,
+        )
+        .await
+        .expect("add");
+    wait_for_calls(&adapter, 1).await;
+
+    // 1. Offline -> scheduler parks in offline branch -> online MUST sync immediately (not wait 60s)
+    //    and clear `is_recovering`.
+    engine.notify_network_change(false);
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    engine.notify_network_change(true);
+    wait_for_calls(&adapter, 2).await;
+    wait_until_recovered(&engine).await;
+
+    // 2. Sleep -> scheduler parks in paused branch -> wake MUST sync immediately and clear `is_recovering`.
+    engine.notify_system_sleep();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    engine.notify_system_wake();
+    wait_for_calls(&adapter, 3).await;
+    wait_until_recovered(&engine).await;
+
+    // 3. Direct network monitor watcher transition offline -> online MUST also wake & sync immediately.
+    net.set_online(false);
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    net.set_online(true);
+    wait_for_calls(&adapter, 4).await;
+    wait_until_recovered(&engine).await;
+
+    // 4. In-flight scheduled sync cancels promptly on shutdown (does not block for 10s).
+    adapter.block_next_sync.store(true, Ordering::SeqCst);
+    let started = adapter.sync_started.notified();
+    engine.notify_network_change(false);
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    engine.notify_network_change(true);
+    tokio::time::timeout(Duration::from_secs(2), started)
+        .await
+        .expect("scheduled sync started");
+
+    let start_shutdown = tokio::time::Instant::now();
+    engine.shutdown().await.expect("shutdown");
+    assert!(
+        start_shutdown.elapsed() < Duration::from_secs(2),
+        "shutdown must cancel in-flight scheduled sync promptly, took {:?}",
+        start_shutdown.elapsed()
+    );
+}
+
+#[tokio::test]
+async fn regression_config_changes_avoid_spurious_syncs_and_focus_forces_reenrichment() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    use async_trait::async_trait;
+    use forgecue_adapters::{
+        AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
+        ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
+    };
+    use forgecue_models::{
+        Account, AuthenticatedUser, ContainerKind, CoreError, Language, Notification,
+        NotificationReason, PlatformKind, Repository, RepositoryOwner, Subject, SubjectType, Theme,
+        UserType,
+    };
+
+    struct EtagEnrichAdapter {
+        list_calls: AtomicUsize,
+        forced_list_calls: AtomicUsize,
+        enrich_calls: AtomicUsize,
+        return_304_when_etag: AtomicBool,
+    }
+
+    #[async_trait]
+    impl ForgeAdapter for EtagEnrichAdapter {
+        fn forge_kind(&self) -> ForgeKind {
+            ForgeKind::GitHub
+        }
+        fn validate_hostname(&self, h: &str) -> Result<String, CoreError> {
+            Ok(h.trim().to_string())
+        }
+        fn validate_token(&self, _: &str) -> Result<(), CoreError> {
+            Ok(())
+        }
+        async fn fetch_authenticated_user(
+            &self,
+            _: &AuthVerifyRequest,
+            _: &CancellationToken,
+        ) -> Result<AuthenticatedAccountInfo, CoreError> {
+            Ok(AuthenticatedAccountInfo {
+                user: AuthenticatedUser {
+                    id: "u-cfg".to_string(),
+                    login: "cfguser".to_string(),
+                    name: None,
+                    avatar_url: None,
+                },
+                platform: PlatformKind::GitHubCloud,
+                version: None,
+                scopes: vec!["notifications".to_string()],
+                resolved_cli_identity: None,
+            })
+        }
+        async fn list_notifications(
+            &self,
+            account: &Account,
+            _: &ResolvedAuth,
+            opts: &ListNotificationsOptions,
+            _: &CancellationToken,
+        ) -> Result<ListNotificationsOutcome, CoreError> {
+            self.list_calls.fetch_add(1, Ordering::SeqCst);
+            if opts.if_none_match.is_none() {
+                self.forced_list_calls.fetch_add(1, Ordering::SeqCst);
+            }
+            if self.return_304_when_etag.load(Ordering::SeqCst) && opts.if_none_match.is_some() {
+                return Ok(ListNotificationsOutcome::NotModified {
+                    etag: opts.if_none_match.clone(),
+                    last_modified: None,
+                    poll_interval_secs: None,
+                    rate_limit_reset_at: None,
+                });
+            }
+            Ok(ListNotificationsOutcome::Fetched {
+                notifications: vec![Notification {
+                    id: "n-1".to_string(),
+                    account_id: account.id.clone(),
+                    forge: ForgeKind::GitHub,
+                    unread: true,
+                    updated_at: chrono::DateTime::parse_from_rfc3339("2026-12-25T10:00:00Z")
+                        .expect("ts")
+                        .with_timezone(&Utc),
+                    reason: NotificationReason::Mention,
+                    subject: Subject::base("Hello", SubjectType::Issue, None, None),
+                    repository: Repository {
+                        name: "repo".to_string(),
+                        full_name: "org/repo".to_string(),
+                        html_url: Url::parse("https://github.com/org/repo").expect("url"),
+                        owner: RepositoryOwner {
+                            login: "org".to_string(),
+                            avatar_url: None,
+                            user_type: UserType::Organization,
+                        },
+                        kind: ContainerKind::Repository,
+                    },
+                    order: 0,
+                    forge_metadata: None,
+                }],
+                etag: Some("\"etag-v1\"".to_string()),
+                last_modified: None,
+                poll_interval_secs: None,
+                rate_limit_reset_at: None,
+                sso_required: false,
+            })
+        }
+        async fn enrich_notifications(
+            &self,
+            _: &Account,
+            _: &ResolvedAuth,
+            mut notifications: Vec<Notification>,
+            _: &CancellationToken,
+        ) -> Result<Vec<Notification>, CoreError> {
+            self.enrich_calls.fetch_add(1, Ordering::SeqCst);
+            for n in &mut notifications {
+                n.subject.enriched = true;
+                n.subject.number = Some(42);
+            }
+            Ok(notifications)
+        }
+        async fn mark_as_read(
+            &self,
+            _: &Account,
+            _: &ResolvedAuth,
+            ids: &[String],
+            _: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            ActionOutcome::all_ok(ids)
+        }
+        async fn mark_as_done(
+            &self,
+            _: &Account,
+            _: &ResolvedAuth,
+            ids: &[String],
+            _: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            ActionOutcome::all_ok(ids)
+        }
+        async fn unsubscribe(
+            &self,
+            _: &Account,
+            _: &ResolvedAuth,
+            _: &str,
+            _: &CancellationToken,
+        ) -> Result<(), CoreError> {
+            Ok(())
+        }
+        async fn resolve_notification_url(
+            &self,
+            _: &Account,
+            _: &ResolvedAuth,
+            n: &Notification,
+            _: UrlResolveIntent,
+            _: &CancellationToken,
+        ) -> Result<Url, CoreError> {
+            Ok(n.default_web_url())
+        }
+        fn account_web_urls(&self, _: &Account) -> AccountWebUrls {
+            AccountWebUrls::default()
+        }
+    }
+
+    async fn wait_for(counter: &AtomicUsize, expected: usize) {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        while counter.load(Ordering::SeqCst) < expected {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "timed out waiting for {expected} (got {})",
+                counter.load(Ordering::SeqCst)
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    let tmp = TempDir::new().expect("tmp");
+    let clock = Arc::new(MockClock::new(
+        chrono::DateTime::parse_from_rfc3339("2026-12-25T12:00:00Z")
+            .expect("ts")
+            .with_timezone(&Utc),
+    ));
+    let adapter = Arc::new(EtagEnrichAdapter {
+        list_calls: AtomicUsize::new(0),
+        forced_list_calls: AtomicUsize::new(0),
+        enrich_calls: AtomicUsize::new(0),
+        return_304_when_etag: AtomicBool::new(true),
+    });
+    let mut reg = AdapterRegistry::new();
+    reg.register(adapter.clone());
+
+    let mut opts = CoreEngineOptions::with_paths(AppPaths::in_directory(tmp.path()));
+    opts.in_memory_storage = true;
+    opts.in_memory_config = true;
+    opts.credential_store = Some(Arc::new(InMemoryCredentialStore::new()));
+    opts.clock = Some(clock.clone());
+    opts.registry = Some(reg);
+    opts.enable_background_scheduler = true;
+
+    let engine = CoreEngine::build(opts).expect("build");
+    engine.start().await.expect("start");
+    engine
+        .add_account_pat(
+            ForgeKind::GitHub,
+            "github.com",
+            SecretString::from("tok".to_string()),
+            None,
+            None,
+        )
+        .await
+        .expect("add");
+    wait_for(&adapter.list_calls, 1).await;
+    wait_for(&adapter.enrich_calls, 1).await;
+
+    // Bug 2: UI, platform, filter, and interval-only changes MUST NOT trigger any immediate HTTP sync!
+    engine
+        .modify_config(|c| {
+            c.ui.language = Some(Language::ZhHans);
+            c.ui.theme = Theme::Dark;
+            c.ui.wrap_notification_title = true;
+            c.platform.notification_volume = 75;
+            c.platform.show_notifications_count_in_tray = false;
+            c.filters.hide_bots = true;
+        })
+        .expect("ui/platform update");
+    engine
+        .modify_config(|c| {
+            c.settings.fetch_interval_ms = 120_000;
+        })
+        .expect("interval update");
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    assert_eq!(
+        adapter.list_calls.load(Ordering::SeqCst),
+        1,
+        "UI/platform/filter/interval config updates must not trigger HTTP sync"
+    );
+
+    // Bug 4a: First window focus immediately after launch MUST NOT nuke fresh enrichment cache!
+    assert!(
+        !engine.notify_window_focused().await.expect("focus 1"),
+        "initial focus within fetch_interval_ms must be throttled"
+    );
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(adapter.list_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(adapter.enrich_calls.load(Ordering::SeqCst), 1);
+
+    // Bug 4b: After advancing past fetch_interval_ms (120s), focus with detailed_notifications=true
+    // clears enrichment cache AND triggers SyncForceOnce so ETag 304 is bypassed and enrichment reruns!
+    clock.advance_std(Duration::from_secs(120));
+    assert!(
+        engine.notify_window_focused().await.expect("focus 2"),
+        "focus after interval must invalidate enrichment cache"
+    );
+    wait_for(&adapter.list_calls, 2).await;
+    wait_for(&adapter.enrich_calls, 2).await;
+    assert_eq!(
+        adapter.forced_list_calls.load(Ordering::SeqCst),
+        2,
+        "window focus refresh must bypass ETag 304 once to actually re-enrich"
+    );
+
+    // Bug 4c: With detailed_notifications=false, window focus is a no-op even after interval elapses.
+    engine
+        .modify_config(|c| {
+            c.settings.detailed_notifications = false;
+        })
+        .expect("disable detailed");
+    wait_for(&adapter.list_calls, 3).await;
+    clock.advance_std(Duration::from_secs(120));
+    assert!(
+        !engine
+            .notify_window_focused()
+            .await
+            .expect("focus detailed off"),
+        "window focus must skip invalidation when detailed_notifications=false"
+    );
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(adapter.list_calls.load(Ordering::SeqCst), 3);
+
+    // Bug 2b: Re-enabling detailed_notifications (false -> true) triggers SyncForceOnce bypassing 304.
+    engine
+        .modify_config(|c| {
+            c.settings.detailed_notifications = true;
+        })
+        .expect("re-enable detailed");
+    wait_for(&adapter.list_calls, 4).await;
+    assert!(
+        adapter.forced_list_calls.load(Ordering::SeqCst) >= 3,
+        "toggling detailed_notifications false->true must force-bypass stale 304 checkpoint"
+    );
+
+    engine.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
+async fn regression_server_owned_delayed_rows_settle_on_304_with_inflight_mutation_guard() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use async_trait::async_trait;
+    use forgecue_adapters::{
+        AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
+        ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
+    };
+    use forgecue_models::{
+        Account, AuthenticatedUser, ContainerKind, CoreError, Notification, NotificationReason,
+        PlatformKind, ReadStateOwnership, Repository, RepositoryOwner, Subject, SubjectType,
+        UserType,
+    };
+    use tokio::sync::Notify;
+
+    struct ServerDelayed304Adapter {
+        not_modified: AtomicBool,
+        pause_next: AtomicBool,
+        entered: Notify,
+        release: Notify,
+    }
+
+    #[async_trait]
+    impl ForgeAdapter for ServerDelayed304Adapter {
+        fn forge_kind(&self) -> ForgeKind {
+            ForgeKind::GitHub
+        }
+        fn validate_hostname(&self, h: &str) -> Result<String, CoreError> {
+            Ok(h.trim().to_string())
+        }
+        fn validate_token(&self, _: &str) -> Result<(), CoreError> {
+            Ok(())
+        }
+        async fn fetch_authenticated_user(
+            &self,
+            _: &AuthVerifyRequest,
+            _: &CancellationToken,
+        ) -> Result<AuthenticatedAccountInfo, CoreError> {
+            Ok(AuthenticatedAccountInfo {
+                user: AuthenticatedUser {
+                    id: "u-304".to_string(),
+                    login: "srv".to_string(),
+                    name: None,
+                    avatar_url: None,
+                },
+                platform: PlatformKind::GitHubCloud,
+                version: None,
+                scopes: vec!["notifications".to_string()],
+                resolved_cli_identity: None,
+            })
+        }
+        async fn list_notifications(
+            &self,
+            account: &Account,
+            _: &ResolvedAuth,
+            opts: &ListNotificationsOptions,
+            _: &CancellationToken,
+        ) -> Result<ListNotificationsOutcome, CoreError> {
+            if self.not_modified.load(Ordering::SeqCst) {
+                if self.pause_next.swap(false, Ordering::SeqCst) {
+                    self.entered.notify_one();
+                    self.release.notified().await;
+                }
+                return Ok(ListNotificationsOutcome::NotModified {
+                    etag: opts.if_none_match.clone(),
+                    last_modified: None,
+                    poll_interval_secs: None,
+                    rate_limit_reset_at: None,
+                });
+            }
+            let mk = |id: &str| Notification {
+                id: id.to_string(),
+                account_id: account.id.clone(),
+                forge: ForgeKind::GitHub,
+                unread: true,
+                updated_at: Utc::now(),
+                reason: NotificationReason::Mention,
+                subject: Subject::base(format!("Item {id}"), SubjectType::Issue, None, None),
+                repository: Repository {
+                    name: "repo".to_string(),
+                    full_name: "org/repo".to_string(),
+                    html_url: Url::parse("https://github.com/org/repo").expect("url"),
+                    owner: RepositoryOwner {
+                        login: "org".to_string(),
+                        avatar_url: None,
+                        user_type: UserType::Organization,
+                    },
+                    kind: ContainerKind::Repository,
+                },
+                order: 0,
+                forge_metadata: None,
+            };
+            Ok(ListNotificationsOutcome::Fetched {
+                notifications: vec![mk("n1"), mk("n2")],
+                etag: Some("\"etag-srv\"".to_string()),
+                last_modified: None,
+                poll_interval_secs: None,
+                rate_limit_reset_at: None,
+                sso_required: false,
+            })
+        }
+        async fn mark_as_read(
+            &self,
+            _: &Account,
+            _: &ResolvedAuth,
+            ids: &[String],
+            _: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            ActionOutcome::all_ok(ids)
+        }
+        async fn mark_as_done(
+            &self,
+            _: &Account,
+            _: &ResolvedAuth,
+            ids: &[String],
+            _: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            ActionOutcome::all_ok(ids)
+        }
+        async fn unsubscribe(
+            &self,
+            _: &Account,
+            _: &ResolvedAuth,
+            _: &str,
+            _: &CancellationToken,
+        ) -> Result<(), CoreError> {
+            Ok(())
+        }
+        async fn resolve_notification_url(
+            &self,
+            _: &Account,
+            _: &ResolvedAuth,
+            n: &Notification,
+            _: UrlResolveIntent,
+            _: &CancellationToken,
+        ) -> Result<Url, CoreError> {
+            Ok(n.default_web_url())
+        }
+        fn account_web_urls(&self, _: &Account) -> AccountWebUrls {
+            AccountWebUrls::default()
+        }
+    }
+
+    let tmp = TempDir::new().expect("tmp");
+    let creds = Arc::new(InMemoryCredentialStore::new());
+    let adapter = Arc::new(ServerDelayed304Adapter {
+        not_modified: AtomicBool::new(false),
+        pause_next: AtomicBool::new(false),
+        entered: Notify::new(),
+        release: Notify::new(),
+    });
+    let mut reg = AdapterRegistry::new();
+    reg.register(adapter.clone());
+
+    let mut opts = CoreEngineOptions::with_paths(AppPaths::in_directory(tmp.path()));
+    opts.credential_store = Some(creds.clone());
+    opts.registry = Some(reg);
+    opts.enable_background_scheduler = false;
+    let engine = CoreEngine::build(opts).expect("build");
+    engine.start().await.expect("start");
+    engine
+        .modify_config(|c| {
+            c.settings.delay_notification_state = true;
+            c.settings.fetch_read_notifications = false;
+            c.settings.detailed_notifications = false;
+        })
+        .expect("cfg");
+
+    let acct = engine
+        .add_account_pat(
+            ForgeKind::GitHub,
+            "github.com",
+            SecretString::from("tok".to_string()),
+            None,
+            None,
+        )
+        .await
+        .expect("add");
+    assert_eq!(
+        acct.capabilities().read_state_ownership,
+        ReadStateOwnership::Server
+    );
+
+    let snap1 = engine.sync_all(false, None).await.expect("sync 1");
+    assert_eq!(snap1.total_count, 2);
+
+    // Mark n1 read before 304 -> stays visible with unread=false while delayed.
+    engine
+        .mark_as_read(&acct.id, &["n1".to_string()], None)
+        .await
+        .expect("read n1");
+    assert_eq!(engine.snapshot().total_count, 2);
+    assert_eq!(engine.snapshot().unread_count, 1);
+
+    // Next sync returns 304; pause mid-flight so we mark n2 read WHILE 304 is in flight!
+    adapter.not_modified.store(true, Ordering::SeqCst);
+    adapter.pause_next.store(true, Ordering::SeqCst);
+    let entered = adapter.entered.notified();
+    let eng_clone = Arc::clone(&engine);
+    let sync_task = tokio::spawn(async move { eng_clone.sync_all(false, None).await });
+    tokio::time::timeout(Duration::from_secs(2), entered)
+        .await
+        .expect("304 entered");
+
+    engine
+        .mark_as_read(&acct.id, &["n2".to_string()], None)
+        .await
+        .expect("read n2 mid-304");
+    adapter.release.notify_one();
+
+    let snap_304_a = sync_task.await.expect("join").expect("304 a");
+    // n1 settled & pruned; n2 (actioned during in-flight 304) preserved!
+    assert_eq!(snap_304_a.total_count, 1);
+    assert_eq!(snap_304_a.unread_count, 0);
+    assert_eq!(
+        snap_304_a.account_notifications[0].notifications[0].id,
+        "n2"
+    );
+
+    // Next 304 sync settles n2 too and persists pruning to SQLite.
+    let snap_304_b = engine.sync_all(false, None).await.expect("304 b");
+    assert_eq!(snap_304_b.total_count, 0);
+    assert_eq!(snap_304_b.unread_count, 0);
+    engine.shutdown().await.expect("shutdown");
+
+    // Verify SQLite persistence survived restart.
+    let mut opts2 = CoreEngineOptions::with_paths(AppPaths::in_directory(tmp.path()));
+    opts2.credential_store = Some(creds);
+    opts2.enable_background_scheduler = false;
+    let engine2 = CoreEngine::build(opts2).expect("restart");
+    assert_eq!(
+        engine2.snapshot().total_count,
+        0,
+        "pruned delayed rows must be persisted in SQLite across restart"
+    );
+    engine2.shutdown().await.expect("shutdown2");
+}
+
+#[tokio::test]
+async fn regression_widening_scope_and_sidebar_category_counts_end_to_end() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use async_trait::async_trait;
+    use forgecue_adapters::{
+        AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
+        ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
+    };
+    use forgecue_models::{
+        Account, AuthenticatedUser, ContainerKind, CoreError, InboxCategory, Notification,
+        NotificationReason, NotificationUser, PlatformKind, Repository, RepositoryOwner, Subject,
+        SubjectType, UserType, UserTypeFilter,
+    };
+
+    struct ScopeAndFilterAdapter {
+        include_historical: AtomicBool,
+    }
+
+    #[async_trait]
+    impl ForgeAdapter for ScopeAndFilterAdapter {
+        fn forge_kind(&self) -> ForgeKind {
+            ForgeKind::GitHub
+        }
+        fn validate_hostname(&self, h: &str) -> Result<String, CoreError> {
+            Ok(h.trim().to_string())
+        }
+        fn validate_token(&self, _: &str) -> Result<(), CoreError> {
+            Ok(())
+        }
+        async fn fetch_authenticated_user(
+            &self,
+            req: &AuthVerifyRequest,
+            _: &CancellationToken,
+        ) -> Result<AuthenticatedAccountInfo, CoreError> {
+            Ok(AuthenticatedAccountInfo {
+                user: AuthenticatedUser {
+                    id: req.hostname.clone(),
+                    login: req.hostname.clone(),
+                    name: None,
+                    avatar_url: None,
+                },
+                platform: PlatformKind::GitHubCloud,
+                version: None,
+                scopes: vec!["notifications".to_string()],
+                resolved_cli_identity: None,
+            })
+        }
+        async fn list_notifications(
+            &self,
+            account: &Account,
+            _: &ResolvedAuth,
+            opts: &ListNotificationsOptions,
+            _: &CancellationToken,
+        ) -> Result<ListNotificationsOutcome, CoreError> {
+            let mk = |id: &str, reason: NotificationReason, is_bot: bool| {
+                let mut subject =
+                    Subject::base(format!("Item {id}"), SubjectType::PullRequest, None, None);
+                subject.author = Some(NotificationUser {
+                    login: if is_bot {
+                        "bot[bot]".to_string()
+                    } else {
+                        "alice".to_string()
+                    },
+                    name: None,
+                    avatar_url: None,
+                    html_url: None,
+                    user_type: if is_bot {
+                        UserType::Bot
+                    } else {
+                        UserType::User
+                    },
+                });
+                Notification {
+                    id: format!("{}-{id}", account.hostname),
+                    account_id: account.id.clone(),
+                    forge: ForgeKind::GitHub,
+                    unread: true,
+                    updated_at: Utc::now(),
+                    reason,
+                    subject,
+                    repository: Repository {
+                        name: "repo".to_string(),
+                        full_name: "org/repo".to_string(),
+                        html_url: Url::parse("https://github.com/org/repo").expect("url"),
+                        owner: RepositoryOwner {
+                            login: "org".to_string(),
+                            avatar_url: None,
+                            user_type: UserType::Organization,
+                        },
+                        kind: ContainerKind::Repository,
+                    },
+                    order: 0,
+                    forge_metadata: None,
+                }
+            };
+            let mut items = vec![mk(
+                "human-review",
+                NotificationReason::ReviewRequested,
+                false,
+            )];
+            if !opts.participating || self.include_historical.load(Ordering::SeqCst) {
+                items.push(mk("bot-review", NotificationReason::ReviewRequested, true));
+                items.push(mk("mention", NotificationReason::Mention, false));
+            }
+            Ok(ListNotificationsOutcome::Fetched {
+                notifications: items,
+                etag: None,
+                last_modified: None,
+                poll_interval_secs: None,
+                rate_limit_reset_at: None,
+                sso_required: false,
+            })
+        }
+        async fn mark_as_read(
+            &self,
+            _: &Account,
+            _: &ResolvedAuth,
+            ids: &[String],
+            _: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            ActionOutcome::all_ok(ids)
+        }
+        async fn mark_as_done(
+            &self,
+            _: &Account,
+            _: &ResolvedAuth,
+            ids: &[String],
+            _: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            ActionOutcome::all_ok(ids)
+        }
+        async fn unsubscribe(
+            &self,
+            _: &Account,
+            _: &ResolvedAuth,
+            _: &str,
+            _: &CancellationToken,
+        ) -> Result<(), CoreError> {
+            Ok(())
+        }
+        async fn resolve_notification_url(
+            &self,
+            _: &Account,
+            _: &ResolvedAuth,
+            n: &Notification,
+            _: UrlResolveIntent,
+            _: &CancellationToken,
+        ) -> Result<Url, CoreError> {
+            Ok(n.default_web_url())
+        }
+        fn account_web_urls(&self, _: &Account) -> AccountWebUrls {
+            AccountWebUrls::default()
+        }
+    }
+
+    let tmp = TempDir::new().expect("tmp");
+    let adapter = Arc::new(ScopeAndFilterAdapter {
+        include_historical: AtomicBool::new(false),
+    });
+    let mut reg = AdapterRegistry::new();
+    reg.register(adapter);
+
+    let mut opts = CoreEngineOptions::with_paths(AppPaths::in_directory(tmp.path()));
+    opts.in_memory_storage = true;
+    opts.in_memory_config = true;
+    opts.credential_store = Some(Arc::new(InMemoryCredentialStore::new()));
+    opts.registry = Some(reg);
+    opts.enable_background_scheduler = false;
+    let engine = CoreEngine::build(opts).expect("build");
+    engine.start().await.expect("start");
+
+    engine
+        .modify_config(|c| {
+            c.settings.participating = true;
+            c.settings.detailed_notifications = false;
+        })
+        .expect("narrow");
+
+    let a1 = engine
+        .add_account_pat(
+            ForgeKind::GitHub,
+            "a1.example.com",
+            SecretString::from("tok1".to_string()),
+            None,
+            None,
+        )
+        .await
+        .expect("a1");
+    let a2 = engine
+        .add_account_pat(
+            ForgeKind::GitHub,
+            "a2.example.com",
+            SecretString::from("tok2".to_string()),
+            None,
+            None,
+        )
+        .await
+        .expect("a2");
+    engine.sync_all(true, None).await.expect("initial");
+
+    // Bug 3: Widening participating true -> false must NOT emit NewNotificationsArrived storm!
+    let (_s, mut sub) = engine.subscribe_with_snapshot();
+    engine
+        .modify_config(|c| {
+            c.settings.participating = false;
+            c.filters.hide_bots = true;
+        })
+        .expect("widen + hide_bots");
+    engine.sync_all(true, None).await.expect("widened sync");
+
+    while let Ok(Some(EventStreamItem::Event(ev))) =
+        tokio::time::timeout(Duration::from_millis(30), sub.recv()).await
+    {
+        assert!(
+            !matches!(ev, StateEvent::NewNotificationsArrived { .. }),
+            "widening participating=true->false must not fire OS notification storm"
+        );
+    }
+
+    // Bug 6: Restrict local_account_filters to a1 with hide_bots=true.
+    engine
+        .set_local_account_filters(vec![a1.id.clone()])
+        .await
+        .expect("local account filter");
+
+    let snap = engine.snapshot();
+    let facets = engine.facet_counts();
+    // a1 has 2 visible items (human-review + mention; bot-review hidden by hide_bots)
+    assert_eq!(snap.total_count, 2);
+    assert_eq!(snap.unread_count, 2);
+    assert_eq!(snap.badge_count, 2);
+    // Sidebar account rows still receive unread counts for BOTH a1 and a2!
+    assert_eq!(snap.per_account_unread.get(&a1.id), Some(&2));
+    assert_eq!(snap.per_account_unread.get(&a2.id), Some(&2));
+    // Sidebar categories never exceed snap.total_count!
+    assert_eq!(facets.categories.get(&InboxCategory::All), Some(&2));
+    assert_eq!(facets.categories.get(&InboxCategory::Unread), Some(&2));
+    assert_eq!(facets.categories.get(&InboxCategory::Reviews), Some(&1));
+    assert_eq!(facets.categories.get(&InboxCategory::Mentions), Some(&1));
+    for &cat in InboxCategory::ALL {
+        assert!(facets.categories.get(&cat).copied().unwrap_or(0) <= snap.total_count);
+    }
+    // Filter-picker facets remain unfiltered so Settings -> Filters checkboxes stay populated!
+    assert_eq!(facets.user_types.get(&UserTypeFilter::Bot), Some(&2));
+    assert_eq!(facets.accounts.get(&a1.id), Some(&3));
+    assert_eq!(facets.accounts.get(&a2.id), Some(&3));
+
+    engine.shutdown().await.expect("shutdown");
+}

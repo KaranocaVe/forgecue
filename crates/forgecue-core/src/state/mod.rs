@@ -10,7 +10,7 @@ use chrono::{DateTime, Utc};
 use forgecue_models::{
     Account, AccountDeliveryPolicy, AccountId, AccountNotifications, ActionFailure, ConfigStatus,
     ContainerSummary, EngineStateSnapshot, ErrorInfo, EventStreamItem, FilterFacetCounts,
-    ForgeCueConfig, ForgeKind, GroupBy, InboxStatus, InboxStatusInput, Notification,
+    ForgeCueConfig, ForgeKind, GroupBy, InboxCategory, InboxStatus, InboxStatusInput, Notification,
     NotificationActionKind, NotificationGroup, NotificationQuery, ProviderDescriptor,
     RepositoryGroup, ReviewRequestType, StateEvent, SyncProgress, all_accounts_lost_connection,
     compute_container_summaries, compute_facet_counts_with_providers,
@@ -500,10 +500,18 @@ impl StateStore {
     }
 
     /// Direct read-lock facet counts avoiding full snapshot cloning.
+    ///
+    /// Disjunctive filter-picker facets (`subject_types`, `reasons`, `accounts`, `forges`, etc.)
+    /// are computed across all cached notifications so Settings -> Filters checkboxes always show
+    /// available options, while sidebar `categories` are scoped to active portable filters and
+    /// `local_account_filters` so category counts never exceed `snapshot.total_count`.
     pub fn facet_counts(&self) -> FilterFacetCounts {
         let Ok(g) = self.inner.read() else {
             return FilterFacetCounts::default();
         };
+        let detailed = g.config.settings.detailed_notifications;
+        let filters = g.config.filters.clone();
+        let account_filters = g.local_account_filters.clone();
         let providers = g.provider_descriptors.clone();
         let total_hint: usize = g
             .account_notifications
@@ -516,7 +524,23 @@ impl StateStore {
         }
         drop(g);
         let prov_ref = (!providers.is_empty()).then_some(&providers);
-        compute_facet_counts_with_providers(&all, prov_ref)
+        let mut facets = compute_facet_counts_with_providers(&all, prov_ref);
+        facets.categories.clear();
+        for n in &all {
+            if !account_filters.is_empty() && !account_filters.contains(&n.account_id) {
+                continue;
+            }
+            if matches_base_filters_with_providers(n, &filters, prov_ref)
+                && matches_detailed_filters(n, &filters, detailed)
+            {
+                for &cat in InboxCategory::ALL {
+                    if cat.matches_with_providers(n, prov_ref) {
+                        *facets.categories.entry(cat).or_insert(0) += 1;
+                    }
+                }
+            }
+        }
+        facets
     }
 
     /// Collect unread notification IDs for a single repository without cloning full snapshots.
@@ -739,6 +763,13 @@ impl StateStore {
         let Ok(mut g) = self.inner.write() else {
             return;
         };
+        let scope_widened = (g.config.settings.participating && !config.settings.participating)
+            || (!g.config.settings.fetch_all_notifications
+                && config.settings.fetch_all_notifications)
+            || (config.settings.max_pages_per_sync > g.config.settings.max_pages_per_sync);
+        if scope_widened {
+            g.synced_accounts.clear();
+        }
         g.config = config;
         g.config_status = status.clone();
         g.revision += 1;
@@ -768,8 +799,12 @@ impl StateStore {
         g.local_account_filters = ids;
         g.revision += 1;
         let prov_ref = (!g.provider_descriptors.is_empty()).then_some(&g.provider_descriptors);
-        let (total_count, unread_count) =
-            count_filtered(&g.account_notifications, &g.config, prov_ref);
+        let (total_count, unread_count) = count_filtered(
+            &g.account_notifications,
+            &g.local_account_filters,
+            &g.config,
+            prov_ref,
+        );
         let _ = self.events_tx.send(StateEvent::NotificationsUpdated {
             revision: g.revision,
             account_id: None,
@@ -929,8 +964,12 @@ impl StateStore {
             account_ids: g.accounts.iter().map(|a| a.id.clone()).collect(),
         });
         let prov_ref = (!g.provider_descriptors.is_empty()).then_some(&g.provider_descriptors);
-        let (total_count, unread_count) =
-            count_filtered(&g.account_notifications, &g.config, prov_ref);
+        let (total_count, unread_count) = count_filtered(
+            &g.account_notifications,
+            &g.local_account_filters,
+            &g.config,
+            prov_ref,
+        );
         g.revision += 1;
         let _ = self.events_tx.send(StateEvent::NotificationsUpdated {
             revision: g.revision,
@@ -974,8 +1013,12 @@ impl StateStore {
         });
 
         let prov_ref = (!g.provider_descriptors.is_empty()).then_some(&g.provider_descriptors);
-        let (total_count, unread_count) =
-            count_filtered(&g.account_notifications, &g.config, prov_ref);
+        let (total_count, unread_count) = count_filtered(
+            &g.account_notifications,
+            &g.local_account_filters,
+            &g.config,
+            prov_ref,
+        );
         g.revision += 1;
         let _ = self.events_tx.send(StateEvent::NotificationsUpdated {
             revision: g.revision,
@@ -1190,8 +1233,12 @@ impl StateStore {
         };
         let cleared_keys = diff_cleared_notification_keys(prev_slice, next_slice);
 
-        let (total_count, unread_count) =
-            count_filtered(&g.account_notifications, &g.config, prov_ref);
+        let (total_count, unread_count) = count_filtered(
+            &g.account_notifications,
+            &g.local_account_filters,
+            &g.config,
+            prov_ref,
+        );
         g.revision += 1;
         let _ = self.events_tx.send(StateEvent::NotificationsUpdated {
             revision: g.revision,
@@ -1219,12 +1266,14 @@ impl StateStore {
 
     /// Record a successful `304 Not Modified` poll for an account: clears any transient error
     /// state, updates `synced_at` / `last_sync_at`, re-applies any local watermarks (so delayed
-    /// actions on `LocalWatermark` sources such as `Feed` settle cleanly across 304 polls), and
-    /// returns `Some(updated_notifications)` when the cached notification list changed and needs
-    /// SQLite persistence.
+    /// actions on `LocalWatermark` sources such as `Feed` settle cleanly across 304 polls), prunes
+    /// settled delayed read/done rows on server-owned providers when `fetch_read_notifications` is
+    /// `false`, and returns `Some(updated_notifications)` when the cached notification list changed
+    /// and needs SQLite persistence.
     pub fn commit_account_not_modified(
         &self,
         expected_generation: u64,
+        sync_start_mutation_seq: u64,
         account_id: &AccountId,
         synced_at: DateTime<Utc>,
         watermarks: &HashMap<String, crate::storage::LocalWatermark>,
@@ -1243,40 +1292,79 @@ impl StateStore {
         let mut cleared_keys = Vec::new();
         let mut persisted_list = None;
 
-        if let Some(slot) = g
-            .account_notifications
-            .iter_mut()
-            .find(|b| &b.account_id == account_id)
         {
-            if slot.error.is_some() || slot.transport_failure {
-                slot.error = None;
-                slot.transport_failure = false;
-                error_cleared = true;
-            }
-            slot.synced_at = Some(synced_at);
+            let InnerState {
+                ref mut account_notifications,
+                ref mut mutation_epochs,
+                ref mut carried_review_requests,
+                ref mut action_failures,
+                ..
+            } = *g;
+            if let Some(slot) = account_notifications
+                .iter_mut()
+                .find(|b| &b.account_id == account_id)
+            {
+                if slot.error.is_some() || slot.transport_failure {
+                    slot.error = None;
+                    slot.transport_failure = false;
+                    error_cleared = true;
+                }
+                slot.synced_at = Some(synced_at);
 
-            if !watermarks.is_empty() && !slot.notifications.is_empty() {
-                let prev = slot.notifications.clone();
-                let next = crate::engine::sync::apply_local_watermarks(
-                    std::mem::take(&mut slot.notifications),
-                    watermarks,
-                    fetch_read,
-                );
-                if next != prev {
-                    let next_unread: HashSet<&str> = next
+                if !watermarks.is_empty() && !slot.notifications.is_empty() {
+                    let prev = slot.notifications.clone();
+                    let next = crate::engine::sync::apply_local_watermarks(
+                        std::mem::take(&mut slot.notifications),
+                        watermarks,
+                        fetch_read,
+                    );
+                    if next != prev {
+                        let next_unread: HashSet<&str> = next
+                            .iter()
+                            .filter(|n| n.unread)
+                            .map(|n| n.id.as_str())
+                            .collect();
+                        cleared_keys = prev
+                            .iter()
+                            .filter(|n| n.unread && !next_unread.contains(n.id.as_str()))
+                            .map(Notification::composite_key)
+                            .collect();
+                        list_changed = true;
+                        persisted_list = Some(next.clone());
+                    }
+                    slot.notifications = next;
+                } else if watermarks.is_empty() && !fetch_read && !slot.notifications.is_empty() {
+                    let before_len = slot.notifications.len();
+                    slot.notifications.retain(|n| {
+                        n.unread
+                            || mutation_epochs
+                                .get(&(account_id.clone(), n.id.clone()))
+                                .is_some_and(|&ep| ep > sync_start_mutation_seq)
+                    });
+                    if slot.notifications.len() != before_len {
+                        list_changed = true;
+                        persisted_list = Some(slot.notifications.clone());
+                    }
+                }
+
+                if list_changed {
+                    let live_ids: HashSet<&str> =
+                        slot.notifications.iter().map(|n| n.id.as_str()).collect();
+                    carried_review_requests.retain(|(aid, nid), _| {
+                        aid != account_id || live_ids.contains(nid.as_str())
+                    });
+                    mutation_epochs.retain(|(aid, nid), &mut ep| {
+                        aid != account_id
+                            || ep > sync_start_mutation_seq
+                            || live_ids.contains(nid.as_str())
+                    });
+                    let live_keys: HashSet<String> = account_notifications
                         .iter()
-                        .filter(|n| n.unread)
-                        .map(|n| n.id.as_str())
-                        .collect();
-                    cleared_keys = prev
-                        .iter()
-                        .filter(|n| n.unread && !next_unread.contains(n.id.as_str()))
+                        .flat_map(|b| b.notifications.iter())
                         .map(Notification::composite_key)
                         .collect();
-                    list_changed = true;
-                    persisted_list = Some(next.clone());
+                    action_failures.retain(|k, _| live_keys.contains(k));
                 }
-                slot.notifications = next;
             }
         }
 
@@ -1287,8 +1375,12 @@ impl StateStore {
             let group_by = g.config.ui.group_by;
             stabilize_order(&mut g.account_notifications, group_by);
             let prov_ref = (!g.provider_descriptors.is_empty()).then_some(&g.provider_descriptors);
-            let (total_count, unread_count) =
-                count_filtered(&g.account_notifications, &g.config, prov_ref);
+            let (total_count, unread_count) = count_filtered(
+                &g.account_notifications,
+                &g.local_account_filters,
+                &g.config,
+                prov_ref,
+            );
             g.revision += 1;
             let _ = self.events_tx.send(StateEvent::NotificationsUpdated {
                 revision: g.revision,
@@ -1375,8 +1467,12 @@ impl StateStore {
         }
 
         let prov_ref = (!g.provider_descriptors.is_empty()).then_some(&g.provider_descriptors);
-        let (total_count, unread_count) =
-            count_filtered(&g.account_notifications, &g.config, prov_ref);
+        let (total_count, unread_count) = count_filtered(
+            &g.account_notifications,
+            &g.local_account_filters,
+            &g.config,
+            prov_ref,
+        );
         g.revision += 1;
         let _ = self.events_tx.send(StateEvent::NotificationsUpdated {
             revision: g.revision,
@@ -1681,5 +1777,350 @@ mod tests {
 
         let item = sub.recv().await.expect("item");
         assert!(matches!(item, EventStreamItem::ResyncRequired { .. }));
+    }
+
+    #[tokio::test]
+    async fn widening_sync_scope_clears_synced_accounts_to_suppress_alert_storm() {
+        let store = mk_store(32);
+        let acct = store.upsert_account(mk_account("21"));
+
+        let mut narrow_cfg = ForgeCueConfig::default();
+        narrow_cfg.settings.participating = true;
+        narrow_cfg.settings.fetch_all_notifications = false;
+        narrow_cfg.settings.max_pages_per_sync = 2;
+        store.set_config(narrow_cfg.clone(), ConfigStatus::ok(String::new()));
+
+        let t1 = mk_notif(&acct.id, "t1");
+        let hist1 = mk_notif(&acct.id, "hist-1");
+        let hist2 = mk_notif(&acct.id, "hist-2");
+        let hist3 = mk_notif(&acct.id, "hist-3");
+
+        let initial =
+            AccountNotifications::new(acct.id.clone(), ForgeKind::GitHub, "github.com", "u21")
+                .with_notifications(vec![t1.clone()])
+                .with_synced_at(Some(Utc::now()));
+        store
+            .commit_account_sync(acct.credential_generation, 0, initial)
+            .expect("initial sync");
+
+        let (_snap, mut sub) = store.subscribe_with_snapshot(CancellationToken::new());
+
+        // 1. Widen `participating: true -> false` -> next sync suppresses NewNotificationsArrived.
+        let mut wide_part = narrow_cfg.clone();
+        wide_part.settings.participating = false;
+        store.set_config(wide_part.clone(), ConfigStatus::ok(String::new()));
+
+        let after_part =
+            AccountNotifications::new(acct.id.clone(), ForgeKind::GitHub, "github.com", "u21")
+                .with_notifications(vec![t1.clone(), hist1.clone()])
+                .with_synced_at(Some(Utc::now()));
+        store
+            .commit_account_sync(acct.credential_generation, 0, after_part)
+            .expect("baseline after widening participating");
+
+        // 2. Widen `fetch_all_notifications: false -> true` -> also suppresses alert storm.
+        let mut wide_all = wide_part.clone();
+        wide_all.settings.fetch_all_notifications = true;
+        store.set_config(wide_all.clone(), ConfigStatus::ok(String::new()));
+
+        let after_all =
+            AccountNotifications::new(acct.id.clone(), ForgeKind::GitHub, "github.com", "u21")
+                .with_notifications(vec![t1.clone(), hist1.clone(), hist2.clone()])
+                .with_synced_at(Some(Utc::now()));
+        store
+            .commit_account_sync(acct.credential_generation, 0, after_all)
+            .expect("baseline after widening fetch_all");
+
+        // 3. Widen `max_pages_per_sync: 2 -> 10` -> also suppresses alert storm.
+        let mut wide_pages = wide_all.clone();
+        wide_pages.settings.max_pages_per_sync = 10;
+        store.set_config(wide_pages.clone(), ConfigStatus::ok(String::new()));
+
+        let after_pages =
+            AccountNotifications::new(acct.id.clone(), ForgeKind::GitHub, "github.com", "u21")
+                .with_notifications(vec![
+                    t1.clone(),
+                    hist1.clone(),
+                    hist2.clone(),
+                    hist3.clone(),
+                ])
+                .with_synced_at(Some(Utc::now()));
+        store
+            .commit_account_sync(acct.credential_generation, 0, after_pages)
+            .expect("baseline after widening max_pages");
+
+        // Drain events so far: ZERO NewNotificationsArrived allowed across all 3 widenings!
+        while let Ok(Some(EventStreamItem::Event(ev))) =
+            tokio::time::timeout(std::time::Duration::from_millis(20), sub.recv()).await
+        {
+            assert!(
+                !matches!(ev, StateEvent::NewNotificationsArrived { .. }),
+                "widening sync scope must suppress historical alert storm, got {ev:?}"
+            );
+        }
+
+        // 4. Subsequent genuinely new notification (and narrowing scope) MUST still alert!
+        let mut narrowed = wide_pages;
+        narrowed.settings.max_pages_per_sync = 5;
+        store.set_config(narrowed, ConfigStatus::ok(String::new()));
+
+        let genuinely_new =
+            AccountNotifications::new(acct.id.clone(), ForgeKind::GitHub, "github.com", "u21")
+                .with_notifications(vec![
+                    t1,
+                    hist1,
+                    hist2,
+                    hist3,
+                    mk_notif(&acct.id, "brand-new"),
+                ])
+                .with_synced_at(Some(Utc::now()));
+        store
+            .commit_account_sync(acct.credential_generation, 0, genuinely_new)
+            .expect("post-baseline sync");
+
+        let mut arrived_ids = Vec::new();
+        while let Ok(Some(EventStreamItem::Event(ev))) =
+            tokio::time::timeout(std::time::Duration::from_millis(20), sub.recv()).await
+        {
+            if let StateEvent::NewNotificationsArrived { notifications, .. } = ev {
+                arrived_ids.extend(notifications.into_iter().map(|n| n.id));
+            }
+        }
+        assert_eq!(arrived_ids, vec!["brand-new".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn commit_not_modified_prunes_settled_delayed_server_rows_preserving_inflight_mutations()
+    {
+        let store = mk_store(32);
+        let mut cfg = ForgeCueConfig::default();
+        cfg.settings.delay_notification_state = true;
+        cfg.settings.fetch_read_notifications = false;
+        store.set_config(cfg.clone(), ConfigStatus::ok(String::new()));
+
+        let acct = store.upsert_account(mk_account("22"));
+        let bucket =
+            AccountNotifications::new(acct.id.clone(), ForgeKind::GitHub, "github.com", "u22")
+                .with_notifications(vec![
+                    mk_notif(&acct.id, "t1"),
+                    mk_notif(&acct.id, "t2"),
+                    mk_notif(&acct.id, "t3"),
+                ])
+                .with_synced_at(Some(Utc::now()));
+        store
+            .commit_account_sync(acct.credential_generation, 0, bucket)
+            .expect("initial");
+
+        // Mark t1 read BEFORE sync #2 starts -> kept visible with unread=false due to delay_notification_state.
+        store.apply_action_succeeded(
+            &acct.id,
+            &["t1".to_string()],
+            NotificationActionKind::MarkAsRead,
+        );
+        assert_eq!(store.snapshot().total_count, 3);
+        assert_eq!(store.snapshot().unread_count, 2);
+
+        // Capture mutation seq as sync #2 starts.
+        let sync2_start_seq = store.current_mutation_seq();
+
+        // While sync #2 is in-flight, user marks t2 read -> epoch > sync2_start_seq!
+        store.apply_action_succeeded(
+            &acct.id,
+            &["t2".to_string()],
+            NotificationActionKind::MarkAsRead,
+        );
+        assert_eq!(store.snapshot().total_count, 3);
+        assert_eq!(store.snapshot().unread_count, 1);
+
+        let (_snap, mut sub) = store.subscribe_with_snapshot(CancellationToken::new());
+
+        // Sync #2 returns 304 Not Modified (server-owned: empty watermarks):
+        // t1 MUST be pruned; t2 (in-flight mutation) and t3 (unread) MUST stay!
+        let persisted = store
+            .commit_account_not_modified(
+                acct.credential_generation,
+                sync2_start_seq,
+                &acct.id,
+                Utc::now(),
+                &HashMap::new(),
+            )
+            .expect("pruned delayed row must return updated persisted list");
+        let remaining_ids: Vec<&str> = persisted.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(remaining_ids, vec!["t2", "t3"]);
+        assert_eq!(store.snapshot().total_count, 2);
+        assert_eq!(store.snapshot().unread_count, 1);
+
+        let ev = tokio::time::timeout(std::time::Duration::from_millis(20), sub.recv())
+            .await
+            .expect("event")
+            .expect("some");
+        assert!(matches!(
+            ev,
+            EventStreamItem::Event(StateEvent::NotificationsUpdated {
+                total_count: 2,
+                unread_count: 1,
+                ..
+            })
+        ));
+
+        // Sync #3 starts after t2's mutation and returns 304 -> t2 now settles cleanly!
+        let sync3_start_seq = store.current_mutation_seq();
+        let persisted2 = store
+            .commit_account_not_modified(
+                acct.credential_generation,
+                sync3_start_seq,
+                &acct.id,
+                Utc::now(),
+                &HashMap::new(),
+            )
+            .expect("t2 must settle on next 304");
+        assert_eq!(persisted2.len(), 1);
+        assert_eq!(persisted2[0].id, "t3");
+
+        // When fetch_read_notifications == true, read rows MUST NOT be pruned on 304.
+        cfg.settings.fetch_read_notifications = true;
+        store.set_config(cfg, ConfigStatus::ok(String::new()));
+        store.apply_action_succeeded(
+            &acct.id,
+            &["t3".to_string()],
+            NotificationActionKind::MarkAsRead,
+        );
+        let seq4 = store.current_mutation_seq();
+        assert!(
+            store
+                .commit_account_not_modified(
+                    acct.credential_generation,
+                    seq4,
+                    &acct.id,
+                    Utc::now(),
+                    &HashMap::new(),
+                )
+                .is_none(),
+            "fetch_read_notifications=true must preserve read rows on 304"
+        );
+        assert_eq!(store.snapshot().total_count, 1);
+        assert_eq!(store.snapshot().unread_count, 0);
+    }
+
+    #[tokio::test]
+    async fn facet_categories_and_snapshot_counts_respect_portable_and_local_account_filters() {
+        use forgecue_models::{NotificationUser, SearchToken, Urgency, UserTypeFilter};
+
+        let store = mk_store(32);
+        let acct1 = store.upsert_account(mk_account("31"));
+        let acct2 = store.upsert_account(mk_account("32"));
+
+        let mut human_review = mk_notif(&acct1.id, "r-human");
+        human_review.reason = NotificationReason::ReviewRequested;
+        human_review.subject.subject_type = SubjectType::PullRequest;
+        human_review.subject.author = Some(NotificationUser {
+            login: "alice".to_string(),
+            name: None,
+            avatar_url: None,
+            html_url: None,
+            user_type: UserType::User,
+        });
+
+        let mut bot_review = mk_notif(&acct1.id, "r-bot");
+        bot_review.reason = NotificationReason::ReviewRequested;
+        bot_review.subject.subject_type = SubjectType::PullRequest;
+        bot_review.subject.author = Some(NotificationUser {
+            login: "dependabot[bot]".to_string(),
+            name: None,
+            avatar_url: None,
+            html_url: None,
+            user_type: UserType::Bot,
+        });
+
+        let mut mention_other_org = mk_notif(&acct1.id, "m-other");
+        mention_other_org.reason = NotificationReason::Mention;
+        mention_other_org.repository.full_name = "other/repo".to_string();
+        mention_other_org.repository.owner.login = "other".to_string();
+
+        let mut acct2_review = mk_notif(&acct2.id, "r-acct2");
+        acct2_review.reason = NotificationReason::ReviewRequested;
+        acct2_review.subject.subject_type = SubjectType::PullRequest;
+
+        let mut acct2_alert = mk_notif(&acct2.id, "a-acct2");
+        acct2_alert.reason = NotificationReason::SecurityAlert;
+        acct2_alert.subject.urgency = Some(Urgency::High);
+
+        store
+            .commit_account_sync(
+                acct1.credential_generation,
+                0,
+                AccountNotifications::new(acct1.id.clone(), ForgeKind::GitHub, "github.com", "u31")
+                    .with_notifications(vec![human_review, bot_review, mention_other_org])
+                    .with_synced_at(Some(Utc::now())),
+            )
+            .expect("sync1");
+        store
+            .commit_account_sync(
+                acct2.credential_generation,
+                0,
+                AccountNotifications::new(acct2.id.clone(), ForgeKind::GitHub, "github.com", "u32")
+                    .with_notifications(vec![acct2_review, acct2_alert])
+                    .with_synced_at(Some(Utc::now())),
+            )
+            .expect("sync2");
+
+        // Enable portable filters (hide_bots + exclude org:other) and local account filter to acct1.
+        let mut cfg = ForgeCueConfig::default();
+        cfg.filters.hide_bots = true;
+        cfg.filters
+            .exclude_search_tokens
+            .push(SearchToken::parse("org:other").expect("token"));
+        store.set_config(cfg, ConfigStatus::ok(String::new()));
+
+        let (_snap, mut sub) = store.subscribe_with_snapshot(CancellationToken::new());
+        store.set_local_account_filters(vec![acct1.id.clone()]);
+
+        let ev = tokio::time::timeout(std::time::Duration::from_millis(20), sub.recv())
+            .await
+            .expect("event")
+            .expect("some");
+        assert!(matches!(
+            ev,
+            EventStreamItem::Event(StateEvent::NotificationsUpdated {
+                total_count: 1,
+                unread_count: 1,
+                ..
+            })
+        ));
+
+        let snap = store.snapshot();
+        let facets = store.facet_counts();
+
+        // Snapshot totals reflect portable filters + local_account_filters.
+        assert_eq!(snap.total_count, 1);
+        assert_eq!(snap.unread_count, 1);
+        assert_eq!(snap.badge_count, 1);
+        assert_eq!(snap.urgent_unread_count, 0);
+
+        // per_account_unread stays populated for ALL enrolled accounts so sidebar account rows work.
+        assert_eq!(snap.per_account_unread.get(&acct1.id), Some(&1));
+        assert_eq!(snap.per_account_unread.get(&acct2.id), Some(&2));
+
+        // Sidebar categories strictly respect active filters & local_account_filters (never > All).
+        assert_eq!(facets.categories.get(&InboxCategory::All), Some(&1));
+        assert_eq!(facets.categories.get(&InboxCategory::Unread), Some(&1));
+        assert_eq!(facets.categories.get(&InboxCategory::Reviews), Some(&1));
+        assert_eq!(facets.categories.get(&InboxCategory::Mentions), None);
+        assert_eq!(facets.categories.get(&InboxCategory::Alerts), None);
+        for &cat in InboxCategory::ALL {
+            assert!(
+                facets.categories.get(&cat).copied().unwrap_or(0) <= snap.total_count,
+                "category {cat:?} count must never exceed snapshot.total_count"
+            );
+        }
+
+        // Disjunctive filter-picker facets still expose ALL unfiltered options for Settings -> Filters.
+        assert_eq!(facets.user_types.get(&UserTypeFilter::Bot), Some(&1));
+        assert_eq!(facets.accounts.get(&acct1.id), Some(&3));
+        assert_eq!(facets.accounts.get(&acct2.id), Some(&2));
+        assert_eq!(
+            facets.reasons.get(&NotificationReason::ReviewRequested),
+            Some(&3)
+        );
     }
 }

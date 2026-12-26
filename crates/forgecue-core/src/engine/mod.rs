@@ -123,6 +123,17 @@ pub struct BulkActionReport {
     pub failed: Vec<(String, forgecue_models::ErrorInfo)>,
 }
 
+/// Priority-ordered scheduler wake intent (higher variants coalesce over lower ones).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum SchedulerWake {
+    /// Recompute the next sleep duration without triggering an immediate HTTP sync.
+    RescheduleOnly,
+    /// Trigger an immediate conditional sync (`force_refresh = false`).
+    SyncNormal,
+    /// Trigger an immediate forced sync (`force_refresh = true`) bypassing ETag/Last-Modified once.
+    SyncForceOnce,
+}
+
 /// Recovery & wake throttling state guarded by a short-lived std Mutex (never held across `.await`).
 #[derive(Default)]
 pub(super) struct PowerRecoveryState {
@@ -130,6 +141,27 @@ pub(super) struct PowerRecoveryState {
     pub last_wake_at: Option<DateTime<Utc>>,
     pub last_enrichment_invalidation: Option<DateTime<Utc>>,
     pub server_poll_intervals: HashMap<AccountId, u64>,
+    pub pending_wake: Option<SchedulerWake>,
+}
+
+fn classify_config_wake(old: &ForgeCueConfig, new: &ForgeCueConfig) -> Option<SchedulerWake> {
+    let os = &old.settings;
+    let ns = &new.settings;
+    let scope_changed = os.participating != ns.participating
+        || os.fetch_all_notifications != ns.fetch_all_notifications
+        || os.fetch_read_notifications != ns.fetch_read_notifications
+        || os.max_pages_per_sync != ns.max_pages_per_sync;
+    let detailed_changed = os.detailed_notifications != ns.detailed_notifications;
+
+    if scope_changed || (!os.detailed_notifications && ns.detailed_notifications) {
+        Some(SchedulerWake::SyncForceOnce)
+    } else if detailed_changed {
+        Some(SchedulerWake::SyncNormal)
+    } else if os.fetch_interval_ms != ns.fetch_interval_ms {
+        Some(SchedulerWake::RescheduleOnly)
+    } else {
+        None
+    }
 }
 
 /// Single-mutex state tracking an active per-account sync, coalesced forced-refresh requests,
@@ -285,6 +317,7 @@ impl CoreEngine {
         state.set_flags(Some(network.is_online()), None, None, None);
 
         let power = PowerRecoveryState {
+            last_enrichment_invalidation: Some(clock.now()),
             server_poll_intervals,
             ..PowerRecoveryState::default()
         };
@@ -557,7 +590,7 @@ impl CoreEngine {
             should_trigger.then_some(true),
         );
         if should_trigger {
-            self.scheduler_notify.notify_one();
+            self.wake_scheduler(SchedulerWake::SyncNormal);
         }
     }
 
@@ -572,14 +605,22 @@ impl CoreEngine {
             p.recovering_since = online.then(|| self.clock.now());
         }
         self.state.set_flags(Some(online), None, None, Some(online));
-        self.scheduler_notify.notify_one();
+        if online {
+            self.wake_scheduler(SchedulerWake::SyncNormal);
+        } else {
+            self.scheduler_notify.notify_one();
+        }
     }
 
     /// Throttled enrichment cache invalidation when GUI window regains focus (exact Gitify rule).
     pub async fn notify_window_focused(&self) -> Result<bool, CoreError> {
         self.ensure_not_shut_down()?;
+        let cfg = self.state.config();
+        if !cfg.settings.detailed_notifications {
+            return Ok(false);
+        }
         let now = self.clock.now();
-        let interval = Duration::from_millis(self.state.config().settings.fetch_interval_ms);
+        let interval = Duration::from_millis(cfg.settings.fetch_interval_ms);
         let due = if let Ok(mut p) = self.power.lock() {
             let allow = p.last_enrichment_invalidation.is_none_or(|prev| {
                 now.signed_duration_since(prev)
@@ -595,9 +636,29 @@ impl CoreEngine {
         };
         if due {
             self.storage.run(Storage::clear_enrichment_cache).await?;
-            self.scheduler_notify.notify_one();
+            self.wake_scheduler(SchedulerWake::SyncForceOnce);
         }
         Ok(due)
+    }
+
+    pub(super) fn wake_scheduler(&self, kind: SchedulerWake) {
+        if let Ok(mut p) = self.power.lock() {
+            p.pending_wake = Some(p.pending_wake.map_or(kind, |prev| prev.max(kind)));
+        }
+        self.scheduler_notify.notify_one();
+    }
+
+    pub(super) fn take_scheduler_wake(&self) -> Option<SchedulerWake> {
+        self.power
+            .lock()
+            .ok()
+            .and_then(|mut p| p.pending_wake.take())
+    }
+
+    fn notify_scheduler_for_config_change(&self, old: &ForgeCueConfig, new: &ForgeCueConfig) {
+        if let Some(wake) = classify_config_wake(old, new) {
+            self.wake_scheduler(wake);
+        }
     }
 
     // ---- Queries & Facets (zero snapshot clone) ----
@@ -659,9 +720,10 @@ impl CoreEngine {
             .lock()
             .map_err(|_| CoreError::persistence("configuration lock poisoned"))?;
         self.ensure_not_shut_down()?;
+        let old_cfg = self.state.config();
         let (normalized, status) = self.config_service.save(config)?;
         self.state.set_config(normalized.clone(), status);
-        self.scheduler_notify.notify_one();
+        self.notify_scheduler_for_config_change(&old_cfg, &normalized);
         Ok(normalized)
     }
 
@@ -677,11 +739,12 @@ impl CoreEngine {
             .lock()
             .map_err(|_| CoreError::persistence("configuration lock poisoned"))?;
         self.ensure_not_shut_down()?;
-        let mut next = self.state.config();
+        let old_cfg = self.state.config();
+        let mut next = old_cfg.clone();
         mutate(&mut next);
         let (normalized, status) = self.config_service.save(&next)?;
         self.state.set_config(normalized.clone(), status);
-        self.scheduler_notify.notify_one();
+        self.notify_scheduler_for_config_change(&old_cfg, &normalized);
         Ok(normalized)
     }
 
@@ -698,10 +761,11 @@ impl CoreEngine {
             let snap = self.state.snapshot();
             return (self.state.config(), snap.config_status);
         }
+        let old_cfg = self.state.config();
         let (cfg, status) = self.config_service.load();
         if status.valid {
             self.state.set_config(cfg.clone(), status.clone());
-            self.scheduler_notify.notify_one();
+            self.notify_scheduler_for_config_change(&old_cfg, &cfg);
         } else {
             // Surface broken/unreadable config file error to UI while keeping last valid config active
             self.state.set_config_status(status.clone());
@@ -735,9 +799,10 @@ impl CoreEngine {
             .lock()
             .map_err(|_| CoreError::persistence("configuration lock poisoned"))?;
         self.ensure_not_shut_down()?;
+        let old_cfg = self.state.config();
         let (cfg, status, warnings) = self.config_service.import_gitify_file(gitify_config_path)?;
         self.state.set_config(cfg.clone(), status);
-        self.scheduler_notify.notify_one();
+        self.notify_scheduler_for_config_change(&old_cfg, &cfg);
         Ok((cfg, warnings))
     }
 
@@ -754,9 +819,10 @@ impl CoreEngine {
             .lock()
             .map_err(|_| CoreError::persistence("configuration lock poisoned"))?;
         self.ensure_not_shut_down()?;
+        let old_cfg = self.state.config();
         let (cfg, status) = self.config_service.reset_file()?;
         self.state.set_config(cfg.clone(), status);
-        self.scheduler_notify.notify_one();
+        self.notify_scheduler_for_config_change(&old_cfg, &cfg);
         Ok(cfg)
     }
 
@@ -778,6 +844,9 @@ impl CoreEngine {
         if let Ok(mut p) = self.power.lock() {
             p.server_poll_intervals.clear();
             p.recovering_since = None;
+            p.last_wake_at = None;
+            p.last_enrichment_invalidation = Some(self.clock.now());
+            p.pending_wake = None;
         }
         if let Ok(mut locks) = self.persistence_locks.lock() {
             locks.clear();
@@ -808,5 +877,88 @@ impl CoreEngine {
         .map_err(|e| CoreError::persistence(format!("config reset task failed: {e}")))??;
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use forgecue_models::{Language, SearchToken, Theme};
+
+    use super::*;
+
+    #[test]
+    fn classify_config_wake_distinguishes_ui_interval_and_fetch_changes() {
+        let base = ForgeCueConfig::default();
+
+        // Purely UI, platform, portable filter, and action-only changes never wake the scheduler.
+        let mut ui_only = base.clone();
+        ui_only.ui.language = Some(Language::ZhHans);
+        ui_only.ui.theme = Theme::Dark;
+        ui_only.ui.wrap_notification_title = true;
+        ui_only.platform.notification_volume = 50;
+        ui_only.platform.show_notifications_count_in_tray = false;
+        ui_only.filters.hide_bots = true;
+        ui_only
+            .filters
+            .include_search_tokens
+            .push(SearchToken::parse("org:acme").expect("token"));
+        ui_only.settings.delay_notification_state = true;
+        ui_only.settings.mark_as_done_on_open = true;
+        assert_eq!(classify_config_wake(&base, &ui_only), None);
+
+        // Changing only fetch_interval_ms reschedules without forcing an immediate sync.
+        let mut interval_only = base.clone();
+        interval_only.settings.fetch_interval_ms = 180_000;
+        assert_eq!(
+            classify_config_wake(&base, &interval_only),
+            Some(SchedulerWake::RescheduleOnly)
+        );
+
+        // Disabling detailed_notifications alone triggers a normal conditional sync.
+        let mut detailed_off = base.clone();
+        detailed_off.settings.detailed_notifications = false;
+        assert_eq!(
+            classify_config_wake(&base, &detailed_off),
+            Some(SchedulerWake::SyncNormal)
+        );
+
+        // Enabling detailed_notifications (false -> true) forces ETag bypass once to enrich.
+        assert_eq!(
+            classify_config_wake(&detailed_off, &base),
+            Some(SchedulerWake::SyncForceOnce)
+        );
+
+        // Sync scope changes always force ETag bypass once so cached lists stay consistent.
+        let mut participating = base.clone();
+        participating.settings.participating = true;
+        assert_eq!(
+            classify_config_wake(&base, &participating),
+            Some(SchedulerWake::SyncForceOnce)
+        );
+
+        let mut fetch_all = base.clone();
+        fetch_all.settings.fetch_all_notifications = false;
+        assert_eq!(
+            classify_config_wake(&base, &fetch_all),
+            Some(SchedulerWake::SyncForceOnce)
+        );
+
+        let mut fetch_read = base.clone();
+        fetch_read.settings.fetch_read_notifications = true;
+        assert_eq!(
+            classify_config_wake(&base, &fetch_read),
+            Some(SchedulerWake::SyncForceOnce)
+        );
+
+        let mut max_pages = base.clone();
+        max_pages.settings.max_pages_per_sync = 5;
+        assert_eq!(
+            classify_config_wake(&base, &max_pages),
+            Some(SchedulerWake::SyncForceOnce)
+        );
+
+        // Coalescing priority ordering: SyncForceOnce > SyncNormal > RescheduleOnly.
+        assert!(SchedulerWake::SyncForceOnce > SchedulerWake::SyncNormal);
+        assert!(SchedulerWake::SyncNormal > SchedulerWake::RescheduleOnly);
     }
 }

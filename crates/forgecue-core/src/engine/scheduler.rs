@@ -8,7 +8,9 @@ use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
-use super::{ACCOUNT_REFRESH_INTERVAL, CoreEngine, RECOVERY_POLL_INTERVAL, RECOVERY_WINDOW};
+use super::{
+    ACCOUNT_REFRESH_INTERVAL, CoreEngine, RECOVERY_POLL_INTERVAL, RECOVERY_WINDOW, SchedulerWake,
+};
 
 impl CoreEngine {
     pub(super) fn record_poll_interval(&self, account_id: &AccountId, secs: Option<u64>) {
@@ -77,7 +79,11 @@ pub(super) async fn run_sync_scheduler(
     if let Some(engine) = weak.upgrade() {
         let (is_paused, is_online, has_accounts) = engine.state.scheduler_flags();
         if !is_paused && is_online && has_accounts && !cancel.is_cancelled() {
-            let _ = engine.sync_all(false, Some(&cancel)).await;
+            let force = matches!(
+                engine.take_scheduler_wake(),
+                Some(SchedulerWake::SyncForceOnce)
+            );
+            let _ = engine.sync_all(force, Some(&cancel)).await;
         }
     } else {
         return;
@@ -97,18 +103,34 @@ pub(super) async fn run_sync_scheduler(
                 () = cancel.cancelled() => break,
                 () = notify.notified() => {}
             }
+            if cancel.is_cancelled() {
+                break;
+            }
+            let Some(engine) = weak.upgrade() else {
+                break;
+            };
+            let (paused, online, has_accounts) = engine.state.scheduler_flags();
+            if paused || !online {
+                continue;
+            }
+            let force = match engine.take_scheduler_wake() {
+                Some(SchedulerWake::SyncForceOnce) => true,
+                Some(SchedulerWake::SyncNormal) | None => false,
+                Some(SchedulerWake::RescheduleOnly) => continue,
+            };
+            if has_accounts {
+                let _ = engine.sync_all(force, Some(&cancel)).await;
+            }
             continue;
         }
 
         let wait = engine.effective_poll_interval();
         drop(engine);
-        tokio::select! {
+        let woke_by_timer = tokio::select! {
             () = cancel.cancelled() => break,
-            () = notify.notified() => {
-                // Wake, reconnect, account added, or config changed
-            }
-            () = tokio::time::sleep(wait) => {}
-        }
+            () = notify.notified() => false,
+            () = tokio::time::sleep(wait) => true,
+        };
 
         if cancel.is_cancelled() {
             break;
@@ -117,8 +139,21 @@ pub(super) async fn run_sync_scheduler(
             break;
         };
         let (paused, online, has_accounts) = engine.state.scheduler_flags();
-        if !paused && online && has_accounts {
-            let _ = engine.sync_all(false, None).await;
+        if paused || !online {
+            continue;
+        }
+        let wake = engine.take_scheduler_wake();
+        let force = if woke_by_timer {
+            matches!(wake, Some(SchedulerWake::SyncForceOnce))
+        } else {
+            match wake {
+                Some(SchedulerWake::SyncForceOnce) => true,
+                Some(SchedulerWake::SyncNormal) => false,
+                Some(SchedulerWake::RescheduleOnly) | None => continue,
+            }
+        };
+        if has_accounts {
+            let _ = engine.sync_all(force, Some(&cancel)).await;
         }
     }
 }
@@ -179,6 +214,8 @@ pub(super) async fn watch_network_changes(
                 }
                 engine.state.set_flags(Some(online), None, None, Some(online));
                 if online {
+                    engine.wake_scheduler(SchedulerWake::SyncNormal);
+                } else {
                     engine.scheduler_notify.notify_one();
                 }
             }

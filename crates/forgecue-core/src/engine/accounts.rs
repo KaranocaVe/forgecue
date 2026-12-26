@@ -422,7 +422,7 @@ impl CoreEngine {
             .await?;
 
         let stored = self.state.upsert_account(account);
-        self.scheduler_notify.notify_one();
+        self.wake_scheduler(super::SchedulerWake::SyncNormal);
         Ok(stored)
     }
 

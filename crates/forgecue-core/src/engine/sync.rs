@@ -256,11 +256,12 @@ impl CoreEngine {
         let sync_start_mutation_seq = self.state.current_mutation_seq();
         let cfg = self.state.config();
         let fingerprint = format!(
-            "p={}:r={}:a={}:d={}",
+            "p={}:r={}:a={}:d={}:m={}",
             cfg.settings.participating,
             cfg.settings.fetch_read_notifications,
             cfg.settings.fetch_all_notifications,
-            cfg.settings.detailed_notifications
+            cfg.settings.detailed_notifications,
+            cfg.settings.max_pages_per_sync
         );
 
         let aid_cp = account_id.clone();
@@ -367,6 +368,7 @@ impl CoreEngine {
 
                 let updated_list = self.state.commit_account_not_modified(
                     captured_gen,
+                    sync_start_mutation_seq,
                     &account.id,
                     now,
                     &watermarks,
