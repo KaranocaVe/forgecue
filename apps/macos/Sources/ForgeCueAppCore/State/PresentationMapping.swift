@@ -494,20 +494,111 @@ public enum PresentationMapping {
     /// so trailing row columns stay narrow and scannable without `"8 hr. ago"` bloat.
     public static func compactRelativeTime(fromEpochMs epochMs: Int64, language: AppLanguage, now: Date = Date()) -> String {
         let elapsed = max(0, Int(now.timeIntervalSince1970 - Double(epochMs) / 1000.0))
-        let zh = (language == .simplifiedChinese)
-        if elapsed < 60 { return zh ? "刚刚" : "now" }
         let mins = elapsed / 60
-        if mins < 60 { return zh ? "\(mins)分" : "\(mins)m" }
         let hours = mins / 60
-        if hours < 24 { return zh ? "\(hours)时" : "\(hours)h" }
         let days = hours / 24
-        if days < 14 { return zh ? "\(days)天" : "\(days)d" }
         let weeks = days / 7
-        if weeks < 8 { return zh ? "\(weeks)周" : "\(weeks)w" }
         let months = max(1, days / 30)
-        if months < 12 { return zh ? "\(months)月" : "\(months)mo" }
         let years = max(1, days / 365)
-        return zh ? "\(years)年" : "\(years)y"
+
+        switch language {
+        case .simplifiedChinese:
+            if elapsed < 60 { return "刚刚" }
+            if mins < 60 { return "\(mins)分" }
+            if hours < 24 { return "\(hours)时" }
+            if days < 14 { return "\(days)天" }
+            if weeks < 8 { return "\(weeks)周" }
+            if months < 12 { return "\(months)月" }
+            return "\(years)年"
+        case .traditionalChinese:
+            if elapsed < 60 { return "剛剛" }
+            if mins < 60 { return "\(mins)分" }
+            if hours < 24 { return "\(hours)時" }
+            if days < 14 { return "\(days)天" }
+            if weeks < 8 { return "\(weeks)週" }
+            if months < 12 { return "\(months)月" }
+            return "\(years)年"
+        case .japanese:
+            if elapsed < 60 { return "今" }
+            if mins < 60 { return "\(mins)分" }
+            if hours < 24 { return "\(hours)時間" }
+            if days < 14 { return "\(days)日" }
+            if weeks < 8 { return "\(weeks)週" }
+            if months < 12 { return "\(months)か月" }
+            return "\(years)年"
+        case .korean:
+            if elapsed < 60 { return "방금" }
+            if mins < 60 { return "\(mins)분" }
+            if hours < 24 { return "\(hours)시간" }
+            if days < 14 { return "\(days)일" }
+            if weeks < 8 { return "\(weeks)주" }
+            if months < 12 { return "\(months)개월" }
+            return "\(years)년"
+        case .german:
+            if elapsed < 60 { return "jetzt" }
+            if mins < 60 { return "\(mins)m" }
+            if hours < 24 { return "\(hours)h" }
+            if days < 14 { return "\(days)T" }
+            if weeks < 8 { return "\(weeks)W" }
+            if months < 12 { return "\(months)M" }
+            return "\(years)J"
+        case .french:
+            if elapsed < 60 { return "maint." }
+            if mins < 60 { return "\(mins)m" }
+            if hours < 24 { return "\(hours)h" }
+            if days < 14 { return "\(days)j" }
+            if weeks < 8 { return "\(weeks)sem" }
+            if months < 12 { return "\(months)mois" }
+            return "\(years)a"
+        case .spanish:
+            if elapsed < 60 { return "ahora" }
+            if mins < 60 { return "\(mins)m" }
+            if hours < 24 { return "\(hours)h" }
+            if days < 14 { return "\(days)d" }
+            if weeks < 8 { return "\(weeks)sem" }
+            if months < 12 { return months == 1 ? "1 mes" : "\(months) meses" }
+            return "\(years)a"
+        case .portugueseBrazil:
+            if elapsed < 60 { return "agora" }
+            if mins < 60 { return "\(mins)m" }
+            if hours < 24 { return "\(hours)h" }
+            if days < 14 { return "\(days)d" }
+            if weeks < 8 { return "\(weeks)sem" }
+            if months < 12 { return months == 1 ? "1 mês" : "\(months) meses" }
+            return "\(years)a"
+        case .russian:
+            if elapsed < 60 { return "сейчас" }
+            if mins < 60 { return "\(mins)м" }
+            if hours < 24 { return "\(hours)ч" }
+            if days < 14 { return "\(days)д" }
+            if weeks < 8 { return "\(weeks)нед" }
+            if months < 12 { return "\(months)мес" }
+            return "\(years)г"
+        case .italian:
+            if elapsed < 60 { return "ora" }
+            if mins < 60 { return "\(mins)m" }
+            if hours < 24 { return "\(hours)h" }
+            if days < 14 { return "\(days)g" }
+            if weeks < 8 { return "\(weeks)sett" }
+            if months < 12 { return months == 1 ? "1 mese" : "\(months) mesi" }
+            return "\(years)a"
+        case .polish:
+            if elapsed < 60 { return "teraz" }
+            if mins < 60 { return "\(mins)m" }
+            if hours < 24 { return "\(hours)h" }
+            if days < 14 { return "\(days)d" }
+            if weeks < 8 { return "\(weeks)tyg" }
+            if months < 12 { return "\(months)mies" }
+            return "\(years)r"
+        case .system, .english:
+            if elapsed < 60 { return "now" }
+            if mins < 60 { return "\(mins)m" }
+            if hours < 24 { return "\(hours)h" }
+            if days < 14 { return "\(days)d" }
+            if weeks < 8 { return "\(weeks)w" }
+            if months < 12 { return "\(months)mo" }
+            return "\(years)y"
+        }
     }
 
     /// Zero-parse localized abbreviated relative time from Rust Unix epoch milliseconds.

@@ -39,13 +39,13 @@ struct ForgeCueAppTests {
         #expect(L10n.doneActionLabel(doneSemantics: "local_dismiss", language: .english) == "Dismiss")
         #expect(L10n.doneActionLabel(doneSemantics: "archive_inbox", language: .english) == "Mark as Done")
         for slug in ["oauth", "custom_oauth", "gh_cli", "pat", "none"] {
-            for lang in [AppLanguage.english, AppLanguage.simplifiedChinese] {
+            for lang in AppLanguage.localizedCases {
                 let label = L10n.authMethodLabel(slug, language: lang)
                 #expect(!label.isEmpty && label != slug, "Missing authMethodLabel for \(slug) (\(lang))")
             }
         }
 
-        // Verify ALL 17 Core ErrorKinds localize cleanly in both English and Simplified Chinese
+        // Verify ALL 17 Core ErrorKinds localize cleanly across all 12 supported languages
         let allErrorKinds = [
             "BAD_CREDENTIALS", "MISSING_SCOPES", "RATE_LIMITED", "NETWORK", "OFFLINE",
             "ACTION_FORBIDDEN", "IP_ALLOWLIST", "NOT_FOUND", "VALIDATION",
@@ -53,7 +53,7 @@ struct ForgeCueAppTests {
             "CONFIG_READ_ONLY", "UNSUPPORTED_CAPABILITY", "CANCELLED", "NOT_RUNNING", "UNKNOWN",
         ]
         for kind in allErrorKinds {
-            for lang in [AppLanguage.english, AppLanguage.simplifiedChinese] {
+            for lang in AppLanguage.localizedCases {
                 let title = L10n.errorTitle(kind, language: lang)
                 let desc = L10n.errorDescription(kind, language: lang)
                 #expect(!title.hasPrefix("error."), "Missing localized title for \(kind) (\(lang))")
@@ -719,7 +719,7 @@ struct ForgeCueAppTests {
             "status.test_notification_sent",
         ]
         for key in keys {
-            for lang in [AppLanguage.english, AppLanguage.simplifiedChinese] {
+            for lang in AppLanguage.localizedCases {
                 let value = L10n.t(key, language: lang)
                 #expect(!value.isEmpty && value != key, "Missing localization for \(key) (\(lang))")
             }
@@ -918,5 +918,310 @@ struct ForgeCueAppTests {
         #expect(PresentationMapping.displayContainerName("127.0.0.1/Homelab Rack") == "Homelab Rack")
         #expect(PresentationMapping.displayContainerName("http://127.0.0.1:19881/gotify/Smart Home") == "Smart Home")
         #expect(PresentationMapping.displayContainerName("friday-ops/prod-deploy") == "friday-ops/prod-deploy")
+    }
+
+    // MARK: - 12-Language String Catalog Parity, Core Locale Resolution & Slavic Pluralization Tests
+
+    private struct RawXcstringsCatalog: Decodable {
+        struct Entry: Decodable {
+            struct Unit: Decodable { let value: String }
+            struct PluralLeaf: Decodable { let stringUnit: Unit? }
+            struct Variations: Decodable { let plural: [String: PluralLeaf]? }
+            struct Substitution: Decodable {
+                let argNum: Int?
+                let formatSpecifier: String?
+                let variations: Variations?
+            }
+            struct Localization: Decodable {
+                let stringUnit: Unit?
+                let variations: Variations?
+                let substitutions: [String: Substitution]?
+            }
+            let localizations: [String: Localization]?
+        }
+        let strings: [String: Entry]
+    }
+
+    private struct NormalizedFormatSignature: Equatable {
+        let argTypes: [String]
+        let literalPercentCount: Int
+    }
+
+    private static func extractFormatSignature(_ template: String) -> NormalizedFormatSignature {
+        var literalPercents = 0
+        var positional: [Int: String] = [:]
+        var sequential: [String] = []
+        let chars = Array(template)
+        var i = 0
+        while i < chars.count {
+            guard chars[i] == "%" else {
+                i += 1
+                continue
+            }
+            if i + 1 < chars.count && chars[i + 1] == "%" {
+                literalPercents += 1
+                i += 2
+                continue
+            }
+            var j = i + 1
+            var digits = ""
+            while j < chars.count, chars[j].isNumber {
+                digits.append(chars[j])
+                j += 1
+            }
+            var posIndex: Int?
+            if !digits.isEmpty, j < chars.count, chars[j] == "$" {
+                posIndex = Int(digits)
+                j += 1
+            } else {
+                j = i + 1
+            }
+            var spec = ""
+            if j + 2 < chars.count && chars[j] == "l" && chars[j + 1] == "l" {
+                spec = "ll\(chars[j + 2])"
+                j += 3
+            } else if j + 1 < chars.count && chars[j] == "l" && (chars[j + 1] == "d" || chars[j + 1] == "u") {
+                spec = "l\(chars[j + 1])"
+                j += 2
+            } else if j < chars.count {
+                spec = String(chars[j])
+                j += 1
+            }
+            if let idx = posIndex {
+                positional[idx] = spec
+            } else if !spec.isEmpty {
+                sequential.append(spec)
+            }
+            i = j
+        }
+        if !positional.isEmpty {
+            let maxPos = positional.keys.max() ?? 0
+            let ordered = (1...maxPos).map { positional[$0] ?? "" }
+            return NormalizedFormatSignature(argTypes: ordered, literalPercentCount: literalPercents)
+        }
+        return NormalizedFormatSignature(argTypes: sequential, literalPercentCount: literalPercents)
+    }
+
+    private static func expandedForms(for loc: RawXcstringsCatalog.Entry.Localization) -> [(String, String)] {
+        if let subs = loc.substitutions, let base = loc.stringUnit?.value {
+            var forms: [(String, String)] = []
+            for (name, sub) in subs.sorted(by: { $0.key < $1.key }) {
+                let argNum = sub.argNum ?? 1
+                let fspec = sub.formatSpecifier ?? "d"
+                if let plural = sub.variations?.plural {
+                    for (cat, leaf) in plural.sorted(by: { $0.key < $1.key }) {
+                        if let raw = leaf.stringUnit?.value {
+                            let rep = raw.replacingOccurrences(of: "%arg", with: "%\(argNum)$\(fspec)")
+                            let expanded = base
+                                .replacingOccurrences(of: "%\(argNum)$#@\(name)@", with: rep)
+                                .replacingOccurrences(of: "%#@\(name)@", with: rep)
+                            forms.append(("\(name).\(cat)", expanded))
+                        }
+                    }
+                }
+            }
+            return forms
+        }
+        if let plural = loc.variations?.plural {
+            return plural
+                .sorted(by: { $0.key < $1.key })
+                .compactMap { cat, leaf in leaf.stringUnit.map { (cat, $0.value) } }
+        }
+        if let val = loc.stringUnit?.value {
+            return [("value", val)]
+        }
+        return []
+    }
+
+    @Test("String Catalog covers all 466 keys across all 12 languages with exact format specifier parity")
+    func stringCatalogCompletenessAndFormatSpecifierParity() throws {
+        let catalogURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Sources/ForgeCueAppCore/Resources/Localizable.xcstrings")
+        let data = try Data(contentsOf: catalogURL)
+        let catalog = try JSONDecoder().decode(RawXcstringsCatalog.self, from: data)
+
+        #expect(catalog.strings.count == 466)
+        let expectedCodes = Set(AppLanguage.localizedCases.map(\.rawValue))
+        #expect(expectedCodes.count == 12)
+
+        for (key, entry) in catalog.strings.sorted(by: { $0.key < $1.key }) {
+            let locs = try #require(entry.localizations, "Missing localizations for \(key)")
+            #expect(Set(locs.keys) == expectedCodes, "Incomplete languages for \(key)")
+
+            let enLoc = try #require(locs["en"], "Missing English localization for \(key)")
+            let enForms = Self.expandedForms(for: enLoc)
+            #expect(!enForms.isEmpty, "Empty English forms for \(key)")
+            let enSignature = Self.extractFormatSignature(enForms[0].1)
+
+            for lang in AppLanguage.localizedCases {
+                let loc = try #require(locs[lang.rawValue], "Missing \(lang.rawValue) for \(key)")
+                let forms = Self.expandedForms(for: loc)
+                #expect(!forms.isEmpty, "No strings found for \(key) (\(lang.rawValue))")
+                for (formName, value) in forms {
+                    #expect(
+                        !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                        "Empty string for \(key) [\(lang.rawValue).\(formName)]"
+                    )
+                    let sig = Self.extractFormatSignature(value)
+                    #expect(
+                        sig == enSignature,
+                        "Format specifier mismatch for \(key) [\(lang.rawValue).\(formName)]: \(sig) != \(enSignature) (\(value))"
+                    )
+                }
+
+                // Verify live compiled bundle resolution works for every key in every language
+                let resolved = L10n.t(key, language: lang)
+                #expect(!resolved.isEmpty && resolved != key, "Runtime L10n.t failed for \(key) (\(lang.rawValue))")
+            }
+        }
+    }
+
+    @Test("AppLanguage delegates locale resolution and supported autonyms to Rust Core across all 12 locales")
+    @MainActor
+    func appLanguageResolutionAndAutonymsAcrossAll12Locales() {
+        let descriptors = AppLanguage.supportedLanguages
+        #expect(descriptors.count == 12)
+        #expect(descriptors.map(\.code) == AppLanguage.localizedCases.map(\.rawValue))
+        #expect(descriptors.map(\.nativeName) == [
+            "English",
+            "简体中文",
+            "繁體中文",
+            "日本語",
+            "한국어",
+            "Deutsch",
+            "Français",
+            "Español",
+            "Português (Brasil)",
+            "Русский",
+            "Italiano",
+            "Polski",
+        ])
+        for descriptor in descriptors {
+            #expect(!descriptor.isRtl)
+        }
+
+        // System locale tag resolution delegated directly to Rust Core
+        #expect(AppLanguage.resolveEffective(preference: nil, systemLocales: ["zh-TW", "en-US"]) == .traditionalChinese)
+        #expect(AppLanguage.resolveEffective(preference: nil, systemLocales: ["zh-HK"]) == .traditionalChinese)
+        #expect(AppLanguage.resolveEffective(preference: nil, systemLocales: ["zh-Hans-CN"]) == .simplifiedChinese)
+        #expect(AppLanguage.resolveEffective(preference: nil, systemLocales: ["pt-PT"]) == .portugueseBrazil)
+        #expect(AppLanguage.resolveEffective(preference: nil, systemLocales: ["pt-BR"]) == .portugueseBrazil)
+        #expect(AppLanguage.resolveEffective(preference: nil, systemLocales: ["de-AT"]) == .german)
+        #expect(AppLanguage.resolveEffective(preference: nil, systemLocales: ["ru-RU"]) == .russian)
+        #expect(AppLanguage.resolveEffective(preference: nil, systemLocales: ["pl-PL"]) == .polish)
+        #expect(AppLanguage.resolveEffective(preference: nil, systemLocales: ["ja-JP"]) == .japanese)
+        #expect(AppLanguage.resolveEffective(preference: nil, systemLocales: ["ko-KR"]) == .korean)
+        #expect(AppLanguage.resolveEffective(preference: nil, systemLocales: ["fr-CA"]) == .french)
+        #expect(AppLanguage.resolveEffective(preference: nil, systemLocales: ["es-MX"]) == .spanish)
+        #expect(AppLanguage.resolveEffective(preference: nil, systemLocales: ["it-CH"]) == .italian)
+        #expect(AppLanguage.resolveEffective(preference: nil, systemLocales: ["en-GB"]) == .english)
+        #expect(AppLanguage.resolveEffective(preference: nil, systemLocales: ["sv-SE"]) == .english)
+
+        // Explicit preference overrides OS locales (including non-canonical regional aliases)
+        #expect(AppLanguage.resolveEffective(preference: "zh-TW", systemLocales: ["en-US"]) == .traditionalChinese)
+        #expect(AppLanguage.resolveEffective(preference: "pt-PT", systemLocales: ["en-US"]) == .portugueseBrazil)
+        #expect(AppLanguage.resolveEffective(preference: "de-AT", systemLocales: ["ja-JP"]) == .german)
+        #expect(AppLanguage.resolveEffective(preference: "system", systemLocales: ["pl-PL"]) == .polish)
+
+        // Date/relative-time formatters and compact timestamps work cleanly across all 12 languages
+        let now = Date()
+        let twoHoursAgoMs = Int64((now.timeIntervalSince1970 - 2 * 3600) * 1000)
+        for lang in AppLanguage.localizedCases {
+            #expect(!PresentationMapping.compactRelativeTime(fromEpochMs: twoHoursAgoMs, language: lang, now: now).isEmpty)
+            #expect(!PresentationMapping.relativeTime(fromEpochMs: twoHoursAgoMs, language: lang).isEmpty)
+            #expect(!PresentationMapping.formattedDateTime(fromEpochMs: twoHoursAgoMs, language: lang).isEmpty)
+        }
+    }
+
+    @Test("Slavic CLDR plural selection resolves one, few, many, and other accurately for Russian and Polish")
+    func slavicPluralSelectionRussianAndPolish() {
+        // Russian CLDR rules: 1 & 21 -> one; 2..4 & 22..24 -> few; 0, 5..20, 25 -> many
+        #expect(L10n.pluralCategory(for: 1, language: .russian) == .one)
+        #expect(L10n.pluralCategory(for: 2, language: .russian) == .few)
+        #expect(L10n.pluralCategory(for: 5, language: .russian) == .many)
+        #expect(L10n.pluralCategory(for: 11, language: .russian) == .many)
+        #expect(L10n.pluralCategory(for: 21, language: .russian) == .one)
+        #expect(L10n.pluralCategory(for: 22, language: .russian) == .few)
+
+        // Polish CLDR rules: ONLY 1 -> one; 2..4 & 22..24 -> few; 0, 5..21, 25 -> many (21 is many!)
+        #expect(L10n.pluralCategory(for: 1, language: .polish) == .one)
+        #expect(L10n.pluralCategory(for: 2, language: .polish) == .few)
+        #expect(L10n.pluralCategory(for: 5, language: .polish) == .many)
+        #expect(L10n.pluralCategory(for: 11, language: .polish) == .many)
+        #expect(L10n.pluralCategory(for: 21, language: .polish) == .many)
+        #expect(L10n.pluralCategory(for: 22, language: .polish) == .few)
+
+        // Live runtime single-arg pluralization (compiled Apple .stringsdict)
+        #expect(L10n.plural("filters.active_summary", count: 1, language: .russian) == "1 активный фильтр")
+        #expect(L10n.plural("filters.active_summary", count: 2, language: .russian) == "2 активных фильтра")
+        #expect(L10n.plural("filters.active_summary", count: 5, language: .russian) == "5 активных фильтров")
+        #expect(L10n.plural("filters.active_summary", count: 21, language: .russian) == "21 активный фильтр")
+
+        #expect(L10n.plural("filters.active_summary", count: 1, language: .polish) == "1 aktywny filtr")
+        #expect(L10n.plural("filters.active_summary", count: 2, language: .polish) == "2 aktywne filtry")
+        #expect(L10n.plural("filters.active_summary", count: 5, language: .polish) == "5 aktywnych filtrów")
+        #expect(L10n.plural("filters.active_summary", count: 21, language: .polish) == "21 aktywnych filtrów")
+
+        // Mixed-arg pluralization (%1$d + %2$@)
+        #expect(L10n.f("notification.summary_body_preview", language: .russian, 1, "Fix auth") == "У вас 1 новое уведомление: Fix auth")
+        #expect(L10n.f("notification.summary_body_preview", language: .russian, 2, "Fix auth") == "У вас 2 новых уведомления: Fix auth")
+        #expect(L10n.f("notification.summary_body_preview", language: .russian, 5, "Fix auth") == "У вас 5 новых уведомлений: Fix auth")
+        #expect(L10n.f("notification.summary_body_preview", language: .russian, 21, "Fix auth") == "У вас 21 новое уведомление: Fix auth")
+
+        #expect(L10n.f("notification.summary_body_preview", language: .polish, 1, "Fix auth") == "Masz 1 nowe powiadomienie: Fix auth")
+        #expect(L10n.f("notification.summary_body_preview", language: .polish, 2, "Fix auth") == "Masz 2 nowe powiadomienia: Fix auth")
+        #expect(L10n.f("notification.summary_body_preview", language: .polish, 5, "Fix auth") == "Masz 5 nowych powiadomień: Fix auth")
+        #expect(L10n.f("notification.summary_body_preview", language: .polish, 21, "Fix auth") == "Masz 21 nowych powiadomień: Fix auth")
+
+        // Multi-integer substitution pluralization (inbox.subtitle_counts on arg 1; detail.checks_summary on arg 2)
+        #expect(L10n.f("inbox.subtitle_counts", language: .english, 1, 1) == "1 notification, 1 unread")
+        #expect(L10n.f("inbox.subtitle_counts", language: .english, 12, 5) == "12 notifications, 5 unread")
+        #expect(L10n.f("inbox.subtitle_counts", language: .russian, 1, 1) == "1 уведомление, непрочитано: 1")
+        #expect(L10n.f("inbox.subtitle_counts", language: .russian, 2, 1) == "2 уведомления, непрочитано: 1")
+        #expect(L10n.f("inbox.subtitle_counts", language: .russian, 5, 2) == "5 уведомлений, непрочитано: 2")
+        #expect(L10n.f("inbox.subtitle_counts", language: .russian, 21, 3) == "21 уведомление, непрочитано: 3")
+        #expect(L10n.f("inbox.subtitle_counts", language: .polish, 1, 1) == "1 powiadomienie, nieprzeczytane: 1")
+        #expect(L10n.f("inbox.subtitle_counts", language: .polish, 2, 1) == "2 powiadomienia, nieprzeczytane: 1")
+        #expect(L10n.f("inbox.subtitle_counts", language: .polish, 5, 2) == "5 powiadomień, nieprzeczytane: 2")
+        #expect(L10n.f("inbox.subtitle_counts", language: .polish, 21, 3) == "21 powiadomień, nieprzeczytane: 3")
+
+        #expect(L10n.f("detail.checks_summary", language: .english, 1, 1) == "1 of 1 check passed")
+        #expect(L10n.f("detail.checks_summary", language: .english, 3, 5) == "3 of 5 checks passed")
+        #expect(L10n.f("detail.checks_summary", language: .russian, 1, 1) == "Пройдено 1 из 1 проверки")
+        #expect(L10n.f("detail.checks_summary", language: .russian, 2, 5) == "Пройдено 2 из 5 проверок")
+        #expect(L10n.f("detail.checks_summary", language: .russian, 21, 21) == "Пройдено 21 из 21 проверки")
+        #expect(L10n.f("detail.checks_summary", language: .polish, 1, 1) == "Zaliczono 1 z 1 sprawdzenia")
+        #expect(L10n.f("detail.checks_summary", language: .polish, 2, 5) == "Zaliczono 2 z 5 sprawdzeń")
+        #expect(L10n.f("detail.checks_summary", language: .polish, 21, 21) == "Zaliczono 21 z 21 sprawdzeń")
+
+        // Verify all remaining pluralized keys produce distinct Russian forms for 1, 2, 5, 21
+        for key in [
+            "menubar.a11y.unread_count",
+            "inbox.subtitle_all_read",
+            "inbox.subtitle_filtered",
+            "status.gitify_imported_warnings",
+            "status.partial_failure",
+            "status.accounts_count",
+            "notification.summary_body",
+        ] {
+            let r1 = L10n.plural(key, count: 1, language: .russian)
+            let r2 = L10n.plural(key, count: 2, language: .russian)
+            let r5 = L10n.plural(key, count: 5, language: .russian)
+            let r21 = L10n.plural(key, count: 21, language: .russian)
+            #expect(r1.contains("1") && r2.contains("2") && r5.contains("5") && r21.contains("21"))
+            #expect(!r1.contains("#@") && !r2.contains("#@") && !r5.contains("#@") && !r21.contains("#@"))
+            #expect(r1.replacingOccurrences(of: "1", with: "N") == r21.replacingOccurrences(of: "21", with: "N"))
+
+            let p1 = L10n.plural(key, count: 1, language: .polish)
+            let p2 = L10n.plural(key, count: 2, language: .polish)
+            let p5 = L10n.plural(key, count: 5, language: .polish)
+            let p21 = L10n.plural(key, count: 21, language: .polish)
+            #expect(p1.contains("1") && p2.contains("2") && p5.contains("5") && p21.contains("21"))
+            #expect(!p1.contains("#@") && !p2.contains("#@") && !p5.contains("#@") && !p21.contains("#@"))
+            #expect(p5.replacingOccurrences(of: "5", with: "N") == p21.replacingOccurrences(of: "21", with: "N"))
+        }
     }
 }

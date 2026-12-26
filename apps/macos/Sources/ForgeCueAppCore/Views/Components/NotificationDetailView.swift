@@ -326,9 +326,8 @@ public struct NotificationDetailView: View {
             }
         }()
 
-        let summaryKey = notification.checksTotal == 1 ? "detail.checks_summary_one" : "detail.checks_summary"
         let subtitle = L10n.f(
-            summaryKey,
+            "detail.checks_summary",
             language: lang,
             Int(notification.checksPassed),
             Int(notification.checksTotal)

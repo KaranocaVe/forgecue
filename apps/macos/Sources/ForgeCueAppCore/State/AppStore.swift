@@ -261,19 +261,16 @@ public final class AppStore {
     public func currentWindowSubtitle(language: AppLanguage) -> String {
         let total = visibleNotifications.count
         if hasActiveFilters {
-            let key = total == 1 ? "inbox.subtitle_filtered_one" : "inbox.subtitle_filtered"
-            return L10n.f(key, language: language, total)
+            return L10n.plural("inbox.subtitle_filtered", count: total, language: language)
         }
         guard total > 0 else {
             return L10n.t("inbox.subtitle_zero", language: language)
         }
         let unread = visibleNotifications.filter(\.unread).count
         if unread > 0 {
-            let key = total == 1 ? "inbox.subtitle_counts_one" : "inbox.subtitle_counts"
-            return L10n.f(key, language: language, total, unread)
+            return L10n.f("inbox.subtitle_counts", language: language, total, unread)
         }
-        let key = total == 1 ? "inbox.subtitle_all_read_one" : "inbox.subtitle_all_read"
-        return L10n.f(key, language: language, total)
+        return L10n.plural("inbox.subtitle_all_read", count: total, language: language)
     }
 
     public func openSettings(pane: SettingsPane? = nil) {
