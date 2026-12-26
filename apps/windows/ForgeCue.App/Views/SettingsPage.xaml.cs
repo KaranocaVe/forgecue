@@ -25,6 +25,7 @@ public sealed partial class SettingsPage : Page
     private string? _lastExcludeTokensSignature;
 
     public event Action? AddAccountRequested;
+    public event Func<bool, int, bool>? TestNotificationRequested;
 
     public SettingsPage()
     {
@@ -255,6 +256,9 @@ public sealed partial class SettingsPage : Page
         SoundExpander.Header = loc.Get("Settings_Sound_Header");
         SoundExpander.Description = loc.Get("Settings_Sound_Desc");
         VolumeCard.Header = loc.Get("Settings_Volume_Header");
+        TestNotificationCard.Header = loc.Get("Settings_TestNotif_Header");
+        TestNotificationCard.Description = loc.Get("Settings_TestNotif_Desc");
+        SendTestNotificationButton.Content = loc.Get("Action_SendTestNotification");
         TrayCountCard.Header = loc.Get("Settings_TrayCount_Header");
         TrayCountCard.Description = loc.Get("Settings_TrayCount_Desc");
         HotKeyExpander.Header = loc.Get("Settings_HotKey_Header");
@@ -383,8 +387,7 @@ public sealed partial class SettingsPage : Page
             VolumeValueText.Text = $"{(int)Math.Round(VolumeSlider.Value)}%";
             TrayCountToggle.IsOn = cfg.Platform.ShowNotificationsCountInTray;
             HotKeyEnabledToggle.IsOn = cfg.Platform.KeyboardShortcut;
-            string displayShortcut = (cfg.Platform.OpenShortcut ?? string.Empty)
-                .Replace("CommandOrControl+", "Ctrl+", StringComparison.OrdinalIgnoreCase);
+            string displayShortcut = PowerAndNetworkService.FormatAcceleratorForDisplay(cfg.Platform.OpenShortcut);
             if (HotKeyTextBox.FocusState == FocusState.Unfocused &&
                 !string.Equals(HotKeyTextBox.Text, displayShortcut, StringComparison.Ordinal))
             {
@@ -989,9 +992,10 @@ public sealed partial class SettingsPage : Page
 
         if (saved && HotKeyEnabledToggle.IsOn && !_controller.LastHotKeyRegistrationSucceeded)
         {
+            string display = PowerAndNetworkService.FormatAcceleratorForDisplay(_controller.Config.Platform.OpenShortcut);
             ShowInfo(
                 InfoBarSeverity.Warning,
-                _controller.Loc.Format("Settings_Msg_HotKeyRegisterFailed", _controller.Config.Platform.OpenShortcut));
+                _controller.Loc.Format("Settings_Msg_HotKeyRegisterFailed", display));
         }
     }
 
@@ -1017,28 +1021,48 @@ public sealed partial class SettingsPage : Page
         _volumeDebounceTimer.Start();
     }
 
+    private void SendTestNotification_Click(object sender, RoutedEventArgs e)
+    {
+        if (_controller is null) return;
+        FlushPendingVolume();
+        bool playSound = PlaySoundToggle.IsOn;
+        int volume = (int)Math.Clamp(Math.Round(VolumeSlider.Value), 0, 100);
+        bool sent = TestNotificationRequested?.Invoke(playSound, volume) ?? false;
+        if (sent)
+        {
+            ShowInfo(InfoBarSeverity.Success, _controller.Loc.Get("Settings_Msg_TestNotifSent"));
+        }
+        else
+        {
+            ShowInfo(InfoBarSeverity.Warning, _controller.Loc.Get("Settings_Msg_TestNotifUnavailable"));
+        }
+    }
+
     private void ApplyHotKey_Click(object sender, RoutedEventArgs e)
     {
         if (_controller is null) return;
         string raw = HotKeyTextBox.Text.Trim();
-        if (!PowerAndNetworkService.IsValidAccelerator(raw))
+        if (!PowerAndNetworkService.TryNormalizeAcceleratorForConfig(raw, out string canonical))
         {
             ShowInfo(InfoBarSeverity.Error, _controller.Loc.Get("Settings_Msg_HotKeyInvalid"));
             return;
         }
 
-        if (!SaveCurrentConfig(cfg => cfg.Platform.OpenShortcut = raw))
+        string display = PowerAndNetworkService.FormatAcceleratorForDisplay(canonical);
+        if (!SaveCurrentConfig(cfg => cfg.Platform.OpenShortcut = canonical))
         {
             return;
         }
+
+        HotKeyTextBox.Text = display;
 
         if (HotKeyEnabledToggle.IsOn && !_controller.LastHotKeyRegistrationSucceeded)
         {
-            ShowInfo(InfoBarSeverity.Warning, _controller.Loc.Format("Settings_Msg_HotKeyRegisterFailed", raw));
+            ShowInfo(InfoBarSeverity.Warning, _controller.Loc.Format("Settings_Msg_HotKeyRegisterFailed", display));
             return;
         }
 
-        ShowInfo(InfoBarSeverity.Success, _controller.Loc.Format("Settings_Msg_HotKeyUpdated", raw));
+        ShowInfo(InfoBarSeverity.Success, _controller.Loc.Format("Settings_Msg_HotKeyUpdated", display));
     }
 
     private void FilterToggle_Toggled(object sender, RoutedEventArgs e)

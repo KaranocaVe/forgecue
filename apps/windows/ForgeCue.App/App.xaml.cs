@@ -128,7 +128,7 @@ public partial class App : Application
 
         DispatcherQueue dispatcher = _uiDispatcher ?? DispatcherQueue.GetForCurrentThread();
         _controller = new AppStateController(client, loc, dispatcher);
-        await _controller.InitializeAsync();
+        _controller.InitializeCoreStateAndSubscribe();
 
         _mainWindow = new MainWindow(_controller, isDemoMode: false);
         nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_mainWindow);
@@ -239,6 +239,11 @@ public partial class App : Application
                 {
                     if (_exiting || _controller is null) return;
 
+                    if (!client.IsRunning)
+                    {
+                        await _controller.StartEngineAsync();
+                    }
+
                     if (action == "mark_read" && !string.IsNullOrEmpty(accountId) && !string.IsNullOrEmpty(notificationId))
                     {
                         CabiBulkActionReport report = await client.MarkAsReadAsync(accountId, [notificationId]);
@@ -250,8 +255,8 @@ public partial class App : Application
                     }
                     else if (action == "open" && !string.IsNullOrEmpty(accountId) && !string.IsNullOrEmpty(notificationId))
                     {
-                        string url = await client.OpenNotificationAsync(accountId, notificationId);
-                        AppStateController.OpenExternalUrl(url);
+                        // Rust Core `open` already launches the resolved URL in the system browser.
+                        _ = await client.OpenNotificationAsync(accountId, notificationId);
                         _controller.ReloadFromEngine();
                     }
                     else
@@ -269,7 +274,9 @@ public partial class App : Application
 
         _controller.StateChanged += OnControllerStateChanged;
         _controller.NewNotificationsArrived += OnNewNotificationsArrived;
+        _controller.NotificationsCleared += OnNotificationsCleared;
         _controller.ConfigUpdated += OnControllerConfigUpdated;
+        _mainWindow.TestNotificationRequested += OnTestNotificationRequested;
 
         // Hide to tray on user close; real teardown only happens via ExitRequested or OS shutdown.
         _mainWindow.AppWindow.Closing += (_, closingArgs) =>
@@ -297,6 +304,9 @@ public partial class App : Application
         };
 
         UpdateTrayBadge();
+
+        // Start background engine schedulers only AFTER Core subscriptions & App hooks are wired.
+        await _controller.StartEngineAsync();
 
         if (!startMinimized)
         {
@@ -326,8 +336,38 @@ public partial class App : Application
 
         if (_controller.Config.Platform.ShowNotifications)
         {
-            _toastService.ShowNewNotifications(items, _controller.Config.Platform.PlaySound);
+            _toastService.ShowNewNotifications(
+                items,
+                _controller.Config.Platform.PlaySound,
+                _controller.Config.Platform.NotificationVolume);
         }
+    }
+
+    private async void OnNotificationsCleared(IReadOnlyList<string> compositeKeys, bool hasRemainingUnread)
+    {
+        if (_exiting || _toastService is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _toastService.WithdrawNotificationsAsync(compositeKeys, hasRemainingUnread);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"ForgeCue toast withdrawal failed: {ex}");
+        }
+    }
+
+    private bool OnTestNotificationRequested(bool playSound, int volume)
+    {
+        if (_exiting || _toastService is null)
+        {
+            return false;
+        }
+
+        return _toastService.ShowTestNotification(playSound, volume);
     }
 
     private void OnControllerConfigUpdated(ForgeCueConfigDocument cfg)
@@ -749,12 +789,14 @@ public partial class App : Application
         {
             _controller.StateChanged -= OnControllerStateChanged;
             _controller.NewNotificationsArrived -= OnNewNotificationsArrived;
+            _controller.NotificationsCleared -= OnNotificationsCleared;
             _controller.ConfigUpdated -= OnControllerConfigUpdated;
         }
 
         if (_mainWindow is not null)
         {
             _mainWindow.EffectiveThemeChanged -= OnMainWindowEffectiveThemeChanged;
+            _mainWindow.TestNotificationRequested -= OnTestNotificationRequested;
         }
 
         // Dispose HWND-bound Win32 services BEFORE closing _mainWindow (while HWND is still alive).

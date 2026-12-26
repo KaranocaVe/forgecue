@@ -359,7 +359,7 @@ impl AppController {
             filters.search_query = Some(ui.search_query);
         }
 
-        if !ui.show_read {
+        if !ui.show_read && !cfg.settings.delay_notification_state {
             filters.unread_only = Some(true);
         }
 
@@ -504,9 +504,12 @@ impl AppController {
                             }
                             StateEvent::NotificationsCleared { composite_keys, .. } => {
                                 if !ctrl_ev.is_demo_mode() {
+                                    let has_remaining_unread =
+                                        ctrl_ev.engine().snapshot().unread_count > 0;
                                     platform::withdraw_desktop_notifications(
                                         ctrl_ev.app(),
                                         composite_keys,
+                                        has_remaining_unread,
                                     );
                                 }
                             }

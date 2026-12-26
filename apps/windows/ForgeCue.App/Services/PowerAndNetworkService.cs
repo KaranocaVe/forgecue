@@ -1,3 +1,4 @@
+using System.Globalization;
 using ForgeCue.Core;
 using Windows.Networking.Connectivity;
 using Windows.Win32;
@@ -85,8 +86,215 @@ public sealed class PowerAndNetworkService : IDisposable
 
     public static bool IsValidAccelerator(string? accelerator)
     {
-        return !string.IsNullOrWhiteSpace(accelerator) &&
-            TryParseAccelerator(accelerator, out _, out _);
+        return TryNormalizeAcceleratorForConfig(accelerator, out _);
+    }
+
+    /// <summary>
+    /// Normalizes a user-entered Windows accelerator (e.g. <c>Ctrl+Shift+G</c> or
+    /// <c>ctrl+alt+shift+f12</c>) into Rust Core's canonical config syntax
+    /// (<c>CommandOrControl+[Shift+][Alt+]&lt;Key&gt;</c>), or returns <see langword="null"/>
+    /// if the input is invalid for Rust Core or Windows <c>RegisterHotKey</c>.
+    /// </summary>
+    public static string? NormalizeAcceleratorForConfig(string? raw)
+    {
+        return TryNormalizeAcceleratorForConfig(raw, out string canonical) ? canonical : null;
+    }
+
+    /// <summary>
+    /// Attempts to normalize a user-entered accelerator into Rust Core's canonical config syntax
+    /// (<c>CommandOrControl+[Shift+][Alt+]&lt;Key&gt;</c>) and validates Win32 hotkey parsing.
+    /// </summary>
+    public static bool TryNormalizeAcceleratorForConfig(string? raw, out string normalized)
+    {
+        normalized = string.Empty;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        string[] rawParts = raw.Split('+');
+        if (rawParts.Length < 2)
+        {
+            return false;
+        }
+
+        bool hasCommandOrControl = false;
+        bool hasShift = false;
+        bool hasAlt = false;
+        string? primaryKey = null;
+
+        foreach (string rawPart in rawParts)
+        {
+            string trimmed = rawPart.Trim();
+            if (trimmed.Length == 0)
+            {
+                return false;
+            }
+
+            string upper = trimmed.ToUpperInvariant();
+            switch (upper)
+            {
+                case "CTRL":
+                case "CONTROL":
+                case "COMMANDORCONTROL":
+                case "CMDORCTRL":
+                    if (hasCommandOrControl)
+                    {
+                        return false;
+                    }
+                    hasCommandOrControl = true;
+                    break;
+                case "SHIFT":
+                    if (hasShift)
+                    {
+                        return false;
+                    }
+                    hasShift = true;
+                    break;
+                case "ALT":
+                case "OPTION":
+                    if (hasAlt)
+                    {
+                        return false;
+                    }
+                    hasAlt = true;
+                    break;
+                case "WIN":
+                case "SUPER":
+                case "META":
+                case "COMMAND":
+                case "CMD":
+                    // Rust Core config schema requires CommandOrControl+[Shift+][Alt+]<Key>
+                    // and rejects Win/Super/Meta modifiers.
+                    return false;
+                default:
+                    if (primaryKey is not null || !TryNormalizeConfigPrimaryKey(trimmed, out string canonicalKey))
+                    {
+                        return false;
+                    }
+                    primaryKey = canonicalKey;
+                    break;
+            }
+        }
+
+        if (!hasCommandOrControl || primaryKey is null)
+        {
+            return false;
+        }
+
+        string candidate = "CommandOrControl+"
+            + (hasShift ? "Shift+" : string.Empty)
+            + (hasAlt ? "Alt+" : string.Empty)
+            + primaryKey;
+
+        if (!TryParseAccelerator(candidate, out _, out _))
+        {
+            return false;
+        }
+
+        normalized = candidate;
+        return true;
+    }
+
+    /// <summary>
+    /// Formats a persisted Rust Core accelerator (e.g. <c>CommandOrControl+Shift+G</c>)
+    /// using friendly Windows display notation (<c>Ctrl+Shift+G</c>).
+    /// </summary>
+    public static string FormatAcceleratorForDisplay(string? accelerator)
+    {
+        if (string.IsNullOrWhiteSpace(accelerator))
+        {
+            return string.Empty;
+        }
+
+        return accelerator
+            .Trim()
+            .Replace("CommandOrControl+", "Ctrl+", StringComparison.OrdinalIgnoreCase)
+            .Replace("CmdOrCtrl+", "Ctrl+", StringComparison.OrdinalIgnoreCase)
+            .Replace("Control+", "Ctrl+", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool TryNormalizeConfigPrimaryKey(string token, out string canonicalKey)
+    {
+        canonicalKey = string.Empty;
+        string upper = token.ToUpperInvariant();
+
+        switch (upper)
+        {
+            case "SPACE":
+            case "SPACEBAR":
+                canonicalKey = "Space";
+                return true;
+            case "TAB":
+                canonicalKey = "Tab";
+                return true;
+            case "SEMICOLON":
+                canonicalKey = ";";
+                return true;
+            case "EQUAL":
+            case "EQUALS":
+                canonicalKey = "=";
+                return true;
+            case "COMMA":
+                canonicalKey = ",";
+                return true;
+            case "MINUS":
+            case "HYPHEN":
+                canonicalKey = "-";
+                return true;
+            case "PERIOD":
+            case "DOT":
+                canonicalKey = ".";
+                return true;
+            case "SLASH":
+                canonicalKey = "/";
+                return true;
+            case "BACKQUOTE":
+            case "GRAVE":
+                canonicalKey = "`";
+                return true;
+            case "BRACKETLEFT":
+            case "OPENBRACKET":
+                canonicalKey = "[";
+                return true;
+            case "BACKSLASH":
+                canonicalKey = "\\";
+                return true;
+            case "BRACKETRIGHT":
+            case "CLOSEBRACKET":
+                canonicalKey = "]";
+                return true;
+            case "QUOTE":
+            case "APOSTROPHE":
+                canonicalKey = "'";
+                return true;
+        }
+
+        if (upper.Length >= 2 && upper[0] == 'F')
+        {
+            string digits = upper[1..];
+            if (digits.All(static c => c is >= '0' and <= '9') &&
+                int.TryParse(digits, CultureInfo.InvariantCulture, out int fn) &&
+                fn is >= 1 and <= 24)
+            {
+                canonicalKey = $"F{fn}";
+                return true;
+            }
+            return false;
+        }
+
+        if (upper.Length == 1)
+        {
+            char c = upper[0];
+            if (c is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or
+                '=' or '[' or ']' or '\\' or ';' or '\'' or ',' or '.' or '/' or '`' or '-')
+            {
+                canonicalKey = c.ToString();
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void UnregisterCurrentHotKey()

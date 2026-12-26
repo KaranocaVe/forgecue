@@ -194,6 +194,19 @@ int main(int argc, char *argv[]) {
             bridge.notifyWindowFocused();
         };
 
+        if (!screenshotDemo) {
+            QObject::connect(
+                mainWindow,
+                &QQuickWindow::activeChanged,
+                mainWindow,
+                [mainWindow, &bridge]() {
+                    if (mainWindow->isActive()) {
+                        bridge.notifyWindowFocused();
+                    }
+                }
+            );
+        }
+
         QObject::connect(
             &notifController,
             &forgecue::NotificationController::focusWindowRequested,

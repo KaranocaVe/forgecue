@@ -593,6 +593,19 @@
                         </controls:SettingsExpander>
 
                         <controls:SettingsCard
+                            x:Name="TestNotificationCard"
+                            Header="Test notification"
+                            Description="Send a sample Windows 11 notification using your current sound settings.">
+                            <controls:SettingsCard.HeaderIcon>
+                                <FontIcon Glyph="&#xE724;" />
+                            </controls:SettingsCard.HeaderIcon>
+                            <Button
+                                x:Name="SendTestNotificationButton"
+                                Content="Send test notification"
+                                Click="SendTestNotification_Click" />
+                        </controls:SettingsCard>
+
+                        <controls:SettingsCard
                             x:Name="TrayCountCard"
                             Header="Show unread count in tray tooltip"
                             Description="Display unread badge summary in the Windows notification area.">
