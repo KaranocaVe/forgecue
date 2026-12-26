@@ -55,7 +55,7 @@ public sealed class DemoMockServer : IDisposable
         {
             Forge = "sentry",
             Hostname = BaseUrl,
-            Token = "sntrys_demo_forgecue_win11_token",
+            Token = "sntrys_demo-forgecue-win11-token",
         });
 
         await client.AddAccountPatAsync(new AddAccountPatRequest
@@ -179,7 +179,7 @@ public sealed class DemoMockServer : IDisposable
             return (
                 200,
                 "application/json; charset=utf-8",
-                """{"id":777,"login":"karano","name":"Karano Chen"}""",
+                """{"id":777,"login":"alice","name":"Alice Vance"}""",
                 "X-OAuth-Scopes: notifications, read:user, repo\r\n");
         }
         if (method == "GET" && path == "/notifications")
@@ -188,65 +188,65 @@ public sealed class DemoMockServer : IDisposable
             {
                 new
                 {
-                    id = "gh-1186",
+                    id = "gh-1337",
                     unread = true,
                     updated_at = now.AddMinutes(-2).ToString("O"),
                     reason = "review_requested",
                     subject = new
                     {
-                        title = "Adopt Fluent 2 Mica Base, hierarchical navigation & Outlook reading pane",
+                        title = "fix: silence the borrow checker by cloning the entire universe",
                         type = "PullRequest",
-                        url = $"{BaseUrl}/repos/forgecue/forgecue-windows/pulls/1186",
-                        latest_comment_url = $"{BaseUrl}/repos/forgecue/forgecue-windows/issues/comments/9910",
+                        url = $"{BaseUrl}/repos/compiler-club/borrow-therapy/pulls/1337",
+                        latest_comment_url = $"{BaseUrl}/repos/compiler-club/borrow-therapy/issues/comments/9910",
                     },
                     repository = new
                     {
-                        name = "forgecue-windows",
-                        full_name = "forgecue/forgecue-windows",
-                        html_url = "https://github.com/forgecue/forgecue-windows",
-                        owner = new { login = "forgecue", type = "Organization" },
+                        name = "borrow-therapy",
+                        full_name = "compiler-club/borrow-therapy",
+                        html_url = "https://github.com/compiler-club/borrow-therapy",
+                        owner = new { login = "compiler-club", type = "Organization" },
                     },
                 },
                 new
                 {
-                    id = "gh-1140",
+                    id = "gh-1",
                     unread = true,
                     updated_at = now.AddMinutes(-14).ToString("O"),
                     reason = "assign",
                     subject = new
                     {
-                        title = "Support DesktopAcrylic tray flyout anchoring on multi-DPI Windows 11 taskbars",
+                        title = "Help: been stuck inside Vim since 2019, please send rescue",
                         type = "Issue",
-                        url = $"{BaseUrl}/repos/forgecue/forgecue-windows/issues/1140",
-                        latest_comment_url = $"{BaseUrl}/repos/forgecue/forgecue-windows/issues/comments/9912",
+                        url = $"{BaseUrl}/repos/dotfiles/vim-escape/issues/1",
+                        latest_comment_url = $"{BaseUrl}/repos/dotfiles/vim-escape/issues/comments/9912",
                     },
                     repository = new
                     {
-                        name = "forgecue-windows",
-                        full_name = "forgecue/forgecue-windows",
-                        html_url = "https://github.com/forgecue/forgecue-windows",
-                        owner = new { login = "forgecue", type = "Organization" },
+                        name = "vim-escape",
+                        full_name = "dotfiles/vim-escape",
+                        html_url = "https://github.com/dotfiles/vim-escape",
+                        owner = new { login = "dotfiles", type = "Organization" },
                     },
                 },
                 new
                 {
-                    id = "gh-1179",
+                    id = "gh-2026",
                     unread = true,
                     updated_at = now.AddMinutes(-48).ToString("O"),
                     reason = "mention",
                     subject = new
                     {
-                        title = "refactor(cabi): Panic-free C99 callback trampolines & FIFO event delivery",
+                        title = "refactor: replace 40,000 lines of prompt engineering with an if-statement",
                         type = "PullRequest",
-                        url = $"{BaseUrl}/repos/forgecue/forgecue-windows/pulls/1179",
-                        latest_comment_url = $"{BaseUrl}/repos/forgecue/forgecue-windows/issues/comments/9915",
+                        url = $"{BaseUrl}/repos/ai-hype/agi-wrapper/pulls/2026",
+                        latest_comment_url = $"{BaseUrl}/repos/ai-hype/agi-wrapper/issues/comments/9915",
                     },
                     repository = new
                     {
-                        name = "forgecue-windows",
-                        full_name = "forgecue/forgecue-windows",
-                        html_url = "https://github.com/forgecue/forgecue-windows",
-                        owner = new { login = "forgecue", type = "Organization" },
+                        name = "agi-wrapper",
+                        full_name = "ai-hype/agi-wrapper",
+                        html_url = "https://github.com/ai-hype/agi-wrapper",
+                        owner = new { login = "ai-hype", type = "Organization" },
                     },
                 },
             };
@@ -265,13 +265,13 @@ public sealed class DemoMockServer : IDisposable
         // ---- Bitbucket Data Center (/bbdc/rest/api/1.0/...) ----
         if (method == "GET" && path == "/bbdc/rest/api/1.0/application-properties")
         {
-            return (200, "application/json; charset=utf-8", """{"version":"9.4.1"}""", "X-AUSERNAME: karano\r\nX-AUSERID: 401\r\n");
+            return (200, "application/json; charset=utf-8", """{"version":"9.4.1"}""", "X-AUSERNAME: alice\r\nX-AUSERID: 401\r\n");
         }
         if (method == "GET" && path == "/bbdc/rest/api/1.0/users")
         {
             return (200, "application/json; charset=utf-8",
-                """{"values":[{"id":401,"name":"karano","slug":"karano","displayName":"Karano Chen"}],"isLastPage":true}""",
-                "X-AUSERNAME: karano\r\nX-AUSERID: 401\r\n");
+                """{"values":[{"id":401,"name":"alice","slug":"alice","displayName":"Alice Vance"}],"isLastPage":true}""",
+                "X-AUSERNAME: alice\r\nX-AUSERID: 401\r\n");
         }
         if (method == "GET" && path == "/bbdc/rest/api/1.0/inbox/pull-requests")
         {
@@ -282,8 +282,8 @@ public sealed class DemoMockServer : IDisposable
                     new
                     {
                         id = 742,
-                        title = "Harden enterprise root CA verification for internal mirrors",
-                        description = "Ensures custom corporate certificates are loaded cleanly on Windows Schannel and Linux rustls.",
+                        title = "fix: stop Frankfurt microservice from only working on Tuesdays",
+                        description = "Turns out someone hardcoded dayOfWeek == 2 during a 2017 hackathon and left a comment saying 'TODO: remove before prod'.",
                         state = "OPEN",
                         createdDate = now.AddHours(-3).ToUnixTimeMilliseconds(),
                         updatedDate = now.AddMinutes(-24).ToUnixTimeMilliseconds(),
@@ -291,45 +291,45 @@ public sealed class DemoMockServer : IDisposable
                         {
                             repository = new
                             {
-                                slug = "enterprise-sync",
+                                slug = "legacy-bus",
                                 project = new { key = "FORGE" },
                                 links = new
                                 {
                                     self = new[]
                                     {
-                                        new { href = "https://bitbucket.example.com/projects/FORGE/repos/enterprise-sync" }
+                                        new { href = "https://bitbucket.example.com/projects/FORGE/repos/legacy-bus" }
                                     },
                                 },
                             },
                         },
                         author = new
                         {
-                            user = new { name = "marcus", slug = "marcus", displayName = "Marcus Chen" },
+                            user = new { name = "klaus", slug = "klaus", displayName = "Klaus Weber" },
                         },
                         reviewers = new object[]
                         {
                             new { user = new { name = "elena", slug = "elena", displayName = "Elena Vance" }, status = "APPROVED", approved = true },
-                            new { user = new { name = "linnea", slug = "linnea", displayName = "Linnea Holm" }, status = "UNAPPROVED", approved = false },
+                            new { user = new { name = "stefan", slug = "stefan", displayName = "Stefan Lindner" }, status = "UNAPPROVED", approved = false },
                         },
                         links = new
                         {
                             self = new[]
                             {
-                                new { href = "https://bitbucket.example.com/projects/FORGE/repos/enterprise-sync/pull-requests/742" }
+                                new { href = "https://bitbucket.example.com/projects/FORGE/repos/legacy-bus/pull-requests/742" }
                             },
                         },
                     },
                 },
                 isLastPage = true,
             };
-            return (200, "application/json; charset=utf-8", JsonSerializer.Serialize(payload), "X-AUSERNAME: karano\r\nX-AUSERID: 401\r\n");
+            return (200, "application/json; charset=utf-8", JsonSerializer.Serialize(payload), "X-AUSERNAME: alice\r\nX-AUSERID: 401\r\n");
         }
 
         // ---- GitLab API v4 ----
         if (method == "GET" && path == "/api/v4/user")
         {
             return (200, "application/json; charset=utf-8",
-                """{"id":101,"username":"karano","name":"Karano Chen"}""", string.Empty);
+                """{"id":101,"username":"alice","name":"Alice Vance"}""", string.Empty);
         }
         if (method == "GET" && path == "/api/v4/version")
         {
@@ -349,18 +349,18 @@ public sealed class DemoMockServer : IDisposable
                     state = "pending",
                     action_name = "review_requested",
                     target_type = "MergeRequest",
-                    target_url = "https://gitlab.com/forgecue/forgecue-core/-/merge_requests/184",
-                    body = "Implements zero-copy C99 ABI callback trampolines, Mica Base window chrome, and deterministic ARM64 build verification for Windows 11.",
+                    target_url = "https://gitlab.com/friday-ops/prod-deploy/-/merge_requests/404",
+                    body = "All unit tests pass after I commented out the failing ones. Pizza is already ordered for on-call.",
                     updated_at = now.AddMinutes(-5).ToString("O"),
-                    author = new { username = "elena", name = "Elena Vance" },
-                    project = new { path = "forgecue-core", path_with_namespace = "forgecue/forgecue-core" },
+                    author = new { username = "yolo-dave", name = "Dave Ops" },
+                    project = new { path = "prod-deploy", path_with_namespace = "friday-ops/prod-deploy" },
                     target = new
                     {
-                        iid = 184,
-                        title = "feat(windows): Native WinUI 3 Fluent 2 shell & C-ABI bridge",
+                        iid = 404,
+                        title = "feat: deploy directly to prod at 17:59 on Friday (what could go wrong)",
                         state = "opened",
                         draft = false,
-                        user_notes_count = 7,
+                        user_notes_count = 11,
                     },
                 },
                 new
@@ -369,18 +369,18 @@ public sealed class DemoMockServer : IDisposable
                     state = "pending",
                     action_name = "mentioned",
                     target_type = "MergeRequest",
-                    target_url = "https://gitlab.com/forgecue/forgecue-core/-/merge_requests/179",
-                    body = "@karano Can we confirm ETag 304 caching preserves local watermarks across sleep/wake transitions?",
+                    target_url = "https://gitlab.com/infra/glue-scripts/-/merge_requests/179",
+                    body = "@alice It has been running in a detached tmux session since 2021 without restarting, so technically it counts as battle-tested.",
                     updated_at = now.AddMinutes(-19).ToString("O"),
-                    author = new { username = "marcus", name = "Marcus Reed" },
-                    project = new { path = "forgecue-core", path_with_namespace = "forgecue/forgecue-core" },
+                    author = new { username = "bash-wizard", name = "Marcus Bash" },
+                    project = new { path = "glue-scripts", path_with_namespace = "infra/glue-scripts" },
                     target = new
                     {
                         iid = 179,
-                        title = "fix(sync): Preserve conditional ETag headers after wake recovery",
+                        title = "chore: promote 'temp_fix_v2_FINAL_REAL.sh' to permanent infrastructure",
                         state = "opened",
                         draft = false,
-                        user_notes_count = 4,
+                        user_notes_count = 6,
                     },
                 },
             };
@@ -395,53 +395,38 @@ public sealed class DemoMockServer : IDisposable
         if (method == "GET" && (path == "/api/0/users/me/" || path == "/api/0/users/me"))
         {
             return (200, "application/json; charset=utf-8",
-                """{"id":"303","username":"karano","name":"Karano Chen","email":"karano@forgecue.dev"}""", string.Empty);
+                """{"id":"303","username":"alice","name":"Alice Vance","email":"alice@compiler.club"}""", string.Empty);
         }
         if (method == "GET" && (path == "/api/0/organizations/" || path == "/api/0/organizations"))
         {
             return (200, "application/json; charset=utf-8", JsonSerializer.Serialize(new[]
             {
-                new { slug = "forgecue-cloud", links = new { regionUrl = BaseUrl } }
+                new { slug = "prod-ops", links = new { regionUrl = BaseUrl } }
             }), string.Empty);
         }
-        if (method == "GET" && path.StartsWith("/api/0/organizations/forgecue-cloud/issues", StringComparison.Ordinal))
+        if (method == "GET" && path.StartsWith("/api/0/organizations/prod-ops/issues", StringComparison.Ordinal))
         {
             var issues = new object[]
             {
                 new
                 {
                     id = "5501",
-                    shortId = "SYNC-218",
-                    title = "RateLimitExceeded: GitHub GraphQL secondary burst limit on eu-west worker",
-                    culprit = "crates/forgecue-adapters/src/github/graphql.rs",
-                    permalink = "https://sentry.io/organizations/forgecue-cloud/issues/5501/",
-                    level = "error",
+                    shortId = "BILL-404",
+                    title = "NullPointerException: 'undefined' is not a function (again)",
+                    culprit = "Triggered 9,842 times since @intern-chad merged \"tiny CSS tweak\".",
+                    permalink = "https://sentry.io/organizations/prod-ops/issues/5501/",
+                    level = "fatal",
                     status = "unresolved",
-                    count = "247",
-                    userCount = 31,
+                    count = "9842",
+                    userCount = 412,
                     lastSeen = now.AddMinutes(-8).ToString("O"),
-                    firstSeen = now.AddHours(-5).ToString("O"),
-                    project = new { slug = "sync-worker" },
-                },
-                new
-                {
-                    id = "5502",
-                    shortId = "RELAY-094",
-                    title = "TlsHandshakeTimeout: Self-hosted enterprise root CA verification retry",
-                    culprit = "crates/forgecue-adapters/src/http.rs",
-                    permalink = "https://sentry.io/organizations/forgecue-cloud/issues/5502/",
-                    level = "warning",
-                    status = "unresolved",
-                    count = "18",
-                    userCount = 4,
-                    lastSeen = now.AddMinutes(-53).ToString("O"),
-                    firstSeen = now.AddHours(-9).ToString("O"),
-                    project = new { slug = "sync-worker" },
+                    firstSeen = now.AddHours(-2).ToString("O"),
+                    project = new { slug = "billing-service" },
                 },
             };
             return (200, "application/json; charset=utf-8", JsonSerializer.Serialize(issues), string.Empty);
         }
-        if (method == "PUT" && path.StartsWith("/api/0/organizations/forgecue-cloud/issues/", StringComparison.Ordinal))
+        if (method == "PUT" && path.StartsWith("/api/0/organizations/prod-ops/issues/", StringComparison.Ordinal))
         {
             return (200, "application/json; charset=utf-8", """{"status":"resolved"}""", string.Empty);
         }
@@ -449,7 +434,7 @@ public sealed class DemoMockServer : IDisposable
         // ---- Gotify Push Relay ----
         if (method == "GET" && path == "/gotify/current/user")
         {
-            return (200, "application/json; charset=utf-8", """{"id":404,"name":"ops-relay"}""", string.Empty);
+            return (200, "application/json; charset=utf-8", """{"id":404,"name":"homelab-rack"}""", string.Empty);
         }
         if (method == "GET" && path == "/gotify/version")
         {
@@ -458,7 +443,7 @@ public sealed class DemoMockServer : IDisposable
         if (method == "GET" && path == "/gotify/application")
         {
             return (200, "application/json; charset=utf-8",
-                """[{"id":1,"name":"Release Pipeline"},{"id":2,"name":"Production Cluster"}]""", string.Empty);
+                """[{"id":1,"name":"Homelab Rack"}]""", string.Empty);
         }
         if (method == "GET" && path == "/gotify/message")
         {
@@ -470,19 +455,10 @@ public sealed class DemoMockServer : IDisposable
                     {
                         id = 701,
                         appid = 1,
-                        title = "Windows 11 ARM64 & x64 builds verified",
-                        message = "ForgeCue-win-arm64.zip and ForgeCue-win-x64.zip passed all C-ABI and WinUI packaging checks.",
-                        priority = 8,
-                        date = now.AddMinutes(-15).ToString("O"),
-                    },
-                    new
-                    {
-                        id = 702,
-                        appid = 2,
-                        title = "EU-Central edge latency returned to nominal (14ms)",
-                        message = "Auto-remediation cleared queue backlog across 3 worker nodes.",
-                        priority = 4,
-                        date = now.AddHours(-3).ToString("O"),
+                        title = "Living room NAS hit 82°C — free space heater mode activated",
+                        message = "Proxmox fans audible from the stairwell. Please remove the cat from the exhaust vent.",
+                        priority = 9,
+                        date = now.AddMinutes(-12).ToString("O"),
                     },
                 },
             };
@@ -496,30 +472,21 @@ public sealed class DemoMockServer : IDisposable
         // ---- Public Atom Feed ----
         if (method == "GET" && path == "/feed.atom")
         {
-            string updated1 = now.AddMinutes(-28).ToString("O");
-            string updated2 = now.AddHours(-6).ToString("O");
+            string updated1 = now.AddMinutes(-40).ToString("O");
             string xml = $"""
                 <?xml version="1.0" encoding="utf-8"?>
                 <feed xmlns="http://www.w3.org/2005/Atom">
-                  <title>ForgeCue Releases</title>
-                  <id>urn:forgecue:releases</id>
+                  <title>Dev Dispatch</title>
+                  <id>urn:devdispatch:feed</id>
                   <updated>{updated1}</updated>
                   <entry>
-                    <title>ForgeCue v0.6.0 — Native Windows 11 Fluent 2 &amp; Linux Frontends</title>
-                    <id>urn:forgecue:release:0.6.0</id>
-                    <link href="https://github.com/forgecue/forgecue/releases/tag/v0.6.0" />
+                    <title>Announcing Rust 2.0: borrow checker now critiques your variable names</title>
+                    <id>urn:devdispatch:rust-2-variable-names</id>
+                    <link href="https://devdispatch.example.dev/posts/rust-2-variable-names" />
                     <updated>{updated1}</updated>
-                    <summary>Ships native WinUI 3 (Mica + DesktopAcrylic), GNOME Libadwaita, and KDE Plasma 6 Kirigami frontends sharing the same Rust Core engine.</summary>
-                    <category term="release" />
-                    <category term="windows" />
-                  </entry>
-                  <entry>
-                    <title>Rust Core 0.6.0 C99 ABI Contract Published</title>
-                    <id>urn:forgecue:release:0.6.0-cabi</id>
-                    <link href="https://github.com/forgecue/forgecue/releases/tag/v0.6.0-cabi" />
-                    <updated>{updated2}</updated>
-                    <summary>Panic-free C99 ABI with FIFO event delivery, coalescing sync progress, and capability-driven done semantics.</summary>
-                    <category term="sdk" />
+                    <summary>Variables named 'tmp2' or 'data_final_v3' are now hard compiler errors.</summary>
+                    <category term="rust" />
+                    <category term="compiler-therapy" />
                   </entry>
                 </feed>
                 """;
@@ -547,62 +514,63 @@ public sealed class DemoMockServer : IDisposable
                     }
 
                     string alias = $"node{idx}";
-                    if (number == 1186)
+                    if (number == 1337)
                     {
-                        data[alias] = new { pullRequest = CreatePr1186Fragment(now) };
+                        data[alias] = new { pullRequest = CreatePr1337Fragment(now) };
                     }
-                    else if (number == 1140)
+                    else if (number == 1)
                     {
-                        data[alias] = new { issue = CreateIssue1140Fragment(now) };
+                        data[alias] = new { issue = CreateIssue1Fragment(now) };
                     }
-                    else if (number == 1179)
+                    else if (number == 2026)
                     {
-                        data[alias] = new { pullRequest = CreateMergedPr1179Fragment(now) };
+                        data[alias] = new { pullRequest = CreatePr2026Fragment(now) };
                     }
                 }
             }
         }
         catch
         {
-            data["node0"] = new { pullRequest = CreatePr1186Fragment(now) };
+            data["node0"] = new { pullRequest = CreatePr1337Fragment(now) };
         }
 
         return JsonSerializer.Serialize(new { data });
     }
 
-    private static object CreatePr1186Fragment(DateTimeOffset now)
+    private static object CreatePr1337Fragment(DateTimeOffset now)
     {
         var reactionGroups = new object[]
         {
-            new { content = "ROCKET", reactors = new { totalCount = 3 } },
-            new { content = "THUMBS_UP", reactors = new { totalCount = 2 } },
-            new { content = "EYES", reactors = new { totalCount = 1 } },
+            new { content = "THUMBS_UP", reactors = new { totalCount = 18 } },
+            new { content = "ROCKET", reactors = new { totalCount = 7 } },
+            new { content = "HEART", reactors = new { totalCount = 4 } },
         };
 
         return new
         {
             __typename = "PullRequest",
-            number = 1186,
-            title = "Adopt Fluent 2 Mica Base, hierarchical navigation & Outlook reading pane",
-            url = "https://github.com/forgecue/forgecue-windows/pull/1186",
+            number = 1337,
+            title = "fix: silence the borrow checker by cloning the entire universe",
+            url = "https://github.com/compiler-club/borrow-therapy/pull/1337",
             state = "OPEN",
             merged = false,
             isDraft = false,
             isInMergeQueue = false,
             reviewDecision = "CHANGES_REQUESTED",
-            milestone = new { state = "OPEN", title = "v0.6.0 Windows 11 Craft" },
-            author = new { login = "elena", name = "Elena Vance", htmlUrl = "https://github.com/elena", type = "User" },
+            milestone = new { state = "OPEN", title = "v1.0 Before Heat Death" },
+            author = new { login = "ferris-wheel", name = "Ferris Vance", htmlUrl = "https://github.com/ferris-wheel", type = "User" },
             comments = new
             {
-                totalCount = 7,
+                totalCount = 14,
                 nodes = new object[]
                 {
                     new
                     {
                         updatedAt = now.AddMinutes(-2).ToString("O"),
-                        url = "https://github.com/forgecue/forgecue-windows/pull/1186#issuecomment-9910",
-                        author = new { login = "elena", name = "Elena Vance", htmlUrl = "https://github.com/elena", type = "User" },
-                        reactions = new { totalCount = 6 },
+                        url = "https://github.com/compiler-club/borrow-therapy/pull/1337#issuecomment-9910",
+                        body = "RAM usage grew by 14 GB, but it compiles on the first try and my therapist says I am making real progress.",
+                        author = new { login = "ferris-wheel", name = "Ferris Vance", htmlUrl = "https://github.com/ferris-wheel", type = "User" },
+                        reactions = new { totalCount = 29 },
                         reactionGroups,
                     },
                 },
@@ -611,7 +579,7 @@ public sealed class DemoMockServer : IDisposable
             {
                 nodes = new object[]
                 {
-                    new { requestedReviewer = new { __typename = "User", login = "karano" } },
+                    new { requestedReviewer = new { __typename = "User", login = "alice" } },
                 },
             },
             reviews = new
@@ -623,22 +591,22 @@ public sealed class DemoMockServer : IDisposable
                     {
                         state = "APPROVED",
                         submittedAt = now.AddMinutes(-18).ToString("O"),
-                        url = "https://github.com/forgecue/forgecue-windows/pull/1186#pullrequestreview-1",
-                        author = new { login = "marcus", name = "Marcus Chen", htmlUrl = "https://github.com/marcus", type = "User" },
+                        url = "https://github.com/compiler-club/borrow-therapy/pull/1337#pullrequestreview-1",
+                        author = new { login = "clippy-enjoyer", name = "Clippy Enjoyer", htmlUrl = "https://github.com/clippy-enjoyer", type = "User" },
                     },
                     new
                     {
                         state = "CHANGES_REQUESTED",
                         submittedAt = now.AddMinutes(-11).ToString("O"),
-                        url = "https://github.com/forgecue/forgecue-windows/pull/1186#pullrequestreview-2",
-                        author = new { login = "linnea", name = "Linnea Holm", htmlUrl = "https://github.com/linnea", type = "User" },
+                        url = "https://github.com/compiler-club/borrow-therapy/pull/1337#pullrequestreview-2",
+                        author = new { login = "linus-jr", name = "Linus Jr", htmlUrl = "https://github.com/linus-jr", type = "User" },
                     },
                     new
                     {
                         state = "PENDING",
                         submittedAt = now.AddMinutes(-7).ToString("O"),
-                        url = "https://github.com/forgecue/forgecue-windows/pull/1186#pullrequestreview-3",
-                        author = new { login = "alex", name = "Alex Park", htmlUrl = "https://github.com/alex", type = "User" },
+                        url = "https://github.com/compiler-club/borrow-therapy/pull/1337#pullrequestreview-3",
+                        author = new { login = "senior-oncall", name = "Senior Oncall", htmlUrl = "https://github.com/senior-oncall", type = "User" },
                     },
                 },
             },
@@ -646,12 +614,12 @@ public sealed class DemoMockServer : IDisposable
             {
                 nodes = new object[]
                 {
-                    new { isResolved = true, comments = new { nodes = new[] { new { author = new { login = "marcus", name = "Marcus Chen", htmlUrl = "https://github.com/marcus", type = "User" } } } } },
-                    new { isResolved = true, comments = new { nodes = new[] { new { author = new { login = "marcus", name = "Marcus Chen", htmlUrl = "https://github.com/marcus", type = "User" } } } } },
-                    new { isResolved = true, comments = new { nodes = new[] { new { author = new { login = "marcus", name = "Marcus Chen", htmlUrl = "https://github.com/marcus", type = "User" } } } } },
-                    new { isResolved = true, comments = new { nodes = new[] { new { author = new { login = "linnea", name = "Linnea Holm", htmlUrl = "https://github.com/linnea", type = "User" } } } } },
-                    new { isResolved = true, comments = new { nodes = new[] { new { author = new { login = "linnea", name = "Linnea Holm", htmlUrl = "https://github.com/linnea", type = "User" } } } } },
-                    new { isResolved = false, comments = new { nodes = new[] { new { author = new { login = "linnea", name = "Linnea Holm", htmlUrl = "https://github.com/linnea", type = "User" } } } } },
+                    new { isResolved = true, comments = new { nodes = new[] { new { author = new { login = "clippy-enjoyer", name = "Clippy Enjoyer", htmlUrl = "https://github.com/clippy-enjoyer", type = "User" } } } } },
+                    new { isResolved = true, comments = new { nodes = new[] { new { author = new { login = "clippy-enjoyer", name = "Clippy Enjoyer", htmlUrl = "https://github.com/clippy-enjoyer", type = "User" } } } } },
+                    new { isResolved = true, comments = new { nodes = new[] { new { author = new { login = "clippy-enjoyer", name = "Clippy Enjoyer", htmlUrl = "https://github.com/clippy-enjoyer", type = "User" } } } } },
+                    new { isResolved = true, comments = new { nodes = new[] { new { author = new { login = "linus-jr", name = "Linus Jr", htmlUrl = "https://github.com/linus-jr", type = "User" } } } } },
+                    new { isResolved = true, comments = new { nodes = new[] { new { author = new { login = "linus-jr", name = "Linus Jr", htmlUrl = "https://github.com/linus-jr", type = "User" } } } } },
+                    new { isResolved = false, comments = new { nodes = new[] { new { author = new { login = "linus-jr", name = "Linus Jr", htmlUrl = "https://github.com/linus-jr", type = "User" } } } } },
                 },
             },
             labels = new
@@ -659,20 +627,21 @@ public sealed class DemoMockServer : IDisposable
                 totalCount = 4,
                 nodes = new object[]
                 {
-                    new { name = "fluent-2", color = "0078D4" },
-                    new { name = "winui-3", color = "6B4FBB" },
-                    new { name = "accessibility", color = "107C10" },
-                    new { name = "needs-ci-fix", color = "D13438" },
+                    new { name = "works-on-my-machine", color = "0078D4" },
+                    new { name = "zero-cost-ish", color = "6B4FBB" },
+                    new { name = "ram-is-cheap", color = "CA5010" },
+                    new { name = "lgtm", color = "107C10" },
                 },
             },
             closingIssuesReferences = new
             {
                 nodes = new object[]
                 {
-                    new { number = 1140, url = "https://github.com/forgecue/forgecue-windows/issues/1140" },
+                    new { number = 42, url = "https://github.com/compiler-club/borrow-therapy/issues/42" },
+                    new { number = 108, url = "https://github.com/compiler-club/borrow-therapy/issues/108" },
                 },
             },
-            reactions = new { totalCount = 6 },
+            reactions = new { totalCount = 29 },
             reactionGroups,
             statusCheckRollup = new
             {
@@ -690,32 +659,33 @@ public sealed class DemoMockServer : IDisposable
         };
     }
 
-    private static object CreateIssue1140Fragment(DateTimeOffset now)
+    private static object CreateIssue1Fragment(DateTimeOffset now)
     {
         var reactionGroups = new object[]
         {
-            new { content = "THUMBS_UP", reactors = new { totalCount = 4 } },
+            new { content = "THUMBS_UP", reactors = new { totalCount = 42 } },
+            new { content = "LAUGH", reactors = new { totalCount = 19 } },
         };
 
         return new
         {
             __typename = "Issue",
-            number = 1140,
-            title = "Support DesktopAcrylic tray flyout anchoring on multi-DPI Windows 11 taskbars",
-            url = "https://github.com/forgecue/forgecue-windows/issues/1140",
+            number = 1,
+            title = "Help: been stuck inside Vim since 2019, please send rescue",
+            url = "https://github.com/dotfiles/vim-escape/issues/1",
             state = "OPEN",
-            milestone = new { state = "OPEN", title = "v0.6.0 Windows 11 Craft" },
-            author = new { login = "linnea", name = "Linnea Holm", htmlUrl = "https://github.com/linnea", type = "User" },
+            milestone = new { state = "OPEN", title = "v1.0 Escape Plan" },
+            author = new { login = "new-hire", name = "New Hire", htmlUrl = "https://github.com/new-hire", type = "User" },
             comments = new
             {
-                totalCount = 4,
+                totalCount = 19,
                 nodes = new object[]
                 {
                     new
                     {
-                        url = "https://github.com/forgecue/forgecue-windows/issues/1140#issuecomment-9912",
-                        author = new { login = "linnea", name = "Linnea Holm", htmlUrl = "https://github.com/linnea", type = "User" },
-                        reactions = new { totalCount = 4 },
+                        url = "https://github.com/dotfiles/vim-escape/issues/1#issuecomment-9912",
+                        author = new { login = "new-hire", name = "New Hire", htmlUrl = "https://github.com/new-hire", type = "User" },
+                        reactions = new { totalCount = 61 },
                         reactionGroups,
                     },
                 },
@@ -725,17 +695,17 @@ public sealed class DemoMockServer : IDisposable
                 totalCount = 2,
                 nodes = new object[]
                 {
-                    new { name = "winui-3", color = "6B4FBB" },
-                    new { name = "high-dpi", color = "0078D4" },
+                    new { name = "help-wanted", color = "0078D4" },
+                    new { name = "ctrl-c-didnt-work", color = "D13438" },
                 },
             },
-            issueType = new { name = "Feature", color = "BLUE" },
+            issueType = new { name = "SOS", color = "RED" },
             status = new
             {
                 name = "In Progress",
                 category = new { key = "started", state = "OPEN" },
             },
-            subIssuesSummary = new { total = 5, completed = 3, percentCompleted = 60 },
+            subIssuesSummary = new { total = 5, completed = 1, percentCompleted = 20 },
             issueFieldValues = new
             {
                 nodes = new object[]
@@ -743,53 +713,57 @@ public sealed class DemoMockServer : IDisposable
                     new
                     {
                         __typename = "IssueFieldSingleSelectValue",
-                        name = "P1 — High",
-                        color = "ORANGE",
+                        name = "P0 — Send Help",
+                        color = "RED",
                         field = new { name = "Priority" },
                     },
                     new
                     {
                         __typename = "IssueFieldSingleSelectValue",
-                        name = "Tray & Shell",
+                        name = "Tried :q! (failed)",
                         color = "BLUE",
-                        field = new { name = "Area" },
+                        field = new { name = "Escape Attempt" },
                     },
                 },
             },
-            reactions = new { totalCount = 4 },
+            reactions = new { totalCount = 61 },
             reactionGroups,
         };
     }
 
-    private static object CreateMergedPr1179Fragment(DateTimeOffset now)
+    private static object CreatePr2026Fragment(DateTimeOffset now)
     {
+        var reactionGroups = new object[]
+        {
+            new { content = "ROCKET", reactors = new { totalCount = 31 } },
+            new { content = "HEART", reactors = new { totalCount = 14 } },
+        };
+
         return new
         {
             __typename = "PullRequest",
-            number = 1179,
-            title = "refactor(cabi): Panic-free C99 callback trampolines & FIFO event delivery",
-            url = "https://github.com/forgecue/forgecue-windows/pull/1179",
-            state = "MERGED",
-            merged = true,
+            number = 2026,
+            title = "refactor: replace 40,000 lines of prompt engineering with an if-statement",
+            url = "https://github.com/ai-hype/agi-wrapper/pull/2026",
+            state = "OPEN",
+            merged = false,
             isDraft = false,
             isInMergeQueue = false,
-            milestone = new { state = "OPEN", title = "v0.6.0 Windows 11 Craft" },
-            author = new { login = "marcus", name = "Marcus Chen", htmlUrl = "https://github.com/marcus", type = "User" },
+            reviewDecision = "APPROVED",
+            milestone = new { state = "OPEN", title = "Series B Demo" },
+            author = new { login = "pragmatist", name = "Ada Pragmatist", htmlUrl = "https://github.com/pragmatist", type = "User" },
             comments = new
             {
-                totalCount = 3,
+                totalCount = 8,
                 nodes = new object[]
                 {
                     new
                     {
                         updatedAt = now.AddMinutes(-48).ToString("O"),
-                        url = "https://github.com/forgecue/forgecue-windows/pull/1179#issuecomment-9915",
-                        author = new { login = "marcus", name = "Marcus Chen", htmlUrl = "https://github.com/marcus", type = "User" },
-                        reactions = new { totalCount = 2 },
-                        reactionGroups = new object[]
-                        {
-                            new { content = "HEART", reactors = new { totalCount = 2 } },
-                        },
+                        url = "https://github.com/ai-hype/agi-wrapper/pull/2026#issuecomment-9915",
+                        author = new { login = "pragmatist", name = "Ada Pragmatist", htmlUrl = "https://github.com/pragmatist", type = "User" },
+                        reactions = new { totalCount = 45 },
+                        reactionGroups,
                     },
                 },
             },
@@ -803,8 +777,8 @@ public sealed class DemoMockServer : IDisposable
                     {
                         state = "APPROVED",
                         submittedAt = now.AddMinutes(-52).ToString("O"),
-                        url = "https://github.com/forgecue/forgecue-windows/pull/1179#pullrequestreview-9",
-                        author = new { login = "elena", name = "Elena Vance", htmlUrl = "https://github.com/elena", type = "User" },
+                        url = "https://github.com/ai-hype/agi-wrapper/pull/2026#pullrequestreview-9",
+                        author = new { login = "alice", name = "Alice Vance", htmlUrl = "https://github.com/alice", type = "User" },
                     },
                 },
             },
@@ -814,16 +788,13 @@ public sealed class DemoMockServer : IDisposable
                 totalCount = 2,
                 nodes = new object[]
                 {
-                    new { name = "rust-core", color = "B60205" },
-                    new { name = "c-abi", color = "0E8A16" },
+                    new { name = "10x-reduction", color = "107C10" },
+                    new { name = "no-more-hallucinations", color = "6B4FBB" },
                 },
             },
             closingIssuesReferences = new { nodes = Array.Empty<object>() },
-            reactions = new { totalCount = 2 },
-            reactionGroups = new object[]
-            {
-                new { content = "HEART", reactors = new { totalCount = 2 } },
-            },
+            reactions = new { totalCount = 45 },
+            reactionGroups,
             statusCheckRollup = new
             {
                 state = "SUCCESS",

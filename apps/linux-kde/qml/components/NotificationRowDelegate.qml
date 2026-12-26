@@ -349,7 +349,9 @@ QQC2.ItemDelegate {
                     text: {
                         let parts = []
                         if (model.groupBy !== "REPOSITORY" && model.repoFullName) {
-                            parts.push(model.repoFullName)
+                            parts.push(
+                                String(model.repoFullName).replace(/^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\//, "")
+                            )
                         }
                         if (model.actorLogin) {
                             parts.push("@" + model.actorLogin)

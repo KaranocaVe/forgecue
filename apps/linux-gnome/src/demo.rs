@@ -224,7 +224,7 @@ async fn capture_all_screenshots(
 
     // ---- 6. PreferencesDialog Filters (Light & Dark) with 2 seeded include/exclude filter chips ----
     let _ = engine.config().modify(|c| {
-        if let Ok(tok) = SearchToken::parse("org:forgecue") {
+        if let Ok(tok) = SearchToken::parse("org:academia") {
             c.filters.include_search_tokens.push(tok);
         }
         if let Ok(tok) = SearchToken::parse("author:dependabot") {
@@ -416,8 +416,12 @@ fn capture_window_png(window: &adw::ApplicationWindow, path: &Path) -> Result<()
         ));
     }
 
+    let scale = window.scale_factor().max(1);
     let paintable = gtk4::WidgetPaintable::new(Some(window));
     let snapshot = gtk4::Snapshot::new();
+    if scale > 1 {
+        snapshot.scale(scale as f32, scale as f32);
+    }
     paintable.snapshot(&snapshot, f64::from(width), f64::from(height));
 
     let node = snapshot.to_node().ok_or_else(|| {
@@ -433,7 +437,8 @@ fn capture_window_png(window: &adw::ApplicationWindow, path: &Path) -> Result<()
         .renderer()
         .ok_or_else(|| "native surface has no gsk::Renderer".to_string())?;
 
-    let bounds = gtk4::graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
+    let bounds =
+        gtk4::graphene::Rect::new(0.0, 0.0, (width * scale) as f32, (height * scale) as f32);
     let texture = renderer.render_texture(&node, Some(&bounds));
     texture
         .save_to_png(path)
@@ -456,8 +461,12 @@ fn capture_window_with_popover_png(
         ));
     }
 
+    let scale = window.scale_factor().max(1);
     let paintable = gtk4::WidgetPaintable::new(Some(window));
     let snapshot = gtk4::Snapshot::new();
+    if scale > 1 {
+        snapshot.scale(scale as f32, scale as f32);
+    }
     paintable.snapshot(&snapshot, f64::from(width), f64::from(height));
 
     // GtkPopover renders in its own GtkNative popup surface; composite it cleanly over the
@@ -494,7 +503,8 @@ fn capture_window_with_popover_png(
         .renderer()
         .ok_or_else(|| "native surface has no gsk::Renderer".to_string())?;
 
-    let bounds = gtk4::graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
+    let bounds =
+        gtk4::graphene::Rect::new(0.0, 0.0, (width * scale) as f32, (height * scale) as f32);
     let texture = renderer.render_texture(&node, Some(&bounds));
     texture
         .save_to_png(path)
@@ -584,7 +594,7 @@ async fn bootstrap_demo_engine() -> Result<(Engine, CancellationToken, String, S
         "demo engine synced successfully"
     );
 
-    let pr_key = format!("{}:gh-pr-412", gh_acct.id.as_str());
+    let pr_key = format!("{}:gh-pr-1936", gh_acct.id.as_str());
     let gotify_key = snap
         .account_notifications
         .iter()
@@ -660,8 +670,8 @@ fn route_mock_request(method: &str, path: &str, port: u16) -> (&'static str, &'s
             "application/json",
             json!({
                 "id": 1001,
-                "login": "karanocave",
-                "name": "Karan",
+                "login": "alice-dev",
+                "name": "Alice Chen",
                 "scopes": ["notifications", "read:user", "repo"]
             })
             .to_string(),
@@ -681,9 +691,9 @@ fn route_mock_request(method: &str, path: &str, port: u16) -> (&'static str, &'s
             "application/json",
             json!({
                 "id": "42",
-                "name": "Karan",
-                "username": "karanocave",
-                "email": "karan@forgecue.dev"
+                "name": "Alice Chen",
+                "username": "alice-dev",
+                "email": "alice@prod-ops.dev"
             })
             .to_string(),
         ),
@@ -692,10 +702,10 @@ fn route_mock_request(method: &str, path: &str, port: u16) -> (&'static str, &'s
             "application/json",
             json!([
                 {
-                    "slug": "forgecue-cloud",
+                    "slug": "prod-ops",
                     "links": {
                         "regionUrl": format!("http://127.0.0.1:{port}"),
-                        "organizationUrl": format!("http://127.0.0.1:{port}/organizations/forgecue-cloud")
+                        "organizationUrl": format!("http://127.0.0.1:{port}/organizations/prod-ops")
                     }
                 }
             ])
@@ -703,25 +713,25 @@ fn route_mock_request(method: &str, path: &str, port: u16) -> (&'static str, &'s
         ),
         (
             "GET",
-            "/api/0/organizations/forgecue-cloud/issues"
-            | "/api/0/organizations/forgecue-cloud/issues/",
+            "/api/0/organizations/prod-ops/issues"
+            | "/api/0/organizations/prod-ops/issues/",
         ) => (
             "200 OK",
             "application/json",
             json!([
                 {
-                    "id": "90101",
-                    "shortId": "SYNC-482",
-                    "title": "TimeoutError: Postgres connection pool exhausted in /v2/sync",
-                    "culprit": "forgecue_sync::worker::drain_batch",
-                    "permalink": "https://sentry.io/organizations/forgecue-cloud/issues/90101/",
+                    "id": "90404",
+                    "shortId": "BILL-404",
+                    "title": "NullPointerException: 'undefined' is not a function (again)",
+                    "culprit": "billing::checkout::apply_tiny_css_tweak",
+                    "permalink": "https://sentry.io/organizations/prod-ops/issues/90404/",
                     "level": "fatal",
                     "status": "unresolved",
-                    "count": "1420",
-                    "userCount": 312,
+                    "count": "4040",
+                    "userCount": 418,
                     "lastSeen": ts(11),
                     "firstSeen": ts(185),
-                    "project": { "slug": "sync-api" }
+                    "project": { "slug": "billing-service" }
                 }
             ])
             .to_string(),
@@ -736,7 +746,7 @@ fn route_mock_request(method: &str, path: &str, port: u16) -> (&'static str, &'s
         ("GET", "/gotify/current/user") => (
             "200 OK",
             "application/json",
-            json!({ "id": 7, "name": "ops-oncall" }).to_string(),
+            json!({ "id": 7, "name": "homelab-ops" }).to_string(),
         ),
         ("GET", "/gotify/version") => (
             "200 OK",
@@ -747,7 +757,7 @@ fn route_mock_request(method: &str, path: &str, port: u16) -> (&'static str, &'s
             "200 OK",
             "application/json",
             json!([
-                { "id": 12, "name": "Prod Cluster" }
+                { "id": 12, "name": "Homelab Rack" }
             ])
             .to_string(),
         ),
@@ -759,13 +769,13 @@ fn route_mock_request(method: &str, path: &str, port: u16) -> (&'static str, &'s
                     {
                         "id": 7710,
                         "appid": 12,
-                        "title": "EU-West ingress p99 latency exceeded 800ms",
-                        "message": "Auto-scaler provisioned 4 additional replicas on k8s-eu-west-2. Primary queue depth stabilizing.",
+                        "title": "Living room NAS hit 82°C — free space heater mode activated",
+                        "message": "Proxmox fans are audible from the stairwell. Please remove the cat from the exhaust vent.",
                         "priority": 9,
                         "date": ts(19),
                         "extras": {
                             "client::notification": {
-                                "click": { "url": "https://status.forgecue.dev/incidents/eu-west" }
+                                "click": { "url": "https://homelab.example.com/alerts/thermal-82" }
                             }
                         }
                     }
@@ -784,19 +794,19 @@ fn route_mock_request(method: &str, path: &str, port: u16) -> (&'static str, &'s
             let atom = format!(
                 r#"<?xml version="1.0" encoding="utf-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
-  <title>GNOME Platform Releases</title>
-  <id>urn:forgecue:demo:gnome-releases</id>
+  <title>Dev Dispatch</title>
+  <id>urn:forgecue:demo:dev-dispatch</id>
   <updated>{published}</updated>
-  <link href="https://gitlab.gnome.org/GNOME/libadwaita/-/releases" rel="alternate"/>
+  <link href="https://devdispatch.example.com/" rel="alternate"/>
   <entry>
-    <title>Libadwaita 1.7.2 released with adaptive sheet polish</title>
-    <id>urn:forgecue:demo:adw-1-7-2</id>
+    <title>Announcing Rust 2.0: borrow checker now critiques your variable names</title>
+    <id>urn:forgecue:demo:rust-2-0</id>
     <updated>{published}</updated>
-    <author><name>GNOME Release Team</name></author>
-    <link href="https://gitlab.gnome.org/GNOME/libadwaita/-/releases/1.7.2"/>
-    <summary>Refines AdwBreakpoint transitions, high-contrast focus rings, and sheet shadows on Wayland.</summary>
-    <category term="release"/>
-    <category term="libadwaita"/>
+    <author><name>Dev Dispatch</name></author>
+    <link href="https://devdispatch.example.com/posts/rust-2-0"/>
+    <summary>Variables named 'tmp2' or 'data_final_v3' now fail to compile with helpful life advice.</summary>
+    <category term="rust"/>
+    <category term="compiler"/>
   </entry>
 </feed>"#
             );
@@ -828,17 +838,17 @@ struct DemoGhNotificationWire {
 
 fn build_demo_github_payload(now: DateTime<Utc>) -> Vec<DemoGhNotificationWire> {
     let mut pr_subject = Subject::base(
-        "Add adaptive Libadwaita 3-pane shell and native Wayland notifications",
+        "feat: solve the Halting Problem in O(1) using a 3-second timeout",
         SubjectType::PullRequest,
         None,
         None,
     );
-    pr_subject.number = Some(412);
+    pr_subject.number = Some(1936);
     pr_subject.state = Some(SubjectState::Open);
-    pr_subject.html_url = Url::parse("https://github.com/forgecue/forgecue/pull/412").ok();
+    pr_subject.html_url = Url::parse("https://github.com/academia/halting-problem/pull/1936").ok();
     pr_subject.author = Some(NotificationUser {
-        login: "maya-chen".to_string(),
-        name: Some("Maya Chen".to_string()),
+        login: "alan-t".to_string(),
+        name: Some("Alan T.".to_string()),
         avatar_url: None,
         html_url: None,
         user_type: UserType::User,
@@ -848,13 +858,13 @@ fn build_demo_github_payload(now: DateTime<Utc>) -> Vec<DemoGhNotificationWire> 
     pr_subject.review_decision = Some(ReviewDecision::Approved);
     pr_subject.reviewers = vec![
         PullRequestReviewer {
-            user: "alex-gnome".to_string(),
+            user: "goedel-incomp".to_string(),
             state: Some(ReviewState::Approved),
             resolved_threads: 3,
             total_threads: 3,
         },
         PullRequestReviewer {
-            user: "sophie-rs".to_string(),
+            user: "curry-howard".to_string(),
             state: Some(ReviewState::Commented),
             resolved_threads: 2,
             total_threads: 2,
@@ -869,32 +879,32 @@ fn build_demo_github_payload(now: DateTime<Utc>) -> Vec<DemoGhNotificationWire> 
     });
     pr_subject.labels = vec![
         Label {
-            name: "gtk4".to_string(),
-            color: "3584e4".to_string(),
-        },
-        Label {
-            name: "libadwaita".to_string(),
+            name: "undecidable".to_string(),
             color: "9141ac".to_string(),
         },
         Label {
-            name: "ready-for-review".to_string(),
+            name: "o-of-one".to_string(),
+            color: "3584e4".to_string(),
+        },
+        Label {
+            name: "good-first-issue".to_string(),
             color: "2ec27e".to_string(),
         },
         Label {
-            name: "linux".to_string(),
+            name: "needs-proof".to_string(),
             color: "e5a50a".to_string(),
         },
     ];
     pr_subject.milestone = Some(Milestone {
-        title: "v0.5.1 Multi-Platform Native".to_string(),
+        title: "Turing Award Q4".to_string(),
         open: true,
     });
     pr_subject.is_stacked = true;
     pr_subject.stack_position = Some(2);
     pr_subject.stack_depth = Some(3);
-    if let Ok(issue_url) = Url::parse("https://github.com/forgecue/forgecue/issues/398") {
+    if let Ok(issue_url) = Url::parse("https://github.com/academia/halting-problem/issues/1931") {
         pr_subject.linked_issues = vec![LinkedIssue {
-            number: 398,
+            number: 1931,
             url: issue_url,
         }];
     }
@@ -903,36 +913,37 @@ fn build_demo_github_payload(now: DateTime<Utc>) -> Vec<DemoGhNotificationWire> 
         completed: 4,
         percent_completed: 80,
     });
-    pr_subject.comment_count = Some(6);
-    pr_subject.reactions_count = Some(11);
+    pr_subject.comment_count = Some(8);
+    pr_subject.reactions_count = Some(26);
     pr_subject.reaction_groups = vec![
         ReactionGroup {
             content: ReactionContent::ThumbsUp,
-            count: 6,
+            count: 14,
         },
         ReactionGroup {
             content: ReactionContent::Rocket,
-            count: 3,
+            count: 7,
         },
         ReactionGroup {
             content: ReactionContent::Heart,
-            count: 2,
+            count: 5,
         },
     ];
     pr_subject.excerpt = Some(
-        "Implements the adaptive OverlaySplitView (980sp) and NavigationSplitView (680sp) shell with virtualized GtkListView, capability-driven actions, and bundled symbolic icons for GNOME 48."
+        "Technically undecidable, practically solved with tokio::time::timeout. Reviewer #2 still asked for ablation benchmarks."
             .to_string(),
     );
     pr_subject.enriched = true;
 
     let mut ci_subject = Subject::base(
-        "Fedora 42 GTK 4 & Clippy CI workflow failed on main",
+        "ci: node_modules exceeded Schwarzschild radius and collapsed into a black hole",
         SubjectType::WorkflowRun,
         None,
         None,
     );
     ci_subject.state = Some(SubjectState::Failure);
-    ci_subject.html_url = Url::parse("https://github.com/forgecue/forgecue/actions/runs/8821").ok();
+    ci_subject.html_url =
+        Url::parse("https://github.com/web-scale/monorepo/actions/runs/9001").ok();
     ci_subject.author = Some(NotificationUser {
         login: "github-actions[bot]".to_string(),
         name: None,
@@ -950,21 +961,21 @@ fn build_demo_github_payload(now: DateTime<Utc>) -> Vec<DemoGhNotificationWire> 
     });
     ci_subject.urgency = Some(Urgency::High);
     ci_subject.excerpt =
-        Some("Job `clippy-gnome-fedora42` exited with status 1 after 1m 42s.".to_string());
+        Some("Job 'webpack-prod' consumed 128 GiB RAM and curved local spacetime.".to_string());
     ci_subject.enriched = true;
 
     let mut issue_subject = Subject::base(
-        "Pause background sync cleanly on org.freedesktop.login1 PrepareForSleep",
+        "Bug: office espresso machine returns HTTP 418 when asked for decaf",
         SubjectType::Issue,
         None,
         None,
     );
-    issue_subject.number = Some(409);
+    issue_subject.number = Some(418);
     issue_subject.state = Some(SubjectState::Open);
-    issue_subject.html_url = Url::parse("https://github.com/forgecue/forgecue/issues/409").ok();
+    issue_subject.html_url = Url::parse("https://github.com/coffee-os/firmware/issues/418").ok();
     issue_subject.author = Some(NotificationUser {
-        login: "elena-k".to_string(),
-        name: Some("Elena K.".to_string()),
+        login: "barista-bot".to_string(),
+        name: Some("Barista Bot".to_string()),
         avatar_url: None,
         html_url: None,
         user_type: UserType::User,
@@ -973,11 +984,11 @@ fn build_demo_github_payload(now: DateTime<Utc>) -> Vec<DemoGhNotificationWire> 
     issue_subject.comment_count = Some(4);
     issue_subject.labels = vec![
         Label {
-            name: "enhancement".to_string(),
-            color: "62a0ea".to_string(),
+            name: "wontfix".to_string(),
+            color: "e01b24".to_string(),
         },
         Label {
-            name: "dbus".to_string(),
+            name: "by-design".to_string(),
             color: "26a269".to_string(),
         },
     ];
@@ -987,37 +998,37 @@ fn build_demo_github_payload(now: DateTime<Utc>) -> Vec<DemoGhNotificationWire> 
         percent_completed: 50,
     });
     issue_subject.excerpt = Some(
-        "@karanocave Let's wire zbus directly into Engine::notify_system_sleep() and wake() so laptop suspends never trigger spurious offline errors."
+        "@alice-dev Per RFC 2324 section 2.3.2, refusing decaf requests is required for protocol compliance."
             .to_string(),
     );
     issue_subject.enriched = true;
 
     vec![
         DemoGhNotificationWire {
-            id: "gh-pr-412".to_string(),
+            id: "gh-pr-1936".to_string(),
             unread: true,
             updated_at: now - ChronoDuration::minutes(4),
             reason: NotificationReason::ReviewRequested,
-            repo_owner: "forgecue".to_string(),
-            repo_name: "forgecue".to_string(),
+            repo_owner: "academia".to_string(),
+            repo_name: "halting-problem".to_string(),
             subject: pr_subject,
         },
         DemoGhNotificationWire {
-            id: "gh-ci-8821".to_string(),
+            id: "gh-ci-9001".to_string(),
             unread: true,
             updated_at: now - ChronoDuration::minutes(14),
             reason: NotificationReason::CiActivity,
-            repo_owner: "forgecue".to_string(),
-            repo_name: "forgecue".to_string(),
+            repo_owner: "web-scale".to_string(),
+            repo_name: "monorepo".to_string(),
             subject: ci_subject,
         },
         DemoGhNotificationWire {
-            id: "gh-issue-409".to_string(),
+            id: "gh-issue-418".to_string(),
             unread: true,
             updated_at: now - ChronoDuration::minutes(31),
             reason: NotificationReason::Mention,
-            repo_owner: "forgecue".to_string(),
-            repo_name: "forgecue".to_string(),
+            repo_owner: "coffee-os".to_string(),
+            repo_name: "firmware".to_string(),
             subject: issue_subject,
         },
     ]
@@ -1234,7 +1245,7 @@ mod tests {
             let snap = engine.snapshot();
             assert_eq!(snap.accounts.len(), 4);
             assert!(snap.total_count >= 6, "expected >= 6 synced demo items");
-            assert!(pr_key.ends_with(":gh-pr-412"));
+            assert!(pr_key.ends_with(":gh-pr-1936"));
             assert!(!gotify_key.is_empty());
 
             // Verify Sentry remote_resolve and Gotify delete_remote capabilities from real Engine!

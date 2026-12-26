@@ -35,8 +35,16 @@ public partial class App : Application
         {
             _uiDispatcher = DispatcherQueue.GetForCurrentThread();
             string[] cliArgs = Environment.GetCommandLineArgs();
-            string? screenshotDir = ParseScreenshotDemoArg(cliArgs);
+            string? screenshotDir = ParseCliValueArg(cliArgs, "--screenshot-demo");
+            string? showcaseDir = ParseCliValueArg(cliArgs, "--screenshot-showcase");
             bool startMinimized = cliArgs.Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
+
+            if (!string.IsNullOrWhiteSpace(showcaseDir))
+            {
+                FluentIconHelper.IsDemoMode = true;
+                await RunScreenshotShowcaseAsync(showcaseDir);
+                return;
+            }
 
             if (!string.IsNullOrWhiteSpace(screenshotDir))
             {
@@ -99,19 +107,20 @@ public partial class App : Application
         });
     }
 
-    private static string? ParseScreenshotDemoArg(string[] cliArgs)
+    private static string? ParseCliValueArg(string[] cliArgs, string flagName)
     {
+        string prefix = flagName + "=";
         for (int i = 0; i < cliArgs.Length; i++)
         {
-            if (string.Equals(cliArgs[i], "--screenshot-demo", StringComparison.OrdinalIgnoreCase) &&
+            if (string.Equals(cliArgs[i], flagName, StringComparison.OrdinalIgnoreCase) &&
                 i + 1 < cliArgs.Length)
             {
                 return cliArgs[i + 1];
             }
 
-            if (cliArgs[i].StartsWith("--screenshot-demo=", StringComparison.OrdinalIgnoreCase))
+            if (cliArgs[i].StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             {
-                return cliArgs[i]["--screenshot-demo=".Length..];
+                return cliArgs[i][prefix.Length..];
             }
         }
         return null;
@@ -457,6 +466,140 @@ public partial class App : Application
         _trayIconService.UpdateBadge(count, effectiveStatus);
     }
 
+    private async Task RunScreenshotShowcaseAsync(string outDir)
+    {
+        int exitCode = 0;
+
+        try
+        {
+            Directory.CreateDirectory(outDir);
+
+            _demoServer = new DemoMockServer();
+            var loc = new LocalizationService();
+            loc.SetLockedLanguage("en");
+
+            var client = new ForgeCueClient(new CabiEngineConfig
+            {
+                InMemoryStorage = true,
+                InMemoryCredentials = true,
+                EnableBackgroundScheduler = false,
+                GithubApiBaseOverride = $"{_demoServer.BaseUrl}/",
+            });
+
+            DispatcherQueue dispatcher = DispatcherQueue.GetForCurrentThread();
+            _controller = new AppStateController(client, loc, dispatcher);
+            await _controller.InitializeAsync();
+            loc.SetLockedLanguage("en");
+            await _demoServer.SeedEngineAsync(client);
+            _controller.ReloadFromEngine();
+
+            _mainWindow = new MainWindow(_controller, isDemoMode: true);
+            _mainWindow.ResizeToDips(1280, 820);
+            _mainWindow.ApplyTheme(ElementTheme.Light);
+            _mainWindow.Activate();
+            _mainWindow.ShowInbox();
+            _mainWindow.RefreshShellState();
+            _mainWindow.SelectInboxNotificationByIdentifier("#1337");
+            // Allow async XAML BitmapImage decoding (titlebar ForgeCue-48.png) to finish before capture 1.
+            await Task.Delay(1200);
+            if (_mainWindow.CaptureRoot is FrameworkElement warmupRoot)
+            {
+                await ScreenshotCaptureService.WaitForFramesAsync(warmupRoot, frameCount: 8);
+            }
+
+            void SetDemoConfigTheme(string themeSlug, ElementTheme visualTheme)
+            {
+                ForgeCueConfigDocument cfg = _controller!.Client.GetConfig();
+                cfg.Ui.Theme = themeSlug;
+                _controller.SaveConfig(cfg);
+                _mainWindow!.ApplyTheme(visualTheme);
+            }
+
+            // 1. windows-light.png (raw full-bleed HiDPI Light Mica window, hero PR #1337 selected)
+            SetDemoConfigTheme("LIGHT", ElementTheme.Light);
+            _mainWindow.ShowInbox();
+            _mainWindow.RefreshShellState();
+            _mainWindow.SelectInboxNotificationByIdentifier("#1337");
+            await Task.Delay(450);
+            await ScreenshotCaptureService.CaptureWindowToPngAsync(
+                _mainWindow,
+                _mainWindow.CaptureRoot,
+                Path.Combine(outDir, "windows-light.png"),
+                isDarkTheme: false,
+                isAcrylic: false,
+                includeCaptionButtons: true,
+                preferLiveDwm: false,
+                includeChromeMat: false);
+
+            // 2. windows-dark.png (raw full-bleed HiDPI Dark Mica window, hero PR #1337 selected)
+            SetDemoConfigTheme("DARK", ElementTheme.Dark);
+            _mainWindow.RefreshShellState();
+            _mainWindow.SelectInboxNotificationByIdentifier("#1337");
+            await Task.Delay(450);
+            await ScreenshotCaptureService.CaptureWindowToPngAsync(
+                _mainWindow,
+                _mainWindow.CaptureRoot,
+                Path.Combine(outDir, "windows-dark.png"),
+                isDarkTheme: true,
+                isAcrylic: false,
+                includeCaptionButtons: true,
+                preferLiveDwm: false,
+                includeChromeMat: false);
+
+            // 3 & 4. DesktopAcrylic Tray Flyout Light & Dark (raw full-bleed HiDPI)
+            _trayFlyout = new TrayFlyoutWindow(_controller, trayService: null)
+            {
+                SuppressAutoHide = true,
+            };
+            SetDemoConfigTheme("LIGHT", ElementTheme.Light);
+            _trayFlyout.ApplyTheme(ElementTheme.Light);
+            _trayFlyout.ShowAnchored();
+            await Task.Delay(500);
+            await ScreenshotCaptureService.CaptureWindowToPngAsync(
+                _trayFlyout,
+                _trayFlyout.Content,
+                Path.Combine(outDir, "windows-flyout-light.png"),
+                isDarkTheme: false,
+                isAcrylic: true,
+                includeCaptionButtons: false,
+                preferLiveDwm: false,
+                includeChromeMat: false);
+
+            SetDemoConfigTheme("DARK", ElementTheme.Dark);
+            _trayFlyout.ApplyTheme(ElementTheme.Dark);
+            await Task.Delay(500);
+            await ScreenshotCaptureService.CaptureWindowToPngAsync(
+                _trayFlyout,
+                _trayFlyout.Content,
+                Path.Combine(outDir, "windows-flyout-dark.png"),
+                isDarkTheme: true,
+                isAcrylic: true,
+                includeCaptionButtons: false,
+                preferLiveDwm: false,
+                includeChromeMat: false);
+
+            _trayFlyout.Close();
+            _trayFlyout = null;
+        }
+        catch (Exception ex)
+        {
+            exitCode = 1;
+            try
+            {
+                File.WriteAllText(Path.Combine(outDir, "screenshot-showcase-error.txt"), ex.ToString());
+            }
+            catch
+            {
+                // Ignore logging errors.
+            }
+        }
+        finally
+        {
+            await CleanupResourcesAsync();
+            Environment.Exit(exitCode);
+        }
+    }
+
     private async Task RunScreenshotDemoAsync(string outDir)
     {
         int exitCode = 0;
@@ -491,8 +634,13 @@ public partial class App : Application
             _mainWindow.Activate();
             _mainWindow.ShowInbox();
             _mainWindow.RefreshShellState();
-            _mainWindow.SelectInboxNotificationByIdentifier("#1186");
-            await Task.Delay(500);
+            _mainWindow.SelectInboxNotificationByIdentifier("#1337");
+            // Allow async XAML BitmapImage decoding (titlebar ForgeCue-48.png) to finish before capture 1.
+            await Task.Delay(1200);
+            if (_mainWindow.CaptureRoot is FrameworkElement warmupRoot)
+            {
+                await ScreenshotCaptureService.WaitForFramesAsync(warmupRoot, frameCount: 8);
+            }
 
             async Task CaptureMainAsync(string fileName, bool isDark)
             {
@@ -514,21 +662,21 @@ public partial class App : Application
                 _mainWindow!.ApplyTheme(visualTheme);
             }
 
-            // 1. win-inbox-light.png (1280x820, en-US, rich GitHub PR #1186 selected)
+            // 1. win-inbox-light.png (1280x820, en-US, rich GitHub PR #1337 selected)
             SetDemoConfigTheme("LIGHT", ElementTheme.Light);
             _mainWindow.ShowInbox();
             _mainWindow.RefreshShellState();
-            _mainWindow.SelectInboxNotificationByIdentifier("#1186");
+            _mainWindow.SelectInboxNotificationByIdentifier("#1337");
             await Task.Delay(400);
             await CaptureMainAsync("win-inbox-light.png", isDark: false);
 
-            // 2. win-inbox-issue-fields-light.png (1280x820, en-US, GitHub Issue #1140 with IssueFields + Sub-issues)
-            _mainWindow.SelectInboxNotificationByIdentifier("#1140");
+            // 2. win-inbox-issue-fields-light.png (1280x820, en-US, GitHub Issue #1 with IssueFields + Sub-issues)
+            _mainWindow.SelectInboxNotificationByIdentifier("#1");
             await Task.Delay(350);
             await CaptureMainAsync("win-inbox-issue-fields-light.png", isDark: false);
 
             // 3. win-inbox-banner-error-light.png (1280x820, en-US, non-blocking StatusInfoBar error banner)
-            _mainWindow.SelectInboxNotificationByIdentifier("#1186");
+            _mainWindow.SelectInboxNotificationByIdentifier("#1337");
             _controller.ReportError("Rate limit exceeded on github.com — next sync retry scheduled in 60s.");
             await Task.Delay(350);
             await CaptureMainAsync("win-inbox-banner-error-light.png", isDark: false);
@@ -537,7 +685,7 @@ public partial class App : Application
 
             // 4. win-inbox-filter-flyout-light.png (1280x820, en-US, FilterActiveDot + open MenuFlyout)
             _controller.SetShowRead(true);
-            _mainWindow.SelectInboxNotificationByIdentifier("#1186");
+            _mainWindow.SelectInboxNotificationByIdentifier("#1337");
             await Task.Delay(250);
             _mainWindow.OpenInboxFilterFlyout();
             await Task.Delay(350);
@@ -546,10 +694,10 @@ public partial class App : Application
             _controller.SetShowRead(false);
             await Task.Delay(250);
 
-            // 5. win-inbox-dark.png (1280x820, en-US, Dark Mica, rich GitHub PR #1186 selected)
+            // 5. win-inbox-dark.png (1280x820, en-US, Dark Mica, rich GitHub PR #1337 selected)
             SetDemoConfigTheme("DARK", ElementTheme.Dark);
             _mainWindow.RefreshShellState();
-            _mainWindow.SelectInboxNotificationByIdentifier("#1186");
+            _mainWindow.SelectInboxNotificationByIdentifier("#1337");
             await Task.Delay(450);
             await CaptureMainAsync("win-inbox-dark.png", isDark: true);
 
@@ -569,7 +717,7 @@ public partial class App : Application
             // 7 & 8. Narrow responsive inbox states (680x820, Dark Mica — list view & reading pane)
             _mainWindow.ResizeToDips(680, 820);
             _mainWindow.SetNavPaneOpen(false);
-            _mainWindow.SelectInboxNotificationByIdentifier("#1186");
+            _mainWindow.SelectInboxNotificationByIdentifier("#1337");
             _mainWindow.SetInboxNarrowDetailVisible(false);
             await Task.Delay(450);
             await CaptureMainAsync("win-inbox-narrow-list-dark.png", isDark: true);
@@ -596,7 +744,7 @@ public partial class App : Application
             // 10. win-settings-filters-light.png (1280x820, en-US, Filters tab with active include/exclude tokens)
             {
                 ForgeCueConfigDocument filterCfg = _controller.Client.GetConfig();
-                filterCfg.Filters.IncludeSearchTokens = ["org:forgecue"];
+                filterCfg.Filters.IncludeSearchTokens = ["org:compiler-club"];
                 filterCfg.Filters.ExcludeSearchTokens = ["author:dependabot[bot]"];
                 _controller.SaveConfig(filterCfg);
                 _mainWindow.ApplyTheme(ElementTheme.Light);
@@ -640,7 +788,7 @@ public partial class App : Application
             // 15 & 16. Add Account 2-Step Wizard (Light, en-US)
             SetDemoConfigTheme("LIGHT", ElementTheme.Light);
             _mainWindow.ShowInbox();
-            _mainWindow.SelectInboxNotificationByIdentifier("#1186");
+            _mainWindow.SelectInboxNotificationByIdentifier("#1337");
             await Task.Delay(300);
 
             AddAccountDialog dialogLight = _mainWindow.CreateAddAccountDialog();
@@ -660,7 +808,7 @@ public partial class App : Application
             // 17 & 18. Add Account 2-Step Wizard (Dark, en-US)
             SetDemoConfigTheme("DARK", ElementTheme.Dark);
             _mainWindow.ShowInbox();
-            _mainWindow.SelectInboxNotificationByIdentifier("#1186");
+            _mainWindow.SelectInboxNotificationByIdentifier("#1337");
             await Task.Delay(300);
 
             AddAccountDialog dialogDark = _mainWindow.CreateAddAccountDialog();
@@ -738,7 +886,7 @@ public partial class App : Application
             _mainWindow.SetNavPaneOpen(true);
             _mainWindow.RefreshShellState();
             _mainWindow.ShowInbox();
-            _mainWindow.SelectInboxNotificationByIdentifier("#1186");
+            _mainWindow.SelectInboxNotificationByIdentifier("#1337");
             await Task.Delay(450);
             await CaptureMainAsync("win-inbox-zh-cn.png", isDark: false);
 
@@ -764,7 +912,7 @@ public partial class App : Application
 
             // 26 & 27. Add Account 2-Step Wizard (zh-CN, Step 1 tiles & Step 2 Gotify warning)
             _mainWindow.ShowInbox();
-            _mainWindow.SelectInboxNotificationByIdentifier("#1186");
+            _mainWindow.SelectInboxNotificationByIdentifier("#1337");
             await Task.Delay(300);
 
             AddAccountDialog dialogZh = _mainWindow.CreateAddAccountDialog();

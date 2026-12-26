@@ -200,13 +200,13 @@ QJsonObject DemoMockServer::buildGitHubGraphQlResponse(const QByteArray &body) c
         const int number = vars.value(numKey).toInt();
         const QString alias = QStringLiteral("node%1").arg(idx);
 
-        if (number == 1186) {
-            const QJsonArray reactions1186 = makeReactionGroups(9, 5, 3);
-            const QJsonObject pr1186{
+        if (number == 666) {
+            const QJsonArray reactions666 = makeReactionGroups(19, 8, 5);
+            const QJsonObject pr666{
                 {QStringLiteral("__typename"), QStringLiteral("PullRequest")},
-                {QStringLiteral("number"), 1186},
-                {QStringLiteral("title"), QStringLiteral("Adopt Breeze semantic ColorSet tokens & Dolphin status bar in Kirigami 6 inbox")},
-                {QStringLiteral("url"), QStringLiteral("https://github.com/KDE/plasma-desktop/pull/1186")},
+                {QStringLiteral("number"), 666},
+                {QStringLiteral("title"), QStringLiteral("chore: remove load-bearing TODO comment from 1998 (DO NOT MERGE)")},
+                {QStringLiteral("url"), QStringLiteral("https://github.com/legacy/cobol-core/pull/666")},
                 {QStringLiteral("state"), QStringLiteral("OPEN")},
                 {QStringLiteral("merged"), false},
                 {QStringLiteral("isDraft"), false},
@@ -214,18 +214,18 @@ QJsonObject DemoMockServer::buildGitHubGraphQlResponse(const QByteArray &body) c
                 {QStringLiteral("reviewDecision"), QStringLiteral("CHANGES_REQUESTED")},
                 {QStringLiteral("milestone"), QJsonObject{
                     {QStringLiteral("state"), QStringLiteral("OPEN")},
-                    {QStringLiteral("title"), QStringLiteral("Plasma 6.6.4")},
+                    {QStringLiteral("title"), QStringLiteral("Y2K38 Readiness")},
                 }},
-                {QStringLiteral("author"), makeActor(QStringLiteral("elena"), QStringLiteral("Elena Vance"))},
+                {QStringLiteral("author"), makeActor(QStringLiteral("archaeologist"), QStringLiteral("Linnea Holm"))},
                 {QStringLiteral("comments"), QJsonObject{
                     {QStringLiteral("totalCount"), 12},
                     {QStringLiteral("nodes"), QJsonArray{
                         QJsonObject{
                             {QStringLiteral("updatedAt"), QString::fromUtf8(isoMinutesAgo(2))},
-                            {QStringLiteral("url"), QStringLiteral("https://github.com/KDE/plasma-desktop/pull/1186#issuecomment-881186")},
-                            {QStringLiteral("author"), makeActor(QStringLiteral("linnea"), QStringLiteral("Linnea Holm"))},
-                            {QStringLiteral("reactions"), QJsonObject{{QStringLiteral("totalCount"), 17}}},
-                            {QStringLiteral("reactionGroups"), reactions1186},
+                            {QStringLiteral("url"), QStringLiteral("https://github.com/legacy/cobol-core/pull/666#issuecomment-880666")},
+                            {QStringLiteral("author"), makeActor(QStringLiteral("archaeologist"), QStringLiteral("Linnea Holm"))},
+                            {QStringLiteral("reactions"), QJsonObject{{QStringLiteral("totalCount"), 32}}},
+                            {QStringLiteral("reactionGroups"), reactions666},
                         },
                     }},
                 }},
@@ -245,19 +245,19 @@ QJsonObject DemoMockServer::buildGitHubGraphQlResponse(const QByteArray &body) c
                         QJsonObject{
                             {QStringLiteral("state"), QStringLiteral("APPROVED")},
                             {QStringLiteral("submittedAt"), QString::fromUtf8(isoMinutesAgo(18))},
-                            {QStringLiteral("url"), QStringLiteral("https://github.com/KDE/plasma-desktop/pull/1186#pullrequestreview-101")},
+                            {QStringLiteral("url"), QStringLiteral("https://github.com/legacy/cobol-core/pull/666#pullrequestreview-101")},
                             {QStringLiteral("author"), makeActor(QStringLiteral("marcus"), QStringLiteral("Marcus Chen"))},
                         },
                         QJsonObject{
                             {QStringLiteral("state"), QStringLiteral("CHANGES_REQUESTED")},
                             {QStringLiteral("submittedAt"), QString::fromUtf8(isoMinutesAgo(5))},
-                            {QStringLiteral("url"), QStringLiteral("https://github.com/KDE/plasma-desktop/pull/1186#pullrequestreview-102")},
+                            {QStringLiteral("url"), QStringLiteral("https://github.com/legacy/cobol-core/pull/666#pullrequestreview-102")},
                             {QStringLiteral("author"), makeActor(QStringLiteral("linnea"), QStringLiteral("Linnea Holm"))},
                         },
                         QJsonObject{
                             {QStringLiteral("state"), QStringLiteral("PENDING")},
                             {QStringLiteral("submittedAt"), QString::fromUtf8(isoMinutesAgo(12))},
-                            {QStringLiteral("url"), QStringLiteral("https://github.com/KDE/plasma-desktop/pull/1186#pullrequestreview-103")},
+                            {QStringLiteral("url"), QStringLiteral("https://github.com/legacy/cobol-core/pull/666#pullrequestreview-103")},
                             {QStringLiteral("author"), makeActor(QStringLiteral("david"), QStringLiteral("David Edmundson"))},
                         },
                     }},
@@ -275,24 +275,24 @@ QJsonObject DemoMockServer::buildGitHubGraphQlResponse(const QByteArray &body) c
                 {QStringLiteral("labels"), QJsonObject{
                     {QStringLiteral("totalCount"), 4},
                     {QStringLiteral("nodes"), QJsonArray{
-                        QJsonObject{{QStringLiteral("name"), QStringLiteral("Kirigami 6")}, {QStringLiteral("color"), QStringLiteral("3daee9")}},
-                        QJsonObject{{QStringLiteral("name"), QStringLiteral("Breeze")}, {QStringLiteral("color"), QStringLiteral("27ae60")}},
-                        QJsonObject{{QStringLiteral("name"), QStringLiteral("Wayland")}, {QStringLiteral("color"), QStringLiteral("9b59b6")}},
-                        QJsonObject{{QStringLiteral("name"), QStringLiteral("UX Polish")}, {QStringLiteral("color"), QStringLiteral("f67400")}},
+                        QJsonObject{{QStringLiteral("name"), QStringLiteral("load-bearing")}, {QStringLiteral("color"), QStringLiteral("3daee9")}},
+                        QJsonObject{{QStringLiteral("name"), QStringLiteral("black-magic")}, {QStringLiteral("color"), QStringLiteral("9b59b6")}},
+                        QJsonObject{{QStringLiteral("name"), QStringLiteral("do-not-touch")}, {QStringLiteral("color"), QStringLiteral("f67400")}},
+                        QJsonObject{{QStringLiteral("name"), QStringLiteral("legacy")}, {QStringLiteral("color"), QStringLiteral("27ae60")}},
                     }},
                 }},
                 {QStringLiteral("closingIssuesReferences"), QJsonObject{
                     {QStringLiteral("nodes"), QJsonArray{
-                        QJsonObject{{QStringLiteral("number"), 1142}, {QStringLiteral("url"), QStringLiteral("https://github.com/KDE/plasma-desktop/issues/1142")}},
-                        QJsonObject{{QStringLiteral("number"), 1159}, {QStringLiteral("url"), QStringLiteral("https://github.com/KDE/plasma-desktop/issues/1159")}},
+                        QJsonObject{{QStringLiteral("number"), 1998}, {QStringLiteral("url"), QStringLiteral("https://github.com/legacy/cobol-core/issues/1998")}},
+                        QJsonObject{{QStringLiteral("number"), 1999}, {QStringLiteral("url"), QStringLiteral("https://github.com/legacy/cobol-core/issues/1999")}},
                     }},
                 }},
                 {QStringLiteral("stackEntry"), QJsonObject{
                     {QStringLiteral("position"), 2},
                     {QStringLiteral("stack"), QJsonObject{{QStringLiteral("size"), 3}}},
                 }},
-                {QStringLiteral("reactions"), QJsonObject{{QStringLiteral("totalCount"), 17}}},
-                {QStringLiteral("reactionGroups"), reactions1186},
+                {QStringLiteral("reactions"), QJsonObject{{QStringLiteral("totalCount"), 32}}},
+                {QStringLiteral("reactionGroups"), reactions666},
                 {QStringLiteral("statusCheckRollup"), QJsonObject{
                     {QStringLiteral("state"), QStringLiteral("FAILURE")},
                     {QStringLiteral("contexts"), QJsonObject{
@@ -306,14 +306,14 @@ QJsonObject DemoMockServer::buildGitHubGraphQlResponse(const QByteArray &body) c
                     }},
                 }},
             };
-            data.insert(alias, QJsonObject{{QStringLiteral("pullRequest"), pr1186}});
-        } else if (number == 1182) {
-            const QJsonArray reactions1182 = makeReactionGroups(6, 2, 0);
-            const QJsonObject pr1182{
+            data.insert(alias, QJsonObject{{QStringLiteral("pullRequest"), pr666}});
+        } else if (number == 2026) {
+            const QJsonArray reactions2026 = makeReactionGroups(14, 9, 4);
+            const QJsonObject pr2026{
                 {QStringLiteral("__typename"), QStringLiteral("PullRequest")},
-                {QStringLiteral("number"), 1182},
-                {QStringLiteral("title"), QStringLiteral("Align Kirigami PageRow header chrome across adaptive column layouts")},
-                {QStringLiteral("url"), QStringLiteral("https://github.com/KDE/plasma-desktop/pull/1182")},
+                {QStringLiteral("number"), 2026},
+                {QStringLiteral("title"), QStringLiteral("refactor: replace 40,000 lines of prompt engineering with an if-statement")},
+                {QStringLiteral("url"), QStringLiteral("https://github.com/ai-hype/agi-wrapper/pull/2026")},
                 {QStringLiteral("state"), QStringLiteral("MERGED")},
                 {QStringLiteral("merged"), true},
                 {QStringLiteral("isDraft"), false},
@@ -321,7 +321,7 @@ QJsonObject DemoMockServer::buildGitHubGraphQlResponse(const QByteArray &body) c
                 {QStringLiteral("reviewDecision"), QStringLiteral("APPROVED")},
                 {QStringLiteral("milestone"), QJsonObject{
                     {QStringLiteral("state"), QStringLiteral("OPEN")},
-                    {QStringLiteral("title"), QStringLiteral("Plasma 6.6.4")},
+                    {QStringLiteral("title"), QStringLiteral("Series B Buzzwords")},
                 }},
                 {QStringLiteral("author"), makeActor(QStringLiteral("marcus"), QStringLiteral("Marcus Chen"))},
                 {QStringLiteral("comments"), QJsonObject{
@@ -329,10 +329,10 @@ QJsonObject DemoMockServer::buildGitHubGraphQlResponse(const QByteArray &body) c
                     {QStringLiteral("nodes"), QJsonArray{
                         QJsonObject{
                             {QStringLiteral("updatedAt"), QString::fromUtf8(isoMinutesAgo(52))},
-                            {QStringLiteral("url"), QStringLiteral("https://github.com/KDE/plasma-desktop/pull/1182#issuecomment-881182")},
-                            {QStringLiteral("author"), makeActor(QStringLiteral("david"), QStringLiteral("David Edmundson"))},
-                            {QStringLiteral("reactions"), QJsonObject{{QStringLiteral("totalCount"), 8}}},
-                            {QStringLiteral("reactionGroups"), reactions1182},
+                            {QStringLiteral("url"), QStringLiteral("https://github.com/ai-hype/agi-wrapper/pull/2026#issuecomment-882026")},
+                            {QStringLiteral("author"), makeActor(QStringLiteral("marcus"), QStringLiteral("Marcus Chen"))},
+                            {QStringLiteral("reactions"), QJsonObject{{QStringLiteral("totalCount"), 27}}},
+                            {QStringLiteral("reactionGroups"), reactions2026},
                         },
                     }},
                 }},
@@ -343,7 +343,7 @@ QJsonObject DemoMockServer::buildGitHubGraphQlResponse(const QByteArray &body) c
                         QJsonObject{
                             {QStringLiteral("state"), QStringLiteral("APPROVED")},
                             {QStringLiteral("submittedAt"), QString::fromUtf8(isoMinutesAgo(55))},
-                            {QStringLiteral("url"), QStringLiteral("https://github.com/KDE/plasma-desktop/pull/1182#pullrequestreview-201")},
+                            {QStringLiteral("url"), QStringLiteral("https://github.com/ai-hype/agi-wrapper/pull/2026#pullrequestreview-201")},
                             {QStringLiteral("author"), makeActor(QStringLiteral("david"), QStringLiteral("David Edmundson"))},
                         },
                     }},
@@ -352,13 +352,13 @@ QJsonObject DemoMockServer::buildGitHubGraphQlResponse(const QByteArray &body) c
                 {QStringLiteral("labels"), QJsonObject{
                     {QStringLiteral("totalCount"), 2},
                     {QStringLiteral("nodes"), QJsonArray{
-                        QJsonObject{{QStringLiteral("name"), QStringLiteral("Kirigami 6")}, {QStringLiteral("color"), QStringLiteral("3daee9")}},
-                        QJsonObject{{QStringLiteral("name"), QStringLiteral("Breeze")}, {QStringLiteral("color"), QStringLiteral("27ae60")}},
+                        QJsonObject{{QStringLiteral("name"), QStringLiteral("cost-savings")}, {QStringLiteral("color"), QStringLiteral("27ae60")}},
+                        QJsonObject{{QStringLiteral("name"), QStringLiteral("vibes-verified")}, {QStringLiteral("color"), QStringLiteral("3daee9")}},
                     }},
                 }},
                 {QStringLiteral("closingIssuesReferences"), QJsonObject{{QStringLiteral("nodes"), QJsonArray{}}}},
-                {QStringLiteral("reactions"), QJsonObject{{QStringLiteral("totalCount"), 8}}},
-                {QStringLiteral("reactionGroups"), reactions1182},
+                {QStringLiteral("reactions"), QJsonObject{{QStringLiteral("totalCount"), 27}}},
+                {QStringLiteral("reactionGroups"), reactions2026},
                 {QStringLiteral("statusCheckRollup"), QJsonObject{
                     {QStringLiteral("state"), QStringLiteral("SUCCESS")},
                     {QStringLiteral("contexts"), QJsonObject{
@@ -369,41 +369,94 @@ QJsonObject DemoMockServer::buildGitHubGraphQlResponse(const QByteArray &body) c
                     }},
                 }},
             };
-            data.insert(alias, QJsonObject{{QStringLiteral("pullRequest"), pr1182}});
-        } else if (number == 1142) {
-            const QJsonArray reactions1142 = makeReactionGroups(11, 0, 0, 4);
-            const QJsonObject issue1142{
+            data.insert(alias, QJsonObject{{QStringLiteral("pullRequest"), pr2026}});
+        } else if (number == 1337) {
+            const QJsonArray reactions1337 = makeReactionGroups(11, 4, 2);
+            const QJsonObject pr1337{
+                {QStringLiteral("__typename"), QStringLiteral("PullRequest")},
+                {QStringLiteral("number"), 1337},
+                {QStringLiteral("title"), QStringLiteral("fix: silence the borrow checker by cloning the entire universe")},
+                {QStringLiteral("url"), QStringLiteral("https://github.com/compiler-club/borrow-therapy/pull/1337")},
+                {QStringLiteral("state"), QStringLiteral("OPEN")},
+                {QStringLiteral("merged"), false},
+                {QStringLiteral("isDraft"), false},
+                {QStringLiteral("isInMergeQueue"), false},
+                {QStringLiteral("reviewDecision"), QStringLiteral("REVIEW_REQUIRED")},
+                {QStringLiteral("milestone"), QJsonObject{
+                    {QStringLiteral("state"), QStringLiteral("OPEN")},
+                    {QStringLiteral("title"), QStringLiteral("Zero-Copy Eventually")},
+                }},
+                {QStringLiteral("author"), makeActor(QStringLiteral("clone-enjoyer"), QStringLiteral("Nadia Lind"))},
+                {QStringLiteral("comments"), QJsonObject{
+                    {QStringLiteral("totalCount"), 7},
+                    {QStringLiteral("nodes"), QJsonArray{
+                        QJsonObject{
+                            {QStringLiteral("updatedAt"), QString::fromUtf8(isoMinutesAgo(38))},
+                            {QStringLiteral("url"), QStringLiteral("https://github.com/compiler-club/borrow-therapy/pull/1337#issuecomment-881337")},
+                            {QStringLiteral("author"), makeActor(QStringLiteral("clone-enjoyer"), QStringLiteral("Nadia Lind"))},
+                            {QStringLiteral("reactions"), QJsonObject{{QStringLiteral("totalCount"), 17}}},
+                            {QStringLiteral("reactionGroups"), reactions1337},
+                        },
+                    }},
+                }},
+                {QStringLiteral("reviewRequests"), QJsonObject{{QStringLiteral("nodes"), QJsonArray{}}}},
+                {QStringLiteral("reviews"), QJsonObject{{QStringLiteral("totalCount"), 0}, {QStringLiteral("nodes"), QJsonArray{}}}},
+                {QStringLiteral("reviewThreads"), QJsonObject{{QStringLiteral("nodes"), QJsonArray{}}}},
+                {QStringLiteral("labels"), QJsonObject{
+                    {QStringLiteral("totalCount"), 2},
+                    {QStringLiteral("nodes"), QJsonArray{
+                        QJsonObject{{QStringLiteral("name"), QStringLiteral("arc-mutex-clone")}, {QStringLiteral("color"), QStringLiteral("9b59b6")}},
+                        QJsonObject{{QStringLiteral("name"), QStringLiteral("yolo")}, {QStringLiteral("color"), QStringLiteral("f67400")}},
+                    }},
+                }},
+                {QStringLiteral("closingIssuesReferences"), QJsonObject{{QStringLiteral("nodes"), QJsonArray{}}}},
+                {QStringLiteral("reactions"), QJsonObject{{QStringLiteral("totalCount"), 17}}},
+                {QStringLiteral("reactionGroups"), reactions1337},
+                {QStringLiteral("statusCheckRollup"), QJsonObject{
+                    {QStringLiteral("state"), QStringLiteral("SUCCESS")},
+                    {QStringLiteral("contexts"), QJsonObject{
+                        {QStringLiteral("checkRunCountsByState"), QJsonArray{
+                            QJsonObject{{QStringLiteral("state"), QStringLiteral("SUCCESS")}, {QStringLiteral("count"), 9}},
+                        }},
+                        {QStringLiteral("statusContextCountsByState"), QJsonArray{}},
+                    }},
+                }},
+            };
+            data.insert(alias, QJsonObject{{QStringLiteral("pullRequest"), pr1337}});
+        } else if (number == 1) {
+            const QJsonArray reactions1 = makeReactionGroups(21, 0, 0, 8);
+            const QJsonObject issue1{
                 {QStringLiteral("__typename"), QStringLiteral("Issue")},
-                {QStringLiteral("number"), 1142},
-                {QStringLiteral("title"), QStringLiteral("Support keyboard-first J/K triage and multi-select batch actions in Plasma 6")},
-                {QStringLiteral("url"), QStringLiteral("https://github.com/KDE/plasma-desktop/issues/1142")},
+                {QStringLiteral("number"), 1},
+                {QStringLiteral("title"), QStringLiteral("Help: stuck inside Vim since 2019, please send rescue")},
+                {QStringLiteral("url"), QStringLiteral("https://github.com/dotfiles/vim-escape/issues/1")},
                 {QStringLiteral("state"), QStringLiteral("OPEN")},
                 {QStringLiteral("stateReason"), QJsonValue::Null},
                 {QStringLiteral("milestone"), QJsonObject{
                     {QStringLiteral("state"), QStringLiteral("OPEN")},
-                    {QStringLiteral("title"), QStringLiteral("Plasma 6.6.4")},
+                    {QStringLiteral("title"), QStringLiteral("Exit Code 0")},
                 }},
-                {QStringLiteral("author"), makeActor(QStringLiteral("linnea"), QStringLiteral("Linnea Holm"))},
+                {QStringLiteral("author"), makeActor(QStringLiteral("trapped-in-normal"), QStringLiteral("Sam Patel"))},
                 {QStringLiteral("comments"), QJsonObject{
                     {QStringLiteral("totalCount"), 9},
                     {QStringLiteral("nodes"), QJsonArray{
                         QJsonObject{
-                            {QStringLiteral("url"), QStringLiteral("https://github.com/KDE/plasma-desktop/issues/1142#issuecomment-881142")},
-                            {QStringLiteral("author"), makeActor(QStringLiteral("david"), QStringLiteral("David Edmundson"))},
-                            {QStringLiteral("reactions"), QJsonObject{{QStringLiteral("totalCount"), 15}}},
-                            {QStringLiteral("reactionGroups"), reactions1142},
+                            {QStringLiteral("url"), QStringLiteral("https://github.com/dotfiles/vim-escape/issues/1#issuecomment-880001")},
+                            {QStringLiteral("author"), makeActor(QStringLiteral("trapped-in-normal"), QStringLiteral("Sam Patel"))},
+                            {QStringLiteral("reactions"), QJsonObject{{QStringLiteral("totalCount"), 29}}},
+                            {QStringLiteral("reactionGroups"), reactions1},
                         },
                     }},
                 }},
                 {QStringLiteral("labels"), QJsonObject{
                     {QStringLiteral("totalCount"), 2},
                     {QStringLiteral("nodes"), QJsonArray{
-                        QJsonObject{{QStringLiteral("name"), QStringLiteral("Kirigami 6")}, {QStringLiteral("color"), QStringLiteral("3daee9")}},
-                        QJsonObject{{QStringLiteral("name"), QStringLiteral("Accessibility")}, {QStringLiteral("color"), QStringLiteral("27ae60")}},
+                        QJsonObject{{QStringLiteral("name"), QStringLiteral("sos")}, {QStringLiteral("color"), QStringLiteral("da4453")}},
+                        QJsonObject{{QStringLiteral("name"), QStringLiteral("good-first-issue")}, {QStringLiteral("color"), QStringLiteral("27ae60")}},
                     }},
                 }},
                 {QStringLiteral("issueType"), QJsonObject{
-                    {QStringLiteral("name"), QStringLiteral("Enhancement")},
+                    {QStringLiteral("name"), QStringLiteral("Support")},
                     {QStringLiteral("color"), QStringLiteral("BLUE")},
                 }},
                 {QStringLiteral("status"), QJsonObject{
@@ -428,15 +481,15 @@ QJsonObject DemoMockServer::buildGitHubGraphQlResponse(const QByteArray &body) c
                         },
                         QJsonObject{
                             {QStringLiteral("__typename"), QStringLiteral("IssueFieldTextValue")},
-                            {QStringLiteral("textValue"), QStringLiteral("Kirigami 6.25 / Breeze")},
-                            {QStringLiteral("field"), QJsonObject{{QStringLiteral("name"), QStringLiteral("Component")}}},
+                            {QStringLiteral("textValue"), QStringLiteral(":q!")},
+                            {QStringLiteral("field"), QJsonObject{{QStringLiteral("name"), QStringLiteral("Workaround")}}},
                         },
                     }},
                 }},
-                {QStringLiteral("reactions"), QJsonObject{{QStringLiteral("totalCount"), 15}}},
-                {QStringLiteral("reactionGroups"), reactions1142},
+                {QStringLiteral("reactions"), QJsonObject{{QStringLiteral("totalCount"), 29}}},
+                {QStringLiteral("reactionGroups"), reactions1},
             };
-            data.insert(alias, QJsonObject{{QStringLiteral("issue"), issue1142}});
+            data.insert(alias, QJsonObject{{QStringLiteral("issue"), issue1}});
         }
     }
 
@@ -477,54 +530,70 @@ DemoMockServer::HttpResponse DemoMockServer::routeRequest(
         );
     }
     if (method == "GET" && path == "/notifications") {
-        const QJsonObject kdeRepo{
-            {QStringLiteral("name"), QStringLiteral("plasma-desktop")},
-            {QStringLiteral("full_name"), QStringLiteral("KDE/plasma-desktop")},
-            {QStringLiteral("html_url"), QStringLiteral("https://github.com/KDE/plasma-desktop")},
-            {QStringLiteral("owner"), QJsonObject{
-                {QStringLiteral("login"), QStringLiteral("KDE")},
-                {QStringLiteral("type"), QStringLiteral("Organization")},
-            }},
+        auto makeRepo = [](const QString &owner, const QString &name) {
+            const QString full = QStringLiteral("%1/%2").arg(owner, name);
+            return QJsonObject{
+                {QStringLiteral("name"), name},
+                {QStringLiteral("full_name"), full},
+                {QStringLiteral("html_url"), QStringLiteral("https://github.com/%1").arg(full)},
+                {QStringLiteral("owner"), QJsonObject{
+                    {QStringLiteral("login"), owner},
+                    {QStringLiteral("type"), QStringLiteral("Organization")},
+                }},
+            };
         };
         QJsonArray items{
             QJsonObject{
-                {QStringLiteral("id"), QStringLiteral("gh-1186")},
+                {QStringLiteral("id"), QStringLiteral("gh-666")},
                 {QStringLiteral("unread"), true},
                 {QStringLiteral("updated_at"), QString::fromUtf8(isoMinutesAgo(2))},
                 {QStringLiteral("reason"), QStringLiteral("review_requested")},
                 {QStringLiteral("subject"), QJsonObject{
-                    {QStringLiteral("title"), QStringLiteral("Adopt Breeze semantic ColorSet tokens & Dolphin status bar in Kirigami 6 inbox")},
+                    {QStringLiteral("title"), QStringLiteral("chore: remove load-bearing TODO comment from 1998 (DO NOT MERGE)")},
                     {QStringLiteral("type"), QStringLiteral("PullRequest")},
-                    {QStringLiteral("url"), QStringLiteral("%1/repos/KDE/plasma-desktop/pulls/1186").arg(origin)},
-                    {QStringLiteral("latest_comment_url"), QStringLiteral("%1/repos/KDE/plasma-desktop/issues/comments/881186").arg(origin)},
+                    {QStringLiteral("url"), QStringLiteral("%1/repos/legacy/cobol-core/pulls/666").arg(origin)},
+                    {QStringLiteral("latest_comment_url"), QStringLiteral("%1/repos/legacy/cobol-core/issues/comments/880666").arg(origin)},
                 }},
-                {QStringLiteral("repository"), kdeRepo},
+                {QStringLiteral("repository"), makeRepo(QStringLiteral("legacy"), QStringLiteral("cobol-core"))},
             },
             QJsonObject{
-                {QStringLiteral("id"), QStringLiteral("gh-1142")},
+                {QStringLiteral("id"), QStringLiteral("gh-1")},
                 {QStringLiteral("unread"), true},
                 {QStringLiteral("updated_at"), QString::fromUtf8(isoMinutesAgo(15))},
                 {QStringLiteral("reason"), QStringLiteral("mention")},
                 {QStringLiteral("subject"), QJsonObject{
-                    {QStringLiteral("title"), QStringLiteral("Support keyboard-first J/K triage and multi-select batch actions in Plasma 6")},
+                    {QStringLiteral("title"), QStringLiteral("Help: stuck inside Vim since 2019, please send rescue")},
                     {QStringLiteral("type"), QStringLiteral("Issue")},
-                    {QStringLiteral("url"), QStringLiteral("%1/repos/KDE/plasma-desktop/issues/1142").arg(origin)},
-                    {QStringLiteral("latest_comment_url"), QStringLiteral("%1/repos/KDE/plasma-desktop/issues/comments/881142").arg(origin)},
+                    {QStringLiteral("url"), QStringLiteral("%1/repos/dotfiles/vim-escape/issues/1").arg(origin)},
+                    {QStringLiteral("latest_comment_url"), QStringLiteral("%1/repos/dotfiles/vim-escape/issues/comments/880001").arg(origin)},
                 }},
-                {QStringLiteral("repository"), kdeRepo},
+                {QStringLiteral("repository"), makeRepo(QStringLiteral("dotfiles"), QStringLiteral("vim-escape"))},
             },
             QJsonObject{
-                {QStringLiteral("id"), QStringLiteral("gh-1182")},
+                {QStringLiteral("id"), QStringLiteral("gh-1337")},
+                {QStringLiteral("unread"), true},
+                {QStringLiteral("updated_at"), QString::fromUtf8(isoMinutesAgo(38))},
+                {QStringLiteral("reason"), QStringLiteral("review_requested")},
+                {QStringLiteral("subject"), QJsonObject{
+                    {QStringLiteral("title"), QStringLiteral("fix: silence the borrow checker by cloning the entire universe")},
+                    {QStringLiteral("type"), QStringLiteral("PullRequest")},
+                    {QStringLiteral("url"), QStringLiteral("%1/repos/compiler-club/borrow-therapy/pulls/1337").arg(origin)},
+                    {QStringLiteral("latest_comment_url"), QStringLiteral("%1/repos/compiler-club/borrow-therapy/issues/comments/881337").arg(origin)},
+                }},
+                {QStringLiteral("repository"), makeRepo(QStringLiteral("compiler-club"), QStringLiteral("borrow-therapy"))},
+            },
+            QJsonObject{
+                {QStringLiteral("id"), QStringLiteral("gh-2026")},
                 {QStringLiteral("unread"), false},
                 {QStringLiteral("updated_at"), QString::fromUtf8(isoMinutesAgo(52))},
                 {QStringLiteral("reason"), QStringLiteral("subscribed")},
                 {QStringLiteral("subject"), QJsonObject{
-                    {QStringLiteral("title"), QStringLiteral("Align Kirigami PageRow header chrome across adaptive column layouts")},
+                    {QStringLiteral("title"), QStringLiteral("refactor: replace 40,000 lines of prompt engineering with an if-statement")},
                     {QStringLiteral("type"), QStringLiteral("PullRequest")},
-                    {QStringLiteral("url"), QStringLiteral("%1/repos/KDE/plasma-desktop/pulls/1182").arg(origin)},
-                    {QStringLiteral("latest_comment_url"), QStringLiteral("%1/repos/KDE/plasma-desktop/issues/comments/881182").arg(origin)},
+                    {QStringLiteral("url"), QStringLiteral("%1/repos/ai-hype/agi-wrapper/pulls/2026").arg(origin)},
+                    {QStringLiteral("latest_comment_url"), QStringLiteral("%1/repos/ai-hype/agi-wrapper/issues/comments/882026").arg(origin)},
                 }},
-                {QStringLiteral("repository"), kdeRepo},
+                {QStringLiteral("repository"), makeRepo(QStringLiteral("ai-hype"), QStringLiteral("agi-wrapper"))},
             },
         };
         return jsonOk(QJsonDocument(items), {{"X-Poll-Interval", "60"}});
@@ -566,20 +635,20 @@ DemoMockServer::HttpResponse DemoMockServer::routeRequest(
                 {QStringLiteral("state"), QStringLiteral("pending")},
                 {QStringLiteral("action_name"), QStringLiteral("review_requested")},
                 {QStringLiteral("target_type"), QStringLiteral("MergeRequest")},
-                {QStringLiteral("target_url"), QStringLiteral("https://gitlab.example.com/plasma/kwin-wayland/-/merge_requests/418")},
-                {QStringLiteral("body"), QStringLiteral("Coalesces fractional-DPI damage regions across Kirigami 6 surfaces on mixed-scale Wayland outputs. Passes KWin compositor frame-timing benchmarks with 18% lower GPU upload bandwidth.")},
-                {QStringLiteral("updated_at"), QString::fromUtf8(isoMinutesAgo(6))},
+                {QStringLiteral("target_url"), QStringLiteral("https://gitlab.example.com/friday-ops/prod-deploy/-/merge_requests/404")},
+                {QStringLiteral("body"), QStringLiteral("All unit tests pass after I commented out the failing ones. Pizza is on the way.")},
+                {QStringLiteral("updated_at"), QString::fromUtf8(isoMinutesAgo(5))},
                 {QStringLiteral("author"), QJsonObject{
                     {QStringLiteral("username"), QStringLiteral("marcus")},
                     {QStringLiteral("name"), QStringLiteral("Marcus Chen")},
                 }},
                 {QStringLiteral("project"), QJsonObject{
-                    {QStringLiteral("path"), QStringLiteral("kwin-wayland")},
-                    {QStringLiteral("path_with_namespace"), QStringLiteral("plasma/kwin-wayland")},
+                    {QStringLiteral("path"), QStringLiteral("prod-deploy")},
+                    {QStringLiteral("path_with_namespace"), QStringLiteral("friday-ops/prod-deploy")},
                 }},
                 {QStringLiteral("target"), QJsonObject{
-                    {QStringLiteral("iid"), 418},
-                    {QStringLiteral("title"), QStringLiteral("Coalesce fractional-DPI damage regions on mixed-scale Wayland outputs")},
+                    {QStringLiteral("iid"), 404},
+                    {QStringLiteral("title"), QStringLiteral("feat: deploy directly to prod at 17:59 on Friday (what could go wrong)")},
                     {QStringLiteral("state"), QStringLiteral("opened")},
                     {QStringLiteral("draft"), false},
                     {QStringLiteral("user_notes_count"), 12},
@@ -589,47 +658,24 @@ DemoMockServer::HttpResponse DemoMockServer::routeRequest(
                 {QStringLiteral("id"), 9102},
                 {QStringLiteral("state"), QStringLiteral("pending")},
                 {QStringLiteral("action_name"), QStringLiteral("mentioned")},
-                {QStringLiteral("target_type"), QStringLiteral("Issue")},
-                {QStringLiteral("target_url"), QStringLiteral("https://gitlab.example.com/forgecue/forgecue-core/-/issues/209")},
-                {QStringLiteral("body"), QStringLiteral("@elena Could you confirm KStatusNotifierItem tooltip updates keep Passive status when all alerts are dismissed locally?")},
+                {QStringLiteral("target_type"), QStringLiteral("MergeRequest")},
+                {QStringLiteral("target_url"), QStringLiteral("https://gitlab.example.com/infra/glue-scripts/-/merge_requests/179")},
+                {QStringLiteral("body"), QStringLiteral("@elena Nobody knows what line 47 does, but if we delete it DNS stops resolving in three time zones.")},
                 {QStringLiteral("updated_at"), QString::fromUtf8(isoMinutesAgo(19))},
                 {QStringLiteral("author"), QJsonObject{
                     {QStringLiteral("username"), QStringLiteral("linnea")},
                     {QStringLiteral("name"), QStringLiteral("Linnea Holm")},
                 }},
                 {QStringLiteral("project"), QJsonObject{
-                    {QStringLiteral("path"), QStringLiteral("forgecue-core")},
-                    {QStringLiteral("path_with_namespace"), QStringLiteral("forgecue/forgecue-core")},
+                    {QStringLiteral("path"), QStringLiteral("glue-scripts")},
+                    {QStringLiteral("path_with_namespace"), QStringLiteral("infra/glue-scripts")},
                 }},
                 {QStringLiteral("target"), QJsonObject{
-                    {QStringLiteral("iid"), 209},
-                    {QStringLiteral("title"), QStringLiteral("Verify StatusNotifierItem Passive state after local watermark dismiss")},
+                    {QStringLiteral("iid"), 179},
+                    {QStringLiteral("title"), QStringLiteral("chore: promote 'temp_fix_v2_FINAL_REAL.sh' to permanent infrastructure")},
                     {QStringLiteral("state"), QStringLiteral("opened")},
+                    {QStringLiteral("draft"), false},
                     {QStringLiteral("user_notes_count"), 7},
-                }},
-            },
-            QJsonObject{
-                {QStringLiteral("id"), 9103},
-                {QStringLiteral("state"), QStringLiteral("pending")},
-                {QStringLiteral("action_name"), QStringLiteral("build_failed")},
-                {QStringLiteral("target_type"), QStringLiteral("MergeRequest")},
-                {QStringLiteral("target_url"), QStringLiteral("https://gitlab.example.com/forgecue/forgecue-core/-/merge_requests/404")},
-                {QStringLiteral("body"), QStringLiteral("Pipeline #88412 failed in qt6-kirigami-tests on Fedora 42 runner (QTest::testConfigRoundtrip passed, CABI smoke timed out under heavy load).")},
-                {QStringLiteral("updated_at"), QString::fromUtf8(isoMinutesAgo(44))},
-                {QStringLiteral("author"), QJsonObject{
-                    {QStringLiteral("username"), QStringLiteral("gitlab-ci[bot]")},
-                    {QStringLiteral("name"), QStringLiteral("GitLab CI")},
-                }},
-                {QStringLiteral("project"), QJsonObject{
-                    {QStringLiteral("path"), QStringLiteral("forgecue-core")},
-                    {QStringLiteral("path_with_namespace"), QStringLiteral("forgecue/forgecue-core")},
-                }},
-                {QStringLiteral("target"), QJsonObject{
-                    {QStringLiteral("iid"), 404},
-                    {QStringLiteral("title"), QStringLiteral("Add C99 ABI zero-leak subscription stress harness")},
-                    {QStringLiteral("state"), QStringLiteral("opened")},
-                    {QStringLiteral("draft"), true},
-                    {QStringLiteral("user_notes_count"), 3},
                 }},
             },
         };
@@ -662,17 +708,17 @@ DemoMockServer::HttpResponse DemoMockServer::routeRequest(
         QJsonArray prs{
             QJsonObject{
                 {QStringLiteral("id"), 742},
-                {QStringLiteral("title"), QStringLiteral("Refine Breeze Dark hairline contrast in QQC2 FormCard borders")},
+                {QStringLiteral("title"), QStringLiteral("fix: stop Frankfurt microservice from only working on Tuesdays")},
                 {QStringLiteral("state"), QStringLiteral("OPEN")},
                 {QStringLiteral("createdDate"), epochMsMinutesAgo(180)},
-                {QStringLiteral("updatedDate"), epochMsMinutesAgo(9)},
+                {QStringLiteral("updatedDate"), epochMsMinutesAgo(24)},
                 {QStringLiteral("toRef"), QJsonObject{
                     {QStringLiteral("repository"), QJsonObject{
-                        {QStringLiteral("slug"), QStringLiteral("breeze-theme")},
-                        {QStringLiteral("project"), QJsonObject{{QStringLiteral("key"), QStringLiteral("KDE")}}},
+                        {QStringLiteral("slug"), QStringLiteral("legacy-bus")},
+                        {QStringLiteral("project"), QJsonObject{{QStringLiteral("key"), QStringLiteral("FORGE")}}},
                         {QStringLiteral("links"), QJsonObject{
                             {QStringLiteral("self"), QJsonArray{
-                                QJsonObject{{QStringLiteral("href"), QStringLiteral("https://bitbucket.example.com/projects/KDE/repos/breeze-theme")}},
+                                QJsonObject{{QStringLiteral("href"), QStringLiteral("https://bitbucket.example.com/projects/FORGE/repos/legacy-bus")}},
                             }},
                         }},
                     }},
@@ -715,7 +761,7 @@ DemoMockServer::HttpResponse DemoMockServer::routeRequest(
                 }},
                 {QStringLiteral("links"), QJsonObject{
                     {QStringLiteral("self"), QJsonArray{
-                        QJsonObject{{QStringLiteral("href"), QStringLiteral("https://bitbucket.example.com/projects/KDE/repos/breeze-theme/pull-requests/742")}},
+                        QJsonObject{{QStringLiteral("href"), QStringLiteral("https://bitbucket.example.com/projects/FORGE/repos/legacy-bus/pull-requests/742")}},
                     }},
                 }},
             },
@@ -738,51 +784,51 @@ DemoMockServer::HttpResponse DemoMockServer::routeRequest(
             {QStringLiteral("id"), QStringLiteral("42")},
             {QStringLiteral("username"), QStringLiteral("elena")},
             {QStringLiteral("name"), QStringLiteral("Elena Vance")},
-            {QStringLiteral("email"), QStringLiteral("elena@forgecue.dev")},
+            {QStringLiteral("email"), QStringLiteral("elena@prod-ops.dev")},
         }));
     }
     if (method == "GET" && (path == "/api/0/organizations/" || path == "/api/0/organizations")) {
         return jsonOk(QJsonDocument(QJsonArray{
             QJsonObject{
-                {QStringLiteral("slug"), QStringLiteral("forgecue-prod")},
+                {QStringLiteral("slug"), QStringLiteral("prod-ops")},
                 {QStringLiteral("links"), QJsonObject{
-                    {QStringLiteral("organizationUrl"), QStringLiteral("https://sentry.io/organizations/forgecue-prod/")},
+                    {QStringLiteral("organizationUrl"), QStringLiteral("https://sentry.io/organizations/prod-ops/")},
                     {QStringLiteral("regionUrl"), origin},
                 }},
             },
         }));
     }
-    if (method == "GET" && path.startsWith("/api/0/organizations/forgecue-prod/issues")) {
+    if (method == "GET" && path.startsWith("/api/0/organizations/prod-ops/issues")) {
         return jsonOk(QJsonDocument(QJsonArray{
             QJsonObject{
-                {QStringLiteral("id"), QStringLiteral("88201")},
-                {QStringLiteral("shortId"), QStringLiteral("FORGECUE-981")},
-                {QStringLiteral("title"), QStringLiteral("TimeoutError: GraphQL enrichment connection pool exhausted")},
-                {QStringLiteral("culprit"), QStringLiteral("forgecue_adapters::github::graphql::enrich_batch")},
-                {QStringLiteral("permalink"), QStringLiteral("https://sentry.io/organizations/forgecue-prod/issues/88201/")},
+                {QStringLiteral("id"), QStringLiteral("88999")},
+                {QStringLiteral("shortId"), QStringLiteral("AUTH-999")},
+                {QStringLiteral("title"), QStringLiteral("DatabasePoolExhausted: someone ran SELECT * FROM users without LIMIT")},
+                {QStringLiteral("culprit"), QStringLiteral("auth_gateway::admin::export_quick_csv")},
+                {QStringLiteral("permalink"), QStringLiteral("https://sentry.io/organizations/prod-ops/issues/88999/")},
                 {QStringLiteral("level"), QStringLiteral("fatal")},
                 {QStringLiteral("status"), QStringLiteral("unresolved")},
-                {QStringLiteral("count"), QStringLiteral("1,428")},
-                {QStringLiteral("userCount"), 312},
-                {QStringLiteral("lastSeen"), QString::fromUtf8(isoMinutesAgo(11))},
-                {QStringLiteral("project"), QJsonObject{{QStringLiteral("slug"), QStringLiteral("sync-worker")}}},
+                {QStringLiteral("count"), QStringLiteral("2,048")},
+                {QStringLiteral("userCount"), 404},
+                {QStringLiteral("lastSeen"), QString::fromUtf8(isoMinutesAgo(8))},
+                {QStringLiteral("project"), QJsonObject{{QStringLiteral("slug"), QStringLiteral("auth-gateway")}}},
             },
             QJsonObject{
-                {QStringLiteral("id"), QStringLiteral("88194")},
-                {QStringLiteral("shortId"), QStringLiteral("FORGECUE-974")},
-                {QStringLiteral("title"), QStringLiteral("SQLite busy lock exceeded 5000ms during burst refresh")},
-                {QStringLiteral("culprit"), QStringLiteral("forgecue_core::storage::upsert_notifications")},
-                {QStringLiteral("permalink"), QStringLiteral("https://sentry.io/organizations/forgecue-prod/issues/88194/")},
+                {QStringLiteral("id"), QStringLiteral("88994")},
+                {QStringLiteral("shortId"), QStringLiteral("AUTH-974")},
+                {QStringLiteral("title"), QStringLiteral("RedisTimeout: cache stampede triggered by marketing newsletter")},
+                {QStringLiteral("culprit"), QStringLiteral("auth_gateway::session::hydrate_profile")},
+                {QStringLiteral("permalink"), QStringLiteral("https://sentry.io/organizations/prod-ops/issues/88994/")},
                 {QStringLiteral("level"), QStringLiteral("error")},
                 {QStringLiteral("status"), QStringLiteral("unresolved")},
-                {QStringLiteral("count"), QStringLiteral("89")},
-                {QStringLiteral("userCount"), 24},
-                {QStringLiteral("lastSeen"), QString::fromUtf8(isoMinutesAgo(62))},
-                {QStringLiteral("project"), QJsonObject{{QStringLiteral("slug"), QStringLiteral("desktop-core")}}},
+                {QStringLiteral("count"), QStringLiteral("128")},
+                {QStringLiteral("userCount"), 42},
+                {QStringLiteral("lastSeen"), QString::fromUtf8(isoMinutesAgo(68))},
+                {QStringLiteral("project"), QJsonObject{{QStringLiteral("slug"), QStringLiteral("auth-gateway")}}},
             },
         }));
     }
-    if (method == "PUT" && path.startsWith("/api/0/organizations/forgecue-prod/issues/")) {
+    if (method == "PUT" && path.startsWith("/api/0/organizations/prod-ops/issues/")) {
         return jsonOk(QJsonDocument(QJsonObject{{QStringLiteral("status"), QStringLiteral("resolved")}}));
     }
 
@@ -800,8 +846,7 @@ DemoMockServer::HttpResponse DemoMockServer::routeRequest(
     }
     if (method == "GET" && path == "/gotify/application") {
         return jsonOk(QJsonDocument(QJsonArray{
-            QJsonObject{{QStringLiteral("id"), 3}, {QStringLiteral("name"), QStringLiteral("CI Build Cluster")}},
-            QJsonObject{{QStringLiteral("id"), 5}, {QStringLiteral("name"), QStringLiteral("Release Pipeline")}},
+            QJsonObject{{QStringLiteral("id"), 3}, {QStringLiteral("name"), QStringLiteral("Homelab Rack")}},
         }));
     }
     if (method == "GET" && path == "/gotify/message") {
@@ -810,16 +855,16 @@ DemoMockServer::HttpResponse DemoMockServer::routeRequest(
                 QJsonObject{
                     {QStringLiteral("id"), 501},
                     {QStringLiteral("appid"), 3},
-                    {QStringLiteral("title"), QStringLiteral("Fedora 42 Plasma 6 nightly build failed on aarch64")},
-                    {QStringLiteral("message"), QStringLiteral("Ninja target forgecue-kde exited non-zero on runner-eu-04 while running QTest suite.")},
-                    {QStringLiteral("priority"), 8},
-                    {QStringLiteral("date"), QString::fromUtf8(isoMinutesAgo(27))},
+                    {QStringLiteral("title"), QStringLiteral("Cat walked across mechanical keyboard and force-pushed to main")},
+                    {QStringLiteral("message"), QStringLiteral("Commit message: 'asdfghjkl;;;;;;;'. Branch protection was temporarily disabled 'for 5 minutes'.")},
+                    {QStringLiteral("priority"), 9},
+                    {QStringLiteral("date"), QString::fromUtf8(isoMinutesAgo(14))},
                 },
                 QJsonObject{
                     {QStringLiteral("id"), 502},
-                    {QStringLiteral("appid"), 5},
-                    {QStringLiteral("title"), QStringLiteral("forgecue-v0.6.0-rc2 packages signed and mirrored")},
-                    {QStringLiteral("message"), QStringLiteral("Flatpak, RPM, and AppImage artifacts verified against SHA-256 checksums.")},
+                    {QStringLiteral("appid"), 3},
+                    {QStringLiteral("title"), QStringLiteral("UPS switched to battery during microwave + kettle concurrency bug")},
+                    {QStringLiteral("message"), QStringLiteral("Estimated runtime: 14 minutes. Kitchen circuit breaker remains undefeated.")},
                     {QStringLiteral("priority"), 4},
                     {QStringLiteral("date"), QString::fromUtf8(isoMinutesAgo(95))},
                 },
@@ -837,35 +882,34 @@ DemoMockServer::HttpResponse DemoMockServer::routeRequest(
         r.statusCode = 200;
         r.reason = "OK";
         r.contentType = "application/atom+xml; charset=utf-8";
-        const QString t1 = QString::fromUtf8(isoMinutesAgo(35));
+        const QString t1 = QString::fromUtf8(isoMinutesAgo(42));
         const QString t2 = QString::fromUtf8(isoMinutesAgo(150));
         const QString xml = QStringLiteral(
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
             "<feed xmlns=\"http://www.w3.org/2005/Atom\">\n"
-            "  <title>KDE Plasma Releases</title>\n"
-            "  <id>urn:forgecue:demo:kde-releases</id>\n"
+            "  <title>Dev Dispatch</title>\n"
+            "  <id>urn:forgecue:demo:dev-dispatch</id>\n"
             "  <updated>%1</updated>\n"
-            "  <link href=\"https://kde.org/announcements/\" rel=\"alternate\"/>\n"
+            "  <link href=\"https://devdispatch.example.com/\" rel=\"alternate\"/>\n"
             "  <entry>\n"
-            "    <title>Plasma 6.6.4 Bugfix Release with Kirigami 6.25 Enhancements</title>\n"
-            "    <id>urn:forgecue:demo:plasma-6-6-4</id>\n"
+            "    <title>SmolGPT-12-Params v0.9 released (beats AGI on vibes benchmark)</title>\n"
+            "    <id>urn:forgecue:demo:smolgpt-0-9</id>\n"
             "    <updated>%1</updated>\n"
-            "    <author><name>KDE Release Team</name></author>\n"
-            "    <link href=\"https://kde.org/announcements/plasma/6/6.6.4/\" rel=\"alternate\"/>\n"
-            "    <category term=\"Plasma 6\"/>\n"
-            "    <category term=\"Kirigami\"/>\n"
-            "    <category term=\"Wayland\"/>\n"
-            "    <summary>Includes Breeze high-contrast refinements, smoother QQC2 desktop style transitions, and fractional scaling fixes.</summary>\n"
+            "    <author><name>Dev Dispatch</name></author>\n"
+            "    <link href=\"https://devdispatch.example.com/posts/smolgpt-0-9\" rel=\"alternate\"/>\n"
+            "    <category term=\"AI\"/>\n"
+            "    <category term=\"Benchmarks\"/>\n"
+            "    <summary>Trained on 3 markdown files and pure optimism. Runs on a smart toaster with 4-bit quantization.</summary>\n"
             "  </entry>\n"
             "  <entry>\n"
-            "    <title>Qt 6.10.2 LTS Security &amp; Wayland Compositor Advisory</title>\n"
-            "    <id>urn:forgecue:demo:qt-6-10-2</id>\n"
+            "    <title>RFC 9999: Deprecating timezones in favor of vibes-based UTC</title>\n"
+            "    <id>urn:forgecue:demo:rfc-9999</id>\n"
             "    <updated>%2</updated>\n"
-            "    <author><name>Qt Project</name></author>\n"
-            "    <link href=\"https://www.qt.io/blog/qt-6.10.2-released\" rel=\"alternate\"/>\n"
-            "    <category term=\"Qt 6\"/>\n"
-            "    <category term=\"Security\"/>\n"
-            "    <summary>Addresses clipboard drag-and-drop race conditions and improves software llvmpipe frame pacing.</summary>\n"
+            "    <author><name>Dev Dispatch</name></author>\n"
+            "    <link href=\"https://devdispatch.example.com/posts/rfc-9999\" rel=\"alternate\"/>\n"
+            "    <category term=\"Standards\"/>\n"
+            "    <category term=\"Timezones\"/>\n"
+            "    <summary>Daylight Saving Time has been marked wontfix following 14,000 duplicate bug reports.</summary>\n"
             "  </entry>\n"
             "</feed>\n"
         ).arg(t1, t2);

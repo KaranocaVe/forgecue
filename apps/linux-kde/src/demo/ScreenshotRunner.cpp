@@ -310,8 +310,8 @@ void ScreenshotRunner::startCaptureSequence() {
     m_steps.clear();
     m_stepIndex = 0;
 
-    // Select the rich real-engine GitHub PR #1186 and Gotify message keys
-    QString prKey = findNotificationKey(QStringLiteral("github"), QStringLiteral("#1186"));
+    // Select the rich real-engine GitHub PR #666 and Gotify message keys
+    QString prKey = findNotificationKey(QStringLiteral("github"), QStringLiteral("#666"));
     if (prKey.isEmpty()) {
         prKey = findNotificationKey(QStringLiteral("github"));
     }
@@ -330,7 +330,7 @@ void ScreenshotRunner::startCaptureSequence() {
     setDemoLanguage(QStringLiteral("en"));
     selectPr();
 
-    // ---- 1. Inbox Light (1280x820, BreezeLight, Comfortable, PR #1186) ----
+    // ---- 1. Inbox Light (1280x820, BreezeLight, Comfortable, PR #666) ----
     enqueueMainCapture(QStringLiteral("kde-inbox-light.png"), [this, selectPr]() {
         m_bridge->setCompactDensity(false);
         m_theme->applyTheme(QStringLiteral("LIGHT"));
@@ -341,7 +341,7 @@ void ScreenshotRunner::startCaptureSequence() {
         selectPr();
     });
 
-    // ---- 2. Inbox Dark (1280x820, BreezeDark, Comfortable, PR #1186) ----
+    // ---- 2. Inbox Dark (1280x820, BreezeDark, Comfortable, PR #666) ----
     enqueueMainCapture(QStringLiteral("kde-inbox-dark.png"), [this, selectPr]() {
         m_theme->applyTheme(QStringLiteral("DARK"));
         selectPr();
@@ -370,7 +370,7 @@ void ScreenshotRunner::startCaptureSequence() {
         QMetaObject::invokeMethod(m_window, "prepareNarrowDemoView");
     });
 
-    // ---- 6. Narrow Detail Light (460x840, BreezeLight, narrow detail reader on PR #1186) ----
+    // ---- 6. Narrow Detail Light (460x840, BreezeLight, narrow detail reader on PR #666) ----
     enqueueMainCapture(QStringLiteral("kde-narrow-detail-light.png"), [this, selectPr]() {
         m_theme->applyTheme(QStringLiteral("LIGHT"));
         selectPr();
@@ -418,7 +418,7 @@ void ScreenshotRunner::startCaptureSequence() {
             QVariantMap filters = cfg.value(QStringLiteral("filters")).toMap();
             filters.insert(
                 QStringLiteral("includeSearchTokens"),
-                QStringList{QStringLiteral("org:kde"), QStringLiteral("urgency:high")}
+                QStringList{QStringLiteral("org:legacy"), QStringLiteral("urgency:high")}
             );
             filters.insert(
                 QStringLiteral("excludeSearchTokens"),

@@ -154,7 +154,8 @@ public static class ScreenshotCaptureService
         bool isDarkTheme,
         bool isAcrylic = false,
         bool includeCaptionButtons = true,
-        bool preferLiveDwm = false)
+        bool preferLiveDwm = false,
+        bool includeChromeMat = true)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 
@@ -183,9 +184,16 @@ public static class ScreenshotCaptureService
         // --screenshot-demo because disconnected VM/RDP sessions can freeze PrintWindow to frame 0).
         if (preferLiveDwm && !hasOpenPopups && TryCaptureDwmPrintWindow(hwnd, out byte[] dwmPixels, out int dwmW, out int dwmH))
         {
-            (byte[] framed, int framedW, int framedH) = FrameWithWin11ChromeMat(
-                dwmPixels, dwmW, dwmH, rasterScale, isDarkTheme, isAcrylic);
-            await SaveBgraToPngAsync(framed, (uint)framedW, (uint)framedH, outputPath);
+            if (includeChromeMat)
+            {
+                (byte[] framed, int framedW, int framedH) = FrameWithWin11ChromeMat(
+                    dwmPixels, dwmW, dwmH, rasterScale, isDarkTheme, isAcrylic);
+                await SaveBgraToPngAsync(framed, (uint)framedW, (uint)framedH, outputPath);
+            }
+            else
+            {
+                await SaveBgraToPngAsync(dwmPixels, (uint)dwmW, (uint)dwmH, outputPath);
+            }
             return;
         }
 
@@ -356,9 +364,16 @@ public static class ScreenshotCaptureService
             }
         }
 
-        (byte[] finalPixels, int finalW, int finalH) = FrameWithWin11ChromeMat(
-            canvas, width, height, rasterScale, isDarkTheme, isAcrylic);
-        await SaveBgraToPngAsync(finalPixels, (uint)finalW, (uint)finalH, outputPath);
+        if (includeChromeMat)
+        {
+            (byte[] finalPixels, int finalW, int finalH) = FrameWithWin11ChromeMat(
+                canvas, width, height, rasterScale, isDarkTheme, isAcrylic);
+            await SaveBgraToPngAsync(finalPixels, (uint)finalW, (uint)finalH, outputPath);
+        }
+        else
+        {
+            await SaveBgraToPngAsync(canvas, (uint)width, (uint)height, outputPath);
+        }
     }
 
     private static bool HasVisiblePopups(UIElement rootElement)

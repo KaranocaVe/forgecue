@@ -199,7 +199,7 @@ private Q_SLOTS:
         QVERIFY(bridge.containers()->rowCount() >= 5);
         QVERIFY(bridge.unreadCount() >= 9);
 
-        // Verify GitHub PR #1186 real-engine GraphQL enrichment and joined capabilities
+        // Verify GitHub PR #666 real-engine GraphQL enrichment and joined capabilities
         bool sawRichGitHubPr = false;
         bool sawSentryResolve = false;
         bool sawGotifyDelete = false;
@@ -218,14 +218,14 @@ private Q_SLOTS:
 
             const QString forge = row.value(QStringLiteral("forge")).toString();
             if (forge == QStringLiteral("github")
-                && row.value(QStringLiteral("identifier")).toString() == QStringLiteral("#1186")) {
+                && row.value(QStringLiteral("identifier")).toString() == QStringLiteral("#666")) {
                 QVERIFY(row.value(QStringLiteral("enriched")).toBool());
                 QCOMPARE(row.value(QStringLiteral("checksPassed")).toInt(), 14);
                 QCOMPARE(row.value(QStringLiteral("checksFailed")).toInt(), 1);
                 QCOMPARE(row.value(QStringLiteral("checksTotal")).toInt(), 15);
                 QCOMPARE(row.value(QStringLiteral("reviewers")).toList().size(), 3);
                 QCOMPARE(row.value(QStringLiteral("labels")).toList().size(), 4);
-                QCOMPARE(row.value(QStringLiteral("milestoneTitle")).toString(), QStringLiteral("Plasma 6.6.4"));
+                QCOMPARE(row.value(QStringLiteral("milestoneTitle")).toString(), QStringLiteral("Y2K38 Readiness"));
                 QCOMPARE(row.value(QStringLiteral("reactions")).toList().size(), 3);
                 QCOMPARE(row.value(QStringLiteral("doneSemantics")).toString(), QStringLiteral("archive_inbox"));
                 QVERIFY(grp.value(QStringLiteral("safeDoneCount")).toInt() > 0);
