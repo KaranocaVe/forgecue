@@ -1,9 +1,10 @@
 import AppKit
-import ForgeCueAppCore
+@testable import ForgeCueAppCore
 import ForgeCueFFI
 import Foundation
 import SwiftUI
 import Testing
+import UserNotifications
 
 @Suite("ForgeCue macOS Pure SwiftUI App Tests", .serialized)
 struct ForgeCueAppTests {
@@ -398,6 +399,397 @@ struct ForgeCueAppTests {
         #expect(!store.hasActiveFilters)
         #expect(store.activeCategory == .all)
         #expect(store.popoverScope == .all)
+
+        await store.shutdown()
+    }
+
+    // MARK: - System Notification Delivery, Permission Classification & Runtime Bug Regression Tests
+
+    private static func makeTestNotification(
+        id: String,
+        accountId: String = "acct-gh",
+        repoFullName: String = "acme/forgecue",
+        title: String = "Fix auth token refresh",
+        reason: String = "review_requested",
+        identifier: String? = "#42",
+        actorLogin: String? = "octocat"
+    ) -> FfiNotification {
+        FfiNotification(
+            id: id,
+            compositeKey: "\(accountId):\(id)",
+            accountId: accountId,
+            forge: "github",
+            sourceCategory: "git_forge",
+            containerKind: "repository",
+            urgency: "normal",
+            excerpt: nil,
+            unread: true,
+            updatedAtIso: "2026-12-26T00:00:00Z",
+            updatedAtEpochMs: 1_798_243_200_000,
+            reason: reason,
+            title: title,
+            subjectType: "PullRequest",
+            identifier: identifier,
+            state: "open",
+            htmlUrl: "https://github.com/\(repoFullName)/pull/42",
+            repoName: repoFullName.split(separator: "/").last.map(String.init) ?? repoFullName,
+            repoFullName: repoFullName,
+            repoHtmlUrl: "https://github.com/\(repoFullName)",
+            repoOwnerLogin: repoFullName.split(separator: "/").first.map(String.init) ?? "acme",
+            repoOwnerAvatarUrl: nil,
+            actorLogin: actorLogin,
+            actorName: nil,
+            actorAvatarUrl: nil,
+            actorIsBot: false,
+            commentCount: nil,
+            reactionsCount: nil,
+            reactions: [],
+            labels: [],
+            labelCount: nil,
+            milestoneTitle: nil,
+            milestoneOpen: nil,
+            checksStatus: nil,
+            checksPassed: 0,
+            checksFailed: 0,
+            checksTotal: 0,
+            reviewDecision: nil,
+            reviewRequested: [],
+            reviewers: [],
+            issueTypeName: nil,
+            issueStatusName: nil,
+            issueStatusKind: nil,
+            issueFields: [],
+            parentIssueNumber: nil,
+            parentIssueUrl: nil,
+            subIssuesCompleted: nil,
+            subIssuesTotal: nil,
+            linkedIssuesCount: 0,
+            isStacked: false,
+            stackPosition: nil,
+            stackDepth: nil,
+            order: 0,
+            enriched: true
+        )
+    }
+
+    @Test("NotificationDeliveryPlan delivers up to 3 items individually with thread grouping and single chime")
+    func notificationDeliveryPlanIndividualAndBurst() {
+        // Empty input produces a no-op plan
+        let empty = NativeNotificationDelivery.buildDeliveryPlan(
+            notifications: [],
+            language: .english,
+            showSystemAlert: true,
+            playSound: true,
+            volume: 60
+        )
+        #expect(empty.requests.isEmpty)
+        #expect(empty.playFallbackSoundVolume == nil)
+
+        // 3 notifications -> 3 individual requests, threadIdentifier == repoFullName, sound ONLY on first item
+        let batch3 = [
+            Self.makeTestNotification(id: "1", accountId: "gh", repoFullName: "acme/core", title: "Fix auth bug", identifier: "#10"),
+            Self.makeTestNotification(id: "2", accountId: "sentry", repoFullName: "acme/api", title: "Release v1.2", identifier: nil),
+            Self.makeTestNotification(id: "3", accountId: "gotify", repoFullName: "ops/alerts", title: "High CPU", identifier: nil),
+        ]
+        let plan3 = NativeNotificationDelivery.buildDeliveryPlan(
+            notifications: batch3,
+            language: .english,
+            showSystemAlert: true,
+            playSound: true,
+            volume: 40,
+            doneSemanticsForAccount: { aid in
+                switch aid {
+                case "gh": return "archive_inbox"
+                case "sentry": return "local_dismiss"
+                case "gotify": return "delete_remote"
+                default: return nil
+                }
+            }
+        )
+        #expect(plan3.playFallbackSoundVolume == nil)
+        #expect(plan3.requests.count == 3)
+        #expect(plan3.requests[0].identifier == "gh:1")
+        #expect(plan3.requests[0].threadIdentifier == "acme/core")
+        #expect(plan3.requests[0].categoryIdentifier == NativeNotificationDelivery.archiveCategoryId)
+        #expect(plan3.requests[0].body == "Fix auth bug (#10)")
+        #expect(plan3.requests[0].playSystemSound == true)
+
+        #expect(plan3.requests[1].threadIdentifier == "acme/api")
+        #expect(plan3.requests[1].categoryIdentifier == NativeNotificationDelivery.dismissCategoryId)
+        #expect(plan3.requests[1].playSystemSound == false)
+
+        // Destructive delete_remote MUST map to readOnlyCategoryId (never expose unguarded remote delete on banner)
+        #expect(plan3.requests[2].threadIdentifier == "ops/alerts")
+        #expect(plan3.requests[2].categoryIdentifier == NativeNotificationDelivery.readOnlyCategoryId)
+        #expect(plan3.requests[2].playSystemSound == false)
+
+        // Volume == 0 disables system sound even when playSound == true
+        let mutedPlan = NativeNotificationDelivery.buildDeliveryPlan(
+            notifications: [batch3[0]],
+            language: .english,
+            showSystemAlert: true,
+            playSound: true,
+            volume: 0
+        )
+        #expect(mutedPlan.requests.count == 1)
+        #expect(mutedPlan.requests[0].playSystemSound == false)
+        #expect(mutedPlan.playFallbackSoundVolume == nil)
+
+        // Burst > 3 (5 items) -> single summary request with preview of first 3 titles
+        let batch5 = [
+            Self.makeTestNotification(id: "1", title: "Fix auth bug"),
+            Self.makeTestNotification(id: "2", title: "Release v1.2"),
+            Self.makeTestNotification(id: "3", title: "Bump deps"),
+            Self.makeTestNotification(id: "4", title: "Update docs"),
+            Self.makeTestNotification(id: "5", title: "Refactor queue"),
+        ]
+        let summaryEn = NativeNotificationDelivery.buildDeliveryPlan(
+            notifications: batch5,
+            language: .english,
+            showSystemAlert: true,
+            playSound: true,
+            volume: 50
+        )
+        #expect(summaryEn.playFallbackSoundVolume == nil)
+        #expect(summaryEn.requests.count == 1)
+        #expect(summaryEn.requests[0].identifier == NativeNotificationDelivery.summaryIdentifier)
+        #expect(summaryEn.requests[0].playSystemSound == true)
+        #expect(summaryEn.requests[0].body.contains("5"))
+        #expect(summaryEn.requests[0].body.contains("Fix auth bug"))
+        #expect(summaryEn.requests[0].body.contains("Release v1.2"))
+        #expect(summaryEn.requests[0].body.contains("Bump deps"))
+
+        let summaryZh = NativeNotificationDelivery.buildDeliveryPlan(
+            notifications: batch5,
+            language: .simplifiedChinese,
+            showSystemAlert: true,
+            playSound: false,
+            volume: 50
+        )
+        #expect(summaryZh.requests.count == 1)
+        #expect(summaryZh.requests[0].playSystemSound == false)
+        #expect(summaryZh.requests[0].body.contains("5 条新通知"))
+        #expect(summaryZh.requests[0].body.contains("Fix auth bug"))
+
+        // Sound-only mode (showSystemAlert == false && playSound == true && volume > 0) uses fallback NSSound
+        let soundOnly = NativeNotificationDelivery.buildDeliveryPlan(
+            notifications: [batch3[0]],
+            language: .english,
+            showSystemAlert: false,
+            playSound: true,
+            volume: 75
+        )
+        #expect(soundOnly.requests.isEmpty)
+        #expect(soundOnly.playFallbackSoundVolume == 75)
+
+        // Sound-only mode with playSound == false or volume == 0 plays nothing
+        let silent = NativeNotificationDelivery.buildDeliveryPlan(
+            notifications: [batch3[0]],
+            language: .english,
+            showSystemAlert: false,
+            playSound: true,
+            volume: 0
+        )
+        #expect(silent.requests.isEmpty)
+        #expect(silent.playFallbackSoundVolume == nil)
+    }
+
+    @Test("Notification response action mapping ignores dismiss and routes quick actions accurately")
+    func notificationResponseActionMapping() {
+        #expect(
+            NativeNotificationDelivery.resolveResponseAction(
+                actionIdentifier: UNNotificationDismissActionIdentifier,
+                accountId: "a1",
+                notificationId: "n1"
+            ) == .ignore
+        )
+        #expect(
+            NativeNotificationDelivery.resolveResponseAction(
+                actionIdentifier: NativeNotificationDelivery.markReadActionId,
+                accountId: "a1",
+                notificationId: "n1"
+            ) == .markAsRead(accountId: "a1", notificationId: "n1")
+        )
+        #expect(
+            NativeNotificationDelivery.resolveResponseAction(
+                actionIdentifier: NativeNotificationDelivery.markDoneActionId,
+                accountId: "a1",
+                notificationId: "n1"
+            ) == .markAsDone(accountId: "a1", notificationId: "n1")
+        )
+        #expect(
+            NativeNotificationDelivery.resolveResponseAction(
+                actionIdentifier: UNNotificationDefaultActionIdentifier,
+                accountId: "a1",
+                notificationId: "n1"
+            ) == .openNotification(accountId: "a1", notificationId: "n1")
+        )
+        #expect(
+            NativeNotificationDelivery.resolveResponseAction(
+                actionIdentifier: UNNotificationDefaultActionIdentifier,
+                accountId: nil,
+                notificationId: nil
+            ) == .showInbox
+        )
+        #expect(
+            NativeNotificationDelivery.resolveResponseAction(
+                actionIdentifier: "UNKNOWN_CUSTOM_ACTION",
+                accountId: "a1",
+                notificationId: "n1"
+            ) == .ignore
+        )
+    }
+
+    @Test("OSNotificationAuthorizationStatus classifies macOS authorization and banner states accurately")
+    func osNotificationAuthorizationClassification() {
+        #expect(
+            NativeNotificationDelivery.classifyAuthorizationStatus(
+                authorizationStatus: .notDetermined,
+                alertStyle: .none,
+                alertSetting: .notSupported,
+                notificationCenterSetting: .notSupported
+            ) == .notDetermined
+        )
+        #expect(
+            NativeNotificationDelivery.classifyAuthorizationStatus(
+                authorizationStatus: .denied,
+                alertStyle: .banner,
+                alertSetting: .disabled,
+                notificationCenterSetting: .disabled
+            ) == .denied
+        )
+        #expect(
+            NativeNotificationDelivery.classifyAuthorizationStatus(
+                authorizationStatus: .authorized,
+                alertStyle: .banner,
+                alertSetting: .enabled,
+                notificationCenterSetting: .enabled
+            ) == .authorized
+        )
+        #expect(
+            NativeNotificationDelivery.classifyAuthorizationStatus(
+                authorizationStatus: .authorized,
+                alertStyle: .none,
+                alertSetting: .disabled,
+                notificationCenterSetting: .enabled
+            ) == .bannersDisabled
+        )
+        #expect(
+            NativeNotificationDelivery.classifyAuthorizationStatus(
+                authorizationStatus: .authorized,
+                alertStyle: .banner,
+                alertSetting: .disabled,
+                notificationCenterSetting: .disabled
+            ) == .bannersDisabled
+        )
+        #expect(
+            NativeNotificationDelivery.classifyAuthorizationStatus(
+                authorizationStatus: .authorized,
+                alertStyle: .none,
+                alertSetting: .enabled,
+                notificationCenterSetting: .enabled
+            ) == .bannersDisabled
+        )
+        #expect(
+            NativeNotificationDelivery.classifyAuthorizationStatus(
+                authorizationStatus: .provisional,
+                alertStyle: .none,
+                alertSetting: .disabled,
+                notificationCenterSetting: .enabled
+            ) == .bannersDisabled
+        )
+    }
+
+    @Test("New notification permission and status localization keys exist in EN and zh-Hans")
+    func notificationPermissionLocalizationParity() {
+        let keys = [
+            "error.notifications_banners_disabled",
+            "error.notifications_denied",
+            "error.notifications_unbundled",
+            "notification.summary_body_preview",
+            "settings.notifications.allow_button",
+            "settings.notifications.banners_disabled_desc",
+            "settings.notifications.banners_disabled_title",
+            "settings.notifications.denied_desc",
+            "settings.notifications.denied_title",
+            "settings.notifications.open_system_settings",
+            "settings.notifications.permission_not_requested",
+            "settings.notifications.status_allowed",
+            "settings.notifications.system_permission_label",
+            "status.test_notification_sent",
+        ]
+        for key in keys {
+            for lang in [AppLanguage.english, AppLanguage.simplifiedChinese] {
+                let value = L10n.t(key, language: lang)
+                #expect(!value.isEmpty && value != key, "Missing localization for \(key) (\(lang))")
+            }
+        }
+    }
+
+    @Test("AppStore clears stale errors, reports honest unbundled test status, routes active surface, and defers settings sheet")
+    @MainActor
+    func appStoreErrorClearingActiveSurfaceAndDeferredSheet() async throws {
+        let engine = try FfiEngine(config: FfiEngineConfig(
+            storageDir: nil,
+            configPath: nil,
+            inMemoryStorage: true,
+            inMemoryCredentials: true,
+            enableBackgroundScheduler: false
+        ))
+        let store = AppStore(engine: engine)
+        store.installNotificationDelegateEarly()
+        await store.start()
+
+        // Headless test binary reports `.unbundled` and sendTestNotification sets an honest error instead of claiming success
+        #expect(store.osNotificationStatus == .unbundled)
+        await store.sendTestNotification()
+        #expect(store.lastErrorMessage == L10n.t("error.notifications_unbundled", language: store.effectiveLanguage))
+        #expect(store.transientStatusMessage == nil)
+
+        // Successful triage action clears stale lastErrorMessage
+        await store.markAllRead()
+        #expect(store.lastErrorMessage == nil)
+
+        // Active surface routing chooses popover selection while MenuBar popover is open, else main window selection
+        let mainNotif = Self.makeTestNotification(id: "main-1", title: "Main Window Item")
+        let popoverNotif = Self.makeTestNotification(id: "pop-1", title: "Popover Item")
+        store.visibleNotifications = [mainNotif]
+        store.popoverItems = [popoverNotif]
+        store.selectedNotificationKey = mainNotif.compositeKey
+        store.popoverSelectedKey = popoverNotif.compositeKey
+
+        store.isMenuBarPopoverActive = false
+        #expect(store.activeActionNotification?.compositeKey == mainNotif.compositeKey)
+
+        store.isMenuBarPopoverActive = true
+        #expect(store.activeActionNotification?.compositeKey == popoverNotif.compositeKey)
+
+        store.isMenuBarPopoverActive = false
+        #expect(store.activeActionNotification?.compositeKey == mainNotif.compositeKey)
+
+        // Deferred AddAccountSheet presentation when Settings scene action is wired
+        var openedPanes: [SettingsPane?] = []
+        store.onOpenSettings = { pane in
+            openedPanes.append(pane)
+        }
+        store.presentAddAccountSheet(forge: "sentry", hostname: "https://sentry.io", host: .settings)
+        #expect(openedPanes == [.accounts])
+        #expect(store.selectedSettingsPane == .accounts)
+        // Not synchronously set before Settings NSWindow materializes
+        #expect(store.presentingAddAccountForge == nil)
+
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(store.presentingAddAccountForge == "sentry")
+        #expect(store.presentingAddAccountHostname == "https://sentry.io")
+        #expect(store.addAccountSheetHost == .settings)
+
+        // Cancelling before the delay elapses prevents stale sheet re-opening
+        store.dismissAddAccountSheet()
+        store.presentAddAccountSheet(forge: "linear", host: .settings)
+        store.dismissAddAccountSheet()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(store.presentingAddAccountForge == nil)
+        #expect(store.addAccountSheetHost == nil)
 
         await store.shutdown()
     }

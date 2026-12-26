@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// Notifications settings pane: alerts, sound volume (debounced on drag end), triage, display, and menu bar.
+/// Notifications settings pane: macOS permission status, alerts, debounced sound volume, triage, display, and menu bar.
 public struct NotificationsSettingsPane: View {
     @Bindable var store: AppStore
     @State private var draftVolume: Double
     @State private var isDraggingVolume: Bool = false
+    @State private var volumeCommitTask: Task<Void, Never>?
 
     public init(store: AppStore) {
         self.store = store
@@ -21,18 +22,22 @@ public struct NotificationsSettingsPane: View {
             }
 
             Section(L10n.t("settings.section.alerts", language: lang)) {
+                osPermissionStatusRow(lang: lang)
+
                 Toggle(L10n.t("settings.show_notifications", language: lang), isOn: Binding(
                     get: { store.config.platform.showNotifications },
                     set: { v in store.updateConfig { $0.platform.showNotifications = v } }
                 ))
+                .disabled(readOnly)
 
                 Toggle(L10n.t("settings.play_sound", language: lang), isOn: Binding(
                     get: { store.config.platform.playSound },
                     set: { v in store.updateConfig { $0.platform.playSound = v } }
                 ))
+                .disabled(readOnly)
 
                 if store.config.platform.playSound {
-                    LabeledContent(L10n.f("settings.volume", language: lang, Int(draftVolume))) {
+                    LabeledContent(L10n.f("settings.volume", language: lang, Int(draftVolume.rounded()))) {
                         Slider(
                             value: $draftVolume,
                             in: 0...100,
@@ -40,23 +45,20 @@ public struct NotificationsSettingsPane: View {
                         ) { editing in
                             isDraggingVolume = editing
                             if !editing {
-                                let committed = Int(draftVolume)
-                                if committed != store.config.platform.notificationVolume {
-                                    store.updateConfig { $0.platform.notificationVolume = committed }
-                                }
+                                commitDraftVolumeImmediately()
                             }
                         }
                         .frame(maxWidth: 200)
+                        .disabled(readOnly)
                     }
                 }
 
                 LabeledContent(L10n.t("settings.test_alert_label", language: lang)) {
                     Button(L10n.t("settings.test_notification", language: lang)) {
-                        store.sendTestNotification()
+                        Task { await store.sendTestNotification() }
                     }
                 }
             }
-            .disabled(readOnly)
 
             Section(L10n.t("settings.section.triage", language: lang)) {
                 Toggle(L10n.t("settings.mark_done_on_open", language: lang), isOn: Binding(
@@ -130,11 +132,113 @@ public struct NotificationsSettingsPane: View {
         }
         .formStyle(.grouped)
         .frame(width: 560)
-        .frame(minHeight: 790, idealHeight: 820)
+        .frame(minHeight: 520, idealHeight: 640)
+        .onAppear {
+            store.refreshSystemIntegrationStatuses()
+        }
+        .onChange(of: draftVolume) { _, newValue in
+            let committed = Int(newValue.rounded())
+            guard committed != store.config.platform.notificationVolume else { return }
+            volumeCommitTask?.cancel()
+            volumeCommitTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled else { return }
+                if committed != store.config.platform.notificationVolume {
+                    store.updateConfig { $0.platform.notificationVolume = committed }
+                }
+            }
+        }
         .onChange(of: store.config.platform.notificationVolume) { _, newValue in
             if !isDraggingVolume {
+                volumeCommitTask?.cancel()
+                volumeCommitTask = nil
                 draftVolume = Double(newValue)
             }
+        }
+        .onDisappear {
+            commitDraftVolumeImmediately()
+        }
+    }
+
+    @ViewBuilder
+    private func osPermissionStatusRow(lang: AppLanguage) -> some View {
+        switch store.osNotificationStatus {
+        case .denied, .bannersDisabled:
+            let isBannersDisabled = (store.osNotificationStatus == .bannersDisabled)
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.body)
+                    .foregroundStyle(.orange)
+                    .padding(.top, 1)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L10n.t(
+                        isBannersDisabled
+                            ? "settings.notifications.banners_disabled_title"
+                            : "settings.notifications.denied_title",
+                        language: lang
+                    ))
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.primary)
+
+                    Text(L10n.t(
+                        isBannersDisabled
+                            ? "settings.notifications.banners_disabled_desc"
+                            : "settings.notifications.denied_desc",
+                        language: lang
+                    ))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 8)
+
+                Button(L10n.t("settings.notifications.open_system_settings", language: lang)) {
+                    NativeNotificationDelivery.openSystemNotificationSettings()
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .fixedSize()
+            }
+            .padding(.vertical, 2)
+
+        case .notDetermined:
+            LabeledContent {
+                Button(L10n.t("settings.notifications.allow_button", language: lang)) {
+                    Task { await store.requestNotificationPermission() }
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .fixedSize()
+            } label: {
+                Label(
+                    L10n.t("settings.notifications.permission_not_requested", language: lang),
+                    systemImage: "bell.badge"
+                )
+            }
+
+        case .authorized:
+            LabeledContent(L10n.t("settings.notifications.system_permission_label", language: lang)) {
+                Label(
+                    L10n.t("settings.notifications.status_allowed", language: lang),
+                    systemImage: "checkmark.circle.fill"
+                )
+                .font(.callout)
+                .foregroundStyle(.green)
+            }
+
+        case .unbundled:
+            EmptyView()
+        }
+    }
+
+    private func commitDraftVolumeImmediately() {
+        volumeCommitTask?.cancel()
+        volumeCommitTask = nil
+        let committed = Int(draftVolume.rounded())
+        if committed != store.config.platform.notificationVolume {
+            store.updateConfig { $0.platform.notificationVolume = committed }
         }
     }
 }

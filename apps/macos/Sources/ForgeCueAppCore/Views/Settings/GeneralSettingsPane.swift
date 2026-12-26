@@ -110,6 +110,9 @@ public struct GeneralSettingsPane: View {
         }
         .formStyle(.grouped)
         .frame(width: 560)
-        .frame(minHeight: 550, idealHeight: 580)
+        .frame(minHeight: 500, idealHeight: 560)
+        .onAppear {
+            store.refreshSystemIntegrationStatuses()
+        }
     }
 }

@@ -90,6 +90,7 @@ public final class AppStore {
     public var selectedNotificationKey: String?
     public var expandedPopoverNotificationKey: String?
     public var popoverSelectedKey: String?
+    public var isMenuBarPopoverActive: Bool = false
     public var collapsedAccountIds: Set<String> = []
     public var collapsedRepoKeys: Set<String> = []
 
@@ -99,7 +100,9 @@ public final class AppStore {
     public var dismissedSsoBanner: Bool = false
     public var globalShortcutConflict: Bool = false
     public var loginItemStatus: LoginItemController.Status = .unavailable
+    public var osNotificationStatus: OSNotificationAuthorizationStatus = .unbundled
     public var searchFocusRequestToken: Int = 0
+    public var pendingOpenMainWindow: Bool = false
 
     // Add Account modal sheet, destructive confirmation & OAuth Device Flow state
     public var presentingAddAccountForge: String?
@@ -126,9 +129,13 @@ public final class AppStore {
     var activeDeviceFlowCancel: FfiCancelToken?
     var deviceFlowTask: Task<Void, Never>?
     var transientStatusTask: Task<Void, Never>?
+    var systemStatusRefreshTask: Task<Void, Never>?
+    var deferredSheetTask: Task<Void, Never>?
+    var localAccountFilterGeneration: UInt64 = 0
+    var pendingLocalAccountFilters: [String]?
     var lastShortcutConfig: (enabled: Bool, accelerator: String)?
     var suppressRequery: Bool = false
-    private var isStarted: Bool = false
+    private var startTask: Task<Void, Never>?
 
     public init(engine: FfiEngine) {
         self.engine = engine
@@ -215,6 +222,17 @@ public final class AppStore {
         return visibleNotifications.first(where: { $0.compositeKey == key })
     }
 
+    public var selectedPopoverNotification: FfiNotification? {
+        guard let key = popoverSelectedKey else { return nil }
+        return popoverItems.first(where: { $0.compositeKey == key })
+    }
+
+    /// Notification currently targeted by menu-bar keyboard shortcuts (`⌘D`, `⇧⌘R`, `⇧⌘U`, `⇧⌘C`, `⌘↩`, `⇧⌥⌘R`):
+    /// uses the Menu Bar popover selection when the popover is open, otherwise the Main Inbox window selection.
+    public var activeActionNotification: FfiNotification? {
+        isMenuBarPopoverActive ? selectedPopoverNotification : selectedNotification
+    }
+
     public func account(for id: String) -> FfiAccount? {
         accountsById[id]
     }
@@ -263,8 +281,23 @@ public final class AppStore {
         hostname: String? = nil,
         host: AddAccountSheetHost
     ) {
+        deferredSheetTask?.cancel()
+        deferredSheetTask = nil
+
         if host == .settings {
             openSettings(pane: .accounts)
+            if onOpenSettings != nil {
+                // Allow a brand-new Settings NSWindow to materialize before SwiftUI attaches `.sheet(isPresented:)`.
+                deferredSheetTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(60))
+                    guard !Task.isCancelled, let self else { return }
+                    self.deferredSheetTask = nil
+                    self.addAccountSheetHost = host
+                    self.presentingAddAccountHostname = hostname
+                    self.presentingAddAccountForge = forge
+                }
+                return
+            }
         }
         addAccountSheetHost = host
         presentingAddAccountHostname = hostname
@@ -272,18 +305,78 @@ public final class AppStore {
     }
 
     public func dismissAddAccountSheet() {
+        deferredSheetTask?.cancel()
+        deferredSheetTask = nil
         cancelDeviceFlow()
         presentingAddAccountForge = nil
         presentingAddAccountHostname = nil
         addAccountSheetHost = nil
     }
 
+    /// Must be called synchronously inside `applicationDidFinishLaunching` BEFORE any `await`
+    /// so macOS never drops cold-launch notification clicks or quick-action responses.
+    public func installNotificationDelegateEarly() {
+        notificationsDelivery.installCallbacks(
+            onMarkAsRead: { [weak self] aid, nid in
+                await self?.start()
+                await self?.markAsRead(accountId: aid, ids: [nid])
+            },
+            onMarkAsDone: { [weak self] aid, nid in
+                await self?.start()
+                await self?.markAsDone(accountId: aid, ids: [nid])
+            },
+            onOpenNotification: { [weak self] aid, nid in
+                await self?.start()
+                await self?.openNotification(accountId: aid, notificationId: nid)
+            },
+            onShowInbox: { [weak self] in
+                guard let self else { return }
+                if let openMain = self.onOpenMainWindow {
+                    openMain()
+                } else {
+                    self.pendingOpenMainWindow = true
+                }
+            }
+        )
+        notificationsDelivery.installDelegateIfBundled(language: effectiveLanguage)
+    }
+
+    /// Refreshes both Launch at Login (`SMAppService`) and live macOS notification authorization status.
+    public func refreshSystemIntegrationStatuses() {
+        loginItemStatus = LoginItemController.currentStatus()
+        systemStatusRefreshTask?.cancel()
+        systemStatusRefreshTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let status = await self.notificationsDelivery.currentAuthorizationStatus()
+            guard !Task.isCancelled else { return }
+            self.osNotificationStatus = status
+        }
+    }
+
+    /// Prompts macOS for notification authorization and updates `osNotificationStatus`.
+    public func requestNotificationPermission() async {
+        let status = await notificationsDelivery.requestAuthorization()
+        osNotificationStatus = status
+        if status == .authorized {
+            lastErrorMessage = nil
+        }
+    }
+
     // MARK: - Engine Lifecycle (Strict FIFO AsyncStream Event Processing)
 
     public func start() async {
-        guard !isStarted else { return }
-        isStarted = true
+        if let existing = startTask {
+            await existing.value
+            return
+        }
+        let task = Task { @MainActor in
+            await self.performStart()
+        }
+        startTask = task
+        await task.value
+    }
 
+    private func performStart() async {
         let (stream, continuation) = AsyncStream<CoreObserverMessage>.makeStream()
         self.observerContinuation = continuation
         self.observerStreamTask = Task { @MainActor [weak self] in
@@ -310,19 +403,29 @@ public final class AppStore {
             self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
         }
 
-        notificationsDelivery.configure(
+        self.loginItemStatus = LoginItemController.currentStatus()
+        self.osNotificationStatus = await notificationsDelivery.configure(
             language: effectiveLanguage,
+            showNotifications: config.platform.showNotifications,
             onMarkAsRead: { [weak self] aid, nid in
+                await self?.start()
                 await self?.markAsRead(accountId: aid, ids: [nid])
             },
             onMarkAsDone: { [weak self] aid, nid in
+                await self?.start()
                 await self?.markAsDone(accountId: aid, ids: [nid])
             },
             onOpenNotification: { [weak self] aid, nid in
+                await self?.start()
                 await self?.openNotification(accountId: aid, notificationId: nid)
             },
             onShowInbox: { [weak self] in
-                self?.onOpenMainWindow?()
+                guard let self else { return }
+                if let openMain = self.onOpenMainWindow {
+                    openMain()
+                } else {
+                    self.pendingOpenMainWindow = true
+                }
             }
         )
 
@@ -341,6 +444,11 @@ public final class AppStore {
         cancelDeviceFlow()
         transientStatusTask?.cancel()
         transientStatusTask = nil
+        systemStatusRefreshTask?.cancel()
+        systemStatusRefreshTask = nil
+        deferredSheetTask?.cancel()
+        deferredSheetTask = nil
+        pendingLocalAccountFilters = nil
         hotKeyManager.unregister()
         lifecycleBridge.stop()
         subscription?.unsubscribe()
@@ -349,12 +457,12 @@ public final class AppStore {
         observerContinuation = nil
         observerStreamTask?.cancel()
         observerStreamTask = nil
-        isStarted = false
+        startTask = nil
         try? await engine.shutdown()
     }
 
     public func handleSurfaceFocused() {
-        loginItemStatus = LoginItemController.currentStatus()
+        refreshSystemIntegrationStatuses()
         Task {
             _ = try? await engine.notifyWindowFocused()
         }
@@ -365,6 +473,8 @@ public final class AppStore {
     private func handleCoreEvent(_ event: FfiStateEvent) {
         switch event {
         case .newNotificationsArrived(_, let arriving):
+            // Refresh snapshot & account index BEFORE delivering banners so newly added accounts resolve capabilities cleanly.
+            refreshSnapshotFromCore()
             notificationsDelivery.deliverNewNotifications(
                 arriving,
                 language: effectiveLanguage,
@@ -375,7 +485,6 @@ public final class AppStore {
                     self?.accountsById[aid]?.capabilities.doneSemantics
                 }
             )
-            refreshSnapshotFromCore()
         case .notificationsCleared(_, let keys):
             refreshSnapshotFromCore()
             notificationsDelivery.removeCleared(
@@ -397,7 +506,7 @@ public final class AppStore {
     public func refreshSnapshotFromCore() {
         self.snapshot = engine.snapshot()
         self.facetCounts = FacetCountsModel(ffi: engine.facetCounts())
-        self.localAccountFilters = engine.localAccountFilters()
+        self.localAccountFilters = pendingLocalAccountFilters ?? engine.localAccountFilters()
         self.rebuildSnapshotIndexes()
         self.requeryAllSurfaces()
     }

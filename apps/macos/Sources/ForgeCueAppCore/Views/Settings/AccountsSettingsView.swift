@@ -59,7 +59,7 @@ public struct AccountsSettingsView: View {
                     }
                 }
                 .frame(width: 680)
-                .frame(minHeight: 580, idealHeight: 640)
+                .frame(minHeight: 520, idealHeight: 600)
                 .background(Color(nsColor: .windowBackgroundColor))
             }
         }

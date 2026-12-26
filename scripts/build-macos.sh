@@ -157,6 +157,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <string>${DEPLOY_TARGET}</string>
     <key>LSUIElement</key>
     <true/>
+    <key>NSUserNotificationAlertStyle</key>
+    <string>banner</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>NSHighResolutionCapable</key>
