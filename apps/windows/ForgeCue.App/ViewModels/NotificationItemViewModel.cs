@@ -168,6 +168,8 @@ public sealed class NotificationItemViewModel
     public Visibility UnreadVisibility => Model.Unread ? Visibility.Visible : Visibility.Collapsed;
     public Visibility TrayUnreadDotVisibility { get; }
     public FontWeight TitleFontWeight => Model.Unread ? FontWeights.SemiBold : FontWeights.Normal;
+    public TextWrapping TitleTextWrapping { get; }
+    public int TitleMaxLines { get; }
     public double RowOpacity => Model.Unread ? 1.0 : 0.78;
 
     // Semantic subject icon (PathIcon OR verified Segoe Fluent Icons FontIcon)
@@ -312,12 +314,15 @@ public sealed class NotificationItemViewModel
         LocalizationService loc,
         bool isDark = false,
         string? activeGroupBy = null,
-        bool showTrayUnreadDot = false)
+        bool showTrayUnreadDot = false,
+        bool wrapNotificationTitle = false)
     {
         Model = model;
         Account = account;
         Capabilities = account?.Capabilities ?? new CabiCapabilities();
         TrayUnreadDotVisibility = showTrayUnreadDot && model.Unread ? Visibility.Visible : Visibility.Collapsed;
+        TitleTextWrapping = wrapNotificationTitle ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        TitleMaxLines = wrapNotificationTitle ? 0 : 1;
 
         CleanRepoFullName = FluentIconHelper.SanitizeContainerDisplayName(model.RepoFullName);
         if (string.IsNullOrWhiteSpace(CleanRepoFullName))
@@ -522,21 +527,30 @@ public sealed class NotificationItemViewModel
 
     private static string FormatReason(string reason, LocalizationService loc)
     {
-        return reason.ToLowerInvariant() switch
+        return (reason ?? string.Empty).ToLowerInvariant() switch
         {
-            "review_requested" => loc.Get("Reason_ReviewRequested"),
-            "mention" => loc.Get("Reason_Mention"),
-            "team_mention" => loc.Get("Reason_TeamMention"),
-            "assign" => loc.Get("Reason_Assigned"),
-            "author" => loc.Get("Reason_Author"),
-            "comment" => loc.Get("Reason_Comment"),
-            "ci_activity" => loc.Get("Reason_CiActivity"),
-            "state_change" => loc.Get("Reason_StateChange"),
-            "security_alert" => loc.Get("Reason_SecurityAlert"),
+            "agent_session_finished" => loc.Get("Reason_AgentSessionFinished"),
             "alert" => loc.Get("Reason_Alert"),
-            "subscribed" => loc.Get("Reason_Subscribed"),
             "approval_requested" => loc.Get("Reason_ApprovalRequested"),
-            _ => reason.Replace('_', ' '),
+            "assign" => loc.Get("Reason_Assigned"),
+            "attention_requested" => loc.Get("Reason_AttentionRequested"),
+            "author" => loc.Get("Reason_Author"),
+            "broadcast" => loc.Get("Reason_Broadcast"),
+            "ci_activity" => loc.Get("Reason_CiActivity"),
+            "comment" => loc.Get("Reason_Comment"),
+            "invitation" => loc.Get("Reason_Invitation"),
+            "manual" => loc.Get("Reason_Manual"),
+            "member_feature_requested" => loc.Get("Reason_MemberFeatureRequested"),
+            "mention" => loc.Get("Reason_Mention"),
+            "reply" => loc.Get("Reason_Reply"),
+            "review_requested" => loc.Get("Reason_ReviewRequested"),
+            "security_advisory_credit" => loc.Get("Reason_SecurityAdvisoryCredit"),
+            "security_alert" => loc.Get("Reason_SecurityAlert"),
+            "state_change" => loc.Get("Reason_StateChange"),
+            "subscribed" => loc.Get("Reason_Subscribed"),
+            "team_mention" => loc.Get("Reason_TeamMention"),
+            "other" => loc.Get("Reason_Other"),
+            _ => string.IsNullOrWhiteSpace(reason) ? string.Empty : reason.Replace('_', ' '),
         };
     }
 
@@ -549,16 +563,32 @@ public sealed class NotificationItemViewModel
 
         return state.ToLowerInvariant() switch
         {
-            "open" or "reopened" => loc.Get("State_Open"),
+            "open" => loc.Get("State_Open"),
+            "reopened" => loc.Get("State_Reopened"),
             "merged" => loc.Get("State_Merged"),
-            "closed" or "completed" => loc.Get("State_Closed"),
+            "closed" => loc.Get("State_Closed"),
+            "completed" => loc.Get("State_Completed"),
+            "duplicate" => loc.Get("State_Duplicate"),
+            "not_planned" => loc.Get("State_NotPlanned"),
             "draft" => loc.Get("State_Draft"),
             "resolved" => loc.Get("State_Resolved"),
             "unresolved" => loc.Get("State_Unresolved"),
+            "answered" => loc.Get("State_Answered"),
+            "outdated" => loc.Get("State_Outdated"),
+            "action_required" => loc.Get("State_ActionRequired"),
+            "cancelled" => loc.Get("State_Cancelled"),
             "failure" or "failed" => loc.Get("State_Failed"),
             "success" or "passing" => loc.Get("State_Passing"),
             "in_progress" => loc.Get("State_InProgress"),
+            "pending" => loc.Get("State_Pending"),
+            "queued" => loc.Get("State_Queued"),
+            "requested" => loc.Get("State_Requested"),
+            "skipped" => loc.Get("State_Skipped"),
+            "stale" => loc.Get("State_Stale"),
+            "timed_out" => loc.Get("State_TimedOut"),
+            "waiting" => loc.Get("State_Waiting"),
             "merge_queue" => loc.Get("State_MergeQueue"),
+            "unknown" => loc.Get("State_Unknown"),
             _ => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(state.Replace('_', ' ')),
         };
     }
@@ -635,14 +665,16 @@ public sealed class NotificationGroupViewModel : ObservableCollection<Notificati
         CabiNotificationGroup group,
         IReadOnlyDictionary<string, CabiAccount> accountsById,
         LocalizationService loc,
-        bool isDark = false)
+        bool isDark = false,
+        bool wrapNotificationTitle = false)
         : base(group.Notifications.Select(n =>
             new NotificationItemViewModel(
                 n,
                 accountsById.TryGetValue(n.AccountId, out CabiAccount? a) ? a : null,
                 loc,
                 isDark,
-                activeGroupBy: group.GroupBy)))
+                activeGroupBy: group.GroupBy,
+                wrapNotificationTitle: wrapNotificationTitle)))
     {
         Key = group.Key;
         GroupBy = group.GroupBy;

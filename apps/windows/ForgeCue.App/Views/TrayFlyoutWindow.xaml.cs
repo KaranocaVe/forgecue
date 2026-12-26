@@ -1,5 +1,7 @@
+using System.Drawing;
 using ForgeCue.App.Services;
 using ForgeCue.App.ViewModels;
+using ForgeCue.Core;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -8,6 +10,8 @@ using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
 using Windows.Win32;
 using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Gdi;
+using Windows.Win32.UI.HiDpi;
 
 namespace ForgeCue.App.Views;
 
@@ -26,6 +30,7 @@ public sealed partial class TrayFlyoutWindow : Window
     private readonly TrayIconService? _trayService;
     private string _activeTab = "unread";
     private bool _isDarkTheme;
+    private bool _isClosed;
     public bool SuppressAutoHide { get; set; }
 
     public event Action? OpenMainWindowRequested;
@@ -40,7 +45,9 @@ public sealed partial class TrayFlyoutWindow : Window
         ConfigureWindowChrome();
 
         _controller.StateChanged += RefreshItems;
+        FlyoutRootGrid.ActualThemeChanged += FlyoutRootGrid_ActualThemeChanged;
         Activated += TrayFlyoutWindow_Activated;
+        Closed += TrayFlyoutWindow_Closed;
     }
 
     private void ConfigureWindowChrome()
@@ -59,6 +66,8 @@ public sealed partial class TrayFlyoutWindow : Window
 
     public void ApplyTheme(ElementTheme theme)
     {
+        if (_isClosed) return;
+
         FlyoutRootGrid.RequestedTheme = theme;
         FlyoutSelectorBar.RequestedTheme = theme;
         FlyoutGroupsControl.RequestedTheme = theme;
@@ -68,8 +77,18 @@ public sealed partial class TrayFlyoutWindow : Window
         FlyoutRootGrid.UpdateLayout();
     }
 
+    private void FlyoutRootGrid_ActualThemeChanged(FrameworkElement sender, object args)
+    {
+        if (_isClosed) return;
+
+        _isDarkTheme = sender.ActualTheme == ElementTheme.Dark;
+        RefreshItems();
+    }
+
     public void ShowAnchored()
     {
+        if (_isClosed) return;
+
         RefreshItems();
         PositionAboveTray();
         AppWindow.Show();
@@ -78,6 +97,8 @@ public sealed partial class TrayFlyoutWindow : Window
 
     public void ToggleVisibility()
     {
+        if (_isClosed) return;
+
         if (AppWindow.IsVisible)
         {
             AppWindow.Hide();
@@ -90,25 +111,76 @@ public sealed partial class TrayFlyoutWindow : Window
 
     public void PositionAboveTray()
     {
-        nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        uint dpi = PInvoke.GetDpiForWindow(new HWND(hwnd));
+        if (_isClosed) return;
+
+        bool hasIconRect = _trayService is not null && _trayService.TryGetTrayIconRect(out RECT iconRect);
+        DisplayArea display;
+        uint dpi = 0;
+
+        if (hasIconRect)
+        {
+            var iconCenter = new PointInt32(
+                (iconRect.left + iconRect.right) / 2,
+                (iconRect.top + iconRect.bottom) / 2);
+            display = DisplayArea.GetFromPoint(iconCenter, DisplayAreaFallback.Primary);
+
+            try
+            {
+                HMONITOR monitor = PInvoke.MonitorFromPoint(
+                    new Point(iconCenter.X, iconCenter.Y),
+                    MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST);
+                if (!monitor.IsNull &&
+                    PInvoke.GetDpiForMonitor(monitor, MONITOR_DPI_TYPE.MDT_EFFECTIVE_DPI, out uint dpiX, out _).Succeeded &&
+                    dpiX > 0)
+                {
+                    dpi = dpiX;
+                }
+            }
+            catch
+            {
+                dpi = 0;
+            }
+        }
+        else
+        {
+            display = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);
+        }
+
+        if (dpi == 0)
+        {
+            nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            dpi = PInvoke.GetDpiForWindow(new HWND(hwnd));
+        }
+
         double scale = dpi > 0 ? dpi / 96.0 : 1.0;
-
-        int widthPx = (int)Math.Round(FlyoutWidthDips * scale);
-        int heightPx = (int)Math.Round(FlyoutHeightDips * scale);
-        int marginPx = (int)Math.Round(12 * scale);
-
-        DisplayArea display = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);
         RectInt32 workArea = display.WorkArea;
 
-        int x = workArea.X + workArea.Width - widthPx - marginPx;
-        int y = workArea.Y + workArea.Height - heightPx - marginPx;
+        int marginPx = (int)Math.Round(12 * scale);
+        marginPx = Math.Min(marginPx, Math.Max(0, Math.Min(workArea.Width, workArea.Height) / 4));
 
-        if (_trayService is not null && _trayService.TryGetTrayIconRect(out RECT iconRect))
+        int maxWidthPx = Math.Max(1, workArea.Width - 2 * marginPx);
+        int maxHeightPx = Math.Max(1, workArea.Height - 2 * marginPx);
+        int widthPx = Math.Min((int)Math.Round(FlyoutWidthDips * scale), maxWidthPx);
+        int heightPx = Math.Min((int)Math.Round(FlyoutHeightDips * scale), maxHeightPx);
+
+        int minX = workArea.X + marginPx;
+        int maxX = Math.Max(minX, workArea.X + workArea.Width - widthPx - marginPx);
+        int minY = workArea.Y + marginPx;
+        int maxY = Math.Max(minY, workArea.Y + workArea.Height - heightPx - marginPx);
+
+        int x = maxX;
+        int y = maxY;
+
+        if (hasIconRect)
         {
             int iconCenterX = (iconRect.left + iconRect.right) / 2;
-            x = Math.Clamp(iconCenterX - widthPx / 2, workArea.X + marginPx, workArea.X + workArea.Width - widthPx - marginPx);
-            y = Math.Clamp(iconRect.top - heightPx - marginPx, workArea.Y + marginPx, workArea.Y + workArea.Height - heightPx - marginPx);
+            x = Math.Clamp(iconCenterX - widthPx / 2, minX, maxX);
+
+            int aboveY = iconRect.top - heightPx - marginPx;
+            int belowY = iconRect.bottom + marginPx;
+            y = aboveY >= minY
+                ? Math.Clamp(aboveY, minY, maxY)
+                : Math.Clamp(belowY, minY, maxY);
         }
 
         AppWindow.MoveAndResize(new RectInt32(x, y, widthPx, heightPx));
@@ -116,7 +188,10 @@ public sealed partial class TrayFlyoutWindow : Window
 
     public void RefreshItems()
     {
+        if (_isClosed) return;
+
         LocalizationService loc = _controller.Loc;
+        CabiStateSnapshot snap = _controller.Snapshot;
 
         FlyoutUnreadTab.Text = loc.Get("Nav_Unread");
         FlyoutReviewsTab.Text = loc.Get("Nav_Reviews");
@@ -128,7 +203,7 @@ public sealed partial class TrayFlyoutWindow : Window
         ToolTipService.SetToolTip(FlyoutRefreshButton, loc.Get("Action_Refresh"));
         ToolTipService.SetToolTip(FlyoutSettingsButton, loc.Get("Nav_Settings"));
 
-        ulong unread = _controller.Snapshot.UnreadCount;
+        ulong unread = snap.UnreadCount;
         if (unread > 0)
         {
             FlyoutUnreadCountText.Text = loc.Format("Flyout_UnreadCountFormat", unread);
@@ -142,30 +217,37 @@ public sealed partial class TrayFlyoutWindow : Window
             FlyoutMarkAllReadButton.IsEnabled = false;
         }
 
-        string sourcesLabel = loc.Format("Flyout_SourcesFormat", _controller.Snapshot.Accounts.Count);
+        string sourcesLabel = loc.Format("Flyout_SourcesFormat", snap.Accounts.Count);
 
-        switch (_controller.Snapshot.Status)
+        bool syncing = _controller.SyncProgress.InProgress ||
+            string.Equals(snap.Status, "loading", StringComparison.OrdinalIgnoreCase);
+
+        if (syncing)
         {
-            case "loading":
-                FlyoutStatusText.Text = loc.Get("Status_Syncing");
-                FlyoutStatusDot.Fill = FluentIconHelper.SemanticAttention(_isDarkTheme).Foreground;
-                break;
-            case "offline":
-                FlyoutStatusText.Text = loc.Get("Status_Offline");
-                FlyoutStatusDot.Fill = FluentIconHelper.SemanticNeutral(_isDarkTheme).Foreground;
-                break;
-            case "paused":
-                FlyoutStatusText.Text = loc.Get("Status_Paused");
-                FlyoutStatusDot.Fill = FluentIconHelper.SemanticCaution(_isDarkTheme).Foreground;
-                break;
-            case "error":
-                FlyoutStatusText.Text = loc.Get("Status_Error");
-                FlyoutStatusDot.Fill = FluentIconHelper.SemanticCritical(_isDarkTheme).Foreground;
-                break;
-            default:
-                FlyoutStatusText.Text = $"{sourcesLabel} · {loc.Get("Status_Synced")}";
-                FlyoutStatusDot.Fill = FluentIconHelper.SemanticSuccess(_isDarkTheme).Foreground;
-                break;
+            FlyoutStatusText.Text = loc.Get("Status_Syncing");
+            FlyoutStatusDot.Fill = FluentIconHelper.SemanticAttention(_isDarkTheme).Foreground;
+        }
+        else if (!snap.IsOnline || string.Equals(snap.Status, "offline", StringComparison.OrdinalIgnoreCase))
+        {
+            FlyoutStatusText.Text = loc.Get("Status_Offline");
+            FlyoutStatusDot.Fill = FluentIconHelper.SemanticNeutral(_isDarkTheme).Foreground;
+        }
+        else if (snap.FailedAccountCount > 0 || snap.GlobalError is not null ||
+            string.Equals(snap.Status, "error", StringComparison.OrdinalIgnoreCase))
+        {
+            FlyoutStatusText.Text = loc.Get("Status_Error");
+            FlyoutStatusDot.Fill = FluentIconHelper.SemanticCritical(_isDarkTheme).Foreground;
+        }
+        else if (snap.IsPaused || string.Equals(snap.Status, "paused", StringComparison.OrdinalIgnoreCase))
+        {
+            FlyoutStatusText.Text = loc.Get("Status_Paused");
+            FlyoutStatusDot.Fill = FluentIconHelper.SemanticCaution(_isDarkTheme).Foreground;
+        }
+        else
+        {
+            string readyOrSynced = snap.Accounts.Count == 0 ? loc.Get("Status_Ready") : loc.Get("Status_Synced");
+            FlyoutStatusText.Text = $"{sourcesLabel} · {readyOrSynced}";
+            FlyoutStatusDot.Fill = FluentIconHelper.SemanticSuccess(_isDarkTheme).Foreground;
         }
 
         List<NotificationItemViewModel> allTabItems = _controller.QueryFlatForFlyout(_activeTab, limit: 30, isDarkOverride: _isDarkTheme);
@@ -267,12 +349,22 @@ public sealed partial class TrayFlyoutWindow : Window
 
     private void TrayFlyoutWindow_Activated(object sender, WindowActivatedEventArgs args)
     {
+        if (_isClosed) return;
+
         if (args.WindowActivationState == WindowActivationState.Deactivated &&
             !SuppressAutoHide &&
             !_controller.Config.Platform.KeepWindowOnBlur)
         {
             AppWindow.Hide();
         }
+    }
+
+    private void TrayFlyoutWindow_Closed(object sender, WindowEventArgs args)
+    {
+        _isClosed = true;
+        _controller.StateChanged -= RefreshItems;
+        FlyoutRootGrid.ActualThemeChanged -= FlyoutRootGrid_ActualThemeChanged;
+        Activated -= TrayFlyoutWindow_Activated;
     }
 
     private void FlyoutSelectorBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
@@ -286,59 +378,108 @@ public sealed partial class TrayFlyoutWindow : Window
 
     private async void TrayCard_Tapped(object sender, TappedRoutedEventArgs e)
     {
-        if (IsOriginatedInsideButton(e.OriginalSource as DependencyObject, sender as DependencyObject))
+        try
         {
-            return;
+            if (IsOriginatedInsideButton(e.OriginalSource as DependencyObject, sender as DependencyObject))
+            {
+                return;
+            }
+            if (sender is FrameworkElement { Tag: NotificationItemViewModel item })
+            {
+                await _controller.OpenNotificationAsync(item);
+            }
         }
-        if (sender is FrameworkElement { Tag: NotificationItemViewModel item })
+        catch (Exception ex)
         {
-            await _controller.OpenNotificationAsync(item);
+            _controller.ReportError(ex.Message);
         }
     }
 
     private async void RowMarkRead_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: NotificationItemViewModel item })
+        try
         {
-            await _controller.MarkAsReadAsync(item);
+            if (sender is FrameworkElement { Tag: NotificationItemViewModel item })
+            {
+                await _controller.MarkAsReadAsync(item);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller.ReportError(ex.Message);
         }
     }
 
     private async void RowMarkDone_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: NotificationItemViewModel item })
+        try
         {
-            await _controller.MarkAsDoneAsync(item, FlyoutRootGrid.XamlRoot, FlyoutRootGrid.ActualTheme);
+            if (sender is FrameworkElement { Tag: NotificationItemViewModel item })
+            {
+                await _controller.MarkAsDoneAsync(item, FlyoutRootGrid.XamlRoot, FlyoutRootGrid.RequestedTheme);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller.ReportError(ex.Message);
         }
     }
 
     private async void RowOpen_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: NotificationItemViewModel item })
+        try
         {
-            await _controller.OpenNotificationAsync(item);
+            if (sender is FrameworkElement { Tag: NotificationItemViewModel item })
+            {
+                await _controller.OpenNotificationAsync(item);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller.ReportError(ex.Message);
         }
     }
 
     private async void MarkAllRead_Click(object sender, RoutedEventArgs e)
     {
-        await _controller.MarkAllAsync(asDone: false);
+        try
+        {
+            await _controller.MarkAllAsync(asDone: false);
+        }
+        catch (Exception ex)
+        {
+            _controller.ReportError(ex.Message);
+        }
     }
 
     private async void Refresh_Click(object sender, RoutedEventArgs e)
     {
-        await _controller.RefreshAsync(force: true);
+        try
+        {
+            await _controller.RefreshAsync(force: true);
+        }
+        catch (Exception ex)
+        {
+            _controller.ReportError(ex.Message);
+        }
     }
 
     private void OpenMainWindow_Click(object sender, RoutedEventArgs e)
     {
-        AppWindow.Hide();
+        // Invoke before hiding flyout so foreground activation lock transfers cleanly.
         OpenMainWindowRequested?.Invoke();
+        if (!_isClosed)
+        {
+            AppWindow.Hide();
+        }
     }
 
     private void OpenSettings_Click(object sender, RoutedEventArgs e)
     {
-        AppWindow.Hide();
         OpenSettingsRequested?.Invoke();
+        if (!_isClosed)
+        {
+            AppWindow.Hide();
+        }
     }
 }

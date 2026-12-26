@@ -100,6 +100,10 @@
   <data name="Status_Paused" xml:space="preserve"><value>Paused</value></data>
   <data name="Status_Error" xml:space="preserve"><value>Sync error</value></data>
   <data name="Status_LinkCopied" xml:space="preserve"><value>Link copied to clipboard</value></data>
+  <data name="Tray_TooltipWithCount" xml:space="preserve"><value>ForgeCue — {0} unread ({1})</value></data>
+  <data name="Tray_TooltipNoCount" xml:space="preserve"><value>ForgeCue — {0}</value></data>
+  <data name="Toast_BatchTitle" xml:space="preserve"><value>ForgeCue — {0} new notifications</value></data>
+  <data name="Badge_Bot" xml:space="preserve"><value>BOT</value></data>
   <data name="Banner_ActionError" xml:space="preserve"><value>Action error</value></data>
   <data name="Banner_OfflineMessage" xml:space="preserve"><value>Showing cached notifications. ForgeCue will sync automatically when connectivity returns.</value></data>
   <data name="Banner_SsoTitle" xml:space="preserve"><value>SSO authorization required</value></data>
@@ -126,28 +130,53 @@
   <data name="Sort_Newest" xml:space="preserve"><value>Newest first</value></data>
   <data name="Sort_Oldest" xml:space="preserve"><value>Oldest first</value></data>
   <data name="Sort_Urgency" xml:space="preserve"><value>Urgency first</value></data>
-  <data name="Reason_ReviewRequested" xml:space="preserve"><value>Review requested</value></data>
-  <data name="Reason_Mention" xml:space="preserve"><value>Mention</value></data>
-  <data name="Reason_TeamMention" xml:space="preserve"><value>Team mention</value></data>
-  <data name="Reason_Assigned" xml:space="preserve"><value>Assigned</value></data>
-  <data name="Reason_Author" xml:space="preserve"><value>Author</value></data>
-  <data name="Reason_Comment" xml:space="preserve"><value>Comment</value></data>
-  <data name="Reason_CiActivity" xml:space="preserve"><value>CI activity</value></data>
-  <data name="Reason_StateChange" xml:space="preserve"><value>State change</value></data>
-  <data name="Reason_SecurityAlert" xml:space="preserve"><value>Security alert</value></data>
+  <data name="Reason_AgentSessionFinished" xml:space="preserve"><value>Agent session finished</value></data>
   <data name="Reason_Alert" xml:space="preserve"><value>Alert</value></data>
-  <data name="Reason_Subscribed" xml:space="preserve"><value>Subscribed</value></data>
   <data name="Reason_ApprovalRequested" xml:space="preserve"><value>Approval</value></data>
+  <data name="Reason_Assigned" xml:space="preserve"><value>Assigned</value></data>
+  <data name="Reason_AttentionRequested" xml:space="preserve"><value>Attention requested</value></data>
+  <data name="Reason_Author" xml:space="preserve"><value>Author</value></data>
+  <data name="Reason_Broadcast" xml:space="preserve"><value>Broadcast</value></data>
+  <data name="Reason_CiActivity" xml:space="preserve"><value>CI activity</value></data>
+  <data name="Reason_Comment" xml:space="preserve"><value>Comment</value></data>
+  <data name="Reason_Invitation" xml:space="preserve"><value>Invitation</value></data>
+  <data name="Reason_Manual" xml:space="preserve"><value>Manual</value></data>
+  <data name="Reason_MemberFeatureRequested" xml:space="preserve"><value>Feature requested</value></data>
+  <data name="Reason_Mention" xml:space="preserve"><value>Mention</value></data>
+  <data name="Reason_Reply" xml:space="preserve"><value>Reply</value></data>
+  <data name="Reason_ReviewRequested" xml:space="preserve"><value>Review requested</value></data>
+  <data name="Reason_SecurityAdvisoryCredit" xml:space="preserve"><value>Security advisory credit</value></data>
+  <data name="Reason_SecurityAlert" xml:space="preserve"><value>Security alert</value></data>
+  <data name="Reason_StateChange" xml:space="preserve"><value>State change</value></data>
+  <data name="Reason_Subscribed" xml:space="preserve"><value>Subscribed</value></data>
+  <data name="Reason_TeamMention" xml:space="preserve"><value>Team mention</value></data>
+  <data name="Reason_Other" xml:space="preserve"><value>Update</value></data>
   <data name="State_Open" xml:space="preserve"><value>Open</value></data>
+  <data name="State_Reopened" xml:space="preserve"><value>Reopened</value></data>
   <data name="State_Merged" xml:space="preserve"><value>Merged</value></data>
   <data name="State_Closed" xml:space="preserve"><value>Closed</value></data>
+  <data name="State_Completed" xml:space="preserve"><value>Completed</value></data>
+  <data name="State_Duplicate" xml:space="preserve"><value>Duplicate</value></data>
+  <data name="State_NotPlanned" xml:space="preserve"><value>Not planned</value></data>
   <data name="State_Draft" xml:space="preserve"><value>Draft</value></data>
   <data name="State_Resolved" xml:space="preserve"><value>Resolved</value></data>
   <data name="State_Unresolved" xml:space="preserve"><value>Unresolved</value></data>
+  <data name="State_Answered" xml:space="preserve"><value>Answered</value></data>
+  <data name="State_Outdated" xml:space="preserve"><value>Outdated</value></data>
+  <data name="State_ActionRequired" xml:space="preserve"><value>Action required</value></data>
+  <data name="State_Cancelled" xml:space="preserve"><value>Cancelled</value></data>
   <data name="State_Failed" xml:space="preserve"><value>Failed</value></data>
   <data name="State_Passing" xml:space="preserve"><value>Passing</value></data>
   <data name="State_InProgress" xml:space="preserve"><value>In progress</value></data>
+  <data name="State_Pending" xml:space="preserve"><value>Pending</value></data>
+  <data name="State_Queued" xml:space="preserve"><value>Queued</value></data>
+  <data name="State_Requested" xml:space="preserve"><value>Requested</value></data>
+  <data name="State_Skipped" xml:space="preserve"><value>Skipped</value></data>
+  <data name="State_Stale" xml:space="preserve"><value>Stale</value></data>
+  <data name="State_TimedOut" xml:space="preserve"><value>Timed out</value></data>
+  <data name="State_Waiting" xml:space="preserve"><value>Waiting</value></data>
   <data name="State_MergeQueue" xml:space="preserve"><value>Merge queue</value></data>
+  <data name="State_Unknown" xml:space="preserve"><value>Unknown</value></data>
   <data name="Urgency_Urgent" xml:space="preserve"><value>Urgent</value></data>
   <data name="Urgency_High" xml:space="preserve"><value>High</value></data>
   <data name="Urgency_Normal" xml:space="preserve"><value>Normal</value></data>
@@ -167,10 +196,18 @@
   <data name="Comments_Format" xml:space="preserve"><value>{0} comments</value></data>
   <data name="Comments_Single" xml:space="preserve"><value>1 comment</value></data>
   <data name="Checks_SummaryFormat" xml:space="preserve"><value>{0} passed · {1} failed · {2} total</value></data>
+  <data name="Checks_PassedInline" xml:space="preserve"><value>{0} passed</value></data>
+  <data name="Checks_FailedInline" xml:space="preserve"><value>{0} failed</value></data>
+  <data name="Checks_PendingInline" xml:space="preserve"><value>{0} pending</value></data>
+  <data name="Checks_TotalInline" xml:space="preserve"><value>{0} total</value></data>
   <data name="Checks_PassedLabel" xml:space="preserve"><value>Passed</value></data>
   <data name="Checks_FailedLabel" xml:space="preserve"><value>Failed</value></data>
   <data name="Checks_PendingLabel" xml:space="preserve"><value>Pending</value></data>
   <data name="Checks_TotalLabel" xml:space="preserve"><value>Total</value></data>
+  <data name="Tray_ChecksPassed" xml:space="preserve"><value>{0}/{1} checks passed</value></data>
+  <data name="Tray_ChecksFailed" xml:space="preserve"><value>{0} check failed ({1}/{2})</value></data>
+  <data name="Tooltip_FilterAndGroup" xml:space="preserve"><value>Filter &amp; group</value></data>
+  <data name="Tooltip_MoreActions" xml:space="preserve"><value>More actions</value></data>
   <data name="SubIssues_Format" xml:space="preserve"><value>{0} of {1} sub-issues completed</value></data>
   <data name="StackedPr_Format" xml:space="preserve"><value>Stacked PR {0}/{1}</value></data>
   <data name="Detail_Summary" xml:space="preserve"><value>Summary</value></data>
@@ -195,6 +232,7 @@
   <data name="Detail_ReadStateLocal" xml:space="preserve"><value>Local watermark (resurfaces on remote update)</value></data>
   <data name="LocalWatermark_Tooltip" xml:space="preserve"><value>Tracked locally via ForgeCue read watermark (resurfaces automatically on new remote activity).</value></data>
   <data name="Detail_LinkedIssuesFormat" xml:space="preserve"><value>{0} linked</value></data>
+  <data name="Flyout_UnreadCountFormat" xml:space="preserve"><value>{0} unread</value></data>
   <data name="Flyout_SourcesFormat" xml:space="preserve"><value>{0} sources</value></data>
   <data name="Flyout_ShowMoreFormat" xml:space="preserve"><value>Show {0} more in ForgeCue</value></data>
   <data name="Flyout_AllTab" xml:space="preserve"><value>All</value></data>
@@ -208,6 +246,7 @@
   <data name="Settings_Theme_Header" xml:space="preserve"><value>App theme</value></data>
   <data name="Settings_Theme_Desc" xml:space="preserve"><value>Select which Fluent color theme ForgeCue displays.</value></data>
   <data name="Theme_System" xml:space="preserve"><value>Use system setting</value></data>
+  <data name="Theme_SystemShort" xml:space="preserve"><value>System</value></data>
   <data name="Theme_Light" xml:space="preserve"><value>Light</value></data>
   <data name="Theme_Dark" xml:space="preserve"><value>Dark</value></data>
   <data name="Theme_DarkDimmed" xml:space="preserve"><value>Dark dimmed</value></data>
@@ -247,7 +286,7 @@
   <data name="Settings_Sec_About" xml:space="preserve"><value>About</value></data>
   <data name="Settings_About_Header" xml:space="preserve"><value>ForgeCue for Windows 11</value></data>
   <data name="Settings_About_Desc" xml:space="preserve"><value>Unified developer notification inbox powered by shared Rust Core.</value></data>
-  <data name="Settings_About_Version" xml:space="preserve"><value>Version 0.6.0</value></data>
+  <data name="Settings_About_Version" xml:space="preserve"><value>Version 0.5.0</value></data>
   <data name="Settings_About_CoreHeader" xml:space="preserve"><value>Rust Core C-ABI contract</value></data>
   <data name="Settings_About_CoreDesc" xml:space="preserve"><value>All sync, capability enforcement, and query semantics execute inside forgecue_cabi.dll.</value></data>
   <data name="Settings_Sec_WinNotif" xml:space="preserve"><value>Windows notifications &amp; system tray</value></data>
@@ -297,6 +336,7 @@
   <data name="Settings_Sec_Maintenance" xml:space="preserve"><value>Configuration &amp; maintenance</value></data>
   <data name="Settings_ConfigFile_Header" xml:space="preserve"><value>Configuration file</value></data>
   <data name="Settings_ConfigFile_Desc" xml:space="preserve"><value>Portable JSON settings file shared across ForgeCue frontends.</value></data>
+  <data name="Settings_ConfigInMemory" xml:space="preserve"><value>(in-memory)</value></data>
   <data name="Settings_ConfigCheck_Header" xml:space="preserve"><value>Strict configuration check</value></data>
   <data name="Settings_ConfigCheck_Desc" xml:space="preserve"><value>Validate schema version, bounds, and search tokens via Rust Core.</value></data>
   <data name="Settings_ImportGitify_Header" xml:space="preserve"><value>Import Gitify config.json</value></data>
@@ -311,6 +351,9 @@
   <data name="Settings_FullReset_Desc" xml:space="preserve"><value>Permanently removes all accounts, local watermarks, cache, and settings.</value></data>
   <data name="Settings_Msg_MetaRefreshed" xml:space="preserve"><value>Account metadata refreshed.</value></data>
   <data name="Settings_Msg_HotKeyUpdated" xml:space="preserve"><value>Global shortcut updated to {0}.</value></data>
+  <data name="Settings_Msg_HotKeyInvalid" xml:space="preserve"><value>Invalid shortcut accelerator. Example: CommandOrControl+Shift+G</value></data>
+  <data name="Settings_Msg_HotKeyRegisterFailed" xml:space="preserve"><value>Shortcut saved, but Windows could not register '{0}' (it may be in use by another app).</value></data>
+  <data name="Settings_Msg_StartupFailed" xml:space="preserve"><value>Could not update Windows sign-in startup setting.</value></data>
   <data name="Settings_Msg_TokenAdded" xml:space="preserve"><value>Added filter token '{0}'.</value></data>
   <data name="Settings_Msg_ConfigReloaded" xml:space="preserve"><value>Configuration reloaded from disk.</value></data>
   <data name="Settings_Msg_ConfigValid" xml:space="preserve"><value>Configuration at {0} is valid.</value></data>
@@ -346,10 +389,14 @@
   <data name="AddAccount_DeviceWaiting" xml:space="preserve"><value>Waiting for browser authorization at {0}…</value></data>
   <data name="AddAccount_DeviceCancelled" xml:space="preserve"><value>Device flow cancelled.</value></data>
   <data name="AddAccount_DeviceNeedClientId" xml:space="preserve"><value>Enter a GitHub OAuth App Client ID to start device flow.</value></data>
+  <data name="AddAccount_TokenRequired" xml:space="preserve"><value>Enter a personal access token or API key to connect.</value></data>
   <data name="AddAccount_GhCliNone" xml:space="preserve"><value>No authenticated gh CLI accounts found for {0}.</value></data>
+  <data name="AddAccount_GhCliEnvToken" xml:space="preserve"><value>Environment token ({0})</value></data>
+  <data name="AddAccount_GhCliActiveSuffix" xml:space="preserve"><value> (active)</value></data>
   <data name="Semantics_DeleteRemoteWarn" xml:space="preserve"><value>Deleting a notification in ForgeCue permanently deletes the message on your Gotify server.</value></data>
   <data name="Semantics_LocalWatermarkInfo" xml:space="preserve"><value>Read state is tracked locally via ForgeCue watermark; new remote activity automatically resurfaces the item.</value></data>
-  <data name="Semantics_ArchiveInboxInfo" xml:space="preserve"><value>Read and done state sync directly with the remote inbox. Recommended scopes: notifications, read:user, repo.</value></data>
+  <data name="Semantics_ArchiveInboxGitHubInfo" xml:space="preserve"><value>Read and done state sync directly with the remote inbox. Recommended scopes: notifications, read:user, repo.</value></data>
+  <data name="Semantics_ArchiveInboxInfo" xml:space="preserve"><value>Read and done state sync directly with the remote inbox.</value></data>
   <data name="Semantics_MarkReadOnlyInfo" xml:space="preserve"><value>Mark as read syncs with the remote service; remote archive is not supported by this provider.</value></data>
   <data name="ProviderSub_github" xml:space="preserve"><value>PRs, issues, CI &amp; reviews</value></data>
   <data name="ProviderSub_gitlab" xml:space="preserve"><value>Merge requests &amp; todos</value></data>
@@ -366,14 +413,4 @@
   <data name="ProviderSub_gotify" xml:space="preserve"><value>Self-hosted push relay</value></data>
   <data name="ProviderSub_ntfy" xml:space="preserve"><value>Topic pub-sub alerts</value></data>
   <data name="ProviderSub_feed" xml:space="preserve"><value>Atom &amp; RSS releases</value></data>
-  <data name="Flyout_UnreadCountFormat" xml:space="preserve"><value>{0} unread</value></data>
-  <data name="Tooltip_FilterAndGroup" xml:space="preserve"><value>Filter &amp; group</value></data>
-  <data name="Tooltip_MoreActions" xml:space="preserve"><value>More actions</value></data>
-  <data name="Theme_SystemShort" xml:space="preserve"><value>System</value></data>
-  <data name="Checks_PassedInline" xml:space="preserve"><value>{0} passed</value></data>
-  <data name="Checks_FailedInline" xml:space="preserve"><value>{0} failed</value></data>
-  <data name="Checks_PendingInline" xml:space="preserve"><value>{0} pending</value></data>
-  <data name="Checks_TotalInline" xml:space="preserve"><value>{0} total</value></data>
-  <data name="Tray_ChecksPassed" xml:space="preserve"><value>{0}/{1} checks passed</value></data>
-  <data name="Tray_ChecksFailed" xml:space="preserve"><value>{0} check failed ({1}/{2})</value></data>
 </root>

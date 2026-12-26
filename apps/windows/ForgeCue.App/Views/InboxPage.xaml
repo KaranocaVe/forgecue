@@ -4,6 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:vm="using:ForgeCue.App.ViewModels"
+    NavigationCacheMode="Required"
     Background="Transparent">
 
     <Page.Resources>
@@ -232,6 +233,7 @@
                             ShowsScrollingPlaceholders="False"
                             Padding="0,2,0,12"
                             SelectionChanged="NotificationListView_SelectionChanged"
+                            ItemClick="NotificationListView_ItemClick"
                             DoubleTapped="NotificationListView_DoubleTapped">
 
                             <ListView.GroupStyle>
@@ -332,7 +334,9 @@
 
                             <ListView.ItemTemplate>
                                 <DataTemplate x:DataType="vm:NotificationItemViewModel">
-                                    <SwipeControl>
+                                    <SwipeControl
+                                        Loaded="RowSwipeControl_Loaded"
+                                        DataContextChanged="RowSwipeControl_DataContextChanged">
                                         <SwipeControl.LeftItems>
                                             <SwipeItems Mode="Execute">
                                                 <SwipeItem
@@ -344,14 +348,6 @@
                                                 </SwipeItem>
                                             </SwipeItems>
                                         </SwipeControl.LeftItems>
-                                        <SwipeControl.RightItems>
-                                            <SwipeItems Mode="Execute">
-                                                <SwipeItem
-                                                    Text="{x:Bind DoneActionLabel}"
-                                                    IconSource="{x:Bind DoneIconSource}"
-                                                    Invoked="SwipeMarkDone_Invoked" />
-                                            </SwipeItems>
-                                        </SwipeControl.RightItems>
 
                                         <Grid
                                             Background="Transparent"
@@ -367,7 +363,7 @@
                                                         <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8C8;" /></MenuFlyoutItem.Icon>
                                                     </MenuFlyoutItem>
                                                     <MenuFlyoutSeparator />
-                                                    <MenuFlyoutItem Text="{x:Bind MarkReadLabel}" Click="ContextMarkRead_Click">
+                                                    <MenuFlyoutItem Text="{x:Bind MarkReadLabel}" IsEnabled="{x:Bind Unread}" Click="ContextMarkRead_Click">
                                                         <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8C3;" /></MenuFlyoutItem.Icon>
                                                     </MenuFlyoutItem>
                                                     <MenuFlyoutItem
@@ -445,9 +441,9 @@
                                                             FontWeight="{x:Bind TitleFontWeight}"
                                                             FontSize="13.5"
                                                             LineHeight="18.5"
-                                                            MaxLines="2"
+                                                            MaxLines="{x:Bind TitleMaxLines}"
                                                             TextTrimming="CharacterEllipsis"
-                                                            TextWrapping="Wrap" />
+                                                            TextWrapping="{x:Bind TitleTextWrapping}" />
                                                         <TextBlock
                                                             Grid.Column="1"
                                                             Text="{x:Bind RelativeTime}"
@@ -817,6 +813,7 @@
                                             VerticalAlignment="Center"
                                             Visibility="Collapsed">
                                             <TextBlock
+                                                x:Name="DetailBotBadgeText"
                                                 Text="BOT"
                                                 Style="{StaticResource CaptionTextBlockStyle}"
                                                 FontWeight="SemiBold"

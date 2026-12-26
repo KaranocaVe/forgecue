@@ -25,10 +25,14 @@ public sealed partial class MainWindow : Window
     private SettingsPage? _settingsPage;
     private bool _updatingNav;
     private bool _sourcesExpansionInitialized;
+    private bool _isClosed;
     private DateTimeOffset _lastFocusNotifyUtc = DateTimeOffset.MinValue;
 
     public UIElement CaptureRoot => ShellRootGrid;
     public ElementTheme CurrentEffectiveTheme => ShellRootGrid.ActualTheme;
+    public ElementTheme CurrentRequestedTheme => ShellRootGrid.RequestedTheme;
+
+    public event Action<ElementTheme>? EffectiveThemeChanged;
 
     public MainWindow(AppStateController controller, bool isDemoMode = false)
     {
@@ -56,6 +60,7 @@ public sealed partial class MainWindow : Window
         _controller.SyncProgressUpdated += OnSyncProgressUpdated;
         _controller.ConfigUpdated += OnConfigUpdated;
         ShellRootGrid.ActualThemeChanged += ShellRootGrid_ActualThemeChanged;
+        Closed += MainWindow_Closed;
 
         if (!isDemoMode)
         {
@@ -79,6 +84,8 @@ public sealed partial class MainWindow : Window
 
     public void ApplyTheme(ElementTheme theme)
     {
+        if (_isClosed) return;
+
         ShellRootGrid.RequestedTheme = theme;
         AppTitleBar.RequestedTheme = theme;
         NavView.RequestedTheme = theme;
@@ -96,8 +103,7 @@ public sealed partial class MainWindow : Window
         UpdateTitleBarCaptionColors(theme);
         UpdateSyncStatusIndicator(_controller.Snapshot, _controller.SyncProgress);
         ApplySettingsNavItemLocalization();
-        _inboxPage?.RefreshView();
-        _settingsPage?.RefreshLocalizedView();
+        RefreshActivePage();
     }
 
     public void ApplyConfigTheme(string? themeSlug)
@@ -113,10 +119,26 @@ public sealed partial class MainWindow : Window
 
     private void ShellRootGrid_ActualThemeChanged(FrameworkElement sender, object args)
     {
+        if (_isClosed) return;
+
         bool isDark = sender.ActualTheme == ElementTheme.Dark;
         _controller.SetEffectiveDarkTheme(isDark);
         UpdateTitleBarCaptionColors(sender.RequestedTheme);
         UpdateSyncStatusIndicator(_controller.Snapshot, _controller.SyncProgress);
+        RefreshActivePage();
+        EffectiveThemeChanged?.Invoke(sender.RequestedTheme);
+    }
+
+    private void RefreshActivePage()
+    {
+        if (ContentFrame.Content is InboxPage activeInbox)
+        {
+            activeInbox.RefreshView();
+        }
+        else if (ContentFrame.Content is SettingsPage activeSettings)
+        {
+            activeSettings.RefreshLocalizedView();
+        }
     }
 
     private void UpdateTitleBarCaptionColors(ElementTheme requested)
@@ -159,6 +181,8 @@ public sealed partial class MainWindow : Window
 
     public void ShowInbox()
     {
+        if (_isClosed) return;
+
         if (ContentFrame.Content is not InboxPage)
         {
             if (_isDemoMode)
@@ -169,12 +193,15 @@ public sealed partial class MainWindow : Window
             {
                 ContentFrame.Navigate(typeof(InboxPage), _controller);
             }
+            ContentFrame.BackStack.Clear();
             _inboxPage = ContentFrame.Content as InboxPage;
             if (_inboxPage is not null)
             {
                 _inboxPage.RequestedTheme = ShellRootGrid.RequestedTheme;
-                _inboxPage.AddAccountRequested += async () => await OpenAddAccountDialogAsync();
-                _inboxPage.OpenSettingsRequested += () => ShowSettings("accounts");
+                _inboxPage.AddAccountRequested -= OnPageAddAccountRequested;
+                _inboxPage.AddAccountRequested += OnPageAddAccountRequested;
+                _inboxPage.OpenSettingsRequested -= OnInboxOpenSettingsRequested;
+                _inboxPage.OpenSettingsRequested += OnInboxOpenSettingsRequested;
             }
         }
         else if (_inboxPage is not null)
@@ -188,24 +215,7 @@ public sealed partial class MainWindow : Window
 
         if (NavView.SelectedItem == NavView.SettingsItem)
         {
-            _updatingNav = true;
-            try
-            {
-                NavView.SelectedItem = _controller.ActiveCategory switch
-                {
-                    "unread" => NavUnreadItem,
-                    "reviews" => NavReviewsItem,
-                    "mentions" => NavMentionsItem,
-                    "alerts" => NavAlertsItem,
-                    "tasks" => NavTasksItem,
-                    "feeds" => NavFeedsItem,
-                    _ => NavAllItem,
-                };
-            }
-            finally
-            {
-                _updatingNav = false;
-            }
+            RestoreNavSelection();
         }
     }
 
@@ -221,6 +231,8 @@ public sealed partial class MainWindow : Window
 
     public void ShowSettings(string tab = "general")
     {
+        if (_isClosed) return;
+
         if (ContentFrame.Content is not SettingsPage)
         {
             if (_isDemoMode)
@@ -231,11 +243,13 @@ public sealed partial class MainWindow : Window
             {
                 ContentFrame.Navigate(typeof(SettingsPage), _controller);
             }
+            ContentFrame.BackStack.Clear();
             _settingsPage = ContentFrame.Content as SettingsPage;
             if (_settingsPage is not null)
             {
                 _settingsPage.RequestedTheme = ShellRootGrid.RequestedTheme;
-                _settingsPage.AddAccountRequested += async () => await OpenAddAccountDialogAsync();
+                _settingsPage.AddAccountRequested -= OnPageAddAccountRequested;
+                _settingsPage.AddAccountRequested += OnPageAddAccountRequested;
             }
         }
         else if (_settingsPage is not null)
@@ -260,32 +274,57 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private async void OnPageAddAccountRequested()
+    {
+        try
+        {
+            await OpenAddAccountDialogAsync();
+        }
+        catch (Exception ex)
+        {
+            _controller.ReportError(ex.Message);
+        }
+    }
+
+    private void OnInboxOpenSettingsRequested()
+    {
+        ShowSettings("accounts");
+    }
+
     public AddAccountDialog CreateAddAccountDialog()
     {
         return new AddAccountDialog(_controller)
         {
             XamlRoot = ShellRootGrid.XamlRoot,
-            RequestedTheme = ShellRootGrid.ActualTheme,
+            RequestedTheme = ShellRootGrid.RequestedTheme,
         };
     }
 
     public async Task OpenAddAccountDialogAsync()
     {
-        if (ShellRootGrid.XamlRoot is null)
+        if (_isClosed || ShellRootGrid.XamlRoot is null)
         {
             return;
         }
 
-        AddAccountDialog dialog = CreateAddAccountDialog();
-        await dialog.ShowAsync();
-        if (dialog.AddedAccount is not null)
+        try
         {
-            await _controller.RefreshAsync(force: true);
+            AddAccountDialog dialog = CreateAddAccountDialog();
+            ContentDialogResult? result = await _controller.TryShowContentDialogAsync(dialog);
+            if (result is not null && dialog.AddedAccount is not null)
+            {
+                await _controller.RefreshAsync(force: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller.ReportError(ex.Message);
         }
     }
 
     public void RefreshShellState()
     {
+        if (_isClosed) return;
         CabiStateSnapshot snap = _controller.Snapshot;
         LocalizationService loc = _controller.Loc;
 
@@ -480,11 +519,73 @@ public sealed partial class MainWindow : Window
                 ToolTipService.SetToolTip(item, FluentIconHelper.SanitizeContainerDisplayName(container.FullName));
                 SourcesGroupItem.MenuItems.Add(item);
             }
+
+            RestoreNavSelectionCore();
         }
         finally
         {
             _updatingNav = false;
         }
+    }
+
+    private void RestoreNavSelection()
+    {
+        _updatingNav = true;
+        try
+        {
+            RestoreNavSelectionCore();
+        }
+        finally
+        {
+            _updatingNav = false;
+        }
+    }
+
+    private void RestoreNavSelectionCore()
+    {
+        if (ContentFrame.Content is SettingsPage)
+        {
+            NavView.SelectedItem = NavView.SettingsItem;
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_controller.ActiveAccountId) &&
+            !string.IsNullOrWhiteSpace(_controller.ActiveRepository))
+        {
+            string expectedContainerTag = $"container:{_controller.ActiveAccountId}|{_controller.ActiveRepository}";
+            NavigationViewItem? containerMatch = SourcesGroupItem.MenuItems
+                .OfType<NavigationViewItem>()
+                .FirstOrDefault(i => string.Equals(i.Tag as string, expectedContainerTag, StringComparison.Ordinal));
+            if (containerMatch is not null)
+            {
+                NavView.SelectedItem = containerMatch;
+                return;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(_controller.ActiveAccountId))
+        {
+            string expectedAccountTag = $"account:{_controller.ActiveAccountId}";
+            NavigationViewItem? accountMatch = AccountsGroupItem.MenuItems
+                .OfType<NavigationViewItem>()
+                .FirstOrDefault(i => string.Equals(i.Tag as string, expectedAccountTag, StringComparison.Ordinal));
+            if (accountMatch is not null)
+            {
+                NavView.SelectedItem = accountMatch;
+                return;
+            }
+        }
+
+        NavView.SelectedItem = _controller.ActiveCategory switch
+        {
+            "unread" => NavUnreadItem,
+            "reviews" => NavReviewsItem,
+            "mentions" => NavMentionsItem,
+            "alerts" => NavAlertsItem,
+            "tasks" => NavTasksItem,
+            "feeds" => NavFeedsItem,
+            _ => NavAllItem,
+        };
     }
 
     private static Grid BuildQuietCountContent(string label, ulong count)
@@ -522,13 +623,38 @@ public sealed partial class MainWindow : Window
 
     private void OnSyncProgressUpdated(CabiSyncProgress progress)
     {
+        if (_isClosed) return;
         UpdateSyncStatusIndicator(_controller.Snapshot, progress);
     }
 
     private void OnConfigUpdated(ForgeCueConfigDocument config)
     {
+        if (_isClosed) return;
         ApplyConfigTheme(config.Ui.Theme);
         RefreshShellState();
+    }
+
+    private void MainWindow_Closed(object sender, WindowEventArgs args)
+    {
+        _isClosed = true;
+        _controller.StateChanged -= RefreshShellState;
+        _controller.SyncProgressUpdated -= OnSyncProgressUpdated;
+        _controller.ConfigUpdated -= OnConfigUpdated;
+        ShellRootGrid.ActualThemeChanged -= ShellRootGrid_ActualThemeChanged;
+        Activated -= MainWindow_Activated;
+
+        if (_inboxPage is not null)
+        {
+            _inboxPage.AddAccountRequested -= OnPageAddAccountRequested;
+            _inboxPage.OpenSettingsRequested -= OnInboxOpenSettingsRequested;
+            _inboxPage.UnbindController();
+        }
+
+        if (_settingsPage is not null)
+        {
+            _settingsPage.AddAccountRequested -= OnPageAddAccountRequested;
+            _settingsPage.UnbindController();
+        }
     }
 
     private void AppTitleBar_PaneToggleRequested(TitleBar sender, object args)
@@ -615,9 +741,16 @@ public sealed partial class MainWindow : Window
 
     private async void NavView_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
-        if (args.InvokedItemContainer is NavigationViewItem { Tag: "action:add_account" })
+        try
         {
-            await OpenAddAccountDialogAsync();
+            if (args.InvokedItemContainer is NavigationViewItem { Tag: "action:add_account" })
+            {
+                await OpenAddAccountDialogAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller.ReportError(ex.Message);
         }
     }
 
@@ -644,7 +777,14 @@ public sealed partial class MainWindow : Window
 
     private async void TitleRefreshButton_Click(object sender, RoutedEventArgs e)
     {
-        await _controller.RefreshAsync(force: true);
+        try
+        {
+            await _controller.RefreshAsync(force: true);
+        }
+        catch (Exception ex)
+        {
+            _controller.ReportError(ex.Message);
+        }
     }
 
     private void SearchAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
@@ -656,7 +796,14 @@ public sealed partial class MainWindow : Window
     private async void RefreshAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
         args.Handled = true;
-        await _controller.RefreshAsync(force: true);
+        try
+        {
+            await _controller.RefreshAsync(force: true);
+        }
+        catch (Exception ex)
+        {
+            _controller.ReportError(ex.Message);
+        }
     }
 
     private async void MainWindow_Activated(object sender, WindowActivatedEventArgs args)

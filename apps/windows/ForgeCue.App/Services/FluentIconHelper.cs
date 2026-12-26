@@ -344,10 +344,10 @@ public static partial class FluentIconHelper
     {
         return (state ?? string.Empty).ToLowerInvariant() switch
         {
-            "open" or "reopened" or "success" or "passing" or "resolved" => SemanticSuccess(isDark),
-            "merged" => SemanticMerged(isDark),
-            "failure" or "failed" or "unresolved" => SemanticCritical(isDark),
-            "in_progress" or "merge_queue" or "pending" => SemanticAttention(isDark),
+            "open" or "reopened" or "success" or "passing" or "resolved" or "answered" => SemanticSuccess(isDark),
+            "merged" or "completed" => SemanticMerged(isDark),
+            "failure" or "failed" or "unresolved" or "action_required" or "timed_out" => SemanticCritical(isDark),
+            "in_progress" or "merge_queue" or "pending" or "queued" or "requested" or "waiting" => SemanticAttention(isDark),
             _ => SemanticNeutral(isDark),
         };
     }
@@ -461,8 +461,15 @@ public static partial class FluentIconHelper
     }
 
     /// <summary>
-    /// Strips ephemeral loopback host prefixes (e.g. <c>127.0.0.1/Release Pipeline</c> -&gt; <c>Release Pipeline</c>)
-    /// so local demo containers and self-hosted relays read cleanly across sidebar, inbox, and tray.
+    /// Enables display-only loopback hostname rewriting strictly during <c>--screenshot-demo</c> runs.
+    /// Always <c>false</c> in production so real self-hosted <c>localhost</c>/<c>127.0.0.1</c> services keep their true hostnames.
+    /// </summary>
+    public static bool IsDemoMode { get; set; }
+
+    /// <summary>
+    /// In <c>--screenshot-demo</c> mode, strips ephemeral loopback host prefixes
+    /// (e.g. <c>127.0.0.1/Release Pipeline</c> -&gt; <c>Release Pipeline</c>).
+    /// Outside demo mode, returns the trimmed container name verbatim.
     /// </summary>
     public static string SanitizeContainerDisplayName(string? raw)
     {
@@ -472,6 +479,11 @@ public static partial class FluentIconHelper
         }
 
         string trimmed = raw.Trim();
+        if (!IsDemoMode)
+        {
+            return trimmed;
+        }
+
         string stripped = LoopbackPrefixRegex().Replace(trimmed, string.Empty);
         return string.IsNullOrWhiteSpace(stripped) ? trimmed : stripped;
     }
@@ -484,6 +496,11 @@ public static partial class FluentIconHelper
         }
 
         string h = hostname.Trim();
+        if (!IsDemoMode)
+        {
+            return h;
+        }
+
         if (h.Contains("127.0.0.1", StringComparison.Ordinal) || h.Contains("[::1]", StringComparison.Ordinal))
         {
             return forge.ToLowerInvariant() switch

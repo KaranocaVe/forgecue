@@ -3,6 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    NavigationCacheMode="Required"
     Background="Transparent">
 
     <Grid>
@@ -508,7 +509,7 @@
                             </controls:SettingsExpander.HeaderIcon>
                             <TextBlock
                                 x:Name="AboutVersionText"
-                                Text="Version 0.6.0"
+                                Text="Version 0.5.0"
                                 Style="{StaticResource CaptionTextBlockStyle}"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 IsTextSelectionEnabled="True"

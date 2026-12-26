@@ -1,7 +1,9 @@
+using System.Text;
 using CommunityToolkit.WinUI.Controls;
 using ForgeCue.App.Services;
 using ForgeCue.App.ViewModels;
 using ForgeCue.Core;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
@@ -12,6 +14,12 @@ public sealed partial class SettingsPage : Page
 {
     private AppStateController? _controller;
     private bool _loading;
+    private DispatcherQueueTimer? _volumeDebounceTimer;
+    private byte? _pendingVolume;
+    private string? _lastAppliedLanguage;
+    private string? _lastAccountsSignature;
+    private string? _lastIncludeTokensSignature;
+    private string? _lastExcludeTokensSignature;
 
     public event Action? AddAccountRequested;
 
@@ -29,12 +37,22 @@ public sealed partial class SettingsPage : Page
 
         _controller = controller;
         _controller.StateChanged += OnStateChanged;
-        PopulateAll();
+        PopulateAll(forceRebuild: true);
+    }
+
+    public void UnbindController()
+    {
+        FlushPendingVolume();
+        if (_controller is not null)
+        {
+            _controller.StateChanged -= OnStateChanged;
+            _controller = null;
+        }
     }
 
     public void RefreshLocalizedView()
     {
-        PopulateAll();
+        PopulateAll(forceRebuild: true);
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -49,6 +67,7 @@ public sealed partial class SettingsPage : Page
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
         base.OnNavigatedFrom(e);
+        FlushPendingVolume();
         if (_controller is not null)
         {
             _controller.StateChanged -= OnStateChanged;
@@ -57,7 +76,7 @@ public sealed partial class SettingsPage : Page
 
     private void OnStateChanged()
     {
-        PopulateAll();
+        PopulateAll(forceRebuild: false);
     }
 
     public void SelectTab(string tag)
@@ -251,23 +270,33 @@ public sealed partial class SettingsPage : Page
         }
     }
 
-    private void PopulateAll()
+    private void PopulateAll(bool forceRebuild = false)
     {
         if (_controller is null) return;
         _loading = true;
         try
         {
-            ApplyLocalization();
+            string currentLang = _controller.Loc.ActiveLanguage;
+            bool languageChanged = !string.Equals(_lastAppliedLanguage, currentLang, StringComparison.Ordinal);
+            if (forceRebuild || languageChanged)
+            {
+                ApplyLocalization();
+                _lastAppliedLanguage = currentLang;
+            }
+
             ForgeCueConfigDocument cfg = _controller.Config;
 
             UpdateThemeCardsSelection(cfg.Ui.Theme);
-            SelectComboByTag(LanguageComboBox, cfg.Ui.Language ?? string.Empty);
-            SelectComboByTag(GroupByComboBox, cfg.Ui.GroupBy);
-            SelectComboByTag(OpenLinksComboBox, cfg.Platform.OpenLinks);
-            SelectComboByTag(TrayAppearanceComboBox, cfg.Platform.TrayIconAppearance);
+            SelectComboByTag(LanguageComboBox, cfg.Ui.Language ?? string.Empty, languageChanged);
+            SelectComboByTag(GroupByComboBox, cfg.Ui.GroupBy, languageChanged);
+            SelectComboByTag(OpenLinksComboBox, cfg.Platform.OpenLinks, languageChanged);
+            SelectComboByTag(TrayAppearanceComboBox, cfg.Platform.TrayIconAppearance, languageChanged);
 
             LaunchAtLoginToggle.IsOn = StartupService.IsLaunchAtLoginEnabled();
-            FetchIntervalBox.Value = Math.Clamp(cfg.Settings.FetchIntervalMs / 60_000.0, 1.0, 60.0);
+            if (FetchIntervalBox.FocusState == FocusState.Unfocused)
+            {
+                FetchIntervalBox.Value = Math.Clamp(cfg.Settings.FetchIntervalMs / 60_000.0, 1.0, 60.0);
+            }
 
             FetchAllToggle.IsOn = cfg.Settings.FetchAllNotifications;
             DetailedEnrichmentToggle.IsOn = cfg.Settings.DetailedNotifications;
@@ -282,17 +311,41 @@ public sealed partial class SettingsPage : Page
 
             ShowToastsToggle.IsOn = cfg.Platform.ShowNotifications;
             PlaySoundToggle.IsOn = cfg.Platform.PlaySound;
-            VolumeSlider.Value = cfg.Platform.NotificationVolume;
+            if (_pendingVolume is null)
+            {
+                VolumeSlider.Value = cfg.Platform.NotificationVolume;
+            }
             TrayCountToggle.IsOn = cfg.Platform.ShowNotificationsCountInTray;
             HotKeyEnabledToggle.IsOn = cfg.Platform.KeyboardShortcut;
-            HotKeyTextBox.Text = cfg.Platform.OpenShortcut;
+            if (HotKeyTextBox.FocusState == FocusState.Unfocused &&
+                !string.Equals(HotKeyTextBox.Text, cfg.Platform.OpenShortcut, StringComparison.Ordinal))
+            {
+                HotKeyTextBox.Text = cfg.Platform.OpenShortcut;
+            }
             KeepOnBlurToggle.IsOn = cfg.Platform.KeepWindowOnBlur;
 
             HideBotsToggle.IsOn = cfg.Filters.HideBots;
-            RenderTokenChips(IncludeTokensPanel, cfg.Filters.IncludeSearchTokens, isInclude: true);
-            RenderTokenChips(ExcludeTokensPanel, cfg.Filters.ExcludeSearchTokens, isInclude: false);
 
-            RenderAccountCards();
+            string incSig = $"{currentLang}|{string.Join('\u001F', cfg.Filters.IncludeSearchTokens)}";
+            if (forceRebuild || !string.Equals(incSig, _lastIncludeTokensSignature, StringComparison.Ordinal))
+            {
+                RenderTokenChips(IncludeTokensPanel, cfg.Filters.IncludeSearchTokens, isInclude: true);
+                _lastIncludeTokensSignature = incSig;
+            }
+
+            string excSig = $"{currentLang}|{string.Join('\u001F', cfg.Filters.ExcludeSearchTokens)}";
+            if (forceRebuild || !string.Equals(excSig, _lastExcludeTokensSignature, StringComparison.Ordinal))
+            {
+                RenderTokenChips(ExcludeTokensPanel, cfg.Filters.ExcludeSearchTokens, isInclude: false);
+                _lastExcludeTokensSignature = excSig;
+            }
+
+            string acctSig = BuildAccountsSignature(_controller.Snapshot.Accounts, currentLang);
+            if (forceRebuild || !string.Equals(acctSig, _lastAccountsSignature, StringComparison.Ordinal))
+            {
+                RenderAccountCards();
+                _lastAccountsSignature = acctSig;
+            }
 
             try
             {
@@ -300,13 +353,39 @@ public sealed partial class SettingsPage : Page
             }
             catch
             {
-                ConfigPathText.Text = "(in-memory)";
+                ConfigPathText.Text = _controller.Loc.Get("Settings_ConfigInMemory");
             }
         }
         finally
         {
             _loading = false;
         }
+    }
+
+    private static string BuildAccountsSignature(List<CabiAccount> accounts, string lang)
+    {
+        var sb = new StringBuilder(accounts.Count * 96 + 16);
+        sb.Append(lang).Append('|').Append(accounts.Count);
+        foreach (CabiAccount a in accounts)
+        {
+            sb.Append('\u001E')
+                .Append(a.Id).Append('|')
+                .Append(a.Forge).Append('|')
+                .Append(a.Login).Append('|')
+                .Append(a.Hostname).Append('|')
+                .Append(a.MethodCompact).Append('|')
+                .Append(a.IsPrimary).Append('|')
+                .Append(a.IncludeInBadge).Append('|')
+                .Append(a.NotifyOs).Append('|')
+                .Append(a.MinNotifyUrgency ?? string.Empty).Append('|')
+                .Append(a.ScopeStatus.Applicable).Append('|')
+                .Append(a.ScopeStatus.HasRequired).Append('|')
+                .Append(a.ScopeStatus.HasRecommended).Append('|')
+                .Append(a.ScopeStatus.ExternallyManagedCli).Append('|')
+                .Append(string.Join(',', a.ScopeStatus.MissingRequired)).Append('|')
+                .Append(string.Join(',', a.ScopeStatus.MissingRecommended));
+        }
+        return sb.ToString();
     }
 
     private void UpdateSyncTriageSummary(ForgeCueConfigDocument cfg)
@@ -321,7 +400,7 @@ public sealed partial class SettingsPage : Page
             cfg.Settings.Participating ? onText : offText);
     }
 
-    private static void SelectComboByTag(ComboBox combo, string tag)
+    private static void SelectComboByTag(ComboBox combo, string tag, bool forceRefreshDisplay = false)
     {
         for (int i = 0; i < combo.Items.Count; i++)
         {
@@ -330,6 +409,10 @@ public sealed partial class SettingsPage : Page
             {
                 if (combo.SelectedIndex == i)
                 {
+                    if (!forceRefreshDisplay)
+                    {
+                        return;
+                    }
                     combo.SelectedIndex = -1;
                 }
                 combo.SelectedIndex = i;
@@ -339,8 +422,11 @@ public sealed partial class SettingsPage : Page
 
         if (combo.Items.Count > 0)
         {
-            combo.SelectedIndex = -1;
-            combo.SelectedIndex = 0;
+            if (combo.SelectedIndex != 0 || forceRefreshDisplay)
+            {
+                combo.SelectedIndex = -1;
+                combo.SelectedIndex = 0;
+            }
         }
     }
 
@@ -421,33 +507,9 @@ public sealed partial class SettingsPage : Page
                 IsExpanded = accounts.Count <= 2,
             };
 
-            // Delivery policy: Include in Badge
+            // Create all three delivery policy controls first so every handler reads live sibling state
             var badgeToggle = new ToggleSwitch { IsOn = acct.IncludeInBadge, OnContent = onText, OffContent = offText };
-            badgeToggle.Toggled += async (_, _) =>
-            {
-                if (_loading) return;
-                await SaveDeliveryPolicyAsync(captured.Id, badgeToggle.IsOn, captured.NotifyOs, captured.MinNotifyUrgency);
-            };
-            expander.Items.Add(new SettingsCard
-            {
-                Header = loc.Get("Settings_Account_IncludeBadge"),
-                Content = badgeToggle,
-            });
-
-            // Delivery policy: OS Notifications
             var notifyToggle = new ToggleSwitch { IsOn = acct.NotifyOs, OnContent = onText, OffContent = offText };
-            notifyToggle.Toggled += async (_, _) =>
-            {
-                if (_loading) return;
-                await SaveDeliveryPolicyAsync(captured.Id, captured.IncludeInBadge, notifyToggle.IsOn, captured.MinNotifyUrgency);
-            };
-            expander.Items.Add(new SettingsCard
-            {
-                Header = loc.Get("Settings_Account_ShowNotif"),
-                Content = notifyToggle,
-            });
-
-            // Delivery policy: Minimum Urgency
             var urgencyCombo = new ComboBox { MinWidth = 160 };
             urgencyCombo.Items.Add(new ComboBoxItem { Content = loc.Get("Urgency_Any"), Tag = "" });
             urgencyCombo.Items.Add(new ComboBoxItem { Content = loc.Get("Urgency_LowPlus"), Tag = "low" });
@@ -455,15 +517,62 @@ public sealed partial class SettingsPage : Page
             urgencyCombo.Items.Add(new ComboBoxItem { Content = loc.Get("Urgency_HighPlus"), Tag = "high" });
             urgencyCombo.Items.Add(new ComboBoxItem { Content = loc.Get("Urgency_UrgentOnly"), Tag = "urgent" });
             SelectComboByTag(urgencyCombo, acct.MinNotifyUrgency ?? string.Empty);
-            urgencyCombo.SelectionChanged += async (_, _) =>
+
+            async Task SaveAccountPolicyFromControlsAsync()
             {
                 if (_loading) return;
                 string? minU = (urgencyCombo.SelectedItem as ComboBoxItem)?.Tag as string;
                 await SaveDeliveryPolicyAsync(
                     captured.Id,
-                    captured.IncludeInBadge,
-                    captured.NotifyOs,
+                    badgeToggle.IsOn,
+                    notifyToggle.IsOn,
                     string.IsNullOrWhiteSpace(minU) ? null : minU);
+            }
+
+            badgeToggle.Toggled += async (_, _) =>
+            {
+                try
+                {
+                    await SaveAccountPolicyFromControlsAsync();
+                }
+                catch (Exception ex)
+                {
+                    ShowInfo(InfoBarSeverity.Error, ex.Message);
+                }
+            };
+            expander.Items.Add(new SettingsCard
+            {
+                Header = loc.Get("Settings_Account_IncludeBadge"),
+                Content = badgeToggle,
+            });
+
+            notifyToggle.Toggled += async (_, _) =>
+            {
+                try
+                {
+                    await SaveAccountPolicyFromControlsAsync();
+                }
+                catch (Exception ex)
+                {
+                    ShowInfo(InfoBarSeverity.Error, ex.Message);
+                }
+            };
+            expander.Items.Add(new SettingsCard
+            {
+                Header = loc.Get("Settings_Account_ShowNotif"),
+                Content = notifyToggle,
+            });
+
+            urgencyCombo.SelectionChanged += async (_, _) =>
+            {
+                try
+                {
+                    await SaveAccountPolicyFromControlsAsync();
+                }
+                catch (Exception ex)
+                {
+                    ShowInfo(InfoBarSeverity.Error, ex.Message);
+                }
             };
             expander.Items.Add(new SettingsCard
             {
@@ -479,8 +588,16 @@ public sealed partial class SettingsPage : Page
                 var setPrimaryBtn = new Button { Content = loc.Get("Action_SetPrimary") };
                 setPrimaryBtn.Click += async (_, _) =>
                 {
-                    await _controller.Client.SetPrimaryAccountAsync(captured.Id);
-                    _controller.ReloadFromEngine();
+                    try
+                    {
+                        if (_controller is null) return;
+                        await _controller.Client.SetPrimaryAccountAsync(captured.Id);
+                        _controller.ReloadFromEngine();
+                    }
+                    catch (Exception ex)
+                    {
+                        ShowInfo(InfoBarSeverity.Error, ex.Message);
+                    }
                 };
                 actionPanel.Children.Add(setPrimaryBtn);
             }
@@ -490,6 +607,7 @@ public sealed partial class SettingsPage : Page
             {
                 try
                 {
+                    if (_controller is null) return;
                     await _controller.Client.RefreshAccountMetadataAsync(captured.Id);
                     _controller.ReloadFromEngine();
                     ShowInfo(InfoBarSeverity.Success, loc.Get("Settings_Msg_MetaRefreshed"));
@@ -504,8 +622,16 @@ public sealed partial class SettingsPage : Page
             var resetPolicyBtn = new Button { Content = loc.Get("Action_ResetPolicy") };
             resetPolicyBtn.Click += async (_, _) =>
             {
-                await _controller.Client.ResetAccountDeliveryPolicyAsync(captured.Id);
-                _controller.ReloadFromEngine();
+                try
+                {
+                    if (_controller is null) return;
+                    await _controller.Client.ResetAccountDeliveryPolicyAsync(captured.Id);
+                    _controller.ReloadFromEngine();
+                }
+                catch (Exception ex)
+                {
+                    ShowInfo(InfoBarSeverity.Error, ex.Message);
+                }
             };
             actionPanel.Children.Add(resetPolicyBtn);
 
@@ -533,8 +659,16 @@ public sealed partial class SettingsPage : Page
             var removeBtn = new Button { Content = loc.Get("Action_Remove") };
             removeBtn.Click += async (_, _) =>
             {
-                await _controller.Client.RemoveAccountAsync(captured.Id);
-                _controller.ReloadFromEngine();
+                try
+                {
+                    if (_controller is null) return;
+                    await _controller.Client.RemoveAccountAsync(captured.Id);
+                    _controller.ReloadFromEngine();
+                }
+                catch (Exception ex)
+                {
+                    ShowInfo(InfoBarSeverity.Error, ex.Message);
+                }
             };
             actionPanel.Children.Add(removeBtn);
 
@@ -572,18 +706,38 @@ public sealed partial class SettingsPage : Page
         }
     }
 
-    private void SaveCurrentConfig(Action<ForgeCueConfigDocument> mutate)
+    private bool SaveCurrentConfig(Action<ForgeCueConfigDocument> mutate)
     {
-        if (_controller is null || _loading) return;
+        if (_controller is null || _loading) return false;
         try
         {
             ForgeCueConfigDocument cfg = _controller.Client.GetConfig();
             mutate(cfg);
             _controller.SaveConfig(cfg);
+            return true;
         }
         catch (Exception ex)
         {
             ShowInfo(InfoBarSeverity.Error, ex.Message);
+            return false;
+        }
+    }
+
+    private void FlushPendingVolume()
+    {
+        if (_volumeDebounceTimer is not null)
+        {
+            _volumeDebounceTimer.Stop();
+        }
+
+        if (_pendingVolume is byte pending && _controller is not null)
+        {
+            _pendingVolume = null;
+            SaveCurrentConfig(cfg => cfg.Platform.NotificationVolume = pending);
+        }
+        else
+        {
+            _pendingVolume = null;
         }
     }
 
@@ -669,8 +823,21 @@ public sealed partial class SettingsPage : Page
 
     private void LaunchAtLoginToggle_Toggled(object sender, RoutedEventArgs e)
     {
-        if (_loading) return;
-        StartupService.SetLaunchAtLogin(LaunchAtLoginToggle.IsOn);
+        if (_loading || _controller is null) return;
+        bool desired = LaunchAtLoginToggle.IsOn;
+        if (!StartupService.SetLaunchAtLogin(desired))
+        {
+            _loading = true;
+            try
+            {
+                LaunchAtLoginToggle.IsOn = !desired;
+            }
+            finally
+            {
+                _loading = false;
+            }
+            ShowInfo(InfoBarSeverity.Error, _controller.Loc.Get("Settings_Msg_StartupFailed"));
+        }
     }
 
     private void GeneralToggle_Toggled(object sender, RoutedEventArgs e)
@@ -691,8 +858,8 @@ public sealed partial class SettingsPage : Page
 
     private void PlatformToggle_Toggled(object sender, RoutedEventArgs e)
     {
-        if (_loading) return;
-        SaveCurrentConfig(cfg =>
+        if (_loading || _controller is null) return;
+        bool saved = SaveCurrentConfig(cfg =>
         {
             cfg.Platform.ShowNotifications = ShowToastsToggle.IsOn;
             cfg.Platform.PlaySound = PlaySoundToggle.IsOn;
@@ -700,6 +867,13 @@ public sealed partial class SettingsPage : Page
             cfg.Platform.KeyboardShortcut = HotKeyEnabledToggle.IsOn;
             cfg.Platform.KeepWindowOnBlur = KeepOnBlurToggle.IsOn;
         });
+
+        if (saved && HotKeyEnabledToggle.IsOn && !_controller.LastHotKeyRegistrationSucceeded)
+        {
+            ShowInfo(
+                InfoBarSeverity.Warning,
+                _controller.Loc.Format("Settings_Msg_HotKeyRegisterFailed", _controller.Config.Platform.OpenShortcut));
+        }
     }
 
     private void PlatformSetting_Changed(object sender, SelectionChangedEventArgs e)
@@ -716,16 +890,42 @@ public sealed partial class SettingsPage : Page
 
     private void VolumeSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
     {
-        if (_loading) return;
-        byte vol = (byte)Math.Clamp((int)Math.Round(e.NewValue), 0, 100);
-        SaveCurrentConfig(cfg => cfg.Platform.NotificationVolume = vol);
+        if (_loading || _controller is null) return;
+        _pendingVolume = (byte)Math.Clamp((int)Math.Round(e.NewValue), 0, 100);
+
+        if (_volumeDebounceTimer is null)
+        {
+            _volumeDebounceTimer = DispatcherQueue.CreateTimer();
+            _volumeDebounceTimer.Interval = TimeSpan.FromMilliseconds(250);
+            _volumeDebounceTimer.IsRepeating = false;
+            _volumeDebounceTimer.Tick += (_, _) => FlushPendingVolume();
+        }
+
+        _volumeDebounceTimer.Stop();
+        _volumeDebounceTimer.Start();
     }
 
     private void ApplyHotKey_Click(object sender, RoutedEventArgs e)
     {
         if (_controller is null) return;
         string raw = HotKeyTextBox.Text.Trim();
-        SaveCurrentConfig(cfg => cfg.Platform.OpenShortcut = raw);
+        if (!PowerAndNetworkService.IsValidAccelerator(raw))
+        {
+            ShowInfo(InfoBarSeverity.Error, _controller.Loc.Get("Settings_Msg_HotKeyInvalid"));
+            return;
+        }
+
+        if (!SaveCurrentConfig(cfg => cfg.Platform.OpenShortcut = raw))
+        {
+            return;
+        }
+
+        if (HotKeyEnabledToggle.IsOn && !_controller.LastHotKeyRegistrationSucceeded)
+        {
+            ShowInfo(InfoBarSeverity.Warning, _controller.Loc.Format("Settings_Msg_HotKeyRegisterFailed", raw));
+            return;
+        }
+
         ShowInfo(InfoBarSeverity.Success, _controller.Loc.Format("Settings_Msg_HotKeyUpdated", raw));
     }
 
@@ -754,7 +954,7 @@ public sealed partial class SettingsPage : Page
         try
         {
             string canonical = _controller.Client.ValidateSearchToken(raw);
-            SaveCurrentConfig(cfg =>
+            bool saved = SaveCurrentConfig(cfg =>
             {
                 List<string> list = isInclude ? cfg.Filters.IncludeSearchTokens : cfg.Filters.ExcludeSearchTokens;
                 if (!list.Contains(canonical, StringComparer.OrdinalIgnoreCase))
@@ -762,6 +962,7 @@ public sealed partial class SettingsPage : Page
                     list.Add(canonical);
                 }
             });
+            if (!saved) return;
             input.Text = string.Empty;
             PopulateAll();
             ShowInfo(InfoBarSeverity.Success, _controller.Loc.Format("Settings_Msg_TokenAdded", canonical));
@@ -770,16 +971,22 @@ public sealed partial class SettingsPage : Page
         {
             ShowInfo(InfoBarSeverity.Error, ex.Message);
         }
+        catch (Exception ex)
+        {
+            ShowInfo(InfoBarSeverity.Error, ex.Message);
+        }
     }
 
     private void RemoveToken(string token, bool isInclude)
     {
-        SaveCurrentConfig(cfg =>
+        if (SaveCurrentConfig(cfg =>
         {
             List<string> list = isInclude ? cfg.Filters.IncludeSearchTokens : cfg.Filters.ExcludeSearchTokens;
             list.RemoveAll(t => string.Equals(t, token, StringComparison.OrdinalIgnoreCase));
-        });
-        PopulateAll();
+        }))
+        {
+            PopulateAll();
+        }
     }
 
     private void AccountsAddButton_Click(object sender, RoutedEventArgs e)
@@ -790,9 +997,17 @@ public sealed partial class SettingsPage : Page
     private void ReloadConfig_Click(object sender, RoutedEventArgs e)
     {
         if (_controller is null) return;
-        _controller.Client.ReloadConfig();
-        _controller.ReloadFromEngine();
-        ShowInfo(InfoBarSeverity.Success, _controller.Loc.Get("Settings_Msg_ConfigReloaded"));
+        try
+        {
+            _controller.Client.ReloadConfig();
+            _controller.ReloadFromEngine();
+            PopulateAll(forceRebuild: true);
+            ShowInfo(InfoBarSeverity.Success, _controller.Loc.Get("Settings_Msg_ConfigReloaded"));
+        }
+        catch (Exception ex)
+        {
+            ShowInfo(InfoBarSeverity.Error, ex.Message);
+        }
     }
 
     private void RunConfigCheck_Click(object sender, RoutedEventArgs e)
@@ -829,6 +1044,7 @@ public sealed partial class SettingsPage : Page
         {
             List<string> warnings = _controller.Client.ImportGitifyConfig(path);
             _controller.ReloadFromEngine();
+            PopulateAll(forceRebuild: true);
             string summary = warnings.Count == 0
                 ? _controller.Loc.Get("Settings_Msg_GitifyImported")
                 : _controller.Loc.Format("Settings_Msg_GitifyImportedNotes", string.Join("; ", warnings));
@@ -843,40 +1059,63 @@ public sealed partial class SettingsPage : Page
     private void ResetSettings_Click(object sender, RoutedEventArgs e)
     {
         if (_controller is null) return;
-        _controller.Client.ResetSettings();
-        _controller.ReloadFromEngine();
-        ShowInfo(InfoBarSeverity.Success, _controller.Loc.Get("Settings_Msg_SettingsReset"));
+        try
+        {
+            _controller.Client.ResetSettings();
+            _controller.ReloadFromEngine();
+            PopulateAll(forceRebuild: true);
+            ShowInfo(InfoBarSeverity.Success, _controller.Loc.Get("Settings_Msg_SettingsReset"));
+        }
+        catch (Exception ex)
+        {
+            ShowInfo(InfoBarSeverity.Error, ex.Message);
+        }
     }
 
     private void ResetConfigFile_Click(object sender, RoutedEventArgs e)
     {
         if (_controller is null) return;
-        _controller.Client.ResetConfigFile();
-        _controller.ReloadFromEngine();
-        ShowInfo(InfoBarSeverity.Success, _controller.Loc.Get("Settings_Msg_ConfigReset"));
+        try
+        {
+            _controller.Client.ResetConfigFile();
+            _controller.ReloadFromEngine();
+            PopulateAll(forceRebuild: true);
+            ShowInfo(InfoBarSeverity.Success, _controller.Loc.Get("Settings_Msg_ConfigReset"));
+        }
+        catch (Exception ex)
+        {
+            ShowInfo(InfoBarSeverity.Error, ex.Message);
+        }
     }
 
     private async void FullReset_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is null) return;
-
-        var dialog = new ContentDialog
+        if (_controller is null || XamlRoot is null) return;
+        try
         {
-            XamlRoot = XamlRoot,
-            RequestedTheme = ActualTheme,
-            Title = _controller.Loc.Get("Confirm_FullResetTitle"),
-            Content = _controller.Loc.Get("Confirm_FullResetBody"),
-            PrimaryButtonText = _controller.Loc.Get("Action_FullResetConfirm"),
-            CloseButtonText = _controller.Loc.Get("Action_Cancel"),
-            DefaultButton = ContentDialogButton.Close,
-        };
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme,
+                Title = _controller.Loc.Get("Confirm_FullResetTitle"),
+                Content = _controller.Loc.Get("Confirm_FullResetBody"),
+                PrimaryButtonText = _controller.Loc.Get("Action_FullResetConfirm"),
+                CloseButtonText = _controller.Loc.Get("Action_Cancel"),
+                DefaultButton = ContentDialogButton.Close,
+            };
 
-        ContentDialogResult res = await dialog.ShowAsync();
-        if (res == ContentDialogResult.Primary)
+            ContentDialogResult? res = await _controller.TryShowContentDialogAsync(dialog);
+            if (res == ContentDialogResult.Primary)
+            {
+                await _controller.Client.FullResetAsync();
+                _controller.ReloadFromEngine();
+                PopulateAll(forceRebuild: true);
+                ShowInfo(InfoBarSeverity.Informational, _controller.Loc.Get("Settings_Msg_FullResetDone"));
+            }
+        }
+        catch (Exception ex)
         {
-            await _controller.Client.FullResetAsync();
-            _controller.ReloadFromEngine();
-            ShowInfo(InfoBarSeverity.Informational, _controller.Loc.Get("Settings_Msg_FullResetDone"));
+            ShowInfo(InfoBarSeverity.Error, ex.Message);
         }
     }
 }

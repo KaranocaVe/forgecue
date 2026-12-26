@@ -17,24 +17,79 @@ public interface IForgeCueEventObserver
 /// <summary>
 /// Owned native handle for an active GitHub OAuth Device Flow session.
 /// The RFC 8628 <c>device_code</c> remains exclusively inside Rust memory.
+/// Thread-safe active-use refcounting defers <c>forgecue_device_flow_session_free</c>
+/// until all in-flight native calls and async polls complete.
 /// </summary>
 public sealed class ForgeCueDeviceFlowSession : IDisposable
 {
+    private readonly object _gate = new();
+    private readonly Action<nint> _freeNative;
     private nint _handle;
+    private int _activeUses;
+    private bool _disposeRequested;
 
     public CabiDeviceFlowInfo Info { get; private set; }
 
     internal ForgeCueDeviceFlowSession(nint handle, CabiDeviceFlowInfo info)
+        : this(handle, info, static h => NativeMethods.forgecue_device_flow_session_free(h))
+    {
+    }
+
+    internal ForgeCueDeviceFlowSession(nint handle, CabiDeviceFlowInfo info, Action<nint> freeNative)
     {
         _handle = handle;
         Info = info;
+        _freeNative = freeNative;
     }
 
-    internal nint DangerousGetHandle()
+    internal sealed class Lease : IDisposable
     {
-        nint h = Volatile.Read(ref _handle);
-        ObjectDisposedException.ThrowIf(h == 0, this);
-        return h;
+        private ForgeCueDeviceFlowSession? _owner;
+        public nint Handle { get; }
+
+        internal Lease(ForgeCueDeviceFlowSession owner, nint handle)
+        {
+            _owner = owner;
+            Handle = handle;
+        }
+
+        public void Dispose()
+        {
+            Interlocked.Exchange(ref _owner, null)?.ReleaseLease();
+        }
+    }
+
+    internal Lease AcquireLease()
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposeRequested || _handle == 0, this);
+            _activeUses++;
+            return new Lease(this, _handle);
+        }
+    }
+
+    private void ReleaseLease()
+    {
+        nint toFree = 0;
+        lock (_gate)
+        {
+            if (_activeUses > 0)
+            {
+                _activeUses--;
+            }
+
+            if (_disposeRequested && _activeUses == 0 && _handle != 0)
+            {
+                toFree = _handle;
+                _handle = 0;
+            }
+        }
+
+        if (toFree != 0)
+        {
+            _freeNative(toFree);
+        }
     }
 
     /// <summary>
@@ -42,18 +97,28 @@ public sealed class ForgeCueDeviceFlowSession : IDisposable
     /// </summary>
     public CabiDeviceFlowInfo RefreshInfo()
     {
-        nint h = DangerousGetHandle();
-        ForgeCueJsonResult res = NativeMethods.forgecue_device_flow_session_info(h);
+        using Lease lease = AcquireLease();
+        ForgeCueJsonResult res = NativeMethods.forgecue_device_flow_session_info(lease.Handle);
         Info = ForgeCueClient.ConsumeJsonResult<CabiDeviceFlowInfo>(res);
         return Info;
     }
 
     public void Dispose()
     {
-        nint h = Interlocked.Exchange(ref _handle, 0);
-        if (h != 0)
+        nint toFree = 0;
+        lock (_gate)
         {
-            NativeMethods.forgecue_device_flow_session_free(h);
+            _disposeRequested = true;
+            if (_activeUses == 0 && _handle != 0)
+            {
+                toFree = _handle;
+                _handle = 0;
+            }
+        }
+
+        if (toFree != 0)
+        {
+            _freeNative(toFree);
         }
     }
 }
@@ -180,6 +245,7 @@ internal sealed class SubscriptionCallbackContext
 /// </summary>
 public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
 {
+    private readonly ReaderWriterLockSlim _engineLock = new(LockRecursionPolicy.NoRecursion);
     private nint _engine;
     private int _disposed;
 
@@ -225,19 +291,52 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
         _engine = engine;
     }
 
-    private nint RequireEngine()
+    private T WithEngineReadLock<T>(Func<nint, T> action)
     {
-        nint h = Volatile.Read(ref _engine);
-        ObjectDisposedException.ThrowIf(h == 0, this);
-        return h;
+        _engineLock.EnterReadLock();
+        try
+        {
+            nint engine = _engine;
+            ObjectDisposedException.ThrowIf(engine == 0, this);
+            return action(engine);
+        }
+        finally
+        {
+            _engineLock.ExitReadLock();
+        }
+    }
+
+    private void TryWithEngineReadLock(Action<nint> action)
+    {
+        _engineLock.EnterReadLock();
+        try
+        {
+            nint engine = _engine;
+            if (engine != 0)
+            {
+                action(engine);
+            }
+        }
+        finally
+        {
+            _engineLock.ExitReadLock();
+        }
     }
 
     public bool IsRunning
     {
         get
         {
-            nint h = Volatile.Read(ref _engine);
-            return h != 0 && NativeMethods.forgecue_engine_is_running(h) != 0;
+            _engineLock.EnterReadLock();
+            try
+            {
+                nint engine = _engine;
+                return engine != 0 && NativeMethods.forgecue_engine_is_running(engine) != 0;
+            }
+            finally
+            {
+                _engineLock.ExitReadLock();
+            }
         }
     }
 
@@ -245,24 +344,40 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
 
     public Task StartAsync()
     {
-        nint engine = RequireEngine();
         unsafe
         {
-            return InvokeVoidAsync((cb, ud) => NativeMethods.forgecue_engine_start(engine, cb, ud));
+            return InvokeVoidAsync((engine, cb, ud) => NativeMethods.forgecue_engine_start(engine, cb, ud));
         }
     }
 
     public Task ShutdownAsync()
     {
-        nint engine = RequireEngine();
-        return InvokeShutdownRaw(engine);
-    }
-
-    private static Task InvokeShutdownRaw(nint engine)
-    {
         unsafe
         {
-            return InvokeVoidAsync((cb, ud) => NativeMethods.forgecue_engine_shutdown(engine, cb, ud));
+            return InvokeVoidAsync((engine, cb, ud) => NativeMethods.forgecue_engine_shutdown(engine, cb, ud));
+        }
+    }
+
+    private static unsafe Task InvokeShutdownLocked(nint engine)
+    {
+        var completion = new AsyncVoidCompletion();
+        GCHandle gcHandle = GCHandle.Alloc(completion);
+        try
+        {
+            NativeMethods.forgecue_engine_shutdown(
+                engine,
+                &NativeMethods.AsyncJsonCallbackTrampoline,
+                GCHandle.ToIntPtr(gcHandle));
+            gcHandle = default;
+            return completion.Task;
+        }
+        catch
+        {
+            if (gcHandle.IsAllocated)
+            {
+                gcHandle.Free();
+            }
+            throw;
         }
     }
 
@@ -295,23 +410,47 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
         Action<ulong>? onResync = null,
         Action? onDropped = null)
     {
-        nint engine = RequireEngine();
         var ctx = new SubscriptionCallbackContext(onEvent, onProgress, onResync, onDropped);
         GCHandle gcHandle = GCHandle.Alloc(ctx);
         nint userData = GCHandle.ToIntPtr(gcHandle);
 
-        nint sub;
-        nint errorPtr;
-        unsafe
+        nint sub = 0;
+        nint errorPtr = 0;
+        try
         {
-            sub = NativeMethods.forgecue_engine_subscribe(
-                engine,
-                &NativeMethods.SubscriptionEventTrampoline,
-                &NativeMethods.SubscriptionProgressTrampoline,
-                &NativeMethods.SubscriptionResyncTrampoline,
-                &NativeMethods.SubscriptionDropTrampoline,
-                userData,
-                out errorPtr);
+            _engineLock.EnterReadLock();
+            try
+            {
+                nint engine = _engine;
+                ObjectDisposedException.ThrowIf(engine == 0, this);
+                unsafe
+                {
+                    sub = NativeMethods.forgecue_engine_subscribe(
+                        engine,
+                        &NativeMethods.SubscriptionEventTrampoline,
+                        &NativeMethods.SubscriptionProgressTrampoline,
+                        &NativeMethods.SubscriptionResyncTrampoline,
+                        &NativeMethods.SubscriptionDropTrampoline,
+                        userData,
+                        out errorPtr);
+                }
+            }
+            finally
+            {
+                _engineLock.ExitReadLock();
+            }
+        }
+        catch
+        {
+            if (gcHandle.IsAllocated)
+            {
+                gcHandle.Free();
+            }
+            if (errorPtr != 0)
+            {
+                NativeMethods.forgecue_string_free(errorPtr);
+            }
+            throw;
         }
 
         if (sub == 0)
@@ -345,38 +484,26 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
 
     public void NotifySystemSleep()
     {
-        nint engine = Volatile.Read(ref _engine);
-        if (engine != 0)
-        {
-            NativeMethods.forgecue_engine_notify_system_sleep(engine);
-        }
+        TryWithEngineReadLock(static engine => NativeMethods.forgecue_engine_notify_system_sleep(engine));
     }
 
     public void NotifySystemWake()
     {
-        nint engine = Volatile.Read(ref _engine);
-        if (engine != 0)
-        {
-            NativeMethods.forgecue_engine_notify_system_wake(engine);
-        }
+        TryWithEngineReadLock(static engine => NativeMethods.forgecue_engine_notify_system_wake(engine));
     }
 
     public void NotifyNetworkChange(bool online)
     {
-        nint engine = Volatile.Read(ref _engine);
-        if (engine != 0)
-        {
-            NativeMethods.forgecue_engine_notify_network_change(engine, online ? 1 : 0);
-        }
+        int flag = online ? 1 : 0;
+        TryWithEngineReadLock(engine => NativeMethods.forgecue_engine_notify_network_change(engine, flag));
     }
 
     public Task<bool> NotifyWindowFocusedAsync()
     {
-        nint engine = RequireEngine();
         unsafe
         {
             return InvokeJsonAsync<bool>(
-                (cb, ud) => NativeMethods.forgecue_engine_notify_window_focused(engine, cb, ud));
+                (engine, cb, ud) => NativeMethods.forgecue_engine_notify_window_focused(engine, cb, ud));
         }
     }
 
@@ -384,73 +511,73 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
 
     public CabiStateSnapshot GetSnapshot()
     {
-        nint engine = RequireEngine();
-        return ConsumeJsonResult<CabiStateSnapshot>(NativeMethods.forgecue_engine_snapshot(engine));
+        return WithEngineReadLock(static engine =>
+            ConsumeJsonResult<CabiStateSnapshot>(NativeMethods.forgecue_engine_snapshot(engine)));
     }
 
     public List<CabiProviderDescriptor> ListProviders()
     {
-        nint engine = RequireEngine();
-        return ConsumeJsonResult<List<CabiProviderDescriptor>>(
-            NativeMethods.forgecue_engine_list_providers(engine));
+        return WithEngineReadLock(static engine =>
+            ConsumeJsonResult<List<CabiProviderDescriptor>>(
+                NativeMethods.forgecue_engine_list_providers(engine)));
     }
 
     public List<CabiAccount> ListAccounts()
     {
-        nint engine = RequireEngine();
-        return ConsumeJsonResult<List<CabiAccount>>(
-            NativeMethods.forgecue_engine_list_accounts(engine));
+        return WithEngineReadLock(static engine =>
+            ConsumeJsonResult<List<CabiAccount>>(
+                NativeMethods.forgecue_engine_list_accounts(engine)));
     }
 
     public CabiAccountWebUrls GetAccountWebUrls(string accountId)
     {
-        nint engine = RequireEngine();
-        return ConsumeJsonResult<CabiAccountWebUrls>(
-            NativeMethods.forgecue_engine_account_web_urls(engine, accountId));
+        return WithEngineReadLock(engine =>
+            ConsumeJsonResult<CabiAccountWebUrls>(
+                NativeMethods.forgecue_engine_account_web_urls(engine, accountId)));
     }
 
     public List<CabiNotification> QueryNotifications(CabiQueryParams? query = null)
     {
-        nint engine = RequireEngine();
         string? json = query is null ? null : JsonSerializer.Serialize(query, ForgeCueJson.WriteOptions);
-        return ConsumeJsonResult<List<CabiNotification>>(
-            NativeMethods.forgecue_engine_query_notifications(engine, json));
+        return WithEngineReadLock(engine =>
+            ConsumeJsonResult<List<CabiNotification>>(
+                NativeMethods.forgecue_engine_query_notifications(engine, json)));
     }
 
     public List<CabiRepositoryGroup> QueryGroupedNotifications(CabiQueryParams? query = null)
     {
-        nint engine = RequireEngine();
         string? json = query is null ? null : JsonSerializer.Serialize(query, ForgeCueJson.WriteOptions);
-        return ConsumeJsonResult<List<CabiRepositoryGroup>>(
-            NativeMethods.forgecue_engine_query_grouped_notifications(engine, json));
+        return WithEngineReadLock(engine =>
+            ConsumeJsonResult<List<CabiRepositoryGroup>>(
+                NativeMethods.forgecue_engine_query_grouped_notifications(engine, json)));
     }
 
     public List<CabiNotificationGroup> QueryGroups(CabiQueryParams? query = null)
     {
-        nint engine = RequireEngine();
         string? json = query is null ? null : JsonSerializer.Serialize(query, ForgeCueJson.WriteOptions);
-        return ConsumeJsonResult<List<CabiNotificationGroup>>(
-            NativeMethods.forgecue_engine_query_groups(engine, json));
+        return WithEngineReadLock(engine =>
+            ConsumeJsonResult<List<CabiNotificationGroup>>(
+                NativeMethods.forgecue_engine_query_groups(engine, json)));
     }
 
     public List<CabiContainerSummary> GetContainerSummaries()
     {
-        nint engine = RequireEngine();
-        return ConsumeJsonResult<List<CabiContainerSummary>>(
-            NativeMethods.forgecue_engine_container_summaries(engine));
+        return WithEngineReadLock(static engine =>
+            ConsumeJsonResult<List<CabiContainerSummary>>(
+                NativeMethods.forgecue_engine_container_summaries(engine)));
     }
 
     public CabiFacetCounts GetFacetCounts()
     {
-        nint engine = RequireEngine();
-        return ConsumeJsonResult<CabiFacetCounts>(
-            NativeMethods.forgecue_engine_facet_counts(engine));
+        return WithEngineReadLock(static engine =>
+            ConsumeJsonResult<CabiFacetCounts>(
+                NativeMethods.forgecue_engine_facet_counts(engine)));
     }
 
     public string GetConfigJson()
     {
-        nint engine = RequireEngine();
-        return ConsumeRawJsonResult(NativeMethods.forgecue_engine_get_config(engine));
+        return WithEngineReadLock(static engine =>
+            ConsumeRawJsonResult(NativeMethods.forgecue_engine_get_config(engine)));
     }
 
     public ForgeCueConfigDocument GetConfig()
@@ -462,8 +589,8 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
 
     public string UpdateConfigJson(string configJson)
     {
-        nint engine = RequireEngine();
-        return ConsumeRawJsonResult(NativeMethods.forgecue_engine_update_config(engine, configJson));
+        return WithEngineReadLock(engine =>
+            ConsumeRawJsonResult(NativeMethods.forgecue_engine_update_config(engine, configJson)));
     }
 
     public ForgeCueConfigDocument UpdateConfig(ForgeCueConfigDocument config)
@@ -476,8 +603,8 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
 
     public string ReloadConfigJson()
     {
-        nint engine = RequireEngine();
-        return ConsumeRawJsonResult(NativeMethods.forgecue_engine_reload_config(engine));
+        return WithEngineReadLock(static engine =>
+            ConsumeRawJsonResult(NativeMethods.forgecue_engine_reload_config(engine)));
     }
 
     public ForgeCueConfigDocument ReloadConfig()
@@ -489,47 +616,47 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
 
     public string GetConfigPath()
     {
-        nint engine = RequireEngine();
-        return ConsumeJsonResult<string>(NativeMethods.forgecue_engine_config_path(engine));
+        return WithEngineReadLock(static engine =>
+            ConsumeJsonResult<string>(NativeMethods.forgecue_engine_config_path(engine)));
     }
 
     public CabiConfigCheckReport CheckConfigStrict()
     {
-        nint engine = RequireEngine();
-        return ConsumeJsonResult<CabiConfigCheckReport>(NativeMethods.forgecue_engine_config_check(engine));
+        return WithEngineReadLock(static engine =>
+            ConsumeJsonResult<CabiConfigCheckReport>(NativeMethods.forgecue_engine_config_check(engine)));
     }
 
     public List<string> GetLocalAccountFilters()
     {
-        nint engine = RequireEngine();
-        return ConsumeJsonResult<List<string>>(
-            NativeMethods.forgecue_engine_local_account_filters(engine));
+        return WithEngineReadLock(static engine =>
+            ConsumeJsonResult<List<string>>(
+                NativeMethods.forgecue_engine_local_account_filters(engine)));
     }
 
     public string ValidateSearchToken(string rawToken)
     {
-        nint engine = RequireEngine();
-        return ConsumeJsonResult<string>(
-            NativeMethods.forgecue_engine_validate_search_token(engine, rawToken));
+        return WithEngineReadLock(engine =>
+            ConsumeJsonResult<string>(
+                NativeMethods.forgecue_engine_validate_search_token(engine, rawToken)));
     }
 
     public List<string> ImportGitifyConfig(string path)
     {
-        nint engine = RequireEngine();
-        return ConsumeJsonResult<List<string>>(
-            NativeMethods.forgecue_engine_import_gitify_config(engine, path));
+        return WithEngineReadLock(engine =>
+            ConsumeJsonResult<List<string>>(
+                NativeMethods.forgecue_engine_import_gitify_config(engine, path)));
     }
 
     public void ResetSettings()
     {
-        nint engine = RequireEngine();
-        ConsumeRawJsonResult(NativeMethods.forgecue_engine_reset_settings(engine));
+        WithEngineReadLock(static engine =>
+            ConsumeRawJsonResult(NativeMethods.forgecue_engine_reset_settings(engine)));
     }
 
     public void ResetConfigFile()
     {
-        nint engine = RequireEngine();
-        ConsumeRawJsonResult(NativeMethods.forgecue_engine_reset_config_file(engine));
+        WithEngineReadLock(static engine =>
+            ConsumeRawJsonResult(NativeMethods.forgecue_engine_reset_config_file(engine)));
     }
 
     /* ---- Asynchronous Accounts & Authentication ---- */
@@ -538,12 +665,11 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
         AddAccountPatRequest request,
         CancellationToken cancellationToken = default)
     {
-        nint engine = RequireEngine();
         string json = JsonSerializer.Serialize(request, ForgeCueJson.WriteOptions);
         unsafe
         {
             return InvokeJsonAsync<CabiAccount>(
-                (cancel, cb, ud) => NativeMethods.forgecue_engine_add_account_pat(engine, json, cancel, cb, ud),
+                (engine, cancel, cb, ud) => NativeMethods.forgecue_engine_add_account_pat(engine, json, cancel, cb, ud),
                 cancellationToken);
         }
     }
@@ -552,12 +678,11 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
         AddAccountPublicRequest request,
         CancellationToken cancellationToken = default)
     {
-        nint engine = RequireEngine();
         string json = JsonSerializer.Serialize(request, ForgeCueJson.WriteOptions);
         unsafe
         {
             return InvokeJsonAsync<CabiAccount>(
-                (cancel, cb, ud) => NativeMethods.forgecue_engine_add_account_public(engine, json, cancel, cb, ud),
+                (engine, cancel, cb, ud) => NativeMethods.forgecue_engine_add_account_public(engine, json, cancel, cb, ud),
                 cancellationToken);
         }
     }
@@ -566,30 +691,50 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
         StartDeviceFlowRequest request,
         CancellationToken cancellationToken = default)
     {
-        nint engine = RequireEngine();
         string json = JsonSerializer.Serialize(request, ForgeCueJson.WriteOptions);
-        var cancelBridge = new CancelTokenBridge(cancellationToken);
-        Task<ForgeCueDeviceFlowSession> task = StartDeviceFlowCore(engine, json, cancelBridge.Handle);
-        return AwaitWithDisposeAsync(task, cancelBridge);
-    }
+        CancelTokenBridge? cancelBridge = null;
+        GCHandle gcHandle = default;
+        try
+        {
+            cancelBridge = new CancelTokenBridge(cancellationToken);
+            var completion = new DeviceFlowStartCompletion(cancellationToken);
+            gcHandle = GCHandle.Alloc(completion);
+            nint userData = GCHandle.ToIntPtr(gcHandle);
 
-    private static unsafe Task<ForgeCueDeviceFlowSession> StartDeviceFlowCore(
-        nint engine,
-        string json,
-        nint cancelHandle)
-    {
-        var completion = new DeviceFlowStartCompletion();
-        GCHandle gcHandle = GCHandle.Alloc(completion);
-        nint userData = GCHandle.ToIntPtr(gcHandle);
+            _engineLock.EnterReadLock();
+            try
+            {
+                nint engine = _engine;
+                ObjectDisposedException.ThrowIf(engine == 0, this);
+                unsafe
+                {
+                    NativeMethods.forgecue_engine_start_github_device_flow(
+                        engine,
+                        json,
+                        cancelBridge.Handle,
+                        &NativeMethods.DeviceFlowStartCallbackTrampoline,
+                        userData);
+                }
+            }
+            finally
+            {
+                _engineLock.ExitReadLock();
+            }
 
-        NativeMethods.forgecue_engine_start_github_device_flow(
-            engine,
-            json,
-            cancelHandle,
-            &NativeMethods.DeviceFlowStartCallbackTrampoline,
-            userData);
-
-        return completion.Task;
+            CancelTokenBridge ownedBridge = cancelBridge;
+            cancelBridge = null;
+            gcHandle = default;
+            return AwaitWithDisposeAsync(completion.Task, ownedBridge);
+        }
+        catch
+        {
+            if (gcHandle.IsAllocated)
+            {
+                gcHandle.Free();
+            }
+            cancelBridge?.Dispose();
+            throw;
+        }
     }
 
     public Task<CabiDeviceFlowPollResult> PollGitHubDeviceFlowAsync(
@@ -597,14 +742,56 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
         bool isCustomApp = false,
         CancellationToken cancellationToken = default)
     {
-        nint engine = RequireEngine();
-        nint sessionHandle = session.DangerousGetHandle();
-        unsafe
+        ArgumentNullException.ThrowIfNull(session);
+
+        ForgeCueDeviceFlowSession.Lease? sessionLease = null;
+        CancelTokenBridge? cancelBridge = null;
+        GCHandle gcHandle = default;
+        try
         {
-            return InvokeJsonAsync<CabiDeviceFlowPollResult>(
-                (cancel, cb, ud) => NativeMethods.forgecue_engine_poll_github_device_flow(
-                    engine, sessionHandle, isCustomApp ? 1 : 0, cancel, cb, ud),
-                cancellationToken);
+            sessionLease = session.AcquireLease();
+            cancelBridge = new CancelTokenBridge(cancellationToken);
+            var completion = new AsyncJsonCompletion<CabiDeviceFlowPollResult>(cancellationToken);
+            gcHandle = GCHandle.Alloc(completion);
+            nint userData = GCHandle.ToIntPtr(gcHandle);
+
+            _engineLock.EnterReadLock();
+            try
+            {
+                nint engine = _engine;
+                ObjectDisposedException.ThrowIf(engine == 0, this);
+                unsafe
+                {
+                    NativeMethods.forgecue_engine_poll_github_device_flow(
+                        engine,
+                        sessionLease.Handle,
+                        isCustomApp ? 1 : 0,
+                        cancelBridge.Handle,
+                        &NativeMethods.AsyncJsonCallbackTrampoline,
+                        userData);
+                }
+            }
+            finally
+            {
+                _engineLock.ExitReadLock();
+            }
+
+            CancelTokenBridge ownedBridge = cancelBridge;
+            ForgeCueDeviceFlowSession.Lease ownedLease = sessionLease;
+            cancelBridge = null;
+            sessionLease = null;
+            gcHandle = default;
+            return AwaitWithDisposeAsync(completion.Task, ownedBridge, ownedLease);
+        }
+        catch
+        {
+            if (gcHandle.IsAllocated)
+            {
+                gcHandle.Free();
+            }
+            cancelBridge?.Dispose();
+            sessionLease?.Dispose();
+            throw;
         }
     }
 
@@ -612,11 +799,10 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
         string hostname = "github.com",
         CancellationToken cancellationToken = default)
     {
-        nint engine = RequireEngine();
         unsafe
         {
             return InvokeJsonAsync<List<CabiGhCliAccount>>(
-                (cancel, cb, ud) => NativeMethods.forgecue_engine_discover_github_cli_accounts(
+                (engine, cancel, cb, ud) => NativeMethods.forgecue_engine_discover_github_cli_accounts(
                     engine, hostname, cancel, cb, ud),
                 cancellationToken);
         }
@@ -626,12 +812,11 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
         AddAccountGhCliRequest request,
         CancellationToken cancellationToken = default)
     {
-        nint engine = RequireEngine();
         string json = JsonSerializer.Serialize(request, ForgeCueJson.WriteOptions);
         unsafe
         {
             return InvokeJsonAsync<CabiAccount>(
-                (cancel, cb, ud) => NativeMethods.forgecue_engine_add_account_github_cli(
+                (engine, cancel, cb, ud) => NativeMethods.forgecue_engine_add_account_github_cli(
                     engine, json, cancel, cb, ud),
                 cancellationToken);
         }
@@ -639,42 +824,38 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
 
     public Task<bool> RemoveAccountAsync(string accountId)
     {
-        nint engine = RequireEngine();
         unsafe
         {
             return InvokeJsonAsync<bool>(
-                (cb, ud) => NativeMethods.forgecue_engine_remove_account(engine, accountId, cb, ud));
+                (engine, cb, ud) => NativeMethods.forgecue_engine_remove_account(engine, accountId, cb, ud));
         }
     }
 
     public Task SetPrimaryAccountAsync(string accountId)
     {
-        nint engine = RequireEngine();
         unsafe
         {
             return InvokeVoidAsync(
-                (cb, ud) => NativeMethods.forgecue_engine_set_primary_account(engine, accountId, cb, ud));
+                (engine, cb, ud) => NativeMethods.forgecue_engine_set_primary_account(engine, accountId, cb, ud));
         }
     }
 
     public Task<CabiAccount> SetAccountDeliveryPolicyAsync(SetDeliveryPolicyRequest request)
     {
-        nint engine = RequireEngine();
         string json = JsonSerializer.Serialize(request, ForgeCueJson.WriteOptions);
         unsafe
         {
             return InvokeJsonAsync<CabiAccount>(
-                (cb, ud) => NativeMethods.forgecue_engine_set_account_delivery_policy(engine, json, cb, ud));
+                (engine, cb, ud) => NativeMethods.forgecue_engine_set_account_delivery_policy(engine, json, cb, ud));
         }
     }
 
     public Task<CabiAccount> ResetAccountDeliveryPolicyAsync(string accountId)
     {
-        nint engine = RequireEngine();
         unsafe
         {
             return InvokeJsonAsync<CabiAccount>(
-                (cb, ud) => NativeMethods.forgecue_engine_reset_account_delivery_policy(engine, accountId, cb, ud));
+                (engine, cb, ud) => NativeMethods.forgecue_engine_reset_account_delivery_policy(engine, accountId, cb, ud));
         }
     }
 
@@ -682,11 +863,10 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
         string accountId,
         CancellationToken cancellationToken = default)
     {
-        nint engine = RequireEngine();
         unsafe
         {
             return InvokeJsonAsync<CabiAccount>(
-                (cancel, cb, ud) => NativeMethods.forgecue_engine_refresh_account_metadata(
+                (engine, cancel, cb, ud) => NativeMethods.forgecue_engine_refresh_account_metadata(
                     engine, accountId, cancel, cb, ud),
                 cancellationToken);
         }
@@ -698,11 +878,11 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
         bool force = false,
         CancellationToken cancellationToken = default)
     {
-        nint engine = RequireEngine();
+        int forceFlag = force ? 1 : 0;
         unsafe
         {
             return InvokeJsonAsync<CabiStateSnapshot>(
-                (cancel, cb, ud) => NativeMethods.forgecue_engine_refresh(engine, force ? 1 : 0, cancel, cb, ud),
+                (engine, cancel, cb, ud) => NativeMethods.forgecue_engine_refresh(engine, forceFlag, cancel, cb, ud),
                 cancellationToken);
         }
     }
@@ -712,14 +892,13 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
         IReadOnlyList<string> notificationIds,
         CancellationToken cancellationToken = default)
     {
-        nint engine = RequireEngine();
         string json = JsonSerializer.Serialize(
             new NotificationIdsRequest { AccountId = accountId, NotificationIds = notificationIds },
             ForgeCueJson.WriteOptions);
         unsafe
         {
             return InvokeJsonAsync<CabiBulkActionReport>(
-                (cancel, cb, ud) => NativeMethods.forgecue_engine_mark_as_read(engine, json, cancel, cb, ud),
+                (engine, cancel, cb, ud) => NativeMethods.forgecue_engine_mark_as_read(engine, json, cancel, cb, ud),
                 cancellationToken);
         }
     }
@@ -729,14 +908,13 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
         IReadOnlyList<string> notificationIds,
         CancellationToken cancellationToken = default)
     {
-        nint engine = RequireEngine();
         string json = JsonSerializer.Serialize(
             new NotificationIdsRequest { AccountId = accountId, NotificationIds = notificationIds },
             ForgeCueJson.WriteOptions);
         unsafe
         {
             return InvokeJsonAsync<CabiBulkActionReport>(
-                (cancel, cb, ud) => NativeMethods.forgecue_engine_mark_as_done(engine, json, cancel, cb, ud),
+                (engine, cancel, cb, ud) => NativeMethods.forgecue_engine_mark_as_done(engine, json, cancel, cb, ud),
                 cancellationToken);
         }
     }
@@ -746,14 +924,13 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
         IReadOnlyList<string> notificationIds,
         CancellationToken cancellationToken = default)
     {
-        nint engine = RequireEngine();
         string json = JsonSerializer.Serialize(
             new NotificationIdsRequest { AccountId = accountId, NotificationIds = notificationIds },
             ForgeCueJson.WriteOptions);
         unsafe
         {
             return InvokeJsonAsync<CabiBulkActionReport>(
-                (cancel, cb, ud) => NativeMethods.forgecue_engine_resolve_notifications(engine, json, cancel, cb, ud),
+                (engine, cancel, cb, ud) => NativeMethods.forgecue_engine_resolve_notifications(engine, json, cancel, cb, ud),
                 cancellationToken);
         }
     }
@@ -764,7 +941,6 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
         bool asDone = false,
         CancellationToken cancellationToken = default)
     {
-        nint engine = RequireEngine();
         string json = JsonSerializer.Serialize(
             new MarkRepositoryRequest
             {
@@ -776,7 +952,7 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
         unsafe
         {
             return InvokeJsonAsync<CabiBulkActionReport>(
-                (cancel, cb, ud) => NativeMethods.forgecue_engine_mark_repository(engine, json, cancel, cb, ud),
+                (engine, cancel, cb, ud) => NativeMethods.forgecue_engine_mark_repository(engine, json, cancel, cb, ud),
                 cancellationToken);
         }
     }
@@ -785,11 +961,11 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
         bool asDone = false,
         CancellationToken cancellationToken = default)
     {
-        nint engine = RequireEngine();
+        int asDoneFlag = asDone ? 1 : 0;
         unsafe
         {
             return InvokeJsonAsync<CabiBulkActionReport>(
-                (cancel, cb, ud) => NativeMethods.forgecue_engine_mark_all(engine, asDone ? 1 : 0, cancel, cb, ud),
+                (engine, cancel, cb, ud) => NativeMethods.forgecue_engine_mark_all(engine, asDoneFlag, cancel, cb, ud),
                 cancellationToken);
         }
     }
@@ -799,11 +975,10 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
         string notificationId,
         CancellationToken cancellationToken = default)
     {
-        nint engine = RequireEngine();
         unsafe
         {
             return InvokeVoidAsync(
-                (cancel, cb, ud) => NativeMethods.forgecue_engine_unsubscribe(
+                (engine, cancel, cb, ud) => NativeMethods.forgecue_engine_unsubscribe(
                     engine, accountId, notificationId, cancel, cb, ud),
                 cancellationToken);
         }
@@ -815,12 +990,12 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
         bool shareable = false,
         CancellationToken cancellationToken = default)
     {
-        nint engine = RequireEngine();
+        int shareableFlag = shareable ? 1 : 0;
         unsafe
         {
             return InvokeJsonAsync<string>(
-                (cancel, cb, ud) => NativeMethods.forgecue_engine_resolve_notification_url(
-                    engine, accountId, notificationId, shareable ? 1 : 0, cancel, cb, ud),
+                (engine, cancel, cb, ud) => NativeMethods.forgecue_engine_resolve_notification_url(
+                    engine, accountId, notificationId, shareableFlag, cancel, cb, ud),
                 cancellationToken);
         }
     }
@@ -830,11 +1005,10 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
         string notificationId,
         CancellationToken cancellationToken = default)
     {
-        nint engine = RequireEngine();
         unsafe
         {
             return InvokeJsonAsync<string>(
-                (cancel, cb, ud) => NativeMethods.forgecue_engine_open_notification(
+                (engine, cancel, cb, ud) => NativeMethods.forgecue_engine_open_notification(
                     engine, accountId, notificationId, cancel, cb, ud),
                 cancellationToken);
         }
@@ -842,21 +1016,19 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
 
     public Task SetLocalAccountFiltersAsync(IReadOnlyList<string> accountIds)
     {
-        nint engine = RequireEngine();
         string json = JsonSerializer.Serialize(accountIds, ForgeCueJson.WriteOptions);
         unsafe
         {
             return InvokeVoidAsync(
-                (cb, ud) => NativeMethods.forgecue_engine_set_local_account_filters(engine, json, cb, ud));
+                (engine, cb, ud) => NativeMethods.forgecue_engine_set_local_account_filters(engine, json, cb, ud));
         }
     }
 
     public Task FullResetAsync()
     {
-        nint engine = RequireEngine();
         unsafe
         {
-            return InvokeVoidAsync((cb, ud) => NativeMethods.forgecue_engine_full_reset(engine, cb, ud));
+            return InvokeVoidAsync((engine, cb, ud) => NativeMethods.forgecue_engine_full_reset(engine, cb, ud));
         }
     }
 
@@ -869,12 +1041,26 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
             return;
         }
 
-        nint engine = Volatile.Read(ref _engine);
-        if (engine != 0 && NativeMethods.forgecue_engine_is_running(engine) != 0)
+        Task? shutdownTask = null;
+        _engineLock.EnterReadLock();
+        try
+        {
+            nint engine = _engine;
+            if (engine != 0 && NativeMethods.forgecue_engine_is_running(engine) != 0)
+            {
+                shutdownTask = InvokeShutdownLocked(engine);
+            }
+        }
+        finally
+        {
+            _engineLock.ExitReadLock();
+        }
+
+        if (shutdownTask is not null)
         {
             try
             {
-                await InvokeShutdownRaw(engine).ConfigureAwait(false);
+                await shutdownTask.ConfigureAwait(false);
             }
             catch
             {
@@ -893,60 +1079,185 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
 
     private void FreeNativeEngine()
     {
-        nint engine = Interlocked.Exchange(ref _engine, 0);
-        if (engine != 0)
+        nint toFree;
+        _engineLock.EnterWriteLock();
+        try
         {
-            NativeMethods.forgecue_engine_free(engine);
+            toFree = _engine;
+            _engine = 0;
+        }
+        finally
+        {
+            _engineLock.ExitWriteLock();
+        }
+
+        if (toFree != 0)
+        {
+            NativeMethods.forgecue_engine_free(toFree);
         }
     }
 
     /* ---- Internal Helpers ---- */
 
-    private unsafe delegate void NativeAsyncCallNoCancel(
+    private unsafe delegate void NativeEngineAsyncCallNoCancel(
+        nint engine,
         delegate* unmanaged[Cdecl]<nint, int, byte*, byte*, void> cb,
         nint userData);
 
-    private unsafe delegate void NativeAsyncCallWithCancel(
+    private unsafe delegate void NativeEngineAsyncCallWithCancel(
+        nint engine,
         nint cancelToken,
         delegate* unmanaged[Cdecl]<nint, int, byte*, byte*, void> cb,
         nint userData);
 
-    private static unsafe Task InvokeVoidAsync(NativeAsyncCallNoCancel call)
+    private unsafe Task InvokeVoidAsync(NativeEngineAsyncCallNoCancel call)
     {
-        var completion = new AsyncVoidCompletion();
-        GCHandle gcHandle = GCHandle.Alloc(completion);
-        call(&NativeMethods.AsyncJsonCallbackTrampoline, GCHandle.ToIntPtr(gcHandle));
-        return completion.Task;
+        GCHandle gcHandle = default;
+        try
+        {
+            var completion = new AsyncVoidCompletion();
+            gcHandle = GCHandle.Alloc(completion);
+            nint userData = GCHandle.ToIntPtr(gcHandle);
+
+            _engineLock.EnterReadLock();
+            try
+            {
+                nint engine = _engine;
+                ObjectDisposedException.ThrowIf(engine == 0, this);
+                call(engine, &NativeMethods.AsyncJsonCallbackTrampoline, userData);
+            }
+            finally
+            {
+                _engineLock.ExitReadLock();
+            }
+
+            gcHandle = default;
+            return completion.Task;
+        }
+        catch
+        {
+            if (gcHandle.IsAllocated)
+            {
+                gcHandle.Free();
+            }
+            throw;
+        }
     }
 
-    private static unsafe Task InvokeVoidAsync(
-        NativeAsyncCallWithCancel call,
+    private unsafe Task InvokeVoidAsync(
+        NativeEngineAsyncCallWithCancel call,
         CancellationToken cancellationToken)
     {
-        var cancelBridge = new CancelTokenBridge(cancellationToken);
-        var completion = new AsyncVoidCompletion();
-        GCHandle gcHandle = GCHandle.Alloc(completion);
-        call(cancelBridge.Handle, &NativeMethods.AsyncJsonCallbackTrampoline, GCHandle.ToIntPtr(gcHandle));
-        return AwaitWithDisposeAsync(completion.Task, cancelBridge);
+        CancelTokenBridge? cancelBridge = null;
+        GCHandle gcHandle = default;
+        try
+        {
+            cancelBridge = new CancelTokenBridge(cancellationToken);
+            var completion = new AsyncVoidCompletion(cancellationToken);
+            gcHandle = GCHandle.Alloc(completion);
+            nint userData = GCHandle.ToIntPtr(gcHandle);
+
+            _engineLock.EnterReadLock();
+            try
+            {
+                nint engine = _engine;
+                ObjectDisposedException.ThrowIf(engine == 0, this);
+                call(engine, cancelBridge.Handle, &NativeMethods.AsyncJsonCallbackTrampoline, userData);
+            }
+            finally
+            {
+                _engineLock.ExitReadLock();
+            }
+
+            CancelTokenBridge ownedBridge = cancelBridge;
+            cancelBridge = null;
+            gcHandle = default;
+            return AwaitWithDisposeAsync(completion.Task, ownedBridge);
+        }
+        catch
+        {
+            if (gcHandle.IsAllocated)
+            {
+                gcHandle.Free();
+            }
+            cancelBridge?.Dispose();
+            throw;
+        }
     }
 
-    private static unsafe Task<T> InvokeJsonAsync<T>(NativeAsyncCallNoCancel call)
+    private unsafe Task<T> InvokeJsonAsync<T>(NativeEngineAsyncCallNoCancel call)
     {
-        var completion = new AsyncJsonCompletion<T>();
-        GCHandle gcHandle = GCHandle.Alloc(completion);
-        call(&NativeMethods.AsyncJsonCallbackTrampoline, GCHandle.ToIntPtr(gcHandle));
-        return completion.Task;
+        GCHandle gcHandle = default;
+        try
+        {
+            var completion = new AsyncJsonCompletion<T>();
+            gcHandle = GCHandle.Alloc(completion);
+            nint userData = GCHandle.ToIntPtr(gcHandle);
+
+            _engineLock.EnterReadLock();
+            try
+            {
+                nint engine = _engine;
+                ObjectDisposedException.ThrowIf(engine == 0, this);
+                call(engine, &NativeMethods.AsyncJsonCallbackTrampoline, userData);
+            }
+            finally
+            {
+                _engineLock.ExitReadLock();
+            }
+
+            gcHandle = default;
+            return completion.Task;
+        }
+        catch
+        {
+            if (gcHandle.IsAllocated)
+            {
+                gcHandle.Free();
+            }
+            throw;
+        }
     }
 
-    private static unsafe Task<T> InvokeJsonAsync<T>(
-        NativeAsyncCallWithCancel call,
+    private unsafe Task<T> InvokeJsonAsync<T>(
+        NativeEngineAsyncCallWithCancel call,
         CancellationToken cancellationToken)
     {
-        var cancelBridge = new CancelTokenBridge(cancellationToken);
-        var completion = new AsyncJsonCompletion<T>();
-        GCHandle gcHandle = GCHandle.Alloc(completion);
-        call(cancelBridge.Handle, &NativeMethods.AsyncJsonCallbackTrampoline, GCHandle.ToIntPtr(gcHandle));
-        return AwaitWithDisposeAsync(completion.Task, cancelBridge);
+        CancelTokenBridge? cancelBridge = null;
+        GCHandle gcHandle = default;
+        try
+        {
+            cancelBridge = new CancelTokenBridge(cancellationToken);
+            var completion = new AsyncJsonCompletion<T>(cancellationToken);
+            gcHandle = GCHandle.Alloc(completion);
+            nint userData = GCHandle.ToIntPtr(gcHandle);
+
+            _engineLock.EnterReadLock();
+            try
+            {
+                nint engine = _engine;
+                ObjectDisposedException.ThrowIf(engine == 0, this);
+                call(engine, cancelBridge.Handle, &NativeMethods.AsyncJsonCallbackTrampoline, userData);
+            }
+            finally
+            {
+                _engineLock.ExitReadLock();
+            }
+
+            CancelTokenBridge ownedBridge = cancelBridge;
+            cancelBridge = null;
+            gcHandle = default;
+            return AwaitWithDisposeAsync(completion.Task, ownedBridge);
+        }
+        catch
+        {
+            if (gcHandle.IsAllocated)
+            {
+                gcHandle.Free();
+            }
+            cancelBridge?.Dispose();
+            throw;
+        }
     }
 
     private static async Task AwaitWithDisposeAsync(Task task, IDisposable resource)
@@ -960,6 +1271,18 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
     private static async Task<T> AwaitWithDisposeAsync<T>(Task<T> task, IDisposable resource)
     {
         using (resource)
+        {
+            return await task.ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<T> AwaitWithDisposeAsync<T>(
+        Task<T> task,
+        IDisposable resource1,
+        IDisposable resource2)
+    {
+        using (resource1)
+        using (resource2)
         {
             return await task.ConfigureAwait(false);
         }
@@ -1016,34 +1339,80 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
         }
     }
 
+    private static bool IsCancelledError(ForgeCueException ex)
+    {
+        return string.Equals(ex.Code, "cancelled", StringComparison.OrdinalIgnoreCase);
+    }
+
     private sealed class AsyncVoidCompletion : IAsyncJsonCompletion
     {
         private readonly TaskCompletionSource _tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly CancellationToken _cancellationToken;
+
         public Task Task => _tcs.Task;
+
+        public AsyncVoidCompletion(CancellationToken cancellationToken = default)
+        {
+            _cancellationToken = cancellationToken;
+        }
 
         public void Complete(bool ok, string? dataJson, string? errorJson)
         {
             if (ok)
             {
                 _tcs.TrySetResult();
+                return;
             }
-            else
+
+            ForgeCueException ex = ForgeCueException.FromErrorJson(errorJson);
+            if (IsCancelledError(ex))
             {
-                _tcs.TrySetException(ForgeCueException.FromErrorJson(errorJson));
+                if (_cancellationToken.IsCancellationRequested)
+                {
+                    _tcs.TrySetCanceled(_cancellationToken);
+                }
+                else
+                {
+                    _tcs.TrySetCanceled();
+                }
+                return;
             }
+
+            _tcs.TrySetException(ex);
         }
     }
 
     private sealed class AsyncJsonCompletion<T> : IAsyncJsonCompletion
     {
         private readonly TaskCompletionSource<T> _tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly CancellationToken _cancellationToken;
+
         public Task<T> Task => _tcs.Task;
+
+        public AsyncJsonCompletion(CancellationToken cancellationToken = default)
+        {
+            _cancellationToken = cancellationToken;
+        }
 
         public void Complete(bool ok, string? dataJson, string? errorJson)
         {
             if (!ok)
             {
-                _tcs.TrySetException(ForgeCueException.FromErrorJson(errorJson));
+                ForgeCueException ex = ForgeCueException.FromErrorJson(errorJson);
+                if (IsCancelledError(ex))
+                {
+                    if (_cancellationToken.IsCancellationRequested)
+                    {
+                        _tcs.TrySetCanceled(_cancellationToken);
+                    }
+                    else
+                    {
+                        _tcs.TrySetCanceled();
+                    }
+                    return;
+                }
+
+                _tcs.TrySetException(ex);
                 return;
             }
 
@@ -1074,8 +1443,14 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
     {
         private readonly TaskCompletionSource<ForgeCueDeviceFlowSession> _tcs =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly CancellationToken _cancellationToken;
 
         public Task<ForgeCueDeviceFlowSession> Task => _tcs.Task;
+
+        public DeviceFlowStartCompletion(CancellationToken cancellationToken = default)
+        {
+            _cancellationToken = cancellationToken;
+        }
 
         public void Complete(bool ok, nint sessionPtr, string? infoJson, string? errorJson)
         {
@@ -1085,7 +1460,22 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
                 {
                     NativeMethods.forgecue_device_flow_session_free(sessionPtr);
                 }
-                _tcs.TrySetException(ForgeCueException.FromErrorJson(errorJson));
+
+                ForgeCueException ex = ForgeCueException.FromErrorJson(errorJson);
+                if (IsCancelledError(ex))
+                {
+                    if (_cancellationToken.IsCancellationRequested)
+                    {
+                        _tcs.TrySetCanceled(_cancellationToken);
+                    }
+                    else
+                    {
+                        _tcs.TrySetCanceled();
+                    }
+                    return;
+                }
+
+                _tcs.TrySetException(ex);
                 return;
             }
 

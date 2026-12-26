@@ -5,6 +5,9 @@
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <RootNamespace>ForgeCue.App</RootNamespace>
     <AssemblyName>ForgeCue</AssemblyName>
+    <Version>0.5.0</Version>
+    <AssemblyVersion>0.5.0.0</AssemblyVersion>
+    <FileVersion>0.5.0.0</FileVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\ForgeCue.ico</ApplicationIcon>
     <Platforms>x64;ARM64</Platforms>
@@ -53,15 +56,18 @@
     </Content>
   </ItemGroup>
 
-  <!-- Stage forgecue_cabi.dll alongside ForgeCue.exe from explicit env var, staged native dir, or cargo target -->
+  <!-- Stage forgecue_cabi.dll alongside ForgeCue.exe from explicit env var, staged native dir, or matching cargo target triple -->
   <PropertyGroup>
+    <_CargoTargetTriple Condition="'$(RuntimeIdentifier)' == 'win-arm64' or '$(Platform)' == 'ARM64'">aarch64-pc-windows-msvc</_CargoTargetTriple>
+    <_CargoTargetTriple Condition="'$(_CargoTargetTriple)' == '' and ('$(RuntimeIdentifier)' == 'win-x64' or '$(Platform)' == 'x64')">x86_64-pc-windows-msvc</_CargoTargetTriple>
+
     <_AppCabiDllPath Condition="'$(FORGECUE_CABI_DLL)' != '' and Exists('$(FORGECUE_CABI_DLL)')">$(FORGECUE_CABI_DLL)</_AppCabiDllPath>
     <_AppCabiDllPath Condition="'$(_AppCabiDllPath)' == '' and '$(FORGECUE_CABI_DIR)' != '' and Exists('$(FORGECUE_CABI_DIR)\forgecue_cabi.dll')">$(FORGECUE_CABI_DIR)\forgecue_cabi.dll</_AppCabiDllPath>
     <_AppCabiDllPath Condition="'$(_AppCabiDllPath)' == '' and '$(RuntimeIdentifier)' != '' and Exists('$(MSBuildThisFileDirectory)..\native\$(RuntimeIdentifier)\forgecue_cabi.dll')">$(MSBuildThisFileDirectory)..\native\$(RuntimeIdentifier)\forgecue_cabi.dll</_AppCabiDllPath>
     <_AppCabiDllPath Condition="'$(_AppCabiDllPath)' == '' and '$(Platform)' == 'ARM64' and Exists('$(MSBuildThisFileDirectory)..\native\win-arm64\forgecue_cabi.dll')">$(MSBuildThisFileDirectory)..\native\win-arm64\forgecue_cabi.dll</_AppCabiDllPath>
     <_AppCabiDllPath Condition="'$(_AppCabiDllPath)' == '' and '$(Platform)' == 'x64' and Exists('$(MSBuildThisFileDirectory)..\native\win-x64\forgecue_cabi.dll')">$(MSBuildThisFileDirectory)..\native\win-x64\forgecue_cabi.dll</_AppCabiDllPath>
-    <_AppCabiDllPath Condition="'$(_AppCabiDllPath)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\..\target\release\forgecue_cabi.dll')">$(MSBuildThisFileDirectory)..\..\..\target\release\forgecue_cabi.dll</_AppCabiDllPath>
-    <_AppCabiDllPath Condition="'$(_AppCabiDllPath)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\..\target\debug\forgecue_cabi.dll')">$(MSBuildThisFileDirectory)..\..\..\target\debug\forgecue_cabi.dll</_AppCabiDllPath>
+    <_AppCabiDllPath Condition="'$(_AppCabiDllPath)' == '' and '$(_CargoTargetTriple)' != '' and Exists('$(MSBuildThisFileDirectory)..\..\..\target\$(_CargoTargetTriple)\release\forgecue_cabi.dll')">$(MSBuildThisFileDirectory)..\..\..\target\$(_CargoTargetTriple)\release\forgecue_cabi.dll</_AppCabiDllPath>
+    <_AppCabiDllPath Condition="'$(_AppCabiDllPath)' == '' and '$(_CargoTargetTriple)' != '' and Exists('$(MSBuildThisFileDirectory)..\..\..\target\$(_CargoTargetTriple)\debug\forgecue_cabi.dll')">$(MSBuildThisFileDirectory)..\..\..\target\$(_CargoTargetTriple)\debug\forgecue_cabi.dll</_AppCabiDllPath>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(_AppCabiDllPath)' != ''">
@@ -70,6 +76,12 @@
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
   </ItemGroup>
+
+  <Target Name="VerifyCabiDllOnPublish" BeforeTargets="Publish">
+    <Error
+      Condition="'$(_AppCabiDllPath)' == '' or !Exists('$(_AppCabiDllPath)')"
+      Text="forgecue_cabi.dll was not found for target '$(_CargoTargetTriple)' (RuntimeIdentifier='$(RuntimeIdentifier)', Platform='$(Platform)'). Set FORGECUE_CABI_DLL / FORGECUE_CABI_DIR or build cargo --target $(_CargoTargetTriple) before publishing." />
+  </Target>
 
   <ItemGroup>
     <Manifest Include="$(ApplicationManifest)" />

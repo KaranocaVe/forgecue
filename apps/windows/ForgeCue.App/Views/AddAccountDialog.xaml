@@ -108,7 +108,8 @@
                         <TextBox
                             x:Name="HostnameTextBox"
                             Header="Hostname or URL"
-                            PlaceholderText="github.com" />
+                            PlaceholderText="github.com"
+                            TextChanged="HostnameTextBox_TextChanged" />
 
                         <!-- PAT / Token / Basic Auth Panel -->
                         <StackPanel x:Name="TokenAuthPanel" Spacing="12">

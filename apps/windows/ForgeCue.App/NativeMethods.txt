@@ -20,6 +20,8 @@ PrintWindow
 GetWindowRect
 PostMessageW
 GetDpiForWindow
+MonitorFromPoint
+GetDpiForMonitor
 GetDC
 ReleaseDC
 CreateCompatibleDC

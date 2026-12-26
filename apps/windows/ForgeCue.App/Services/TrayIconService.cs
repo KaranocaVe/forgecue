@@ -31,6 +31,7 @@ public sealed class TrayIconService : IDisposable
     private string _tooltip = "ForgeCue";
 
     public event Action? PrimaryClicked;
+    public event Action? DoubleClicked;
     public event Action? OpenRequested;
     public event Action? RefreshRequested;
     public event Action? MarkAllReadRequested;
@@ -59,16 +60,26 @@ public sealed class TrayIconService : IDisposable
         }
     }
 
-    public unsafe void UpdateBadge(ulong unreadCount, string statusSummary)
+    public unsafe void UpdateBadge(ulong badgeCount, string statusSlug)
     {
         if (!_trayAdded || _disposed)
         {
             return;
         }
 
-        _tooltip = unreadCount > 0
-            ? $"ForgeCue — {unreadCount} unread ({statusSummary})"
-            : $"ForgeCue — {statusSummary}";
+        string localizedStatus = (statusSlug ?? string.Empty).ToLowerInvariant() switch
+        {
+            "loading" => _loc.Get("Status_Syncing"),
+            "offline" => _loc.Get("Status_Offline"),
+            "paused" => _loc.Get("Status_Paused"),
+            "error" => _loc.Get("Status_Error"),
+            "idle" => _loc.Get("Status_Ready"),
+            _ => _loc.Get("Status_Synced"),
+        };
+
+        _tooltip = badgeCount > 0
+            ? _loc.Format("Tray_TooltipWithCount", badgeCount, localizedStatus)
+            : _loc.Format("Tray_TooltipNoCount", localizedStatus);
 
         var nid = CreateBaseNotifyIconData();
         nid.uFlags = NOTIFY_ICON_DATA_FLAGS.NIF_TIP | NOTIFY_ICON_DATA_FLAGS.NIF_SHOWTIP;
@@ -183,32 +194,51 @@ public sealed class TrayIconService : IDisposable
         nuint uIdSubclass,
         nuint dwRefData)
     {
-        if (_taskbarCreatedMessage != 0 && uMsg == _taskbarCreatedMessage)
+        try
         {
-            if (_trayAdded)
+            if (uMsg == Win32Constants.WM_NCDESTROY)
             {
-                AddOrRefreshIcon();
+                if (_subclassed)
+                {
+                    PInvoke.RemoveWindowSubclass(hWnd, _subclassProc, SubclassId);
+                    _subclassed = false;
+                }
+            }
+            else if (_taskbarCreatedMessage != 0 && uMsg == _taskbarCreatedMessage)
+            {
+                if (_trayAdded)
+                {
+                    AddOrRefreshIcon();
+                }
+            }
+            else if (uMsg == Win32Constants.TRAY_CALLBACK_MSG)
+            {
+                uint evt = (uint)(lParam.Value.ToInt64() & 0xFFFF);
+                if (evt is Win32Constants.NIN_SELECT or Win32Constants.NIN_KEYSELECT)
+                {
+                    PrimaryClicked?.Invoke();
+                }
+                else if (evt == Win32Constants.WM_LBUTTONDBLCLK)
+                {
+                    DoubleClicked?.Invoke();
+                }
+                else if (evt == Win32Constants.WM_CONTEXTMENU)
+                {
+                    ShowContextMenu();
+                }
+            }
+            else if (uMsg == Win32Constants.WM_POWERBROADCAST)
+            {
+                PowerBroadcastReceived?.Invoke((uint)wParam.Value);
+            }
+            else if (uMsg == Win32Constants.WM_HOTKEY)
+            {
+                HotKeyPressed?.Invoke((int)wParam.Value);
             }
         }
-        else if (uMsg == Win32Constants.TRAY_CALLBACK_MSG)
+        catch
         {
-            uint evt = (uint)(lParam.Value.ToInt64() & 0xFFFF);
-            if (evt is Win32Constants.WM_LBUTTONUP or Win32Constants.NIN_SELECT or Win32Constants.NIN_KEYSELECT)
-            {
-                PrimaryClicked?.Invoke();
-            }
-            else if (evt is Win32Constants.WM_RBUTTONUP or Win32Constants.WM_CONTEXTMENU)
-            {
-                ShowContextMenu();
-            }
-        }
-        else if (uMsg == Win32Constants.WM_POWERBROADCAST)
-        {
-            PowerBroadcastReceived?.Invoke((uint)wParam.Value);
-        }
-        else if (uMsg == Win32Constants.WM_HOTKEY)
-        {
-            HotKeyPressed?.Invoke((int)wParam.Value);
+            // Never allow managed exceptions to unwind across comctl32.dll.
         }
 
         return PInvoke.DefSubclassProc(hWnd, uMsg, wParam, lParam);

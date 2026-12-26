@@ -311,6 +311,266 @@ public sealed class ClientIntegrationTests
         Assert.NotEmpty(pr.Reactions);
     }
 
+    [Fact]
+    public async Task NonAsciiUtf8_ChineseAndEmoji_RoundtripAcrossCabi()
+    {
+        using var server = new LoopbackMockForgeServer();
+        await using var client = CreateInMemoryClient();
+        await client.StartAsync();
+
+        const string searchToken = "title:修复中文通知🚀✨";
+        string validated = client.ValidateSearchToken(searchToken);
+        Assert.Equal(searchToken, validated);
+
+        ForgeCueConfigDocument cfg = client.GetConfig();
+        cfg.Filters.IncludeSearchTokens = [validated];
+        cfg.Filters.ExcludeSearchTokens = ["author:机器人🤖"];
+        ForgeCueConfigDocument updated = client.UpdateConfig(cfg);
+        Assert.Contains(validated, updated.Filters.IncludeSearchTokens);
+        Assert.Contains("author:机器人🤖", updated.Filters.ExcludeSearchTokens);
+
+        ForgeCueConfigDocument reread = client.GetConfig();
+        Assert.Equal([validated], reread.Filters.IncludeSearchTokens);
+        Assert.Equal(["author:机器人🤖"], reread.Filters.ExcludeSearchTokens);
+
+        // Clear filters before fetching UTF-8 feed notifications through Rust Core
+        reread.Filters.IncludeSearchTokens = [];
+        reread.Filters.ExcludeSearchTokens = [];
+        client.UpdateConfig(reread);
+
+        CabiAccount feed = await client.AddAccountPublicAsync(new AddAccountPublicRequest
+        {
+            Forge = "feed",
+            Hostname = $"{server.BaseUrl}/feed-utf8.atom",
+        });
+        await client.RefreshAsync(force: true);
+
+        List<CabiNotification> items = client.QueryNotifications(new CabiQueryParams
+        {
+            AccountIds = [feed.Id],
+        });
+        CabiNotification item = Assert.Single(items);
+        Assert.Equal("修复 Windows 11 通知渲染 🚀✨", item.Title);
+        Assert.Contains("简体中文与多字节表情符号 🎯🔥", item.Excerpt ?? string.Empty);
+    }
+
+    [Fact]
+    public async Task DeviceFlowSession_SafeDisposalDuringAndAfterCancellation()
+    {
+        using var server = new LoopbackMockForgeServer();
+        await using var client = CreateInMemoryClient();
+        await client.StartAsync();
+
+        // 1. Pre-cancelled device-flow start and mid-flight async cancellation must map to OperationCanceledException
+        using (var preCancelled = new CancellationTokenSource())
+        {
+            preCancelled.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                client.StartGitHubDeviceFlowAsync(new StartDeviceFlowRequest
+                {
+                    Hostname = "github.com",
+                    ClientId = "Ov23liTestClientId1234",
+                    FullScopes = true,
+                }, preCancelled.Token));
+        }
+
+        using (var midFlightCts = new CancellationTokenSource())
+        {
+            Task<CabiAccount> slowAdd = client.AddAccountPublicAsync(new AddAccountPublicRequest
+            {
+                Forge = "feed",
+                Hostname = $"{server.BaseUrl}/feed-slow.atom",
+            }, midFlightCts.Token);
+
+            Task arrived = await Task.WhenAny(server.SlowRequestArrived.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+            Assert.Same(server.SlowRequestArrived.Task, arrived);
+
+            midFlightCts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => slowAdd);
+        }
+
+        // 2. Verify deferred native free while active leases are held on ForgeCueDeviceFlowSession
+        int freeCount = 0;
+        nint freedHandle = 0;
+        const nint sentinelHandle = 0x1234;
+        var session = new ForgeCueDeviceFlowSession(
+            sentinelHandle,
+            new CabiDeviceFlowInfo { Hostname = "github.com", ClientId = "Ov23liTestClientId1234", UserCode = "ABCD-1234" },
+            h =>
+            {
+                freedHandle = h;
+                Interlocked.Increment(ref freeCount);
+            });
+
+        ForgeCueDeviceFlowSession.Lease lease1 = session.AcquireLease();
+        ForgeCueDeviceFlowSession.Lease lease2 = session.AcquireLease();
+        Assert.Equal(sentinelHandle, lease1.Handle);
+        Assert.Equal(sentinelHandle, lease2.Handle);
+
+        // Dispose during active polls must defer native free and block new leases
+        session.Dispose();
+        Assert.Equal(0, Volatile.Read(ref freeCount));
+        Assert.Throws<ObjectDisposedException>(() => session.AcquireLease());
+        Assert.Throws<ObjectDisposedException>(() => session.RefreshInfo());
+        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+            client.PollGitHubDeviceFlowAsync(session, isCustomApp: true));
+
+        // Releasing first lease keeps native session alive while second lease is active
+        lease1.Dispose();
+        lease1.Dispose(); // idempotent
+        Assert.Equal(0, Volatile.Read(ref freeCount));
+
+        // Releasing final lease triggers native free exactly once
+        lease2.Dispose();
+        lease2.Dispose(); // idempotent
+        session.Dispose(); // idempotent
+        Assert.Equal(1, Volatile.Read(ref freeCount));
+        Assert.Equal(sentinelHandle, freedHandle);
+
+        // 3. Concurrent lease acquisition vs disposal stress test: never frees while active, frees exactly once
+        for (int round = 0; round < 20; round++)
+        {
+            int activeLeases = 0;
+            int freed = 0;
+            int freedWhileActive = 0;
+            var concurrentSession = new ForgeCueDeviceFlowSession(
+                0x5678,
+                new CabiDeviceFlowInfo(),
+                _ =>
+                {
+                    if (Volatile.Read(ref activeLeases) > 0)
+                    {
+                        Interlocked.Increment(ref freedWhileActive);
+                    }
+                    Interlocked.Increment(ref freed);
+                });
+
+            using var gate = new ManualResetEventSlim(false);
+            var tasks = Enumerable.Range(0, 6).Select(_ => Task.Run(() =>
+            {
+                gate.Wait();
+                for (int i = 0; i < 50; i++)
+                {
+                    try
+                    {
+                        using ForgeCueDeviceFlowSession.Lease l = concurrentSession.AcquireLease();
+                        Interlocked.Increment(ref activeLeases);
+                        Thread.SpinWait(50);
+                        Interlocked.Decrement(ref activeLeases);
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        break;
+                    }
+                }
+            })).ToList();
+
+            tasks.Add(Task.Run(() =>
+            {
+                gate.Wait();
+                Thread.SpinWait(200);
+                concurrentSession.Dispose();
+                concurrentSession.Dispose();
+            }));
+
+            gate.Set();
+            await Task.WhenAll(tasks);
+
+            Assert.Equal(0, freedWhileActive);
+            Assert.Equal(1, freed);
+        }
+    }
+
+    [Fact]
+    public async Task ConcurrentDispose_SafetyAcrossSyncAndAsyncCalls()
+    {
+        ulong baseline = ForgeCueClient.ActiveEngineCount;
+
+        for (int round = 0; round < 5; round++)
+        {
+            var client = CreateInMemoryClient();
+            await client.StartAsync();
+
+            using var startGate = new ManualResetEventSlim(false);
+            var workers = new List<Task>();
+            for (int w = 0; w < 6; w++)
+            {
+                int workerId = w;
+                workers.Add(Task.Run(async () =>
+                {
+                    startGate.Wait();
+                    for (int i = 0; i < 40; i++)
+                    {
+                        try
+                        {
+                            switch ((workerId + i) % 6)
+                            {
+                                case 0:
+                                    _ = client.GetSnapshot();
+                                    break;
+                                case 1:
+                                    _ = client.ListProviders();
+                                    break;
+                                case 2:
+                                    _ = client.IsRunning;
+                                    client.NotifySystemSleep();
+                                    client.NotifySystemWake();
+                                    client.NotifyNetworkChange(true);
+                                    break;
+                                case 3:
+                                    _ = client.GetConfig();
+                                    break;
+                                case 4:
+                                    _ = client.QueryNotifications();
+                                    break;
+                                case 5:
+                                    await client.RefreshAsync(force: false);
+                                    break;
+                            }
+                        }
+                        catch (ObjectDisposedException)
+                        {
+                            break;
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            // Expected if engine shuts down mid-call.
+                        }
+                        catch (ForgeCueException)
+                        {
+                            // Expected if engine returns not_running during teardown.
+                        }
+                    }
+                }));
+            }
+
+            Task disposer = Task.Run(async () =>
+            {
+                startGate.Wait();
+                await Task.Delay(5);
+                if (round % 2 == 0)
+                {
+                    client.Dispose();
+                    client.Dispose(); // idempotent
+                }
+                else
+                {
+                    await client.DisposeAsync();
+                    client.Dispose(); // idempotent after DisposeAsync
+                }
+            });
+
+            startGate.Set();
+            await Task.WhenAll(workers.Append(disposer));
+
+            Assert.False(client.IsRunning);
+            Assert.Throws<ObjectDisposedException>(() => client.GetSnapshot());
+            await Assert.ThrowsAsync<ObjectDisposedException>(() => client.RefreshAsync());
+        }
+
+        Assert.Equal(baseline, ForgeCueClient.ActiveEngineCount);
+    }
+
     private sealed class LoopbackMockForgeServer : IDisposable
     {
         private readonly TcpListener _listener;
@@ -319,6 +579,7 @@ public sealed class ClientIntegrationTests
         private readonly HashSet<string> _doneGitLabIds = new(StringComparer.Ordinal);
         public HashSet<string> ResolvedSentryIds { get; } = new(StringComparer.Ordinal);
         public HashSet<string> DeletedGotifyIds { get; } = new(StringComparer.Ordinal);
+        public TaskCompletionSource<bool> SlowRequestArrived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public string BaseUrl { get; }
 
         public LoopbackMockForgeServer()
@@ -399,6 +660,12 @@ public sealed class ClientIntegrationTests
                         requestBody = new string(buf, 0, read);
                     }
 
+                    if (method == "GET" && path == "/feed-slow.atom")
+                    {
+                        SlowRequestArrived.TrySetResult(true);
+                        await Task.Delay(TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+                    }
+
                     (int statusCode, string contentType, string body, string extraHeaders) = Route(method, path, requestBody);
                     byte[] bodyBytes = Encoding.UTF8.GetBytes(body);
                     string reason = statusCode switch
@@ -431,6 +698,25 @@ public sealed class ClientIntegrationTests
 
         private (int Status, string ContentType, string Body, string ExtraHeaders) Route(string method, string path, string requestBody)
         {
+            if (method == "GET" && (path == "/feed-utf8.atom" || path == "/feed-slow.atom"))
+            {
+                string xml = """
+                    <?xml version="1.0" encoding="utf-8"?>
+                    <feed xmlns="http://www.w3.org/2005/Atom">
+                      <title>ForgeCue 中文发布频道</title>
+                      <id>urn:forgecue:releases:zh</id>
+                      <updated>2026-12-25T10:50:00Z</updated>
+                      <entry>
+                        <title>修复 Windows 11 通知渲染 🚀✨</title>
+                        <id>urn:forgecue:release:zh-1</id>
+                        <link href="https://github.com/forgecue/forgecue/releases/tag/v0.5.0" />
+                        <updated>2026-12-25T10:50:00Z</updated>
+                        <summary>验证简体中文与多字节表情符号 🎯🔥 在 C-ABI 边界无损往返。</summary>
+                      </entry>
+                    </feed>
+                    """;
+                return (200, "application/atom+xml; charset=utf-8", xml, string.Empty);
+            }
             if (method == "GET" && path == "/user")
             {
                 return (200, "application/json; charset=utf-8",

@@ -100,6 +100,10 @@
   <data name="Status_Paused" xml:space="preserve"><value>已暂停</value></data>
   <data name="Status_Error" xml:space="preserve"><value>同步异常</value></data>
   <data name="Status_LinkCopied" xml:space="preserve"><value>链接已复制到剪贴板</value></data>
+  <data name="Tray_TooltipWithCount" xml:space="preserve"><value>ForgeCue — {0} 条未读（{1}）</value></data>
+  <data name="Tray_TooltipNoCount" xml:space="preserve"><value>ForgeCue — {0}</value></data>
+  <data name="Toast_BatchTitle" xml:space="preserve"><value>ForgeCue — {0} 条新通知</value></data>
+  <data name="Badge_Bot" xml:space="preserve"><value>机器人</value></data>
   <data name="Banner_ActionError" xml:space="preserve"><value>操作失败</value></data>
   <data name="Banner_OfflineMessage" xml:space="preserve"><value>当前显示缓存通知，网络恢复后 ForgeCue 将自动同步。</value></data>
   <data name="Banner_SsoTitle" xml:space="preserve"><value>需要 SAML SSO 授权</value></data>
@@ -126,28 +130,53 @@
   <data name="Sort_Newest" xml:space="preserve"><value>最新优先</value></data>
   <data name="Sort_Oldest" xml:space="preserve"><value>最早优先</value></data>
   <data name="Sort_Urgency" xml:space="preserve"><value>紧急优先</value></data>
-  <data name="Reason_ReviewRequested" xml:space="preserve"><value>请求评审</value></data>
-  <data name="Reason_Mention" xml:space="preserve"><value>提及我</value></data>
-  <data name="Reason_TeamMention" xml:space="preserve"><value>提及团队</value></data>
-  <data name="Reason_Assigned" xml:space="preserve"><value>指派给我</value></data>
-  <data name="Reason_Author" xml:space="preserve"><value>作者</value></data>
-  <data name="Reason_Comment" xml:space="preserve"><value>评论</value></data>
-  <data name="Reason_CiActivity" xml:space="preserve"><value>CI 动态</value></data>
-  <data name="Reason_StateChange" xml:space="preserve"><value>状态变更</value></data>
-  <data name="Reason_SecurityAlert" xml:space="preserve"><value>安全告警</value></data>
+  <data name="Reason_AgentSessionFinished" xml:space="preserve"><value>代理会话已完成</value></data>
   <data name="Reason_Alert" xml:space="preserve"><value>告警</value></data>
-  <data name="Reason_Subscribed" xml:space="preserve"><value>已订阅</value></data>
   <data name="Reason_ApprovalRequested" xml:space="preserve"><value>请求批准</value></data>
+  <data name="Reason_Assigned" xml:space="preserve"><value>指派给我</value></data>
+  <data name="Reason_AttentionRequested" xml:space="preserve"><value>需要关注</value></data>
+  <data name="Reason_Author" xml:space="preserve"><value>作者</value></data>
+  <data name="Reason_Broadcast" xml:space="preserve"><value>广播消息</value></data>
+  <data name="Reason_CiActivity" xml:space="preserve"><value>CI 动态</value></data>
+  <data name="Reason_Comment" xml:space="preserve"><value>评论</value></data>
+  <data name="Reason_Invitation" xml:space="preserve"><value>邀请</value></data>
+  <data name="Reason_Manual" xml:space="preserve"><value>手动订阅</value></data>
+  <data name="Reason_MemberFeatureRequested" xml:space="preserve"><value>功能请求</value></data>
+  <data name="Reason_Mention" xml:space="preserve"><value>提及我</value></data>
+  <data name="Reason_Reply" xml:space="preserve"><value>回复</value></data>
+  <data name="Reason_ReviewRequested" xml:space="preserve"><value>请求评审</value></data>
+  <data name="Reason_SecurityAdvisoryCredit" xml:space="preserve"><value>安全公告致谢</value></data>
+  <data name="Reason_SecurityAlert" xml:space="preserve"><value>安全告警</value></data>
+  <data name="Reason_StateChange" xml:space="preserve"><value>状态变更</value></data>
+  <data name="Reason_Subscribed" xml:space="preserve"><value>已订阅</value></data>
+  <data name="Reason_TeamMention" xml:space="preserve"><value>提及团队</value></data>
+  <data name="Reason_Other" xml:space="preserve"><value>动态更新</value></data>
   <data name="State_Open" xml:space="preserve"><value>开启</value></data>
+  <data name="State_Reopened" xml:space="preserve"><value>重新开启</value></data>
   <data name="State_Merged" xml:space="preserve"><value>已合并</value></data>
   <data name="State_Closed" xml:space="preserve"><value>已关闭</value></data>
+  <data name="State_Completed" xml:space="preserve"><value>已完成</value></data>
+  <data name="State_Duplicate" xml:space="preserve"><value>重复</value></data>
+  <data name="State_NotPlanned" xml:space="preserve"><value>暂不计划</value></data>
   <data name="State_Draft" xml:space="preserve"><value>草稿</value></data>
   <data name="State_Resolved" xml:space="preserve"><value>已解决</value></data>
   <data name="State_Unresolved" xml:space="preserve"><value>未解决</value></data>
+  <data name="State_Answered" xml:space="preserve"><value>已解答</value></data>
+  <data name="State_Outdated" xml:space="preserve"><value>已过时</value></data>
+  <data name="State_ActionRequired" xml:space="preserve"><value>需要处理</value></data>
+  <data name="State_Cancelled" xml:space="preserve"><value>已取消</value></data>
   <data name="State_Failed" xml:space="preserve"><value>失败</value></data>
   <data name="State_Passing" xml:space="preserve"><value>通过</value></data>
   <data name="State_InProgress" xml:space="preserve"><value>进行中</value></data>
+  <data name="State_Pending" xml:space="preserve"><value>等待中</value></data>
+  <data name="State_Queued" xml:space="preserve"><value>排队中</value></data>
+  <data name="State_Requested" xml:space="preserve"><value>已请求</value></data>
+  <data name="State_Skipped" xml:space="preserve"><value>已跳过</value></data>
+  <data name="State_Stale" xml:space="preserve"><value>已陈旧</value></data>
+  <data name="State_TimedOut" xml:space="preserve"><value>已超时</value></data>
+  <data name="State_Waiting" xml:space="preserve"><value>等待审核</value></data>
   <data name="State_MergeQueue" xml:space="preserve"><value>合并队列</value></data>
+  <data name="State_Unknown" xml:space="preserve"><value>未知</value></data>
   <data name="Urgency_Urgent" xml:space="preserve"><value>紧急</value></data>
   <data name="Urgency_High" xml:space="preserve"><value>高</value></data>
   <data name="Urgency_Normal" xml:space="preserve"><value>普通</value></data>
@@ -167,10 +196,18 @@
   <data name="Comments_Format" xml:space="preserve"><value>{0} 条评论</value></data>
   <data name="Comments_Single" xml:space="preserve"><value>1 条评论</value></data>
   <data name="Checks_SummaryFormat" xml:space="preserve"><value>{0} 通过 · {1} 失败 · 共 {2} 项</value></data>
+  <data name="Checks_PassedInline" xml:space="preserve"><value>{0} 通过</value></data>
+  <data name="Checks_FailedInline" xml:space="preserve"><value>{0} 失败</value></data>
+  <data name="Checks_PendingInline" xml:space="preserve"><value>{0} 等待中</value></data>
+  <data name="Checks_TotalInline" xml:space="preserve"><value>共 {0} 项</value></data>
   <data name="Checks_PassedLabel" xml:space="preserve"><value>通过</value></data>
   <data name="Checks_FailedLabel" xml:space="preserve"><value>失败</value></data>
   <data name="Checks_PendingLabel" xml:space="preserve"><value>等待中</value></data>
   <data name="Checks_TotalLabel" xml:space="preserve"><value>总计</value></data>
+  <data name="Tray_ChecksPassed" xml:space="preserve"><value>{0}/{1} 项检查通过</value></data>
+  <data name="Tray_ChecksFailed" xml:space="preserve"><value>{0} 项检查失败 ({1}/{2})</value></data>
+  <data name="Tooltip_FilterAndGroup" xml:space="preserve"><value>筛选与分组</value></data>
+  <data name="Tooltip_MoreActions" xml:space="preserve"><value>更多操作</value></data>
   <data name="SubIssues_Format" xml:space="preserve"><value>已完成 {0} / {1} 个子议题</value></data>
   <data name="StackedPr_Format" xml:space="preserve"><value>堆叠 PR {0}/{1}</value></data>
   <data name="Detail_Summary" xml:space="preserve"><value>摘要</value></data>
@@ -195,6 +232,7 @@
   <data name="Detail_ReadStateLocal" xml:space="preserve"><value>本地水位跟踪（远程更新时自动重新浮现）</value></data>
   <data name="LocalWatermark_Tooltip" xml:space="preserve"><value>通过 ForgeCue 本地水位记录已读状态（当远程有新动态时自动重新浮现）。</value></data>
   <data name="Detail_LinkedIssuesFormat" xml:space="preserve"><value>关联 {0} 项</value></data>
+  <data name="Flyout_UnreadCountFormat" xml:space="preserve"><value>{0} 条未读</value></data>
   <data name="Flyout_SourcesFormat" xml:space="preserve"><value>{0} 个来源</value></data>
   <data name="Flyout_ShowMoreFormat" xml:space="preserve"><value>在 ForgeCue 中查看其余 {0} 条</value></data>
   <data name="Flyout_AllTab" xml:space="preserve"><value>全部</value></data>
@@ -208,6 +246,7 @@
   <data name="Settings_Theme_Header" xml:space="preserve"><value>应用主题</value></data>
   <data name="Settings_Theme_Desc" xml:space="preserve"><value>选择 ForgeCue 使用的 Fluent 色彩主题。</value></data>
   <data name="Theme_System" xml:space="preserve"><value>跟随系统</value></data>
+  <data name="Theme_SystemShort" xml:space="preserve"><value>跟随系统</value></data>
   <data name="Theme_Light" xml:space="preserve"><value>浅色</value></data>
   <data name="Theme_Dark" xml:space="preserve"><value>深色</value></data>
   <data name="Theme_DarkDimmed" xml:space="preserve"><value>柔和深色</value></data>
@@ -247,7 +286,7 @@
   <data name="Settings_Sec_About" xml:space="preserve"><value>关于</value></data>
   <data name="Settings_About_Header" xml:space="preserve"><value>ForgeCue for Windows 11</value></data>
   <data name="Settings_About_Desc" xml:space="preserve"><value>由共享 Rust Core 驱动的统一开发者通知收件箱。</value></data>
-  <data name="Settings_About_Version" xml:space="preserve"><value>版本 0.6.0</value></data>
+  <data name="Settings_About_Version" xml:space="preserve"><value>版本 0.5.0</value></data>
   <data name="Settings_About_CoreHeader" xml:space="preserve"><value>Rust Core C-ABI 契约</value></data>
   <data name="Settings_About_CoreDesc" xml:space="preserve"><value>全部同步、能力约束与查询逻辑均在 forgecue_cabi.dll 内执行。</value></data>
   <data name="Settings_Sec_WinNotif" xml:space="preserve"><value>Windows 通知与系统托盘</value></data>
@@ -297,6 +336,7 @@
   <data name="Settings_Sec_Maintenance" xml:space="preserve"><value>配置与维护</value></data>
   <data name="Settings_ConfigFile_Header" xml:space="preserve"><value>配置文件</value></data>
   <data name="Settings_ConfigFile_Desc" xml:space="preserve"><value>在各平台 ForgeCue 前端之间共享的可移植 JSON 配置文件。</value></data>
+  <data name="Settings_ConfigInMemory" xml:space="preserve"><value>（仅内存）</value></data>
   <data name="Settings_ConfigCheck_Header" xml:space="preserve"><value>严格配置校验</value></data>
   <data name="Settings_ConfigCheck_Desc" xml:space="preserve"><value>通过 Rust Core 校验架构版本、数值范围与筛选令牌。</value></data>
   <data name="Settings_ImportGitify_Header" xml:space="preserve"><value>导入 Gitify config.json</value></data>
@@ -311,6 +351,9 @@
   <data name="Settings_FullReset_Desc" xml:space="preserve"><value>永久清除所有账号、本地已读水位、缓存与配置。</value></data>
   <data name="Settings_Msg_MetaRefreshed" xml:space="preserve"><value>账号元数据已刷新。</value></data>
   <data name="Settings_Msg_HotKeyUpdated" xml:space="preserve"><value>全局快捷键已更新为 {0}。</value></data>
+  <data name="Settings_Msg_HotKeyInvalid" xml:space="preserve"><value>快捷键格式无效。示例：CommandOrControl+Shift+G</value></data>
+  <data name="Settings_Msg_HotKeyRegisterFailed" xml:space="preserve"><value>快捷键已保存，但 Windows 无法注册“{0}”（可能已被其他应用占用）。</value></data>
+  <data name="Settings_Msg_StartupFailed" xml:space="preserve"><value>无法更新 Windows 登录时启动设置。</value></data>
   <data name="Settings_Msg_TokenAdded" xml:space="preserve"><value>已添加筛选令牌“{0}”。</value></data>
   <data name="Settings_Msg_ConfigReloaded" xml:space="preserve"><value>已从磁盘重新加载配置。</value></data>
   <data name="Settings_Msg_ConfigValid" xml:space="preserve"><value>配置文件 {0} 校验通过。</value></data>
@@ -346,10 +389,14 @@
   <data name="AddAccount_DeviceWaiting" xml:space="preserve"><value>正在等待浏览器完成授权（{0}）…</value></data>
   <data name="AddAccount_DeviceCancelled" xml:space="preserve"><value>设备流授权已取消。</value></data>
   <data name="AddAccount_DeviceNeedClientId" xml:space="preserve"><value>请输入 GitHub OAuth 应用 Client ID 以启动设备流。</value></data>
+  <data name="AddAccount_TokenRequired" xml:space="preserve"><value>请输入个人访问令牌或 API 密钥以连接。</value></data>
   <data name="AddAccount_GhCliNone" xml:space="preserve"><value>未在 {0} 发现已认证的 gh CLI 账号。</value></data>
+  <data name="AddAccount_GhCliEnvToken" xml:space="preserve"><value>环境变量令牌（{0}）</value></data>
+  <data name="AddAccount_GhCliActiveSuffix" xml:space="preserve"><value>（当前激活）</value></data>
   <data name="Semantics_DeleteRemoteWarn" xml:space="preserve"><value>在 ForgeCue 中删除通知会永久删除远程 Gotify 服务器上的对应消息。</value></data>
   <data name="Semantics_LocalWatermarkInfo" xml:space="preserve"><value>已读状态由 ForgeCue 本地水位记录；远程出现新动态时将自动重新浮现。</value></data>
-  <data name="Semantics_ArchiveInboxInfo" xml:space="preserve"><value>已读与完成状态直接与远程收件箱同步。建议授予权限：notifications, read:user, repo。</value></data>
+  <data name="Semantics_ArchiveInboxGitHubInfo" xml:space="preserve"><value>已读与完成状态直接与远程收件箱同步。建议授予权限：notifications, read:user, repo。</value></data>
+  <data name="Semantics_ArchiveInboxInfo" xml:space="preserve"><value>已读与完成状态直接与远程收件箱同步。</value></data>
   <data name="Semantics_MarkReadOnlyInfo" xml:space="preserve"><value>支持与远程同步已读状态；此服务商不支持远程归档。</value></data>
   <data name="ProviderSub_github" xml:space="preserve"><value>PR、议题、CI 与代码评审</value></data>
   <data name="ProviderSub_gitlab" xml:space="preserve"><value>合并请求与待办事项</value></data>
@@ -366,14 +413,4 @@
   <data name="ProviderSub_gotify" xml:space="preserve"><value>自托管实时推送中继</value></data>
   <data name="ProviderSub_ntfy" xml:space="preserve"><value>主题订阅实时推送</value></data>
   <data name="ProviderSub_feed" xml:space="preserve"><value>Atom 与 RSS 发布源</value></data>
-  <data name="Flyout_UnreadCountFormat" xml:space="preserve"><value>{0} 条未读</value></data>
-  <data name="Tooltip_FilterAndGroup" xml:space="preserve"><value>筛选与分组</value></data>
-  <data name="Tooltip_MoreActions" xml:space="preserve"><value>更多操作</value></data>
-  <data name="Theme_SystemShort" xml:space="preserve"><value>跟随系统</value></data>
-  <data name="Checks_PassedInline" xml:space="preserve"><value>{0} 通过</value></data>
-  <data name="Checks_FailedInline" xml:space="preserve"><value>{0} 失败</value></data>
-  <data name="Checks_PendingInline" xml:space="preserve"><value>{0} 等待中</value></data>
-  <data name="Checks_TotalInline" xml:space="preserve"><value>共 {0} 项</value></data>
-  <data name="Tray_ChecksPassed" xml:space="preserve"><value>{0}/{1} 项检查通过</value></data>
-  <data name="Tray_ChecksFailed" xml:space="preserve"><value>{0} 项检查失败 ({1}/{2})</value></data>
 </root>

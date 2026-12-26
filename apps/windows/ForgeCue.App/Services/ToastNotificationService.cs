@@ -86,7 +86,7 @@ public sealed class ToastNotificationService : IDisposable
             {
                 var builder = new AppNotificationBuilder()
                     .AddArgument("action", "focus")
-                    .AddText($"ForgeCue — {items.Count} new notifications")
+                    .AddText(_loc.Format("Toast_BatchTitle", items.Count))
                     .AddText(string.Join(" · ", items.Take(3).Select(i => i.Title)));
 
                 if (!playSound)

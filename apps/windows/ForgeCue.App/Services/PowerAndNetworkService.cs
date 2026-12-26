@@ -60,7 +60,12 @@ public sealed class PowerAndNetworkService : IDisposable
     public bool UpdateGlobalHotKey(bool enabled, string? accelerator)
     {
         UnregisterCurrentHotKey();
-        if (!enabled || string.IsNullOrWhiteSpace(accelerator))
+        if (!enabled)
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(accelerator))
         {
             return false;
         }
@@ -76,6 +81,12 @@ public sealed class PowerAndNetworkService : IDisposable
             mods | HOT_KEY_MODIFIERS.MOD_NOREPEAT,
             vk);
         return _hotKeyRegistered;
+    }
+
+    public static bool IsValidAccelerator(string? accelerator)
+    {
+        return !string.IsNullOrWhiteSpace(accelerator) &&
+            TryParseAccelerator(accelerator, out _, out _);
     }
 
     private void UnregisterCurrentHotKey()
@@ -127,15 +138,21 @@ public sealed class PowerAndNetworkService : IDisposable
         }
     }
 
-    private static bool TryParseAccelerator(string accelerator, out HOT_KEY_MODIFIERS mods, out uint vk)
+    internal static bool TryParseAccelerator(string accelerator, out HOT_KEY_MODIFIERS mods, out uint vk)
     {
         mods = 0;
         vk = 0;
 
         string[] parts = accelerator.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        foreach (string part in parts)
+        if (parts.Length < 2)
         {
-            switch (part.ToUpperInvariant())
+            return false;
+        }
+
+        foreach (string rawPart in parts)
+        {
+            string upper = rawPart.ToUpperInvariant();
+            switch (upper)
             {
                 case "CTRL":
                 case "CONTROL":
@@ -153,22 +170,90 @@ public sealed class PowerAndNetworkService : IDisposable
                 case "WIN":
                 case "SUPER":
                 case "META":
+                case "COMMAND":
+                case "CMD":
                     mods |= HOT_KEY_MODIFIERS.MOD_WIN;
                     break;
                 default:
-                    if (part.Length == 1 && char.IsLetterOrDigit(part[0]))
+                    if (vk != 0 || !TryParsePrimaryKey(upper, out uint parsedVk))
                     {
-                        vk = char.ToUpperInvariant(part[0]);
+                        return false;
                     }
-                    else if (part.StartsWith('F') && int.TryParse(part[1..], out int fn) && fn is >= 1 and <= 12)
-                    {
-                        vk = (uint)(0x70 + fn - 1);
-                    }
+                    vk = parsedVk;
                     break;
             }
         }
 
         return mods != 0 && vk != 0;
+    }
+
+    private static bool TryParsePrimaryKey(string upper, out uint vk)
+    {
+        vk = 0;
+        if (upper.Length == 1)
+        {
+            char c = upper[0];
+            if (c is (>= 'A' and <= 'Z') or (>= '0' and <= '9'))
+            {
+                vk = c;
+                return true;
+            }
+
+            vk = c switch
+            {
+                ';' => 0xBA, // VK_OEM_1
+                '=' => 0xBB, // VK_OEM_PLUS
+                ',' => 0xBC, // VK_OEM_COMMA
+                '-' => 0xBD, // VK_OEM_MINUS
+                '.' => 0xBE, // VK_OEM_PERIOD
+                '/' => 0xBF, // VK_OEM_2
+                '`' or '~' => 0xC0, // VK_OEM_3
+                '[' => 0xDB, // VK_OEM_4
+                '\\' => 0xDC, // VK_OEM_5
+                ']' => 0xDD, // VK_OEM_6
+                '\'' => 0xDE, // VK_OEM_7
+                _ => 0,
+            };
+            return vk != 0;
+        }
+
+        if (upper.StartsWith('F') && int.TryParse(upper[1..], out int fn) && fn is >= 1 and <= 24)
+        {
+            vk = (uint)(0x70 + fn - 1);
+            return true;
+        }
+
+        vk = upper switch
+        {
+            "SPACE" or "SPACEBAR" => 0x20,
+            "TAB" => 0x09,
+            "ENTER" or "RETURN" => 0x0D,
+            "ESC" or "ESCAPE" => 0x1B,
+            "BACKSPACE" => 0x08,
+            "DELETE" or "DEL" => 0x2E,
+            "INSERT" or "INS" => 0x2D,
+            "HOME" => 0x24,
+            "END" => 0x23,
+            "PAGEUP" or "PGUP" => 0x21,
+            "PAGEDOWN" or "PGDN" => 0x22,
+            "UP" => 0x26,
+            "DOWN" => 0x28,
+            "LEFT" => 0x25,
+            "RIGHT" => 0x27,
+            "SEMICOLON" => 0xBA,
+            "EQUAL" or "EQUALS" or "PLUS" => 0xBB,
+            "COMMA" => 0xBC,
+            "MINUS" or "HYPHEN" => 0xBD,
+            "PERIOD" or "DOT" => 0xBE,
+            "SLASH" => 0xBF,
+            "BACKQUOTE" or "GRAVE" or "TILDE" => 0xC0,
+            "BRACKETLEFT" or "OPENBRACKET" => 0xDB,
+            "BACKSLASH" => 0xDC,
+            "BRACKETRIGHT" or "CLOSEBRACKET" => 0xDD,
+            "QUOTE" or "APOSTROPHE" => 0xDE,
+            _ => 0,
+        };
+        return vk != 0;
     }
 
     public void Dispose()

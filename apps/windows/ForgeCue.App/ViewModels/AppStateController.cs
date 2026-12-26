@@ -16,6 +16,7 @@ public sealed class AppStateController : IAsyncDisposable
 {
     private readonly DispatcherQueue _dispatcher;
     private ForgeCueSubscriptionHandle? _subscription;
+    private int _isDialogOpen;
     private bool _disposed;
 
     public ForgeCueClient Client { get; }
@@ -38,6 +39,13 @@ public sealed class AppStateController : IAsyncDisposable
     public bool ShowRead { get; private set; }
     public string? LastBannerError { get; private set; }
     public bool IsDarkTheme { get; private set; }
+    public bool LastHotKeyRegistrationSucceeded { get; private set; } = true;
+
+    public bool HasAnyNonDestructiveDoneAccount => Snapshot.Accounts.Any(a =>
+        a.Capabilities.MarkAsDone &&
+        !string.Equals(a.Capabilities.DoneSemantics, "delete_remote", StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(a.Capabilities.DoneSemantics, "none", StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(a.Capabilities.DoneSemantics, "unsupported", StringComparison.OrdinalIgnoreCase));
 
     public event Action? StateChanged;
     public event Action<CabiSyncProgress>? SyncProgressUpdated;
@@ -80,13 +88,66 @@ public sealed class AppStateController : IAsyncDisposable
         IsDarkTheme = isDark;
     }
 
+    public void SetHotKeyRegistrationState(bool succeeded)
+    {
+        LastHotKeyRegistrationSucceeded = succeeded;
+    }
+
+    public void ReportError(string message)
+    {
+        if (_disposed || string.IsNullOrWhiteSpace(message)) return;
+        LastBannerError = message;
+        StateChanged?.Invoke();
+    }
+
+    public async Task<ContentDialogResult?> TryShowContentDialogAsync(ContentDialog dialog)
+    {
+        if (_disposed || Interlocked.CompareExchange(ref _isDialogOpen, 1, 0) != 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            return await dialog.ShowAsync();
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _isDialogOpen, 0);
+        }
+    }
+
     public void ReloadFromEngine()
     {
         if (_disposed) return;
         Snapshot = Client.GetSnapshot();
         Config = Client.GetConfig();
+        GroupBy = string.IsNullOrWhiteSpace(Config.Ui.GroupBy) ? "REPOSITORY" : Config.Ui.GroupBy;
+        ShowRead = Config.Settings.FetchReadNotifications;
+        Loc.SetLanguage(Config.Ui.Language);
+        ClearStaleSelectionIfAccountMissing();
+        RefreshDerivedReads();
+        ConfigUpdated?.Invoke(Config);
+        StateChanged?.Invoke();
+    }
+
+    private void RefreshSnapshotOnly()
+    {
+        if (_disposed) return;
+        Snapshot = Client.GetSnapshot();
+        ClearStaleSelectionIfAccountMissing();
         RefreshDerivedReads();
         StateChanged?.Invoke();
+    }
+
+    private void ClearStaleSelectionIfAccountMissing()
+    {
+        if (!string.IsNullOrWhiteSpace(ActiveAccountId) &&
+            !Snapshot.Accounts.Any(a => string.Equals(a.Id, ActiveAccountId, StringComparison.Ordinal)))
+        {
+            ActiveAccountId = null;
+            ActiveRepository = null;
+        }
     }
 
     private void RefreshDerivedReads()
@@ -122,11 +183,14 @@ public sealed class AppStateController : IAsyncDisposable
             if (string.Equals(ev.Type, "configChanged", StringComparison.Ordinal))
             {
                 Config = Client.GetConfig();
+                GroupBy = string.IsNullOrWhiteSpace(Config.Ui.GroupBy) ? "REPOSITORY" : Config.Ui.GroupBy;
+                ShowRead = Config.Settings.FetchReadNotifications;
                 Loc.SetLanguage(Config.Ui.Language);
                 ConfigUpdated?.Invoke(Config);
             }
 
             Snapshot = Client.GetSnapshot();
+            ClearStaleSelectionIfAccountMissing();
             RefreshDerivedReads();
             StateChanged?.Invoke();
         });
@@ -220,13 +284,16 @@ public sealed class AppStateController : IAsyncDisposable
     public List<NotificationGroupViewModel> QueryCurrentGroups(bool? isDarkOverride = null)
     {
         bool dark = isDarkOverride ?? IsDarkTheme;
+        bool wrapTitle = Config.Ui.WrapNotificationTitle;
         var query = new CabiQueryParams
         {
             SearchQuery = string.IsNullOrWhiteSpace(SearchQuery) ? null : SearchQuery.Trim(),
             AccountIds = string.IsNullOrWhiteSpace(ActiveAccountId) ? [] : [ActiveAccountId],
             Repository = ActiveRepository,
             Category = string.Equals(ActiveCategory, "all", StringComparison.OrdinalIgnoreCase) ? null : ActiveCategory,
-            UnreadOnly = ShowRead ? null : (ActiveCategory == "unread" ? true : null),
+            UnreadOnly = string.Equals(ActiveCategory, "unread", StringComparison.OrdinalIgnoreCase)
+                ? true
+                : (ShowRead ? null : true),
             GroupBy = GroupBy,
             SortOrder = SortOrder,
             ApplyAccountFilter = true,
@@ -234,7 +301,7 @@ public sealed class AppStateController : IAsyncDisposable
 
         List<CabiNotificationGroup> rawGroups = Client.QueryGroups(query);
         IReadOnlyDictionary<string, CabiAccount> accounts = AccountsById();
-        return rawGroups.Select(g => new NotificationGroupViewModel(g, accounts, Loc, dark)).ToList();
+        return rawGroups.Select(g => new NotificationGroupViewModel(g, accounts, Loc, dark, wrapTitle)).ToList();
     }
 
     public List<NotificationItemViewModel> QueryFlatForFlyout(
@@ -302,6 +369,7 @@ public sealed class AppStateController : IAsyncDisposable
         {
             LastBannerError = null;
             Snapshot = await Client.RefreshAsync(force);
+            ClearStaleSelectionIfAccountMissing();
             RefreshDerivedReads();
             StateChanged?.Invoke();
         }
@@ -321,7 +389,7 @@ public sealed class AppStateController : IAsyncDisposable
             {
                 LastBannerError = report.FirstError.Message;
             }
-            ReloadFromEngine();
+            RefreshSnapshotOnly();
         }
         catch (Exception ex)
         {
@@ -340,8 +408,13 @@ public sealed class AppStateController : IAsyncDisposable
             return false;
         }
 
-        if (item.IsDestructiveDone && xamlRoot is not null)
+        if (item.IsDestructiveDone)
         {
+            if (xamlRoot is null)
+            {
+                return false;
+            }
+
             var dialog = new ContentDialog
             {
                 XamlRoot = xamlRoot,
@@ -353,7 +426,7 @@ public sealed class AppStateController : IAsyncDisposable
                 DefaultButton = ContentDialogButton.Close,
             };
 
-            ContentDialogResult result = await dialog.ShowAsync();
+            ContentDialogResult? result = await TryShowContentDialogAsync(dialog);
             if (result != ContentDialogResult.Primary)
             {
                 return false;
@@ -367,7 +440,7 @@ public sealed class AppStateController : IAsyncDisposable
             {
                 LastBannerError = report.FirstError.Message;
             }
-            ReloadFromEngine();
+            RefreshSnapshotOnly();
             return report.FailedIds.Count == 0;
         }
         catch (Exception ex)
@@ -388,7 +461,7 @@ public sealed class AppStateController : IAsyncDisposable
             {
                 LastBannerError = report.FirstError.Message;
             }
-            ReloadFromEngine();
+            RefreshSnapshotOnly();
         }
         catch (Exception ex)
         {
@@ -403,7 +476,7 @@ public sealed class AppStateController : IAsyncDisposable
         try
         {
             await Client.UnsubscribeAsync(item.AccountId, item.Id);
-            ReloadFromEngine();
+            RefreshSnapshotOnly();
         }
         catch (Exception ex)
         {
@@ -418,7 +491,7 @@ public sealed class AppStateController : IAsyncDisposable
         {
             string url = await Client.OpenNotificationAsync(item.AccountId, item.Id);
             OpenExternalUrl(url);
-            ReloadFromEngine();
+            RefreshSnapshotOnly();
         }
         catch (Exception ex)
         {
@@ -427,7 +500,7 @@ public sealed class AppStateController : IAsyncDisposable
         }
     }
 
-    public async Task CopyNotificationLinkAsync(NotificationItemViewModel item)
+    public async Task<bool> CopyNotificationLinkAsync(NotificationItemViewModel item)
     {
         try
         {
@@ -436,11 +509,13 @@ public sealed class AppStateController : IAsyncDisposable
             pkg.SetText(url);
             Clipboard.SetContent(pkg);
             StatusMessagePublished?.Invoke(Loc.Get("Status_LinkCopied"));
+            return true;
         }
         catch (Exception ex)
         {
             LastBannerError = ex.Message;
             StateChanged?.Invoke();
+            return false;
         }
     }
 
@@ -458,7 +533,7 @@ public sealed class AppStateController : IAsyncDisposable
             {
                 LastBannerError = report.FirstError.Message;
             }
-            ReloadFromEngine();
+            RefreshSnapshotOnly();
         }
         catch (Exception ex)
         {
@@ -476,7 +551,7 @@ public sealed class AppStateController : IAsyncDisposable
             {
                 LastBannerError = report.FirstError.Message;
             }
-            ReloadFromEngine();
+            RefreshSnapshotOnly();
         }
         catch (Exception ex)
         {
@@ -519,8 +594,22 @@ public sealed class AppStateController : IAsyncDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _subscription?.Dispose();
+
+        ForgeCueSubscriptionHandle? sub = _subscription;
         _subscription = null;
-        await Client.DisposeAsync();
+        if (sub is not null)
+        {
+            sub.Dispose();
+            try
+            {
+                await Task.WhenAny(sub.DroppedTask, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Bounded best-effort wait for native observer drop before engine teardown.
+            }
+        }
+
+        await Client.DisposeAsync().ConfigureAwait(false);
     }
 }

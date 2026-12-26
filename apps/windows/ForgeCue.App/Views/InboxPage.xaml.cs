@@ -16,6 +16,10 @@ public sealed partial class InboxPage : Page
     private AppStateController? _controller;
     private NotificationItemViewModel? _selectedItem;
     private bool _narrowShowingDetail;
+    private bool _suppressSelectionChanged;
+    private bool _updatingInfoBar;
+    private string? _activeBannerSignature;
+    private string? _dismissedBannerSignature;
     private string? _pendingInfoBarAction;
 
     public event Action? AddAccountRequested;
@@ -37,6 +41,15 @@ public sealed partial class InboxPage : Page
         _controller = controller;
         _controller.StateChanged += OnStateChanged;
         RefreshView();
+    }
+
+    public void UnbindController()
+    {
+        if (_controller is not null)
+        {
+            _controller.StateChanged -= OnStateChanged;
+            _controller = null;
+        }
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -62,6 +75,19 @@ public sealed partial class InboxPage : Page
         RefreshView();
     }
 
+    private void SetSelectedItemProgrammatically(NotificationItemViewModel? item)
+    {
+        _suppressSelectionChanged = true;
+        try
+        {
+            NotificationListView.SelectedItem = item;
+        }
+        finally
+        {
+            _suppressSelectionChanged = false;
+        }
+    }
+
     public void SelectFirstItemIfNoneSelected()
     {
         if (_selectedItem is not null) return;
@@ -70,7 +96,7 @@ public sealed partial class InboxPage : Page
             NotificationItemViewModel? first = groups.SelectMany(g => g).FirstOrDefault();
             if (first is not null)
             {
-                NotificationListView.SelectedItem = first;
+                SetSelectedItemProgrammatically(first);
                 RenderDetail(first);
             }
         }
@@ -85,7 +111,7 @@ public sealed partial class InboxPage : Page
                 .FirstOrDefault(i => string.Equals(i.Model.Forge, forge, StringComparison.OrdinalIgnoreCase));
             if (match is not null)
             {
-                NotificationListView.SelectedItem = match;
+                SetSelectedItemProgrammatically(match);
                 RenderDetail(match);
             }
         }
@@ -100,7 +126,7 @@ public sealed partial class InboxPage : Page
                 .FirstOrDefault(i => string.Equals(i.Identifier, identifier, StringComparison.OrdinalIgnoreCase));
             if (match is not null)
             {
-                NotificationListView.SelectedItem = match;
+                SetSelectedItemProgrammatically(match);
                 RenderDetail(match);
             }
         }
@@ -115,11 +141,24 @@ public sealed partial class InboxPage : Page
         UpdateHeaderTitle();
         UpdateStatusInfoBar();
 
+        bool canMarkAllDone = _controller.HasAnyNonDestructiveDoneAccount;
+        MarkAllDoneMenuItem.IsEnabled = canMarkAllDone;
+        MarkAllDoneMenuItem.Visibility = canMarkAllDone ? Visibility.Visible : Visibility.Collapsed;
+
         bool isDark = _controller.IsDarkTheme;
         List<NotificationGroupViewModel> groups = _controller.QueryCurrentGroups(isDarkOverride: isDark);
         string? priorKey = _selectedItem?.CompositeKey;
 
-        GroupedNotificationsSource.Source = groups;
+        _suppressSelectionChanged = true;
+        try
+        {
+            GroupedNotificationsSource.Source = groups;
+        }
+        finally
+        {
+            _suppressSelectionChanged = false;
+        }
+
         int totalVisible = groups.Sum(g => g.Count);
         ViewHeaderCountText.Text = totalVisible.ToString(CultureInfo.InvariantCulture);
 
@@ -143,8 +182,11 @@ public sealed partial class InboxPage : Page
                 EmptyStateCtaButton.Visibility = Visibility.Collapsed;
             }
 
+            SetSelectedItemProgrammatically(null);
             _selectedItem = null;
             RenderDetail(null);
+            _narrowShowingDetail = false;
+            UpdateNarrowPaneVisibility();
             return;
         }
 
@@ -160,8 +202,15 @@ public sealed partial class InboxPage : Page
 
         if (nextSelection is not null)
         {
-            NotificationListView.SelectedItem = nextSelection;
+            SetSelectedItemProgrammatically(nextSelection);
             RenderDetail(nextSelection);
+        }
+        else
+        {
+            SetSelectedItemProgrammatically(null);
+            RenderDetail(null);
+            _narrowShowingDetail = false;
+            UpdateNarrowPaneVisibility();
         }
     }
 
@@ -221,6 +270,7 @@ public sealed partial class InboxPage : Page
         DetailMetadataHeading.Text = loc.Get("Detail_Metadata");
         DetailLabelsHeading.Text = loc.Get("Detail_Labels");
         DetailReactionsHeading.Text = loc.Get("Detail_Reactions");
+        DetailBotBadgeText.Text = loc.Get("Badge_Bot");
         NarrowBackButtonText.Text = loc.Get("Detail_BackToList");
         DetailEmptyText.Text = loc.Get("Empty_SelectNotification");
 
@@ -292,72 +342,96 @@ public sealed partial class InboxPage : Page
         CabiStateSnapshot snap = _controller.Snapshot;
         LocalizationService loc = _controller.Loc;
 
+        string? signature = null;
+        InfoBarSeverity severity = InfoBarSeverity.Informational;
+        string title = string.Empty;
+        string message = string.Empty;
+        string actionContent = string.Empty;
+        string pendingAction = string.Empty;
+
         if (!string.IsNullOrWhiteSpace(_controller.LastBannerError))
         {
-            StatusInfoBar.Severity = InfoBarSeverity.Error;
-            StatusInfoBar.Title = loc.Get("Banner_ActionError");
-            StatusInfoBar.Message = _controller.LastBannerError;
-            InfoBarActionButton.Content = loc.Get("Action_Retry");
-            _pendingInfoBarAction = "retry";
-            StatusInfoBar.Visibility = Visibility.Visible;
-            StatusInfoBar.IsOpen = true;
-            return;
+            signature = $"action:{_controller.LastBannerError}";
+            severity = InfoBarSeverity.Error;
+            title = loc.Get("Banner_ActionError");
+            message = _controller.LastBannerError;
+            actionContent = loc.Get("Action_Retry");
+            pendingAction = "retry";
         }
-
-        if (!snap.IsOnline || string.Equals(snap.Status, "offline", StringComparison.OrdinalIgnoreCase))
+        else if (!snap.IsOnline || string.Equals(snap.Status, "offline", StringComparison.OrdinalIgnoreCase))
         {
-            StatusInfoBar.Severity = InfoBarSeverity.Informational;
-            StatusInfoBar.Title = loc.Get("Status_Offline");
-            StatusInfoBar.Message = loc.Get("Banner_OfflineMessage");
-            InfoBarActionButton.Content = loc.Get("Action_Retry");
-            _pendingInfoBarAction = "retry";
-            StatusInfoBar.Visibility = Visibility.Visible;
-            StatusInfoBar.IsOpen = true;
-            return;
+            signature = "offline";
+            severity = InfoBarSeverity.Informational;
+            title = loc.Get("Status_Offline");
+            message = loc.Get("Banner_OfflineMessage");
+            actionContent = loc.Get("Action_Retry");
+            pendingAction = "retry";
         }
-
-        CabiAccountNotifications? ssoBucket = snap.AccountNotifications.FirstOrDefault(b => b.SsoRequired);
-        if (ssoBucket is not null)
+        else if (snap.AccountNotifications.FirstOrDefault(b => b.SsoRequired) is CabiAccountNotifications ssoBucket)
         {
-            StatusInfoBar.Severity = InfoBarSeverity.Warning;
-            StatusInfoBar.Title = loc.Get("Banner_SsoTitle");
-            StatusInfoBar.Message = loc.Format("Banner_SsoMessage", ssoBucket.AccountLogin, ssoBucket.Hostname);
-            InfoBarActionButton.Content = loc.Get("Action_OpenSettings");
-            _pendingInfoBarAction = "settings";
-            StatusInfoBar.Visibility = Visibility.Visible;
-            StatusInfoBar.IsOpen = true;
-            return;
+            signature = $"sso:{ssoBucket.AccountId}:{ssoBucket.Hostname}";
+            severity = InfoBarSeverity.Warning;
+            title = loc.Get("Banner_SsoTitle");
+            message = loc.Format("Banner_SsoMessage", ssoBucket.AccountLogin, ssoBucket.Hostname);
+            actionContent = loc.Get("Action_OpenSettings");
+            pendingAction = "settings";
         }
-
-        if (snap.FailedAccountCount > 0 || snap.GlobalError is not null)
+        else if (snap.FailedAccountCount > 0 || snap.GlobalError is not null)
         {
             string msg = snap.GlobalError?.Message
                 ?? snap.AccountNotifications.FirstOrDefault(b => b.Error is not null)?.Error?.Message
                 ?? loc.Format("Banner_SyncFailedFallback", snap.FailedAccountCount);
-            StatusInfoBar.Severity = InfoBarSeverity.Warning;
-            StatusInfoBar.Title = loc.Get("Status_Error");
-            StatusInfoBar.Message = msg;
-            InfoBarActionButton.Content = loc.Get("Action_Retry");
-            _pendingInfoBarAction = "retry";
-            StatusInfoBar.Visibility = Visibility.Visible;
-            StatusInfoBar.IsOpen = true;
-            return;
+            signature = $"sync:{snap.FailedAccountCount}:{msg}";
+            severity = InfoBarSeverity.Warning;
+            title = loc.Get("Status_Error");
+            message = msg;
+            actionContent = loc.Get("Action_Retry");
+            pendingAction = "retry";
         }
-
-        if (!snap.ConfigStatus.Valid || snap.ConfigStatus.NewerSchema)
+        else if (!snap.ConfigStatus.Valid || snap.ConfigStatus.NewerSchema)
         {
-            StatusInfoBar.Severity = InfoBarSeverity.Warning;
-            StatusInfoBar.Title = loc.Get("Banner_ConfigWarningTitle");
-            StatusInfoBar.Message = snap.ConfigStatus.Error ?? loc.Get("Banner_ConfigNewerSchema");
-            InfoBarActionButton.Content = loc.Get("Action_OpenSettings");
-            _pendingInfoBarAction = "settings";
-            StatusInfoBar.Visibility = Visibility.Visible;
-            StatusInfoBar.IsOpen = true;
-            return;
+            string cfgMsg = snap.ConfigStatus.Error ?? loc.Get("Banner_ConfigNewerSchema");
+            signature = $"config:{snap.ConfigStatus.Valid}:{snap.ConfigStatus.NewerSchema}:{cfgMsg}";
+            severity = InfoBarSeverity.Warning;
+            title = loc.Get("Banner_ConfigWarningTitle");
+            message = cfgMsg;
+            actionContent = loc.Get("Action_OpenSettings");
+            pendingAction = "settings";
         }
 
-        StatusInfoBar.IsOpen = false;
-        StatusInfoBar.Visibility = Visibility.Collapsed;
+        _updatingInfoBar = true;
+        try
+        {
+            if (signature is null)
+            {
+                _activeBannerSignature = null;
+                _dismissedBannerSignature = null;
+                StatusInfoBar.IsOpen = false;
+                StatusInfoBar.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            if (string.Equals(signature, _dismissedBannerSignature, StringComparison.Ordinal))
+            {
+                StatusInfoBar.IsOpen = false;
+                StatusInfoBar.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            _dismissedBannerSignature = null;
+            _activeBannerSignature = signature;
+            StatusInfoBar.Severity = severity;
+            StatusInfoBar.Title = title;
+            StatusInfoBar.Message = message;
+            InfoBarActionButton.Content = actionContent;
+            _pendingInfoBarAction = pendingAction;
+            StatusInfoBar.Visibility = Visibility.Visible;
+            StatusInfoBar.IsOpen = true;
+        }
+        finally
+        {
+            _updatingInfoBar = false;
+        }
     }
 
     private void RenderDetail(NotificationItemViewModel? item)
@@ -367,6 +441,11 @@ public sealed partial class InboxPage : Page
         {
             DetailEmptyPanel.Visibility = Visibility.Visible;
             DetailScrollViewer.Visibility = Visibility.Collapsed;
+            if (_narrowShowingDetail)
+            {
+                _narrowShowingDetail = false;
+                UpdateNarrowPaneVisibility();
+            }
             return;
         }
 
@@ -672,10 +751,50 @@ public sealed partial class InboxPage : Page
         return null;
     }
 
+    /* ---- SwipeControl Capability Guard ---- */
+
+    private void RowSwipeControl_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is SwipeControl swipe)
+        {
+            UpdateSwipeRightItems(swipe);
+        }
+    }
+
+    private void RowSwipeControl_DataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+    {
+        if (sender is SwipeControl swipe)
+        {
+            UpdateSwipeRightItems(swipe);
+        }
+    }
+
+    private void UpdateSwipeRightItems(SwipeControl swipeControl)
+    {
+        if (swipeControl.DataContext is NotificationItemViewModel item && item.SupportsDone)
+        {
+            var items = new SwipeItems { Mode = SwipeMode.Execute };
+            var doneItem = new SwipeItem
+            {
+                Text = item.DoneActionLabel,
+                IconSource = item.DoneIconSource,
+            };
+            doneItem.Invoked += SwipeMarkDone_Invoked;
+            items.Add(doneItem);
+            swipeControl.RightItems = items;
+        }
+        else
+        {
+            swipeControl.RightItems = null;
+        }
+    }
+
     /* ---- Event Handlers ---- */
 
     private void NotificationListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (_suppressSelectionChanged) return;
+
         if (NotificationListView.SelectedItem is NotificationItemViewModel item)
         {
             RenderDetail(item);
@@ -687,12 +806,58 @@ public sealed partial class InboxPage : Page
         }
     }
 
+    private void NotificationListView_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is NotificationItemViewModel item)
+        {
+            if (!ReferenceEquals(_selectedItem, item))
+            {
+                SetSelectedItemProgrammatically(item);
+                RenderDetail(item);
+            }
+
+            if (ActualWidth > 0 && ActualWidth < 840)
+            {
+                _narrowShowingDetail = true;
+                UpdateNarrowPaneVisibility();
+            }
+        }
+    }
+
     private async void NotificationListView_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        if (_controller is not null && _selectedItem is not null)
+        try
         {
-            await _controller.OpenNotificationAsync(_selectedItem);
+            if (_controller is null) return;
+            NotificationItemViewModel? tappedItem = FindTappedNotificationItem(e.OriginalSource as DependencyObject, NotificationListView);
+            if (tappedItem is not null)
+            {
+                await _controller.OpenNotificationAsync(tappedItem);
+            }
         }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
+        }
+    }
+
+    private static NotificationItemViewModel? FindTappedNotificationItem(DependencyObject? source, DependencyObject stopAt)
+    {
+        DependencyObject? cur = source;
+        while (cur is not null && !ReferenceEquals(cur, stopAt))
+        {
+            if (cur is Button or ListViewHeaderItem)
+            {
+                return null;
+            }
+            if (cur is ListViewItem lvi)
+            {
+                return lvi.Content as NotificationItemViewModel
+                    ?? lvi.DataContext as NotificationItemViewModel;
+            }
+            cur = VisualTreeHelper.GetParent(cur);
+        }
+        return null;
     }
 
     private void NarrowBackButton_Click(object sender, RoutedEventArgs e)
@@ -703,9 +868,16 @@ public sealed partial class InboxPage : Page
 
     private async void RefreshButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null)
+        try
         {
-            await _controller.RefreshAsync(force: true);
+            if (_controller is not null)
+            {
+                await _controller.RefreshAsync(force: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
         }
     }
 
@@ -735,196 +907,365 @@ public sealed partial class InboxPage : Page
 
     private async void MarkAllRead_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null)
+        try
         {
-            await _controller.MarkAllAsync(asDone: false);
+            if (_controller is not null)
+            {
+                await _controller.MarkAllAsync(asDone: false);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
         }
     }
 
     private async void MarkAllDone_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null)
+        try
         {
-            await _controller.MarkAllAsync(asDone: true);
+            if (_controller is not null && _controller.HasAnyNonDestructiveDoneAccount)
+            {
+                await _controller.MarkAllAsync(asDone: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
         }
     }
 
     private async void GroupMarkRead_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && sender is FrameworkElement { Tag: NotificationGroupViewModel group })
+        try
         {
-            await _controller.MarkGroupAsync(group, asDone: false);
+            if (_controller is not null && sender is FrameworkElement { Tag: NotificationGroupViewModel group })
+            {
+                await _controller.MarkGroupAsync(group, asDone: false);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
         }
     }
 
     private async void GroupMarkDone_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && sender is FrameworkElement { Tag: NotificationGroupViewModel group })
+        try
         {
-            await _controller.MarkGroupAsync(group, asDone: true);
+            if (_controller is not null && sender is FrameworkElement { Tag: NotificationGroupViewModel group })
+            {
+                await _controller.MarkGroupAsync(group, asDone: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
         }
     }
 
     private async void RowQuickMarkRead_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && sender is FrameworkElement { Tag: NotificationItemViewModel item })
+        try
         {
-            await _controller.MarkAsReadAsync(item);
+            if (_controller is not null && sender is FrameworkElement { Tag: NotificationItemViewModel item })
+            {
+                await _controller.MarkAsReadAsync(item);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
         }
     }
 
     private async void RowQuickMarkDone_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && sender is FrameworkElement { Tag: NotificationItemViewModel item })
+        try
         {
-            await _controller.MarkAsDoneAsync(item, XamlRoot, ActualTheme);
+            if (_controller is not null && sender is FrameworkElement { Tag: NotificationItemViewModel item })
+            {
+                await _controller.MarkAsDoneAsync(item, XamlRoot, ActualTheme);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
         }
     }
 
     private async void RowQuickOpen_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && sender is FrameworkElement { Tag: NotificationItemViewModel item })
+        try
         {
-            await _controller.OpenNotificationAsync(item);
+            if (_controller is not null && sender is FrameworkElement { Tag: NotificationItemViewModel item })
+            {
+                await _controller.OpenNotificationAsync(item);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
         }
     }
 
     private async void SwipeMarkRead_Invoked(SwipeItem sender, SwipeItemInvokedEventArgs args)
     {
-        if (_controller is not null && args.SwipeControl.DataContext is NotificationItemViewModel item)
+        try
         {
-            await _controller.MarkAsReadAsync(item);
+            if (_controller is not null && args.SwipeControl.DataContext is NotificationItemViewModel item && item.Unread)
+            {
+                await _controller.MarkAsReadAsync(item);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
         }
     }
 
     private async void SwipeMarkDone_Invoked(SwipeItem sender, SwipeItemInvokedEventArgs args)
     {
-        if (_controller is not null && args.SwipeControl.DataContext is NotificationItemViewModel item)
+        try
         {
-            await _controller.MarkAsDoneAsync(item, XamlRoot, ActualTheme);
+            if (_controller is not null && args.SwipeControl.DataContext is NotificationItemViewModel item && item.SupportsDone)
+            {
+                await _controller.MarkAsDoneAsync(item, XamlRoot, ActualTheme);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
         }
     }
 
     private async void ContextOpen_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && sender is FrameworkElement { DataContext: NotificationItemViewModel item })
+        try
         {
-            await _controller.OpenNotificationAsync(item);
+            if (_controller is not null && sender is FrameworkElement { DataContext: NotificationItemViewModel item })
+            {
+                await _controller.OpenNotificationAsync(item);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
         }
     }
 
     private async void ContextCopyLink_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && sender is FrameworkElement { DataContext: NotificationItemViewModel item })
+        try
         {
-            await _controller.CopyNotificationLinkAsync(item);
+            if (_controller is not null && sender is FrameworkElement { DataContext: NotificationItemViewModel item })
+            {
+                await _controller.CopyNotificationLinkAsync(item);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
         }
     }
 
     private async void ContextMarkRead_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && sender is FrameworkElement { DataContext: NotificationItemViewModel item })
+        try
         {
-            await _controller.MarkAsReadAsync(item);
+            if (_controller is not null && sender is FrameworkElement { DataContext: NotificationItemViewModel item } && item.Unread)
+            {
+                await _controller.MarkAsReadAsync(item);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
         }
     }
 
     private async void ContextMarkDone_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && sender is FrameworkElement { DataContext: NotificationItemViewModel item })
+        try
         {
-            await _controller.MarkAsDoneAsync(item, XamlRoot, ActualTheme);
+            if (_controller is not null && sender is FrameworkElement { DataContext: NotificationItemViewModel item })
+            {
+                await _controller.MarkAsDoneAsync(item, XamlRoot, ActualTheme);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
         }
     }
 
     private async void ContextResolve_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && sender is FrameworkElement { DataContext: NotificationItemViewModel item })
+        try
         {
-            await _controller.ResolveNotificationAsync(item);
+            if (_controller is not null && sender is FrameworkElement { DataContext: NotificationItemViewModel item })
+            {
+                await _controller.ResolveNotificationAsync(item);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
         }
     }
 
     private async void ContextUnsubscribe_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && sender is FrameworkElement { DataContext: NotificationItemViewModel item })
+        try
         {
-            await _controller.UnsubscribeAsync(item);
+            if (_controller is not null && sender is FrameworkElement { DataContext: NotificationItemViewModel item })
+            {
+                await _controller.UnsubscribeAsync(item);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
         }
     }
 
     private async void DetailOpen_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && _selectedItem is not null)
+        try
         {
-            await _controller.OpenNotificationAsync(_selectedItem);
+            if (_controller is not null && _selectedItem is not null)
+            {
+                await _controller.OpenNotificationAsync(_selectedItem);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
         }
     }
 
     private async void DetailMarkRead_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && _selectedItem is not null)
+        try
         {
-            await _controller.MarkAsReadAsync(_selectedItem);
+            if (_controller is not null && _selectedItem is not null)
+            {
+                await _controller.MarkAsReadAsync(_selectedItem);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
         }
     }
 
     private async void DetailMarkDone_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && _selectedItem is not null)
+        try
         {
-            await _controller.MarkAsDoneAsync(_selectedItem, XamlRoot, ActualTheme);
+            if (_controller is not null && _selectedItem is not null)
+            {
+                await _controller.MarkAsDoneAsync(_selectedItem, XamlRoot, ActualTheme);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
         }
     }
 
     private async void DetailResolve_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && _selectedItem is not null)
+        try
         {
-            await _controller.ResolveNotificationAsync(_selectedItem);
+            if (_controller is not null && _selectedItem is not null)
+            {
+                await _controller.ResolveNotificationAsync(_selectedItem);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
         }
     }
 
     private async void DetailUnsubscribe_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && _selectedItem is not null)
+        try
         {
-            await _controller.UnsubscribeAsync(_selectedItem);
+            if (_controller is not null && _selectedItem is not null)
+            {
+                await _controller.UnsubscribeAsync(_selectedItem);
+            }
+        }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
         }
     }
 
     private async void DetailCopyLink_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && _selectedItem is not null)
+        try
         {
-            await _controller.CopyNotificationLinkAsync(_selectedItem);
-            DetailCopyLinkIcon.Glyph = FluentIconHelper.GlyphStatusCheck;
-            ToolTipService.SetToolTip(DetailCopyLinkButton, _controller.Loc.Get("Action_Copied"));
-            await Task.Delay(1500);
-            if (_controller is not null)
+            if (_controller is not null && _selectedItem is not null)
             {
-                DetailCopyLinkIcon.Glyph = FluentIconHelper.GlyphCopy;
-                ToolTipService.SetToolTip(DetailCopyLinkButton, _controller.Loc.Get("Action_CopyLink"));
+                bool copied = await _controller.CopyNotificationLinkAsync(_selectedItem);
+                if (!copied)
+                {
+                    return;
+                }
+
+                DetailCopyLinkIcon.Glyph = FluentIconHelper.GlyphStatusCheck;
+                ToolTipService.SetToolTip(DetailCopyLinkButton, _controller.Loc.Get("Action_Copied"));
+                await Task.Delay(1500);
+                if (_controller is not null)
+                {
+                    DetailCopyLinkIcon.Glyph = FluentIconHelper.GlyphCopy;
+                    ToolTipService.SetToolTip(DetailCopyLinkButton, _controller.Loc.Get("Action_CopyLink"));
+                }
             }
+        }
+        catch (Exception ex)
+        {
+            _controller?.ReportError(ex.Message);
         }
     }
 
     private async void InfoBarAction_Click(object sender, RoutedEventArgs e)
     {
-        if (_pendingInfoBarAction == "settings")
+        try
         {
-            OpenSettingsRequested?.Invoke();
+            _dismissedBannerSignature = null;
+            if (_pendingInfoBarAction == "settings")
+            {
+                OpenSettingsRequested?.Invoke();
+            }
+            else if (_controller is not null)
+            {
+                await _controller.RefreshAsync(force: true);
+            }
         }
-        else if (_controller is not null)
+        catch (Exception ex)
         {
-            await _controller.RefreshAsync(force: true);
+            _controller?.ReportError(ex.Message);
         }
     }
 
     private void StatusInfoBar_Closed(InfoBar sender, InfoBarClosedEventArgs args)
     {
+        if (_updatingInfoBar)
+        {
+            return;
+        }
+
+        _dismissedBannerSignature = _activeBannerSignature;
         StatusInfoBar.Visibility = Visibility.Collapsed;
-        _controller?.ClearBannerError();
+        if (_activeBannerSignature?.StartsWith("action:", StringComparison.Ordinal) == true)
+        {
+            _controller?.ClearBannerError();
+        }
     }
 
     private void EmptyStateAddAccount_Click(object sender, RoutedEventArgs e)

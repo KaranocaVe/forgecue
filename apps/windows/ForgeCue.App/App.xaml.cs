@@ -4,11 +4,16 @@ using ForgeCue.App.Views;
 using ForgeCue.Core;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.Windows.AppLifecycle;
 
 namespace ForgeCue.App;
 
 public partial class App : Application
 {
+    private const string SingleInstanceKey = "ForgeCue-Main";
+
+    private DispatcherQueue? _uiDispatcher;
+    private AppInstance? _mainInstance;
     private DemoMockServer? _demoServer;
     private AppStateController? _controller;
     private MainWindow? _mainWindow;
@@ -25,17 +30,72 @@ public partial class App : Application
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
-        string[] cliArgs = Environment.GetCommandLineArgs();
-        string? screenshotDir = ParseScreenshotDemoArg(cliArgs);
-        bool startMinimized = cliArgs.Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
-
-        if (!string.IsNullOrWhiteSpace(screenshotDir))
+        try
         {
-            await RunScreenshotDemoAsync(screenshotDir);
-            return;
-        }
+            _uiDispatcher = DispatcherQueue.GetForCurrentThread();
+            string[] cliArgs = Environment.GetCommandLineArgs();
+            string? screenshotDir = ParseScreenshotDemoArg(cliArgs);
+            bool startMinimized = cliArgs.Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
 
-        await RunNormalApplicationAsync(startMinimized);
+            if (!string.IsNullOrWhiteSpace(screenshotDir))
+            {
+                FluentIconHelper.IsDemoMode = true;
+                await RunScreenshotDemoAsync(screenshotDir);
+                return;
+            }
+
+            FluentIconHelper.IsDemoMode = false;
+
+            AppInstance mainInstance = AppInstance.FindOrRegisterForKey(SingleInstanceKey);
+            if (!mainInstance.IsCurrent)
+            {
+                AppActivationArguments activationArgs = AppInstance.GetCurrent().GetActivatedEventArgs();
+                await mainInstance.RedirectActivationToAsync(activationArgs);
+                Exit();
+                return;
+            }
+
+            _mainInstance = mainInstance;
+            _mainInstance.Activated += OnMainInstanceActivated;
+
+            await RunNormalApplicationAsync(startMinimized);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"ForgeCue launch failed: {ex}");
+            if (_controller is not null)
+            {
+                _controller.ReportError(ex.Message);
+            }
+            else
+            {
+                await ShutdownAndExitAsync();
+            }
+        }
+    }
+
+    private void OnMainInstanceActivated(object? sender, AppActivationArguments e)
+    {
+        _uiDispatcher?.TryEnqueue(() =>
+        {
+            if (_exiting)
+            {
+                return;
+            }
+
+            try
+            {
+                if (_trayFlyout is not null && _trayFlyout.AppWindow.IsVisible)
+                {
+                    _trayFlyout.AppWindow.Hide();
+                }
+                _mainWindow?.BringToForeground();
+            }
+            catch
+            {
+                // Ignore activation races during startup/shutdown.
+            }
+        });
     }
 
     private static string? ParseScreenshotDemoArg(string[] cliArgs)
@@ -66,7 +126,7 @@ public partial class App : Application
             EnableBackgroundScheduler = true,
         });
 
-        DispatcherQueue dispatcher = DispatcherQueue.GetForCurrentThread();
+        DispatcherQueue dispatcher = _uiDispatcher ?? DispatcherQueue.GetForCurrentThread();
         _controller = new AppStateController(client, loc, dispatcher);
         await _controller.InitializeAsync();
 
@@ -75,85 +135,242 @@ public partial class App : Application
 
         _trayIconService = new TrayIconService(hwnd, loc, enableTrayIcon: true);
         _trayFlyout = new TrayFlyoutWindow(_controller, _trayIconService);
-        _trayFlyout.ApplyTheme(_mainWindow.CurrentEffectiveTheme);
+        _trayFlyout.ApplyTheme(_mainWindow.CurrentRequestedTheme);
 
-        _trayFlyout.OpenMainWindowRequested += () => _mainWindow.BringToForeground();
+        _mainWindow.EffectiveThemeChanged += OnMainWindowEffectiveThemeChanged;
+
+        _trayFlyout.OpenMainWindowRequested += () => _mainWindow?.BringToForeground();
         _trayFlyout.OpenSettingsRequested += () =>
         {
+            if (_mainWindow is null) return;
             _mainWindow.BringToForeground();
             _mainWindow.ShowSettings();
         };
 
-        _trayIconService.PrimaryClicked += () => dispatcher.TryEnqueue(() => _trayFlyout.ToggleVisibility());
-        _trayIconService.OpenRequested += () => dispatcher.TryEnqueue(() => _mainWindow.BringToForeground());
-        _trayIconService.RefreshRequested += () => dispatcher.TryEnqueue(async () => await _controller.RefreshAsync(force: true));
-        _trayIconService.MarkAllReadRequested += () => dispatcher.TryEnqueue(async () => await _controller.MarkAllAsync(asDone: false));
+        _trayIconService.PrimaryClicked += () => dispatcher.TryEnqueue(() =>
+        {
+            if (!_exiting)
+            {
+                _trayFlyout?.ToggleVisibility();
+            }
+        });
+        _trayIconService.DoubleClicked += () => dispatcher.TryEnqueue(() =>
+        {
+            if (_exiting) return;
+            if (_trayFlyout is not null && _trayFlyout.AppWindow.IsVisible)
+            {
+                _trayFlyout.AppWindow.Hide();
+            }
+            _mainWindow?.BringToForeground();
+        });
+        _trayIconService.OpenRequested += () => dispatcher.TryEnqueue(() =>
+        {
+            if (!_exiting)
+            {
+                _mainWindow?.BringToForeground();
+            }
+        });
+        _trayIconService.RefreshRequested += () => dispatcher.TryEnqueue(async () =>
+        {
+            try
+            {
+                if (!_exiting && _controller is not null)
+                {
+                    await _controller.RefreshAsync(force: true);
+                }
+            }
+            catch (Exception ex)
+            {
+                _controller?.ReportError(ex.Message);
+            }
+        });
+        _trayIconService.MarkAllReadRequested += () => dispatcher.TryEnqueue(async () =>
+        {
+            try
+            {
+                if (!_exiting && _controller is not null)
+                {
+                    await _controller.MarkAllAsync(asDone: false);
+                }
+            }
+            catch (Exception ex)
+            {
+                _controller?.ReportError(ex.Message);
+            }
+        });
         _trayIconService.SettingsRequested += () => dispatcher.TryEnqueue(() =>
         {
+            if (_exiting || _mainWindow is null) return;
             _mainWindow.BringToForeground();
             _mainWindow.ShowSettings();
         });
-        _trayIconService.ExitRequested += () => dispatcher.TryEnqueue(async () => await ShutdownAndExitAsync());
+        _trayIconService.ExitRequested += () => dispatcher.TryEnqueue(async () =>
+        {
+            try
+            {
+                await ShutdownAndExitAsync();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"ForgeCue exit failed: {ex}");
+            }
+        });
 
         _powerService = new PowerAndNetworkService(client, hwnd, _trayIconService);
-        _powerService.UpdateGlobalHotKey(
+        bool initialHotKeyOk = _powerService.UpdateGlobalHotKey(
             _controller.Config.Platform.KeyboardShortcut,
             _controller.Config.Platform.OpenShortcut);
-        _powerService.GlobalHotKeyTriggered += () => dispatcher.TryEnqueue(() => _trayFlyout.ToggleVisibility());
+        _controller.SetHotKeyRegistrationState(initialHotKeyOk);
+        _powerService.GlobalHotKeyTriggered += () => dispatcher.TryEnqueue(() =>
+        {
+            if (!_exiting)
+            {
+                _trayFlyout?.ToggleVisibility();
+            }
+        });
 
         _toastService = new ToastNotificationService(loc);
-        _toastService.Initialize();
+        // Subscribe BEFORE Initialize() so cold-start toast activations are never dropped.
         _toastService.ActionInvoked += (action, accountId, notificationId) =>
         {
             dispatcher.TryEnqueue(async () =>
             {
-                if (action == "mark_read" && !string.IsNullOrEmpty(accountId) && !string.IsNullOrEmpty(notificationId))
+                try
                 {
-                    await client.MarkAsReadAsync(accountId, [notificationId]);
-                    _controller.ReloadFromEngine();
+                    if (_exiting || _controller is null) return;
+
+                    if (action == "mark_read" && !string.IsNullOrEmpty(accountId) && !string.IsNullOrEmpty(notificationId))
+                    {
+                        CabiBulkActionReport report = await client.MarkAsReadAsync(accountId, [notificationId]);
+                        if (report.FirstError is not null)
+                        {
+                            _controller.ReportError(report.FirstError.Message);
+                        }
+                        _controller.ReloadFromEngine();
+                    }
+                    else if (action == "open" && !string.IsNullOrEmpty(accountId) && !string.IsNullOrEmpty(notificationId))
+                    {
+                        string url = await client.OpenNotificationAsync(accountId, notificationId);
+                        AppStateController.OpenExternalUrl(url);
+                        _controller.ReloadFromEngine();
+                    }
+                    else
+                    {
+                        _mainWindow?.BringToForeground();
+                    }
                 }
-                else if (action == "open" && !string.IsNullOrEmpty(accountId) && !string.IsNullOrEmpty(notificationId))
+                catch (Exception ex)
                 {
-                    string url = await client.OpenNotificationAsync(accountId, notificationId);
-                    AppStateController.OpenExternalUrl(url);
-                    _controller.ReloadFromEngine();
-                }
-                else
-                {
-                    _mainWindow.BringToForeground();
+                    _controller?.ReportError(ex.Message);
                 }
             });
         };
+        _toastService.Initialize();
 
-        _controller.StateChanged += () =>
+        _controller.StateChanged += OnControllerStateChanged;
+        _controller.NewNotificationsArrived += OnNewNotificationsArrived;
+        _controller.ConfigUpdated += OnControllerConfigUpdated;
+
+        // Hide to tray on user close; real teardown only happens via ExitRequested or OS shutdown.
+        _mainWindow.AppWindow.Closing += (_, closingArgs) =>
         {
-            _trayIconService.UpdateBadge(_controller.Snapshot.UnreadCount, _controller.Snapshot.Status);
-        };
-        _controller.NewNotificationsArrived += items =>
-        {
-            if (_controller.Config.Platform.ShowNotifications)
+            if (!_exiting)
             {
-                _toastService.ShowNewNotifications(items, _controller.Config.Platform.PlaySound);
+                closingArgs.Cancel = true;
+                _mainWindow.AppWindow.Hide();
             }
-        };
-        _controller.ConfigUpdated += cfg =>
-        {
-            _powerService.UpdateGlobalHotKey(cfg.Platform.KeyboardShortcut, cfg.Platform.OpenShortcut);
-            _trayFlyout.ApplyTheme(_mainWindow.CurrentEffectiveTheme);
         };
 
         _mainWindow.Closed += async (_, _) =>
         {
-            if (!_exiting)
+            try
             {
-                await ShutdownAndExitAsync();
+                if (!_exiting)
+                {
+                    await ShutdownAndExitAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"ForgeCue window close cleanup failed: {ex}");
             }
         };
+
+        UpdateTrayBadge();
 
         if (!startMinimized)
         {
             _mainWindow.Activate();
         }
+    }
+
+    private void OnMainWindowEffectiveThemeChanged(ElementTheme requestedTheme)
+    {
+        if (!_exiting)
+        {
+            _trayFlyout?.ApplyTheme(requestedTheme);
+        }
+    }
+
+    private void OnControllerStateChanged()
+    {
+        UpdateTrayBadge();
+    }
+
+    private void OnNewNotificationsArrived(IReadOnlyList<CabiNotification> items)
+    {
+        if (_exiting || _controller is null || _toastService is null)
+        {
+            return;
+        }
+
+        if (_controller.Config.Platform.ShowNotifications)
+        {
+            _toastService.ShowNewNotifications(items, _controller.Config.Platform.PlaySound);
+        }
+    }
+
+    private void OnControllerConfigUpdated(ForgeCueConfigDocument cfg)
+    {
+        if (_exiting || _controller is null)
+        {
+            return;
+        }
+
+        if (_powerService is not null)
+        {
+            bool ok = _powerService.UpdateGlobalHotKey(cfg.Platform.KeyboardShortcut, cfg.Platform.OpenShortcut);
+            _controller.SetHotKeyRegistrationState(ok);
+        }
+
+        if (_mainWindow is not null)
+        {
+            _trayFlyout?.ApplyTheme(_mainWindow.CurrentRequestedTheme);
+        }
+
+        UpdateTrayBadge();
+    }
+
+    private void UpdateTrayBadge()
+    {
+        if (_exiting || _trayIconService is null || _controller is null)
+        {
+            return;
+        }
+
+        CabiStateSnapshot snap = _controller.Snapshot;
+        ulong count = _controller.Config.Platform.ShowNotificationsCountInTray ? snap.BadgeCount : 0UL;
+        string effectiveStatus = _controller.SyncProgress.InProgress || string.Equals(snap.Status, "loading", StringComparison.OrdinalIgnoreCase)
+            ? "loading"
+            : (!snap.IsOnline || string.Equals(snap.Status, "offline", StringComparison.OrdinalIgnoreCase))
+                ? "offline"
+                : (snap.FailedAccountCount > 0 || snap.GlobalError is not null)
+                    ? "error"
+                    : snap.IsPaused
+                        ? "paused"
+                        : snap.Status;
+
+        _trayIconService.UpdateBadge(count, effectiveStatus);
     }
 
     private async Task RunScreenshotDemoAsync(string outDir)
@@ -353,14 +570,36 @@ public partial class App : Application
 
     private async Task CleanupResourcesAsync()
     {
-        try { _trayFlyout?.Close(); } catch { }
-        _trayFlyout = null;
+        if (_mainInstance is not null)
+        {
+            try { _mainInstance.Activated -= OnMainInstanceActivated; } catch { }
+            _mainInstance = null;
+        }
 
+        if (_controller is not null)
+        {
+            _controller.StateChanged -= OnControllerStateChanged;
+            _controller.NewNotificationsArrived -= OnNewNotificationsArrived;
+            _controller.ConfigUpdated -= OnControllerConfigUpdated;
+        }
+
+        if (_mainWindow is not null)
+        {
+            _mainWindow.EffectiveThemeChanged -= OnMainWindowEffectiveThemeChanged;
+        }
+
+        // Dispose HWND-bound Win32 services BEFORE closing _mainWindow (while HWND is still alive).
         try { _powerService?.Dispose(); } catch { }
         _powerService = null;
 
         try { _trayIconService?.Dispose(); } catch { }
         _trayIconService = null;
+
+        try { _trayFlyout?.Close(); } catch { }
+        _trayFlyout = null;
+
+        try { _mainWindow?.Close(); } catch { }
+        _mainWindow = null;
 
         try { _toastService?.Dispose(); } catch { }
         _toastService = null;

@@ -18,6 +18,7 @@ public sealed partial class AddAccountDialog : ContentDialog
     private ForgeCueDeviceFlowSession? _deviceSession;
     private string? _verificationUri;
     private bool _isOnStep2;
+    private bool _populatingForm;
 
     public CabiAccount? AddedAccount { get; private set; }
 
@@ -63,6 +64,8 @@ public sealed partial class AddAccountDialog : ContentDialog
     public void ShowStep1()
     {
         CancelActiveOperation();
+        ResetDeviceFlowUi();
+        ClearDiscoveredGhAccounts();
         _isOnStep2 = false;
         DialogInfoBar.IsOpen = false;
         Step1Panel.Visibility = Visibility.Visible;
@@ -236,6 +239,8 @@ public sealed partial class AddAccountDialog : ContentDialog
     private void EnterStep2(CabiProviderDescriptor provider)
     {
         CancelActiveOperation();
+        ResetDeviceFlowUi();
+        ClearDiscoveredGhAccounts();
         _selectedProvider = provider;
         _isOnStep2 = true;
         DialogInfoBar.IsOpen = false;
@@ -279,7 +284,9 @@ public sealed partial class AddAccountDialog : ContentDialog
         else if (string.Equals(provider.DoneSemantics, "archive_inbox", StringComparison.OrdinalIgnoreCase))
         {
             ProviderSemanticsInfoBar.Severity = InfoBarSeverity.Informational;
-            ProviderSemanticsInfoBar.Message = loc.Get("Semantics_ArchiveInboxInfo");
+            ProviderSemanticsInfoBar.Message = string.Equals(provider.Id, "github", StringComparison.OrdinalIgnoreCase)
+                ? loc.Get("Semantics_ArchiveInboxGitHubInfo")
+                : loc.Get("Semantics_ArchiveInboxInfo");
         }
         else
         {
@@ -288,43 +295,51 @@ public sealed partial class AddAccountDialog : ContentDialog
         }
         ProviderSemanticsInfoBar.IsOpen = true;
 
-        HostnameTextBox.Text = provider.DefaultHostname ?? string.Empty;
-        HostnameTextBox.PlaceholderText = provider.HostnamePlaceholder;
-        HostnameTextBox.IsReadOnly = !provider.HostnameEditable;
-        UsernameTextBox.Text = string.Empty;
-        TokenPasswordBox.Password = string.Empty;
-
-        // Populate auth modes dynamically from provider descriptor
-        AuthModeSelectorBar.Items.Clear();
-
-        if (provider.CredentialRequirement == "optional")
+        _populatingForm = true;
+        try
         {
-            AuthModeSelectorBar.Items.Add(new SelectorBarItem { Text = loc.Get("Auth_Public"), Tag = "public", IsSelected = true });
-            AuthModeSelectorBar.Items.Add(new SelectorBarItem { Text = loc.Get("Auth_TokenOrBasic"), Tag = "pat" });
-            _activeAuthMode = "public";
-        }
-        else
-        {
-            string label = provider.CredentialRequirement == "basic_required"
-                ? loc.Get("Auth_Basic")
-                : loc.Get("Auth_TokenPat");
-            AuthModeSelectorBar.Items.Add(new SelectorBarItem { Text = label, Tag = "pat", IsSelected = true });
-            _activeAuthMode = "pat";
-        }
+            HostnameTextBox.Text = provider.DefaultHostname ?? string.Empty;
+            HostnameTextBox.PlaceholderText = provider.HostnamePlaceholder;
+            HostnameTextBox.IsReadOnly = !provider.HostnameEditable;
+            UsernameTextBox.Text = string.Empty;
+            TokenPasswordBox.Password = string.Empty;
 
-        if (provider.SupportsDeviceFlow)
-        {
-            AuthModeSelectorBar.Items.Add(new SelectorBarItem { Text = loc.Get("Auth_DeviceFlow"), Tag = "device_flow" });
-        }
+            // Populate auth modes dynamically from provider descriptor
+            AuthModeSelectorBar.Items.Clear();
 
-        if (provider.SupportsCliAuth)
-        {
-            AuthModeSelectorBar.Items.Add(new SelectorBarItem { Text = loc.Get("Auth_GhCli"), Tag = "gh_cli" });
-        }
+            if (provider.CredentialRequirement == "optional")
+            {
+                AuthModeSelectorBar.Items.Add(new SelectorBarItem { Text = loc.Get("Auth_Public"), Tag = "public", IsSelected = true });
+                AuthModeSelectorBar.Items.Add(new SelectorBarItem { Text = loc.Get("Auth_TokenOrBasic"), Tag = "pat" });
+                _activeAuthMode = "public";
+            }
+            else
+            {
+                string label = provider.CredentialRequirement == "basic_required"
+                    ? loc.Get("Auth_Basic")
+                    : loc.Get("Auth_TokenPat");
+                AuthModeSelectorBar.Items.Add(new SelectorBarItem { Text = label, Tag = "pat", IsSelected = true });
+                _activeAuthMode = "pat";
+            }
 
-        AuthModeSelectorBar.Visibility = AuthModeSelectorBar.Items.Count > 1
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+            if (provider.SupportsDeviceFlow)
+            {
+                AuthModeSelectorBar.Items.Add(new SelectorBarItem { Text = loc.Get("Auth_DeviceFlow"), Tag = "device_flow" });
+            }
+
+            if (provider.SupportsCliAuth)
+            {
+                AuthModeSelectorBar.Items.Add(new SelectorBarItem { Text = loc.Get("Auth_GhCli"), Tag = "gh_cli" });
+            }
+
+            AuthModeSelectorBar.Visibility = AuthModeSelectorBar.Items.Count > 1
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+        finally
+        {
+            _populatingForm = false;
+        }
 
         PrimaryButtonText = loc.Get("Action_Connect");
         PrimaryButtonStyle = (Style)Application.Current.Resources["AccentButtonStyle"];
@@ -353,11 +368,38 @@ public sealed partial class AddAccountDialog : ContentDialog
 
     private void AuthModeSelectorBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
+        if (_populatingForm) return;
+
         if (sender.SelectedItem is SelectorBarItem { Tag: string mode })
         {
+            CancelActiveOperation();
+            ResetDeviceFlowUi();
             _activeAuthMode = mode;
             UpdateAuthFormVisibility();
         }
+    }
+
+    private void HostnameTextBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_populatingForm) return;
+        ClearDiscoveredGhAccounts();
+    }
+
+    private void ClearDiscoveredGhAccounts()
+    {
+        _discoveredGhAccounts.Clear();
+        GhCliAccountsList.Items.Clear();
+    }
+
+    private void ResetDeviceFlowUi()
+    {
+        _verificationUri = null;
+        DeviceCodeCard.Visibility = Visibility.Collapsed;
+        DeviceUserCodeText.Text = string.Empty;
+        DeviceFlowStatusText.Text = string.Empty;
+        DevicePollRing.IsActive = false;
+        StartDeviceFlowButton.IsEnabled = true;
+        CancelDeviceFlowButton.Visibility = Visibility.Collapsed;
     }
 
     private void UpdateAuthFormVisibility()
@@ -422,6 +464,15 @@ public sealed partial class AddAccountDialog : ContentDialog
             }
             else
             {
+                if (string.IsNullOrWhiteSpace(TokenPasswordBox.Password))
+                {
+                    args.Cancel = true;
+                    DialogInfoBar.Severity = InfoBarSeverity.Warning;
+                    DialogInfoBar.Message = _controller.Loc.Get("AddAccount_TokenRequired");
+                    DialogInfoBar.IsOpen = true;
+                    return;
+                }
+
                 string? user = string.IsNullOrWhiteSpace(UsernameTextBox.Text)
                     ? null
                     : UsernameTextBox.Text.Trim();
@@ -435,6 +486,10 @@ public sealed partial class AddAccountDialog : ContentDialog
             }
 
             _controller.ReloadFromEngine();
+        }
+        catch (OperationCanceledException)
+        {
+            args.Cancel = true;
         }
         catch (Exception ex)
         {
@@ -465,33 +520,44 @@ public sealed partial class AddAccountDialog : ContentDialog
         }
 
         CancelActiveOperation();
-        _activeCts = new CancellationTokenSource();
-        CancellationToken ct = _activeCts.Token;
+        var localCts = new CancellationTokenSource();
+        _activeCts = localCts;
+        CancellationToken ct = localCts.Token;
+        ForgeCueDeviceFlowSession? session = null;
 
         StartDeviceFlowButton.IsEnabled = false;
         CancelDeviceFlowButton.Visibility = Visibility.Visible;
 
         try
         {
-            _deviceSession = await _controller.Client.StartGitHubDeviceFlowAsync(new StartDeviceFlowRequest
+            session = await _controller.Client.StartGitHubDeviceFlowAsync(new StartDeviceFlowRequest
             {
                 Hostname = host,
                 ClientId = clientId,
                 FullScopes = DeviceFullScopesCheck.IsChecked == true,
             }, ct);
 
-            _verificationUri = _deviceSession.Info.VerificationUri;
-            DeviceUserCodeText.Text = _deviceSession.Info.UserCode;
+            if (ct.IsCancellationRequested)
+            {
+                session.Dispose();
+                session = null;
+                DeviceFlowStatusText.Text = loc.Get("AddAccount_DeviceCancelled");
+                return;
+            }
+
+            _deviceSession = session;
+            _verificationUri = session.Info.VerificationUri;
+            DeviceUserCodeText.Text = session.Info.UserCode;
             DeviceCodeCard.Visibility = Visibility.Visible;
             DevicePollRing.IsActive = true;
             DeviceFlowStatusText.Text = loc.Format("AddAccount_DeviceWaiting", _verificationUri);
 
-            ulong intervalSecs = Math.Max(1UL, _deviceSession.Info.IntervalSecs);
+            ulong intervalSecs = Math.Max(1UL, session.Info.IntervalSecs);
             while (!ct.IsCancellationRequested)
             {
                 await Task.Delay(TimeSpan.FromSeconds(intervalSecs), ct);
                 CabiDeviceFlowPollResult poll = await _controller.Client.PollGitHubDeviceFlowAsync(
-                    _deviceSession,
+                    session,
                     isCustomApp: true,
                     cancellationToken: ct);
 
@@ -518,6 +584,18 @@ public sealed partial class AddAccountDialog : ContentDialog
         }
         finally
         {
+            if (ReferenceEquals(_deviceSession, session))
+            {
+                _deviceSession = null;
+            }
+            session?.Dispose();
+
+            if (ReferenceEquals(_activeCts, localCts))
+            {
+                _activeCts = null;
+            }
+            try { localCts.Dispose(); } catch { }
+
             DevicePollRing.IsActive = false;
             StartDeviceFlowButton.IsEnabled = true;
             CancelDeviceFlowButton.Visibility = Visibility.Collapsed;
@@ -558,11 +636,12 @@ public sealed partial class AddAccountDialog : ContentDialog
             _discoveredGhAccounts = await _controller.Client.DiscoverGitHubCliAccountsAsync(host, _activeCts.Token);
 
             GhCliAccountsList.Items.Clear();
+            string activeSuffix = loc.Get("AddAccount_GhCliActiveSuffix");
             foreach (CabiGhCliAccount acct in _discoveredGhAccounts)
             {
                 string label = acct.Kind == "environment"
-                    ? $"Environment Token ({acct.TokenSource ?? "GH_TOKEN"})"
-                    : $"@{acct.Login}{(acct.Active ? " (active)" : string.Empty)}";
+                    ? loc.Format("AddAccount_GhCliEnvToken", acct.TokenSource ?? "GH_TOKEN")
+                    : $"@{acct.Login}{(acct.Active ? activeSuffix : string.Empty)}";
                 GhCliAccountsList.Items.Add(label);
             }
 
@@ -576,6 +655,10 @@ public sealed partial class AddAccountDialog : ContentDialog
                 DialogInfoBar.Message = loc.Format("AddAccount_GhCliNone", host);
                 DialogInfoBar.IsOpen = true;
             }
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelled due to mode switch or dialog close.
         }
         catch (Exception ex)
         {
@@ -597,11 +680,16 @@ public sealed partial class AddAccountDialog : ContentDialog
 
     private void CancelActiveOperation()
     {
-        try { _activeCts?.Cancel(); } catch { }
-        _activeCts?.Dispose();
+        CancellationTokenSource? cts = _activeCts;
         _activeCts = null;
+        if (cts is not null)
+        {
+            try { cts.Cancel(); } catch { }
+            try { cts.Dispose(); } catch { }
+        }
 
-        _deviceSession?.Dispose();
+        ForgeCueDeviceFlowSession? sess = _deviceSession;
         _deviceSession = null;
+        sess?.Dispose();
     }
 }

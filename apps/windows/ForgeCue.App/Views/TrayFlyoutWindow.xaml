@@ -225,6 +225,7 @@
                                                                     CornerRadius="4"
                                                                     Background="Transparent"
                                                                     BorderThickness="0"
+                                                                    IsEnabled="{x:Bind Unread}"
                                                                     Tag="{x:Bind}"
                                                                     Click="RowMarkRead_Click"
                                                                     ToolTipService.ToolTip="{x:Bind MarkReadLabel}">
