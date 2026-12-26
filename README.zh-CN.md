@@ -200,6 +200,16 @@ forgecue status --json
 
 欢迎提交新通知源适配、界面体验改进与问题反馈，详情见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
+## Star History
+
+<a href="https://www.star-history.com/#KaranocaVe/forgecue&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=karanocave/forgecue&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=karanocave/forgecue&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=karanocave/forgecue&type=Date" width="100%" />
+  </picture>
+</a>
+
 ## 许可证与致谢
 
 ForgeCue 基于 [MIT 许可证](LICENSE) 开源。

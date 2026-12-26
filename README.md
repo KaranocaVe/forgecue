@@ -200,6 +200,16 @@ Technical architecture, build instructions, and API references live in [`docs/`]
 
 Contributions—new source adapters, platform polish, and bug reports—are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Star History
+
+<a href="https://www.star-history.com/#KaranocaVe/forgecue&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=karanocave/forgecue&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=karanocave/forgecue&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=karanocave/forgecue&type=Date" width="100%" />
+  </picture>
+</a>
+
 ## License & Acknowledgments
 
 ForgeCue is open source under the [MIT License](LICENSE).
