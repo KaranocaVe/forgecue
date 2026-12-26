@@ -521,7 +521,7 @@
                             </controls:SettingsExpander.HeaderIcon>
                             <TextBlock
                                 x:Name="AboutVersionText"
-                                Text="Version 0.5.1"
+                                Text="Version 0.5.2"
                                 Style="{StaticResource CaptionTextBlockStyle}"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 IsTextSelectionEnabled="True"

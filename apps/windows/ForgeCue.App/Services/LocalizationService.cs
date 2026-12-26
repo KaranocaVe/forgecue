@@ -298,7 +298,7 @@ public sealed class LocalizationService
         ["Settings_Sec_About"] = "About",
         ["Settings_About_Header"] = "ForgeCue for Windows 11",
         ["Settings_About_Desc"] = "Unified developer notification inbox powered by shared Rust Core.",
-        ["Settings_About_Version"] = "Version 0.5.1",
+        ["Settings_About_Version"] = "Version 0.5.2",
         ["Settings_About_CoreHeader"] = "Rust Core C-ABI contract",
         ["Settings_About_CoreDesc"] = "All sync, capability enforcement, and query semantics execute inside forgecue_cabi.dll.",
 
@@ -727,7 +727,7 @@ public sealed class LocalizationService
         ["Settings_Sec_About"] = "关于",
         ["Settings_About_Header"] = "ForgeCue for Windows 11",
         ["Settings_About_Desc"] = "由共享 Rust Core 驱动的统一开发者通知收件箱。",
-        ["Settings_About_Version"] = "版本 0.5.1",
+        ["Settings_About_Version"] = "版本 0.5.2",
         ["Settings_About_CoreHeader"] = "Rust Core C-ABI 契约",
         ["Settings_About_CoreDesc"] = "全部同步、能力约束与查询逻辑均在 forgecue_cabi.dll 内执行。",
 

@@ -4,6 +4,26 @@ All notable changes to **ForgeCue** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While in `0.x`, breaking changes to the Rust SDK or FFI/C ABI contracts are documented explicitly before `1.0.0`.
 
+## [0.5.2] — 2026-12-26
+
+System notifications, scheduler reliability, and cross-platform runtime bug-fix release across **Rust Core**, **macOS**, **Windows 11**, **Linux GNOME 48**, and **Linux KDE Plasma 6**. The FFI & C99 ABI contract version remains unchanged at `0.6.0`.
+
+### Fixed
+
+- **macOS System Notifications & Runtime (`apps/macos/`, `scripts/build-macos.sh`)**:
+  - Added live `UNNotificationSettings` inspection (`OSNotificationAuthorizationStatus`) surfaced directly in **Settings → Notifications** with one-click **Allow Notifications** and **Open System Settings…** recovery controls when macOS notifications are denied or set to alert style `None`.
+  - Switched banner alerts to Focus/DND-compliant `UNNotificationSound.default` (muting at `0%` volume and sounding only once per burst; restricting `NSSound` fallback strictly to banner-off sound-only mode) and made **Send Test Notification** async and honest when blocked by macOS.
+  - Registered `UNUserNotificationCenter.delegate` and notification categories synchronously inside `applicationDidFinishLaunching` before any async work, ignored `UNNotificationDismissActionIdentifier`, awaited quick-action completion inside `didReceive`, refreshed snapshots prior to alert delivery, added `NSUserNotificationAlertStyle = banner` to `Info.plist`, upgraded burst delivery to 3 individual thread-grouped banners (with title previews on larger batches), and removed the in-memory `publishedIds` gate so cleared notifications withdraw cleanly across restarts.
+  - Fixed window foreground activation from `.accessory` / global shortcut / notification clicks, prevented `⇧⌘G` from hiding Settings or leaving the Dock icon stuck, guarded MenuBarExtra → Settings activation policy transitions, deferred Settings-hosted Add Account sheet presentation, lowered oversized Notifications/Filters pane `minHeight` for laptop screens, persisted debounced slider changes on keyboard/track clicks, disabled non-functional update controls on unsigned builds, routed menu bar commands to the active surface, eliminated stale avatar flashes in `CircularAvatarView`, and cleared recovered error banners cleanly.
+- **Rust Core (`crates/forgecue-core/`)**:
+  - Fixed background scheduler stalling for a full `fetch_interval_ms` after system wake or network reconnect instead of syncing immediately, and threaded shutdown cancellation into scheduled syncs.
+  - Added priority-ordered scheduler wake classification (`RescheduleOnly < SyncNormal < SyncForceOnce`) so unrelated UI/platform config edits no longer trigger full HTTP syncs across all accounts, while interval changes reschedule cleanly and scope/enrichment changes fetch fresh data.
+  - Suppressed false historical OS alert storms when widening sync scope (`participating`, `fetch_all_notifications`, `max_pages_per_sync`), preserved initial enrichment cache in `notify_window_focused()` while bypassing `304 Not Modified` once on actual invalidation, settled delayed `delay_notification_state` rows on server-owned providers across `304` responses with in-flight mutation guards, and aligned `facet_counts.categories` and snapshot totals with active portable and local account filters.
+- **Windows 11 (`apps/windows/`)**:
+  - Eliminated duplicate browser tabs opened on notification clicks (Rust Core already opens the URL), normalized `Ctrl+...` global hotkeys back to Rust Core's canonical `CommandOrControl+...` syntax on Apply, implemented Action Center toast `Tag`/`Group` tracking and `notificationsCleared` withdrawal, added **Send test notification** and `0%` volume muting, fixed `DelayNotificationState` row visibility, and moved event subscription ahead of `Client.StartAsync()`.
+- **Linux GNOME 48 & KDE Plasma 6 (`apps/linux-gnome/`, `apps/linux-kde/`)**:
+  - Registered GNOME desktop notification `GAction`s in `connect_startup` with cold-launch activation, fixed `app.present-window`, tracked and withdrew `"forgecue-batch"` notifications, fixed `delay_notification_state` query filtering, and connected KDE `QQuickWindow::activeChanged` to `bridge.notifyWindowFocused()`.
+
 ## [0.5.1] — 2026-12-26
 
 Four-platform large-scale visual QA and UI polish release resolving 116 pixel-verified visual defects across **macOS**, **Windows 11**, **Linux GNOME 48**, and **Linux KDE Plasma 6**, verified across 120 live high-resolution captures covering Light & Dark modes, `en` & `zh-Hans`/`zh-CN`, compact/narrow layouts, Settings panes, Add Account wizards, and Menu Bar / Tray flyouts. The FFI & C99 ABI contract version remains unchanged at `0.6.0`.

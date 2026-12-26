@@ -35,6 +35,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.5.2" date="2026-12-26">
+      <description>
+        <p>Fixed desktop notification activation on cold launch, batch notification withdrawal, delayed read-state visibility, and core sync scheduler reliability.</p>
+      </description>
+    </release>
     <release version="0.5.1" date="2026-12-26">
       <description>
         <p>Large-scale visual polish across inbox detail layout, dialogs, dark mode contrast, and Simplified Chinese localization.</p>

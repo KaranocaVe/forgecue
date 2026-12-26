@@ -292,7 +292,7 @@
   <data name="Settings_Sec_About" xml:space="preserve"><value>关于</value></data>
   <data name="Settings_About_Header" xml:space="preserve"><value>ForgeCue for Windows 11</value></data>
   <data name="Settings_About_Desc" xml:space="preserve"><value>由共享 Rust Core 驱动的统一开发者通知收件箱。</value></data>
-  <data name="Settings_About_Version" xml:space="preserve"><value>版本 0.5.1</value></data>
+  <data name="Settings_About_Version" xml:space="preserve"><value>版本 0.5.2</value></data>
   <data name="Settings_About_CoreHeader" xml:space="preserve"><value>Rust Core C-ABI 契约</value></data>
   <data name="Settings_About_CoreDesc" xml:space="preserve"><value>全部同步、能力约束与查询逻辑均在 forgecue_cabi.dll 内执行。</value></data>
   <data name="Settings_Sec_WinNotif" xml:space="preserve"><value>Windows 通知与系统托盘</value></data>

@@ -35,6 +35,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.5.2" date="2026-12-26">
+      <description>
+        <p>Wired window focus cache refresh to activeChanged and included Rust Core scheduler wake, 304 settling, and filter count fixes.</p>
+      </description>
+    </release>
     <release version="0.5.1" date="2026-12-26">
       <description>
         <p>Large-scale visual polish across Breeze headers, avatars, settings, dark mode contrast, and Simplified Chinese dialogs.</p>
