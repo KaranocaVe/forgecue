@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
-import org.kde.kirigamiaddons.components as Components
 import org.kde.kirigamiaddons.delegates as Delegates
 import "components" as Ui
 
@@ -24,6 +23,38 @@ Kirigami.Dialog {
         || selectedProvider.supportsDeviceFlow
         || selectedProvider.supportsCliAuth
     ))
+
+    readonly property var authModeOptions: {
+        if (!selectedProvider) return []
+        if (selectedProvider.supportsDeviceFlow && selectedProvider.supportsCliAuth) {
+            return [
+                { id: "pat", text: I18n.strings.authPat },
+                { id: "device", text: I18n.strings.authDeviceFlow },
+                { id: "ghcli", text: I18n.strings.authGhCli }
+            ]
+        }
+        if (selectedProvider.supportsDeviceFlow) {
+            return [
+                { id: "pat", text: I18n.strings.authPat },
+                { id: "device", text: I18n.strings.authDeviceFlow }
+            ]
+        }
+        if (selectedProvider.credentialRequirement === "optional") {
+            return [
+                { id: "public", text: I18n.strings.authPublic },
+                { id: "pat", text: I18n.strings.authPat }
+            ]
+        }
+        return []
+    }
+
+    readonly property int currentAuthModeIndex: {
+        const opts = authModeOptions
+        for (let i = 0; i < opts.length; ++i) {
+            if (opts[i].id === authMode) return i
+        }
+        return 0
+    }
 
     readonly property bool canSubmitCredentials: !Core.accountBusy
         && hostField.text.trim().length > 0
@@ -97,40 +128,48 @@ Kirigami.Dialog {
         }
     }
 
-    function providerIcon(category, id) {
-        if (id === "sentry") return "error-symbolic"
-        if (id === "gotify" || id === "ntfy") return "notifications-symbolic"
-        if (id === "feed") return "feed-subscribe"
-        if (id === "linear" || id === "jira") return "view-pim-tasks"
-        if (id === "discourse") return "dialog-messages"
-        if (category === "code_review") return "vcs-diff"
-        return "vcs-branch"
-    }
-
+    // Complete descriptions for all 15 canonical ForgeKind slugs
     function providerDescription(id, category) {
         switch (id) {
-        case "github": return "Sync pull request reviews, GraphQL CI check suites, mentions, and discussions from GitHub Cloud or Enterprise Server."
-        case "gitlab": return "Monitor merge request reviews, pipeline failures, and issue to-dos from GitLab.com or self-managed instances."
-        case "gitea": return "Receive pull request, review, and issue activity from self-hosted Gitea servers."
-        case "forgejo": return "Track federated pull requests, issues, and mentions across Forgejo instances."
-        case "codeberg": return "Connect your Codeberg account for unified pull request and issue notifications."
-        case "bitbucket_dc": return "Track Bitbucket Data Center pull request inbox reviews with local read-state tracking."
-        case "azure_devops": return "Monitor Azure DevOps pull requests and code reviews across your organizations."
-        case "gerrit": return "Follow Gerrit Code Review attention set changes and patchset comments."
-        case "linear": return "Track assigned issues, status updates, and team mentions from Linear workspaces."
-        case "jira": return "Follow Jira Cloud and Server issue mentions, assignments, and workflow transitions."
-        case "discourse": return "Stay up to date with replies, mentions, and group messages in Discourse communities."
-        case "sentry": return "Triage unresolved production exceptions with one-click remote issue resolution."
-        case "gotify": return "Receive real-time self-hosted push alerts with confirmed remote message deletion."
-        case "ntfy": return "Subscribe to public or authenticated ntfy.sh topics for instant operational alerts."
-        case "feed": return "Follow RSS 2.0 and Atom 1.0 release notes, security advisories, and engineering blogs."
+        case "github":
+            return "Sync pull request reviews, GraphQL CI check suites, mentions, and discussions from GitHub Cloud or Enterprise Server."
+        case "gitlab":
+            return "Monitor merge request reviews, pipeline failures, and issue to-dos from GitLab.com or self-managed instances."
+        case "gitea":
+            return "Receive pull request, review, and issue activity from self-hosted Gitea or Forgejo servers."
+        case "bitbucket":
+            return "Track Bitbucket Cloud pull request reviews, mentions, and build statuses across your workspaces."
+        case "bitbucket_dc":
+            return "Track Bitbucket Data Center pull request inbox reviews with non-destructive local read-state tracking."
+        case "gitee":
+            return "Sync Gitee pull request reviews, issue assignments, and @mentions in your unified desktop inbox."
+        case "gitcode":
+            return "Monitor GitCode merge requests, issue mentions, and repository notifications from your account."
+        case "huggingface":
+            return "Follow Hugging Face Hub model, dataset, and Space pull requests, discussions, and @mentions."
+        case "gerrit":
+            return "Follow Gerrit Code Review attention set changes, patchset updates, and inline review comments."
+        case "linear":
+            return "Track assigned issues, status updates, and team mentions from Linear workspaces."
+        case "discourse":
+            return "Stay up to date with replies, mentions, and group messages across Discourse forums and communities."
+        case "sentry":
+            return "Triage unresolved production exceptions with one-click remote issue resolution."
+        case "gotify":
+            return "Receive real-time self-hosted push alerts with confirmed remote message deletion."
+        case "ntfy":
+            return "Subscribe to public or authenticated ntfy.sh topics for instant operational alerts."
+        case "feed":
+            return "Follow RSS 2.0 and Atom 1.0 release notes, security advisories, and engineering blogs."
         default:
             return "Connect this " + (category || "notification") + " source into your unified ForgeCue inbox."
         }
     }
 
+    // Complete scope & auth guidance for all 15 canonical ForgeKind slugs
     function scopeGuidance(id, mode) {
-        if (id === "github") {
+        switch (id) {
+        case "github":
             if (mode === "device") {
                 return "Create a GitHub OAuth App with Device Flow enabled and paste its Client ID above."
             }
@@ -138,29 +177,40 @@ Kirigami.Dialog {
                 return "Uses authenticated sessions from the local gh CLI without copying tokens manually."
             }
             return "Requires notifications and read:user scopes (add repo for private repositories and GraphQL enrichment)."
-        }
-        if (id === "gitlab") {
+        case "gitlab":
             return "Create a Personal Access Token with api (or read_api + read_user) scope to mark to-dos done remotely."
-        }
-        if (id === "bitbucket_dc") {
+        case "gitea":
+            return "Generate a Gitea / Forgejo access token with read:user and write:notification permissions."
+        case "bitbucket":
+            return "Use your Atlassian account email and a Bitbucket Cloud API token with pullrequest:read and account:read."
+        case "bitbucket_dc":
             return "Uses an HTTP Access Token (Bearer) or username + password. Read state is tracked safely via local watermark."
-        }
-        if (id === "sentry") {
+        case "gitee":
+            return "Create a Gitee Personal Access Token with user_info, projects, and notifications scopes."
+        case "gitcode":
+            return "Create a GitCode Personal Access Token with read_user and notification access."
+        case "huggingface":
+            return "Paste a Hugging Face User Access Token (read scope) to monitor discussions and pull requests."
+        case "gerrit":
+            return "Provide your Gerrit HTTP username and generated HTTP password from Gerrit Settings → HTTP Credentials."
+        case "linear":
+            return "Generate a Personal API Key in Linear Settings → Security & Access to sync inbox notifications."
+        case "discourse":
+            return "Create a User API Key (or Admin API Key with username) with notifications read/write scope."
+        case "sentry":
             return "Use an Auth Token with event:read and project:write scopes to enable remote issue resolution."
-        }
-        if (id === "gotify") {
+        case "gotify":
             return "Provide a Gotify Client Token (starts with C…), not an Application Token."
-        }
-        if (id === "feed") {
-            return "Paste any Atom 1.0 or RSS 2.0 URL. Most feeds work directly with Public URL mode."
-        }
-        if (id === "ntfy") {
+        case "ntfy":
             return "Enter a topic URL such as https://ntfy.sh/my-alerts. Add an Access Token only for protected topics."
+        case "feed":
+            return "Paste any Atom 1.0 or RSS 2.0 URL. Most feeds work directly with Public URL mode."
+        default:
+            return "Credentials are stored securely in your system keyring and never written to config.json."
         }
-        return "Credentials are stored securely in your system keyring and never written to config.json."
     }
 
-    // Footer-anchored primary action (NEVER floating mid-pane over whitespace!)
+    // Footer-anchored primary action
     customFooterActions: [
         Kirigami.Action {
             visible: dialog.authMode === "device" && Core.deviceFlowActive
@@ -192,12 +242,12 @@ Kirigami.Dialog {
             anchors.fill: parent
             spacing: 0
 
-            // ---- Left Pane: Search + Categorized Source List (ZERO 3-row chip wall!) ----
+            // ---- Left Pane: Breeze Window Sidebar with 15 Unique Monochrome Provider SVGs ----
             Rectangle {
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 17
-                Layout.minimumWidth: Kirigami.Units.gridUnit * 16
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 16.5
+                Layout.minimumWidth: Kirigami.Units.gridUnit * 15.5
                 Layout.fillHeight: true
-                Kirigami.Theme.colorSet: Kirigami.Theme.View
+                Kirigami.Theme.colorSet: Kirigami.Theme.Window
                 Kirigami.Theme.inherit: false
                 color: Kirigami.Theme.backgroundColor
 
@@ -229,7 +279,10 @@ Kirigami.Dialog {
                     QQC2.ScrollView {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        background: Item {}
                         contentWidth: availableWidth
+                        QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
+                        QQC2.ScrollBar.vertical.policy: QQC2.ScrollBar.AsNeeded
 
                         ListView {
                             id: providerListView
@@ -256,13 +309,12 @@ Kirigami.Dialog {
                                 onClicked: dialog.selectProvider(model.id)
 
                                 contentItem: RowLayout {
-                                    spacing: Kirigami.Units.smallSpacing + 2
+                                    spacing: Kirigami.Units.smallSpacing + 3
 
-                                    Kirigami.Icon {
-                                        source: dialog.providerIcon(model.category, model.id)
-                                        implicitWidth: Kirigami.Units.iconSizes.small
-                                        implicitHeight: Kirigami.Units.iconSizes.small
-                                        isMask: true
+                                    Ui.ProviderIcon {
+                                        forge: model.id || ""
+                                        category: model.category || ""
+                                        size: 16
                                         color: isSelected ? Kirigami.Theme.linkColor : Kirigami.Theme.textColor
                                     }
 
@@ -297,134 +349,181 @@ Kirigami.Dialog {
                 Layout.fillHeight: true
             }
 
-            // ---- Right Pane: Breeze Window Canvas + Elevated Configuration Cards ----
+            // ---- Right Pane: De-Carded Unified Breeze View Surface (ZERO stacked bordered card soup!) ----
             Rectangle {
                 Layout.fillWidth: true
                 Layout.minimumWidth: Kirigami.Units.gridUnit * 26
                 Layout.fillHeight: true
-                Kirigami.Theme.colorSet: Kirigami.Theme.Window
+                Kirigami.Theme.colorSet: Kirigami.Theme.View
                 Kirigami.Theme.inherit: false
                 color: Kirigami.Theme.backgroundColor
 
                 QQC2.ScrollView {
+                    id: rightScroll
                     anchors.fill: parent
+                    background: Item {}
                     contentWidth: availableWidth
+                    QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
+                    QQC2.ScrollBar.vertical.policy: QQC2.ScrollBar.AsNeeded
 
                     ColumnLayout {
-                        width: parent.width
-                        spacing: Kirigami.Units.largeSpacing
+                        width: rightScroll.availableWidth
+                        spacing: 0
 
+                        // ---- Section 1: Provider Hero Header + Quiet Inline Capabilities ----
                         ColumnLayout {
                             Layout.fillWidth: true
-                            Layout.margins: Kirigami.Units.largeSpacing * 1.5
-                            spacing: Kirigami.Units.largeSpacing
+                            Layout.margins: 20
+                            spacing: 12
 
-                            // Card 1: Provider Hero Card
-                            Rectangle {
+                            RowLayout {
                                 Layout.fillWidth: true
-                                implicitHeight: heroCol.implicitHeight + Kirigami.Units.largeSpacing * 3
-                                radius: Kirigami.Units.cornerRadius
-                                Kirigami.Theme.colorSet: Kirigami.Theme.View
-                                Kirigami.Theme.inherit: false
-                                color: Kirigami.Theme.backgroundColor
-                                border.width: 1
-                                border.color: Kirigami.ColorUtils.linearInterpolation(
-                                    Kirigami.Theme.backgroundColor,
-                                    Kirigami.Theme.textColor,
-                                    ThemeCtrl.isDark ? 0.16 : 0.14
-                                )
+                                spacing: 14
+
+                                Rectangle {
+                                    Layout.preferredWidth: 40
+                                    Layout.preferredHeight: 40
+                                    radius: Kirigami.Units.cornerRadius
+                                    color: Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.20 : 0.12)
+
+                                    Ui.ProviderIcon {
+                                        anchors.centerIn: parent
+                                        forge: dialog.selectedProviderId
+                                        category: dialog.selectedProvider ? dialog.selectedProvider.category : ""
+                                        size: 22
+                                        color: Kirigami.Theme.linkColor
+                                    }
+                                }
 
                                 ColumnLayout {
-                                    id: heroCol
-                                    anchors {
-                                        fill: parent
-                                        margins: Kirigami.Units.largeSpacing * 1.5
-                                    }
-                                    spacing: Kirigami.Units.smallSpacing + 4
+                                    Layout.fillWidth: true
+                                    spacing: 1
 
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: Kirigami.Units.largeSpacing
-
-                                        Rectangle {
-                                            Layout.preferredWidth: 38
-                                            Layout.preferredHeight: 38
-                                            radius: Kirigami.Units.cornerRadius
-                                            color: Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.22 : 0.14)
-
-                                            Kirigami.Icon {
-                                                anchors.centerIn: parent
-                                                source: dialog.providerIcon(
-                                                    dialog.selectedProvider ? dialog.selectedProvider.category : "",
-                                                    dialog.selectedProviderId
-                                                )
-                                                implicitWidth: 22
-                                                implicitHeight: 22
-                                                isMask: true
-                                                color: Kirigami.Theme.linkColor
-                                            }
-                                        }
-
-                                        ColumnLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 1
-
-                                            Kirigami.Heading {
-                                                text: dialog.selectedProvider ? dialog.selectedProvider.displayName : ""
-                                                level: 2
-                                                font.weight: Font.DemiBold
-                                            }
-
-                                            QQC2.Label {
-                                                text: dialog.selectedProvider ? dialog.selectedProvider.categoryDisplayName : ""
-                                                font: Kirigami.Theme.smallFont
-                                                color: Kirigami.Theme.disabledTextColor
-                                            }
-                                        }
+                                    Kirigami.Heading {
+                                        text: dialog.selectedProvider ? dialog.selectedProvider.displayName : ""
+                                        level: 2
+                                        font.weight: Font.Bold
                                     }
 
                                     QQC2.Label {
-                                        Layout.fillWidth: true
-                                        text: dialog.providerDescription(
-                                            dialog.selectedProviderId,
-                                            dialog.selectedProvider ? dialog.selectedProvider.categoryDisplayName : ""
-                                        )
+                                        text: dialog.selectedProvider ? dialog.selectedProvider.categoryDisplayName : ""
                                         font: Kirigami.Theme.smallFont
                                         color: Kirigami.Theme.disabledTextColor
-                                        wrapMode: Text.Wrap
-                                        lineHeight: 1.35
-                                    }
-
-                                    Flow {
-                                        Layout.fillWidth: true
-                                        spacing: Kirigami.Units.smallSpacing
-
-                                        Ui.StatusChip {
-                                            text: dialog.selectedProvider && dialog.selectedProvider.readStateOwnership === "local_watermark"
-                                                ? "Local Watermark"
-                                                : "Server Read State"
-                                            tone: "neutral"
-                                            subtle: true
-                                        }
-
-                                        Ui.StatusChip {
-                                            visible: Boolean(dialog.selectedProvider && dialog.selectedProvider.supportsRemoteResolve)
-                                            text: "Remote Resolve"
-                                            tone: "positive"
-                                            subtle: true
-                                        }
-
-                                        Ui.StatusChip {
-                                            visible: Boolean(dialog.selectedProvider && dialog.selectedProvider.doneSemantics === "delete_remote")
-                                            text: "Remote Delete Confirmation"
-                                            tone: "warning"
-                                            subtle: true
-                                        }
                                     }
                                 }
                             }
 
-                            // Error Banner
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                text: dialog.providerDescription(
+                                    dialog.selectedProviderId,
+                                    dialog.selectedProvider ? dialog.selectedProvider.categoryDisplayName : ""
+                                )
+                                font: Kirigami.Theme.smallFont
+                                color: Kirigami.Theme.disabledTextColor
+                                wrapMode: Text.Wrap
+                                lineHeight: 1.38
+                            }
+
+                            // Quiet inline capability strip (ZERO boxed StatusChip pills!)
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: 10
+
+                                Row {
+                                    spacing: 5
+                                    readonly property bool isLocal: Boolean(dialog.selectedProvider
+                                        && dialog.selectedProvider.readStateOwnership === "local_watermark")
+
+                                    Kirigami.Icon {
+                                        source: parent.isLocal ? "help-hint" : "checkmark-symbolic"
+                                        implicitWidth: 13
+                                        implicitHeight: 13
+                                        isMask: true
+                                        color: parent.isLocal
+                                            ? Kirigami.Theme.disabledTextColor
+                                            : Kirigami.Theme.positiveTextColor
+                                        anchors.verticalCenter: parent.verticalCenter
+                                    }
+
+                                    QQC2.Label {
+                                        text: parent.isLocal
+                                            ? I18n.strings.localWatermarkReadState
+                                            : I18n.strings.serverReadState
+                                        font: Kirigami.Theme.smallFont
+                                        color: Kirigami.Theme.disabledTextColor
+                                        anchors.verticalCenter: parent.verticalCenter
+                                    }
+                                }
+
+                                Row {
+                                    visible: Boolean(dialog.selectedProvider && dialog.selectedProvider.supportsRemoteResolve)
+                                    spacing: 5
+
+                                    QQC2.Label {
+                                        text: "·"
+                                        font: Kirigami.Theme.smallFont
+                                        color: Kirigami.Theme.disabledTextColor
+                                    }
+
+                                    Kirigami.Icon {
+                                        source: "task-complete"
+                                        implicitWidth: 13
+                                        implicitHeight: 13
+                                        isMask: true
+                                        color: Kirigami.Theme.positiveTextColor
+                                        anchors.verticalCenter: parent.verticalCenter
+                                    }
+
+                                    QQC2.Label {
+                                        text: I18n.strings.remoteResolveCap
+                                        font: Kirigami.Theme.smallFont
+                                        color: Kirigami.Theme.disabledTextColor
+                                        anchors.verticalCenter: parent.verticalCenter
+                                    }
+                                }
+
+                                Row {
+                                    visible: Boolean(dialog.selectedProvider && dialog.selectedProvider.doneSemantics === "delete_remote")
+                                    spacing: 5
+
+                                    QQC2.Label {
+                                        text: "·"
+                                        font: Kirigami.Theme.smallFont
+                                        color: Kirigami.Theme.disabledTextColor
+                                    }
+
+                                    Kirigami.Icon {
+                                        source: "dialog-warning"
+                                        implicitWidth: 13
+                                        implicitHeight: 13
+                                        isMask: true
+                                        color: Kirigami.Theme.neutralTextColor
+                                        anchors.verticalCenter: parent.verticalCenter
+                                    }
+
+                                    QQC2.Label {
+                                        text: I18n.strings.confirmedRemoteDelete
+                                        font: Kirigami.Theme.smallFont
+                                        color: Kirigami.Theme.disabledTextColor
+                                        anchors.verticalCenter: parent.verticalCenter
+                                    }
+                                }
+                            }
+                        }
+
+                        Kirigami.Separator {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 20
+                            Layout.rightMargin: 20
+                        }
+
+                        // ---- Section 2: Auth Method + Credentials Form directly on View Canvas ----
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.margins: 20
+                            spacing: 16
+
                             Kirigami.InlineMessage {
                                 Layout.fillWidth: true
                                 visible: dialog.errorMessage.length > 0
@@ -432,204 +531,148 @@ Kirigami.Dialog {
                                 text: dialog.errorMessage
                             }
 
-                            // Auth Method Native Components.RadioSelector (replaces bordered Kirigami.Chips!)
-                            Loader {
-                                id: authSelectorLoader
-                                visible: dialog.hasMultipleAuthModes
-                                active: dialog.visible && dialog.hasMultipleAuthModes
+                            // Enclosed BreezeSegmentedControl (Zero stretched white voids!)
+                            Ui.BreezeSegmentedControl {
+                                visible: dialog.hasMultipleAuthModes && dialog.authModeOptions.length > 1
                                 Layout.fillWidth: true
-
-                                property string providerKey: dialog.selectedProviderId
-                                onProviderKeyChanged: {
-                                    if (dialog.visible && dialog.hasMultipleAuthModes) {
-                                        active = false
-                                        active = true
-                                    }
-                                }
-
-                                sourceComponent: {
-                                    if (!dialog.selectedProvider) return null
-                                    if (dialog.selectedProvider.supportsDeviceFlow && dialog.selectedProvider.supportsCliAuth) {
-                                        return githubAllAuthComp
-                                    }
-                                    if (dialog.selectedProvider.supportsDeviceFlow) {
-                                        return githubDeviceAuthComp
-                                    }
-                                    if (dialog.selectedProvider.credentialRequirement === "optional") {
-                                        return optionalPublicAuthComp
-                                    }
-                                    return null
-                                }
-                            }
-
-                            // Card 2: Credentials Form Card + Inline Scope Guidance
-                            Rectangle {
-                                Layout.fillWidth: true
-                                implicitHeight: credCol.implicitHeight + Kirigami.Units.largeSpacing * 3
-                                radius: Kirigami.Units.cornerRadius
-                                Kirigami.Theme.colorSet: Kirigami.Theme.View
-                                Kirigami.Theme.inherit: false
-                                color: Kirigami.Theme.backgroundColor
-                                border.width: 1
-                                border.color: Kirigami.ColorUtils.linearInterpolation(
-                                    Kirigami.Theme.backgroundColor,
-                                    Kirigami.Theme.textColor,
-                                    ThemeCtrl.isDark ? 0.16 : 0.14
-                                )
-
-                                ColumnLayout {
-                                    id: credCol
-                                    anchors {
-                                        fill: parent
-                                        margins: Kirigami.Units.largeSpacing * 1.5
-                                    }
-                                    spacing: Kirigami.Units.largeSpacing
-
-                                    Kirigami.FormLayout {
-                                        Layout.fillWidth: true
-                                        wideMode: true
-
-                                        QQC2.TextField {
-                                            id: hostField
-                                            Kirigami.FormData.label: I18n.strings.hostname + ":"
-                                            Layout.fillWidth: true
-                                            placeholderText: dialog.selectedProvider ? dialog.selectedProvider.hostnamePlaceholder : ""
-                                            enabled: !dialog.selectedProvider || Boolean(dialog.selectedProvider.hostnameEditable)
-                                        }
-
-                                        QQC2.TextField {
-                                            id: usernameField
-                                            visible: dialog.authMode === "pat" && Boolean(dialog.selectedProvider && (
-                                                dialog.selectedProvider.credentialRequirement === "basic_required"
-                                                || dialog.selectedProvider.credentialRequirement === "token_with_optional_username"
-                                                || dialog.selectedProvider.credentialRequirement === "optional"
-                                            ))
-                                            Kirigami.FormData.label: I18n.strings.username + ":"
-                                            Layout.fillWidth: true
-                                            placeholderText: dialog.selectedProvider && dialog.selectedProvider.credentialRequirement === "basic_required"
-                                                ? "Required username or email"
-                                                : "Optional (for Basic Auth / admin API)"
-                                        }
-
-                                        Kirigami.PasswordField {
-                                            id: tokenField
-                                            visible: dialog.authMode === "pat"
-                                            Kirigami.FormData.label: I18n.strings.token + ":"
-                                            Layout.fillWidth: true
-                                            placeholderText: "Paste personal access token or API key"
-                                        }
-
-                                        QQC2.TextField {
-                                            id: clientIdField
-                                            visible: dialog.authMode === "device"
-                                            Kirigami.FormData.label: I18n.strings.clientId + ":"
-                                            Layout.fillWidth: true
-                                            placeholderText: "GitHub OAuth App Client ID"
-                                        }
-
-                                        QQC2.CheckBox {
-                                            id: fullScopesCheck
-                                            visible: dialog.authMode === "device"
-                                            text: I18n.strings.fullScopes
-                                            checked: true
-                                        }
-                                    }
-
-                                    // GitHub CLI Discovery Controls
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        visible: dialog.authMode === "ghcli"
-                                        spacing: Kirigami.Units.smallSpacing
-
-                                        QQC2.Button {
-                                            text: I18n.strings.discoverGhCli
-                                            icon.name: "system-search"
-                                            enabled: !Core.ghCliDiscovering
-                                            onClicked: Core.discoverGitHubCliAccounts(hostField.text)
-                                        }
-
-                                        Repeater {
-                                            model: Core.ghCliAccounts
-
-                                            delegate: Delegates.RoundedItemDelegate {
-                                                required property var modelData
-                                                Layout.fillWidth: true
-                                                text: (modelData.login || "GH_TOKEN environment")
-                                                    + (modelData.active ? " (active)" : "")
-                                                icon.name: "user-identity"
-                                                onClicked: Core.addAccountGitHubCli(
-                                                    hostField.text || "github.com",
-                                                    modelData.kind || "account",
-                                                    modelData.login || ""
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    Kirigami.Separator { Layout.fillWidth: true }
-
-                                    // Inline Contextual Scope / Token Guidance
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: Kirigami.Units.smallSpacing + 2
-
-                                        Kirigami.Icon {
-                                            source: "help-hint"
-                                            implicitWidth: 16
-                                            implicitHeight: 16
-                                            isMask: true
-                                            color: Kirigami.Theme.disabledTextColor
-                                            Layout.alignment: Qt.AlignTop
-                                            Layout.topMargin: 1
-                                        }
-
-                                        QQC2.Label {
-                                            Layout.fillWidth: true
-                                            text: dialog.scopeGuidance(dialog.selectedProviderId, dialog.authMode)
-                                            font: Kirigami.Theme.smallFont
-                                            color: Kirigami.Theme.disabledTextColor
-                                            wrapMode: Text.Wrap
-                                            lineHeight: 1.35
-                                        }
-                                    }
-
-                                    RowLayout {
-                                        visible: Core.accountBusy
-                                        Layout.fillWidth: true
-                                        spacing: Kirigami.Units.smallSpacing
-
-                                        QQC2.BusyIndicator {
-                                            running: Core.accountBusy
-                                            implicitWidth: 16
-                                            implicitHeight: 16
-                                        }
-
-                                        QQC2.Label {
-                                            text: "Verifying credentials…"
-                                            font: Kirigami.Theme.smallFont
-                                            color: Kirigami.Theme.disabledTextColor
-                                        }
+                                options: dialog.authModeOptions
+                                currentIndex: dialog.currentAuthModeIndex
+                                onActivated: (idx, optionId) => {
+                                    if (optionId && optionId.length > 0) {
+                                        dialog.authMode = optionId
                                     }
                                 }
                             }
 
-                            // Card 3: Live Device Flow Code Card
+                            GridLayout {
+                                Layout.fillWidth: true
+                                columns: 2
+                                columnSpacing: 12
+                                rowSpacing: 10
+
+                                QQC2.Label {
+                                    text: I18n.strings.hostname + ":"
+                                    horizontalAlignment: Text.AlignRight
+                                    Layout.preferredWidth: 96
+                                    Layout.alignment: Qt.AlignVCenter
+                                    color: Kirigami.Theme.textColor
+                                }
+                                QQC2.TextField {
+                                    id: hostField
+                                    Layout.fillWidth: true
+                                    placeholderText: dialog.selectedProvider ? dialog.selectedProvider.hostnamePlaceholder : ""
+                                    enabled: !dialog.selectedProvider || Boolean(dialog.selectedProvider.hostnameEditable)
+                                }
+
+                                QQC2.Label {
+                                    visible: usernameField.visible
+                                    text: I18n.strings.username + ":"
+                                    horizontalAlignment: Text.AlignRight
+                                    Layout.preferredWidth: 96
+                                    Layout.alignment: Qt.AlignVCenter
+                                    color: Kirigami.Theme.textColor
+                                }
+                                QQC2.TextField {
+                                    id: usernameField
+                                    visible: dialog.authMode === "pat" && Boolean(dialog.selectedProvider && (
+                                        dialog.selectedProvider.credentialRequirement === "basic_required"
+                                        || dialog.selectedProvider.credentialRequirement === "token_with_optional_username"
+                                        || dialog.selectedProvider.credentialRequirement === "optional"
+                                    ))
+                                    Layout.fillWidth: true
+                                    placeholderText: dialog.selectedProvider && dialog.selectedProvider.credentialRequirement === "basic_required"
+                                        ? "Required username or email"
+                                        : "Optional (for Basic Auth / admin API)"
+                                }
+
+                                QQC2.Label {
+                                    visible: tokenField.visible
+                                    text: I18n.strings.token + ":"
+                                    horizontalAlignment: Text.AlignRight
+                                    Layout.preferredWidth: 96
+                                    Layout.alignment: Qt.AlignVCenter
+                                    color: Kirigami.Theme.textColor
+                                }
+                                Kirigami.PasswordField {
+                                    id: tokenField
+                                    visible: dialog.authMode === "pat"
+                                    Layout.fillWidth: true
+                                    placeholderText: "Paste personal access token or API key"
+                                }
+
+                                QQC2.Label {
+                                    visible: clientIdField.visible
+                                    text: I18n.strings.clientId + ":"
+                                    horizontalAlignment: Text.AlignRight
+                                    Layout.preferredWidth: 96
+                                    Layout.alignment: Qt.AlignVCenter
+                                    color: Kirigami.Theme.textColor
+                                }
+                                QQC2.TextField {
+                                    id: clientIdField
+                                    visible: dialog.authMode === "device"
+                                    Layout.fillWidth: true
+                                    placeholderText: "GitHub OAuth App Client ID"
+                                }
+
+                                Item {
+                                    visible: fullScopesCheck.visible
+                                    Layout.preferredWidth: 96
+                                }
+                                QQC2.CheckBox {
+                                    id: fullScopesCheck
+                                    visible: dialog.authMode === "device"
+                                    text: I18n.strings.fullScopes
+                                    checked: true
+                                }
+                            }
+
+                            // GitHub CLI Discovery Controls
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                visible: dialog.authMode === "ghcli"
+                                spacing: Kirigami.Units.smallSpacing
+
+                                QQC2.Button {
+                                    text: I18n.strings.discoverGhCli
+                                    icon.name: "system-search"
+                                    enabled: !Core.ghCliDiscovering
+                                    onClicked: Core.discoverGitHubCliAccounts(hostField.text)
+                                }
+
+                                Repeater {
+                                    model: Core.ghCliAccounts
+
+                                    delegate: Delegates.RoundedItemDelegate {
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        text: (modelData.login || "GH_TOKEN environment")
+                                            + (modelData.active ? " (active)" : "")
+                                        icon.name: "user-identity"
+                                        onClicked: Core.addAccountGitHubCli(
+                                            hostField.text || "github.com",
+                                            modelData.kind || "account",
+                                            modelData.login || ""
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Live Device Flow Code Banner (shown only during active device auth)
                             Rectangle {
                                 Layout.fillWidth: true
                                 visible: dialog.authMode === "device" && Core.deviceFlowActive
-                                implicitHeight: deviceCol.implicitHeight + Kirigami.Units.largeSpacing * 3
+                                implicitHeight: deviceCol.implicitHeight + Kirigami.Units.largeSpacing * 2.5
                                 radius: Kirigami.Units.cornerRadius
-                                Kirigami.Theme.colorSet: Kirigami.Theme.View
-                                Kirigami.Theme.inherit: false
-                                color: Kirigami.Theme.backgroundColor
+                                color: Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.14 : 0.08)
                                 border.width: 1
-                                border.color: Kirigami.Theme.highlightColor
+                                border.color: Qt.alpha(Kirigami.Theme.highlightColor, 0.50)
 
                                 ColumnLayout {
                                     id: deviceCol
                                     anchors {
                                         fill: parent
-                                        margins: Kirigami.Units.largeSpacing * 1.5
+                                        margins: Kirigami.Units.largeSpacing * 1.25
                                     }
                                     spacing: Kirigami.Units.smallSpacing
 
@@ -670,83 +713,63 @@ Kirigami.Dialog {
                                     }
                                 }
                             }
+
+                            RowLayout {
+                                visible: Core.accountBusy
+                                Layout.fillWidth: true
+                                spacing: Kirigami.Units.smallSpacing
+
+                                QQC2.BusyIndicator {
+                                    running: Core.accountBusy
+                                    implicitWidth: 16
+                                    implicitHeight: 16
+                                }
+
+                                QQC2.Label {
+                                    text: "Verifying credentials…"
+                                    font: Kirigami.Theme.smallFont
+                                    color: Kirigami.Theme.disabledTextColor
+                                }
+                            }
+                        }
+
+                        Kirigami.Separator {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 20
+                            Layout.rightMargin: 20
+                        }
+
+                        // ---- Section 3: Quiet Inline Scope / Token Guidance ----
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 20
+                            Layout.rightMargin: 20
+                            Layout.topMargin: 14
+                            Layout.bottomMargin: 20
+                            spacing: 10
+
+                            Kirigami.Icon {
+                                source: "help-hint"
+                                implicitWidth: 16
+                                implicitHeight: 16
+                                isMask: true
+                                color: Kirigami.Theme.disabledTextColor
+                                Layout.alignment: Qt.AlignTop
+                                Layout.topMargin: 1
+                            }
+
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                text: dialog.scopeGuidance(dialog.selectedProviderId, dialog.authMode)
+                                font: Kirigami.Theme.smallFont
+                                color: Kirigami.Theme.disabledTextColor
+                                wrapMode: Text.Wrap
+                                lineHeight: 1.38
+                            }
                         }
                     }
                 }
             }
-        }
-    }
-
-    // Native Components.RadioSelector variants (strictly visible actions only!)
-    Component {
-        id: githubAllAuthComp
-        Components.RadioSelector {
-            consistentWidth: true
-            selectedIndex: dialog.authMode === "device" ? 1 : (dialog.authMode === "ghcli" ? 2 : 0)
-            actions: [
-                Kirigami.Action {
-                    text: I18n.strings.authPat
-                    checkable: true
-                    checked: dialog.authMode === "pat"
-                    onTriggered: dialog.authMode = "pat"
-                },
-                Kirigami.Action {
-                    text: I18n.strings.authDeviceFlow
-                    checkable: true
-                    checked: dialog.authMode === "device"
-                    onTriggered: dialog.authMode = "device"
-                },
-                Kirigami.Action {
-                    text: I18n.strings.authGhCli
-                    checkable: true
-                    checked: dialog.authMode === "ghcli"
-                    onTriggered: dialog.authMode = "ghcli"
-                }
-            ]
-        }
-    }
-
-    Component {
-        id: githubDeviceAuthComp
-        Components.RadioSelector {
-            consistentWidth: true
-            selectedIndex: dialog.authMode === "device" ? 1 : 0
-            actions: [
-                Kirigami.Action {
-                    text: I18n.strings.authPat
-                    checkable: true
-                    checked: dialog.authMode === "pat"
-                    onTriggered: dialog.authMode = "pat"
-                },
-                Kirigami.Action {
-                    text: I18n.strings.authDeviceFlow
-                    checkable: true
-                    checked: dialog.authMode === "device"
-                    onTriggered: dialog.authMode = "device"
-                }
-            ]
-        }
-    }
-
-    Component {
-        id: optionalPublicAuthComp
-        Components.RadioSelector {
-            consistentWidth: true
-            selectedIndex: dialog.authMode === "pat" ? 1 : 0
-            actions: [
-                Kirigami.Action {
-                    text: I18n.strings.authPublic
-                    checkable: true
-                    checked: dialog.authMode === "public"
-                    onTriggered: dialog.authMode = "public"
-                },
-                Kirigami.Action {
-                    text: I18n.strings.authPat
-                    checkable: true
-                    checked: dialog.authMode === "pat"
-                    onTriggered: dialog.authMode = "pat"
-                }
-            ]
         }
     }
 }

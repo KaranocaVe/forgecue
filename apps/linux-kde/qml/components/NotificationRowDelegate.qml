@@ -2,9 +2,8 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
-import org.kde.kirigamiaddons.delegates as Delegates
 
-Delegates.RoundedItemDelegate {
+QQC2.ItemDelegate {
     id: rowDelegate
 
     required property int index
@@ -28,12 +27,27 @@ Delegates.RoundedItemDelegate {
         || model.doneSemantics === "local_dismiss"
         || model.doneSemantics === "delete_remote"
 
+    readonly property bool sameSectionAsNext: rowDelegate.ListView.nextSection !== ""
+        && rowDelegate.ListView.nextSection === rowDelegate.ListView.section
+
+    readonly property color hairlineColor: Kirigami.ColorUtils.linearInterpolation(
+        Kirigami.Theme.backgroundColor,
+        Kirigami.Theme.textColor,
+        ThemeCtrl.isDark ? 0.14 : 0.12
+    )
+
+    QQC2.Label {
+        id: smallProbe
+        visible: false
+        font: Kirigami.Theme.smallFont
+    }
+
     highlighted: selected || (multiSelectMode && batchChecked)
     hoverEnabled: true
-    topPadding: compactDensity ? 5 : 7
-    bottomPadding: compactDensity ? 5 : 7
-    leftPadding: 6
-    rightPadding: 8
+    topPadding: compactDensity ? 5 : 8
+    bottomPadding: compactDensity ? 5 : 8
+    leftPadding: compactDensity ? 8 : 10
+    rightPadding: compactDensity ? 10 : 12
 
     function subjectIconName(subjectType, forge) {
         switch (subjectType) {
@@ -70,28 +84,25 @@ Delegates.RoundedItemDelegate {
         return Kirigami.Theme.disabledTextColor
     }
 
-    function reasonLabel(reason) {
+    function reasonText(reason) {
         switch (reason) {
-        case "review_requested": return "Review"
-        case "approval_requested": return "Approval"
-        case "mention": return "Mention"
-        case "team_mention": return "Team"
-        case "assign": return "Assigned"
-        case "ci_activity": return "CI"
-        case "alert": return "Alert"
-        case "security_alert": return "Security"
-        case "broadcast": return "Broadcast"
-        case "comment": return "Comment"
-        case "subscribed": return "Subscribed"
-        default: return reason ? reason.replace(/_/g, " ") : ""
+        case "review_requested": return I18n.strings.reasonReviewRequested
+        case "approval_requested": return I18n.strings.reasonApprovalRequested
+        case "mention": return I18n.strings.reasonMention
+        case "team_mention": return I18n.strings.reasonTeamMention
+        case "assign": return I18n.strings.reasonAssign
+        case "ci_activity": return I18n.strings.reasonCiActivity
+        case "alert": return I18n.strings.reasonAlert
+        case "security_alert": return I18n.strings.reasonSecurityAlert
+        case "broadcast": return I18n.strings.reasonBroadcast
+        case "comment": return I18n.strings.reasonComment
+        case "subscribed": return I18n.strings.reasonSubscribed
+        default: {
+            if (!reason) return ""
+            const clean = reason.replace(/_/g, " ")
+            return clean.charAt(0).toUpperCase() + clean.slice(1)
         }
-    }
-
-    function urgencyTone(urgency, reason) {
-        if (urgency === "urgent" || reason === "security_alert") return "negative"
-        if (urgency === "high" || reason === "ci_activity") return "warning"
-        if (reason === "review_requested" || reason === "approval_requested") return "accent"
-        return "neutral"
+        }
     }
 
     onClicked: {
@@ -99,6 +110,68 @@ Delegates.RoundedItemDelegate {
             toggleBatchChecked(model.compositeKey)
         } else {
             activated(model.compositeKey)
+        }
+    }
+
+    // Dual-mode Breeze background:
+    // - Comfortable: Merkuro Mail rounded hover/selection highlight + delicate inset hairline
+    // - Compact: Authentic Dolphin Details View full-width alternating zebra stripes (radius: 0)
+    background: Item {
+        Rectangle {
+            anchors {
+                fill: parent
+                leftMargin: rowDelegate.compactDensity ? 0 : 6
+                rightMargin: rowDelegate.compactDensity ? 0 : 6
+                topMargin: rowDelegate.compactDensity ? 0 : 1
+                bottomMargin: rowDelegate.compactDensity ? 0 : 1
+            }
+            radius: rowDelegate.compactDensity ? 0 : Kirigami.Units.cornerRadius
+            color: {
+                if (rowDelegate.highlighted) {
+                    return Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.28 : 0.16)
+                }
+                if (rowDelegate.hovered) {
+                    return Qt.alpha(Kirigami.Theme.hoverColor, ThemeCtrl.isDark ? 0.16 : 0.10)
+                }
+                if (rowDelegate.compactDensity) {
+                    return (rowDelegate.index % 2 === 1)
+                        ? Kirigami.Theme.alternateBackgroundColor
+                        : Kirigami.Theme.backgroundColor
+                }
+                return "transparent"
+            }
+            border.width: (!rowDelegate.compactDensity && rowDelegate.highlighted) ? 1 : 0
+            border.color: Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.48 : 0.36)
+        }
+
+        // Crisp 1px separator between consecutive highlighted Dolphin Compact rows
+        Rectangle {
+            visible: rowDelegate.compactDensity && rowDelegate.highlighted
+            anchors {
+                left: parent.left
+                right: parent.right
+                bottom: parent.bottom
+            }
+            height: 1
+            color: Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.42 : 0.30)
+        }
+
+        // Delicate Merkuro-style inset bottom hairline between resting Comfortable rows
+        Rectangle {
+            visible: !rowDelegate.compactDensity
+                && !rowDelegate.highlighted
+                && !rowDelegate.hovered
+                && rowDelegate.sameSectionAsNext
+            anchors {
+                left: parent.left
+                right: parent.right
+                bottom: parent.bottom
+                leftMargin: 40
+                rightMargin: 12
+            }
+            height: 1
+            color: rowDelegate.hairlineColor
+            opacity: 0.72
         }
     }
 
@@ -181,8 +254,8 @@ Delegates.RoundedItemDelegate {
         Rectangle {
             Layout.preferredWidth: 3
             Layout.fillHeight: true
-            Layout.topMargin: 2
-            Layout.bottomMargin: 2
+            Layout.topMargin: rowDelegate.compactDensity ? 1 : 2
+            Layout.bottomMargin: rowDelegate.compactDensity ? 1 : 2
             radius: 1.5
             color: model.unread ? Kirigami.Theme.highlightColor : "transparent"
         }
@@ -199,18 +272,18 @@ Delegates.RoundedItemDelegate {
             onToggled: rowDelegate.toggleBatchChecked(model.compositeKey)
         }
 
-        // Breeze monochrome/semantic subject icon
+        // Crisp monochrome/semantic subject icon
         Kirigami.Icon {
             Layout.alignment: rowDelegate.compactDensity ? Qt.AlignVCenter : Qt.AlignTop
             Layout.topMargin: rowDelegate.compactDensity ? 0 : 2
             source: rowDelegate.subjectIconName(model.subjectType, model.forge)
-            implicitWidth: rowDelegate.compactDensity ? Kirigami.Units.iconSizes.small : 20
-            implicitHeight: rowDelegate.compactDensity ? Kirigami.Units.iconSizes.small : 20
+            implicitWidth: rowDelegate.compactDensity ? 16 : 18
+            implicitHeight: rowDelegate.compactDensity ? 16 : 18
             color: rowDelegate.subjectIconColor(model.subjectType, model.state, model.urgency, Boolean(model.unread))
             isMask: true
         }
 
-        // ---- Mode A: Comfortable 2-Line Density ----
+        // ---- Mode A: Comfortable 2-Line Merkuro-Inspired Row (ZERO pill boxes!) ----
         ColumnLayout {
             visible: !rowDelegate.compactDensity
             Layout.fillWidth: true
@@ -240,15 +313,16 @@ Delegates.RoundedItemDelegate {
                 }
             }
 
+            // Line 2: Clean typographic metadata + inline semantic signals (0 boxes!)
             RowLayout {
                 Layout.fillWidth: true
-                spacing: Kirigami.Units.smallSpacing + 1
+                spacing: Kirigami.Units.smallSpacing + 2
 
                 QQC2.Label {
                     visible: (model.identifier || "").length > 0
                     text: model.identifier || ""
                     font.family: Kirigami.Theme.fixedWidthFont.family
-                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    font.pointSize: smallProbe.font.pointSize
                     color: Kirigami.Theme.disabledTextColor
                 }
 
@@ -264,44 +338,73 @@ Delegates.RoundedItemDelegate {
                         } else if (model.groupBy === "REPOSITORY" && model.accountPlatform) {
                             parts.push(model.accountPlatform)
                         }
-                        return parts.join(" · ")
+                        const r = rowDelegate.reasonText(model.reason)
+                        if (r.length > 0) {
+                            parts.push(r)
+                        }
+                        const joined = parts.join(" · ")
+                        return ((model.identifier || "").length > 0 && joined.length > 0)
+                            ? ("· " + joined)
+                            : joined
                     }
                     font: Kirigami.Theme.smallFont
                     elide: Text.ElideRight
                     color: Kirigami.Theme.disabledTextColor
                 }
 
-                // Compact inline CI indicator when enriched checks exist
+                // Inline Urgent indicator (plain red icon + text, ZERO pink rectangle!)
+                RowLayout {
+                    visible: !hoverActions.visible && model.urgency === "urgent"
+                    spacing: 3
+
+                    Kirigami.Icon {
+                        source: "error-symbolic"
+                        implicitWidth: 12
+                        implicitHeight: 12
+                        isMask: true
+                        color: Kirigami.Theme.negativeTextColor
+                    }
+
+                    QQC2.Label {
+                        text: I18n.strings.urgent
+                        font.family: smallProbe.font.family
+                        font.pointSize: smallProbe.font.pointSize
+                        font.weight: Font.DemiBold
+                        color: Kirigami.Theme.negativeTextColor
+                    }
+                }
+
+                // Inline semantic CI indicator
                 RowLayout {
                     visible: !hoverActions.visible && (model.checksTotal || 0) > 0
                     spacing: 2
 
                     Kirigami.Icon {
-                        source: model.checksStatus === "failure" ? "window-close-symbolic" : "checkmark-symbolic"
+                        source: model.checksStatus === "failure"
+                            ? "window-close-symbolic"
+                            : (model.checksStatus === "success" ? "checkmark-symbolic" : "chronometer")
                         implicitWidth: 12
                         implicitHeight: 12
                         isMask: true
                         color: model.checksStatus === "failure"
                             ? Kirigami.Theme.negativeTextColor
-                            : (model.checksStatus === "success" ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.neutralTextColor)
+                            : (model.checksStatus === "success"
+                                ? Kirigami.Theme.positiveTextColor
+                                : Kirigami.Theme.neutralTextColor)
                     }
 
                     QQC2.Label {
                         text: (model.checksPassed || 0) + "/" + (model.checksTotal || 0)
-                        font: Kirigami.Theme.smallFont
+                        font.family: smallProbe.font.family
+                        font.pointSize: smallProbe.font.pointSize
+                        font.weight: model.checksStatus === "failure" ? Font.DemiBold : Font.Normal
                         color: model.checksStatus === "failure"
                             ? Kirigami.Theme.negativeTextColor
                             : Kirigami.Theme.disabledTextColor
                     }
                 }
 
-                StatusChip {
-                    visible: !hoverActions.visible && (model.urgency === "urgent" || model.urgency === "high" || (model.reason || "").length > 0)
-                    text: model.urgency === "urgent" ? "Urgent" : rowDelegate.reasonLabel(model.reason)
-                    tone: rowDelegate.urgencyTone(model.urgency, model.reason)
-                    subtle: true
-                }
-
+                // Monochrome comment count
                 RowLayout {
                     visible: !hoverActions.visible && (model.commentCount || 0) > 0
                     spacing: 2
@@ -323,7 +426,7 @@ Delegates.RoundedItemDelegate {
             }
         }
 
-        // ---- Mode B: Compact 1-Line High-Density Row ----
+        // ---- Mode B: Authentic Dolphin Details View 1-Line Row (ZERO pill boxes stealing title width!) ----
         RowLayout {
             visible: rowDelegate.compactDensity
             Layout.fillWidth: true
@@ -333,7 +436,7 @@ Delegates.RoundedItemDelegate {
                 visible: (model.identifier || "").length > 0
                 text: model.identifier || ""
                 font.family: Kirigami.Theme.fixedWidthFont.family
-                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                font.pointSize: smallProbe.font.pointSize
                 color: Kirigami.Theme.disabledTextColor
             }
 
@@ -346,11 +449,48 @@ Delegates.RoundedItemDelegate {
                 color: Kirigami.Theme.textColor
             }
 
-            StatusChip {
-                visible: !hoverActions.visible && (model.urgency === "urgent" || model.urgency === "high" || (model.reason || "").length > 0)
-                text: model.urgency === "urgent" ? "Urgent" : rowDelegate.reasonLabel(model.reason)
-                tone: rowDelegate.urgencyTone(model.urgency, model.reason)
-                subtle: true
+            // Critical-only inline indicator in Compact mode (red Urgent or failing CI only — never noisy pills)
+            RowLayout {
+                visible: !hoverActions.visible && model.urgency === "urgent"
+                spacing: 3
+
+                Kirigami.Icon {
+                    source: "error-symbolic"
+                    implicitWidth: 12
+                    implicitHeight: 12
+                    isMask: true
+                    color: Kirigami.Theme.negativeTextColor
+                }
+
+                QQC2.Label {
+                    text: I18n.strings.urgent
+                    font.family: smallProbe.font.family
+                    font.pointSize: smallProbe.font.pointSize
+                    font.weight: Font.DemiBold
+                    color: Kirigami.Theme.negativeTextColor
+                }
+            }
+
+            RowLayout {
+                visible: !hoverActions.visible && model.urgency !== "urgent"
+                    && (model.checksTotal || 0) > 0 && model.checksStatus === "failure"
+                spacing: 2
+
+                Kirigami.Icon {
+                    source: "window-close-symbolic"
+                    implicitWidth: 12
+                    implicitHeight: 12
+                    isMask: true
+                    color: Kirigami.Theme.negativeTextColor
+                }
+
+                QQC2.Label {
+                    text: (model.checksPassed || 0) + "/" + (model.checksTotal || 0)
+                    font.family: smallProbe.font.family
+                    font.pointSize: smallProbe.font.pointSize
+                    font.weight: Font.DemiBold
+                    color: Kirigami.Theme.negativeTextColor
+                }
             }
 
             QQC2.Label {

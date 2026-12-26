@@ -4,14 +4,19 @@ import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
 import "components" as Ui
 
-Kirigami.ScrollablePage {
+Rectangle {
     id: page
 
+    property real headerBarHeight: 44
+    property bool isWideLayout: true
+    property bool sidebarVisible: true
     property bool multiSelectMode: false
     property bool compactDensity: false
     property var checkedKeys: ({})
     property int checkedCount: 0
 
+    signal openSidebarRequested()
+    signal showSidebarRequested()
     signal openDetailRequested()
     signal addAccountRequested()
     signal settingsRequested()
@@ -20,6 +25,38 @@ Kirigami.ScrollablePage {
     signal openShortcutsRequested()
     signal deleteMessageRequested(string accountId, string notificationId, string title)
     signal batchDeleteRequested(var items)
+
+    Kirigami.Theme.colorSet: Kirigami.Theme.View
+    Kirigami.Theme.inherit: false
+    color: Kirigami.Theme.backgroundColor
+
+    readonly property bool showCategoryTabs: !page.isWideLayout || !page.sidebarVisible
+    readonly property bool isUnreadQuickActive: Core.activeCategory === "unread"
+        && Core.activeAccountId.length === 0
+        && Core.activeRepository.length === 0
+
+    QQC2.Label {
+        id: smallProbe
+        visible: false
+        font: Kirigami.Theme.smallFont
+    }
+
+    readonly property string viewTitle: {
+        if (Core.activeRepository.length > 0) return Core.activeRepository
+        if (Core.activeAccountId.length > 0) {
+            const acct = Core.accounts.findById(Core.activeAccountId)
+            if (acct && acct.login) return acct.login + " · " + acct.platform
+        }
+        switch (Core.activeCategory) {
+        case "unread": return I18n.strings.viewUnread
+        case "reviews": return I18n.strings.viewReviews
+        case "mentions": return I18n.strings.viewMentions
+        case "alerts": return I18n.strings.viewAlerts
+        case "tasks": return I18n.strings.viewTasks
+        case "feeds": return I18n.strings.viewFeeds
+        default: return I18n.strings.viewAll
+        }
+    }
 
     function focusSearch() {
         searchField.forceActiveFocus()
@@ -193,10 +230,10 @@ Kirigami.ScrollablePage {
         }
     }
 
-    function triggerActiveOpen(isWideLayout, isReturnKey) {
+    function triggerActiveOpen(isWide, isReturnKey) {
         const item = Core.selectedNotification
         if (!item || !item.accountId || !item.id) return
-        if (!isWideLayout && isReturnKey) {
+        if (!isWide && isReturnKey) {
             page.openDetailRequested()
         } else {
             Core.openNotification(item.accountId, item.id)
@@ -238,173 +275,232 @@ Kirigami.ScrollablePage {
         }
     }
 
-    readonly property string viewTitle: {
-        if (Core.activeRepository.length > 0) return Core.activeRepository
-        if (Core.activeAccountId.length > 0) {
-            const acct = Core.accounts.findById(Core.activeAccountId)
-            if (acct && acct.login) return acct.login + " · " + acct.platform
-        }
-        switch (Core.activeCategory) {
-        case "unread": return I18n.strings.viewUnread
-        case "reviews": return I18n.strings.viewReviews
-        case "mentions": return I18n.strings.viewMentions
-        case "alerts": return I18n.strings.viewAlerts
-        case "tasks": return I18n.strings.viewTasks
-        case "feeds": return I18n.strings.viewFeeds
-        default: return I18n.strings.viewAll
-        }
-    }
-
-    title: viewTitle
-    Kirigami.Theme.colorSet: Kirigami.Theme.View
-    Kirigami.Theme.inherit: false
-    leftPadding: 0
-    rightPadding: 0
-    topPadding: 0
-    bottomPadding: 0
-
-    // 100% Verified Monochrome Breeze Toolbar Actions
-    actions: [
-        Kirigami.Action {
-            text: I18n.strings.refresh
-            icon.name: "view-refresh-symbolic"
-            enabled: !Core.syncInProgress
-            displayHint: Kirigami.DisplayHint.IconOnly
-            onTriggered: Core.refresh(true)
-        },
-        Kirigami.Action {
-            text: I18n.strings.groupBy
-            icon.name: "view-group"
-            displayHint: Kirigami.DisplayHint.IconOnly
-
-            Kirigami.Action {
-                text: I18n.strings.groupRepository
-                checkable: true
-                checked: Core.groupBy === "REPOSITORY"
-                onTriggered: Core.groupBy = "REPOSITORY"
-            }
-            Kirigami.Action {
-                text: I18n.strings.groupDate
-                checkable: true
-                checked: Core.groupBy === "DATE"
-                onTriggered: Core.groupBy = "DATE"
-            }
-            Kirigami.Action {
-                text: I18n.strings.groupAccount
-                checkable: true
-                checked: Core.groupBy === "ACCOUNT"
-                onTriggered: Core.groupBy = "ACCOUNT"
-            }
-            Kirigami.Action {
-                text: I18n.strings.groupCategory
-                checkable: true
-                checked: Core.groupBy === "SOURCE_CATEGORY"
-                onTriggered: Core.groupBy = "SOURCE_CATEGORY"
-            }
-            Kirigami.Action {
-                text: I18n.strings.groupUrgency
-                checkable: true
-                checked: Core.groupBy === "URGENCY"
-                onTriggered: Core.groupBy = "URGENCY"
-            }
-        },
-        Kirigami.Action {
-            text: I18n.strings.sortBy
-            icon.name: "view-sort"
-            displayHint: Kirigami.DisplayHint.IconOnly
-
-            Kirigami.Action {
-                text: I18n.strings.sortStabilized
-                checkable: true
-                checked: Core.sortOrder === "stabilized"
-                onTriggered: Core.sortOrder = "stabilized"
-            }
-            Kirigami.Action {
-                text: I18n.strings.sortNewest
-                checkable: true
-                checked: Core.sortOrder === "updated_desc"
-                onTriggered: Core.sortOrder = "updated_desc"
-            }
-            Kirigami.Action {
-                text: I18n.strings.sortOldest
-                checkable: true
-                checked: Core.sortOrder === "updated_asc"
-                onTriggered: Core.sortOrder = "updated_asc"
-            }
-            Kirigami.Action {
-                text: I18n.strings.sortUrgency
-                checkable: true
-                checked: Core.sortOrder === "urgency_desc"
-                onTriggered: Core.sortOrder = "urgency_desc"
-            }
-        },
-        Kirigami.Action {
-            text: I18n.strings.select
-            icon.name: "edit-select-all"
-            checkable: true
-            checked: page.multiSelectMode
-            displayHint: Kirigami.DisplayHint.IconOnly
-            onTriggered: page.toggleMultiSelectRequested()
-        },
-        Kirigami.Action {
-            text: I18n.strings.markAllRead
-            icon.name: "mail-mark-read"
-            enabled: Core.unreadCount > 0
-            displayHint: Kirigami.DisplayHint.AlwaysHide
-            onTriggered: Core.markAll(false)
-        },
-        Kirigami.Action {
-            text: I18n.strings.markAllDone
-            icon.name: "dialog-ok-apply"
-            enabled: Core.totalCount > 0
-            displayHint: Kirigami.DisplayHint.AlwaysHide
-            onTriggered: Core.markAll(true)
-        },
-        Kirigami.Action {
-            text: I18n.strings.compactDensity
-            icon.name: "view-list-text"
-            checkable: true
-            checked: page.compactDensity
-            displayHint: Kirigami.DisplayHint.AlwaysHide
-            onTriggered: page.toggleCompactDensityRequested()
-        },
-        Kirigami.Action {
-            text: I18n.strings.keyboardShortcutsEllipsis
-            icon.name: "configure-shortcuts"
-            displayHint: Kirigami.DisplayHint.AlwaysHide
-            onTriggered: page.openShortcutsRequested()
-        }
-    ]
-
-    header: ColumnLayout {
+    ColumnLayout {
+        anchors.fill: parent
         spacing: 0
 
-        // Search Bar
+        // ---- Unified 44px Kirigami.Theme.Header Band (Self-Explanatory Breeze Toolbar) ----
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: page.headerBarHeight
+            Kirigami.Theme.colorSet: Kirigami.Theme.Header
+            Kirigami.Theme.inherit: false
+            color: Kirigami.Theme.backgroundColor
+
+            RowLayout {
+                id: listHeaderRow
+                anchors {
+                    fill: parent
+                    leftMargin: (page.isWideLayout && page.sidebarVisible)
+                        ? Kirigami.Units.largeSpacing
+                        : Kirigami.Units.smallSpacing
+                    rightMargin: Kirigami.Units.smallSpacing
+                }
+                spacing: Kirigami.Units.smallSpacing
+
+                QQC2.ToolButton {
+                    visible: !page.isWideLayout
+                    icon.name: "application-menu"
+                    display: QQC2.AbstractButton.IconOnly
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: I18n.strings.toggleSidebar
+                    onClicked: page.openSidebarRequested()
+                }
+
+                QQC2.ToolButton {
+                    visible: page.isWideLayout && !page.sidebarVisible
+                    icon.name: "sidebar-expand-left"
+                    display: QQC2.AbstractButton.IconOnly
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: I18n.strings.showSidebar
+                    onClicked: page.showSidebarRequested()
+                }
+
+                Kirigami.Heading {
+                    text: page.viewTitle
+                    level: 3
+                    type: Kirigami.Heading.Primary
+                    elide: Text.ElideRight
+                    Layout.fillWidth: false
+                    Layout.maximumWidth: Math.max(76, listHeaderRow.width - 260)
+                }
+
+                Kirigami.ActionToolBar {
+                    id: listToolBar
+                    Layout.fillWidth: true
+                    alignment: Qt.AlignRight
+                    display: QQC2.Button.TextBesideIcon
+
+                    actions: [
+                        Kirigami.Action {
+                            text: I18n.strings.groupShort
+                            icon.name: "view-group"
+                            displayHint: Kirigami.DisplayHint.KeepVisible
+
+                            Kirigami.Action {
+                                text: I18n.strings.groupRepository
+                                checkable: true
+                                checked: Core.groupBy === "REPOSITORY"
+                                onTriggered: Core.groupBy = "REPOSITORY"
+                            }
+                            Kirigami.Action {
+                                text: I18n.strings.groupDate
+                                checkable: true
+                                checked: Core.groupBy === "DATE"
+                                onTriggered: Core.groupBy = "DATE"
+                            }
+                            Kirigami.Action {
+                                text: I18n.strings.groupAccount
+                                checkable: true
+                                checked: Core.groupBy === "ACCOUNT"
+                                onTriggered: Core.groupBy = "ACCOUNT"
+                            }
+                            Kirigami.Action {
+                                text: I18n.strings.groupCategory
+                                checkable: true
+                                checked: Core.groupBy === "SOURCE_CATEGORY"
+                                onTriggered: Core.groupBy = "SOURCE_CATEGORY"
+                            }
+                            Kirigami.Action {
+                                text: I18n.strings.groupUrgency
+                                checkable: true
+                                checked: Core.groupBy === "URGENCY"
+                                onTriggered: Core.groupBy = "URGENCY"
+                            }
+                        },
+                        Kirigami.Action {
+                            text: I18n.strings.sortBy
+                            icon.name: "view-sort"
+                            displayHint: Kirigami.DisplayHint.KeepVisible
+
+                            Kirigami.Action {
+                                text: I18n.strings.sortStabilized
+                                checkable: true
+                                checked: Core.sortOrder === "stabilized"
+                                onTriggered: Core.sortOrder = "stabilized"
+                            }
+                            Kirigami.Action {
+                                text: I18n.strings.sortNewest
+                                checkable: true
+                                checked: Core.sortOrder === "updated_desc"
+                                onTriggered: Core.sortOrder = "updated_desc"
+                            }
+                            Kirigami.Action {
+                                text: I18n.strings.sortOldest
+                                checkable: true
+                                checked: Core.sortOrder === "updated_asc"
+                                onTriggered: Core.sortOrder = "updated_asc"
+                            }
+                            Kirigami.Action {
+                                text: I18n.strings.sortUrgency
+                                checkable: true
+                                checked: Core.sortOrder === "urgency_desc"
+                                onTriggered: Core.sortOrder = "urgency_desc"
+                            }
+                        },
+                        Kirigami.Action {
+                            text: I18n.strings.refresh
+                            icon.name: "view-refresh-symbolic"
+                            enabled: !Core.syncInProgress
+                            displayHint: Kirigami.DisplayHint.IconOnly | Kirigami.DisplayHint.KeepVisible
+                            onTriggered: Core.refresh(true)
+                        },
+                        Kirigami.Action {
+                            text: I18n.strings.selectMultiple
+                            icon.name: "edit-select-all"
+                            checkable: true
+                            checked: page.multiSelectMode
+                            displayHint: Kirigami.DisplayHint.AlwaysHide
+                            onTriggered: page.toggleMultiSelectRequested()
+                        },
+                        Kirigami.Action {
+                            text: I18n.strings.markAllRead
+                            icon.name: "mail-mark-read"
+                            enabled: Core.unreadCount > 0
+                            displayHint: Kirigami.DisplayHint.AlwaysHide
+                            onTriggered: Core.markAll(false)
+                        },
+                        Kirigami.Action {
+                            text: I18n.strings.markAllDone
+                            icon.name: "dialog-ok-apply"
+                            enabled: Core.totalCount > 0
+                            displayHint: Kirigami.DisplayHint.AlwaysHide
+                            onTriggered: Core.markAll(true)
+                        },
+                        Kirigami.Action {
+                            text: I18n.strings.compactDensity
+                            icon.name: "view-list-text"
+                            checkable: true
+                            checked: page.compactDensity
+                            displayHint: Kirigami.DisplayHint.AlwaysHide
+                            onTriggered: page.toggleCompactDensityRequested()
+                        },
+                        Kirigami.Action {
+                            text: I18n.strings.keyboardShortcutsEllipsis
+                            icon.name: "configure-shortcuts"
+                            displayHint: Kirigami.DisplayHint.AlwaysHide
+                            onTriggered: page.openShortcutsRequested()
+                        }
+                    ]
+                }
+            }
+        }
+
+        Kirigami.Separator { Layout.fillWidth: true }
+
+        // ---- Search Strip (+ 1-click Unread toggle on wide desktop; no duplicate tab bar!) ----
         Item {
             Layout.fillWidth: true
-            implicitHeight: searchField.implicitHeight + Kirigami.Units.largeSpacing * 1.5
+            implicitHeight: searchField.implicitHeight + Kirigami.Units.mediumSpacing * 2
 
-            Kirigami.SearchField {
-                id: searchField
+            RowLayout {
                 anchors {
-                    verticalCenter: parent.verticalCenter
-                    left: parent.left
-                    right: parent.right
+                    fill: parent
                     leftMargin: Kirigami.Units.largeSpacing
                     rightMargin: Kirigami.Units.largeSpacing
                 }
-                placeholderText: I18n.strings.searchPlaceholder
-                text: Core.searchQuery
-                onTextChanged: {
-                    if (Core.searchQuery !== text) {
-                        Core.searchQuery = text
+                spacing: Kirigami.Units.smallSpacing
+
+                Kirigami.SearchField {
+                    id: searchField
+                    Layout.fillWidth: true
+                    placeholderText: I18n.strings.searchPlaceholder
+                    text: Core.searchQuery
+                    onTextChanged: {
+                        if (Core.searchQuery !== text) {
+                            Core.searchQuery = text
+                        }
+                    }
+                }
+
+                QQC2.ToolButton {
+                    visible: !page.showCategoryTabs
+                    flat: !checked
+                    checkable: true
+                    checked: page.isUnreadQuickActive
+                    icon.name: "mail-unread-symbolic"
+                    icon.width: 15
+                    icon.height: 15
+                    text: I18n.strings.viewUnread
+                    font: Kirigami.Theme.smallFont
+                    Layout.preferredHeight: searchField.implicitHeight
+                    onClicked: {
+                        Core.activeAccountId = ""
+                        Core.activeRepository = ""
+                        Core.activeCategory = page.isUnreadQuickActive ? "all" : "unread"
                     }
                 }
             }
         }
 
-        // Tokodon-Style Borderless Breeze Segmented Filter Tabs (ZERO boxy chips, ZERO orange triangle!)
+        Kirigami.Separator {
+            visible: !page.showCategoryTabs
+            Layout.fillWidth: true
+        }
+
+        // ---- Adaptive Underline Category Tabs (ONLY when sidebar is hidden or narrow < 864px!) ----
         Item {
+            visible: page.showCategoryTabs
             Layout.fillWidth: true
             implicitHeight: Math.round(Kirigami.Units.gridUnit * 1.9)
 
@@ -457,7 +553,6 @@ Kirigami.ScrollablePage {
                                 color: tabBtn.hovered ? Qt.alpha(Kirigami.Theme.textColor, 0.06) : "transparent"
                             }
 
-                            // Crisp 2px Breeze highlight underline indicator
                             Rectangle {
                                 visible: tabBtn.isActive
                                 anchors {
@@ -480,7 +575,8 @@ Kirigami.ScrollablePage {
 
                             QQC2.Label {
                                 text: I18n.strings[tabBtn.modelData.labelKey] || tabBtn.modelData.id
-                                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                font.family: smallProbe.font.family
+                                font.pointSize: smallProbe.font.pointSize
                                 font.weight: tabBtn.isActive ? Font.DemiBold : Font.Normal
                                 color: tabBtn.isActive ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
                                 elide: Text.ElideRight
@@ -489,7 +585,8 @@ Kirigami.ScrollablePage {
                             QQC2.Label {
                                 visible: tabBtn.modelData.showCount && tabBtn.tabCount > 0
                                 text: String(tabBtn.tabCount)
-                                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                font.family: smallProbe.font.family
+                                font.pointSize: smallProbe.font.pointSize
                                 font.weight: tabBtn.isActive ? Font.DemiBold : Font.Normal
                                 color: (tabBtn.modelData.id === "alerts" && Core.urgentUnreadCount > 0)
                                     ? Kirigami.Theme.negativeTextColor
@@ -511,7 +608,7 @@ Kirigami.ScrollablePage {
             }
         }
 
-        // Contextual Multi-Select Batch Action Toolbar
+        // ---- Contextual Multi-Select Batch Action Toolbar ----
         Rectangle {
             visible: page.multiSelectMode
             Layout.fillWidth: true
@@ -545,7 +642,8 @@ Kirigami.ScrollablePage {
                     text: page.checkedCount > 0
                         ? (page.checkedCount + " " + I18n.strings.selectedSuffix)
                         : I18n.strings.selectItems
-                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    font.family: smallProbe.font.family
+                    font.pointSize: smallProbe.font.pointSize
                     font.weight: Font.DemiBold
                     color: Kirigami.Theme.textColor
                     Layout.fillWidth: true
@@ -590,7 +688,7 @@ Kirigami.ScrollablePage {
             }
         }
 
-        // Non-blocking status inline messages
+        // ---- Non-blocking Status Inline Messages ----
         Kirigami.InlineMessage {
             Layout.fillWidth: true
             Layout.margins: Kirigami.Units.smallSpacing
@@ -655,101 +753,118 @@ Kirigami.ScrollablePage {
             to: Math.max(1, Core.syncTotalAccounts)
             value: Core.syncCompletedAccounts
         }
-    }
 
-    ListView {
-        id: notifListView
-        model: Core.notifications
-        spacing: page.compactDensity ? 1 : 2
-        clip: true
-        reuseItems: false
+        // ---- Notification List inside frameless Breeze ScrollView (zero scrollbar overlap!) ----
+        QQC2.ScrollView {
+            id: listScroll
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            background: Item {}
+            QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
+            QQC2.ScrollBar.vertical.policy: QQC2.ScrollBar.AsNeeded
 
-        section.property: "groupTitle"
-        section.criteria: ViewSection.FullString
-        section.delegate: Kirigami.ListSectionHeader {
-            id: secHeader
-            required property string section
-            readonly property var groupMeta: Core.notifications.groupInfoForTitle(section)
+            ListView {
+                id: notifListView
+                model: Core.notifications
+                spacing: 0
+                clip: true
+                reuseItems: false
+                boundsBehavior: Flickable.StopAtBounds
 
-            width: notifListView.width
-            label: section
-            hoverEnabled: true
+                section.property: "groupTitle"
+                section.criteria: ViewSection.FullString
+                section.delegate: Kirigami.ListSectionHeader {
+                    id: secHeader
+                    required property string section
+                    readonly property var groupMeta: Core.notifications.groupInfoForTitle(section)
 
-            Ui.BadgePill {
-                visible: (secHeader.groupMeta.totalCount || 0) > 0
-                text: String(secHeader.groupMeta.totalCount || 0)
-            }
+                    width: notifListView.width
+                    label: section.replace(/^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\//, "")
 
-            QQC2.ToolButton {
-                visible: secHeader.groupMeta.groupBy === "REPOSITORY"
-                    && (secHeader.groupMeta.accountId || "").length > 0
-                    && (secHeader.groupMeta.repoFullName || "").length > 0
-                    && (secHeader.groupMeta.unreadCount || 0) > 0
-                icon.name: "mail-mark-read"
-                display: QQC2.AbstractButton.IconOnly
-                opacity: (secHeader.hovered || hovered) ? 1.0 : 0.45
-                Behavior on opacity { NumberAnimation { duration: Kirigami.Units.shortDuration } }
-                QQC2.ToolTip.visible: hovered
-                QQC2.ToolTip.text: I18n.strings.markGroupRead
-                onClicked: Core.markRepository(secHeader.groupMeta.accountId, secHeader.groupMeta.repoFullName, false)
-            }
+                    HoverHandler { id: secHover }
 
-            QQC2.ToolButton {
-                readonly property string grpDone: secHeader.groupMeta.doneSemantics || "none"
-                visible: secHeader.groupMeta.groupBy === "REPOSITORY"
-                    && (secHeader.groupMeta.accountId || "").length > 0
-                    && (secHeader.groupMeta.repoFullName || "").length > 0
-                    && (grpDone === "archive_inbox" || grpDone === "mark_done" || grpDone === "local_dismiss")
-                icon.name: grpDone === "local_dismiss" ? "archive-insert-symbolic" : "dialog-ok-apply"
-                display: QQC2.AbstractButton.IconOnly
-                opacity: (secHeader.hovered || hovered) ? 1.0 : 0.45
-                Behavior on opacity { NumberAnimation { duration: Kirigami.Units.shortDuration } }
-                QQC2.ToolTip.visible: hovered
-                QQC2.ToolTip.text: grpDone === "local_dismiss" ? I18n.strings.dismissGroup : I18n.strings.markGroupDone
-                onClicked: Core.markRepository(secHeader.groupMeta.accountId, secHeader.groupMeta.repoFullName, true)
-            }
-        }
+                    // Quiet plain muted group count (NO gray circular medallion!)
+                    QQC2.Label {
+                        visible: (secHeader.groupMeta.totalCount || 0) > 0
+                        text: String(secHeader.groupMeta.totalCount || 0)
+                        font: Kirigami.Theme.smallFont
+                        color: Kirigami.Theme.disabledTextColor
+                        rightPadding: 2
+                    }
 
-        delegate: Ui.NotificationRowDelegate {
-            width: notifListView.width
-            selected: model.compositeKey === Core.selectedCompositeKey
-            compactDensity: page.compactDensity
-            multiSelectMode: page.multiSelectMode
-            batchChecked: Boolean(page.checkedKeys[model.compositeKey])
-            onActivated: (compositeKey) => {
-                Core.selectNotification(compositeKey)
-                page.openDetailRequested()
-            }
-            onToggleBatchChecked: (compositeKey) => page.toggleBatchKey(compositeKey)
-            onMarkReadClicked: (accountId, notificationId) => Core.markAsRead(accountId, notificationId)
-            onDoneClicked: (accountId, notificationId, doneSemantics) => {
-                if (doneSemantics === "delete_remote") {
-                    page.deleteMessageRequested(accountId, notificationId, model.title)
-                } else {
-                    Core.markAsDone(accountId, notificationId)
+                    // Hover-only group batch actions (ZERO permanent 45% ghost icons!)
+                    QQC2.ToolButton {
+                        visible: !DemoMode
+                            && secHover.hovered
+                            && secHeader.groupMeta.groupBy === "REPOSITORY"
+                            && (secHeader.groupMeta.accountId || "").length > 0
+                            && (secHeader.groupMeta.repoFullName || "").length > 0
+                            && (secHeader.groupMeta.unreadCount || 0) > 0
+                        icon.name: "mail-mark-read"
+                        display: QQC2.AbstractButton.IconOnly
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: I18n.strings.markGroupRead
+                        onClicked: Core.markRepository(secHeader.groupMeta.accountId, secHeader.groupMeta.repoFullName, false)
+                    }
+
+                    QQC2.ToolButton {
+                        readonly property string grpDone: secHeader.groupMeta.doneSemantics || "none"
+                        visible: !DemoMode
+                            && secHover.hovered
+                            && secHeader.groupMeta.groupBy === "REPOSITORY"
+                            && (secHeader.groupMeta.accountId || "").length > 0
+                            && (secHeader.groupMeta.repoFullName || "").length > 0
+                            && (grpDone === "archive_inbox" || grpDone === "mark_done" || grpDone === "local_dismiss")
+                        icon.name: grpDone === "local_dismiss" ? "archive-insert-symbolic" : "dialog-ok-apply"
+                        display: QQC2.AbstractButton.IconOnly
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: grpDone === "local_dismiss" ? I18n.strings.dismissGroup : I18n.strings.markGroupDone
+                        onClicked: Core.markRepository(secHeader.groupMeta.accountId, secHeader.groupMeta.repoFullName, true)
+                    }
                 }
-            }
-            onResolveClicked: (accountId, notificationId) => Core.resolveNotification(accountId, notificationId)
-            onOpenClicked: (accountId, notificationId) => Core.openNotification(accountId, notificationId)
-            onCopyLinkClicked: (accountId, notificationId) => Core.copyNotificationLink(accountId, notificationId)
-            onUnsubscribeClicked: (accountId, notificationId) => Core.unsubscribeNotification(accountId, notificationId)
-        }
 
-        Kirigami.PlaceholderMessage {
-            anchors.centerIn: parent
-            width: parent.width - Kirigami.Units.largeSpacing * 4
-            visible: notifListView.count === 0
-            icon.name: Core.accounts.count === 0 ? "list-add-user" : "checkmark-symbolic"
-            text: Core.accounts.count === 0 ? I18n.strings.noAccountsTitle : I18n.strings.inboxEmptyTitle
-            explanation: Core.accounts.count === 0 ? I18n.strings.noAccountsDesc : I18n.strings.inboxEmptyDesc
-            helpfulAction: Kirigami.Action {
-                icon.name: Core.accounts.count === 0 ? "list-add" : "edit-clear"
-                text: Core.accounts.count === 0 ? I18n.strings.addAccountEllipsis : I18n.strings.clearFilters
-                onTriggered: {
-                    if (Core.accounts.count === 0) {
-                        page.addAccountRequested()
-                    } else {
-                        Core.clearFilters()
+                delegate: Ui.NotificationRowDelegate {
+                    width: notifListView.width
+                    selected: model.compositeKey === Core.selectedCompositeKey
+                    compactDensity: page.compactDensity
+                    multiSelectMode: page.multiSelectMode
+                    batchChecked: Boolean(page.checkedKeys[model.compositeKey])
+                    onActivated: (compositeKey) => {
+                        Core.selectNotification(compositeKey)
+                        page.openDetailRequested()
+                    }
+                    onToggleBatchChecked: (compositeKey) => page.toggleBatchKey(compositeKey)
+                    onMarkReadClicked: (accountId, notificationId) => Core.markAsRead(accountId, notificationId)
+                    onDoneClicked: (accountId, notificationId, doneSemantics) => {
+                        if (doneSemantics === "delete_remote") {
+                            page.deleteMessageRequested(accountId, notificationId, model.title)
+                        } else {
+                            Core.markAsDone(accountId, notificationId)
+                        }
+                    }
+                    onResolveClicked: (accountId, notificationId) => Core.resolveNotification(accountId, notificationId)
+                    onOpenClicked: (accountId, notificationId) => Core.openNotification(accountId, notificationId)
+                    onCopyLinkClicked: (accountId, notificationId) => Core.copyNotificationLink(accountId, notificationId)
+                    onUnsubscribeClicked: (accountId, notificationId) => Core.unsubscribeNotification(accountId, notificationId)
+                }
+
+                Kirigami.PlaceholderMessage {
+                    anchors.centerIn: parent
+                    width: parent.width - Kirigami.Units.largeSpacing * 4
+                    visible: notifListView.count === 0
+                    icon.name: Core.accounts.count === 0 ? "list-add-user" : "checkmark-symbolic"
+                    text: Core.accounts.count === 0 ? I18n.strings.noAccountsTitle : I18n.strings.inboxEmptyTitle
+                    explanation: Core.accounts.count === 0 ? I18n.strings.noAccountsDesc : I18n.strings.inboxEmptyDesc
+                    helpfulAction: Kirigami.Action {
+                        icon.name: Core.accounts.count === 0 ? "list-add" : "edit-clear"
+                        text: Core.accounts.count === 0 ? I18n.strings.addAccountEllipsis : I18n.strings.clearFilters
+                        onTriggered: {
+                            if (Core.accounts.count === 0) {
+                                page.addAccountRequested()
+                            } else {
+                                Core.clearFilters()
+                            }
+                        }
                     }
                 }
             }

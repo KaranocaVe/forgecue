@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
-import org.kde.kirigamiaddons.components as Components
 import org.kde.kirigamiaddons.formcard as FormCard
 import org.kde.kirigamiaddons.settings as Settings
 import "components" as Ui
@@ -43,7 +42,6 @@ Settings.ConfigurationView {
         Core.updateConfig(cfg)
     }
 
-    // 100% Verified Monochrome Breeze Module Icons
     modules: [
         Settings.ConfigurationModule {
             moduleId: "general"
@@ -84,7 +82,7 @@ Settings.ConfigurationView {
         }
     ]
 
-    // ---- 1. General Module ----
+    // ---- 1. General Module (Authentic Plasma 6 System Settings Visual Theme Picker + Breeze Segmented Switch) ----
     readonly property Component generalPageComp: Component {
         FormCard.FormCardPage {
             title: I18n.strings.settingsGeneral
@@ -97,137 +95,105 @@ Settings.ConfigurationView {
             FormCard.FormCard {
                 maximumWidth: configView.cardMaxWidth
 
-                // Color Scheme Selector (FormRadioSelectorDelegate)
+                // Plasma 6 Visual Theme Preview Cards (Follow Plasma split light/dark, Breeze Light, Breeze Dark)
                 FormCard.AbstractFormDelegate {
                     background: null
-                    bottomPadding: 0
-                    contentItem: RowLayout {
-                        spacing: Kirigami.Units.mediumSpacing + 2
+                    topPadding: Kirigami.Units.largeSpacing
+                    bottomPadding: Kirigami.Units.largeSpacing
+                    contentItem: ColumnLayout {
+                        spacing: Kirigami.Units.mediumSpacing + 4
 
-                        Kirigami.Icon {
-                            source: "color-mode-black-white-symbolic"
-                            implicitWidth: Kirigami.Units.iconSizes.smallMedium
-                            implicitHeight: Kirigami.Units.iconSizes.smallMedium
-                            isMask: true
-                        }
-
-                        QQC2.Label {
-                            text: I18n.strings.theme
+                        RowLayout {
                             Layout.fillWidth: true
-                            color: Kirigami.Theme.textColor
-                        }
-                    }
-                }
+                            spacing: Kirigami.Units.mediumSpacing + 2
 
-                FormCard.FormRadioSelectorDelegate {
-                    consistentWidth: true
-                    topPadding: Kirigami.Units.smallSpacing
-                    selectedIndex: {
-                        const t = (Core.config.ui && Core.config.ui.theme) ? Core.config.ui.theme : "SYSTEM"
-                        if (t.indexOf("LIGHT") === 0) return 1
-                        if (t.indexOf("DARK") === 0) return 2
-                        return 0
-                    }
-                    actions: [
-                        Kirigami.Action {
-                            text: I18n.strings.themeSystem
-                            icon.name: "preferences-system-symbolic"
-                            checkable: true
-                            checked: {
-                                const t = (Core.config.ui && Core.config.ui.theme) ? Core.config.ui.theme : "SYSTEM"
-                                return t.indexOf("LIGHT") !== 0 && t.indexOf("DARK") !== 0
+                            Kirigami.Icon {
+                                source: "color-mode-black-white-symbolic"
+                                implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                                implicitHeight: Kirigami.Units.iconSizes.smallMedium
+                                isMask: true
                             }
-                            onTriggered: {
-                                configView.updateSectionField("ui", "theme", "SYSTEM")
-                                ThemeCtrl.applyTheme("SYSTEM")
-                            }
-                        },
-                        Kirigami.Action {
-                            text: I18n.strings.themeLight
-                            icon.name: "brightness-high"
-                            checkable: true
-                            checked: Boolean(Core.config.ui && Core.config.ui.theme && Core.config.ui.theme.indexOf("LIGHT") === 0)
-                            onTriggered: {
-                                configView.updateSectionField("ui", "theme", "LIGHT")
-                                ThemeCtrl.applyTheme("LIGHT")
-                            }
-                        },
-                        Kirigami.Action {
-                            text: I18n.strings.themeDark
-                            icon.name: "brightness-low"
-                            checkable: true
-                            checked: Boolean(Core.config.ui && Core.config.ui.theme && Core.config.ui.theme.indexOf("DARK") === 0)
-                            onTriggered: {
-                                configView.updateSectionField("ui", "theme", "DARK")
-                                ThemeCtrl.applyTheme("DARK")
+
+                            QQC2.Label {
+                                text: I18n.strings.theme
+                                Layout.fillWidth: true
+                                color: Kirigami.Theme.textColor
                             }
                         }
-                    ]
+
+                        Ui.ThemePreviewPicker {
+                            Layout.fillWidth: true
+                            currentTheme: (Core.config.ui && Core.config.ui.theme) ? Core.config.ui.theme : "SYSTEM"
+                            labelSystem: I18n.strings.themeSystem
+                            labelLight: I18n.strings.themeLight
+                            labelDark: I18n.strings.themeDark
+                            onThemeSelected: (themeId) => {
+                                configView.updateSectionField("ui", "theme", themeId)
+                                ThemeCtrl.applyTheme(themeId)
+                            }
+                        }
+                    }
                 }
 
                 FormCard.FormDelegateSeparator {}
 
-                // Inbox Density Selector (Bidirectionally synced with StatusBar!)
+                // Inbox Density: Enclosed BreezeSegmentedControl (Zero floating empty whitespace!)
                 FormCard.AbstractFormDelegate {
                     background: null
-                    bottomPadding: 0
-                    contentItem: RowLayout {
+                    topPadding: Kirigami.Units.largeSpacing
+                    bottomPadding: Kirigami.Units.largeSpacing
+                    contentItem: ColumnLayout {
                         spacing: Kirigami.Units.mediumSpacing + 2
 
-                        Kirigami.Icon {
-                            source: "view-list-details"
-                            implicitWidth: Kirigami.Units.iconSizes.smallMedium
-                            implicitHeight: Kirigami.Units.iconSizes.smallMedium
-                            isMask: true
-                        }
-
-                        ColumnLayout {
+                        RowLayout {
                             Layout.fillWidth: true
-                            spacing: 0
+                            spacing: Kirigami.Units.mediumSpacing + 2
 
-                            QQC2.Label {
-                                text: I18n.strings.density
-                                color: Kirigami.Theme.textColor
+                            Kirigami.Icon {
+                                source: "view-list-details"
+                                implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                                implicitHeight: Kirigami.Units.iconSizes.smallMedium
+                                isMask: true
                             }
 
-                            QQC2.Label {
-                                text: I18n.strings.densityDesc
-                                font: Kirigami.Theme.smallFont
-                                color: Kirigami.Theme.disabledTextColor
-                                wrapMode: Text.Wrap
+                            ColumnLayout {
                                 Layout.fillWidth: true
+                                spacing: 1
+
+                                QQC2.Label {
+                                    text: I18n.strings.density
+                                    color: Kirigami.Theme.textColor
+                                }
+
+                                QQC2.Label {
+                                    text: I18n.strings.densityDesc
+                                    font: Kirigami.Theme.smallFont
+                                    color: Kirigami.Theme.disabledTextColor
+                                    wrapMode: Text.Wrap
+                                    Layout.fillWidth: true
+                                }
                             }
                         }
-                    }
-                }
 
-                Loader {
-                    Layout.fillWidth: true
-                    property int syncRev: Core.compactDensity ? 1 : 0
-                    sourceComponent: FormCard.FormRadioSelectorDelegate {
-                        consistentWidth: true
-                        topPadding: Kirigami.Units.smallSpacing
-                        selectedIndex: Core.compactDensity ? 1 : 0
-                        actions: [
-                            Kirigami.Action {
-                                text: I18n.strings.densityComfortable
-                                icon.name: "view-list-details"
-                                checkable: true
-                                checked: !Core.compactDensity
-                                onTriggered: Core.compactDensity = false
-                            },
-                            Kirigami.Action {
-                                text: I18n.strings.densityCompact
-                                icon.name: "view-list-text"
-                                checkable: true
-                                checked: Core.compactDensity
-                                onTriggered: Core.compactDensity = true
+                        Ui.BreezeSegmentedControl {
+                            Layout.fillWidth: true
+                            currentIndex: Core.compactDensity ? 1 : 0
+                            options: [
+                                {
+                                    id: "comfortable",
+                                    text: I18n.strings.densityComfortable,
+                                    iconName: "view-list-details"
+                                },
+                                {
+                                    id: "compact",
+                                    text: I18n.strings.densityCompact,
+                                    iconName: "view-list-text"
+                                }
+                            ]
+                            onActivated: (idx) => {
+                                Core.compactDensity = (idx === 1)
                             }
-                        ]
-                    }
-                    onSyncRevChanged: {
-                        active = false
-                        active = true
+                        }
                     }
                 }
 
@@ -376,7 +342,7 @@ Settings.ConfigurationView {
         }
     }
 
-    // ---- 3. Filters Module (with core search token validation & removable Kirigami.Chips) ----
+    // ---- 3. Filters Module ----
     readonly property Component filtersPageComp: Component {
         FormCard.FormCardPage {
             id: filtersPage
@@ -543,7 +509,7 @@ Settings.ConfigurationView {
         }
     }
 
-    // ---- 4. Accounts Module ----
+    // ---- 4. Accounts Module (ProviderIcon Plates + Crisp Icon/Text Status) ----
     readonly property Component accountsPageComp: Component {
         FormCard.FormCardPage {
             title: I18n.strings.settingsAccounts
@@ -582,17 +548,42 @@ Settings.ConfigurationView {
                         FormCard.FormTextDelegate {
                             text: model.login || model.platform
                             description: model.hostname + " · " + model.method
-                            leading: Components.Avatar {
-                                name: model.displayName || model.login || model.platform
-                                source: model.avatarUrl || ""
-                                implicitWidth: Kirigami.Units.iconSizes.medium
-                                implicitHeight: Kirigami.Units.iconSizes.medium
+                            leading: Rectangle {
+                                implicitWidth: 32
+                                implicitHeight: 32
+                                radius: Kirigami.Units.cornerRadius
+                                color: Qt.alpha(Kirigami.Theme.textColor, ThemeCtrl.isDark ? 0.08 : 0.06)
+
+                                Ui.ProviderIcon {
+                                    anchors.centerIn: parent
+                                    forge: model.forge || ""
+                                    size: 18
+                                    color: Kirigami.Theme.textColor
+                                }
                             }
-                            trailing: Ui.StatusChip {
+                            trailing: RowLayout {
                                 visible: Boolean(model.isPrimary || model.hasError || model.ssoRequired)
-                                text: model.ssoRequired ? "SSO Required" : (model.hasError ? "Error" : "Primary")
-                                tone: (model.hasError || model.ssoRequired) ? "negative" : "accent"
-                                subtle: true
+                                spacing: 4
+
+                                Kirigami.Icon {
+                                    source: (model.hasError || model.ssoRequired) ? "error-symbolic" : "favorite"
+                                    implicitWidth: 14
+                                    implicitHeight: 14
+                                    isMask: true
+                                    color: (model.hasError || model.ssoRequired)
+                                        ? Kirigami.Theme.negativeTextColor
+                                        : Kirigami.Theme.linkColor
+                                }
+
+                                QQC2.Label {
+                                    text: model.ssoRequired
+                                        ? I18n.strings.accountSsoRequired
+                                        : (model.hasError ? I18n.strings.accountError : I18n.strings.primaryAccount)
+                                    font: Kirigami.Theme.smallFont
+                                    color: (model.hasError || model.ssoRequired)
+                                        ? Kirigami.Theme.negativeTextColor
+                                        : Kirigami.Theme.linkColor
+                                }
                             }
                         }
 
@@ -699,11 +690,17 @@ Settings.ConfigurationView {
                             color: Kirigami.Theme.textColor
                         }
 
+                        QQC2.Label {
+                            id: cfgSmallProbe
+                            visible: false
+                            font: Kirigami.Theme.smallFont
+                        }
+
                         Kirigami.SelectableLabel {
                             Layout.fillWidth: true
                             text: Core.configPath || "(in-memory session)"
                             font.family: Kirigami.Theme.fixedWidthFont.family
-                            font.pointSize: Kirigami.Theme.smallFont.pointSize
+                            font.pointSize: cfgSmallProbe.font.pointSize
                             color: Kirigami.Theme.disabledTextColor
                             wrapMode: Text.WrapAnywhere
                         }

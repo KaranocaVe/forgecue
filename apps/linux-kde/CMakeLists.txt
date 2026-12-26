@@ -162,13 +162,31 @@ qt_add_qml_module(forgecue-kde
         qml/NotificationDetailPage.qml
         qml/SettingsDialog.qml
         qml/AddAccountDialog.qml
-        qml/components/BadgePill.qml
-        qml/components/StatusChip.qml
+        qml/components/ProviderIcon.qml
+        qml/components/SidebarContent.qml
+        qml/components/ThemePreviewPicker.qml
+        qml/components/BreezeSegmentedControl.qml
+        qml/components/FlatLabelTag.qml
         qml/components/NotificationRowDelegate.qml
         qml/components/StatusBar.qml
         qml/components/ShortcutsDialog.qml
     RESOURCES
         data/icons/hicolor/scalable/apps/org.forgecue.kde.svg
+        data/icons/providers/github.svg
+        data/icons/providers/gitlab.svg
+        data/icons/providers/gitea.svg
+        data/icons/providers/bitbucket.svg
+        data/icons/providers/bitbucket_dc.svg
+        data/icons/providers/gitee.svg
+        data/icons/providers/gitcode.svg
+        data/icons/providers/huggingface.svg
+        data/icons/providers/gerrit.svg
+        data/icons/providers/linear.svg
+        data/icons/providers/discourse.svg
+        data/icons/providers/sentry.svg
+        data/icons/providers/gotify.svg
+        data/icons/providers/ntfy.svg
+        data/icons/providers/feed.svg
 )
 
 target_link_libraries(forgecue-kde

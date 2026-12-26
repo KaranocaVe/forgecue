@@ -28,6 +28,12 @@ Kirigami.Dialog {
         spacing: Kirigami.Units.largeSpacing
 
         QQC2.Label {
+            id: smallProbe
+            visible: false
+            font: Kirigami.Theme.smallFont
+        }
+
+        QQC2.Label {
             Layout.fillWidth: true
             Layout.topMargin: Kirigami.Units.largeSpacing
             Layout.leftMargin: Kirigami.Units.largeSpacing * 1.5
@@ -104,7 +110,7 @@ Kirigami.Dialog {
                                     anchors.centerIn: parent
                                     text: modelData.keys
                                     font.family: Kirigami.Theme.fixedWidthFont.family
-                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                    font.pointSize: smallProbe.font.pointSize
                                     font.weight: Font.DemiBold
                                     color: Kirigami.Theme.textColor
                                 }

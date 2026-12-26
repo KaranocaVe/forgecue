@@ -62,6 +62,7 @@ void I18nHelper::rebuildStrings() {
     set("accounts", "Accounts", "账户");
     set("sources", "Repositories & Sources", "仓库与数据源");
     set("toggleSidebar", "Toggle Sidebar", "切换侧边栏");
+    set("showSidebar", "Show Sidebar", "显示侧边栏");
     set("addAccount", "Add Account", "添加账户");
     set("addAccountEllipsis", "Add Account…", "添加账户…");
     set("addAccountTooltip", "Connect a new notification source", "连接新的通知数据源");
@@ -72,8 +73,10 @@ void I18nHelper::rebuildStrings() {
     // Toolbar & List
     set("refresh", "Refresh", "刷新");
     set("groupBy", "Group By", "分组方式");
-    set("sortBy", "Sort", "排序方式");
+    set("groupShort", "Group", "分组");
+    set("sortBy", "Sort", "排序");
     set("select", "Select", "多选");
+    set("selectMultiple", "Select Multiple", "批量多选");
     set("selectTooltip", "Toggle multi-select batch mode (X)", "切换多选批量模式 (X)");
     set("selectItems", "Select items", "选择通知");
     set("selectedSuffix", "selected", "项已选");
@@ -88,7 +91,44 @@ void I18nHelper::rebuildStrings() {
     set("density", "Inbox Density", "列表密度");
     set("densityComfortable", "Comfortable", "舒适");
     set("densityCompact", "Compact", "紧凑");
-    set("densityDesc", "Switch between multi-line cards and single-line high-density rows.", "在多行摘要卡片与单行高密度列表之间切换。");
+    set("densityDesc", "Switch between comfortable 2-line rows and Dolphin-style alternating compact rows.", "在舒适双行条目与 Dolphin 风格交替条纹紧凑行之间切换。");
+
+    // Semantic Status, Reason & Reviewer Labels
+    set("urgent", "Urgent", "紧急");
+    set("highPriority", "High priority", "高优先级");
+    set("reasonReviewRequested", "Review requested", "请求评审");
+    set("reasonApprovalRequested", "Approval requested", "请求批准");
+    set("reasonMention", "Mentioned", "提及了你");
+    set("reasonTeamMention", "Team mention", "提及团队");
+    set("reasonAssign", "Assigned", "已指派");
+    set("reasonCiActivity", "CI activity", "CI 活动");
+    set("reasonAlert", "Alert", "告警");
+    set("reasonSecurityAlert", "Security alert", "安全告警");
+    set("reasonBroadcast", "Broadcast", "广播");
+    set("reasonComment", "Commented", "新评论");
+    set("reasonSubscribed", "Subscribed", "已订阅");
+    set("stateOpen", "Open", "开启");
+    set("stateMerged", "Merged", "已合并");
+    set("stateClosed", "Closed", "已关闭");
+    set("stateCompleted", "Completed", "已完成");
+    set("stateResolved", "Resolved", "已解决");
+    set("stateSuccess", "Passed", "已通过");
+    set("stateFailure", "Failed", "已失败");
+    set("stateDraft", "Draft", "草稿");
+    set("statePending", "Pending", "进行中");
+    set("reviewerApproved", "Approved", "已批准");
+    set("reviewerChangesRequested", "Changes requested", "需要修改");
+    set("reviewerCommented", "Commented", "已评论");
+    set("reviewerDismissed", "Dismissed", "已撤销");
+    set("reviewerPending", "Pending review", "待评审");
+    set("serverReadState", "Server-synced read state", "远端同步已读状态");
+    set("localWatermarkReadState", "Local watermark read state", "本地水位线已读状态");
+    set("remoteResolveCap", "Remote resolve", "远端解决");
+    set("confirmedRemoteDelete", "Confirmed remote delete", "确认后远端删除");
+    set("labelsTitle", "Labels & Milestone", "标签与里程碑");
+    set("primaryAccount", "Primary", "主账户");
+    set("accountError", "Error", "错误");
+    set("accountSsoRequired", "SSO Required", "需要 SSO");
 
     // Status Bar & Shortcuts
     set("statusSynced", "Synced", "已同步");
