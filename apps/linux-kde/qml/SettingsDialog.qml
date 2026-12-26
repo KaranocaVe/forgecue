@@ -1085,6 +1085,152 @@ Settings.ConfigurationView {
             }
 
             FormCard.FormHeader {
+                title: I18n.strings.updatesSection
+                maximumWidth: configView.cardMaxWidth
+            }
+
+            FormCard.FormCard {
+                maximumWidth: configView.cardMaxWidth
+
+                FormCard.AbstractFormDelegate {
+                    background: null
+                    topPadding: Kirigami.Units.largeSpacing
+                    bottomPadding: Kirigami.Units.largeSpacing
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.mediumSpacing + 2
+
+                        Kirigami.Icon {
+                            source: "system-software-update"
+                            implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                            implicitHeight: Kirigami.Units.iconSizes.smallMedium
+                            isMask: true
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 1
+
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                text: I18n.strings.updatePolicy
+                                color: Kirigami.Theme.textColor
+                            }
+
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                text: I18n.strings.updatePolicyDesc
+                                font: Kirigami.Theme.smallFont
+                                color: Kirigami.Theme.disabledTextColor
+                                wrapMode: Text.Wrap
+                            }
+                        }
+
+                        QQC2.ComboBox {
+                            readonly property var policyValues: ["default", "enabled", "disabled"]
+                            Layout.preferredWidth: 180
+                            model: [
+                                I18n.strings.updatePolicyDefault,
+                                I18n.strings.updatePolicyAuto,
+                                I18n.strings.updatePolicyNever
+                            ]
+                            currentIndex: {
+                                const cur = ((Core.config.platform && Core.config.platform.automaticUpdates) || "default").toLowerCase()
+                                const idx = policyValues.indexOf(cur)
+                                return idx >= 0 ? idx : 0
+                            }
+                            onActivated: (idx) => {
+                                configView.updateSectionField("platform", "automaticUpdates", policyValues[idx] || "default")
+                            }
+                        }
+                    }
+                }
+
+                FormCard.FormDelegateSeparator {}
+
+                FormCard.FormSwitchDelegate {
+                    text: I18n.strings.showUpdateNotifications
+                    description: I18n.strings.showUpdateNotificationsDesc
+                    icon.name: "notifications-symbolic"
+                    checked: (Core.config.platform && Core.config.platform.showUpdateNotifications !== undefined)
+                        ? Boolean(Core.config.platform.showUpdateNotifications)
+                        : true
+                    onToggled: configView.updateSectionField("platform", "showUpdateNotifications", checked)
+                }
+
+                FormCard.FormDelegateSeparator {}
+
+                FormCard.AbstractFormDelegate {
+                    background: null
+                    topPadding: Kirigami.Units.largeSpacing
+                    bottomPadding: Kirigami.Units.largeSpacing
+                    contentItem: ColumnLayout {
+                        spacing: Kirigami.Units.smallSpacing
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Kirigami.Units.mediumSpacing + 2
+
+                            Kirigami.Icon {
+                                source: "package-x-generic"
+                                implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                                implicitHeight: Kirigami.Units.iconSizes.smallMedium
+                                isMask: true
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 1
+
+                                QQC2.Label {
+                                    Layout.fillWidth: true
+                                    text: Updater.installSourceLabel
+                                    textFormat: Text.PlainText
+                                    color: Kirigami.Theme.textColor
+                                }
+
+                                QQC2.Label {
+                                    Layout.fillWidth: true
+                                    text: Updater.statusText
+                                    textFormat: Text.PlainText
+                                    font: Kirigami.Theme.smallFont
+                                    color: Kirigami.Theme.disabledTextColor
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+
+                            QQC2.Button {
+                                enabled: Updater.selfUpdateSupported && !Updater.checking && !Updater.downloading
+                                highlighted: Updater.availableVersion.length > 0 && !Updater.downloading
+                                icon.name: Updater.availableVersion.length > 0 ? "download" : "view-refresh-symbolic"
+                                text: {
+                                    if (Updater.downloading) return I18n.strings.downloadingUpdate
+                                    if (Updater.checking) return I18n.strings.checkingUpdates
+                                    if (Updater.availableVersion.length > 0) return I18n.strings.downloadAndRestart
+                                    return I18n.strings.checkForUpdates
+                                }
+                                onClicked: {
+                                    if (Updater.availableVersion.length > 0) {
+                                        Updater.downloadAndApplyUpdate()
+                                    } else {
+                                        Updater.checkForUpdates(true)
+                                    }
+                                }
+                            }
+                        }
+
+                        QQC2.ProgressBar {
+                            visible: Updater.downloading
+                            Layout.fillWidth: true
+                            from: 0
+                            to: 100
+                            indeterminate: Updater.downloadProgress <= 0
+                            value: Updater.downloadProgress
+                        }
+                    }
+                }
+            }
+
+            FormCard.FormHeader {
                 title: I18n.strings.configFile
                 maximumWidth: configView.cardMaxWidth
             }

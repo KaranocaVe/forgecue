@@ -21,6 +21,7 @@ public partial class App : Application
     private TrayFlyoutWindow? _trayFlyout;
     private ToastNotificationService? _toastService;
     private PowerAndNetworkService? _powerService;
+    private UpdateService? _updateService;
     private bool _exiting;
 
     public App()
@@ -130,7 +131,10 @@ public partial class App : Application
         _controller = new AppStateController(client, loc, dispatcher);
         _controller.InitializeCoreStateAndSubscribe();
 
-        _mainWindow = new MainWindow(_controller, isDemoMode: false);
+        _updateService = new UpdateService(loc, dispatcher);
+        _updateService.UpdateAvailableForNotification += OnUpdateAvailableForNotification;
+
+        _mainWindow = new MainWindow(_controller, isDemoMode: false, updateService: _updateService);
         nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_mainWindow);
 
         _trayIconService = new TrayIconService(hwnd, loc, enableTrayIcon: true);
@@ -259,6 +263,11 @@ public partial class App : Application
                         _ = await client.OpenNotificationAsync(accountId, notificationId);
                         _controller.ReloadFromEngine();
                     }
+                    else if (action == "open_updates")
+                    {
+                        _mainWindow?.BringToForeground();
+                        _mainWindow?.ShowSettings("general");
+                    }
                     else
                     {
                         _mainWindow?.BringToForeground();
@@ -311,6 +320,41 @@ public partial class App : Application
         if (!startMinimized)
         {
             _mainWindow.Activate();
+        }
+
+        // Run background Velopack update policy check in normal (non-demo) mode after engine startup.
+        _ = RunStartupUpdateCheckAsync();
+    }
+
+    private async Task RunStartupUpdateCheckAsync()
+    {
+        try
+        {
+            if (_exiting || _updateService is null || _controller is null)
+            {
+                return;
+            }
+
+            await _updateService.RunStartupPolicyCheckAsync(
+                _controller.Config.Platform.AutomaticUpdates,
+                _controller.Config.Platform.ShowUpdateNotifications);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"ForgeCue startup update check failed: {ex}");
+        }
+    }
+
+    private void OnUpdateAvailableForNotification(string version)
+    {
+        if (_exiting || _controller is null || _toastService is null || _updateService is null)
+        {
+            return;
+        }
+
+        if (_controller.Config.Platform.ShowUpdateNotifications)
+        {
+            _toastService.ShowUpdateAvailableNotification(version, _updateService.UpdateReadyToRestart);
         }
     }
 
@@ -797,6 +841,13 @@ public partial class App : Application
         {
             _mainWindow.EffectiveThemeChanged -= OnMainWindowEffectiveThemeChanged;
             _mainWindow.TestNotificationRequested -= OnTestNotificationRequested;
+        }
+
+        if (_updateService is not null)
+        {
+            _updateService.UpdateAvailableForNotification -= OnUpdateAvailableForNotification;
+            try { _updateService.Dispose(); } catch { }
+            _updateService = null;
         }
 
         // Dispose HWND-bound Win32 services BEFORE closing _mainWindow (while HWND is still alive).

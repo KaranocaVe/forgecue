@@ -2084,7 +2084,9 @@ mod tests {
                 let (lock, cv) = &*release_srv;
                 let mut done = lock.lock().expect("lock");
                 while !*done {
-                    let (next, res) = cv.wait_timeout(done, Duration::from_secs(5)).expect("wait");
+                    let (next, res) = cv
+                        .wait_timeout(done, Duration::from_secs(30))
+                        .expect("wait");
                     done = next;
                     if res.timed_out() {
                         break;

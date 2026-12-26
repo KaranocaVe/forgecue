@@ -21,6 +21,7 @@ namespace ForgeCue.App;
 public sealed partial class MainWindow : Window
 {
     private readonly AppStateController _controller;
+    private readonly UpdateService? _updateService;
     private readonly bool _isDemoMode;
     private InboxPage? _inboxPage;
     private SettingsPage? _settingsPage;
@@ -49,9 +50,10 @@ public sealed partial class MainWindow : Window
     public event Action<ElementTheme>? EffectiveThemeChanged;
     public event Func<bool, int, bool>? TestNotificationRequested;
 
-    public MainWindow(AppStateController controller, bool isDemoMode = false)
+    public MainWindow(AppStateController controller, bool isDemoMode = false, UpdateService? updateService = null)
     {
         _controller = controller;
+        _updateService = updateService;
         _isDemoMode = isDemoMode;
         InitializeComponent();
 
@@ -339,6 +341,7 @@ public sealed partial class MainWindow : Window
             if (_settingsPage is not null)
             {
                 _settingsPage.RequestedTheme = ShellRootGrid.RequestedTheme;
+                _settingsPage.BindUpdateService(_updateService);
                 _settingsPage.AddAccountRequested -= OnPageAddAccountRequested;
                 _settingsPage.AddAccountRequested += OnPageAddAccountRequested;
                 _settingsPage.TestNotificationRequested -= OnSettingsTestNotificationRequested;
@@ -348,6 +351,7 @@ public sealed partial class MainWindow : Window
         else if (_settingsPage is not null)
         {
             _settingsPage.RequestedTheme = ShellRootGrid.RequestedTheme;
+            _settingsPage.BindUpdateService(_updateService);
             _settingsPage.RefreshLocalizedView();
         }
 

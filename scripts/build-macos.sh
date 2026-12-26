@@ -4,11 +4,15 @@ shopt -s nullglob
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEFAULT_VERSION="$(awk -F'"' '/^version[[:space:]]*=[[:space:]]*"/ { print $2; exit }' "$ROOT_DIR/Cargo.toml")"
-VERSION="${FORGECUE_VERSION:-${DEFAULT_VERSION:-0.5.2}}"
+VERSION="${FORGECUE_VERSION:-${DEFAULT_VERSION:-0.6.0}}"
 BUILD_PROFILE="${FORGECUE_BUILD_PROFILE:-release}"
 UNIVERSAL="${FORGECUE_UNIVERSAL:-0}"
 CREATE_DMG="${FORGECUE_CREATE_DMG:-0}"
 DEPLOY_TARGET="${MACOSX_DEPLOYMENT_TARGET:-15.0}"
+
+DISABLE_SPARKLE="${FORGECUE_DISABLE_SPARKLE:-0}"
+SPARKLE_FEED_URL="${FORGECUE_SPARKLE_FEED_URL:-https://karanocave.github.io/forgecue/macos/appcast.xml}"
+SPARKLE_ED_KEY="${FORGECUE_SPARKLE_ED_KEY:-uSVkv0tNnoaLzkfnQNAXbPAayMHpwTnIYNMFhzpEhA0=}"
 
 export MACOSX_DEPLOYMENT_TARGET="$DEPLOY_TARGET"
 
@@ -40,7 +44,10 @@ echo "==> Step 2: Build native Swift macOS app ($BUILD_PROFILE, universal=$UNIVE
 cd "$ROOT_DIR/apps/macos"
 SDK_VERSION="$(xcrun --show-sdk-version)"
 echo "==> Linking against macOS SDK ${SDK_VERSION} (deployment target ${DEPLOY_TARGET})"
-SWIFT_CFG_ARGS=(-Xlinker -platform_version -Xlinker macos -Xlinker "$DEPLOY_TARGET" -Xlinker "$SDK_VERSION")
+SWIFT_CFG_ARGS=(
+  -Xlinker -platform_version -Xlinker macos -Xlinker "$DEPLOY_TARGET" -Xlinker "$SDK_VERSION"
+  -Xlinker -rpath -Xlinker @executable_path/../Frameworks
+)
 if [[ "$BUILD_PROFILE" == "release" ]]; then
   SWIFT_CFG_ARGS+=(-c release)
 fi
@@ -76,12 +83,24 @@ echo "==> Step 3: Assemble ForgeCue.app bundle (v${VERSION})..."
 DIST_DIR="$ROOT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/ForgeCue.app"
 rm -rf "$APP_BUNDLE"
-mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
+mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources" "$APP_BUNDLE/Contents/Frameworks"
 
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/ForgeCue"
 if [[ "$BUILD_PROFILE" == "release" ]]; then
   strip -x "$APP_BUNDLE/Contents/MacOS/ForgeCue" || true
 fi
+
+# Locate and embed Sparkle.framework cleanly preserving symlinks & framework structure
+SPARKLE_FRAMEWORK="$(find "$ROOT_DIR/apps/macos/.build/artifacts" \
+  -path '*/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework' \
+  -type d -print -quit 2>/dev/null || true)"
+if [[ -z "$SPARKLE_FRAMEWORK" || ! -d "$SPARKLE_FRAMEWORK" ]]; then
+  echo "error: Sparkle.framework not found under $ROOT_DIR/apps/macos/.build/artifacts" >&2
+  exit 1
+fi
+SPARKLE_EMBED="$APP_BUNDLE/Contents/Frameworks/Sparkle.framework"
+ditto "$SPARKLE_FRAMEWORK" "$SPARKLE_EMBED"
+echo "==> Embedded Sparkle.framework from $SPARKLE_FRAMEWORK"
 
 # Bundle license & third-party attribution notices (required for MIT / MPL-2.0 distribution)
 cp "$ROOT_DIR/LICENSE" "$APP_BUNDLE/Contents/Resources/LICENSE"
@@ -119,6 +138,25 @@ elif [[ -d "$XCASSETS_SRC" ]] && xcrun actool "$XCASSETS_SRC" \
 elif [[ -f "$ROOT_DIR/assets/ForgeCue.icns" ]]; then
   cp "$ROOT_DIR/assets/ForgeCue.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
   echo "==> Copied fallback AppIcon.icns"
+fi
+
+SPARKLE_PLIST_BLOCK=""
+if [[ "$DISABLE_SPARKLE" != "1" ]]; then
+  SPARKLE_PLIST_BLOCK="$(cat <<EOF
+    <key>SUFeedURL</key>
+    <string>${SPARKLE_FEED_URL}</string>
+    <key>SUPublicEDKey</key>
+    <string>${SPARKLE_ED_KEY}</string>
+    <key>SUEnableAutomaticChecks</key>
+    <true/>
+    <key>SUAutomaticallyUpdate</key>
+    <false/>
+    <key>SUVerifyUpdateBeforeExtraction</key>
+    <true/>
+    <key>SUAllowsPackageUpdates</key>
+    <false/>
+EOF
+)"
 fi
 
 cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
@@ -163,26 +201,53 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <string>NSApplication</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+${SPARKLE_PLIST_BLOCK}
 </dict>
 </plist>
 EOF
 
-# Sign the app bundle directly without deprecated `--deep`
-if [[ -n "${APPLE_CODESIGN_IDENTITY:-}" ]]; then
-  echo "==> Signing with Developer ID identity: $APPLE_CODESIGN_IDENTITY"
-  codesign --force --options runtime --timestamp --sign "$APPLE_CODESIGN_IDENTITY" "$APP_BUNDLE"
-else
-  echo "==> Ad-hoc signing local bundle (set APPLE_CODESIGN_IDENTITY for Developer ID)"
-  codesign --force --sign - "$APP_BUNDLE"
+# Sign inside-out cleanly (NO --deep, NO --requirements)
+SPARKLE_VER="$SPARKLE_EMBED/Versions/B"
+if [[ ! -d "$SPARKLE_VER" ]]; then
+  echo "error: expected Sparkle.framework/Versions/B not found at $SPARKLE_VER" >&2
+  exit 1
 fi
+
+if [[ -n "${APPLE_CODESIGN_IDENTITY:-}" ]]; then
+  echo "==> Signing inside-out with Developer ID identity: $APPLE_CODESIGN_IDENTITY"
+  CODESIGN_BASE=(--force --options runtime --timestamp --sign "$APPLE_CODESIGN_IDENTITY")
+else
+  echo "==> Signing inside-out with ad-hoc signature (set APPLE_CODESIGN_IDENTITY for Developer ID)"
+  CODESIGN_BASE=(--force --sign -)
+fi
+
+codesign "${CODESIGN_BASE[@]}" "$SPARKLE_VER/XPCServices/Installer.xpc"
+codesign "${CODESIGN_BASE[@]}" --preserve-metadata=entitlements "$SPARKLE_VER/XPCServices/Downloader.xpc"
+codesign "${CODESIGN_BASE[@]}" "$SPARKLE_VER/Autoupdate"
+codesign "${CODESIGN_BASE[@]}" "$SPARKLE_VER/Updater.app"
+codesign "${CODESIGN_BASE[@]}" "$SPARKLE_EMBED"
+codesign "${CODESIGN_BASE[@]}" "$APP_BUNDLE"
+
+echo "==> Step 4: Verify Info.plist, rpath, and code signatures..."
+plutil -lint "$APP_BUNDLE/Contents/Info.plist"
+if ! otool -l "$APP_BUNDLE/Contents/MacOS/ForgeCue" | grep -q '@executable_path/../Frameworks'; then
+  echo "error: missing @executable_path/../Frameworks rpath in $APP_BUNDLE/Contents/MacOS/ForgeCue" >&2
+  exit 1
+fi
+codesign --verify --strict "$SPARKLE_EMBED"
+codesign --verify --strict "$APP_BUNDLE"
 
 echo "==> Built native macOS bundle: $APP_BUNDLE"
 du -sh "$APP_BUNDLE"
 
 if [[ "$CREATE_DMG" == "1" ]]; then
   DMG_OUT="$DIST_DIR/ForgeCue-${VERSION}-macos.dmg"
-  rm -f "$DMG_OUT"
-  hdiutil create -volname "ForgeCue" -srcfolder "$APP_BUNDLE" -ov -format UDZO "$DMG_OUT"
+  DMG_STAGE="$TMP_WORK/dmg-stage"
+  rm -rf "$DMG_STAGE" "$DMG_OUT"
+  mkdir -p "$DMG_STAGE"
+  ditto "$APP_BUNDLE" "$DMG_STAGE/ForgeCue.app"
+  ln -s /Applications "$DMG_STAGE/Applications"
+  hdiutil create -volname "ForgeCue" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_OUT"
   if [[ -n "${APPLE_CODESIGN_IDENTITY:-}" ]]; then
     codesign --force --timestamp --sign "$APPLE_CODESIGN_IDENTITY" "$DMG_OUT"
   fi

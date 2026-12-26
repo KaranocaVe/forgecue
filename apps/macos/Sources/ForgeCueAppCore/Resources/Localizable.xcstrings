@@ -4197,6 +4197,23 @@
         }
       }
     },
+    "menu.check_for_updates": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check for Updates…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查更新…"
+          }
+        }
+      }
+    },
     "menu.find": {
       "extractionState": "manual",
       "localizations": {
@@ -5159,6 +5176,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "使用彩色状态符号"
+          }
+        }
+      }
+    },
+    "settings.check_for_updates": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check for Updates…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查更新…"
           }
         }
       }
@@ -6200,6 +6234,23 @@
         }
       }
     },
+    "settings.update_available_badge": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update ready to review"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发现新版本可查看"
+          }
+        }
+      }
+    },
     "settings.update_channel": {
       "extractionState": "manual",
       "localizations": {
@@ -6230,6 +6281,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "本地构建未配置签名更新源"
+          }
+        }
+      }
+    },
+    "settings.update_channel.sparkle_adhoc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sparkle (EdDSA-verified)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sparkle（EdDSA 签名校验）"
           }
         }
       }

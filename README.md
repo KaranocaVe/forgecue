@@ -73,19 +73,19 @@ Instead of bundling Chromium and Node.js inside Electron, ForgeCue implements al
 - **Reliable Synchronization & Offline Persistence** — Conditional `ETag` / `If-Modified-Since` (HTTP 304) requests, `X-Poll-Interval` and `Retry-After` respect, SQLite WAL storage with atomic transactional migrations (`PRAGMA quick_check` corruption recovery), local read/dismiss watermarks, persistent enrichment caching, per-account credential generation epochs, and mutation-epoch race protection.
 - **Complete Filtering, Grouping, Search & Actions** — All 8 Gitify portable filter dimensions plus multi-source facets (`source:`, `urgency:`, `InboxCategory`), generalized grouping (`Repository`, `Date`, `Account`, `SourceCategory`, `Urgency`), optional canonical URL deduplication, per-account delivery policies, single/repo/all bulk Mark as Read / Mark as Done, explicit Resolve, thread Unsubscribe, and shareable link resolution.
 - **Embeddable Public Rust SDK (`forgecue`) & Standalone CLI (`forgecue-cli`)** — Headless, multi-instance `Engine` with granular Cargo feature flags (`default-features = false` supported), zero extra consumer crate dependencies, typed Command + State Snapshot + Bounded Event & Progress Stream APIs, strict JSON Schema config validation, and safe non-sensitive Gitify config import.
-- **Native macOS Client (`apps/macos/`)** — Pure Swift 6 / SwiftUI (`MenuBarExtra`, 3-column `Window`, and native `Settings` scene) with minimal AppKit/Carbon system bridges, macOS 26+ native Liquid Glass with automatic macOS 15 material fallback, `UserNotifications`, `SMAppService` Launch at Login, Carbon global hotkeys, `NWPathMonitor`, sleep/wake recovery, VoiceOver / Reduce Motion / Reduce Transparency / Increase Contrast support, and `en` / `zh-Hans` localization.
-- **Native Windows 11 Client (`apps/windows/`)** — .NET 8 C# / WinUI 3 (Windows App SDK 1.8) + Fluent 2 (`x64` & `arm64`) over `forgecue-cabi`, featuring an Outlook-style dual-sheet layout on `MicaBackdrop`, unified Reading Document detail pane, 15 Fluent vector `PathIcon` provider glyphs, 4-card visual theme selector, `DesktopAcrylicBackdrop` system tray flyout, native Windows Toast notifications, power/network recovery, and `en-US` / `zh-CN` localization.
-- **Native Linux GNOME 48 Client (`apps/linux-gnome/`)** — Rust GTK 4.14 + Libadwaita 1.7 (`io.forgecue.Gnome`) linking directly to the public `forgecue` Rust SDK with zero FFI and `#![forbid(unsafe_code)]`; features an adaptive 3-pane split layout, hierarchical Accounts tree, editorial unboxed reader, 15 symbolic provider SVGs, 3-card visual style picker, native `GNotification` & sleep/wake recovery, and `en` / `zh-CN` localization.
-- **Native Linux KDE Plasma 6 Client (`apps/linux-kde/`)** — C++20 + Qt 6.6 + QML + Kirigami 6 + Breeze (`org.forgecue.kde`) over `forgecue-cabi`; features a resizable `SplitView` workspace, unified `View` reader, Dolphin-style `StatusBar` with zebra-striped compact multi-select rows, 15 monochrome Breeze provider SVGs, Plasma 6 visual theme picker, `KStatusNotifierItem` tray + `KNotification` desktop alerts, and `en` / `zh-CN` localization.
+- **Native macOS Client (`apps/macos/`)** — Pure Swift 6 / SwiftUI (`MenuBarExtra`, 3-column `Window`, and native `Settings` scene) with minimal AppKit/Carbon system bridges, macOS 26+ native Liquid Glass with automatic macOS 15 material fallback, **Sparkle 2** Ed25519-verified in-app auto-updates, `UserNotifications`, `SMAppService` Launch at Login, Carbon global hotkeys, `NWPathMonitor`, sleep/wake recovery, VoiceOver / Reduce Motion / Reduce Transparency / Increase Contrast support, and `en` / `zh-Hans` localization.
+- **Native Windows 11 Client (`apps/windows/`)** — .NET 8 C# / WinUI 3 (Windows App SDK 1.8) + Fluent 2 (`x64` & `arm64`) over `forgecue-cabi`, featuring an Outlook-style dual-sheet layout on `MicaBackdrop`, unified Reading Document detail pane, 15 Fluent vector `PathIcon` provider glyphs, 4-card visual theme selector, `DesktopAcrylicBackdrop` system tray flyout, **Velopack** in-app auto-updates (Setup installs; automatically disabled for Scoop/Chocolatey/portable builds), native Windows Toast notifications, power/network recovery, and `en-US` / `zh-CN` localization.
+- **Native Linux GNOME 48 Client (`apps/linux-gnome/`)** — Rust GTK 4.16+ (4.14+ API floor) + Libadwaita 1.7+ (`io.forgecue.Gnome`) linking directly to the public `forgecue` Rust SDK with zero FFI and `#![forbid(unsafe_code)]`; features an adaptive 3-pane split layout, hierarchical Accounts tree, editorial unboxed reader, 15 symbolic provider SVGs, 3-card visual style picker, **Velopack** auto-updates for AppImage builds (automatically defers to APT/DNF/AUR/Nix/Flatpak), native `GNotification` & sleep/wake recovery, and `en` / `zh-CN` localization.
+- **Native Linux KDE Plasma 6 Client (`apps/linux-kde/`)** — C++20 + Qt 6.6 + QML + Kirigami 6 + Breeze (`org.forgecue.kde`) over `forgecue-cabi`; features a resizable `SplitView` workspace, unified `View` reader, Dolphin-style `StatusBar` with zebra-striped compact multi-select rows, 15 monochrome Breeze provider SVGs, Plasma 6 visual theme picker, **Velopack** auto-updates for AppImage builds (automatically defers to APT/DNF/AUR/Nix/Flatpak), `KStatusNotifierItem` tray + `KNotification` desktop alerts, and `en` / `zh-CN` localization.
 
 ## Supported Platforms
 
 | Component | macOS (`arm64` / `x86_64`) | Windows 11 (`arm64` / `x64`) | Linux (`x86_64` / `aarch64`) |
 | --- | --- | --- | --- |
-| Rust Core & Public SDK (`forgecue`) | Verified (CI + Local) | Verified (CI `windows-latest` & `windows-11-arm`) | Verified (CI `ubuntu-latest` + `fedora:42`) |
-| Standalone CLI (`forgecue`) | Release (`aarch64`, `x86_64`) | Release (`x86_64`, `aarch64`) | Release (`x86_64`, `aarch64`) |
+| Rust Core & Public SDK (`forgecue`) | Verified (CI + Local) | Verified (CI `windows-latest` & `windows-11-arm`) | Verified (CI `ubuntu-latest`, `debian:trixie`, `fedora:44`) |
+| Standalone CLI (`forgecue`) | Release (`aarch64`, `x86_64`) + Homebrew | Release (`x86_64`, `aarch64`) + Scoop / WinGet / Chocolatey | Release (`x86_64`, `aarch64`) + APT / DNF / Nix / Homebrew / AUR |
 | Language Bindings | UniFFI 0.33 (`ForgeCueFFI.xcframework`, `0.6.0`) | C99 ABI (`forgecue_cabi.dll`, `0.6.0`) | Direct Rust SDK (GNOME) & C99 ABI `libforgecue_cabi.so` (KDE, `0.6.0`) |
-| Native Desktop GUI | **macOS 15+ SwiftUI / Liquid Glass** (Universal `.dmg` & `.app.zip`) | **WinUI 3 / Fluent 2** (Self-contained `x64` & `arm64` `.zip`) | **GNOME 48 GTK 4 / Libadwaita & KDE Plasma 6 Kirigami 6** (`x86_64` `.tar.gz`) |
+| Native Desktop GUI | **macOS 15+ SwiftUI / Liquid Glass** (Universal `.dmg`, Homebrew Cask, Sparkle 2) | **WinUI 3 / Fluent 2** (Velopack `Setup.exe`, `Portable.zip`, Scoop, WinGet, Chocolatey) | **GNOME 48 & KDE Plasma 6** (Signed APT/DNF repos, `.deb`/`.rpm`, Velopack AppImage, Nix Flake, AUR, Flatpak, `.tar.gz`) |
 
 ## Architecture Overview
 
@@ -112,38 +112,77 @@ UniFFI (Swift)   C99 ABI (C#)         │           C99 ABI (C++20)
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/adr/](docs/adr/) for detailed design records.
 
-## Quick Start
+## Installation
 
-### Install via Homebrew (Recommended)
+All pre-built binaries, `SHA256SUMS.txt`, Cargo dependency SBOMs, and GitHub build provenance attestations are published on [GitHub Releases](https://github.com/KaranocaVe/forgecue/releases). Official signed APT/RPM repositories and the macOS Sparkle update feed are hosted at the [ForgeCue Distribution Hub](https://karanocave.github.io/forgecue/).
+
+### macOS (`arm64` + `x86_64` Universal, macOS 15+)
 
 ```bash
+# Homebrew Tap (Recommended)
 brew tap karanocave/forgecue
-
-# Native macOS App (Universal arm64 + x86_64, macOS 15+, Liquid Glass on macOS 26+)
-brew install --cask forgecue
-
-# Standalone CLI + shell completions (macOS & Linux)
-brew install forgecue-cli
+brew install --cask forgecue   # Native macOS app (auto_updates true, Liquid Glass on macOS 26+)
+brew install forgecue-cli      # Standalone CLI + shell completions (macOS & Linux)
 ```
 
-*(Because `ForgeCue.app` is currently ad-hoc signed, if macOS Gatekeeper warns on first launch, run `xattr -dr com.apple.quarantine /Applications/ForgeCue.app` or right-click → Open.)*
+- **Direct download:** `ForgeCue-<ver>-macos.dmg` on [GitHub Releases](https://github.com/KaranocaVe/forgecue/releases).
+- **Auto-updates & signing:** Ships with **Sparkle `2.11.1`** checking `https://karanocave.github.io/forgecue/macos/appcast.xml` with Ed25519 signature verification. `ForgeCue.app` is currently ad-hoc signed (`codesign --sign -`) with fixed bundle ID `io.forgecue.app` (preserving Keychain and Sparkle identity for future Developer ID + notarized releases). If Gatekeeper warns on first launch, drag `ForgeCue.app` to `/Applications` and run `xattr -dr com.apple.quarantine /Applications/ForgeCue.app` (or right-click → Open).
 
-### Download Pre-Built Releases (All Platforms)
+### Windows 11 (`x64` & `arm64`, Self-Contained WinUI 3 / Fluent 2)
 
-Pre-built release archives, `SHA256SUMS.txt`, Cargo dependency SBOMs, and GitHub build provenance attestations are published on [GitHub Releases](https://github.com/KaranocaVe/forgecue/releases):
+- **Self-updating installer (Recommended):** Download `ForgeCue-win-x64-Setup.exe` or `ForgeCue-win-arm64-Setup.exe` from [GitHub Releases](https://github.com/KaranocaVe/forgecue/releases). Uses **Velopack** (`win-x64` / `win-arm64` channels) for per-user installation and in-app updates (no separate .NET or Windows App SDK install required).
+- **Scoop:**
+  ```powershell
+  scoop bucket add forgecue https://github.com/KaranocaVe/scoop-forgecue
+  scoop install forgecue/forgecue      # Portable desktop app (Velopack self-update auto-disabled)
+  scoop install forgecue/forgecue-cli  # Standalone CLI
+  ```
+- **WinGet:**
+  ```powershell
+  winget install KaranocaVe.ForgeCue
+  winget install KaranocaVe.ForgeCue.CLI
+  ```
+  *(WinGet manifest PR to `microsoft/winget-pkgs` is submitted with the `v0.6.0` release and subject to Microsoft review.)*
+- **Chocolatey:** Package sources (`packaging/chocolatey/`, `scripts/generate-chocolatey.py`) are packed and tested in CI. Publication to the Chocolatey Community Repository (`choco install forgecue` / `forgecue-cli`) requires maintainer `CHOCOLATEY_API_KEY`; packages can also be packed and installed locally via `choco pack`.
+- **Portable archive & CLI:** `ForgeCue-win-{x64,arm64}-Portable.zip` (Velopack self-update automatically disabled) and `forgecue-v<ver>-{x86_64,aarch64}-pc-windows-msvc.zip` on GitHub Releases. *(Unsigned builds may prompt Windows SmartScreen — choose More info → Run anyway.)*
 
-- **macOS (`arm64` + `x86_64` Universal):** `ForgeCue-<ver>-macos.dmg` and `ForgeCue-<ver>-macos-universal.app.zip` (ad-hoc signed unless notarized; run `xattr -dr com.apple.quarantine /Applications/ForgeCue.app` if Gatekeeper warns).
-- **Windows 11 (`x64` & `arm64`, self-contained WinUI 3):** `ForgeCue-<ver>-windows-x64.zip` and `ForgeCue-<ver>-windows-arm64.zip` — extract and launch `ForgeCue.exe` (no separate .NET or Windows App SDK install required; unsigned portable builds may prompt Windows SmartScreen — choose *More info → Run anyway*).
-- **Linux GNOME 48 (`x86_64`, GTK 4 / Libadwaita):** `forgecue-gnome-<ver>-linux-x86_64.tar.gz` — requires system GTK 4.14+ and Libadwaita 1.7+ (e.g., Fedora 42+, Ubuntu 25.04+, Arch Linux); extract and run `bin/forgecue-gnome`.
-- **Linux KDE Plasma 6 (`x86_64`, Qt 6 / Kirigami 6 / Breeze):** `forgecue-kde-<ver>-linux-x86_64.tar.gz` — requires system Qt 6.6+, KDE Frameworks 6 (Kirigami 6, Kirigami Addons, StatusNotifierItem, Notifications), and Breeze (`qqc2-desktop-style`); bundles `lib/libforgecue_cabi.so` via `$ORIGIN/../lib`. Extract and run `bin/forgecue-kde`.
-- **Standalone CLI (6 targets):** macOS (`aarch64`, `x86_64`), Linux (`x86_64`, `aarch64`), Windows (`x86_64`, `aarch64`).
+### Linux (GNOME 48, KDE Plasma 6, and Standalone CLI)
 
-### Prerequisites (Build from Source)
+The official APT and RPM repositories are signed with ForgeCue's Ed25519 GPG key (`7C88 E682 2FC4 5B63 E2BF C2DC C08B E346 D70B 9BF4`, hosted at `https://karanocave.github.io/forgecue/forgecue-archive-keyring.asc`).
+
+- **Debian 13 (Trixie+) & Ubuntu (24.04+ CLI, 25.04 / 26.04+ GUI) — Official Signed APT Repository:**
+  ```bash
+  curl -fsSL https://karanocave.github.io/forgecue/apt/forgecue.gpg | sudo tee /usr/share/keyrings/forgecue-archive-keyring.gpg >/dev/null
+  curl -fsSL https://karanocave.github.io/forgecue/apt/forgecue.sources | sudo tee /etc/apt/sources.list.d/forgecue.sources >/dev/null
+  sudo apt update
+  sudo apt install forgecue-cli    # or forgecue-gnome / forgecue-kde
+  ```
+- **Fedora 44+ — Official Signed DNF / RPM Repository:**
+  ```bash
+  sudo curl -fsSL https://karanocave.github.io/forgecue/rpm/forgecue.repo -o /etc/yum.repos.d/forgecue.repo
+  sudo dnf install forgecue-cli    # or forgecue-gnome / forgecue-kde
+  ```
+- **Self-Updating AppImages (Velopack, `x86_64`):** Download `ForgeCueGnome-linux-gnome-x64.AppImage` or `ForgeCueKde-linux-kde-x64.AppImage` from [GitHub Releases](https://github.com/KaranocaVe/forgecue/releases). AppImage builds self-update via GitHub Releases (`linux-gnome-x64` / `linux-kde-x64`); DEB, RPM, AUR, Nix, and Flatpak installations automatically defer updates to their package manager.
+- **Nix Flake (`x86_64-linux`, `aarch64-linux`):**
+  ```bash
+  nix run github:KaranocaVe/forgecue#forgecue-cli
+  nix run github:KaranocaVe/forgecue#forgecue-gnome
+  nix run github:KaranocaVe/forgecue#forgecue-kde
+  ```
+  *(Also exports `overlays.default` and `devShells.{default,gnome,kde}`.)*
+- **Homebrew (Linux CLI, `x86_64` / `arm64`):** `brew tap karanocave/forgecue && brew install forgecue-cli`.
+- **Arch Linux (AUR):** `scripts/generate-aur.sh` generates `PKGBUILD` + `.SRCINFO` for `forgecue-cli-bin`, `forgecue-gnome-bin`, and `forgecue-kde-bin` (built and linted in Arch CI). Automated publishing to `aur.archlinux.org` requires maintainer `AUR_SSH_PRIVATE_KEY`; packages can also be built locally with `makepkg`.
+- **Flatpak / Flathub:** Flathub-ready manifests (`packaging/flatpak/io.github.karanocave.ForgeCue.Gnome.yml`, `io.github.karanocave.ForgeCue.Kde.yml`) and offline Cargo source generation (`scripts/generate-flatpak-sources.sh`) are in-tree for local `flatpak-builder` builds; Flathub listing is pending maintainer PR submission and `.well-known/org.flathub.VerifiedApps.txt` verification.
+- **Direct packages & portable archives:** Individual `.deb` / `.rpm` packages and portable `.tar.gz` archives (`forgecue-v<ver>-<triple>.tar.gz`, `forgecue-gnome-<ver>-linux-x86_64.tar.gz`, `forgecue-kde-<ver>-linux-x86_64.tar.gz`) are attached to every GitHub Release.
+
+## Quick Start (Build from Source)
+
+### Prerequisites
 
 - **Rust Core, C ABI & CLI (any OS, no GUI SDK required):** Rust `1.89+` (install via [rustup](https://rustup.rs/)).
 - **macOS Native App:** macOS `15.0+` and Xcode (`xcodebuild` + Swift 6 toolchain).
 - **Windows 11 Native App:** Windows 11 SDK (`10.0.26100.0`) and .NET 8 SDK.
-- **Linux GNOME 48 Native App:** GTK 4.14+ and Libadwaita 1.7+ development headers.
+- **Linux GNOME 48 Native App:** GTK 4.16+ (4.14+ API floor) and Libadwaita 1.7+ development headers.
 - **Linux KDE Plasma 6 Native App:** Qt 6.6+, CMake 3.24+, Ninja, Extra CMake Modules, KDE Frameworks 6 (`Kirigami`, `KirigamiAddons`, `StatusNotifierItem`, `Notifications`, `ColorScheme`, `IconThemes`, `I18n`, `CoreAddons`, `Config`, `WindowSystem`), and Breeze (`qqc2-desktop-style`).
 - **Optional task runner:** [`just`](https://github.com/casey/just).
 
@@ -265,8 +304,8 @@ Actual measurements collected on the same Apple Silicon machine (Apple M5, 32 Gi
 
 ## Roadmap
 
-- **Current (`0.5.x`)**: Cross-platform Rust Core with 15 built-in notification sources + open custom `ForgeAdapter` support, Public Rust SDK with modular Cargo feature flags, standalone CLI across 6 targets (macOS/Linux/Windows `x86_64` & `arm64`/`aarch64`), UniFFI Swift bindings & panic-free C99 ABI (`0.6.0`), all four first-party native desktop clients (**macOS SwiftUI / Liquid Glass**, **Windows 11 WinUI 3 / Fluent 2**, **Linux GNOME 48 GTK 4 / Libadwaita**, **Linux KDE Plasma 6 Qt 6 / Kirigami 6 / Breeze**), Homebrew tap (`karanocave/forgecue`), Gitify v8.4.0 feature parity, and multi-platform CI/release automation.
-- **Planned**: Signed/notarized macOS & Authenticode-signed Windows releases, native package distribution (Windows MSIX/winget, Linux Flatpak/AppImage/distro packages, crates.io publishing), additional source adapters (e.g., Azure DevOps, SourceHut), Sparkle 2 auto-update feed, and deeper OS integrations (Spotlight / Jump Lists / GNOME Search / KRunner).
+- **Current (`0.6.x`)**: Cross-platform Rust Core with 15 built-in notification sources + open custom `ForgeAdapter` support, Public Rust SDK with modular Cargo feature flags, standalone CLI across 6 targets, UniFFI Swift bindings & panic-free C99 ABI (`0.6.0`), all four first-party native desktop clients (**macOS SwiftUI / Liquid Glass**, **Windows 11 WinUI 3 / Fluent 2**, **Linux GNOME 48 GTK 4 / Libadwaita**, **Linux KDE Plasma 6 Qt 6 / Kirigami 6 / Breeze**), Gitify v8.4.0 feature parity, built-in auto-updates (**Sparkle 2** on macOS, **Velopack** on Windows and Linux AppImages), and full multi-channel distribution (Homebrew Tap, signed Ed25519 APT & RPM repositories on GitHub Pages, Nix Flake, Scoop, WinGet, Chocolatey, AUR, and Flatpak packaging).
+- **Planned**: Developer ID signing + Apple notarization for macOS, Authenticode signing for Windows, completion of external registry listings (WinGet, Flathub, AUR, Chocolatey, crates.io), additional source adapters (e.g., Azure DevOps, SourceHut), and deeper OS integrations (Spotlight / Jump Lists / GNOME Search / KRunner).
 - **Potential**: Native iOS & Android apps, terminal UI (TUI), optional headless sync daemon, third-party ecosystem integrations.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for details.

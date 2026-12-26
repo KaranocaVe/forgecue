@@ -18,6 +18,7 @@ public sealed class ToastNotificationService : IDisposable
     internal const string NotificationGroup = "forgecue";
     internal const string BatchTag = "batch";
     internal const string TestTag = "test";
+    internal const string UpdateTag = "update";
     private const int MaxIndividualToasts = 3;
 
     private readonly LocalizationService _loc;
@@ -174,6 +175,43 @@ public sealed class ToastNotificationService : IDisposable
 
             AppNotification notification = builder.BuildNotification();
             notification.Tag = TestTag;
+            notification.Group = NotificationGroup;
+            AppNotificationManager.Default.Show(notification);
+            return true;
+        }
+        catch
+        {
+            // Never crash UI on toast delivery failure.
+            return false;
+        }
+    }
+
+    public bool ShowUpdateAvailableNotification(string version, bool readyToRestart)
+    {
+        if (!_registered || string.IsNullOrWhiteSpace(version))
+        {
+            return false;
+        }
+
+        try
+        {
+            string title = readyToRestart
+                ? _loc.Format("Toast_UpdateReadyTitle", version)
+                : _loc.Format("Toast_UpdateAvailableTitle", version);
+            string body = readyToRestart
+                ? _loc.Get("Toast_UpdateReadyBody")
+                : _loc.Get("Toast_UpdateAvailableBody");
+
+            var builder = new AppNotificationBuilder()
+                .AddArgument("action", "open_updates")
+                .AddText(title)
+                .AddText(body)
+                .AddButton(new AppNotificationButton(_loc.Get("Action_OpenSettings"))
+                    .AddArgument("action", "open_updates"))
+                .MuteAudio();
+
+            AppNotification notification = builder.BuildNotification();
+            notification.Tag = UpdateTag;
             notification.Group = NotificationGroup;
             AppNotificationManager.Default.Show(notification);
             return true;

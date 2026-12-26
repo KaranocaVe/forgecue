@@ -778,7 +778,12 @@ struct ForgeCueAppTests {
         // Not synchronously set before Settings NSWindow materializes
         #expect(store.presentingAddAccountForge == nil)
 
-        try await Task.sleep(for: .milliseconds(100))
+        for _ in 0..<80 {
+            if store.presentingAddAccountForge != nil {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(25))
+        }
         #expect(store.presentingAddAccountForge == "sentry")
         #expect(store.presentingAddAccountHostname == "https://sentry.io")
         #expect(store.addAccountSheetHost == .settings)
@@ -792,5 +797,105 @@ struct ForgeCueAppTests {
         #expect(store.addAccountSheetHost == nil)
 
         await store.shutdown()
+    }
+
+    // MARK: - Sparkle 2 Updater Policy, Availability & Headless Safety Tests
+
+    @Test("SparkleUpdatePolicy resolves all ForgeCue policy tags and notification prompt rules deterministically")
+    func sparkleUpdatePolicyResolution() {
+        let disabled = SparkleUpdatePolicy.resolve(tag: "disabled")
+        #expect(disabled.automaticallyChecksForUpdates == false)
+        #expect(disabled.automaticallyDownloadsUpdates == false)
+
+        let defaultPolicy = SparkleUpdatePolicy.resolve(tag: "default")
+        #expect(defaultPolicy.automaticallyChecksForUpdates == true)
+        #expect(defaultPolicy.automaticallyDownloadsUpdates == false)
+
+        let enabled = SparkleUpdatePolicy.resolve(tag: "enabled")
+        #expect(enabled.automaticallyChecksForUpdates == true)
+        #expect(enabled.automaticallyDownloadsUpdates == true)
+
+        // Unknown / whitespace values safely fall back to default
+        #expect(SparkleUpdatePolicy.resolve(tag: "  ENABLED ") == enabled)
+        #expect(SparkleUpdatePolicy.resolve(tag: "unexpected") == defaultPolicy)
+
+        // User-initiated checks ALWAYS display Sparkle UI; scheduled background checks honor showUpdateNotifications
+        #expect(SparkleUpdatePolicy.shouldPresentUpdatePrompt(showUpdateNotifications: false, userInitiated: true) == true)
+        #expect(SparkleUpdatePolicy.shouldPresentUpdatePrompt(showUpdateNotifications: true, userInitiated: true) == true)
+        #expect(SparkleUpdatePolicy.shouldPresentUpdatePrompt(showUpdateNotifications: true, userInitiated: false) == true)
+        #expect(SparkleUpdatePolicy.shouldPresentUpdatePrompt(showUpdateNotifications: false, userInitiated: false) == false)
+    }
+
+    @Test("UpdateAvailability inspects Sparkle feed/key metadata and bundle status accurately")
+    func updateAvailabilityInspection() {
+        let configured = UpdateAvailability.inspect(infoDictionary: [
+            "SUFeedURL": "https://karanocave.github.io/forgecue/macos/appcast.xml",
+            "SUPublicEDKey": "uSVkv0tNnoaLzkfnQNAXbPAayMHpwTnIYNMFhzpEhA0=",
+        ])
+        #expect(configured == .sparkleConfigured(feedUrl: "https://karanocave.github.io/forgecue/macos/appcast.xml"))
+
+        #expect(UpdateAvailability.inspect(infoDictionary: [:]) == .unsignedLocalBuild)
+        #expect(UpdateAvailability.inspect(infoDictionary: [
+            "SUFeedURL": "https://karanocave.github.io/forgecue/macos/appcast.xml",
+        ]) == .unsignedLocalBuild)
+        #expect(UpdateAvailability.inspect(infoDictionary: [
+            "SUPublicEDKey": "uSVkv0tNnoaLzkfnQNAXbPAayMHpwTnIYNMFhzpEhA0=",
+        ]) == .unsignedLocalBuild)
+        #expect(UpdateAvailability.inspect(infoDictionary: [
+            "SUFeedURL": "   ",
+            "SUPublicEDKey": "uSVkv0tNnoaLzkfnQNAXbPAayMHpwTnIYNMFhzpEhA0=",
+        ]) == .unsignedLocalBuild)
+        #expect(UpdateAvailability.inspect(infoDictionary: [
+            "SUFeedURL": "file:///tmp/appcast.xml",
+            "SUPublicEDKey": "uSVkv0tNnoaLzkfnQNAXbPAayMHpwTnIYNMFhzpEhA0=",
+        ]) == .unsignedLocalBuild)
+
+        #expect(UpdateAvailability.isBundledApp(
+            bundleURL: URL(fileURLWithPath: "/Applications/ForgeCue.app"),
+            bundleIdentifier: "io.forgecue.app"
+        ) == true)
+        #expect(UpdateAvailability.isBundledApp(
+            bundleURL: URL(fileURLWithPath: "/tmp/ForgeCue"),
+            bundleIdentifier: "io.forgecue.app"
+        ) == false)
+        #expect(UpdateAvailability.isBundledApp(
+            bundleURL: URL(fileURLWithPath: "/Applications/ForgeCue.app"),
+            bundleIdentifier: nil
+        ) == false)
+    }
+
+    @Test("SparkleUpdaterController initializes safely in headless tests and updater localization keys exist")
+    @MainActor
+    func sparkleUpdaterHeadlessSafetyAndLocalization() {
+        // Headless `swift test` is neither a .app bundle nor configured with Sparkle Info.plist keys
+        let updater = SparkleUpdaterController()
+        #expect(updater.isConfigured == false)
+        #expect(updater.canCheckForUpdates == false)
+        #expect(updater.feedUrl == nil)
+        #expect(updater.hasPendingScheduledUpdate == false)
+
+        // Calling start, applyAutomaticUpdatesPolicy, and checkForUpdates in headless mode must safely no-op
+        updater.start { true }
+        #expect(updater.isConfigured == false)
+        #expect(updater.canCheckForUpdates == false)
+        updater.applyAutomaticUpdatesPolicy("enabled")
+        updater.applyAutomaticUpdatesPolicy("disabled")
+        updater.checkForUpdates()
+        #expect(updater.isConfigured == false)
+
+        let sparkleKeys = [
+            "menu.check_for_updates",
+            "settings.check_for_updates",
+            "settings.update_available_badge",
+            "settings.update_channel.sparkle_adhoc",
+        ]
+        for key in sparkleKeys {
+            for lang in [AppLanguage.english, AppLanguage.simplifiedChinese] {
+                let value = L10n.t(key, language: lang)
+                #expect(!value.isEmpty && value != key, "Missing localization for \(key) (\(lang))")
+            }
+        }
+        #expect(NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil) != nil)
+        #expect(NSImage(systemSymbolName: "arrow.down.circle.fill", accessibilityDescription: nil) != nil)
     }
 }

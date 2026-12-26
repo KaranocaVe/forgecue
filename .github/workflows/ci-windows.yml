@@ -1,8 +1,8 @@
-name: "CI: Windows 11 WinUI 3 & C ABI"
+name: "CI: Windows 11 WinUI 3, Velopack & Package Managers"
 
 on:
   push:
-    branches: ["main", "feat/**"]
+    branches: ["main"]
   pull_request:
   workflow_dispatch:
 
@@ -17,6 +17,7 @@ env:
   CARGO_TERM_COLOR: always
   DOTNET_CLI_TELEMETRY_OPTOUT: 1
   DOTNET_NOLOGO: 1
+  VELOPACK_VERSION: "1.3.39-g8d2844f"
 
 jobs:
   windows-build-and-test:
@@ -26,15 +27,17 @@ jobs:
       matrix:
         include:
           - rid: win-arm64
+            arch: arm64
             platform: ARM64
             rust_target: aarch64-pc-windows-msvc
             runner: windows-11-arm
           - rid: win-x64
+            arch: x64
             platform: x64
             rust_target: x86_64-pc-windows-msvc
             runner: windows-latest
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -46,15 +49,23 @@ jobs:
         with:
           key: windows-${{ matrix.rust_target }}
 
-      - name: Setup .NET 8 SDK
+      - name: Setup .NET 8 (WinUI 3) & .NET 10 (Velopack vpk)
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "8.0.x"
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Install Velopack CLI (vpk)
+        shell: pwsh
+        run: |
+          dotnet tool install -g vpk --version ${{ env.VELOPACK_VERSION }}
+          vpk --help | Select-Object -First 5
 
       - name: Build forgecue_cabi.dll (${{ matrix.rust_target }})
         shell: pwsh
         run: |
-          cargo build -p forgecue-cabi --release --target ${{ matrix.rust_target }}
+          cargo build -p forgecue-cabi --release --locked --target ${{ matrix.rust_target }}
           $dll = "target\${{ matrix.rust_target }}\release\forgecue_cabi.dll"
           if (-not (Test-Path $dll)) {
             throw "Expected native library not found at $dll"
@@ -75,38 +86,233 @@ jobs:
             -r ${{ matrix.rid }} `
             --verbosity normal
 
-      - name: Publish self-contained WinUI 3 app (${{ matrix.rid }})
+      - name: Publish self-contained WinUI 3 app & pack with Velopack (${{ matrix.rid }})
         shell: pwsh
         env:
           FORGECUE_CABI_DLL: ${{ github.workspace }}\apps\windows\native\${{ matrix.rid }}\forgecue_cabi.dll
         run: |
-          $outDir = "dist\ForgeCue-${{ matrix.rid }}"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $cargoToml = Get-Content -Raw Cargo.toml
+          if ($cargoToml -match '(?m)^version\s*=\s*"([^"]+)"') {
+            $ver = $Matches[1]
+          } else {
+            throw "Could not determine workspace version from Cargo.toml"
+          }
+          $numericVer = ($ver -split '-')[0]
+
+          $outDir = "dist\publish-${{ matrix.rid }}"
           dotnet publish apps/windows/ForgeCue.App/ForgeCue.App.csproj `
             -c Release `
             -p:Platform=${{ matrix.platform }} `
             -r ${{ matrix.rid }} `
             -p:SelfContained=true `
             -p:WindowsAppSDKSelfContained=true `
+            -p:Version=$ver `
+            -p:AssemblyVersion="$numericVer.0" `
+            -p:FileVersion="$numericVer.0" `
             -o $outDir
 
           Copy-Item -Force LICENSE "$outDir\LICENSE"
           Copy-Item -Force THIRD_PARTY_NOTICES.md "$outDir\THIRD_PARTY_NOTICES.md"
 
-          foreach ($required in @("ForgeCue.exe", "forgecue_cabi.dll", "Assets\ForgeCue.ico", "Assets\ForgeCue-48.png")) {
+          foreach ($required in @("ForgeCue.exe", "forgecue_cabi.dll", "Assets\ForgeCue.ico", "Assets\ForgeCue-48.png", "LICENSE", "THIRD_PARTY_NOTICES.md")) {
             $path = Join-Path $outDir $required
             if (-not (Test-Path $path)) {
               throw "Published bundle missing required file: $path"
             }
           }
 
-          $zipPath = "dist\ForgeCue-${{ matrix.rid }}.zip"
-          if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
-          Compress-Archive -Path "$outDir\*" -DestinationPath $zipPath
-          Get-Item $zipPath | Format-List FullName, Length
+          $vpkDir = "dist\vpk-${{ matrix.rid }}"
+          New-Item -ItemType Directory -Force -Path $vpkDir | Out-Null
+          vpk pack `
+            -u ForgeCue `
+            -v $ver `
+            -p $outDir `
+            -e ForgeCue.exe `
+            -r ${{ matrix.rid }} `
+            -c ${{ matrix.rid }} `
+            -i apps\windows\ForgeCue.App\Assets\ForgeCue.ico `
+            --packTitle "ForgeCue" `
+            --packAuthors "KaranocaVe" `
+            -o $vpkDir
 
-      - name: Upload Windows artifact (${{ matrix.rid }})
+          Get-ChildItem $vpkDir | Format-Table Name, Length
+          foreach ($artifact in @(
+            "ForgeCue-${{ matrix.rid }}-Setup.exe",
+            "ForgeCue-${{ matrix.rid }}-Portable.zip",
+            "releases.${{ matrix.rid }}.json"
+          )) {
+            $full = Join-Path $vpkDir $artifact
+            if (-not (Test-Path $full)) {
+              throw "Expected Velopack output missing: $full"
+            }
+          }
+          $nupkgs = Get-ChildItem $vpkDir -Filter "ForgeCue-*-${{ matrix.rid }}-full.nupkg"
+          if ($nupkgs.Count -lt 1) {
+            throw "Expected Velopack full .nupkg missing in $vpkDir"
+          }
+
+      - name: Smoke-test Velopack silent install & uninstall (${{ matrix.rid }})
+        shell: pwsh
+        run: |
+          $setup = "dist\vpk-${{ matrix.rid }}\ForgeCue-${{ matrix.rid }}-Setup.exe"
+          $installRoot = Join-Path $env:LOCALAPPDATA "ForgeCue"
+
+          $proc = Start-Process -FilePath $setup -ArgumentList "--silent" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) {
+            throw "Velopack Setup.exe --silent exited with code $($proc.ExitCode)"
+          }
+
+          foreach ($installed in @("Update.exe", "current\ForgeCue.exe", "current\forgecue_cabi.dll", "current\sq.version")) {
+            $p = Join-Path $installRoot $installed
+            if (-not (Test-Path $p)) {
+              throw "Installed Velopack layout missing expected file: $p"
+            }
+          }
+
+          Get-Process -Name "ForgeCue" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          $uninst = Start-Process -FilePath (Join-Path $installRoot "Update.exe") -ArgumentList "--uninstall", "--silent" -Wait -PassThru
+          if ($uninst.ExitCode -ne 0) {
+            throw "Velopack Update.exe --uninstall --silent exited with code $($uninst.ExitCode)"
+          }
+          Start-Sleep -Seconds 2
+          if (Test-Path (Join-Path $installRoot "current\ForgeCue.exe")) {
+            throw "Velopack uninstall did not remove installed ForgeCue.exe"
+          }
+
+      - name: Verify WinGet, Scoop & Chocolatey packaging end-to-end (x64)
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $cargoToml = Get-Content -Raw Cargo.toml
+          $ver = if ($cargoToml -match '(?m)^version\s*=\s*"([^"]+)"') { $Matches[1] } else { throw "No version" }
+
+          # Build CLI zip alongside Velopack outputs so package managers test real artifacts
+          cargo build --release --locked -p forgecue-cli --target x86_64-pc-windows-msvc
+          $staging = "dist\pkg-stage"
+          New-Item -ItemType Directory -Force -Path $staging | Out-Null
+          $cliZip = Join-Path $staging "forgecue-v$ver-x86_64-pc-windows-msvc.zip"
+          Compress-Archive -Force `
+            -Path "target\x86_64-pc-windows-msvc\release\forgecue.exe", "LICENSE", "THIRD_PARTY_NOTICES.md" `
+            -DestinationPath $cliZip
+          Copy-Item -Force "dist\vpk-win-x64\ForgeCue-win-x64-Setup.exe" "$staging\ForgeCue-win-x64-Setup.exe"
+          Copy-Item -Force "dist\vpk-win-x64\ForgeCue-win-x64-Portable.zip" "$staging\ForgeCue-win-x64-Portable.zip"
+
+          $sums = @()
+          foreach ($f in Get-ChildItem $staging -File) {
+            $h = (Get-FileHash -Algorithm SHA256 -Path $f.FullName).Hash.ToLowerInvariant()
+            $sums += "$h  $($f.Name)"
+          }
+          $sumsFile = Join-Path $staging "SHA256SUMS.txt"
+          Set-Content -Path $sumsFile -Value $sums -Encoding utf8
+
+          # 1. WinGet 1.12.0 manifests + winget validate (when winget CLI is present)
+          python scripts/generate-winget-manifests.py `
+            --version $ver `
+            --checksums $sumsFile `
+            --sample `
+            --output dist/winget-out
+          if (Get-Command winget -ErrorAction SilentlyContinue) {
+            Write-Host "Runner winget version: $(winget --version)"
+            foreach ($manifestDir in @(
+              "dist/winget-out/manifests/k/KaranocaVe/ForgeCue/$ver",
+              "dist/winget-out/manifests/k/KaranocaVe/ForgeCue/CLI/$ver"
+            )) {
+              $PSNativeCommandUseErrorActionPreference = $false
+              $valOut = & winget validate --manifest $manifestDir 2>&1
+              $valCode = $LASTEXITCODE
+              $PSNativeCommandUseErrorActionPreference = $true
+              $valOut | ForEach-Object { Write-Host $_ }
+              # 0 = clean pass; -1978335192 (0x8A150028) = APPINSTALLER_CLI_ERROR_MANIFEST_VALIDATION_WARNING
+              # (older runner winget.exe warns when comparing its bundled schema $id against newer 1.12.0 headers).
+              if ($valCode -eq 0) {
+                continue
+              } elseif ($valCode -eq -1978335192 -and (($valOut -join "`n") -match 'Manifest validation succeeded with warnings') -and (($valOut -join "`n") -notmatch 'Manifest Error:')) {
+                Write-Host "Accepted winget validate warning-only exit (0x8A150028) for $manifestDir"
+              } else {
+                throw "winget validate failed for $manifestDir with exit code $valCode"
+              }
+            }
+          } else {
+            Write-Host "winget CLI not preinstalled on runner; schema & structure verified via generator"
+          }
+
+          # 2. Scoop manifests + JSON validation
+          python scripts/generate-scoop-manifests.py `
+            --version $ver `
+            --checksums $sumsFile `
+            --sample `
+            --output dist/scoop-out
+          foreach ($jf in @("dist/scoop-out/forgecue.json", "dist/scoop-out/forgecue-cli.json")) {
+            $parsed = Get-Content -Raw $jf | ConvertFrom-Json
+            if ($parsed.version -ne $ver) { throw "Scoop manifest version mismatch in $jf" }
+          }
+
+          # 3. Chocolatey pack + real local HTTP install & uninstall smoke test
+          python scripts/generate-chocolatey.py `
+            --version $ver `
+            --checksums $sumsFile `
+            --sample `
+            --output dist/choco-out
+
+          $chocoPkgOut = "dist\choco-nupkg"
+          New-Item -ItemType Directory -Force -Path $chocoPkgOut | Out-Null
+          choco pack "dist\choco-out\forgecue\forgecue.nuspec" --outputdirectory $chocoPkgOut
+          choco pack "dist\choco-out\forgecue-cli\forgecue-cli.nuspec" --outputdirectory $chocoPkgOut
+
+          # Rewrite URLs in a temporary copy to serve our freshly built zips over loopback HTTP
+          $chocoTestSrc = "dist\choco-test-src"
+          $chocoTestPkg = "dist\choco-test-nupkg"
+          Copy-Item -Recurse -Force "dist\choco-out" $chocoTestSrc
+          New-Item -ItemType Directory -Force -Path $chocoTestPkg | Out-Null
+
+          $basePrefix = "https://github.com/KaranocaVe/forgecue/releases/download/v$ver"
+          foreach ($ps1 in @(
+            "$chocoTestSrc\forgecue\tools\chocolateyinstall.ps1",
+            "$chocoTestSrc\forgecue-cli\tools\chocolateyinstall.ps1"
+          )) {
+            $content = (Get-Content -Raw $ps1).Replace($basePrefix, "http://127.0.0.1:18082")
+            Set-Content -Path $ps1 -Value $content -Encoding utf8
+          }
+          choco pack "$chocoTestSrc\forgecue\forgecue.nuspec" --outputdirectory $chocoTestPkg
+          choco pack "$chocoTestSrc\forgecue-cli\forgecue-cli.nuspec" --outputdirectory $chocoTestPkg
+
+          $srv = Start-Process -FilePath python -ArgumentList "-m", "http.server", "18082", "--bind", "127.0.0.1", "--directory", (Resolve-Path $staging).Path -PassThru -NoNewWindow
+          try {
+            Start-Sleep -Seconds 2
+            choco install forgecue --source (Resolve-Path $chocoTestPkg).Path -y --no-progress
+            $commonShortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'ForgeCue.lnk'
+            $userShortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'ForgeCue.lnk'
+            if (-not ((Test-Path $commonShortcut) -or (Test-Path $userShortcut))) {
+              throw "Chocolatey forgecue install did not create ForgeCue.lnk Start Menu shortcut"
+            }
+            $chocoAppDir = Join-Path $env:ChocolateyInstall "lib\forgecue\tools\app"
+            if (-not (Test-Path (Join-Path $chocoAppDir "ForgeCue.exe.ignore"))) {
+              throw "Expected ForgeCue.exe.ignore shim guard missing"
+            }
+            choco uninstall forgecue -y --no-progress
+            if ((Test-Path $commonShortcut) -or (Test-Path $userShortcut)) {
+              throw "Chocolatey forgecue uninstall did not remove ForgeCue.lnk"
+            }
+
+            choco install forgecue-cli --source (Resolve-Path $chocoTestPkg).Path -y --no-progress
+            $cliShim = Join-Path $env:ChocolateyInstall "bin\forgecue.exe"
+            if (-not (Test-Path $cliShim)) {
+              throw "Expected Chocolatey CLI shim missing at $cliShim"
+            }
+            & $cliShim --version
+            choco uninstall forgecue-cli -y --no-progress
+          } finally {
+            Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Upload Windows Velopack artifacts (${{ matrix.rid }})
         uses: actions/upload-artifact@v4
         with:
           name: ForgeCue-${{ matrix.rid }}
-          path: dist/ForgeCue-${{ matrix.rid }}.zip
+          path: |
+            dist/vpk-${{ matrix.rid }}/ForgeCue-${{ matrix.rid }}-Setup.exe
+            dist/vpk-${{ matrix.rid }}/ForgeCue-${{ matrix.rid }}-Portable.zip
+            dist/vpk-${{ matrix.rid }}/releases.${{ matrix.rid }}.json
           retention-days: 14

@@ -292,7 +292,7 @@
   <data name="Settings_Sec_About" xml:space="preserve"><value>关于</value></data>
   <data name="Settings_About_Header" xml:space="preserve"><value>ForgeCue for Windows 11</value></data>
   <data name="Settings_About_Desc" xml:space="preserve"><value>由共享 Rust Core 驱动的统一开发者通知收件箱。</value></data>
-  <data name="Settings_About_Version" xml:space="preserve"><value>版本 0.5.2</value></data>
+  <data name="Settings_About_Version" xml:space="preserve"><value>版本 0.6.0</value></data>
   <data name="Settings_About_CoreHeader" xml:space="preserve"><value>Rust Core C-ABI 契约</value></data>
   <data name="Settings_About_CoreDesc" xml:space="preserve"><value>全部同步、能力约束与查询逻辑均在 forgecue_cabi.dll 内执行。</value></data>
   <data name="Settings_Sec_WinNotif" xml:space="preserve"><value>Windows 通知与系统托盘</value></data>
@@ -425,4 +425,44 @@
   <data name="ProviderSub_gotify" xml:space="preserve"><value>自托管实时推送中继</value></data>
   <data name="ProviderSub_ntfy" xml:space="preserve"><value>主题订阅实时推送</value></data>
   <data name="ProviderSub_feed" xml:space="preserve"><value>Atom 与 RSS 发布源</value></data>
+  <data name="Settings_Sec_Updates" xml:space="preserve"><value>应用更新</value></data>
+  <data name="Settings_Updates_Header" xml:space="preserve"><value>检查与自动更新</value></data>
+  <data name="Settings_Updates_Desc" xml:space="preserve"><value>从 GitHub 检查 ForgeCue 新版本并管理自动更新行为。</value></data>
+  <data name="Settings_UpdateChannel_Header" xml:space="preserve"><value>安装渠道</value></data>
+  <data name="Settings_UpdateChannel_Desc" xml:space="preserve"><value>ForgeCue 的安装方式决定了是否启用内置自动更新。</value></data>
+  <data name="Settings_UpdatePolicy_Header" xml:space="preserve"><value>自动更新策略</value></data>
+  <data name="Settings_UpdatePolicy_Desc" xml:space="preserve"><value>选择在启动时自动检查、静默下载更新，或关闭自动检查。</value></data>
+  <data name="UpdatePolicy_Default" xml:space="preserve"><value>检查并通知</value></data>
+  <data name="UpdatePolicy_Enabled" xml:space="preserve"><value>自动后台下载</value></data>
+  <data name="UpdatePolicy_Disabled" xml:space="preserve"><value>已禁用</value></data>
+  <data name="Settings_UpdateNotify_Header" xml:space="preserve"><value>显示更新通知</value></data>
+  <data name="Settings_UpdateNotify_Desc" xml:space="preserve"><value>当有新版本可用或已下载待重启时显示 Windows 系统通知。</value></data>
+  <data name="Action_CheckForUpdates" xml:space="preserve"><value>检查更新</value></data>
+  <data name="Action_DownloadAndInstall" xml:space="preserve"><value>下载并安装</value></data>
+  <data name="Action_RestartToApply" xml:space="preserve"><value>重启以应用更新</value></data>
+  <data name="UpdateChannel_Velopack" xml:space="preserve"><value>Windows 安装程序（Velopack）</value></data>
+  <data name="UpdateChannel_Portable" xml:space="preserve"><value>便携压缩包</value></data>
+  <data name="UpdateChannel_Scoop" xml:space="preserve"><value>Scoop 软件包</value></data>
+  <data name="UpdateChannel_Chocolatey" xml:space="preserve"><value>Chocolatey 软件包</value></data>
+  <data name="UpdateChannel_Development" xml:space="preserve"><value>开发构建</value></data>
+  <data name="UpdateBtn_ManagedByScoop" xml:space="preserve"><value>由 Scoop 管理</value></data>
+  <data name="UpdateBtn_ManagedByChocolatey" xml:space="preserve"><value>由 Chocolatey 管理</value></data>
+  <data name="UpdateBtn_PortableZip" xml:space="preserve"><value>便携版构建</value></data>
+  <data name="UpdateBtn_Development" xml:space="preserve"><value>开发构建</value></data>
+  <data name="UpdateStatus_Idle" xml:space="preserve"><value>当前版本 {0}</value></data>
+  <data name="UpdateStatus_Checking" xml:space="preserve"><value>正在检查更新…</value></data>
+  <data name="UpdateStatus_UpToDate" xml:space="preserve"><value>已是最新版本（v{0}）。</value></data>
+  <data name="UpdateStatus_Available" xml:space="preserve"><value>发现新版本 ForgeCue v{0}。</value></data>
+  <data name="UpdateStatus_Downloading" xml:space="preserve"><value>正在下载 v{0}… {1}%</value></data>
+  <data name="UpdateStatus_ReadyToRestart" xml:space="preserve"><value>ForgeCue v{0} 已就绪，重启即可应用更新。</value></data>
+  <data name="UpdateStatus_Error" xml:space="preserve"><value>更新检查失败：{0}</value></data>
+  <data name="UpdateStatus_UnsupportedScoop" xml:space="preserve"><value>更新由 Scoop 管理，请运行 “scoop update forgecue” 升级。</value></data>
+  <data name="UpdateStatus_UnsupportedChocolatey" xml:space="preserve"><value>更新由 Chocolatey 管理，请运行 “choco upgrade forgecue” 升级。</value></data>
+  <data name="UpdateStatus_UnsupportedPortable" xml:space="preserve"><value>便携压缩包版本已禁用内置自动更新，请前往 GitHub 下载新版本。</value></data>
+  <data name="UpdateStatus_UnsupportedDev" xml:space="preserve"><value>开发构建已禁用内置自动更新。</value></data>
+  <data name="Toast_UpdateAvailableTitle" xml:space="preserve"><value>发现新版本 ForgeCue v{0}</value></data>
+  <data name="Toast_UpdateAvailableBody" xml:space="preserve"><value>打开设置以下载并安装最新版本。</value></data>
+  <data name="Toast_UpdateReadyTitle" xml:space="preserve"><value>ForgeCue v{0} 已下载就绪</value></data>
+  <data name="Toast_UpdateReadyBody" xml:space="preserve"><value>打开设置并重启 ForgeCue 以完成更新。</value></data>
+  <data name="Settings_About_VersionFormat" xml:space="preserve"><value>版本 {0}</value></data>
 </root>

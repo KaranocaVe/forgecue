@@ -12,8 +12,8 @@ use std::f64::consts::FRAC_PI_2;
 use std::rc::{Rc, Weak};
 
 use forgecue::{
-    Account, AccountDeliveryPolicy, AuthMethod, ForgeCueConfig, GroupBy, Language, OpenPreference,
-    SearchToken, SortOrder, Theme, Urgency,
+    Account, AccountDeliveryPolicy, AuthMethod, AutomaticUpdates, ForgeCueConfig, GroupBy,
+    Language, OpenPreference, SearchToken, SortOrder, Theme, Urgency,
 };
 use gtk4::cairo;
 use gtk4::gio;
@@ -27,6 +27,7 @@ use crate::icons;
 use crate::runtime;
 use crate::state::{AppController, plain_toast};
 use crate::style;
+use crate::updater;
 
 struct BuiltPages {
     pages: Vec<adw::PreferencesPage>,
@@ -1884,6 +1885,9 @@ fn build_advanced_page(
         .icon_name("fc-sliders-symbolic")
         .build();
 
+    // ---- Updates (Velopack AppImage auto-update + honest install source) ----
+    page.add(&build_updates_group(controller.clone(), dialog.clone()));
+
     // ---- Configuration (.property rows) ----
     let cfg_group = adw::PreferencesGroup::builder()
         .title(tr("Configuration", "配置"))
@@ -2212,6 +2216,256 @@ fn build_advanced_page(
     page.add(&full_reset_group);
 
     page
+}
+
+fn build_updates_group(
+    controller: AppController,
+    dialog: adw::PreferencesDialog,
+) -> adw::PreferencesGroup {
+    let cfg = controller.engine().config().get();
+    let install_source = updater::detect_install_source();
+    let self_update_supported = install_source.supports_self_update();
+
+    let updates_group = adw::PreferencesGroup::builder()
+        .title(tr("Updates", "软件更新"))
+        .build();
+
+    // 1. Update Policy ComboRow (`Default` / `Automatically` / `Never`)
+    let policy_modes = [
+        AutomaticUpdates::Default,
+        AutomaticUpdates::Enabled,
+        AutomaticUpdates::Disabled,
+    ];
+    let policy_items = gtk4::StringList::new(&[
+        tr("Default", "默认"),
+        tr("Automatically", "自动下载"),
+        tr("Never", "从不"),
+    ]);
+    let initial_policy_idx = match cfg.platform.automatic_updates {
+        AutomaticUpdates::Enabled => 1,
+        AutomaticUpdates::Disabled => 2,
+        _ => 0,
+    };
+    let policy_row = adw::ComboRow::builder()
+        .title(tr("Automatic Updates", "自动更新策略"))
+        .subtitle(tr(
+            "Choose how ForgeCue checks for AppImage updates",
+            "选择 ForgeCue 检查 AppImage 更新的方式",
+        ))
+        .model(&policy_items)
+        .selected(initial_policy_idx)
+        .build();
+    {
+        let ctrl = controller.clone();
+        let dlg = dialog.clone();
+        let last_idx = Rc::new(Cell::new(initial_policy_idx));
+        let syncing = Rc::new(Cell::new(false));
+        policy_row.connect_selected_notify(move |row| {
+            if syncing.get() {
+                return;
+            }
+            let sel = row.selected();
+            if sel == last_idx.get() {
+                return;
+            }
+            if let Some(&mode) = policy_modes.get(sel as usize) {
+                match ctrl
+                    .engine()
+                    .config()
+                    .modify(|c| c.platform.automatic_updates = mode)
+                {
+                    Ok(_) => last_idx.set(sel),
+                    Err(err) => {
+                        dlg.add_toast(plain_toast(err.message()));
+                        syncing.set(true);
+                        row.set_selected(last_idx.get());
+                        syncing.set(false);
+                    }
+                }
+            }
+        });
+    }
+    updates_group.add(&policy_row);
+
+    // 2. Show Update Notifications SwitchRow
+    let notif_row = adw::SwitchRow::builder()
+        .title(tr("Show Update Notifications", "显示更新通知"))
+        .subtitle(tr(
+            "Notify when a new ForgeCue release is available or ready to apply",
+            "当发现新版本或更新已下载就绪时发送提示",
+        ))
+        .active(cfg.platform.show_update_notifications)
+        .build();
+    connect_config_switch(
+        &notif_row,
+        controller,
+        dialog.clone(),
+        false,
+        |c, active| c.platform.show_update_notifications = active,
+    );
+    updates_group.add(&notif_row);
+
+    // 3. Install Source & Check / Download & Restart ActionRow
+    let cached = updater::cached_update();
+    let has_pending_update = Rc::new(Cell::new(self_update_supported && cached.is_some()));
+
+    let row_title = format!(
+        "{} (v{})",
+        install_source.label(),
+        env!("CARGO_PKG_VERSION")
+    );
+    let initial_subtitle = if !self_update_supported {
+        install_source.description().to_string()
+    } else if let Some(ref upd) = cached {
+        let tag = updater::format_version_tag(&upd.info.TargetFullRelease.Version);
+        if upd.downloaded {
+            format!("{} {tag}", tr("Update ready to apply:", "更新已下载就绪："))
+        } else {
+            format!("{} {tag}", tr("Update available:", "发现新版本："))
+        }
+    } else {
+        install_source.description().to_string()
+    };
+
+    let source_row = adw::ActionRow::builder()
+        .title(&row_title)
+        .subtitle(&initial_subtitle)
+        .use_markup(false)
+        .build();
+
+    let action_btn = gtk4::Button::builder()
+        .label(if has_pending_update.get() {
+            tr("Download & Restart", "下载并重启更新")
+        } else {
+            tr("Check for Updates", "检查更新")
+        })
+        .valign(gtk4::Align::Center)
+        .sensitive(self_update_supported)
+        .build();
+    if has_pending_update.get() {
+        action_btn.add_css_class("suggested-action");
+    }
+
+    {
+        let row_weak = source_row.downgrade();
+        let btn_weak = action_btn.downgrade();
+        let dlg_weak = dialog.downgrade();
+        let pending_flag = Rc::clone(&has_pending_update);
+
+        action_btn.connect_clicked(move |btn| {
+            btn.set_sensitive(false);
+
+            if pending_flag.get() {
+                btn.set_label(tr("Downloading…", "正在下载…"));
+                if let Some(row) = row_weak.upgrade() {
+                    row.set_subtitle(tr("Downloading update…", "正在下载更新…"));
+                }
+
+                let row_prog = row_weak.clone();
+                let btn_prog = btn_weak.clone();
+                let row_err = row_weak.clone();
+                let btn_err = btn_weak.clone();
+                let dlg_err = dlg_weak.clone();
+
+                updater::download_and_apply_update(
+                    move |pct| {
+                        if let Some(row) = row_prog.upgrade() {
+                            if pct >= 100 {
+                                row.set_subtitle(tr(
+                                    "Restarting to apply update…",
+                                    "正在重启以应用更新…",
+                                ));
+                            } else {
+                                row.set_subtitle(&format!(
+                                    "{} {pct}%",
+                                    tr("Downloading update…", "正在下载更新…")
+                                ));
+                            }
+                        }
+                        if let Some(b) = btn_prog.upgrade() {
+                            if pct >= 100 {
+                                b.set_label(tr("Restarting…", "正在重启…"));
+                            } else {
+                                b.set_label(&format!("{pct}%"));
+                            }
+                        }
+                    },
+                    move |err| {
+                        if let Some(row) = row_err.upgrade() {
+                            row.set_subtitle(&err);
+                        }
+                        if let Some(b) = btn_err.upgrade() {
+                            b.set_label(tr("Download & Restart", "下载并重启更新"));
+                            b.set_sensitive(true);
+                        }
+                        if let Some(dlg) = dlg_err.upgrade() {
+                            dlg.add_toast(plain_toast(&err));
+                        }
+                    },
+                );
+            } else {
+                btn.set_label(tr("Checking…", "正在检查…"));
+                if let Some(row) = row_weak.upgrade() {
+                    row.set_subtitle(tr("Checking for updates…", "正在检查更新…"));
+                }
+
+                let row_done = row_weak.clone();
+                let btn_done = btn_weak.clone();
+                let dlg_done = dlg_weak.clone();
+                let pending_done = Rc::clone(&pending_flag);
+
+                updater::check_for_updates(move |res| match res {
+                    Ok(Some(version)) => {
+                        let tag = updater::format_version_tag(&version);
+                        pending_done.set(true);
+                        let msg = format!("{} {tag}", tr("Update available:", "发现新版本："));
+                        if let Some(row) = row_done.upgrade() {
+                            row.set_subtitle(&msg);
+                        }
+                        if let Some(b) = btn_done.upgrade() {
+                            b.set_label(tr("Download & Restart", "下载并重启更新"));
+                            b.add_css_class("suggested-action");
+                            b.set_sensitive(true);
+                        }
+                        if let Some(dlg) = dlg_done.upgrade() {
+                            dlg.add_toast(plain_toast(&msg));
+                        }
+                    }
+                    Ok(None) => {
+                        pending_done.set(false);
+                        let msg = tr("You are running the latest version", "当前已是最新版本");
+                        if let Some(row) = row_done.upgrade() {
+                            row.set_subtitle(msg);
+                        }
+                        if let Some(b) = btn_done.upgrade() {
+                            b.set_label(tr("Check for Updates", "检查更新"));
+                            b.remove_css_class("suggested-action");
+                            b.set_sensitive(true);
+                        }
+                        if let Some(dlg) = dlg_done.upgrade() {
+                            dlg.add_toast(plain_toast(msg));
+                        }
+                    }
+                    Err(err) => {
+                        if let Some(row) = row_done.upgrade() {
+                            row.set_subtitle(&err);
+                        }
+                        if let Some(b) = btn_done.upgrade() {
+                            b.set_label(tr("Check for Updates", "检查更新"));
+                            b.set_sensitive(true);
+                        }
+                        if let Some(dlg) = dlg_done.upgrade() {
+                            dlg.add_toast(plain_toast(&err));
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    source_row.add_suffix(&action_btn);
+    updates_group.add(&source_row);
+    updates_group
 }
 
 fn apply_config_side_effects(ctrl: &AppController, cfg: &ForgeCueConfig) {

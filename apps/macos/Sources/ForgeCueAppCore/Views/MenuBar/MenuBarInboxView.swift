@@ -775,6 +775,17 @@ public struct MenuBarInboxView: View {
                     Divider()
                 }
 
+                if store.updater.isConfigured {
+                    Button {
+                        store.updater.checkForUpdates()
+                    } label: {
+                        Label(L10n.t("menu.check_for_updates", language: lang), systemImage: "arrow.down.circle")
+                    }
+                    .disabled(!store.updater.canCheckForUpdates)
+
+                    Divider()
+                }
+
                 Button(L10n.t("menu.quit", language: lang)) {
                     NSApp.terminate(nil)
                 }

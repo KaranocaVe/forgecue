@@ -505,6 +505,84 @@
                             </controls:SettingsExpander.Items>
                         </controls:SettingsExpander>
 
+                        <!-- Fluent 2 App Updates Expander -->
+                        <TextBlock
+                            x:Name="SecUpdatesText"
+                            Text="Updates"
+                            Style="{StaticResource SettingsSectionHeaderTextBlockStyle}" />
+
+                        <controls:SettingsExpander
+                            x:Name="UpdatesExpander"
+                            Header="App updates"
+                            Description="Check for new ForgeCue releases from GitHub and manage update behavior."
+                            IsExpanded="True">
+                            <controls:SettingsExpander.HeaderIcon>
+                                <FontIcon Glyph="&#xE777;" />
+                            </controls:SettingsExpander.HeaderIcon>
+                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                <ProgressRing
+                                    x:Name="UpdateBusyRing"
+                                    Width="16"
+                                    Height="16"
+                                    IsActive="False"
+                                    Visibility="Collapsed"
+                                    VerticalAlignment="Center" />
+                                <Button
+                                    x:Name="UpdateActionButton"
+                                    Content="Check for updates"
+                                    Click="UpdateActionButton_Click" />
+                            </StackPanel>
+                            <controls:SettingsExpander.Items>
+                                <controls:SettingsCard
+                                    x:Name="UpdateChannelCard"
+                                    Header="Installation channel"
+                                    Description="How ForgeCue was installed determines whether built-in self-updates are available.">
+                                    <StackPanel Spacing="6" HorizontalAlignment="Right" MaxWidth="360">
+                                        <TextBlock
+                                            x:Name="UpdateChannelValueText"
+                                            HorizontalAlignment="Right"
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                        <TextBlock
+                                            x:Name="UpdateStatusDetailText"
+                                            HorizontalAlignment="Right"
+                                            TextAlignment="Right"
+                                            TextWrapping="Wrap"
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <ProgressBar
+                                            x:Name="UpdateDownloadProgressBar"
+                                            Minimum="0"
+                                            Maximum="100"
+                                            Value="0"
+                                            Width="220"
+                                            HorizontalAlignment="Right"
+                                            Visibility="Collapsed" />
+                                    </StackPanel>
+                                </controls:SettingsCard>
+                                <controls:SettingsCard
+                                    x:Name="UpdatePolicyCard"
+                                    Header="Automatic updates"
+                                    Description="Choose whether ForgeCue checks on startup, downloads updates silently, or skips automatic checks.">
+                                    <ComboBox x:Name="UpdatePolicyComboBox" MinWidth="188" SelectionChanged="UpdatePolicyComboBox_SelectionChanged">
+                                        <ComboBoxItem x:Name="UpdatePolicyDefaultItem" Content="Check &amp; notify" Tag="default" />
+                                        <ComboBoxItem x:Name="UpdatePolicyEnabledItem" Content="Download automatically" Tag="enabled" />
+                                        <ComboBoxItem x:Name="UpdatePolicyDisabledItem" Content="Disabled" Tag="disabled" />
+                                    </ComboBox>
+                                </controls:SettingsCard>
+                                <controls:SettingsCard
+                                    x:Name="UpdateNotifyCard"
+                                    Header="Show update notifications"
+                                    Description="Show a Windows notification when a new ForgeCue release is available or ready to restart.">
+                                    <ToggleSwitch
+                                        x:Name="UpdateNotifyToggle"
+                                        OnContent="On"
+                                        OffContent="Off"
+                                        Toggled="UpdateNotifyToggle_Toggled" />
+                                </controls:SettingsCard>
+                            </controls:SettingsExpander.Items>
+                        </controls:SettingsExpander>
+
                         <!-- Windows 11 Settings / WinUI Gallery style About Expander -->
                         <TextBlock
                             x:Name="SecAboutText"
@@ -521,7 +599,7 @@
                             </controls:SettingsExpander.HeaderIcon>
                             <TextBlock
                                 x:Name="AboutVersionText"
-                                Text="Version 0.5.2"
+                                Text="Version 0.6.0"
                                 Style="{StaticResource CaptionTextBlockStyle}"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 IsTextSelectionEnabled="True"

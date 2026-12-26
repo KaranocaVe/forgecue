@@ -6,6 +6,11 @@
 #include "platform/SystemMonitor.h"
 #include "platform/ThemeController.h"
 #include "platform/TrayController.h"
+#include "platform/UpdateController.h"
+
+#if defined(FORGECUE_ENABLE_VELOPACK) && FORGECUE_ENABLE_VELOPACK
+#include "Velopack.hpp"
+#endif
 
 #include <KAboutData>
 #include <KIconTheme>
@@ -27,12 +32,38 @@
 
 #include <cstdio>
 #include <memory>
+#include <string_view>
 
 #ifndef FORGECUE_KDE_VERSION
-#define FORGECUE_KDE_VERSION "0.5.2"
+#define FORGECUE_KDE_VERSION "0.6.0"
+#endif
+
+#if defined(FORGECUE_ENABLE_VELOPACK) && FORGECUE_ENABLE_VELOPACK
+namespace {
+
+bool hasScreenshotDemoArg(int argc, char *argv[]) {
+    for (int i = 1; i < argc; ++i) {
+        if (argv[i] == nullptr) {
+            continue;
+        }
+        const std::string_view arg(argv[i]);
+        if (arg == "--screenshot-demo" || arg.starts_with("--screenshot-demo=")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
 #endif
 
 int main(int argc, char *argv[]) {
+#if defined(FORGECUE_ENABLE_VELOPACK) && FORGECUE_ENABLE_VELOPACK
+    if (!hasScreenshotDemoArg(argc, argv)) {
+        Velopack::VelopackApp::Build().Run();
+    }
+#endif
+
     // CRITICAL KF6 startup order: initialize KDE icon theme BEFORE constructing QApplication
     KIconTheme::initTheme();
 
@@ -141,6 +172,7 @@ int main(int argc, char *argv[]) {
     notifController.setEnabled(!screenshotDemo);
 
     forgecue::SystemMonitor systemMonitor(&bridge);
+    forgecue::UpdateController updateController(&i18nHelper);
 
     std::unique_ptr<forgecue::TrayController> trayController;
     if (trayActive) {
@@ -167,6 +199,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("Core"), &bridge);
     engine.rootContext()->setContextProperty(QStringLiteral("ThemeCtrl"), &themeController);
     engine.rootContext()->setContextProperty(QStringLiteral("I18n"), &i18nHelper);
+    engine.rootContext()->setContextProperty(QStringLiteral("Updater"), &updateController);
     engine.rootContext()->setContextProperty(QStringLiteral("DemoMode"), screenshotDemo);
     engine.rootContext()->setContextProperty(QStringLiteral("TrayActive"), trayActive);
 
@@ -225,6 +258,15 @@ int main(int argc, char *argv[]) {
         );
 #endif
 
+        QObject::connect(
+            &updateController,
+            &forgecue::UpdateController::restartRequested,
+            &app,
+            [mainWindow]() {
+                mainWindow->setProperty("quitting", true);
+            }
+        );
+
         if (trayController) {
             trayController->attachWindow(mainWindow);
             QObject::connect(
@@ -267,6 +309,22 @@ int main(int argc, char *argv[]) {
         );
         screenshotRunner->start();
     } else {
+        QObject::connect(
+            &bridge,
+            &forgecue::CoreBridge::engineStarted,
+            &updateController,
+            [&bridge, &updateController]() {
+                const auto platformCfg = bridge.config().value(QStringLiteral("platform")).toMap();
+                const QString updatePolicy = platformCfg
+                    .value(QStringLiteral("automaticUpdates"), QStringLiteral("default"))
+                    .toString();
+                const bool showUpdateNotifs = platformCfg
+                    .value(QStringLiteral("showUpdateNotifications"), true)
+                    .toBool();
+                updateController.runStartupCheck(updatePolicy, showUpdateNotifs);
+            },
+            Qt::SingleShotConnection
+        );
         bridge.start();
     }
 
