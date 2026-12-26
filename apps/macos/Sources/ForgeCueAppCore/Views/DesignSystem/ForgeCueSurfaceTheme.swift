@@ -293,6 +293,7 @@ public struct SidebarSmartTile: View {
     let action: () -> Void
 
     @State private var isHovered: Bool = false
+    @Environment(\.self) private var environment
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -315,18 +316,32 @@ public struct SidebarSmartTile: View {
     public var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         let increased = (contrast == .increased)
+        let resolved = tint.resolve(in: environment)
+        let concreteTint = Color(
+            .sRGB,
+            red: Double(resolved.red),
+            green: Double(resolved.green),
+            blue: Double(resolved.blue),
+            opacity: Double(resolved.opacity)
+        )
+        let pureWhite = Color(.sRGB, white: 1.0, opacity: 1.0)
 
         Button(action: action) {
             VStack(alignment: .leading, spacing: 7) {
                 HStack(alignment: .center) {
+                    // Isolated offscreen badge with concrete non-vibrant sRGB colors so
+                    // List(.sidebar) NSVisualEffectView vibrancy in Dark Mode never washes
+                    // out the selected glyph inside the white circle.
                     ZStack {
                         Circle()
-                            .fill(isSelected ? Color.white : tint)
+                            .fill(isSelected ? pureWhite : concreteTint)
                         Image(systemName: symbolName)
+                            .symbolRenderingMode(.monochrome)
                             .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(isSelected ? tint : Color.white)
+                            .foregroundStyle(isSelected ? concreteTint : pureWhite)
                     }
                     .frame(width: 24, height: 24)
+                    .drawingGroup()
 
                     Spacer(minLength: 4)
 
@@ -567,7 +582,7 @@ public struct AppleCapsuleActionButton<LabelContent: View>: View {
             label
                 .font(compact ? .system(size: 11.5, weight: .medium) : .callout.weight(.medium))
                 .foregroundStyle(foregroundStyle)
-                .padding(.horizontal, compact ? 9 : 11)
+                .padding(.horizontal, compact ? 8 : 11)
                 .frame(height: compact ? 24 : 28)
                 .background(backgroundFill, in: Capsule())
                 .overlay {

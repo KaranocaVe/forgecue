@@ -56,6 +56,7 @@ public struct MainInboxView: View {
                 }
         } detail: {
             detailColumn(lang: lang)
+                .navigationSplitViewColumnWidth(min: 400, ideal: 536)
                 .toolbar {
                     ToolbarItemGroup(placement: .primaryAction) {
                         let selected = store.selectedNotification
@@ -208,6 +209,7 @@ public struct MainInboxView: View {
                 store.selectedNotificationKey = store.visibleNotifications.first?.compositeKey
             }
         }
+        .frame(minWidth: 960, minHeight: 560)
     }
 
     // MARK: - Dynamic Window Title
@@ -359,7 +361,7 @@ public struct MainInboxView: View {
                                 .truncationMode(.middle)
                         }
                         .help(entry.fullName)
-                        .badge(Int(entry.totalCount))
+                        .badge(Int(entry.unreadCount))
                         .tag(SidebarDestination.container(accountId: entry.accountId, fullName: entry.fullName))
                     }
                 }
@@ -646,7 +648,6 @@ public struct MainInboxView: View {
         .padding(.bottom, 2)
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor))
         .contentShape(Rectangle())
         .onHover { hovering in
             hoveredRepoSectionId = hovering ? section.id : (hoveredRepoSectionId == section.id ? nil : hoveredRepoSectionId)

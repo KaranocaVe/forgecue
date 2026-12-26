@@ -26,11 +26,17 @@ public struct AddAccountSheet: View {
         self._hostname = State(initialValue: trimmedInitial.isEmpty ? defaultHost : trimmedInitial)
     }
 
+    private struct ProviderCategoryGroup: Identifiable {
+        let category: String
+        let providers: [FfiProviderDescriptor]
+        var id: String { "cat:\(category)" }
+    }
+
     private var selectedProvider: FfiProviderDescriptor? {
         store.provider(for: selectedForge)
     }
 
-    private var groupedCategories: [(category: String, providers: [FfiProviderDescriptor])] {
+    private var groupedCategories: [ProviderCategoryGroup] {
         var order: [String] = []
         var grouped: [String: [FfiProviderDescriptor]] = [:]
         for p in store.providers {
@@ -41,7 +47,7 @@ public struct AddAccountSheet: View {
         }
         return order.compactMap { cat in
             guard let items = grouped[cat], !items.isEmpty else { return nil }
-            return (cat, items)
+            return ProviderCategoryGroup(category: cat, providers: items)
         }
     }
 
@@ -73,11 +79,11 @@ public struct AddAccountSheet: View {
         let displayedError = errorMessage ?? store.deviceFlowErrorMessage
 
         VStack(spacing: 0) {
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 CategoryIconBadge(
                     symbolName: PresentationMapping.forgeSymbol(selectedForge),
                     tint: PresentationMapping.forgeTint(selectedForge),
-                    size: 50,
+                    size: 46,
                     iconScale: 0.48
                 )
 
@@ -91,17 +97,17 @@ public struct AddAccountSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 24)
-            .padding(.top, 22)
-            .padding(.bottom, 14)
+            .padding(.top, 18)
+            .padding(.bottom, 12)
 
             Rectangle()
                 .fill(Color(nsColor: .separatorColor).opacity(0.55))
                 .frame(height: 1)
 
             Form {
-                Section(L10n.t("accounts.field.forge", language: lang)) {
+                Section {
                     Picker(L10n.t("accounts.field.forge", language: lang), selection: $selectedForge) {
-                        ForEach(groupedCategories, id: \.category) { group in
+                        ForEach(groupedCategories) { group in
                             Section(L10n.sourceCategoryTitle(group.category, language: lang)) {
                                 ForEach(group.providers, id: \.id) { provider in
                                     Text(provider.displayName).tag(provider.id)
@@ -120,18 +126,7 @@ public struct AddAccountSheet: View {
                         store.cancelDeviceFlow()
                     }
 
-                    if selectedProvider?.readStateOwnership == "local_watermark" {
-                        Label(
-                            L10n.t("login.local_watermark_hint", language: lang),
-                            systemImage: "info.circle"
-                        )
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    }
-                }
-
-                if selectedProvider?.supportsDeviceFlow == true || selectedProvider?.supportsCliAuth == true {
-                    Section {
+                    if selectedProvider?.supportsDeviceFlow == true || selectedProvider?.supportsCliAuth == true {
                         Picker(L10n.t("login.section.method", language: lang), selection: $githubMethod) {
                             Text(L10n.t("login.method.pat", language: lang)).tag("pat")
                             if selectedProvider?.supportsDeviceFlow == true {
@@ -147,13 +142,29 @@ public struct AddAccountSheet: View {
                             store.cancelDeviceFlow()
                         }
                     }
+
+                    if selectedProvider?.readStateOwnership == "local_watermark" {
+                        Label(
+                            L10n.t("login.local_watermark_hint", language: lang),
+                            systemImage: "info.circle"
+                        )
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    }
                 }
 
                 if selectedProvider?.hostnameEditable ?? true {
-                    let isUrlSource = selectedProvider?.category == "feed" || selectedProvider?.category == "push_relay"
+                    let isUrlSource = selectedForge == "feed" || selectedForge == "ntfy"
+                    let isServerUrl = !isUrlSource && (
+                        selectedForge == "gotify"
+                            || (selectedProvider?.hostnamePlaceholder.hasPrefix("http") == true)
+                    )
+                    let serverFieldKey = isUrlSource
+                        ? "login.url_label"
+                        : (isServerUrl ? "login.server_url" : "login.hostname")
                     Section(L10n.t("login.section.server", language: lang)) {
                         TextField(
-                            L10n.t(isUrlSource ? "login.url_label" : "login.hostname", language: lang),
+                            L10n.t(serverFieldKey, language: lang),
                             text: $hostname,
                             prompt: Text(selectedProvider?.hostnamePlaceholder ?? "")
                         )
@@ -202,7 +213,8 @@ public struct AddAccountSheet: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 14)
         }
-        .frame(width: 500, height: 540)
+        .frame(width: 520)
+        .frame(minHeight: 580, idealHeight: 640)
         .background(Color(nsColor: .windowBackgroundColor))
         .onDisappear {
             pendingTask?.cancel()
@@ -246,7 +258,13 @@ public struct AddAccountSheet: View {
                 text: $clientId,
                 prompt: Text("Ov23li...")
             )
-            Toggle(L10n.t("login.full_scopes", language: lang), isOn: $fullScopes)
+            Toggle(isOn: $fullScopes) {
+                Text(PresentationMapping.formattedTitle(
+                    L10n.t("login.full_scopes", language: lang),
+                    baseFont: .body,
+                    codeFont: .body.monospaced()
+                ))
+            }
 
             if let session = store.activeDeviceFlow {
                 VStack(alignment: .leading, spacing: 8) {
@@ -275,7 +293,7 @@ public struct AddAccountSheet: View {
     @ViewBuilder
     private func githubCliSection(lang: AppLanguage) -> some View {
         Section(L10n.t("login.section.gh_cli", language: lang)) {
-            LabeledContent(L10n.t("login.gh_cli_discover_hint", language: lang)) {
+            LabeledContent {
                 Button(L10n.t("login.discover_cli", language: lang)) {
                     pendingTask?.cancel()
                     pendingTask = Task {
@@ -290,6 +308,12 @@ public struct AddAccountSheet: View {
                         }
                     }
                 }
+            } label: {
+                Text(PresentationMapping.formattedTitle(
+                    L10n.t("login.gh_cli_discover_hint", language: lang),
+                    baseFont: .body,
+                    codeFont: .body.monospaced()
+                ))
             }
 
             ForEach(Array(discoveredCliAccounts.enumerated()), id: \.offset) { _, acct in

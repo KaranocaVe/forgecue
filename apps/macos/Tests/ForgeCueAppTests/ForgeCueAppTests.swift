@@ -82,6 +82,31 @@ struct ForgeCueAppTests {
         #expect(L10n.stateLabel("waiting", language: .simplifiedChinese) == "等待审批")
         #expect(L10n.reviewStateLabel("approved", language: .simplifiedChinese) == "已批准")
         #expect(L10n.reviewStateLabel("commented", language: .simplifiedChinese) == "已评论")
+
+        // Verify Sign Out alert avoids double @@ and strips protocol scheme cleanly
+        let signOutEn = L10n.f("alert.sign_out.message", language: .english, "@KaranocaVe", PresentationMapping.displayHost("https://gitlab.example.com"))
+        #expect(signOutEn.contains("Remove @KaranocaVe (gitlab.example.com)"))
+        #expect(!signOutEn.contains("@@"))
+        let signOutFeedZh = L10n.f("alert.sign_out.message", language: .simplifiedChinese, "Rust Blog", PresentationMapping.displayHost("https://blog.rust-lang.org/feed.xml"))
+        #expect(signOutFeedZh.contains("将移除 Rust Blog（blog.rust-lang.org/feed.xml）"))
+
+        // Verify issueFields labels/values, server_url, and no_accounts localize in both languages
+        #expect(L10n.t("login.server_url", language: .english) == "Server URL")
+        #expect(L10n.t("login.server_url", language: .simplifiedChinese) == "服务器地址")
+        #expect(L10n.t("status.no_accounts", language: .english) == "No accounts")
+        #expect(L10n.t("status.no_accounts", language: .simplifiedChinese) == "暂无账户")
+        #expect(L10n.issueFieldLabel("Level", language: .simplifiedChinese) == "级别")
+        #expect(L10n.issueFieldLabel("Events", language: .simplifiedChinese) == "事件数")
+        #expect(L10n.issueFieldLabel("Users", language: .simplifiedChinese) == "影响用户")
+        #expect(L10n.issueFieldLabel("Priority", language: .simplifiedChinese) == "优先级")
+        #expect(L10n.issueFieldLabel("Channel", language: .simplifiedChinese) == "频道")
+        #expect(L10n.issueFieldLabel("Category", language: .simplifiedChinese) == "分类")
+        #expect(L10n.issueFieldLabel("Target Branch", language: .simplifiedChinese) == "目标分支")
+        #expect(L10n.issueFieldValue(name: "Level", value: "fatal", language: .simplifiedChinese) == "致命")
+        #expect(L10n.issueFieldValue(name: "Level", value: "error", language: .simplifiedChinese) == "错误")
+        #expect(L10n.issueFieldValue(name: "Level", value: "warning", language: .simplifiedChinese) == "警告")
+        #expect(L10n.issueFieldValue(name: "Level", value: "fatal", language: .english) == "Fatal")
+        #expect(L10n.issueFieldLabel("Custom Field", language: .simplifiedChinese) == "Custom Field")
     }
 
     @Test("Menu bar presentation follows Offline > Error > Unread > Idle priority with accessibility copy")

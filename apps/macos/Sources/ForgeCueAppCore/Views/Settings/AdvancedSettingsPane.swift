@@ -89,15 +89,18 @@ public struct AdvancedSettingsPane: View {
 
                     Spacer()
 
-                    Button(L10n.t("settings.full_reset", language: lang), role: .destructive) {
+                    Button(role: .destructive) {
                         confirmFullReset = true
+                    } label: {
+                        Text(L10n.t("settings.full_reset", language: lang))
+                            .foregroundStyle(.red)
                     }
                 }
             }
         }
         .formStyle(.grouped)
         .frame(width: 560)
-        .frame(minHeight: 460, idealHeight: 500)
+        .frame(minHeight: 380, idealHeight: 420)
         .alert(L10n.t("alert.full_reset.title", language: lang), isPresented: $confirmFullReset) {
             Button(L10n.t("action.cancel", language: lang), role: .cancel) {}
             Button(L10n.t("alert.full_reset.confirm", language: lang), role: .destructive) {

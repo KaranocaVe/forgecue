@@ -219,6 +219,36 @@ public enum L10n {
         return val == key ? t("issue_status.other", language: language) : val
     }
 
+    public static func issueFieldLabel(_ name: String, language: AppLanguage) -> String {
+        let normalized = name
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: " ", with: "_")
+        let key = "detail.field.\(normalized)"
+        let val = t(key, language: language)
+        return val == key ? name : val
+    }
+
+    public static func issueFieldValue(name: String, value: String, language: AppLanguage) -> String {
+        let fieldKey = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let valKey = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if fieldKey == "level" || fieldKey == "severity" {
+            let key = "detail.severity.\(valKey)"
+            let localized = t(key, language: language)
+            if localized != key {
+                return localized
+            }
+        }
+        if fieldKey == "priority" {
+            let key = "urgency.\(valKey)"
+            let localized = t(key, language: language)
+            if localized != key {
+                return localized
+            }
+        }
+        return value
+    }
+
     public static func userTypeLabel(_ kind: String, language: AppLanguage) -> String {
         let key = "user_type.\(kind.lowercased())"
         let val = t(key, language: language)
