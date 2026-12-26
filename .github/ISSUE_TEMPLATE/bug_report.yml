@@ -1,5 +1,5 @@
 name: Bug Report
-description: Report a defect in ForgeCue Core, CLI, Forge adapters, FFI bindings, or macOS app.
+description: Report a defect in ForgeCue Core, CLI, source adapters, FFI/C ABI bindings, or native desktop apps (macOS, Windows 11, Linux GNOME, Linux KDE Plasma 6).
 labels: ["bug", "triage"]
 body:
   - type: markdown
@@ -18,7 +18,11 @@ body:
         - Standalone CLI (`forgecue-cli`)
         - Source Adapter (GitHub / GitLab / Sentry / Linear / Feed / etc.)
         - Swift FFI Bindings (`forgecue-ffi`)
+        - C99 ABI Bindings (`forgecue-cabi`)
         - Native macOS App (`apps/macos`)
+        - Native Windows 11 App (`apps/windows`)
+        - Native Linux GNOME App (`apps/linux-gnome`)
+        - Native Linux KDE Plasma 6 App (`apps/linux-kde`)
         - Build / CI / Packaging
     validations:
       required: true
@@ -27,7 +31,7 @@ body:
     id: version
     attributes:
       label: ForgeCue Version or Commit SHA
-      placeholder: "e.g., 0.4.2 or commit SHA"
+      placeholder: "e.g., 0.5.0 or commit SHA"
     validations:
       required: true
 
@@ -38,8 +42,10 @@ body:
       options:
         - macOS 26+
         - macOS 15
-        - Linux
-        - Windows
+        - Windows 11
+        - Linux (GNOME)
+        - Linux (KDE Plasma 6)
+        - Linux (Other / Headless)
     validations:
       required: true
 
@@ -48,7 +54,7 @@ body:
     attributes:
       label: CPU Architecture
       options:
-        - Apple Silicon (arm64 / aarch64)
+        - arm64 / aarch64 (Apple Silicon / Windows ARM64 / Linux ARM64)
         - x86_64 / Intel / AMD64
         - Other
     validations:

@@ -6,8 +6,8 @@ ForgeCue embeds the Rust Core directly inside every native desktop frontend with
 | --- | --- | --- |
 | **macOS (Swift 6)** | `crates/forgecue-ffi` + `bindings/swift` | UniFFI 0.33 static `ForgeCueFFI.xcframework` (`Arc` ↔ ARC, `async/await`) |
 | **Windows 11 (.NET 8 C#)** | `crates/forgecue-cabi` (`forgecue_cabi.dll`) | C99 ABI (`0.6.0`), `[LibraryImport]`, `[UnmanagedCallersOnly]`, `System.Text.Json` |
-| **Linux KDE Plasma 6 (C++20 / Qt 6)** | `crates/forgecue-cabi` (`libforgecue_cabi.so`) | C99 ABI (`0.6.0`), `include/forgecue_cabi.h`, `CoreBridge` + `Qt::QueuedConnection` |
-| **Linux GNOME (Rust GTK 4 / Libadwaita)** | Direct `forgecue` crate | Zero FFI, `#![forbid(unsafe_code)]`, 2-thread Tokio runtime ↔ GLib main-loop bridge |
+| **Linux KDE Plasma 6 (C++20 / Qt 6.6)** | `crates/forgecue-cabi` (`libforgecue_cabi.so`) | C99 ABI (`0.6.0`), `include/forgecue_cabi.h`, `CoreBridge` + `Qt::QueuedConnection` |
+| **Linux GNOME 48 (Rust GTK 4.14 / Libadwaita 1.7)** | Direct `forgecue` crate | Zero FFI, `#![forbid(unsafe_code)]`, 2-thread Tokio runtime ↔ GLib main-loop bridge |
 
 ## Shared Design Principles
 
@@ -25,6 +25,8 @@ ForgeCue embeds the Rust Core directly inside every native desktop frontend with
   - Synchronous JSON results (`ForgeCueJsonResult`) transfer owned `char*` buffers freed via `forgecue_json_result_free`.
   - Asynchronous callbacks (`ForgeCueAsyncCallback`) receive **borrowed** `const char*` pointers valid for the callback duration so managed callers (`Marshal.PtrToStringUTF8` / `QString::fromUtf8`) can never leak async buffers.
   - Event subscriptions accept `on_event`, `on_progress`, `on_resync`, and `on_drop(user_data)`, which runs strictly once after all in-flight observer callbacks drain (allowing deterministic `GCHandle.Free()` in C# and `std::shared_ptr` cleanup in C++20).
+
+- **Runtime library staging:** Windows 11 self-contained bundles co-locate `forgecue_cabi.dll` alongside `ForgeCue.exe`; Linux KDE Plasma 6 release tarballs bundle `lib/libforgecue_cabi.so` resolved via `$ORIGIN/../lib` `RUNPATH` (verified with `readelf -d` and `ldd` in release CI).
 
 ## UniFFI (`crates/forgecue-ffi`, Contract `0.6.0`)
 

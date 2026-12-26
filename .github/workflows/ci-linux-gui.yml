@@ -62,7 +62,7 @@ jobs:
         run: |
           dnf -y install --setopt=install_weak_deps=False \
             git curl ca-certificates pkgconf-pkg-config gcc gcc-c++ cmake ninja-build mold \
-            desktop-file-utils \
+            desktop-file-utils appstream binutils \
             qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qttools-devel qt6-qtsvg-devel \
             extra-cmake-modules \
             kf6-kirigami-devel kf6-kirigami-addons-devel \
@@ -76,19 +76,32 @@ jobs:
             | sh -s -- -y --default-toolchain stable --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-      - name: Verify desktop metadata
-        run: desktop-file-validate apps/linux-kde/data/org.forgecue.kde.desktop
+      - name: Verify desktop & AppStream metadata
+        run: |
+          desktop-file-validate apps/linux-kde/data/org.forgecue.kde.desktop
+          appstreamcli validate --no-net apps/linux-kde/data/org.forgecue.kde.metainfo.xml
 
       - name: Build forgecue-cabi & KDE Plasma 6 app
         run: |
-          cargo build -p forgecue-cabi --release
+          cargo build -p forgecue-cabi --release --locked
           cmake -S apps/linux-kde -B build-kde -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr \
+            -DCMAKE_INSTALL_LIBDIR=lib \
             -DFORGECUE_CABI_LIB_DIR="$PWD/target/release" \
             -DFORGECUE_CABI_INCLUDE_DIR="$PWD/crates/forgecue-cabi/include"
           cmake --build build-kde
 
-      - name: Run KDE CTest suite
+      - name: Run KDE CTest suite & verify relocatable install
         run: |
           dbus-run-session -- xvfb-run -a env QT_QPA_PLATFORM=offscreen \
             ctest --test-dir build-kde --output-on-failure -V
+          DESTDIR="$PWD/stage-kde" cmake --install build-kde
+          readelf -d stage-kde/usr/bin/forgecue-kde | grep -E 'RUNPATH|RPATH'
+          test -f stage-kde/usr/lib/libforgecue_cabi.so
+          LDD_OUT="$(ldd stage-kde/usr/bin/forgecue-kde)"
+          if grep -q 'not found' <<< "$LDD_OUT"; then
+            echo "ERROR: unresolved library in staged forgecue-kde" >&2
+            printf '%s\n' "$LDD_OUT"
+            exit 1
+          fi

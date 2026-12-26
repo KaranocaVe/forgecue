@@ -48,8 +48,8 @@ forgecue-ffi       forgecue-cabi           │            forgecue-cabi
 | `forgecue-models` | Internal (re-exported via SDK) | Pure, zero-IO domain models, errors, config schema, filtering, searching, sorting, and grouping. |
 | `apps/macos/` | **Native Frontend** | Pure Swift 6 / SwiftUI + minimal AppKit/Carbon menu bar & 3-column inbox app (macOS 15+, Liquid Glass on macOS 26+). |
 | `apps/windows/` | **Native Frontend** | .NET 8 C# + WinUI 3 (Windows App SDK 1.8) + Fluent 2 (`MicaBackdrop`, `DesktopAcrylicBackdrop` tray flyout, CommunityToolkit `SettingsCard`) for `win-arm64` & `win-x64`. |
-| `apps/linux-gnome/` | **Native Frontend** | Standalone Rust GTK 4 + Libadwaita (`io.forgecue.Gnome`) linking directly against `forgecue` with zero FFI and `#![forbid(unsafe_code)]`. |
-| `apps/linux-kde/` | **Native Frontend** | C++20 + Qt 6 + QML + Kirigami 6 + Kirigami Addons + Breeze (`org.forgecue.kde`) consuming `forgecue-cabi` via `CoreBridge` and reactive `QAbstractListModel`s. |
+| `apps/linux-gnome/` | **Native Frontend** | Standalone Rust GTK 4.14 + Libadwaita 1.7 (`io.forgecue.Gnome`) linking directly against `forgecue` with zero FFI and `#![forbid(unsafe_code)]`. |
+| `apps/linux-kde/` | **Native Frontend** | C++20 + Qt 6.6 + QML + Kirigami 6 + Kirigami Addons + Breeze (`org.forgecue.kde`) consuming `forgecue-cabi` via `CoreBridge` and reactive `QAbstractListModel`s. |
 
 ## Strict Layering Invariants
 

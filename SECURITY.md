@@ -10,7 +10,7 @@ ForgeCue is currently in pre-1.0 (`0.x`) active development:
 
 | Version | Supported |
 | --- | --- |
-| `0.4.x` / `main` | Yes |
+| `0.5.x` / `main` | Yes |
 
 ## Reporting a Vulnerability
 
@@ -22,7 +22,7 @@ ForgeCue is currently in pre-1.0 (`0.x`) active development:
 
 To help us reproduce and remediate quickly, please include:
 
-- Affected component (`forgecue` Core/SDK, specific Forge adapter, `forgecue-cli`, `forgecue-ffi`, or `apps/macos`)
+- Affected component (`forgecue` Core/SDK, specific source adapter, `forgecue-cli`, `forgecue-ffi`, `forgecue-cabi`, `apps/macos`, `apps/windows`, `apps/linux-gnome`, or `apps/linux-kde`)
 - ForgeCue version / commit SHA, operating system, and architecture
 - Clear reproduction steps or proof-of-concept
 - Potential impact (e.g., credential leakage, SSRF/origin bypass, cross-account isolation breach, TLS bypass)

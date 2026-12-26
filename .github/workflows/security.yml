@@ -31,6 +31,9 @@ jobs:
       - name: Audit Cargo.lock against RustSec (cargo-audit)
         run: cargo audit
 
+      - name: Audit Linux GNOME Cargo.lock against RustSec (cargo-audit)
+        run: cargo audit --file apps/linux-gnome/Cargo.lock
+
   dependency-review:
     name: GitHub Dependency Review
     if: github.event_name == 'pull_request'

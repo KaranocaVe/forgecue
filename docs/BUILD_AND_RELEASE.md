@@ -32,24 +32,30 @@ MACOSX_DEPLOYMENT_TARGET=15.0 ./scripts/generate-swift-bindings.sh
 ./scripts/build-macos.sh
 ```
 
-### Native Linux GNOME Application (`apps/linux-gnome/`)
-Requires GTK 4.14+, Libadwaita 1.5+, and Rust 1.89+ (verified on Fedora 42 in CI):
+### Native Linux GNOME 48 Application (`apps/linux-gnome/`)
+Requires GTK 4.14+, Libadwaita 1.7+, and Rust 1.89+ (verified on Fedora 42 in CI):
 ```bash
+desktop-file-validate apps/linux-gnome/data/io.forgecue.Gnome.desktop
+appstreamcli validate --no-net apps/linux-gnome/data/io.forgecue.Gnome.metainfo.xml
 cargo test --manifest-path apps/linux-gnome/Cargo.toml
-cargo build --manifest-path apps/linux-gnome/Cargo.toml --release
+cargo build --manifest-path apps/linux-gnome/Cargo.toml --release --locked
 # Output: apps/linux-gnome/target/release/forgecue-gnome
 ```
 
 ### Native Linux KDE Plasma 6 Application (`apps/linux-kde/`)
-Requires Qt 6, Extra CMake Modules, KF6 (`Kirigami`, `KirigamiAddons`, `StatusNotifierItem`, `Notifications`, `ColorScheme`, `IconThemes`, `I18n`, `CoreAddons`, `Config`, `WindowSystem`), and Breeze (`qqc2-desktop-style`, verified on Fedora 42 in CI):
+Requires Qt 6.6+, Extra CMake Modules, KF6 (`Kirigami`, `KirigamiAddons`, `StatusNotifierItem`, `Notifications`, `ColorScheme`, `IconThemes`, `I18n`, `CoreAddons`, `Config`, `WindowSystem`), and Breeze (`qqc2-desktop-style`, verified on Fedora 42 in CI):
 ```bash
-cargo build -p forgecue-cabi --release
+desktop-file-validate apps/linux-kde/data/org.forgecue.kde.desktop
+appstreamcli validate --no-net apps/linux-kde/data/org.forgecue.kde.metainfo.xml
+cargo build -p forgecue-cabi --release --locked
 cmake -S apps/linux-kde -B build-kde -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX=/usr \
+  -DCMAKE_INSTALL_LIBDIR=lib \
   -DFORGECUE_CABI_LIB_DIR="$PWD/target/release" \
   -DFORGECUE_CABI_INCLUDE_DIR="$PWD/crates/forgecue-cabi/include"
 cmake --build build-kde
-ctest --test-dir build-kde --output-on-failure
+QT_QPA_PLATFORM=offscreen ctest --test-dir build-kde --output-on-failure
 ```
 
 ### Native Windows 11 Application (`apps/windows/`)
@@ -67,17 +73,21 @@ dotnet publish apps/windows/ForgeCue.App/ForgeCue.App.csproj -c Release -p:Platf
 
 ## Versioning Policy
 
-- **Workspace crates, CLI, and desktop apps** share unified `0.x` SemVer (`0.4.2`) while remaining structurally decoupled for independent versioning when needed.
+- **Workspace crates, CLI, and desktop apps** share unified `0.x` SemVer (`0.5.0`) while remaining structurally decoupled for independent versioning when needed.
 - **FFI & C ABI Contracts** are tracked explicitly via `ffi_contract_version()` and `forgecue_cabi_contract_version()` (`0.6.0`). Binary ABI compatibility is not promised across `0.x` minor bumps.
 
 ## Release Automation & Signing Requirements
 
-GitHub Actions (`.github/workflows/release.yml`) triggers on `v*` Git tags and produces:
-- macOS Universal `.app` archive & `.dmg`
-- CLI binaries for macOS (arm64/x86_64), Linux (x86_64), and Windows (x86_64)
-- `SHA256SUMS.txt` checksums and Cargo dependency inventory (`cargo-metadata-sbom.json`)
+GitHub Actions (`.github/workflows/release.yml`) triggers on `v*.*.*` Git tags and produces:
+- **macOS Universal App:** `ForgeCue-<ver>-macos.dmg` and `ForgeCue-<ver>-macos-universal.app.zip` (filenames preserved for `KaranocaVe/homebrew-forgecue`)
+- **Windows 11 Native App (self-contained .NET 8 / WinUI 3):** `ForgeCue-<ver>-windows-x64.zip` and `ForgeCue-<ver>-windows-arm64.zip`
+- **Linux GNOME 48 Native App (`x86_64`, Fedora 42 build):** `forgecue-gnome-<ver>-linux-x86_64.tar.gz` (validated desktop/AppStream files, stripped binary, icon, `LICENSE`, `THIRD_PARTY_NOTICES.md`)
+- **Linux KDE Plasma 6 Native App (`x86_64`, Fedora 42 build):** `forgecue-kde-<ver>-linux-x86_64.tar.gz` (validated desktop/AppStream files, stripped binary + bundled `lib/libforgecue_cabi.so` with verified `$ORIGIN/../lib` `RUNPATH` and `ldd` check, `forgecue.notifyrc`, icon, `LICENSE`, `THIRD_PARTY_NOTICES.md`)
+- **Standalone CLI Binaries (6 targets):** macOS (`aarch64`, `x86_64`), Linux (`x86_64`, `aarch64`), and Windows (`x86_64`, `aarch64`)
+- **Verification & Provenance:** `SHA256SUMS.txt`, dual Cargo dependency inventories (`cargo-metadata-sbom.json` and `cargo-metadata-gnome-sbom.json`), and GitHub build provenance attestation (`actions/attest-build-provenance@v2`)
 
 Optional production signing & publishing steps run **only** when their corresponding GitHub Secrets exist (never faked):
 - **Developer ID Signing & Apple Notarization:** requires `APPLE_CODESIGN_IDENTITY`, `APPLE_DEVELOPER_CERT_P12`, `APPLE_DEVELOPER_CERT_PASSWORD`, `APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER_ID`, and `APPLE_NOTARY_KEY_P8`.
+- **Automated Homebrew Tap Dispatch:** when `HOMEBREW_TAP_TOKEN` is configured, triggers `update-forgecue.yml` in `KaranocaVe/homebrew-forgecue` with the released tag (non-fatal if absent or transiently unreachable).
 - **Sparkle 2 Appcast:** requires `SPARKLE_EDDSA_PRIVATE_KEY` and configured `SUFeedURL` / `SUPublicEDKey`.
 - **crates.io Publishing:** requires explicit `CARGO_REGISTRY_TOKEN` and maintainer approval.

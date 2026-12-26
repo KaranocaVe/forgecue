@@ -74,6 +74,18 @@ ForgeCue 不是 Electron 或 WebView 客户端。它将全部 Forge 适配、并
 - **完整筛选、分组、搜索与操作** — 支持全部 8 维可移植筛选条件及多源分面（`source:`、`urgency:`、`InboxCategory`）、广义分组（仓库/日期/账户/源类别/紧急度）、跨源规范 URL 去重、分账户投递策略、单条/仓库/全局已读与完成、显式远程 Resolve、单条取消订阅与分享链接解析。
 - **独立 Rust SDK（`forgecue`）与 CLI（`forgecue-cli`）** — 支持细粒度 Cargo Feature Flags（支持 `--no-default-features` 无头裁剪）、下游零额外依赖重导出、多实例隔离、命令+状态快照+有界事件流与进度流订阅、严格 JSON Schema 校验以及 Gitify 非敏感配置安全导入。
 - **原生 macOS 客户端（`apps/macos/`）** — 纯 Swift 6 / SwiftUI 架构（`MenuBarExtra`、三栏 `Window` 与原生 `Settings` 场景），辅以最小 AppKit/Carbon 系统桥接；在 macOS 26+ 原生启用 Liquid Glass 并优雅降级至 macOS 15 系统材质；集成 `UserNotifications`、`SMAppService` 开机启动、Carbon 全局快捷键、`NWPathMonitor`、休眠/唤醒恢复、无障碍适配与英文/简体中文双语支持。
+- **原生 Windows 11 客户端（`apps/windows/`）** — 基于 .NET 8 C# + WinUI 3（Windows App SDK 1.8）与 Fluent 2（支持 `x64` 与 `arm64`），通过 `forgecue-cabi` 直连核心；提供 Outlook 风格双层卡片工作区与 `MicaBackdrop`、统一阅读文档详情视图、15 款 Fluent 矢量 `PathIcon` 平台图标、4 卡片可视化主题选择器、`DesktopAcrylicBackdrop` 系统托盘浮窗、原生 Windows Toast 通知、电源/网络恢复及 `en-US` / `zh-CN` 双语支持。
+- **原生 Linux GNOME 48 客户端（`apps/linux-gnome/`）** — 基于 Rust GTK 4.14 + Libadwaita 1.7（`io.forgecue.Gnome`），直接进程内链接 `forgecue` 公共 Rust SDK，零 FFI 且强制 `#![forbid(unsafe_code)]`；提供自适应三栏布局、侧边栏层级账户树、开放式无边框阅读器、15 款符号化 SVG 平台图标、3 卡片风格选择器、原生 `GNotification` 与休眠/唤醒恢复，以及中英文双语支持。
+- **原生 Linux KDE Plasma 6 客户端（`apps/linux-kde/`）** — 基于 C++20 + Qt 6.6 + QML + Kirigami 6 + Breeze（`org.forgecue.kde`），经由 `forgecue-cabi` 驱动；提供可拖拽 `SplitView` 三栏布局、统一 `View` 详情阅读器、Dolphin 风格 `StatusBar` 与斑马纹紧凑多选列表、15 款单色 Breeze 平台 SVG、Plasma 6 可视化主题选择器、`KStatusNotifierItem` 托盘与 `KNotification` 系统通知，以及中英文双语支持。
+
+## 支持平台
+
+| 组件 | macOS（`arm64` / `x86_64`） | Windows 11（`arm64` / `x64`） | Linux（`x86_64` / `aarch64`） |
+| --- | --- | --- | --- |
+| Rust Core 与公共 SDK（`forgecue`） | 已验证（CI + 本地） | 已验证（CI `windows-latest` 与 `windows-11-arm`） | 已验证（CI `ubuntu-latest` + `fedora:42`） |
+| 独立 CLI（`forgecue`） | 发行包（`aarch64`、`x86_64`） | 发行包（`x86_64`、`aarch64`） | 发行包（`x86_64`、`aarch64`） |
+| 语言绑定层 | UniFFI 0.33（`ForgeCueFFI.xcframework`，`0.6.0`） | C99 ABI（`forgecue_cabi.dll`，`0.6.0`） | 直连 Rust SDK（GNOME）与 C99 ABI `libforgecue_cabi.so`（KDE，`0.6.0`） |
+| 原生桌面客户端 | **macOS 15+ SwiftUI / Liquid Glass**（Universal `.dmg` / `.app.zip`） | **WinUI 3 / Fluent 2**（自包含 `x64` / `arm64` `.zip`） | **GNOME 48 GTK 4 / Libadwaita 与 KDE Plasma 6 Kirigami 6**（`x86_64` `.tar.gz`） |
 
 ## 快速开始
 
@@ -91,7 +103,17 @@ brew install forgecue-cli
 
 *（当前发行包采用 ad-hoc 签名；若首次打开出现 macOS Gatekeeper 提示，执行 `xattr -dr com.apple.quarantine /Applications/ForgeCue.app` 或右键 → 打开即可。）*
 
-### 从源码构建并运行 CLI（无需安装 Xcode）
+### 下载预构建发行包（全平台）
+
+所有预构建产物、`SHA256SUMS.txt`、Cargo 依赖 SBOM 及 GitHub 构建溯源证明均发布于 [GitHub Releases](https://github.com/KaranocaVe/forgecue/releases)：
+
+- **macOS（`arm64` + `x86_64` 通用包）**：`ForgeCue-<ver>-macos.dmg` 与 `ForgeCue-<ver>-macos-universal.app.zip`。
+- **Windows 11（`x64` 与 `arm64`，自包含 WinUI 3）**：`ForgeCue-<ver>-windows-x64.zip` 与 `ForgeCue-<ver>-windows-arm64.zip`，解压后直接运行 `ForgeCue.exe`（无需预装 .NET 或 Windows App SDK；当前为未签名便携包，若首次运行出现 SmartScreen 提示，点击「更多信息 → 仍要运行」即可）。
+- **Linux GNOME 48（`x86_64`，GTK 4 / Libadwaita）**：`forgecue-gnome-<ver>-linux-x86_64.tar.gz`，需系统提供 GTK 4.14+ 与 Libadwaita 1.7+（如 Fedora 42+、Ubuntu 25.04+、Arch Linux），解压后运行 `bin/forgecue-gnome`。
+- **Linux KDE Plasma 6（`x86_64`，Qt 6 / Kirigami 6 / Breeze）**：`forgecue-kde-<ver>-linux-x86_64.tar.gz`，需系统提供 Qt 6.6+、KDE Frameworks 6（Kirigami 6、Kirigami Addons、StatusNotifierItem、Notifications）与 Breeze（`qqc2-desktop-style`），内置 `lib/libforgecue_cabi.so`（`$ORIGIN/../lib`），解压后运行 `bin/forgecue-kde`。
+- **独立 CLI（6 架构目标）**：macOS（`aarch64`、`x86_64`）、Linux（`x86_64`、`aarch64`）、Windows（`x86_64`、`aarch64`）。
+
+### 从源码构建并运行 CLI（无需安装 GUI SDK）
 
 ```bash
 cargo build --release -p forgecue-cli
@@ -105,8 +127,9 @@ cargo build --release -p forgecue-cli
 ./target/release/forgecue notifications list --unread-only
 ```
 
-### 构建原生 macOS 应用
+### 从源码构建四大原生桌面应用
 
+**macOS（SwiftUI / Liquid Glass）：**
 ```bash
 # 构建 Rust FFI XCFramework、Swift 应用及本地签名 dist/ForgeCue.app
 ./scripts/build-macos.sh
@@ -116,6 +139,34 @@ FORGECUE_UNIVERSAL=1 FORGECUE_CREATE_DMG=1 ./scripts/build-macos.sh
 
 open dist/ForgeCue.app
 ```
+
+**Windows 11（WinUI 3 / Fluent 2；若为 x64 请替换为 `x86_64-pc-windows-msvc` / `x64` / `win-x64`）：**
+```powershell
+cargo build --release -p forgecue-cabi --target aarch64-pc-windows-msvc
+New-Item -ItemType Directory -Force apps/windows/native/win-arm64 | Out-Null
+Copy-Item target/aarch64-pc-windows-msvc/release/forgecue_cabi.dll apps/windows/native/win-arm64/
+
+dotnet publish apps/windows/ForgeCue.App/ForgeCue.App.csproj -c Release -p:Platform=ARM64 -r win-arm64 `
+  -p:SelfContained=true -p:WindowsAppSDKSelfContained=true -o dist/ForgeCue-win-arm64
+```
+
+**Linux GNOME 48（GTK 4 / Libadwaita）：**
+```bash
+cargo build --manifest-path apps/linux-gnome/Cargo.toml --release
+./apps/linux-gnome/target/release/forgecue-gnome
+```
+
+**Linux KDE Plasma 6（Qt 6 / Kirigami 6 / Breeze）：**
+```bash
+cargo build --release -p forgecue-cabi
+cmake -S apps/linux-kde -B build-kde -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DFORGECUE_CABI_LIB_DIR="$PWD/target/release" \
+  -DFORGECUE_CABI_INCLUDE_DIR="$PWD/crates/forgecue-cabi/include"
+cmake --build build-kde
+./build-kde/bin/forgecue-kde
+```
+
+完整构建、测试与打包说明请参阅 [docs/BUILD_AND_RELEASE.md](docs/BUILD_AND_RELEASE.md)。
 
 ## 实测性能与对比
 
@@ -134,12 +185,12 @@ open dist/ForgeCue.app
 
 ## 路线图
 
-- **当前阶段（`0.4.x`）**：覆盖 15 类内置通知源与开放自定义适配器的跨平台 Rust Core、公共 Rust SDK、独立 CLI、Swift UniFFI 绑定与 C99 ABI（`0.6.0`），以及四大原生桌面客户端——macOS（SwiftUI + Liquid Glass）、Windows 11（Fluent 2 + WinUI 3，`win-arm64`/`win-x64`）、Linux GNOME（GTK 4 + Libadwaita，零 FFI）与 Linux KDE Plasma 6（Qt 6 + Kirigami 6 + Breeze）。
-- **规划中**：Windows MSIX/winget 与 Linux Flatpak/AppImage 分发、更多 Forge 适配器、签名公证发行版与 crates.io 分发、Sparkle 2 自动更新源。
-- **潜在方向**：iOS / Android 原生客户端、终端 TUI、可选后台守护进程与第三方集成。
+- **当前阶段（`0.5.x`）**：覆盖 15 类内置通知源与开放自定义适配器的跨平台 Rust Core、公共 Rust SDK、6 架构独立 CLI、Swift UniFFI 绑定与无 panic C99 ABI（`0.6.0`），以及四大原生桌面客户端——macOS（SwiftUI + Liquid Glass）、Windows 11（Fluent 2 + WinUI 3，`x64`/`arm64`）、Linux GNOME 48（GTK 4 + Libadwaita，零 FFI）与 Linux KDE Plasma 6（Qt 6 + Kirigami 6 + Breeze）——并配备全平台 GitHub Releases 自动化打包。
+- **规划中**：Windows MSIX/winget 与 Linux Flatpak/AppImage/发行版包分发、更多源适配器（Azure DevOps、SourceHut 等）、macOS 公证与 Windows Authenticode 签名发行版、crates.io 分发与 Sparkle 2 自动更新源。
+- **潜在方向**：iOS / Android 原生客户端、终端 TUI、可选后台守护进程与第三方编辑器/启动器集成。
 
 ## 许可证与上游致谢
 
 ForgeCue 采用 [MIT 许可证](LICENSE)。
 
-本项目的功能覆盖研究参考了 **[Gitify](https://github.com/gitify-app/gitify)**（MIT License，Copyright © 2015–2024 Emmanouil Konstantinidis）。ForgeCue 为独立使用 Rust 与 Swift 编写的开源项目，并非 Gitify 官方项目。完整第三方版权声明请参阅 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+本项目的功能覆盖研究参考了 **[Gitify](https://github.com/gitify-app/gitify)**（MIT License，Copyright © 2015–2024 Emmanouil Konstantinidis）。ForgeCue 为独立使用 Rust、Swift、C# 与 C++/QML 编写的开源项目，并非 Gitify 官方项目。完整第三方版权声明请参阅 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
