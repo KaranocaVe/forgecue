@@ -283,7 +283,7 @@ pub fn auth_method_label(method: AuthMethod) -> &'static str {
 
 /// Localized display label for a `ForgeKind`, translating generic descriptors while preserving
 /// brand names.
-pub fn forge_label<'a>(forge: &'a ForgeKind) -> &'a str {
+pub fn forge_label(forge: &ForgeKind) -> &str {
     match forge {
         ForgeKind::Feed => tr("Atom / RSS Feed", "Atom / RSS 订阅源"),
         _ => forge.display_name(),
@@ -291,7 +291,7 @@ pub fn forge_label<'a>(forge: &'a ForgeKind) -> &'a str {
 }
 
 /// Localized display label for a `PlatformKind`, translating generic deployment descriptors.
-pub fn platform_label<'a>(platform: &'a PlatformKind) -> &'a str {
+pub fn platform_label(platform: &PlatformKind) -> &str {
     match platform {
         PlatformKind::GitHubEnterpriseCloudDataResidency => tr(
             "GitHub Enterprise Cloud with Data Residency",

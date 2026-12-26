@@ -17,7 +17,7 @@ public sealed partial class SettingsPage : Page
 {
     private AppStateController? _controller;
     private bool _loading;
-    private DispatcherQueueTimer? _volumeDebounceTimer;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _volumeDebounceTimer;
     private byte? _pendingVolume;
     private string? _lastAppliedLanguage;
     private string? _lastAccountsSignature;
