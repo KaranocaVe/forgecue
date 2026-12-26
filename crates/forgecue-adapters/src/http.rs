@@ -168,56 +168,87 @@ impl ForgeHttpClient {
 
     /// Construct a hardened HTTP client from an explicit [`HttpClientConfig`].
     pub fn with_config(config: &HttpClientConfig) -> Result<Self, CoreError> {
-        let redirect_policy = redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= MAX_REDIRECTS {
-                return attempt.error("too many HTTP redirects");
-            }
-            if !attempt.url().username().is_empty() || attempt.url().password().is_some() {
-                return attempt.error("blocked redirect with embedded credentials");
-            }
-            if let Some(prev) = attempt.previous().last() {
-                let same_origin = prev.scheme() == attempt.url().scheme()
-                    && prev.host_str().map(str::to_ascii_lowercase)
-                        == attempt.url().host_str().map(str::to_ascii_lowercase)
-                    && prev.port_or_known_default() == attempt.url().port_or_known_default();
-                if !same_origin {
-                    return attempt.error("blocked cross-origin HTTP redirect");
-                }
-            }
-            attempt.follow()
-        });
-
         let mut default_headers = HeaderMap::new();
         let ua = HeaderValue::from_str(&config.user_agent)
             .map_err(|e| CoreError::validation(format!("invalid User-Agent header: {e}")))?;
         default_headers.insert(USER_AGENT, ua);
 
-        let mut builder = Client::builder()
-            .default_headers(default_headers)
-            .connect_timeout(config.connect_timeout)
-            .timeout(config.timeout)
-            .redirect(redirect_policy)
-            .pool_idle_timeout(Duration::from_secs(60));
+        let proxy = match &config.proxy_url {
+            Some(proxy_raw) => Some(
+                reqwest::Proxy::all(proxy_raw)
+                    .map_err(|_| CoreError::validation("invalid HTTP proxy URL"))?,
+            ),
+            None => None,
+        };
 
-        if let Some(proxy_raw) = &config.proxy_url {
-            let proxy = reqwest::Proxy::all(proxy_raw)
-                .map_err(|_| CoreError::validation("invalid HTTP proxy URL"))?;
-            builder = builder.proxy(proxy);
-        }
-
+        let mut extra_certs = Vec::with_capacity(config.extra_root_certs_pem.len());
         for pem in &config.extra_root_certs_pem {
             let cert = reqwest::Certificate::from_pem(pem).map_err(|e| {
                 CoreError::validation(format!("invalid PEM root CA certificate: {e}"))
             })?;
-            builder = builder.add_root_certificate(cert);
+            extra_certs.push(cert);
         }
 
-        let client = builder.build().map_err(|e| {
-            CoreError::new(
-                ErrorKind::Network,
-                format!("failed to build HTTP client: {e}"),
-            )
-        })?;
+        let build_client = |certs_only: bool| -> Result<Client, reqwest::Error> {
+            let redirect_policy = redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() >= MAX_REDIRECTS {
+                    return attempt.error("too many HTTP redirects");
+                }
+                if !attempt.url().username().is_empty() || attempt.url().password().is_some() {
+                    return attempt.error("blocked redirect with embedded credentials");
+                }
+                if let Some(prev) = attempt.previous().last() {
+                    let same_origin = prev.scheme() == attempt.url().scheme()
+                        && prev.host_str().map(str::to_ascii_lowercase)
+                            == attempt.url().host_str().map(str::to_ascii_lowercase)
+                        && prev.port_or_known_default() == attempt.url().port_or_known_default();
+                    if !same_origin {
+                        return attempt.error("blocked cross-origin HTTP redirect");
+                    }
+                }
+                attempt.follow()
+            });
+
+            let mut builder = Client::builder()
+                .default_headers(default_headers.clone())
+                .connect_timeout(config.connect_timeout)
+                .timeout(config.timeout)
+                .redirect(redirect_policy)
+                .pool_idle_timeout(Duration::from_secs(60));
+
+            if let Some(ref p) = proxy {
+                builder = builder.proxy(p.clone());
+            }
+
+            if certs_only {
+                builder = builder.tls_certs_only(extra_certs.clone());
+            } else if !extra_certs.is_empty() {
+                builder = builder.tls_certs_merge(extra_certs.clone());
+            }
+
+            builder.build()
+        };
+
+        // Prefer the OS trust store (honoring enterprise/system CAs). If the host has no
+        // system CA bundle (e.g. a minimal Linux container without `ca-certificates`), fall
+        // back to explicit-only roots so offline commands and custom-CA setups still work
+        // without ever disabling TLS certificate verification.
+        let client = match build_client(false) {
+            Ok(client) => client,
+            Err(primary_err) => {
+                tracing::warn!(
+                    error = %primary_err,
+                    extra_certs = extra_certs.len(),
+                    "OS root certificate store unavailable; falling back to explicit TLS root store (install ca-certificates for HTTPS requests)"
+                );
+                build_client(true).map_err(|_| {
+                    CoreError::new(
+                        ErrorKind::Network,
+                        format!("failed to build HTTP client: {primary_err}"),
+                    )
+                })?
+            }
+        };
 
         Ok(Self {
             client,
