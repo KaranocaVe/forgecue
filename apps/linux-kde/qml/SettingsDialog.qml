@@ -243,22 +243,46 @@ Settings.ConfigurationView {
                         }
 
                         QQC2.ComboBox {
-                            Layout.preferredWidth: 200
-                            model: [I18n.strings.systemDefault, "English (en)", "简体中文 (zh-Hans)"]
+                            Layout.preferredWidth: 220
+                            readonly property var supportedList: I18n.supportedLanguages || []
+                            model: {
+                                let items = [I18n.strings.systemDefault]
+                                for (let i = 0; i < supportedList.length; ++i) {
+                                    const lang = supportedList[i]
+                                    items.push(lang.nativeName + " (" + lang.code + ")")
+                                }
+                                return items
+                            }
                             currentIndex: {
-                                const l = (Core.config.ui && Core.config.ui.language) ? Core.config.ui.language : ""
-                                if (l === "en") return 1
-                                if (l === "zh-Hans") return 2
+                                if (I18n.language.length === 0) {
+                                    return 0
+                                }
+                                const l = (Core.config.ui && Core.config.ui.language)
+                                    ? String(Core.config.ui.language).trim()
+                                    : ""
+                                if (l.length === 0 || l.toLowerCase() === "system") {
+                                    return 0
+                                }
+                                for (let i = 0; i < supportedList.length; ++i) {
+                                    if (supportedList[i].code === l) {
+                                        return i + 1
+                                    }
+                                }
                                 return 0
                             }
                             onActivated: (idx) => {
                                 let cfg = configView.cloneConfig()
                                 if (!cfg.ui) cfg.ui = {}
-                                if (idx === 1) cfg.ui.language = "en"
-                                else if (idx === 2) cfg.ui.language = "zh-Hans"
-                                else delete cfg.ui.language
-                                Core.updateConfig(cfg)
-                                I18n.language = idx === 1 ? "en" : (idx === 2 ? "zh-Hans" : "system")
+                                if (idx > 0 && idx <= supportedList.length) {
+                                    const code = supportedList[idx - 1].code
+                                    cfg.ui.language = code
+                                    Core.updateConfig(cfg)
+                                    I18n.language = code
+                                } else {
+                                    delete cfg.ui.language
+                                    Core.updateConfig(cfg)
+                                    I18n.language = "system"
+                                }
                             }
                         }
                     }

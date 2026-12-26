@@ -1,0 +1,2163 @@
+# Brazilian Portuguese translations for ForgeCue KDE Plasma 6.
+# Copyright (C) 2026 ForgeCue Contributors
+# This file is distributed under the MIT license.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: forgecue-kde 0.6.1\n"
+"Report-Msgid-Bugs-To: https://github.com/KaranocaVe/forgecue/issues\n"
+"POT-Creation-Date: 2026-12-26 15:47+0000\n"
+"PO-Revision-Date: 2026-12-26 15:47+0000\n"
+"Last-Translator: ForgeCue Contributors\n"
+"Language-Team: Portuguese (Brazil) <pt_BR@li.org>\n"
+"Language: pt_BR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+"X-Qt-Contexts: false\n"
+
+#. appName
+#: src/platform/I18nHelper.cpp
+msgid "ForgeCue"
+msgstr "ForgeCue"
+
+#. showForgeCue
+#: src/platform/I18nHelper.cpp
+msgid "Show ForgeCue"
+msgstr "Mostrar ForgeCue"
+
+#. quit
+#: src/platform/I18nHelper.cpp
+msgid "Quit"
+msgstr "Sair"
+
+#. smartViews
+#: src/platform/I18nHelper.cpp
+msgid "Smart Views"
+msgstr "Visualizações inteligentes"
+
+#. viewAll
+#: src/platform/I18nHelper.cpp
+msgid "All Inbox"
+msgstr "Toda a caixa de entrada"
+
+#. viewAllShort, allCategories
+#: src/platform/I18nHelper.cpp
+msgid "All"
+msgstr "Todas"
+
+#. viewUnread
+#: src/platform/I18nHelper.cpp
+msgid "Unread"
+msgstr "Não lidas"
+
+#. viewReviews
+#: src/platform/I18nHelper.cpp
+msgid "Reviews"
+msgstr "Revisões"
+
+#. viewMentions
+#: src/platform/I18nHelper.cpp
+msgid "Mentions"
+msgstr "Menções"
+
+#. viewAlerts
+#: src/platform/I18nHelper.cpp
+msgid "Alerts & CI"
+msgstr "Alertas e CI"
+
+#. viewAlertsShort
+#: src/platform/I18nHelper.cpp
+msgid "Alerts"
+msgstr "Alertas"
+
+#. viewTasks
+#: src/platform/I18nHelper.cpp
+msgid "Tasks"
+msgstr "Tarefas"
+
+#. viewFeeds, sourceCat_feed
+#: src/platform/I18nHelper.cpp
+msgid "Feeds"
+msgstr "Feeds"
+
+#. accounts, settingsAccounts
+#: src/platform/I18nHelper.cpp
+msgid "Accounts"
+msgstr "Contas"
+
+#. sources
+#: src/platform/I18nHelper.cpp
+msgid "Repositories & Sources"
+msgstr "Repositórios e fontes"
+
+#. toggleSidebar
+#: src/platform/I18nHelper.cpp
+msgid "Toggle Sidebar"
+msgstr "Alternar barra lateral"
+
+#. showSidebar
+#: src/platform/I18nHelper.cpp
+msgid "Show Sidebar"
+msgstr "Mostrar barra lateral"
+
+#. addAccount
+#: src/platform/I18nHelper.cpp
+msgid "Add Account"
+msgstr "Adicionar conta"
+
+#. addAccountEllipsis
+#: src/platform/I18nHelper.cpp
+msgid "Add Account…"
+msgstr "Adicionar conta…"
+
+#. addAccountTooltip
+#: src/platform/I18nHelper.cpp
+msgid "Connect a new notification source"
+msgstr "Conectar uma nova fonte de notificações"
+
+#. settings
+#: src/platform/I18nHelper.cpp
+msgid "Settings"
+msgstr "Configurações"
+
+#. settingsEllipsis
+#: src/platform/I18nHelper.cpp
+msgid "Settings…"
+msgstr "Configurações…"
+
+#. settingsTooltip
+#: src/platform/I18nHelper.cpp
+msgid "Configure ForgeCue (Ctrl+,)"
+msgstr "Configurar o ForgeCue (Ctrl+,)"
+
+#. refresh
+#: src/platform/I18nHelper.cpp
+msgid "Refresh"
+msgstr "Atualizar"
+
+#. groupBy
+#: src/platform/I18nHelper.cpp
+msgid "Group By"
+msgstr "Agrupar por"
+
+#. groupShort
+#: src/platform/I18nHelper.cpp
+msgid "Group"
+msgstr "Agrupar"
+
+#. sortBy
+#: src/platform/I18nHelper.cpp
+msgid "Sort"
+msgstr "Ordenar"
+
+#. select
+#: src/platform/I18nHelper.cpp
+msgid "Select"
+msgstr "Selecionar"
+
+#. selectMultiple
+#: src/platform/I18nHelper.cpp
+msgid "Select Multiple"
+msgstr "Seleção múltipla"
+
+#. selectTooltip
+#: src/platform/I18nHelper.cpp
+msgid "Toggle multi-select batch mode (X)"
+msgstr "Alternar modo de seleção múltipla em lote (X)"
+
+#. selectItems
+#: src/platform/I18nHelper.cpp
+msgid "Select items"
+msgstr "Selecionar itens"
+
+#. selectedSuffix
+#: src/platform/I18nHelper.cpp
+msgid "selected"
+msgstr "selecionados"
+
+#. selectAllVisible
+#: src/platform/I18nHelper.cpp
+msgid "Select all visible notifications"
+msgstr "Selecionar todas as notificações visíveis"
+
+#. deselectAllVisible
+#: src/platform/I18nHelper.cpp
+msgid "Clear selection"
+msgstr "Limpar seleção"
+
+#. exitSelection
+#: src/platform/I18nHelper.cpp
+msgid "Exit selection mode (Esc)"
+msgstr "Sair do modo de seleção (Esc)"
+
+#. selectForBatch
+#: src/platform/I18nHelper.cpp
+msgid "Select for Batch Action"
+msgstr "Selecionar para ação em lote"
+
+#. markAllRead
+#: src/platform/I18nHelper.cpp
+msgid "Mark All Read"
+msgstr "Marcar todas como lidas"
+
+#. markAllDone
+#: src/platform/I18nHelper.cpp
+msgid "Mark All Done"
+msgstr "Marcar todas como concluídas"
+
+#. searchPlaceholder
+#: src/platform/I18nHelper.cpp
+msgid "Search notifications"
+msgstr "Pesquisar notificações"
+
+#. clearFilters
+#: src/platform/I18nHelper.cpp
+msgid "Clear Filters"
+msgstr "Limpar filtros"
+
+#. compactDensity
+#: src/platform/I18nHelper.cpp
+msgid "Compact Density"
+msgstr "Densidade compacta"
+
+#. comfortableDensity
+#: src/platform/I18nHelper.cpp
+msgid "Comfortable Density"
+msgstr "Densidade confortável"
+
+#. density
+#: src/platform/I18nHelper.cpp
+msgid "Inbox Density"
+msgstr "Densidade da caixa de entrada"
+
+#. densityComfortable
+#: src/platform/I18nHelper.cpp
+msgid "Comfortable"
+msgstr "Confortável"
+
+#. densityCompact
+#: src/platform/I18nHelper.cpp
+msgid "Compact"
+msgstr "Compacta"
+
+#. densityDesc
+#: src/platform/I18nHelper.cpp
+msgid "Switch between comfortable 2-line rows and Dolphin-style alternating compact rows."
+msgstr "Alterna entre linhas confortáveis de 2 linhas e linhas compactas alternadas no estilo do Dolphin."
+
+#. offlineBanner
+#: src/platform/I18nHelper.cpp
+msgid "Offline — showing cached notifications."
+msgstr "Off-line — exibindo notificações em cache."
+
+#. ssoErrorBanner
+#: src/platform/I18nHelper.cpp
+msgid "SSO authorization required for one or more connected accounts."
+msgstr "Autorização SSO necessária para uma ou mais contas conectadas."
+
+#. syncFailedAccountsBanner
+#: src/platform/I18nHelper.cpp
+msgid "%1 account(s) failed to synchronize."
+msgstr "Falha ao sincronizar %1 conta(s)."
+
+#. configReadOnlyBanner
+#: src/platform/I18nHelper.cpp
+msgid "Configuration file is in read-only mode."
+msgstr "O arquivo de configuração está em modo somente leitura."
+
+#. urgent, urgencyGroup_urgent
+#: src/platform/I18nHelper.cpp
+msgid "Urgent"
+msgstr "Urgente"
+
+#. highPriority
+#: src/platform/I18nHelper.cpp
+msgid "High priority"
+msgstr "Prioridade alta"
+
+#. reasonReviewRequested
+#: src/platform/I18nHelper.cpp
+msgid "Review requested"
+msgstr "Revisão solicitada"
+
+#. reasonApprovalRequested
+#: src/platform/I18nHelper.cpp
+msgid "Approval requested"
+msgstr "Aprovação solicitada"
+
+#. reasonMention
+#: src/platform/I18nHelper.cpp
+msgid "Mentioned"
+msgstr "Mencionado"
+
+#. reasonTeamMention
+#: src/platform/I18nHelper.cpp
+msgid "Team mention"
+msgstr "Menção de equipe"
+
+#. reasonAssign
+#: src/platform/I18nHelper.cpp
+msgid "Assigned"
+msgstr "Atribuído"
+
+#. reasonCiActivity
+#: src/platform/I18nHelper.cpp
+msgid "CI activity"
+msgstr "Atividade de CI"
+
+#. reasonAlert
+#: src/platform/I18nHelper.cpp
+msgid "Alert"
+msgstr "Alerta"
+
+#. reasonSecurityAlert
+#: src/platform/I18nHelper.cpp
+msgid "Security alert"
+msgstr "Alerta de segurança"
+
+#. reasonBroadcast
+#: src/platform/I18nHelper.cpp
+msgid "Broadcast"
+msgstr "Transmissão"
+
+#. reasonComment
+#: src/platform/I18nHelper.cpp
+msgctxt "notification reason"
+msgid "Commented"
+msgstr "Comentário"
+
+#. reasonSubscribed
+#: src/platform/I18nHelper.cpp
+msgid "Subscribed"
+msgstr "Inscrito"
+
+#. stateOpen
+#: src/platform/I18nHelper.cpp
+msgctxt "issue or pull request state"
+msgid "Open"
+msgstr "Aberto"
+
+#. stateMerged
+#: src/platform/I18nHelper.cpp
+msgid "Merged"
+msgstr "Mesclado"
+
+#. stateClosed
+#: src/platform/I18nHelper.cpp
+msgid "Closed"
+msgstr "Fechado"
+
+#. stateCompleted
+#: src/platform/I18nHelper.cpp
+msgid "Completed"
+msgstr "Concluído"
+
+#. stateResolved
+#: src/platform/I18nHelper.cpp
+msgid "Resolved"
+msgstr "Resolvido"
+
+#. stateSuccess
+#: src/platform/I18nHelper.cpp
+msgid "Passed"
+msgstr "Aprovado"
+
+#. stateFailure
+#: src/platform/I18nHelper.cpp
+msgid "Failed"
+msgstr "Falhou"
+
+#. stateDraft
+#: src/platform/I18nHelper.cpp
+msgid "Draft"
+msgstr "Rascunho"
+
+#. statePending
+#: src/platform/I18nHelper.cpp
+msgid "Pending"
+msgstr "Pendente"
+
+#. reviewerApproved
+#: src/platform/I18nHelper.cpp
+msgid "Approved"
+msgstr "Aprovado"
+
+#. reviewerChangesRequested
+#: src/platform/I18nHelper.cpp
+msgid "Changes requested"
+msgstr "Alterações solicitadas"
+
+#. reviewerCommented
+#: src/platform/I18nHelper.cpp
+msgctxt "review state"
+msgid "Commented"
+msgstr "Comentado"
+
+#. reviewerDismissed
+#: src/platform/I18nHelper.cpp
+msgid "Dismissed"
+msgstr "Dispensado"
+
+#. reviewerPending
+#: src/platform/I18nHelper.cpp
+msgid "Pending review"
+msgstr "Revisão pendente"
+
+#. serverReadState
+#: src/platform/I18nHelper.cpp
+msgid "Server-synced read state"
+msgstr "Estado de leitura sincronizado com o servidor"
+
+#. localWatermarkReadState
+#: src/platform/I18nHelper.cpp
+msgid "Local watermark read state"
+msgstr "Estado de leitura por marca d'água local"
+
+#. remoteResolveCap
+#: src/platform/I18nHelper.cpp
+msgid "Remote resolve"
+msgstr "Resolução remota"
+
+#. confirmedRemoteDelete
+#: src/platform/I18nHelper.cpp
+msgid "Confirmed remote delete"
+msgstr "Exclusão remota com confirmação"
+
+#. labelsTitle
+#: src/platform/I18nHelper.cpp
+msgid "Labels & Milestone"
+msgstr "Etiquetas e marco"
+
+#. primaryAccount
+#: src/platform/I18nHelper.cpp
+msgid "Primary"
+msgstr "Principal"
+
+#. accountError
+#: src/platform/I18nHelper.cpp
+msgid "Error"
+msgstr "Erro"
+
+#. accountSsoRequired
+#: src/platform/I18nHelper.cpp
+msgid "SSO Required"
+msgstr "SSO obrigatório"
+
+#. relJustNow
+#: src/platform/I18nHelper.cpp
+msgid "just now"
+msgstr "agora mesmo"
+
+#. relMinutesAgo
+#: src/platform/I18nHelper.cpp
+msgid "%1m ago"
+msgstr "há %1m"
+
+#. relHoursAgo
+#: src/platform/I18nHelper.cpp
+msgid "%1h ago"
+msgstr "há %1h"
+
+#. relDaysAgo
+#: src/platform/I18nHelper.cpp
+msgid "%1d ago"
+msgstr "há %1d"
+
+#. relNow
+#: src/platform/I18nHelper.cpp
+msgid "now"
+msgstr "agora"
+
+#. relShortMin
+#: src/platform/I18nHelper.cpp
+msgid "%1m"
+msgstr "%1m"
+
+#. relShortHour
+#: src/platform/I18nHelper.cpp
+msgid "%1h"
+msgstr "%1h"
+
+#. relShortDay
+#: src/platform/I18nHelper.cpp
+msgid "%1d"
+msgstr "%1d"
+
+#. trayOffline
+#: src/platform/I18nHelper.cpp
+msgid "Offline"
+msgstr "Off-line"
+
+#. trayAllCaughtUp
+#: src/platform/I18nHelper.cpp
+msgid "All caught up"
+msgstr "Tudo em dia"
+
+#. trayOneUnread
+#: src/platform/I18nHelper.cpp
+msgid "1 unread notification"
+msgstr "1 notificação não lida"
+
+#. trayManyUnread
+#: src/platform/I18nHelper.cpp
+msgid "%1 unread notifications"
+msgstr "%1 notificações não lidas"
+
+#. notifBurstText
+#: src/platform/I18nHelper.cpp
+msgid "%1 new notifications arrived"
+msgstr "%1 novas notificações chegaram"
+
+#. deviceFlowWaiting
+#: src/platform/I18nHelper.cpp
+msgid "Waiting for browser authorization…"
+msgstr "Aguardando autorização no navegador…"
+
+#. toastMarkedRead
+#: src/platform/I18nHelper.cpp
+msgid "Marked as read"
+msgstr "Marcada como lida"
+
+#. toastMarkedDone
+#: src/platform/I18nHelper.cpp
+msgid "Marked as done"
+msgstr "Marcada como concluída"
+
+#. toastBatchMarkedRead
+#: src/platform/I18nHelper.cpp
+msgid "Marked %1 notification(s) as read"
+msgstr "%1 notificação(ões) marcada(s) como lida(s)"
+
+#. toastBatchMarkedDone
+#: src/platform/I18nHelper.cpp
+msgid "Completed %1 notification(s)"
+msgstr "%1 notificação(ões) concluída(s)"
+
+#. toastResolved
+#: src/platform/I18nHelper.cpp
+msgid "Resolved remotely"
+msgstr "Resolvido remotamente"
+
+#. toastUnsubscribed
+#: src/platform/I18nHelper.cpp
+msgid "Unsubscribed from thread"
+msgstr "Inscrição na conversa cancelada"
+
+#. toastLinkCopied
+#: src/platform/I18nHelper.cpp
+msgid "Link copied to clipboard"
+msgstr "Link copiado para a área de transferência"
+
+#. toastGroupDone
+#: src/platform/I18nHelper.cpp
+msgid "Group marked as done"
+msgstr "Grupo marcado como concluído"
+
+#. toastGroupRead
+#: src/platform/I18nHelper.cpp
+msgid "Group marked as read"
+msgstr "Grupo marcado como lido"
+
+#. toastAllDone
+#: src/platform/I18nHelper.cpp
+msgid "All eligible items marked as done"
+msgstr "Todos os itens elegíveis marcados como concluídos"
+
+#. toastAllRead
+#: src/platform/I18nHelper.cpp
+msgid "All notifications marked as read"
+msgstr "Todas as notificações marcadas como lidas"
+
+#. toastAccountConnected
+#: src/platform/I18nHelper.cpp
+msgid "Account connected"
+msgstr "Conta conectada"
+
+#. toastPublicSourceConnected
+#: src/platform/I18nHelper.cpp
+msgid "Public source connected"
+msgstr "Fonte pública conectada"
+
+#. toastGitHubAuthorized
+#: src/platform/I18nHelper.cpp
+msgid "GitHub account authorized"
+msgstr "Conta do GitHub autorizada"
+
+#. toastGhCliConnected
+#: src/platform/I18nHelper.cpp
+msgid "GitHub CLI account connected"
+msgstr "Conta do GitHub CLI conectada"
+
+#. toastAccountRemoved
+#: src/platform/I18nHelper.cpp
+msgid "Account removed"
+msgstr "Conta removida"
+
+#. toastAccountMetadataRefreshed
+#: src/platform/I18nHelper.cpp
+msgid "Account metadata refreshed"
+msgstr "Metadados da conta atualizados"
+
+#. toastImportedGitify
+#: src/platform/I18nHelper.cpp
+msgid "Imported Gitify configuration"
+msgstr "Configuração do Gitify importada"
+
+#. toastSettingsReset
+#: src/platform/I18nHelper.cpp
+msgid "Settings reset to defaults"
+msgstr "Configurações restauradas para o padrão"
+
+#. toastConfigFileReset
+#: src/platform/I18nHelper.cpp
+msgid "Configuration file reset"
+msgstr "Arquivo de configuração restaurado"
+
+#. toastFullResetDone
+#: src/platform/I18nHelper.cpp
+msgid "ForgeCue reset completed"
+msgstr "Redefinição do ForgeCue concluída"
+
+#. errEngineNotInitialized
+#: src/platform/I18nHelper.cpp
+msgid "Engine not initialized"
+msgstr "Motor não inicializado"
+
+#. statusSynced
+#: src/platform/I18nHelper.cpp
+msgid "Synced"
+msgstr "Sincronizado"
+
+#. statusSyncedAt
+#: src/platform/I18nHelper.cpp
+msgid "Synced %1"
+msgstr "Sincronizado %1"
+
+#. statusSyncing
+#: src/platform/I18nHelper.cpp
+msgid "Syncing"
+msgstr "Sincronizando"
+
+#. statusSyncingFmt
+#: src/platform/I18nHelper.cpp
+msgid "Syncing %1 / %2 sources…"
+msgstr "Sincronizando %1 / %2 fontes…"
+
+#. statusOffline
+#: src/platform/I18nHelper.cpp
+msgid "Offline · Cached view"
+msgstr "Off-line · Visualização em cache"
+
+#. statusSources
+#: src/platform/I18nHelper.cpp
+msgid "sources"
+msgstr "fontes"
+
+#. statusSourcesFmt
+#: src/platform/I18nHelper.cpp
+msgid "%1 sources"
+msgstr "%1 fontes"
+
+#. statusUnread
+#: src/platform/I18nHelper.cpp
+msgid "unread"
+msgstr "não lidas"
+
+#. statusUnreadFmt
+#: src/platform/I18nHelper.cpp
+msgid "%1 unread"
+msgstr "%1 não lidas"
+
+#. statusUrgent
+#: src/platform/I18nHelper.cpp
+msgid "urgent"
+msgstr "urgentes"
+
+#. statusUrgentFmt
+#: src/platform/I18nHelper.cpp
+msgid "%1 urgent"
+msgstr "%1 urgentes"
+
+#. statusFailed
+#: src/platform/I18nHelper.cpp
+msgctxt "status bar account failure unit"
+msgid "failed"
+msgstr "com falha"
+
+#. statusFailedFmt
+#: src/platform/I18nHelper.cpp
+msgid "%1 failed"
+msgstr "%1 com falha"
+
+#. shortcutsHint
+#: src/platform/I18nHelper.cpp
+msgid "J/K · R · E · O · ?"
+msgstr "J/K · R · E · O · ?"
+
+#. shortcutsTooltip
+#: src/platform/I18nHelper.cpp
+msgid "View keyboard triage shortcuts (?)"
+msgstr "Ver atalhos de teclado para triagem (?)"
+
+#. keyboardShortcuts
+#: src/platform/I18nHelper.cpp
+msgid "Keyboard Shortcuts"
+msgstr "Atalhos de teclado"
+
+#. keyboardShortcutsEllipsis
+#: src/platform/I18nHelper.cpp
+msgid "Keyboard Shortcuts…"
+msgstr "Atalhos de teclado…"
+
+#. shortcutsSubtitle
+#: src/platform/I18nHelper.cpp
+msgid "Triage your entire inbox without leaving the keyboard."
+msgstr "Faça a triagem de toda a sua caixa de entrada sem tirar as mãos do teclado."
+
+#. shortcutNext
+#: src/platform/I18nHelper.cpp
+msgid "Next notification"
+msgstr "Próxima notificação"
+
+#. shortcutPrev
+#: src/platform/I18nHelper.cpp
+msgid "Previous notification"
+msgstr "Notificação anterior"
+
+#. shortcutMarkRead
+#: src/platform/I18nHelper.cpp
+msgid "Mark active or selected read"
+msgstr "Marcar item ativo ou selecionados como lidos"
+
+#. shortcutDone
+#: src/platform/I18nHelper.cpp
+msgid "Mark done / dismiss active item"
+msgstr "Marcar como concluído / dispensar item ativo"
+
+#. shortcutOpen
+#: src/platform/I18nHelper.cpp
+msgid "Open in browser (or detail on narrow)"
+msgstr "Abrir no navegador (ou detalhes em tela estreita)"
+
+#. shortcutSelect
+#: src/platform/I18nHelper.cpp
+msgid "Toggle multi-select on active row"
+msgstr "Alternar seleção múltipla na linha ativa"
+
+#. shortcutSearch
+#: src/platform/I18nHelper.cpp
+msgid "Focus search field"
+msgstr "Focar no campo de pesquisa"
+
+#. shortcutRefresh
+#: src/platform/I18nHelper.cpp
+msgid "Refresh all sources"
+msgstr "Atualizar todas as fontes"
+
+#. shortcutSettings
+#: src/platform/I18nHelper.cpp
+msgid "Open Settings"
+msgstr "Abrir configurações"
+
+#. shortcutHelp
+#: src/platform/I18nHelper.cpp
+msgid "Show this shortcut reference"
+msgstr "Mostrar esta referência de atalhos"
+
+#. shortcutEscape
+#: src/platform/I18nHelper.cpp
+msgid "Exit multi-select / clear search / back"
+msgstr "Sair da seleção múltipla / limpar pesquisa / voltar"
+
+#. groupRepository
+#: src/platform/I18nHelper.cpp
+msgid "Repository / Source"
+msgstr "Repositório / Fonte"
+
+#. groupDate
+#: src/platform/I18nHelper.cpp
+msgid "Date"
+msgstr "Data"
+
+#. groupAccount
+#: src/platform/I18nHelper.cpp
+msgid "Account"
+msgstr "Conta"
+
+#. groupCategory
+#: src/platform/I18nHelper.cpp
+msgid "Source Category"
+msgstr "Categoria da fonte"
+
+#. groupUrgency
+#: src/platform/I18nHelper.cpp
+msgid "Urgency"
+msgstr "Urgência"
+
+#. dateToday
+#: src/platform/I18nHelper.cpp
+msgid "Today"
+msgstr "Hoje"
+
+#. dateYesterday
+#: src/platform/I18nHelper.cpp
+msgid "Yesterday"
+msgstr "Ontem"
+
+#. urgencyGroup_high
+#: src/platform/I18nHelper.cpp
+msgid "High"
+msgstr "Alta"
+
+#. urgencyGroup_normal
+#: src/platform/I18nHelper.cpp
+msgid "Normal"
+msgstr "Normal"
+
+#. urgencyGroup_low
+#: src/platform/I18nHelper.cpp
+msgid "Low"
+msgstr "Baixa"
+
+#. sourceCat_git_forge
+#: src/platform/I18nHelper.cpp
+msgid "Git Forges"
+msgstr "Forjas Git"
+
+#. sourceCat_code_review
+#: src/platform/I18nHelper.cpp
+msgid "Code Review"
+msgstr "Revisão de código"
+
+#. sourceCat_issue_tracker
+#: src/platform/I18nHelper.cpp
+msgid "Issue Trackers"
+msgstr "Rastreadores de issues"
+
+#. sourceCat_community
+#: src/platform/I18nHelper.cpp
+msgid "Developer Communities"
+msgstr "Comunidades de desenvolvedores"
+
+#. sourceCat_observability
+#: src/platform/I18nHelper.cpp
+msgid "Observability & Alerts"
+msgstr "Observabilidade e alertas"
+
+#. sourceCat_push_relay
+#: src/platform/I18nHelper.cpp
+msgid "Push Relays"
+msgstr "Relés push"
+
+#. authMethod_oauth
+#: src/platform/I18nHelper.cpp
+msgid "OAuth Device Flow"
+msgstr "Fluxo de dispositivo OAuth"
+
+#. authMethod_custom_oauth
+#: src/platform/I18nHelper.cpp
+msgid "Custom OAuth App"
+msgstr "Aplicativo OAuth personalizado"
+
+#. authMethod_gh_cli, authGhCli
+#: src/platform/I18nHelper.cpp
+msgid "GitHub CLI"
+msgstr "GitHub CLI"
+
+#. authMethod_pat
+#: src/platform/I18nHelper.cpp
+msgid "Personal Access Token"
+msgstr "Token de acesso pessoal"
+
+#. authMethod_none, authMethod_public
+#: src/platform/I18nHelper.cpp
+msgid "Public (No Auth)"
+msgstr "Público (sem autenticação)"
+
+#. sortStabilized
+#: src/platform/I18nHelper.cpp
+msgid "Stabilized"
+msgstr "Estabilizada"
+
+#. sortNewest
+#: src/platform/I18nHelper.cpp
+msgid "Newest First"
+msgstr "Mais recentes primeiro"
+
+#. sortOldest
+#: src/platform/I18nHelper.cpp
+msgid "Oldest First"
+msgstr "Mais antigas primeiro"
+
+#. sortUrgency
+#: src/platform/I18nHelper.cpp
+msgid "Urgency First"
+msgstr "Urgência primeiro"
+
+#. markRead
+#: src/platform/I18nHelper.cpp
+msgid "Mark Read"
+msgstr "Marcar como lida"
+
+#. markDone, doneSemMarkDone
+#: src/platform/I18nHelper.cpp
+msgid "Mark as Done"
+msgstr "Marcar como concluída"
+
+#. dismiss
+#: src/platform/I18nHelper.cpp
+msgid "Dismiss"
+msgstr "Dispensar"
+
+#. dismissGroup
+#: src/platform/I18nHelper.cpp
+msgid "Dismiss all in group"
+msgstr "Dispensar tudo no grupo"
+
+#. markGroupRead
+#: src/platform/I18nHelper.cpp
+msgid "Mark all in group read"
+msgstr "Marcar todo o grupo como lido"
+
+#. markGroupDone
+#: src/platform/I18nHelper.cpp
+msgid "Mark all in group as done"
+msgstr "Marcar todo o grupo como concluído"
+
+#. deleteMessage
+#: src/platform/I18nHelper.cpp
+msgid "Delete Message"
+msgstr "Excluir mensagem"
+
+#. resolve
+#: src/platform/I18nHelper.cpp
+msgid "Resolve"
+msgstr "Resolver"
+
+#. unsubscribe
+#: src/platform/I18nHelper.cpp
+msgid "Unsubscribe"
+msgstr "Cancelar inscrição"
+
+#. openInBrowser
+#: src/platform/I18nHelper.cpp
+msgctxt "action button"
+msgid "Open"
+msgstr "Abrir"
+
+#. copyLink
+#: src/platform/I18nHelper.cpp
+msgid "Copy Link"
+msgstr "Copiar link"
+
+#. retry
+#: src/platform/I18nHelper.cpp
+msgid "Retry"
+msgstr "Tentar novamente"
+
+#. cancel
+#: src/platform/I18nHelper.cpp
+msgid "Cancel"
+msgstr "Cancelar"
+
+#. connect
+#: src/platform/I18nHelper.cpp
+msgid "Connect"
+msgstr "Conectar"
+
+#. close
+#: src/platform/I18nHelper.cpp
+msgid "Close"
+msgstr "Fechar"
+
+#. save
+#: src/platform/I18nHelper.cpp
+msgid "Save"
+msgstr "Salvar"
+
+#. remove
+#: src/platform/I18nHelper.cpp
+msgid "Remove"
+msgstr "Remover"
+
+#. detailEmptyTitle
+#: src/platform/I18nHelper.cpp
+msgid "Select a Notification"
+msgstr "Selecione uma notificação"
+
+#. detailEmptyDesc
+#: src/platform/I18nHelper.cpp
+msgid "Choose an item from the list to inspect CI checks, reviewers, labels, and actions."
+msgstr "Escolha um item da lista para inspecionar verificações de CI, revisores, etiquetas e ações."
+
+#. inboxEmptyTitle
+#: src/platform/I18nHelper.cpp
+msgid "All Caught Up"
+msgstr "Tudo em dia"
+
+#. inboxEmptyDesc
+#: src/platform/I18nHelper.cpp
+msgid "No notifications match your current filter."
+msgstr "Nenhuma notificação corresponde ao filtro atual."
+
+#. inboxAllClearDesc
+#: src/platform/I18nHelper.cpp
+msgid "You have no notifications right now."
+msgstr "Você não tem notificações no momento."
+
+#. noAccountsTitle
+#: src/platform/I18nHelper.cpp
+msgid "Connect Your First Source"
+msgstr "Conecte sua primeira fonte"
+
+#. noAccountsDesc
+#: src/platform/I18nHelper.cpp
+msgid "Add GitHub, GitLab, Gitea, Linear, Sentry, Gotify, or RSS feeds to unify your developer inbox."
+msgstr "Adicione GitHub, GitLab, Gitea, Linear, Sentry, Gotify ou feeds RSS para unificar sua caixa de entrada de desenvolvimento."
+
+#. summary
+#: src/platform/I18nHelper.cpp
+msgid "Summary"
+msgstr "Resumo"
+
+#. ciChecks
+#: src/platform/I18nHelper.cpp
+msgid "CI Checks"
+msgstr "Verificações de CI"
+
+#. passed
+#: src/platform/I18nHelper.cpp
+msgid "passed"
+msgstr "com sucesso"
+
+#. failed
+#: src/platform/I18nHelper.cpp
+msgctxt "CI checks status"
+msgid "failed"
+msgstr "com falha"
+
+#. pending
+#: src/platform/I18nHelper.cpp
+msgid "pending"
+msgstr "pendentes"
+
+#. checksTotal
+#: src/platform/I18nHelper.cpp
+msgid "checks total"
+msgstr "verificações no total"
+
+#. reviewers
+#: src/platform/I18nHelper.cpp
+msgid "Reviewers"
+msgstr "Revisores"
+
+#. threads
+#: src/platform/I18nHelper.cpp
+msgid "threads"
+msgstr "discussões"
+
+#. labelsAndMilestone
+#: src/platform/I18nHelper.cpp
+msgid "Labels, Milestone & Reactions"
+msgstr "Etiquetas, marco e reações"
+
+#. milestone
+#: src/platform/I18nHelper.cpp
+msgid "Milestone"
+msgstr "Marco"
+
+#. details
+#: src/platform/I18nHelper.cpp
+msgid "Source & Synchronization"
+msgstr "Fonte e sincronização"
+
+#. issueFieldsTitle
+#: src/platform/I18nHelper.cpp
+msgid "Issue Fields & Progress"
+msgstr "Campos da issue e progresso"
+
+#. reactions
+#: src/platform/I18nHelper.cpp
+msgid "Reactions"
+msgstr "Reações"
+
+#. linkedIssues
+#: src/platform/I18nHelper.cpp
+msgid "Linked Issues"
+msgstr "Issues vinculadas"
+
+#. linkedIssuesCount
+#: src/platform/I18nHelper.cpp
+msgid "linked issues"
+msgstr "issues vinculadas"
+
+#. commentsLabel
+#: src/platform/I18nHelper.cpp
+msgid "comments"
+msgstr "comentários"
+
+#. stackLabel
+#: src/platform/I18nHelper.cpp
+msgid "Stack"
+msgstr "Stack"
+
+#. botLabel
+#: src/platform/I18nHelper.cpp
+msgid "Bot"
+msgstr "Bot"
+
+#. subIssuesProgress
+#: src/platform/I18nHelper.cpp
+msgid "Sub-issues: %1 of %2 completed"
+msgstr "Sub-issues: %1 de %2 concluídas"
+
+#. repositoryLabel
+#: src/platform/I18nHelper.cpp
+msgid "Repository"
+msgstr "Repositório"
+
+#. sourceLabel
+#: src/platform/I18nHelper.cpp
+msgid "Source"
+msgstr "Fonte"
+
+#. reasonLabel
+#: src/platform/I18nHelper.cpp
+msgid "Reason"
+msgstr "Motivo"
+
+#. readStateLabel
+#: src/platform/I18nHelper.cpp
+msgid "Read state"
+msgstr "Estado de leitura"
+
+#. readStateLocalWatermark
+#: src/platform/I18nHelper.cpp
+msgid "Local watermark (non-destructive)"
+msgstr "Marca d'água local (não destrutiva)"
+
+#. readStateServer
+#: src/platform/I18nHelper.cpp
+msgid "Synchronized with server"
+msgstr "Sincronizado com o servidor"
+
+#. doneSemArchive
+#: src/platform/I18nHelper.cpp
+msgid "Archive / Mark as Done"
+msgstr "Arquivar / Marcar como concluída"
+
+#. doneSemLocalDismiss
+#: src/platform/I18nHelper.cpp
+msgid "Local dismiss (non-destructive)"
+msgstr "Dispensa local (não destrutiva)"
+
+#. doneSemDeleteRemote
+#: src/platform/I18nHelper.cpp
+msgid "Remote delete (confirmation required)"
+msgstr "Exclusão remota (requer confirmação)"
+
+#. doneSemNone
+#: src/platform/I18nHelper.cpp
+msgid "Read-only / browser open"
+msgstr "Somente leitura / abrir no navegador"
+
+#. availableActions
+#: src/platform/I18nHelper.cpp
+msgid "Actions"
+msgstr "Ações"
+
+#. localWatermarkShort
+#: src/platform/I18nHelper.cpp
+msgid "Local watermark · Remote read state is not modified"
+msgstr "Marca d'água local · O estado de leitura remoto não é modificado"
+
+#. localWatermarkHint
+#: src/platform/I18nHelper.cpp
+msgid "This source does not expose a remote read-state API. Marking items read or dismissing them is tracked safely in ForgeCue's local watermark database without altering remote data."
+msgstr "Esta fonte não expõe uma API remota de estado de leitura. Marcar itens como lidos ou dispensá-los é registrado com segurança no banco de dados local de marca d'água do ForgeCue sem alterar os dados remotos."
+
+#. deleteConfirmTitle
+#: src/platform/I18nHelper.cpp
+msgid "Delete Remote Message?"
+msgstr "Excluir mensagem remota?"
+
+#. deleteConfirmBody
+#: src/platform/I18nHelper.cpp
+msgid "This permanently deletes the message from the Gotify server and cannot be undone."
+msgstr "Isso exclui permanentemente a mensagem do servidor Gotify e não pode ser desfeito."
+
+#. batchDeleteConfirmTitle
+#: src/platform/I18nHelper.cpp
+msgid "Delete Selected Remote Messages?"
+msgstr "Excluir as mensagens remotas selecionadas?"
+
+#. batchDeleteConfirmBody
+#: src/platform/I18nHelper.cpp
+msgid "Your selection includes Gotify messages that will be permanently deleted on the server. Other items will be marked done or dismissed normally."
+msgstr "Sua seleção inclui mensagens do Gotify que serão excluídas permanentemente no servidor. Os demais itens serão marcados como concluídos ou dispensados normalmente."
+
+#. removeAccountConfirmTitle
+#: src/platform/I18nHelper.cpp
+msgid "Remove Connected Account?"
+msgstr "Remover conta conectada?"
+
+#. removeAccountConfirmBody
+#: src/platform/I18nHelper.cpp
+msgid "This removes the account, its stored credentials, and its cached notifications from ForgeCue."
+msgstr "Isso remove a conta, suas credenciais armazenadas e suas notificações em cache do ForgeCue."
+
+#. resetConfigConfirmTitle
+#: src/platform/I18nHelper.cpp
+msgid "Reset Configuration File?"
+msgstr "Restaurar arquivo de configuração?"
+
+#. resetConfigConfirmBody
+#: src/platform/I18nHelper.cpp
+msgid "This rewrites config.json with clean default settings. Enrolled accounts remain intact."
+msgstr "Isso reescreve o config.json com configurações padrão limpas. As contas conectadas permanecem intactas."
+
+#. fullResetTitle
+#: src/platform/I18nHelper.cpp
+msgid "Full Reset ForgeCue?"
+msgstr "Redefinir o ForgeCue completamente?"
+
+#. fullResetBody
+#: src/platform/I18nHelper.cpp
+msgid "This clears all accounts, credentials, cached notifications, and settings."
+msgstr "Isso apaga todas as contas, credenciais, notificações em cache e configurações."
+
+#. settingsGeneral
+#: src/platform/I18nHelper.cpp
+msgid "General"
+msgstr "Geral"
+
+#. settingsNotifications
+#: src/platform/I18nHelper.cpp
+msgid "Notifications"
+msgstr "Notificações"
+
+#. settingsFilters
+#: src/platform/I18nHelper.cpp
+msgid "Filters"
+msgstr "Filtros"
+
+#. settingsAdvanced
+#: src/platform/I18nHelper.cpp
+msgid "Data & Storage"
+msgstr "Dados e armazenamento"
+
+#. aboutForgeCue
+#: src/platform/I18nHelper.cpp
+msgid "About ForgeCue"
+msgstr "Sobre o ForgeCue"
+
+#. aboutCategory
+#: src/platform/I18nHelper.cpp
+msgid "About"
+msgstr "Sobre"
+
+#. systemDefault
+#: src/platform/I18nHelper.cpp
+msgid "System Default"
+msgstr "Padrão do sistema"
+
+#. minutesShort
+#: src/platform/I18nHelper.cpp
+msgid "min"
+msgstr "min"
+
+#. invalidSearchToken
+#: src/platform/I18nHelper.cpp
+msgid "Invalid search token"
+msgstr "Token de pesquisa inválido"
+
+#. appearance
+#: src/platform/I18nHelper.cpp
+msgid "Appearance & Density"
+msgstr "Aparência e densidade"
+
+#. theme
+#: src/platform/I18nHelper.cpp
+msgid "Color Scheme"
+msgstr "Esquema de cores"
+
+#. themeSystem
+#: src/platform/I18nHelper.cpp
+msgid "Follow Plasma"
+msgstr "Seguir o Plasma"
+
+#. themeLight
+#: src/platform/I18nHelper.cpp
+msgid "Breeze Light"
+msgstr "Breeze Claro"
+
+#. themeDark
+#: src/platform/I18nHelper.cpp
+msgid "Breeze Dark"
+msgstr "Breeze Escuro"
+
+#. language
+#: src/platform/I18nHelper.cpp
+msgid "Language"
+msgstr "Idioma"
+
+#. languageDesc
+#: src/platform/I18nHelper.cpp
+msgid "Override the system locale for ForgeCue menus, labels, and tooltips."
+msgstr "Substitui o idioma do sistema nos menus, rótulos e dicas do ForgeCue."
+
+#. syncBehavior
+#: src/platform/I18nHelper.cpp
+msgid "Synchronization"
+msgstr "Sincronização"
+
+#. fetchInterval
+#: src/platform/I18nHelper.cpp
+msgid "Poll Interval"
+msgstr "Intervalo de consulta"
+
+#. fetchIntervalDesc
+#: src/platform/I18nHelper.cpp
+msgid "How often background sync checks connected sources for new activity."
+msgstr "Frequência com que a sincronização em segundo plano verifica novas atividades nas fontes conectadas."
+
+#. detailedNotifications
+#: src/platform/I18nHelper.cpp
+msgid "Enrich Details (CI, Labels, Reviewers)"
+msgstr "Enriquecer detalhes (CI, etiquetas, revisores)"
+
+#. detailedNotificationsDesc
+#: src/platform/I18nHelper.cpp
+msgid "Fetch GraphQL check suites, reviewer threads, colored labels, and milestones."
+msgstr "Busca suítes de verificação via GraphQL, discussões de revisores, etiquetas coloridas e marcos."
+
+#. participatingOnly
+#: src/platform/I18nHelper.cpp
+msgid "Participating Only"
+msgstr "Apenas participando"
+
+#. participatingOnlyDesc
+#: src/platform/I18nHelper.cpp
+msgid "Show only threads where you are directly participating or mentioned."
+msgstr "Mostra apenas conversas em que você participa diretamente ou foi mencionado."
+
+#. fetchRead
+#: src/platform/I18nHelper.cpp
+msgid "Include Read Notifications"
+msgstr "Incluir notificações lidas"
+
+#. fetchReadDesc
+#: src/platform/I18nHelper.cpp
+msgid "Keep already-read notifications visible alongside unread items."
+msgstr "Mantém as notificações já lidas visíveis junto aos itens não lidos."
+
+#. markDoneOnOpen
+#: src/platform/I18nHelper.cpp
+msgid "Mark Done on Open"
+msgstr "Marcar como concluída ao abrir"
+
+#. markDoneOnOpenDesc
+#: src/platform/I18nHelper.cpp
+msgid "Automatically complete or dismiss threads after opening them in your browser."
+msgstr "Conclui ou dispensa conversas automaticamente após abri-las no navegador."
+
+#. delayState
+#: src/platform/I18nHelper.cpp
+msgid "Delay Notification State Change"
+msgstr "Atrasar alteração de estado da notificação"
+
+#. delayStateDesc
+#: src/platform/I18nHelper.cpp
+msgid "Hold read and done transitions briefly so rows do not jump immediately while triaging."
+msgstr "Segura brevemente as transições de lida e concluída para que as linhas não saltem imediatamente durante a triagem."
+
+#. desktopAlerts
+#: src/platform/I18nHelper.cpp
+msgid "Desktop Notifications & Tray"
+msgstr "Notificações da área de trabalho e área de notificação"
+
+#. showOsNotifications
+#: src/platform/I18nHelper.cpp
+msgid "Show Plasma Notifications"
+msgstr "Mostrar notificações do Plasma"
+
+#. showOsNotificationsDesc
+#: src/platform/I18nHelper.cpp
+msgid "Deliver native Plasma desktop alerts via KNotification with Open and Mark Read actions."
+msgstr "Envia alertas nativos da área de trabalho Plasma via KNotification com as ações Abrir e Marcar como lida."
+
+#. playSound
+#: src/platform/I18nHelper.cpp
+msgid "Play Notification Sound"
+msgstr "Reproduzir som de notificação"
+
+#. playSoundDesc
+#: src/platform/I18nHelper.cpp
+msgid "Play a subtle Plasma alert tone when new high-priority notifications arrive."
+msgstr "Reproduz um som discreto de alerta do Plasma quando chegarem novas notificações de alta prioridade."
+
+#. showTrayCount
+#: src/platform/I18nHelper.cpp
+msgid "Show Unread Status in System Tray"
+msgstr "Mostrar status de não lidas na área de notificação"
+
+#. showTrayCountDesc
+#: src/platform/I18nHelper.cpp
+msgid "Keep the Plasma StatusNotifierItem active whenever unread items require attention."
+msgstr "Mantém o StatusNotifierItem do Plasma ativo sempre que houver itens não lidos que precisem de atenção."
+
+#. hideBots
+#: src/platform/I18nHelper.cpp
+msgid "Hide Bot Notifications"
+msgstr "Ocultar notificações de bots"
+
+#. hideBotsDesc
+#: src/platform/I18nHelper.cpp
+msgid "Exclude bot-authored threads while preserving system alerts and push relays."
+msgstr "Exclui conversas criadas por bots mantendo alertas do sistema e relés push."
+
+#. includeTokens
+#: src/platform/I18nHelper.cpp
+msgid "Include Search Tokens"
+msgstr "Incluir tokens de pesquisa"
+
+#. excludeTokens
+#: src/platform/I18nHelper.cpp
+msgid "Exclude Search Tokens"
+msgstr "Excluir tokens de pesquisa"
+
+#. addFilterTokenLabel
+#: src/platform/I18nHelper.cpp
+msgid "Add filter token"
+msgstr "Adicionar token de filtro"
+
+#. addTokenPlaceholder
+#: src/platform/I18nHelper.cpp
+msgid "e.g. org:kde, source:sentry, urgency:high"
+msgstr "ex.: org:kde, source:sentry, urgency:high"
+
+#. addToken
+#: src/platform/I18nHelper.cpp
+msgid "Add"
+msgstr "Adicionar"
+
+#. includeInBadge
+#: src/platform/I18nHelper.cpp
+msgid "Include in Unread Badge"
+msgstr "Incluir no contador de não lidas"
+
+#. deliverDesktopNotifications
+#: src/platform/I18nHelper.cpp
+msgid "Deliver Plasma Desktop Notifications"
+msgstr "Enviar notificações da área de trabalho do Plasma"
+
+#. minNotifyUrgency
+#: src/platform/I18nHelper.cpp
+msgid "Minimum Notification Urgency"
+msgstr "Urgência mínima de notificação"
+
+#. minNotifyUrgencyDesc
+#: src/platform/I18nHelper.cpp
+msgid "Only deliver desktop notifications at or above this urgency tier."
+msgstr "Envia notificações da área de trabalho somente a partir deste nível de urgência."
+
+#. urgencyAll
+#: src/platform/I18nHelper.cpp
+msgid "All urgencies"
+msgstr "Todas as urgências"
+
+#. urgencyLow
+#: src/platform/I18nHelper.cpp
+msgid "Low and above"
+msgstr "Baixa ou superior"
+
+#. urgencyNormal
+#: src/platform/I18nHelper.cpp
+msgid "Normal and above"
+msgstr "Normal ou superior"
+
+#. urgencyHigh
+#: src/platform/I18nHelper.cpp
+msgid "High and above"
+msgstr "Alta ou superior"
+
+#. urgencyUrgent
+#: src/platform/I18nHelper.cpp
+msgid "Urgent only"
+msgstr "Apenas urgente"
+
+#. oauthScopeHealth
+#: src/platform/I18nHelper.cpp
+msgid "OAuth Scope Health"
+msgstr "Integridade dos escopos OAuth"
+
+#. missingScopesPrefix
+#: src/platform/I18nHelper.cpp
+msgid "Missing scopes:"
+msgstr "Escopos ausentes:"
+
+#. runCliRefreshHint
+#: src/platform/I18nHelper.cpp
+msgid "run: %1"
+msgstr "execute: %1"
+
+#. copyCommand
+#: src/platform/I18nHelper.cpp
+msgid "Copy Command"
+msgstr "Copiar comando"
+
+#. setPrimaryAccount
+#: src/platform/I18nHelper.cpp
+msgid "Set as Primary Account"
+msgstr "Definir como conta principal"
+
+#. openWebNotifications
+#: src/platform/I18nHelper.cpp
+msgid "Open Web Notifications"
+msgstr "Abrir notificações na web"
+
+#. refreshAccountMetadata
+#: src/platform/I18nHelper.cpp
+msgid "Refresh Account Metadata"
+msgstr "Atualizar metadados da conta"
+
+#. configFile
+#: src/platform/I18nHelper.cpp
+msgid "Configuration & Diagnostics"
+msgstr "Configuração e diagnóstico"
+
+#. updatesSection
+#: src/platform/I18nHelper.cpp
+msgid "Updates"
+msgstr "Atualizações"
+
+#. updatePolicy
+#: src/platform/I18nHelper.cpp
+msgid "Automatic Updates"
+msgstr "Atualizações automáticas"
+
+#. updatePolicyDesc
+#: src/platform/I18nHelper.cpp
+msgid "Choose how ForgeCue checks for AppImage updates."
+msgstr "Escolha como o ForgeCue verifica atualizações de AppImage."
+
+#. updatePolicyDefault
+#: src/platform/I18nHelper.cpp
+msgid "Default"
+msgstr "Padrão"
+
+#. updatePolicyAuto
+#: src/platform/I18nHelper.cpp
+msgid "Automatically"
+msgstr "Automaticamente"
+
+#. updatePolicyNever
+#: src/platform/I18nHelper.cpp
+msgid "Never"
+msgstr "Nunca"
+
+#. showUpdateNotifications
+#: src/platform/I18nHelper.cpp
+msgid "Show Update Notifications"
+msgstr "Mostrar notificações de atualização"
+
+#. showUpdateNotificationsDesc
+#: src/platform/I18nHelper.cpp
+msgid "Notify when a new ForgeCue release is available or ready to apply."
+msgstr "Notifica quando uma nova versão do ForgeCue estiver disponível ou pronta para aplicar."
+
+#. checkForUpdates
+#: src/platform/I18nHelper.cpp
+msgid "Check for Updates"
+msgstr "Verificar atualizações"
+
+#. checkingUpdates
+#: src/platform/I18nHelper.cpp
+msgid "Checking…"
+msgstr "Verificando…"
+
+#. downloadAndRestart
+#: src/platform/I18nHelper.cpp
+msgid "Download & Restart"
+msgstr "Baixar e reiniciar"
+
+#. downloadingUpdate
+#: src/platform/I18nHelper.cpp
+msgid "Downloading…"
+msgstr "Baixando…"
+
+#. installSourceAppImage
+#: src/platform/I18nHelper.cpp
+msgid "AppImage (Velopack)"
+msgstr "AppImage (Velopack)"
+
+#. installSourceFlatpak
+#: src/platform/I18nHelper.cpp
+msgid "Flatpak"
+msgstr "Flatpak"
+
+#. installSourceNix
+#: src/platform/I18nHelper.cpp
+msgid "Nix"
+msgstr "Nix"
+
+#. installSourceSystem
+#: src/platform/I18nHelper.cpp
+msgid "System Package"
+msgstr "Pacote do sistema"
+
+#. installSourcePortable
+#: src/platform/I18nHelper.cpp
+msgid "Portable Archive"
+msgstr "Pacote portátil"
+
+#. updateStatusReady
+#: src/platform/I18nHelper.cpp
+msgid "Ready to check for AppImage updates via GitHub Releases."
+msgstr "Pronto para verificar atualizações de AppImage via GitHub Releases."
+
+#. updateManagedFlatpak
+#: src/platform/I18nHelper.cpp
+msgid "Updates are managed by Flatpak."
+msgstr "As atualizações são gerenciadas pelo Flatpak."
+
+#. updateManagedNix
+#: src/platform/I18nHelper.cpp
+msgid "Updates are managed by Nix."
+msgstr "As atualizações são gerenciadas pelo Nix."
+
+#. updateManagedSystem
+#: src/platform/I18nHelper.cpp
+msgid "Updates are managed by your distribution package manager."
+msgstr "As atualizações são gerenciadas pelo gerenciador de pacotes da sua distribuição."
+
+#. updateManagedPortable
+#: src/platform/I18nHelper.cpp
+msgid "Download newer releases manually from GitHub Releases."
+msgstr "Baixe novas versões manualmente no GitHub Releases."
+
+#. updateStatusChecking
+#: src/platform/I18nHelper.cpp
+msgid "Checking GitHub Releases for updates…"
+msgstr "Verificando atualizações no GitHub Releases…"
+
+#. updateStatusUpToDate
+#: src/platform/I18nHelper.cpp
+msgid "You are running the latest version."
+msgstr "Você está usando a versão mais recente."
+
+#. updateStatusAvailableFmt
+#: src/platform/I18nHelper.cpp
+msgid "Update available: %1"
+msgstr "Atualização disponível: %1"
+
+#. updateStatusDownloading
+#: src/platform/I18nHelper.cpp
+msgid "Downloading update…"
+msgstr "Baixando atualização…"
+
+#. updateStatusDownloadingFmt
+#: src/platform/I18nHelper.cpp
+msgid "Downloading update… %1%"
+msgstr "Baixando atualização… %1%"
+
+#. updateStatusReadyApplyFmt
+#: src/platform/I18nHelper.cpp
+msgid "Update ready to apply: %1"
+msgstr "Atualização pronta para aplicar: %1"
+
+#. updateStatusRestarting
+#: src/platform/I18nHelper.cpp
+msgid "Restarting to apply update…"
+msgstr "Reiniciando para aplicar a atualização…"
+
+#. updateStatusError
+#: src/platform/I18nHelper.cpp
+msgid "Failed to check for updates."
+msgstr "Falha ao verificar atualizações."
+
+#. updateDownloadError
+#: src/platform/I18nHelper.cpp
+msgid "Failed to download update."
+msgstr "Falha ao baixar a atualização."
+
+#. updateToastAvailableFmt
+#: src/platform/I18nHelper.cpp
+msgid "ForgeCue %1 is available — update in Settings → Data & Storage."
+msgstr "ForgeCue %1 está disponível — atualize em Configurações → Dados e armazenamento."
+
+#. updateToastDownloadedFmt
+#: src/platform/I18nHelper.cpp
+msgid "ForgeCue %1 downloaded — restart in Settings → Data & Storage to apply."
+msgstr "ForgeCue %1 baixado — reinicie em Configurações → Dados e armazenamento para aplicar."
+
+#. configPathLabel
+#: src/platform/I18nHelper.cpp
+msgid "Config Path"
+msgstr "Caminho da configuração"
+
+#. inMemorySession
+#: src/platform/I18nHelper.cpp
+msgid "(in-memory session)"
+msgstr "(sessão na memória)"
+
+#. checkConfig
+#: src/platform/I18nHelper.cpp
+msgid "Run Strict Config Check"
+msgstr "Executar verificação rigorosa da configuração"
+
+#. configValidMessage
+#: src/platform/I18nHelper.cpp
+msgid "Configuration is valid and up to date."
+msgstr "A configuração é válida e está atualizada."
+
+#. configCheckFailed
+#: src/platform/I18nHelper.cpp
+msgid "Configuration check failed."
+msgstr "Falha na verificação da configuração."
+
+#. importGitify
+#: src/platform/I18nHelper.cpp
+msgid "Import Gitify Config"
+msgstr "Importar configuração do Gitify"
+
+#. browseAction
+#: src/platform/I18nHelper.cpp
+msgid "Browse…"
+msgstr "Procurar…"
+
+#. selectGitifyConfigTitle
+#: src/platform/I18nHelper.cpp
+msgid "Select Gitify Configuration"
+msgstr "Selecionar configuração do Gitify"
+
+#. jsonFilesFilter
+#: src/platform/I18nHelper.cpp
+msgid "JSON files (*.json)"
+msgstr "Arquivos JSON (*.json)"
+
+#. allFilesFilter
+#: src/platform/I18nHelper.cpp
+msgid "All files (*)"
+msgstr "Todos os arquivos (*)"
+
+#. importAction
+#: src/platform/I18nHelper.cpp
+msgid "Import"
+msgstr "Importar"
+
+#. dangerZone
+#: src/platform/I18nHelper.cpp
+msgid "Reset Options"
+msgstr "Opções de redefinição"
+
+#. resetSettings
+#: src/platform/I18nHelper.cpp
+msgid "Reset Settings"
+msgstr "Restaurar configurações"
+
+#. resetSettingsDesc
+#: src/platform/I18nHelper.cpp
+msgid "Reset preferences to defaults while keeping accounts and filters."
+msgstr "Restaura as preferências para o padrão mantendo contas e filtros."
+
+#. resetConfigFile
+#: src/platform/I18nHelper.cpp
+msgid "Reset Config File"
+msgstr "Restaurar arquivo de configuração"
+
+#. resetConfigFileDesc
+#: src/platform/I18nHelper.cpp
+msgid "Rewrite config.json with clean default settings."
+msgstr "Reescreve o config.json com configurações padrão limpas."
+
+#. fullReset
+#: src/platform/I18nHelper.cpp
+msgid "Full Factory Reset"
+msgstr "Redefinição completa de fábrica"
+
+#. fullResetDesc
+#: src/platform/I18nHelper.cpp
+msgid "Remove all enrolled accounts, tokens, local cache, and settings."
+msgstr "Remove todas as contas conectadas, tokens, cache local e configurações."
+
+#. addAccountTitle
+#: src/platform/I18nHelper.cpp
+msgid "Add Notification Source"
+msgstr "Adicionar fonte de notificações"
+
+#. searchProviders
+#: src/platform/I18nHelper.cpp
+msgid "Filter 15 sources"
+msgstr "Filtrar 15 fontes"
+
+#. hostname
+#: src/platform/I18nHelper.cpp
+msgid "Host / URL"
+msgstr "Servidor / URL"
+
+#. token, authPat
+#: src/platform/I18nHelper.cpp
+msgid "Access Token"
+msgstr "Token de acesso"
+
+#. username
+#: src/platform/I18nHelper.cpp
+msgid "Username"
+msgstr "Nome de usuário"
+
+#. usernameRequiredPlaceholder
+#: src/platform/I18nHelper.cpp
+msgid "Required username or email"
+msgstr "Nome de usuário ou e-mail obrigatório"
+
+#. usernameOptionalPlaceholder
+#: src/platform/I18nHelper.cpp
+msgid "Optional (for Basic Auth / admin API)"
+msgstr "Opcional (para Basic Auth / API administrativa)"
+
+#. tokenPlaceholder
+#: src/platform/I18nHelper.cpp
+msgid "Paste personal access token or API key"
+msgstr "Cole o token de acesso pessoal ou chave de API"
+
+#. clientIdPlaceholder
+#: src/platform/I18nHelper.cpp
+msgid "GitHub OAuth App Client ID"
+msgstr "ID de cliente do aplicativo OAuth do GitHub"
+
+#. authMode
+#: src/platform/I18nHelper.cpp
+msgid "Authentication Method"
+msgstr "Método de autenticação"
+
+#. authPublic
+#: src/platform/I18nHelper.cpp
+msgid "Public URL"
+msgstr "URL pública"
+
+#. authDeviceFlow
+#: src/platform/I18nHelper.cpp
+msgid "Device Flow"
+msgstr "Fluxo de dispositivo"
+
+#. clientId
+#: src/platform/I18nHelper.cpp
+msgid "OAuth Client ID"
+msgstr "ID de cliente OAuth"
+
+#. fullScopes
+#: src/platform/I18nHelper.cpp
+msgid "Request Private Repo Scopes"
+msgstr "Solicitar escopos de repositórios privados"
+
+#. startDeviceFlow
+#: src/platform/I18nHelper.cpp
+msgid "Start Device Flow"
+msgstr "Iniciar fluxo de dispositivo"
+
+#. discoverGhCli
+#: src/platform/I18nHelper.cpp
+msgid "Discover gh CLI Accounts"
+msgstr "Descobrir contas do gh CLI"
+
+#. ghTokenEnv
+#: src/platform/I18nHelper.cpp
+msgid "GH_TOKEN environment"
+msgstr "Ambiente GH_TOKEN"
+
+#. ghCliActiveSuffix
+#: src/platform/I18nHelper.cpp
+msgid " (active)"
+msgstr " (ativa)"
+
+#. ghCliDiscovering
+#: src/platform/I18nHelper.cpp
+msgid "Scanning gh CLI sessions…"
+msgstr "Procurando sessões do gh CLI…"
+
+#. ghCliEmptyHint
+#: src/platform/I18nHelper.cpp
+msgid "No authenticated gh CLI accounts found for this host. Run \"gh auth login\" in your terminal and try again."
+msgstr "Nenhuma conta autenticada do gh CLI encontrada para este servidor. Execute \"gh auth login\" no terminal e tente novamente."
+
+#. deviceFlowEnterCode
+#: src/platform/I18nHelper.cpp
+msgid "Enter this code on GitHub:"
+msgstr "Digite este código no GitHub:"
+
+#. copyCode
+#: src/platform/I18nHelper.cpp
+msgid "Copy Code"
+msgstr "Copiar código"
+
+#. openGitHub
+#: src/platform/I18nHelper.cpp
+msgid "Open GitHub"
+msgstr "Abrir GitHub"
+
+#. verifyingCredentials
+#: src/platform/I18nHelper.cpp
+msgid "Verifying credentials…"
+msgstr "Verificando credenciais…"
+
+#. providerDesc_github
+#: src/platform/I18nHelper.cpp
+msgid "Sync pull request reviews, GraphQL CI check suites, mentions, and discussions from GitHub Cloud or Enterprise Server."
+msgstr "Sincronize revisões de pull requests, suítes de verificação de CI via GraphQL, menções e discussões do GitHub Cloud ou Enterprise Server."
+
+#. providerDesc_gitlab
+#: src/platform/I18nHelper.cpp
+msgid "Monitor merge request reviews, pipeline failures, and issue to-dos from GitLab.com or self-managed instances."
+msgstr "Monitore revisões de merge requests, falhas de pipeline e tarefas pendentes de issues no GitLab.com ou em instâncias autogerenciadas."
+
+#. providerDesc_gitea
+#: src/platform/I18nHelper.cpp
+msgid "Receive pull request, review, and issue activity from self-hosted Gitea or Forgejo servers."
+msgstr "Receba atividades de pull requests, revisões e issues de servidores Gitea ou Forgejo auto-hospedados."
+
+#. providerDesc_bitbucket
+#: src/platform/I18nHelper.cpp
+msgid "Track Bitbucket Cloud pull request reviews, mentions, and build statuses across your workspaces."
+msgstr "Acompanhe revisões de pull requests, menções e status de build do Bitbucket Cloud em seus espaços de trabalho."
+
+#. providerDesc_bitbucket_dc
+#: src/platform/I18nHelper.cpp
+msgid "Track Bitbucket Data Center pull request inbox reviews with non-destructive local read-state tracking."
+msgstr "Acompanhe revisões de pull requests do Bitbucket Data Center com controle local não destrutivo do estado de leitura."
+
+#. providerDesc_gitee
+#: src/platform/I18nHelper.cpp
+msgid "Sync Gitee pull request reviews, issue assignments, and @mentions in your unified desktop inbox."
+msgstr "Sincronize revisões de pull requests, atribuições de issues e @menções do Gitee em sua caixa de entrada unificada."
+
+#. providerDesc_gitcode
+#: src/platform/I18nHelper.cpp
+msgid "Monitor GitCode merge requests, issue mentions, and repository notifications from your account."
+msgstr "Monitore merge requests, menções em issues e notificações de repositórios da sua conta do GitCode."
+
+#. providerDesc_huggingface
+#: src/platform/I18nHelper.cpp
+msgid "Follow Hugging Face Hub model, dataset, and Space pull requests, discussions, and @mentions."
+msgstr "Acompanhe pull requests, discussões e @menções de modelos, conjuntos de dados e Spaces no Hugging Face Hub."
+
+#. providerDesc_gerrit
+#: src/platform/I18nHelper.cpp
+msgid "Follow Gerrit Code Review attention set changes, patchset updates, and inline review comments."
+msgstr "Acompanhe mudanças no conjunto de atenção, atualizações de patchsets e comentários de revisão em linha do Gerrit Code Review."
+
+#. providerDesc_linear
+#: src/platform/I18nHelper.cpp
+msgid "Track assigned issues, status updates, and team mentions from Linear workspaces."
+msgstr "Acompanhe issues atribuídas, atualizações de status e menções de equipe nos espaços de trabalho do Linear."
+
+#. providerDesc_discourse
+#: src/platform/I18nHelper.cpp
+msgid "Stay up to date with replies, mentions, and group messages across Discourse forums and communities."
+msgstr "Fique em dia com respostas, menções e mensagens de grupo em fóruns e comunidades do Discourse."
+
+#. providerDesc_sentry
+#: src/platform/I18nHelper.cpp
+msgid "Triage unresolved production exceptions with one-click remote issue resolution."
+msgstr "Faça a triagem de exceções não resolvidas em produção com resolução remota de issues em um clique."
+
+#. providerDesc_gotify
+#: src/platform/I18nHelper.cpp
+msgid "Receive real-time self-hosted push alerts with confirmed remote message deletion."
+msgstr "Receba alertas push auto-hospedados em tempo real com exclusão remota de mensagens confirmada."
+
+#. providerDesc_ntfy
+#: src/platform/I18nHelper.cpp
+msgid "Subscribe to public or authenticated ntfy.sh topics for instant operational alerts."
+msgstr "Inscreva-se em tópicos públicos ou autenticados do ntfy.sh para alertas operacionais instantâneos."
+
+#. providerDesc_feed
+#: src/platform/I18nHelper.cpp
+msgid "Follow RSS 2.0 and Atom 1.0 release notes, security advisories, and engineering blogs."
+msgstr "Acompanhe notas de lançamento, avisos de segurança e blogs de engenharia em RSS 2.0 e Atom 1.0."
+
+#. providerDescDefault
+#: src/platform/I18nHelper.cpp
+msgid "Connect this %1 source into your unified ForgeCue inbox."
+msgstr "Conecte esta fonte do %1 à sua caixa de entrada unificada do ForgeCue."
+
+#. scopeGuide_github_device
+#: src/platform/I18nHelper.cpp
+msgid "Create a GitHub OAuth App with Device Flow enabled and paste its Client ID above."
+msgstr "Crie um aplicativo OAuth do GitHub com o fluxo de dispositivo ativado e cole o ID de cliente acima."
+
+#. scopeGuide_github_ghcli
+#: src/platform/I18nHelper.cpp
+msgid "Uses authenticated sessions from the local gh CLI without copying tokens manually."
+msgstr "Usa sessões autenticadas da ferramenta local gh CLI sem precisar copiar tokens manualmente."
+
+#. scopeGuide_github
+#: src/platform/I18nHelper.cpp
+msgid "Requires notifications and read:user scopes (add repo for private repositories and GraphQL enrichment)."
+msgstr "Requer os escopos notifications e read:user (adicione repo para repositórios privados e enriquecimento via GraphQL)."
+
+#. scopeGuide_gitlab
+#: src/platform/I18nHelper.cpp
+msgid "Create a Personal Access Token with api (or read_api + read_user) scope to mark to-dos done remotely."
+msgstr "Crie um token de acesso pessoal com o escopo api (ou read_api + read_user) para marcar tarefas como concluídas remotamente."
+
+#. scopeGuide_gitea
+#: src/platform/I18nHelper.cpp
+msgid "Generate a Gitea / Forgejo access token with read:user and write:notification permissions."
+msgstr "Gere um token de acesso do Gitea / Forgejo com as permissões read:user e write:notification."
+
+#. scopeGuide_bitbucket
+#: src/platform/I18nHelper.cpp
+msgid "Use your Atlassian account email and a Bitbucket Cloud API token with pullrequest:read and account:read."
+msgstr "Use o e-mail da sua conta Atlassian e um token de API do Bitbucket Cloud com pullrequest:read e account:read."
+
+#. scopeGuide_bitbucket_dc
+#: src/platform/I18nHelper.cpp
+msgid "Uses an HTTP Access Token (Bearer) or username + password. Read state is tracked safely via local watermark."
+msgstr "Usa um token de acesso HTTP (Bearer) ou nome de usuário e senha. O estado de leitura é controlado com segurança via marca d'água local."
+
+#. scopeGuide_gitee
+#: src/platform/I18nHelper.cpp
+msgid "Create a Gitee Personal Access Token with user_info, projects, and notifications scopes."
+msgstr "Crie um token de acesso pessoal do Gitee com os escopos user_info, projects e notifications."
+
+#. scopeGuide_gitcode
+#: src/platform/I18nHelper.cpp
+msgid "Create a GitCode Personal Access Token with read_user and notification access."
+msgstr "Crie um token de acesso pessoal do GitCode com acesso read_user e de notificações."
+
+#. scopeGuide_huggingface
+#: src/platform/I18nHelper.cpp
+msgid "Paste a Hugging Face User Access Token (read scope) to monitor discussions and pull requests."
+msgstr "Cole um token de acesso de usuário do Hugging Face (escopo read) para monitorar discussões e pull requests."
+
+#. scopeGuide_gerrit
+#: src/platform/I18nHelper.cpp
+msgid "Provide your Gerrit HTTP username and generated HTTP password from Gerrit Settings → HTTP Credentials."
+msgstr "Informe seu nome de usuário HTTP do Gerrit e a senha HTTP gerada em Gerrit Settings → HTTP Credentials."
+
+#. scopeGuide_linear
+#: src/platform/I18nHelper.cpp
+msgid "Generate a Personal API Key in Linear Settings → Security & Access to sync inbox notifications."
+msgstr "Gere uma chave de API pessoal em Linear Settings → Security & Access para sincronizar as notificações da caixa de entrada."
+
+#. scopeGuide_discourse
+#: src/platform/I18nHelper.cpp
+msgid "Create a User API Key (or Admin API Key with username) with notifications read/write scope."
+msgstr "Crie uma chave de API de usuário (ou chave de API de administrador com nome de usuário) com escopo de leitura e gravação de notificações."
+
+#. scopeGuide_sentry
+#: src/platform/I18nHelper.cpp
+msgid "Use an Auth Token with event:read and project:write scopes to enable remote issue resolution."
+msgstr "Use um token de autenticação com os escopos event:read e project:write para habilitar a resolução remota de issues."
+
+#. scopeGuide_gotify
+#: src/platform/I18nHelper.cpp
+msgid "Provide a Gotify Client Token (starts with C…), not an Application Token."
+msgstr "Informe um token de cliente do Gotify (começa com C…), não um token de aplicativo."
+
+#. scopeGuide_ntfy
+#: src/platform/I18nHelper.cpp
+msgid "Enter a topic URL such as https://ntfy.sh/my-alerts. Add an Access Token only for protected topics."
+msgstr "Digite a URL de um tópico, como https://ntfy.sh/my-alerts. Adicione um token de acesso somente para tópicos protegidos."
+
+#. scopeGuide_feed
+#: src/platform/I18nHelper.cpp
+msgid "Paste any Atom 1.0 or RSS 2.0 URL. Most feeds work directly with Public URL mode."
+msgstr "Cole qualquer URL Atom 1.0 ou RSS 2.0. A maioria dos feeds funciona diretamente no modo URL pública."
+
+#. scopeGuideDefault
+#: src/platform/I18nHelper.cpp
+msgid "Credentials are stored securely in your system keyring and never written to config.json."
+msgstr "As credenciais são armazenadas com segurança no chaveiro do sistema e nunca são gravadas no config.json."
+
+#. KAboutData shortDescription
+#: src/main.cpp
+msgid "Unified native developer notification hub for KDE Plasma"
+msgstr "Central nativa unificada de notificações para desenvolvedores no KDE Plasma"
+
+#. KAboutData copyrightStatement
+#: src/main.cpp
+msgid "© 2026 ForgeCue Contributors (upstream Gitify attribution)"
+msgstr "© 2026 Contribuidores do ForgeCue (atribuição original ao Gitify)"
+
+#. KAboutData otherText
+#: src/main.cpp
+msgid "Monitors Git forges, issue trackers, observability alerts, push relays, and feeds."
+msgstr "Monitora forjas Git, rastreadores de issues, alertas de observabilidade, relés push e feeds."
+
+#. platform display name
+#: src/platform/I18nHelper.cpp
+msgid "Atom / RSS Feed"
+msgstr "Feed Atom / RSS"
+
+#. platform display name
+#: src/platform/I18nHelper.cpp
+msgid "Gerrit Code Review"
+msgstr "Gerrit Code Review"
+
+#. platform hosting suffix
+#: src/platform/I18nHelper.cpp
+msgid "Self-Managed"
+msgstr "Autogerenciado"
+
+#. platform hosting suffix
+#: src/platform/I18nHelper.cpp
+msgid "Self-Hosted"
+msgstr "Auto-hospedado"
+
+#. dateGroupFormat
+#: src/platform/I18nHelper.cpp
+msgctxt "group header full date format (Qt QDate format)"
+msgid "MMM d, yyyy"
+msgstr "d 'de' MMM 'de' yyyy"
+
+#. relShortDateFormat
+#: src/platform/I18nHelper.cpp
+msgctxt "relative timestamp short month and day (Qt QDate format)"
+msgid "MMM d"
+msgstr "d MMM"
+
+#. trPlural
+#: src/platform/TrayController.cpp
+msgid "%1 unread notification"
+msgid_plural "%1 unread notifications"
+msgstr[0] "%1 notificação não lida"
+msgstr[1] "%1 notificações não lidas"
+
+#. trPlural
+#: src/platform/NotificationController.cpp
+msgid "%1 new notification arrived"
+msgid_plural "%1 new notifications arrived"
+msgstr[0] "%1 nova notificação chegou"
+msgstr[1] "%1 novas notificações chegaram"
+
+#. trPlural
+#: src/core/CoreBridge.cpp
+msgid "Marked %1 notification as read"
+msgid_plural "Marked %1 notifications as read"
+msgstr[0] "%1 notificação marcada como lida"
+msgstr[1] "%1 notificações marcadas como lidas"
+
+#. trPlural
+#: src/core/CoreBridge.cpp
+msgid "Completed %1 notification"
+msgid_plural "Completed %1 notifications"
+msgstr[0] "%1 notificação concluída"
+msgstr[1] "%1 notificações concluídas"
+
+#. trPlural
+#: qml/NotificationListPage.qml
+msgid "%1 account failed to synchronize."
+msgid_plural "%1 accounts failed to synchronize."
+msgstr[0] "Falha ao sincronizar %1 conta."
+msgstr[1] "Falha ao sincronizar %1 contas."
+
+#. trPlural
+#: qml/components/StatusBar.qml
+msgid "%1 source"
+msgid_plural "%1 sources"
+msgstr[0] "%1 fonte"
+msgstr[1] "%1 fontes"

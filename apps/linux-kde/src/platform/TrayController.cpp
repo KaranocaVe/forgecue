@@ -162,10 +162,16 @@ void TrayController::updateState() {
         m_sni->setToolTipSubTitle(trStr("trayOffline", "Offline"));
     } else if (unread == 0) {
         m_sni->setToolTipSubTitle(trStr("trayAllCaughtUp", "All caught up"));
+    } else if (m_i18n) {
+        m_sni->setToolTipSubTitle(m_i18n->trPlural(
+            QStringLiteral("%1 unread notification"),
+            QStringLiteral("%1 unread notifications"),
+            unread
+        ));
     } else if (unread == 1) {
-        m_sni->setToolTipSubTitle(trStr("trayOneUnread", "1 unread notification"));
+        m_sni->setToolTipSubTitle(QStringLiteral("1 unread notification"));
     } else {
-        m_sni->setToolTipSubTitle(trStr("trayManyUnread", "%1 unread notifications").arg(unread));
+        m_sni->setToolTipSubTitle(QStringLiteral("%1 unread notifications").arg(unread));
     }
 }
 

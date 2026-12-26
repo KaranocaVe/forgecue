@@ -1095,10 +1095,14 @@ void CoreBridge::markBatchAsRead(const QVariantList &items) {
                     if (state->failed > 0 && !state->firstError.isEmpty()) {
                         Q_EMIT toastRequested(state->firstError, QStringLiteral("error"));
                     } else if (state->succeeded > 0) {
-                        Q_EMIT toastRequested(
-                            trStr("toastBatchMarkedRead", "Marked %1 notification(s) as read").arg(state->succeeded),
-                            QStringLiteral("info")
-                        );
+                        const QString msg = m_i18n
+                            ? m_i18n->trPlural(
+                                  QStringLiteral("Marked %1 notification as read"),
+                                  QStringLiteral("Marked %1 notifications as read"),
+                                  state->succeeded
+                              )
+                            : QStringLiteral("Marked %1 notification(s) as read").arg(state->succeeded);
+                        Q_EMIT toastRequested(msg, QStringLiteral("info"));
                     }
                 }
             })
@@ -1169,10 +1173,14 @@ void CoreBridge::markBatchAsDone(const QVariantList &items) {
                     if (state->failed > 0 && !state->firstError.isEmpty()) {
                         Q_EMIT toastRequested(state->firstError, QStringLiteral("error"));
                     } else if (state->succeeded > 0) {
-                        Q_EMIT toastRequested(
-                            trStr("toastBatchMarkedDone", "Completed %1 notification(s)").arg(state->succeeded),
-                            QStringLiteral("info")
-                        );
+                        const QString msg = m_i18n
+                            ? m_i18n->trPlural(
+                                  QStringLiteral("Completed %1 notification"),
+                                  QStringLiteral("Completed %1 notifications"),
+                                  state->succeeded
+                              )
+                            : QStringLiteral("Completed %1 notification(s)").arg(state->succeeded);
+                        Q_EMIT toastRequested(msg, QStringLiteral("info"));
                     }
                 }
             })

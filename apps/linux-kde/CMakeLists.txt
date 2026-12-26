@@ -139,6 +139,44 @@ else()
     message(STATUS "Velopack disabled — system/source package build")
 endif()
 
+# Compile KDE KI18n .po catalogs into the build tree so uninstalled runs and CTest always resolve .mo files
+find_program(FORGECUE_MSGFMT msgfmt REQUIRED)
+
+set(FORGECUE_KDE_PO_LOCALES
+    zh_CN
+    zh_TW
+    ja
+    ko
+    de
+    fr
+    es
+    pt_BR
+    ru
+    it
+    pl
+)
+
+set(FORGECUE_KDE_BUILD_LOCALEDIR "${CMAKE_CURRENT_BINARY_DIR}/localedir")
+set(_forgecue_kde_build_mo_outputs "")
+foreach(_locale IN LISTS FORGECUE_KDE_PO_LOCALES)
+    set(_po_file "${CMAKE_CURRENT_SOURCE_DIR}/po/${_locale}/forgecue-kde.po")
+    set(_mo_dir "${FORGECUE_KDE_BUILD_LOCALEDIR}/${_locale}/LC_MESSAGES")
+    set(_mo_file "${_mo_dir}/forgecue-kde.mo")
+    add_custom_command(
+        OUTPUT "${_mo_file}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${_mo_dir}"
+        COMMAND "${FORGECUE_MSGFMT}" -o "${_mo_file}" "${_po_file}"
+        DEPENDS "${_po_file}"
+        COMMENT "Compiling KDE translation catalog ${_locale}/forgecue-kde.po"
+        VERBATIM
+    )
+    list(APPEND _forgecue_kde_build_mo_outputs "${_mo_file}")
+endforeach()
+
+add_custom_target(forgecue_kde_build_mo ALL
+    DEPENDS ${_forgecue_kde_build_mo_outputs}
+)
+
 # Core + Platform + Demo library shared by app executable and QTest targets
 add_library(forgecue_kde_core STATIC
     src/core/CabiHelpers.h
@@ -199,9 +237,12 @@ target_link_libraries(forgecue_kde_core
         "${FORGECUE_CABI_LIBRARY}"
 )
 
+add_dependencies(forgecue_kde_core forgecue_kde_build_mo)
+
 target_compile_definitions(forgecue_kde_core
     PUBLIC
         FORGECUE_ENABLE_VELOPACK=${FORGECUE_VELOPACK_ENABLED}
+        FORGECUE_KDE_BUILD_LOCALEDIR="${FORGECUE_KDE_BUILD_LOCALEDIR}"
 )
 
 if(FORGECUE_VELOPACK_ENABLED)
@@ -342,6 +383,8 @@ install(FILES data/forgecue.notifyrc DESTINATION ${KDE_INSTALL_KNOTIFYRCDIR})
 install(FILES data/icons/hicolor/scalable/apps/org.forgecue.kde.svg
     DESTINATION ${KDE_INSTALL_ICONDIR}/hicolor/scalable/apps
 )
+
+ki18n_install(po)
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

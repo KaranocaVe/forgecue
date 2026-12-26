@@ -71,6 +71,7 @@ int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
 
     KLocalizedString::setApplicationDomain(QByteArrayLiteral("forgecue-kde"));
+    forgecue::I18nHelper::registerDomainLocaleDirs();
 
     QApplication::setStyle(QStringLiteral("breeze"));
     if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) {
@@ -79,19 +80,24 @@ int main(int argc, char *argv[]) {
 
     const QString appVersion = QStringLiteral(FORGECUE_KDE_VERSION);
 
-    KAboutData aboutData(
-        QStringLiteral("forgecue-kde"),
-        i18n("ForgeCue"),
-        appVersion,
-        i18n("Unified native developer notification hub for KDE Plasma"),
-        KAboutLicense::MIT,
-        i18n("© 2026 ForgeCue Contributors (upstream Gitify attribution)"),
-        i18n("Monitors Git forges, issue trackers, observability alerts, push relays, and feeds."),
-        QStringLiteral("https://github.com/KaranocaVe/forgecue")
-    );
-    aboutData.setBugAddress(QByteArrayLiteral("https://github.com/KaranocaVe/forgecue/issues"));
-    aboutData.setOrganizationDomain(QByteArrayLiteral("forgecue.org"));
-    aboutData.setDesktopFileName(QStringLiteral("org.forgecue.kde"));
+    auto buildAboutData = [&appVersion]() {
+        KAboutData data(
+            QStringLiteral("forgecue-kde"),
+            i18n("ForgeCue"),
+            appVersion,
+            i18n("Unified native developer notification hub for KDE Plasma"),
+            KAboutLicense::MIT,
+            i18n("© 2026 ForgeCue Contributors (upstream Gitify attribution)"),
+            i18n("Monitors Git forges, issue trackers, observability alerts, push relays, and feeds."),
+            QStringLiteral("https://github.com/KaranocaVe/forgecue")
+        );
+        data.setBugAddress(QByteArrayLiteral("https://github.com/KaranocaVe/forgecue/issues"));
+        data.setOrganizationDomain(QByteArrayLiteral("forgecue.org"));
+        data.setDesktopFileName(QStringLiteral("org.forgecue.kde"));
+        return data;
+    };
+
+    KAboutData aboutData = buildAboutData();
     KAboutData::setApplicationData(aboutData);
 
     QApplication::setApplicationName(QStringLiteral("forgecue-kde"));
@@ -164,6 +170,7 @@ int main(int argc, char *argv[]) {
             themeController.applyTheme(ui.value(QStringLiteral("theme"), QStringLiteral("SYSTEM")).toString());
         }
         i18nHelper.setLanguage(ui.value(QStringLiteral("language")).toString());
+        KAboutData::setApplicationData(buildAboutData());
     };
     QObject::connect(&bridge, &forgecue::CoreBridge::configChanged, &app, syncAppearanceFromConfig);
     syncAppearanceFromConfig();
