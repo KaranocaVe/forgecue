@@ -736,8 +736,8 @@ release-sync-lockfiles:
     rm -rf pr-repo
     git clone --depth=1 --branch "$PR_BRANCH" "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" pr-repo
     cd pr-repo
-    cargo update --workspace --offline
-    cargo update --workspace --offline --manifest-path apps/linux-gnome/Cargo.toml
+    cargo update --workspace
+    cargo update --workspace --manifest-path apps/linux-gnome/Cargo.toml
     if git diff --quiet Cargo.lock apps/linux-gnome/Cargo.lock; then
       echo "Cargo.lock files are already in sync."
       exit 0

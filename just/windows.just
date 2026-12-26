@@ -45,7 +45,7 @@ windows-build-cabi rust_target rid:
 [group('windows')]
 [windows]
 [extension('.ps1')]
-windows-publish-velopack platform rid version="" download_prior="0" vpk_out="dist/vpk-{{rid}}":
+windows-publish-velopack platform rid version="" download_prior="0" vpk_out="":
     #!/usr/bin/env pwsh
     $ErrorActionPreference = "Stop"
     $PSNativeCommandUseErrorActionPreference = $true
@@ -78,7 +78,7 @@ windows-publish-velopack platform rid version="" download_prior="0" vpk_out="dis
       if (-not (Test-Path $p)) { throw "Published bundle missing required file: $p" }
     }
 
-    $vpkDir = "{{vpk_out}}"
+    $vpkDir = if ("{{vpk_out}}") { "{{vpk_out}}" } else { "dist/vpk-{{rid}}" }
     New-Item -ItemType Directory -Force -Path $vpkDir | Out-Null
 
     if ("{{download_prior}}" -eq "1") {
@@ -118,10 +118,11 @@ windows-publish-velopack platform rid version="" download_prior="0" vpk_out="dis
 [windows]
 [extension('.ps1')]
 [private]
-windows-stage-release rid version vpk_dir="dist/vpk-{{rid}}" upload_dir="dist-upload":
+windows-stage-release rid version vpk_dir="" upload_dir="dist-upload":
     #!/usr/bin/env pwsh
     $ErrorActionPreference = "Stop"
     $ver = ("{{version}}" -replace '^v', '').Trim()
+    $vpkDir = if ("{{vpk_dir}}") { "{{vpk_dir}}" } else { "dist/vpk-{{rid}}" }
     New-Item -ItemType Directory -Force -Path "{{upload_dir}}" | Out-Null
     foreach ($pattern in @(
       "ForgeCue-{{rid}}-Setup.exe",
@@ -131,7 +132,7 @@ windows-stage-release rid version vpk_dir="dist/vpk-{{rid}}" upload_dir="dist-up
       "RELEASES-{{rid}}",
       "assets.{{rid}}.json"
     )) {
-      Get-ChildItem "{{vpk_dir}}" -Filter $pattern -ErrorAction SilentlyContinue | Copy-Item -Destination "{{upload_dir}}" -Force
+      Get-ChildItem $vpkDir -Filter $pattern -ErrorAction SilentlyContinue | Copy-Item -Destination "{{upload_dir}}" -Force
     }
     Get-ChildItem "{{upload_dir}}" | Format-Table Name, Length
 
@@ -139,10 +140,11 @@ windows-stage-release rid version vpk_dir="dist/vpk-{{rid}}" upload_dir="dist-up
 [group('windows')]
 [windows]
 [extension('.ps1')]
-windows-smoke-velopack rid setup_dir="dist/vpk-{{rid}}":
+windows-smoke-velopack rid setup_dir="":
     #!/usr/bin/env pwsh
     $ErrorActionPreference = "Stop"
-    $setup = Join-Path "{{setup_dir}}" "ForgeCue-{{rid}}-Setup.exe"
+    $setupDir = if ("{{setup_dir}}") { "{{setup_dir}}" } else { "dist/vpk-{{rid}}" }
+    $setup = Join-Path $setupDir "ForgeCue-{{rid}}-Setup.exe"
     $installRoot = Join-Path $env:LOCALAPPDATA "ForgeCue"
 
     $proc = Start-Process -FilePath $setup -ArgumentList "--silent" -Wait -PassThru

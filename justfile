@@ -172,8 +172,9 @@ check-repo:
         if not (root / required).is_file():
             raise SystemExit(f"error: required governance file missing: {required}")
 
-    # 7. Ensure workflows and justfiles never reference deleted standalone scripts
+    # 7. Ensure workflows and justfiles never reference deleted standalone scripts or uninterpolated param defaults
     stale_script_re = re.compile(r"(?:\./|\b)scripts/[a-z0-9_-]+\.(?:sh|py)\b")
+    bad_just_default_re = re.compile(r'^[^\s#].*=\s*"[^"]*\{\{', re.MULTILINE)
     for check_path in (
         list((root / ".github").rglob("*.yml"))
         + list((root / "just").glob("*.just"))
@@ -182,6 +183,9 @@ check-repo:
         txt = check_path.read_text(encoding="utf-8")
         if stale_script_re.search(txt):
             raise SystemExit(f"error: stale scripts/ reference found in {check_path}")
+        if check_path.suffix == ".just" or check_path.name == "justfile":
+            if bad_just_default_re.search(txt):
+                raise SystemExit(f"error: uninterpolated '{{{{...}}}}' in just parameter default in {check_path}")
 
     print(f"==> Repository governance & manifest checks passed (v{workspace_ver}, {len(extra_files)} release-please files)")
     PY
