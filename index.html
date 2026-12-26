@@ -1,9 +1,202 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><title>ForgeCue Package Repositories</title></head>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ForgeCue Package Repositories &amp; Feeds (v0.6.0)</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #ffffff;
+      --surface: #f6f8fa;
+      --border: #d0d7de;
+      --text: #1f2328;
+      --muted: #656d76;
+      --accent: #0969da;
+      --code-bg: #eef2f6;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117;
+        --surface: #161b22;
+        --border: #30363d;
+        --text: #e6edf3;
+        --muted: #8b949e;
+        --accent: #58a6ff;
+        --code-bg: #1f242c;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 2rem 1.25rem 4rem;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    main {
+      max-width: 920px;
+      margin: 0 auto;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 1.25rem;
+      margin-bottom: 2rem;
+    }
+    h1 {
+      margin: 0 0 0.5rem;
+      font-size: 2rem;
+      line-height: 1.2;
+    }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem 1.5rem;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+    .badge {
+      display: inline-block;
+      padding: 0.15rem 0.6rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-weight: 600;
+      color: var(--text);
+    }
+    h2 {
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      font-size: 1.3rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.35rem;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem 1.25rem;
+      margin: 1rem 0;
+    }
+    pre {
+      margin: 0.75rem 0 0;
+      padding: 0.9rem 1rem;
+      border-radius: 8px;
+      background: var(--code-bg);
+      overflow-x: auto;
+      font-size: 0.88rem;
+      line-height: 1.45;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+    a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+    a:hover {
+      text-decoration: underline;
+    }
+    ul {
+      padding-left: 1.35rem;
+    }
+    footer {
+      margin-top: 3rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
 <body>
-<h1>ForgeCue Distribution Repositories</h1>
-<p>Sparkle appcast, APT repository, and YUM/DNF repository will be published on the next ForgeCue release.</p>
-<p><a href="https://github.com/KaranocaVe/forgecue">ForgeCue on GitHub</a></p>
+  <main>
+    <header>
+      <h1>ForgeCue Official Package Repositories</h1>
+      <div class="meta">
+        <span class="badge">v0.6.0</span>
+        <span>Updated: 2026-12-26 11:26 UTC</span>
+        <span><a href="https://github.com/KaranocaVe/forgecue">GitHub Repository</a></span>
+        <span><a href="https://github.com/KaranocaVe/forgecue/releases/tag/v0.6.0">Release Notes &amp; Checksums</a></span>
+      </div>
+    </header>
+
+    <section class="card">
+      <strong>GPG Archive Signing Key (Ed25519 / SHA-256)</strong>
+      <p style="margin: 0.4rem 0 0.2rem;">
+        Fingerprint: <code>7C88 E682 2FC4 5B63 E2BF C2DC C08B E346 D70B 9BF4</code>
+      </p>
+      <p style="margin: 0;">
+        Downloads:
+        <a href="apt/forgecue.gpg">apt/forgecue.gpg</a> (binary keyring) &middot;
+        <a href="apt/forgecue.asc">apt/forgecue.asc</a> (ASCII) &middot;
+        <a href="rpm/RPM-GPG-KEY-forgecue">rpm/RPM-GPG-KEY-forgecue</a> &middot;
+        <a href="forgecue-archive-keyring.asc">forgecue-archive-keyring.asc</a>
+      </p>
+    </section>
+
+    <h2>Debian 13 (Trixie) &amp; Ubuntu 24.04 / 26.04+ (APT)</h2>
+    <div class="card">
+      <p style="margin: 0;">
+        CLI (<code>forgecue-cli</code>) supports Debian 12+ and Ubuntu 24.04+.
+        Native desktop apps (<code>forgecue-gnome</code>, <code>forgecue-kde</code>) require Debian 13 (Trixie) or Ubuntu 25.04 / 26.04+.
+      </p>
+      <pre><code>curl -fsSL https://karanocave.github.io/forgecue/apt/forgecue.gpg | sudo tee /usr/share/keyrings/forgecue-archive-keyring.gpg &gt;/dev/null
+curl -fsSL https://karanocave.github.io/forgecue/apt/forgecue.sources | sudo tee /etc/apt/sources.list.d/forgecue.sources &gt;/dev/null
+sudo apt update
+sudo apt install forgecue-cli    # or forgecue-gnome / forgecue-kde</code></pre>
+    </div>
+
+    <h2>Fedora 44+ (DNF / RPM)</h2>
+    <div class="card">
+      <p style="margin: 0;">
+        Signed RPM packages and signed repository metadata (<code>gpgcheck=1</code>, <code>repo_gpgcheck=1</code>).
+      </p>
+      <pre><code>sudo curl -fsSL https://karanocave.github.io/forgecue/rpm/forgecue.repo -o /etc/yum.repos.d/forgecue.repo
+sudo dnf install forgecue-cli    # or forgecue-gnome / forgecue-kde</code></pre>
+    </div>
+
+    <h2>Arch Linux (AUR)</h2>
+    <div class="card">
+      <pre><code>paru -S forgecue-cli-bin         # or forgecue-gnome-bin / forgecue-kde-bin</code></pre>
+    </div>
+
+    <h2>Flatpak / Flathub</h2>
+    <div class="card">
+      <pre><code>flatpak install flathub io.github.karanocave.ForgeCue.Gnome
+flatpak install flathub io.github.karanocave.ForgeCue.Kde</code></pre>
+    </div>
+
+    <h2>Nix Flakes</h2>
+    <div class="card">
+      <pre><code>nix run github:KaranocaVe/forgecue                 # forgecue-cli
+nix run github:KaranocaVe/forgecue#forgecue-gnome  # GNOME (GTK 4 + Libadwaita)
+nix run github:KaranocaVe/forgecue#forgecue-kde    # KDE Plasma 6 (Qt 6 + Kirigami 6)</code></pre>
+    </div>
+
+    <h2>Self-Updating Linux AppImages (Velopack)</h2>
+    <div class="card">
+      <p style="margin: 0;">
+        Download the latest GNOME (channel <code>linux-gnome-x64</code>) or KDE Plasma 6 (channel <code>linux-kde-x64</code>) AppImage from
+        <a href="https://github.com/KaranocaVe/forgecue/releases/tag/v0.6.0">GitHub Releases</a>.
+      </p>
+    </div>
+
+    <h2>macOS Sparkle Appcast &amp; Homebrew</h2>
+    <div class="card">
+      <p style="margin: 0;">
+        Sparkle feed: <a href="macos/appcast.xml">macos/appcast.xml</a>
+      </p>
+      <pre><code>brew tap karanocave/forgecue
+brew install --cask forgecue
+brew install forgecue-cli</code></pre>
+    </div>
+
+    <footer>
+      ForgeCue &mdash; MIT Licensed &middot; Hosted via GitHub Pages &middot;
+      <a href="https://github.com/KaranocaVe/forgecue/blob/main/SECURITY.md">Security Policy</a>
+    </footer>
+  </main>
 </body>
 </html>

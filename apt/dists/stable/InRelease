@@ -1,0 +1,54 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA256
+
+Architectures: amd64 arm64
+Codename: stable
+Components: main
+Date: Sat, 26 Dec 2026 11:25:51 +0000
+Description: ForgeCue Official APT Repository (CLI, GNOME, KDE)
+Label: ForgeCue
+Origin: ForgeCue
+Suite: stable
+MD5Sum:
+ 4bf8ea3f88ddeb1d9159fa043abebb72             4102 main/binary-amd64/Packages
+ 25df1bf9ded362aae2fbbd3c95e83a37             1658 main/binary-amd64/Packages.gz
+ 751f8cd31a95ed55a8f9b8683642a8e4             1696 main/binary-amd64/Packages.xz
+ 3c9002086edb43d3e891ea9726120bd4               85 main/binary-amd64/Release
+ 462c1fa61e275173bbbebebbf557499f              964 main/binary-arm64/Packages
+ db2f38324b1f9a26f38346ac6f9caae6              673 main/binary-arm64/Packages.gz
+ 3a755f30d91da41badd4cc55cf6dcab5              756 main/binary-arm64/Packages.xz
+ 13f1f51d866472964e1f5cfa6e1acb95               85 main/binary-arm64/Release
+SHA1:
+ ba89b76de1164afa2185c4d71aa37b0121d7d12a             4102 main/binary-amd64/Packages
+ 34b658a2afee272bfbacf3541ff5301e92ea4ccb             1658 main/binary-amd64/Packages.gz
+ 56211a97badd148c35e5fec05a9790b02a51ae1e             1696 main/binary-amd64/Packages.xz
+ 97a41dfbc4f666d01779d7d902a587d43bd8a87e               85 main/binary-amd64/Release
+ 5be4a55ed083891b1722c743c38a810e1bc297f2              964 main/binary-arm64/Packages
+ 9f5fe09d930d0a49472c0ec5ba396b9867d8d058              673 main/binary-arm64/Packages.gz
+ b760de758e52f4e170b11e0539a837e249ebd5cd              756 main/binary-arm64/Packages.xz
+ c04f44168932fa707ad50754e0065fb673e2cd26               85 main/binary-arm64/Release
+SHA256:
+ 0561ed0875cba253b746aa8a4f447bfc02c6ef75153537de6c3e38934e2a2328             4102 main/binary-amd64/Packages
+ 8571ddf17646072f471effc3613a816f2cf5e3bb58e2d72d9ac1c02715180b78             1658 main/binary-amd64/Packages.gz
+ cfb9ed52e4ea802c71b205d03ec2669b95e5979d0b434ea2c2cb114248b12aae             1696 main/binary-amd64/Packages.xz
+ 1f2340bd36adedff8dca577f6d5e30b87d58d73df1146fc915630212b1b80693               85 main/binary-amd64/Release
+ 925ab7fca40c63bdba06f7c0fde0eb2ec4ba8f68d27c4947e4d9fdcd3d98fac0              964 main/binary-arm64/Packages
+ e29d506e51472402111ae353c7d3e06fa0bd101b2e56bbc01ef64473ea3daebb              673 main/binary-arm64/Packages.gz
+ c372033accf0c20abfc1acb907f3bac2b17e16804471e84ce7e305ca948176cb              756 main/binary-arm64/Packages.xz
+ 17987c53d6df6ba05247cd396eaff157e5f639ac6e4f9edc387637f10015f622               85 main/binary-arm64/Release
+SHA512:
+ 818e65f8ebc6930c02ec5cb18d5bd46e7461bf5ae410d995c1f2fadbc60d6fc57a32589e5c015ff209d02dfeaf9a968c977d427f92aabab7f077eb4aff4a3216             4102 main/binary-amd64/Packages
+ 3798dd89ebd7ac86a0a5594ab00d34035396d435b4ba7cd2214c7851f0dca0733e59e4f0736da805712040f382e55d6588c102fb6d169d9bb85c061bf757031e             1658 main/binary-amd64/Packages.gz
+ 9ffab9cb38b8cce7bb72026ba0fc926bbb61e9215da07679ec6efabecdcfe9199fa2d88de645243510647152c773e71b79c86f6c7368355bbb96faee15db98fc             1696 main/binary-amd64/Packages.xz
+ db22ac94d6ddb32e38a2cf4597437e45006a6c08749cf07f9cb0bef1418f98d4ea61e4eb0c0c4ce58d996d79fb1cf36e42c8c57f59f0bd36ea0a1032d4ea1c08               85 main/binary-amd64/Release
+ 9ec9393443960a65106199cfac640f7f541189b171ca363c76de29b6d4caf8d93c9358f3c8dc38fbaf9410515538333018e494d2232b6081c6aa0a79d4075b6a              964 main/binary-arm64/Packages
+ debcd8b4b36767cb3fc4d98d78e6db4e2b04a0d8b5cd8d1cf8240d59a664b2fb5860ea1f19622dde7bc6741fcc3cc39aa5d5922bba782c10be7247d50a240c6a              673 main/binary-arm64/Packages.gz
+ b59e6b686f2c1a0dce2aac1761b1a95af74b2c5057e1470696d360198afb7b0871935d7e84e15492644a35498a56b840fad2c518e1292d36a6e9b0ed8e7f44b6              756 main/binary-arm64/Packages.xz
+ 75c646db478ef66c9eefb0151d97e0d71a683118604dad71f8eec5c801e142acea8912830cf6a7d149b2cd806b6f123dff1038e166b1d477049b454af51fdaf2               85 main/binary-arm64/Release
+-----BEGIN PGP SIGNATURE-----
+
+iHUEARYIAB0WIQR8iOaCL8RbY+K/wtzAi+NG1wub9AUCay+kQAAKCRDAi+NG1wub
+9OTMAQCGIsHCVj8esWw1Cxkz8ZlBqDJDG1F1MbsL3T+ckkIAIQEAmJSjco8F6ely
+gwD3sk4I0r9uLWKa6HI49la9Y32+bQk=
+=nGXd
+-----END PGP SIGNATURE-----

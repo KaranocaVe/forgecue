@@ -1,0 +1,63 @@
+Package: forgecue-cli
+Architecture: amd64
+Version: 0.6.0
+Priority: optional
+Section: devel
+Maintainer: ForgeCue Contributors <forgecue-packages@users.noreply.github.com>
+Installed-Size: 18692
+Depends: libc6 (>= 2.39), libgcc-s1 (>= 4.2)
+Recommends: ca-certificates
+Filename: pool/main/f/forgecue-cli/forgecue-cli_0.6.0_amd64.deb
+Size: 6212336
+MD5sum: fddcb554dabec3c718332be004aef9e2
+SHA1: e8b6565c180db7480b61e2f1fc15501b45a8ec7e
+SHA256: ccd72119846f5fb4c10c7420c324fe60c99c92116e6cffb32246fac8cb2f9896
+SHA512: ddbba89803eb074e084b85bc6060635ba5f6a70ac8c659c08f3ea1494f300dc46e14d01c9a5acf08ef96ef43b4a7fdd559558638b9aca5787d95c2020e10b876
+Homepage: https://github.com/KaranocaVe/forgecue
+Description: Unified multi-source developer notification CLI
+ ForgeCue CLI aggregates pull request reviews, CI failures, issue mentions,
+ observability alerts, push relays, and Atom/RSS feeds across 15+ sources
+ into a fast scriptable command-line client with JSON output.
+
+Package: forgecue-gnome
+Architecture: amd64
+Version: 0.6.0
+Priority: optional
+Section: gnome
+Maintainer: ForgeCue Contributors <forgecue-packages@users.noreply.github.com>
+Installed-Size: 24236
+Depends: libadwaita-1-0 (>= 1.7~alpha), libc6 (>= 2.39), libcairo2 (>= 1.2.4), libgcc-s1 (>= 4.2), libglib2.0-0t64 (>= 2.54.0), libgraphene-1.0-0 (>= 1.5.4), libgtk-4-1 (>= 4.12.0), libadwaita-1-0 (>= 1.7), libgtk-4-1 (>= 4.16), adwaita-icon-theme, gsettings-desktop-schemas, hicolor-icon-theme
+Recommends: gnome-keyring | libsecret-1-0, xdg-utils
+Filename: pool/main/f/forgecue-gnome/forgecue-gnome_0.6.0_amd64.deb
+Size: 6728768
+MD5sum: 8008fc43ecdc1ce7da1d6aba274c4851
+SHA1: 7b9ba8668c4136bb1c1a893586ddd4f608e283f7
+SHA256: 7f0c6dadee5ba4e6cde05139a3401d9afb06570aef2e63bd0ee709be7c2931ec
+SHA512: 7dea128d5c57b84ded8ca06df0e8c058a7caeeb54da5780ec47ba06a28c985c35ca794f4aceae27cd9d903a0fccea7751d90ed664de3238f6cb5c82e868f53f8
+Homepage: https://github.com/KaranocaVe/forgecue
+Description: Native GNOME developer notification inbox (GTK 4 + Libadwaita)
+ ForgeCue brings pull request reviews, CI failures, issue mentions, Sentry
+ alerts, Gotify push messages, and Atom/RSS feeds together into a native
+ adaptive GNOME desktop inbox built with GTK 4 and Libadwaita.
+
+Package: forgecue-kde
+Architecture: amd64
+Version: 0.6.0
+Priority: optional
+Section: kde
+Maintainer: ForgeCue Contributors <forgecue-packages@users.noreply.github.com>
+Installed-Size: 19516
+Depends: libc6 (>= 2.39), libgcc-s1 (>= 4.2), libkf6colorscheme6 (>= 6.6.0), libkf6coreaddons6 (>= 6.0.0), libkf6i18n6 (>= 6.0.0), libkf6iconthemes6 (>= 6.3.0), libkf6notifications6 (>= 6.0.0), libkf6statusnotifieritem6 (>= 6.0.0), libqt6core6t64 (>= 6.8.2), libqt6dbus6 (>= 6.1.2), libqt6gui6 (>= 6.1.2), libqt6network6 (>= 6.3.0), libqt6qml6 (>= 6.6.0), libqt6quick6 (>= 6.6.0), libqt6quickcontrols2-6 (>= 6.6.0), libqt6widgets6 (>= 6.3.0), libstdc++6 (>= 5), qml6-module-org-kde-kirigami, qml6-module-org-kde-kirigamiaddons-components, qml6-module-org-kde-kirigamiaddons-formcard, qml6-module-org-kde-kirigamiaddons-settings, qml6-module-org-kde-kirigamiaddons-delegates, qml6-module-org-kde-desktop, qml6-module-org-kde-breeze, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window, kf6-breeze-icon-theme | breeze-icon-theme, hicolor-icon-theme
+Recommends: kwalletmanager | gnome-keyring, xdg-utils
+Filename: pool/main/f/forgecue-kde/forgecue-kde_0.6.0_amd64.deb
+Size: 5871108
+MD5sum: 484e6e6044208009e94df5519543f7eb
+SHA1: 955b283a47138cdac0b010e0c8480990f6f3dfc4
+SHA256: fecda80b92e91c6bd2e0e428a2a6d39ad8338da56ea0ae399f0ad5056fc3d4ed
+SHA512: c6c9d3ec412c33a9233172003d74bba621356c889fea07b8bf9fc02282c0b4cccfef5b8b23e9c89a46e2d634b9cf5d65134b3447c4979378ccea5284cba08268
+Homepage: https://github.com/KaranocaVe/forgecue
+Description: Native KDE Plasma 6 developer notification hub (Qt 6 + Kirigami 6)
+ ForgeCue brings pull request reviews, CI failures, issue mentions, Sentry
+ alerts, Gotify push messages, and Atom/RSS feeds together into a native
+ KDE Plasma 6 desktop inbox built with Qt 6, Kirigami 6, and Breeze.
+
