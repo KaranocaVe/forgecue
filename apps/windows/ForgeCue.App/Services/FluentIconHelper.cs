@@ -109,10 +109,11 @@ public static partial class FluentIconHelper
     public const string GlyphContact = "\uE77B";
     public const string GlyphMail = "\uE715";
     public const string GlyphClock = "\uE917";
-    public const string GlyphStatusCheck = "\uF13E";
-    public const string GlyphStatusError = "\uF13D";
+    public const string GlyphStatusCheck = "\uE930";
+    public const string GlyphCheckMark = "\uE73E";
+    public const string GlyphStatusError = "\uEA39";
     public const string GlyphStatusExclamation = "\uF13C";
-    public const string GlyphStatusSync = "\uF143";
+    public const string GlyphStatusSync = "\uE895";
     public const string GlyphGroupList = "\uF168";
     public const string GlyphSort = "\uE8CB";
 
@@ -422,8 +423,8 @@ public static partial class FluentIconHelper
         : (new SolidColorBrush(Color.FromArgb(0x9E, 0x00, 0x00, 0x00)), new SolidColorBrush(Color.FromArgb(0x0A, 0x00, 0x00, 0x00)));
 
     /// <summary>
-    /// Computes WCAG contrast-safe Fluent 2 label brushes for arbitrary GitHub/GitLab hex colors
-    /// (Light mode clamps HSL lightness &lt;= 0.36; Dark mode clamps HSL lightness &gt;= 0.72).
+    /// Computes perceptual WCAG 2.1 contrast-safe (&gt;= 5.0:1) Fluent 2 label brushes against the
+    /// composited pill background (<c>#2B2B2B</c> Dark / <c>#FFFFFF</c> Light) for arbitrary hex colors.
     /// </summary>
     public static (SolidColorBrush Foreground, SolidColorBrush Background, SolidColorBrush Border) ComputeAccessibleLabelColors(
         string? hex,
@@ -432,18 +433,68 @@ public static partial class FluentIconHelper
         Color baseColor = ParseHexColor(hex);
         RgbToHsl(baseColor.R, baseColor.G, baseColor.B, out double h, out double s, out double l);
 
-        double clampedL = isDark ? Math.Max(0.72, Math.Min(0.86, l)) : Math.Min(0.36, Math.Max(0.20, l));
-        double clampedS = isDark ? Math.Min(0.85, Math.Max(s, 0.45)) : Math.Min(0.85, Math.Max(s, 0.40));
-        HslToRgb(h, clampedS, clampedL, out byte fgR, out byte fgG, out byte fgB);
-
         byte fillAlpha = isDark ? (byte)0x38 : (byte)0x24;
         byte borderAlpha = isDark ? (byte)0x55 : (byte)0x45;
+
+        double alpha = fillAlpha / 255.0;
+        byte sheetChannel = isDark ? (byte)0x2B : (byte)0xFF;
+        byte compBgR = (byte)Math.Clamp((int)Math.Round(baseColor.R * alpha + sheetChannel * (1.0 - alpha)), 0, 255);
+        byte compBgG = (byte)Math.Clamp((int)Math.Round(baseColor.G * alpha + sheetChannel * (1.0 - alpha)), 0, 255);
+        byte compBgB = (byte)Math.Clamp((int)Math.Round(baseColor.B * alpha + sheetChannel * (1.0 - alpha)), 0, 255);
+        double bgLum = RelativeLuminance(compBgR, compBgG, compBgB);
+
+        double targetL = isDark ? Math.Max(0.72, Math.Min(0.86, l)) : Math.Min(0.36, Math.Max(0.20, l));
+        double targetS = isDark ? Math.Min(0.85, Math.Max(s, 0.45)) : Math.Min(0.85, Math.Max(s, 0.40));
+        HslToRgb(h, targetS, targetL, out byte fgR, out byte fgG, out byte fgB);
+
+        const double minContrast = 5.0;
+        for (int step = 0; step < 30; step++)
+        {
+            double fgLum = RelativeLuminance(fgR, fgG, fgB);
+            if (ContrastRatio(fgLum, bgLum) >= minContrast)
+            {
+                break;
+            }
+
+            if (isDark)
+            {
+                targetL = Math.Min(0.98, targetL + 0.02);
+                if (targetL > 0.88)
+                {
+                    targetS = Math.Max(0.20, targetS - 0.04);
+                }
+            }
+            else
+            {
+                targetL = Math.Max(0.06, targetL - 0.02);
+            }
+
+            HslToRgb(h, targetS, targetL, out fgR, out fgG, out fgB);
+        }
 
         return (
             new SolidColorBrush(Color.FromArgb(255, fgR, fgG, fgB)),
             new SolidColorBrush(Color.FromArgb(fillAlpha, baseColor.R, baseColor.G, baseColor.B)),
             new SolidColorBrush(Color.FromArgb(borderAlpha, baseColor.R, baseColor.G, baseColor.B))
         );
+    }
+
+    private static double RelativeLuminance(byte rByte, byte gByte, byte bByte)
+    {
+        static double Linearize(byte c)
+        {
+            double srgb = c / 255.0;
+            return srgb <= 0.03928 ? srgb / 12.92 : Math.Pow((srgb + 0.055) / 1.055, 2.4);
+        }
+
+        return 0.2126 * Linearize(rByte) + 0.7152 * Linearize(gByte) + 0.0722 * Linearize(bByte);
+    }
+
+    private static double ContrastRatio(double lum1, double lum2)
+    {
+        double lighter = Math.Max(lum1, lum2);
+        double darker = Math.Min(lum1, lum2);
+        return (lighter + 0.05) / (darker + 0.05);
     }
 
     public static Color ParseHexColor(string? hex)

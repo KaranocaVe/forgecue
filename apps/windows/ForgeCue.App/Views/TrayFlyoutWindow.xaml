@@ -11,9 +11,7 @@
 
     <Grid
         x:Name="FlyoutRootGrid"
-        Background="Transparent"
-        BorderThickness="1"
-        BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}">
+        Background="Transparent">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -32,12 +30,13 @@
                 <TextBlock
                     Text="ForgeCue"
                     Style="{StaticResource BodyStrongTextBlockStyle}"
-                    VerticalAlignment="Center" />
+                    VerticalAlignment="Bottom" />
                 <TextBlock
                     x:Name="FlyoutUnreadCountText"
                     Style="{StaticResource CaptionTextBlockStyle}"
                     Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                    VerticalAlignment="Center"
+                    VerticalAlignment="Bottom"
+                    Margin="0,0,0,1"
                     Visibility="Collapsed" />
             </StackPanel>
 
@@ -65,11 +64,11 @@
             </StackPanel>
         </Grid>
 
-        <!-- Row 1: Compact Borderless SelectorBar -->
+        <!-- Row 1: Compact Borderless SelectorBar (flush-aligned at 16px with header & footer) -->
         <SelectorBar
             x:Name="FlyoutSelectorBar"
             Grid.Row="1"
-            Margin="12,0,12,2"
+            Margin="6,0,12,2"
             SelectionChanged="FlyoutSelectorBar_SelectionChanged">
             <SelectorBarItem
                 x:Name="FlyoutUnreadTab"
@@ -104,12 +103,12 @@
                             <DataTemplate x:DataType="vm:TrayProviderGroupViewModel">
                                 <StackPanel Spacing="0" Margin="0,0,0,4">
                                     <!-- Quiet Source Group Header Directly on Frosted DesktopAcrylicBackdrop -->
-                                    <StackPanel
-                                        Orientation="Horizontal"
-                                        Spacing="6"
-                                        Padding="4,6,4,5"
-                                        VerticalAlignment="Center">
-                                        <Viewbox Width="14" Height="14" VerticalAlignment="Center">
+                                    <Grid ColumnSpacing="6" Padding="4,6,4,5">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Viewbox Grid.Column="0" Width="14" Height="14" VerticalAlignment="Center">
                                             <PathIcon
                                                 Width="16"
                                                 Height="16"
@@ -117,6 +116,7 @@
                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                         </Viewbox>
                                         <TextBlock
+                                            Grid.Column="1"
                                             Text="{x:Bind ProviderName}"
                                             Style="{StaticResource CaptionTextBlockStyle}"
                                             FontWeight="SemiBold"
@@ -125,7 +125,7 @@
                                             MaxLines="1"
                                             TextTrimming="CharacterEllipsis"
                                             VerticalAlignment="Center" />
-                                    </StackPanel>
+                                    </Grid>
 
                                     <!-- Grouped Translucent Notification Cards (Zero Blue Bars, Zero Squircles!) -->
                                     <ItemsControl ItemsSource="{x:Bind Items}">
@@ -151,8 +151,12 @@
                                                                     <ColumnDefinition Width="Auto" />
                                                                 </Grid.ColumnDefinitions>
 
-                                                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                                                    <Grid VerticalAlignment="Center">
+                                                                <Grid Grid.Column="0" ColumnSpacing="6" VerticalAlignment="Center">
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="Auto" />
+                                                                        <ColumnDefinition Width="*" />
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <Grid Grid.Column="0" VerticalAlignment="Center">
                                                                         <Viewbox Width="13" Height="13" Visibility="{x:Bind UsePathIconVisibility}">
                                                                             <PathIcon
                                                                                 Width="16"
@@ -167,10 +171,11 @@
                                                                             FontSize="12" />
                                                                     </Grid>
                                                                     <TextBlock
+                                                                        Grid.Column="1"
                                                                         Text="{x:Bind CleanRepoFullName}"
                                                                         Style="{StaticResource SingleLineSecondaryCaptionTextBlockStyle}"
                                                                         VerticalAlignment="Center" />
-                                                                </StackPanel>
+                                                                </Grid>
 
                                                                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                                                                     <TextBlock
@@ -302,7 +307,7 @@
                 VerticalAlignment="Center"
                 Spacing="6"
                 Padding="20">
-                <FontIcon Glyph="&#xF13E;" FontSize="28" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
+                <FontIcon Glyph="&#xE930;" FontSize="28" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
                 <TextBlock x:Name="FlyoutEmptyTitle" Text="All caught up" Style="{StaticResource BodyStrongTextBlockStyle}" HorizontalAlignment="Center" />
                 <TextBlock x:Name="FlyoutEmptySubtitle" Text="No notifications in this view." Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </StackPanel>
@@ -312,25 +317,36 @@
         <Grid
             Grid.Row="3"
             Padding="16,9,10,9"
+            ColumnSpacing="8"
             Background="{ThemeResource LayerOnAcrylicFillColorDefaultBrush}"
             BorderThickness="0,1,0,0"
             BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
-            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <Grid Grid.Column="0" ColumnSpacing="6" VerticalAlignment="Center">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
                 <Ellipse
                     x:Name="FlyoutStatusDot"
+                    Grid.Column="0"
                     Width="6"
                     Height="6"
                     Fill="{ThemeResource SystemFillColorSuccessBrush}"
                     VerticalAlignment="Center" />
                 <TextBlock
                     x:Name="FlyoutStatusText"
+                    Grid.Column="1"
                     Text="Up to date"
-                    Style="{StaticResource CaptionTextBlockStyle}"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Style="{StaticResource SingleLineSecondaryCaptionTextBlockStyle}"
                     VerticalAlignment="Center" />
-            </StackPanel>
+            </Grid>
 
-            <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                 <Button
                     x:Name="FlyoutSettingsButton"
                     Width="28"

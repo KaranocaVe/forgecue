@@ -1,13 +1,17 @@
 //! Virtualized list row model backing `gtk4::ListView` without requiring `unsafe` GObject macros.
 
-use forgecue::{AccountId, ContainerKind, ForgeKind, Notification, NotificationGroup};
+use forgecue::{
+    AccountId, ContainerKind, ForgeKind, GroupBy, Notification, NotificationGroup, SourceCategory,
+};
 
 /// Payload for a flattened group header row.
 #[derive(Debug, Clone)]
 pub struct GroupHeaderData {
     pub key: String,
+    pub group_by: GroupBy,
     pub title: String,
     pub forge: Option<ForgeKind>,
+    pub source_category: Option<SourceCategory>,
     pub container_kind: Option<ContainerKind>,
     pub unread_count: usize,
     pub total_count: usize,
@@ -67,8 +71,10 @@ pub fn flatten_groups(groups: Vec<NotificationGroup>) -> Vec<InboxRow> {
         let container_kind = group.notifications.first().map(|n| n.repository.kind);
         rows.push(InboxRow::GroupHeader(Box::new(GroupHeaderData {
             key: group.key,
+            group_by: group.group_by,
             title: group.title,
             forge: group.forge,
+            source_category: group.source_category,
             container_kind,
             unread_count: group.unread_count,
             total_count,

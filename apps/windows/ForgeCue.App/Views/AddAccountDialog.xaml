@@ -4,16 +4,17 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Add account or source"
     CloseButtonText="Cancel"
+    CornerRadius="8"
     DefaultButton="None"
     PrimaryButtonClick="ContentDialog_PrimaryButtonClick"
     Closing="ContentDialog_Closing">
 
     <ContentDialog.Resources>
-        <x:Double x:Key="ContentDialogMinWidth">648</x:Double>
-        <x:Double x:Key="ContentDialogMaxWidth">680</x:Double>
+        <x:Double x:Key="ContentDialogMinWidth">680</x:Double>
+        <x:Double x:Key="ContentDialogMaxWidth">720</x:Double>
     </ContentDialog.Resources>
 
-    <Grid MinWidth="600">
+    <Grid MinWidth="632">
         <!-- STEP 1: Searchable 3-Column Fluent 2 Provider Tile Grid -->
         <StackPanel x:Name="Step1Panel" Spacing="12">
             <TextBlock
@@ -31,27 +32,34 @@
                 TextChanged="ProviderSearchBox_TextChanged" />
 
             <ScrollViewer MaxHeight="480" VerticalScrollBarVisibility="Auto">
-                <StackPanel x:Name="ProviderCategoriesPanel" Spacing="10" Padding="0,2,4,4" />
+                <StackPanel x:Name="ProviderCategoriesPanel" Spacing="10" Padding="0,2,0,4" />
             </ScrollViewer>
         </StackPanel>
 
         <!-- STEP 2: BreadcrumbBar + Provider Header + Semantics InfoBar + Unclipped Auth Form -->
         <ScrollViewer x:Name="Step2ScrollViewer" Visibility="Collapsed" MaxHeight="520" VerticalScrollBarVisibility="Auto">
-            <StackPanel x:Name="Step2Panel" Spacing="12" Padding="0,0,4,4">
+            <StackPanel x:Name="Step2Panel" Spacing="12" Padding="0,0,0,4">
                 <!-- Back + BreadcrumbBar Navigation Strip -->
                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                     <Button
                         x:Name="BackToStep1Button"
+                        Margin="-8,0,0,0"
                         Padding="8,4"
                         CornerRadius="4"
                         Background="Transparent"
                         BorderThickness="0"
+                        VerticalAlignment="Center"
                         Click="BackToStep1_Click">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon Glyph="&#xE72B;" FontSize="12" />
                             <TextBlock x:Name="BackButtonText" Text="Back" Style="{StaticResource BodyTextBlockStyle}" />
                         </StackPanel>
                     </Button>
+                    <Border
+                        Width="1"
+                        Height="14"
+                        Background="{ThemeResource DividerStrokeColorDefaultBrush}"
+                        VerticalAlignment="Center" />
                     <BreadcrumbBar
                         x:Name="WizardBreadcrumbBar"
                         VerticalAlignment="Center"
@@ -102,6 +110,7 @@
                         <!-- Dynamic Auth Mode Switcher -->
                         <SelectorBar
                             x:Name="AuthModeSelectorBar"
+                            Margin="-12,-6,0,0"
                             SelectionChanged="AuthModeSelectorBar_SelectionChanged" />
 
                         <!-- Hostname / Service URL -->
@@ -141,8 +150,12 @@
                                 PlaceholderText="Ov23li..." />
                             <CheckBox
                                 x:Name="DeviceFullScopesCheck"
-                                Content="Request full private repository scopes (notifications, read:user, repo)"
-                                IsChecked="True" />
+                                IsChecked="True">
+                                <TextBlock
+                                    x:Name="DeviceFullScopesText"
+                                    Text="Request full private repository scopes (notifications, read:user, repo)"
+                                    TextWrapping="Wrap" />
+                            </CheckBox>
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button
                                     x:Name="StartDeviceFlowButton"
@@ -176,14 +189,20 @@
                                         <Button x:Name="CopyDeviceCodeButton" Content="Copy code" Click="CopyDeviceCode_Click" />
                                         <Button x:Name="OpenDeviceUrlButton" Content="Open verification URL" Click="OpenDeviceUrl_Click" />
                                     </StackPanel>
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <ProgressRing x:Name="DevicePollRing" Width="16" Height="16" IsActive="False" />
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <ProgressRing x:Name="DevicePollRing" Grid.Column="0" Width="16" Height="16" IsActive="False" VerticalAlignment="Center" />
                                         <TextBlock
                                             x:Name="DeviceFlowStatusText"
+                                            Grid.Column="1"
                                             Style="{StaticResource CaptionTextBlockStyle}"
                                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            TextWrapping="Wrap"
                                             VerticalAlignment="Center" />
-                                    </StackPanel>
+                                    </Grid>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -205,6 +224,7 @@
 
                         <InfoBar
                             x:Name="DialogInfoBar"
+                            Visibility="Collapsed"
                             IsOpen="False"
                             IsClosable="False"
                             Severity="Error" />

@@ -35,15 +35,24 @@ public struct FiltersSettingsPane: View {
             }
 
             if store.snapshot.accounts.count > 1 {
-                Section(L10n.t("filters.accounts", language: lang)) {
-                    ForEach(store.snapshot.accounts, id: \.id) { acct in
-                        Toggle(
-                            "\(PresentationMapping.displayAccountHandle(acct)) (\(PresentationMapping.displayHost(acct.hostname)))",
-                            isOn: Binding(
-                                get: { store.localAccountFilters.contains(acct.id) },
-                                set: { _ in store.toggleLocalAccountFilter(acct.id) }
-                            )
-                        )
+                Section {
+                    facetDisclosure(
+                        title: L10n.t("filters.accounts", language: lang),
+                        selectedCount: store.localAccountFilters.count
+                    ) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(store.snapshot.accounts, id: \.id) { acct in
+                                Toggle(
+                                    "\(PresentationMapping.displayAccountHandle(acct)) (\(PresentationMapping.displayHost(acct.hostname)))",
+                                    isOn: Binding(
+                                        get: { store.localAccountFilters.contains(acct.id) },
+                                        set: { _ in store.toggleLocalAccountFilter(acct.id) }
+                                    )
+                                )
+                                .toggleStyle(.checkbox)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
@@ -224,8 +233,8 @@ public struct FiltersSettingsPane: View {
             .disabled(readOnly)
         }
         .formStyle(.grouped)
-        .frame(width: 560)
-        .frame(minHeight: 500, idealHeight: 560)
+        .frame(width: 580)
+        .frame(minHeight: 740, idealHeight: 820)
     }
 
     private func facetDisclosure<Content: View>(
@@ -271,13 +280,18 @@ public struct FiltersSettingsPane: View {
         lang: AppLanguage
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                TextField(label, text: input, prompt: Text(placeholder))
-                    .onSubmit { commitToken(input: input, exclude: exclude) }
-                Button(L10n.t("action.add", language: lang)) {
-                    commitToken(input: input, exclude: exclude)
+            LabeledContent(label) {
+                HStack(spacing: 8) {
+                    TextField(label, text: input, prompt: Text(placeholder))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.leading)
+                        .onSubmit { commitToken(input: input, exclude: exclude) }
+                    Button(L10n.t("action.add", language: lang)) {
+                        commitToken(input: input, exclude: exclude)
+                    }
+                    .disabled(input.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .disabled(input.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
 
             if !tokens.isEmpty {

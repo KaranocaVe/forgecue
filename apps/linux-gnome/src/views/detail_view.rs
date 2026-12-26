@@ -67,9 +67,9 @@ impl DetailView {
             .build();
         stack.add_named(&empty_status, Some("empty"));
 
-        let content_vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 15);
-        content_vbox.set_margin_top(16);
-        content_vbox.set_margin_bottom(32);
+        let content_vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
+        content_vbox.set_margin_top(12);
+        content_vbox.set_margin_bottom(24);
         content_vbox.set_margin_start(24);
         content_vbox.set_margin_end(24);
 
@@ -317,8 +317,11 @@ fn populate_header_actions(
 
     if caps.done_semantics == DoneSemantics::DeleteRemote {
         pbox.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
-        let del_item = make_menu_button("fc-trash-symbolic", tr("Delete Message…", "删除消息…"));
-        del_item.add_css_class("destructive-action");
+        let del_item = make_menu_button_styled(
+            "fc-trash-symbolic",
+            tr("Delete Message…", "删除消息…"),
+            true,
+        );
         let ctrl = controller;
         let aid = notif.account_id.clone();
         let nid = notif.id.clone();
@@ -449,22 +452,17 @@ fn build_editorial_hero(
     title_lbl.set_selectable(true);
     hero.append(&title_lbl);
 
-    // 3. Author AdwAvatar (28px) + single editorial metadata line
+    // 3. Author AdwAvatar (28px) or crisp 28x28 symbolic badge for bots/providers + metadata line
     let author_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
-    author_row.set_margin_top(10);
+    author_row.set_margin_top(8);
     author_row.set_valign(gtk4::Align::Center);
 
-    let (avatar, author_primary, is_bot) = if let Some(actor) = notif.effective_actor() {
+    let (avatar_widget, author_primary, is_bot) = if let Some(actor) = notif.effective_actor() {
         let display_name = actor.name.as_deref().unwrap_or(&actor.login);
-        let av = if actor.user_type == UserType::Bot {
-            adw::Avatar::builder()
-                .size(28)
-                .text(&actor.login)
-                .show_initials(false)
-                .icon_name("fc-bot-symbolic")
-                .build()
+        let av: gtk4::Widget = if actor.user_type == UserType::Bot {
+            build_actor_badge("fc-bot-symbolic")
         } else {
-            adw::Avatar::new(28, Some(display_name), true)
+            adw::Avatar::new(28, Some(display_name), true).upcast()
         };
         let label = if actor.login.contains(' ') || actor.login.starts_with('@') {
             actor.login.clone()
@@ -475,15 +473,10 @@ fn build_editorial_hero(
         };
         (av, label, actor.user_type == UserType::Bot)
     } else {
-        let av = adw::Avatar::builder()
-            .size(28)
-            .text(notif.forge.display_name())
-            .show_initials(false)
-            .icon_name(icons::forge_icon(&notif.forge))
-            .build();
-        (av, notif.forge.display_name().to_string(), false)
+        let av = build_actor_badge(icons::forge_icon(&notif.forge));
+        (av, i18n::forge_label(&notif.forge).to_string(), false)
     };
-    author_row.append(&avatar);
+    author_row.append(&avatar_widget);
 
     let meta_col = gtk4::Box::new(gtk4::Orientation::Vertical, 1);
     meta_col.set_hexpand(true);
@@ -541,17 +534,19 @@ fn build_editorial_hero(
         prose.add_css_class("body");
         prose.add_css_class("fc-editorial-body");
         prose.set_xalign(0.0);
-        prose.set_margin_top(12);
+        prose.set_margin_top(10);
         prose.set_wrap(true);
         prose.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
         prose.set_selectable(true);
         hero.append(&prose);
     }
 
-    // 5. HIG-compliant Primary Action Row: text-only `.pill` buttons + matching-height `.circular` icon button
-    let action_strip = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-    action_strip.set_margin_top(12);
-    action_strip.set_valign(gtk4::Align::Center);
+    // 5. HIG-compliant Primary Action Row: wrapping text-only `.pill` buttons + `.circular` copy button
+    let action_strip = adw::WrapBox::builder()
+        .child_spacing(8)
+        .line_spacing(8)
+        .margin_top(10)
+        .build();
 
     let open_btn = gtk4::Button::builder()
         .label(tr("Open in Browser", "在浏览器中打开"))
@@ -924,7 +919,7 @@ fn build_extra_detail_rows(notif: &Notification) -> Vec<adw::ActionRow> {
             .use_markup(false)
             .build();
         row.add_css_class("property");
-        row.add_css_class("monospace");
+        row.add_css_class("fc-mono-value");
         rows.push(row);
     }
 
@@ -980,15 +975,46 @@ fn build_reactions_section(reactions: &[forgecue::ReactionGroup]) -> gtk4::Box {
     section
 }
 
+fn build_actor_badge(icon_name: &str) -> gtk4::Widget {
+    let icon = gtk4::Image::from_icon_name(icon_name);
+    icon.set_pixel_size(16);
+    icon.set_halign(gtk4::Align::Center);
+    icon.set_valign(gtk4::Align::Center);
+
+    let badge = adw::Bin::new();
+    badge.add_css_class("fc-actor-badge");
+    badge.set_halign(gtk4::Align::Center);
+    badge.set_valign(gtk4::Align::Center);
+    badge.set_hexpand(false);
+    badge.set_vexpand(false);
+    badge.set_width_request(28);
+    badge.set_height_request(28);
+    badge.set_child(Some(&icon));
+    badge.upcast()
+}
+
 fn make_menu_button(icon_name: &str, label: &str) -> gtk4::Button {
+    make_menu_button_styled(icon_name, label, false)
+}
+
+fn make_menu_button_styled(icon_name: &str, label: &str, destructive: bool) -> gtk4::Button {
     let btn = gtk4::Button::new();
     btn.add_css_class("flat");
     let hbox = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     hbox.set_halign(gtk4::Align::Start);
     let icon = gtk4::Image::from_icon_name(icon_name);
     icon.set_pixel_size(15);
+    if destructive {
+        icon.add_css_class("fc-icon-error");
+    }
     hbox.append(&icon);
-    hbox.append(&gtk4::Label::new(Some(label)));
+    let lbl = gtk4::Label::new(Some(label));
+    lbl.set_xalign(0.0);
+    if destructive {
+        lbl.add_css_class("error");
+        lbl.add_css_class("fc-icon-error");
+    }
+    hbox.append(&lbl);
     btn.set_child(Some(&hbox));
     btn
 }

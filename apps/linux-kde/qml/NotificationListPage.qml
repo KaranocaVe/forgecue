@@ -34,6 +34,13 @@ Rectangle {
     readonly property bool isUnreadQuickActive: Core.activeCategory === "unread"
         && Core.activeAccountId.length === 0
         && Core.activeRepository.length === 0
+    readonly property bool hasActiveFilters: Core.activeCategory !== "all"
+        || Core.activeAccountId.length > 0
+        || Core.activeRepository.length > 0
+        || Core.searchQuery.trim().length > 0
+    readonly property color negativeFg: ThemeCtrl.isDark
+        ? Qt.lighter(Kirigami.Theme.negativeTextColor, 1.24)
+        : Kirigami.Theme.negativeTextColor
 
     QQC2.Label {
         id: smallProbe
@@ -45,7 +52,9 @@ Rectangle {
         if (Core.activeRepository.length > 0) return Core.activeRepository
         if (Core.activeAccountId.length > 0) {
             const acct = Core.accounts.findById(Core.activeAccountId)
-            if (acct && acct.login) return acct.login + " · " + acct.platform
+            if (acct && acct.login) {
+                return acct.login + " · " + I18n.localizePlatform(acct.platform || "", I18n.language)
+            }
         }
         switch (Core.activeCategory) {
         case "unread": return I18n.strings.viewUnread
@@ -323,20 +332,23 @@ Rectangle {
                     type: Kirigami.Heading.Primary
                     elide: Text.ElideRight
                     Layout.fillWidth: false
-                    Layout.maximumWidth: Math.max(76, listHeaderRow.width - 260)
+                    Layout.minimumWidth: 72
+                    Layout.maximumWidth: Math.max(88, Math.round(listHeaderRow.width * 0.42))
                 }
 
                 Kirigami.ActionToolBar {
                     id: listToolBar
                     Layout.fillWidth: true
                     alignment: Qt.AlignRight
-                    display: QQC2.Button.TextBesideIcon
+                    display: page.width >= 380 ? QQC2.Button.TextBesideIcon : QQC2.Button.IconOnly
 
                     actions: [
                         Kirigami.Action {
                             text: I18n.strings.groupShort
                             icon.name: "view-group"
-                            displayHint: Kirigami.DisplayHint.KeepVisible
+                            displayHint: page.width >= 380
+                                ? Kirigami.DisplayHint.KeepVisible
+                                : Kirigami.DisplayHint.NoPreference
 
                             Kirigami.Action {
                                 text: I18n.strings.groupRepository
@@ -372,7 +384,9 @@ Rectangle {
                         Kirigami.Action {
                             text: I18n.strings.sortBy
                             icon.name: "view-sort"
-                            displayHint: Kirigami.DisplayHint.KeepVisible
+                            displayHint: page.width >= 380
+                                ? Kirigami.DisplayHint.KeepVisible
+                                : Kirigami.DisplayHint.NoPreference
 
                             Kirigami.Action {
                                 text: I18n.strings.sortStabilized
@@ -534,7 +548,14 @@ Rectangle {
                         }
 
                         Layout.fillWidth: true
+                        Layout.preferredWidth: tabLabel.implicitWidth
+                            + (tabCountLabel.visible ? tabCountLabel.implicitWidth + 4 : 0)
+                            + 12
+                        Layout.minimumWidth: 42
                         Layout.fillHeight: true
+                        leftPadding: 4
+                        rightPadding: 4
+                        clip: true
                         hoverEnabled: true
 
                         onClicked: {
@@ -575,22 +596,28 @@ Rectangle {
                             Item { Layout.fillWidth: true }
 
                             QQC2.Label {
+                                id: tabLabel
                                 text: I18n.strings[tabBtn.modelData.labelKey] || tabBtn.modelData.id
                                 font.family: smallProbe.font.family
                                 font.pointSize: smallProbe.font.pointSize
                                 font.weight: tabBtn.isActive ? Font.DemiBold : Font.Normal
                                 color: tabBtn.isActive ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
                                 elide: Text.ElideRight
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.maximumWidth: implicitWidth
+                                horizontalAlignment: Text.AlignHCenter
                             }
 
                             QQC2.Label {
+                                id: tabCountLabel
                                 visible: tabBtn.modelData.showCount && tabBtn.tabCount > 0
                                 text: String(tabBtn.tabCount)
                                 font.family: smallProbe.font.family
                                 font.pointSize: smallProbe.font.pointSize
                                 font.weight: tabBtn.isActive ? Font.DemiBold : Font.Normal
                                 color: (tabBtn.modelData.id === "alerts" && Core.urgentUnreadCount > 0)
-                                    ? Kirigami.Theme.negativeTextColor
+                                    ? page.negativeFg
                                     : (tabBtn.isActive ? Kirigami.Theme.linkColor : Qt.alpha(Kirigami.Theme.textColor, 0.45))
                             }
 
@@ -636,6 +663,10 @@ Rectangle {
                         if (Core.notifications.count > 0 && page.checkedCount >= Core.notifications.count) return Qt.Checked
                         return Qt.PartiallyChecked
                     }
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: (Core.notifications.count > 0 && page.checkedCount >= Core.notifications.count)
+                        ? I18n.strings.deselectAllVisible
+                        : I18n.strings.selectAllVisible
                     onClicked: page.toggleSelectAllVisible()
                 }
 
@@ -781,7 +812,16 @@ Rectangle {
                     readonly property string rawTitle: secHeader.groupMeta.title || section
 
                     width: notifListView.width
-                    label: rawTitle.replace(/^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\//, "")
+                    label: {
+                        const gb = secHeader.groupMeta.groupBy || Core.groupBy || ""
+                        if (gb === "ACCOUNT") {
+                            const acct = Core.accounts.findById(secHeader.groupMeta.accountId || "")
+                            if (acct && acct.login) {
+                                return acct.login + " · " + I18n.localizePlatform(acct.platform || "", I18n.language)
+                            }
+                        }
+                        return I18n.localizeGroupTitle(gb, secHeader.section, secHeader.rawTitle, I18n.language)
+                    }
 
                     HoverHandler { id: secHover }
 
@@ -855,24 +895,31 @@ Rectangle {
                     onUnsubscribeClicked: (accountId, notificationId) => Core.unsubscribeNotification(accountId, notificationId)
                 }
 
+                Kirigami.Action {
+                    id: emptyInboxHelpfulAction
+                    icon.name: Core.accounts.count === 0 ? "list-add" : "edit-clear"
+                    text: Core.accounts.count === 0 ? I18n.strings.addAccountEllipsis : I18n.strings.clearFilters
+                    onTriggered: {
+                        if (Core.accounts.count === 0) {
+                            page.addAccountRequested()
+                        } else {
+                            Core.clearFilters()
+                        }
+                    }
+                }
+
                 Kirigami.PlaceholderMessage {
                     anchors.centerIn: parent
                     width: parent.width - Kirigami.Units.largeSpacing * 4
                     visible: notifListView.count === 0
                     icon.name: Core.accounts.count === 0 ? "list-add-user" : "checkmark-symbolic"
                     text: Core.accounts.count === 0 ? I18n.strings.noAccountsTitle : I18n.strings.inboxEmptyTitle
-                    explanation: Core.accounts.count === 0 ? I18n.strings.noAccountsDesc : I18n.strings.inboxEmptyDesc
-                    helpfulAction: Kirigami.Action {
-                        icon.name: Core.accounts.count === 0 ? "list-add" : "edit-clear"
-                        text: Core.accounts.count === 0 ? I18n.strings.addAccountEllipsis : I18n.strings.clearFilters
-                        onTriggered: {
-                            if (Core.accounts.count === 0) {
-                                page.addAccountRequested()
-                            } else {
-                                Core.clearFilters()
-                            }
-                        }
-                    }
+                    explanation: Core.accounts.count === 0
+                        ? I18n.strings.noAccountsDesc
+                        : (page.hasActiveFilters ? I18n.strings.inboxEmptyDesc : I18n.strings.inboxAllClearDesc)
+                    helpfulAction: (Core.accounts.count === 0 || page.hasActiveFilters)
+                        ? emptyInboxHelpfulAction
+                        : null
                 }
             }
         }

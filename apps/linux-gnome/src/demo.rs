@@ -8,14 +8,10 @@
 //! - Local-loopback `DemoGitHubAdapter` registered via `Engine::builder().with_adapter_factory(...)`
 //!   talking real HTTP over `ForgeHttpClient` to `http://127.0.0.1:{port}/gh/...`
 //!
-//! Renders and writes 6 deterministic PNG screenshots via GTK 4's `WidgetPaintable` +
-//! `gtk4::Snapshot` + `native.renderer().render_texture(...)`:
-//! 1. `gnome-inbox-light.png`      (1280×820, ForceLight, rich PR selected)
-//! 2. `gnome-inbox-dark.png`       (1280×820, ForceDark, rich PR selected)
-//! 3. `gnome-gotify-light.png`     (1280×820, ForceLight, Gotify destructive Delete CTA selected)
-//! 4. `gnome-preferences-light.png`(1280×820, ForceLight, canonical 640×620 PreferencesDialog)
-//! 5. `gnome-add-account-light.png`(1280×820, ForceLight, 480×600 AddAccountDialog)
-//! 6. `gnome-narrow-light.png`     (420×800,  ForceLight, adaptive collapsed layout)
+//! Renders and writes 25 deterministic PNG screenshots via GTK 4's `WidgetPaintable` +
+//! `gtk4::Snapshot` + `native.renderer().render_texture(...)`, covering Light/Dark themes,
+//! Desktop/Narrow adaptive layouts, all Preferences tabs & subpages, Add Account Step 1 & Step 2
+//! auth modes, View Options popover, Keyboard Shortcuts, and Simplified Chinese (`zh-Hans`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,12 +23,12 @@ use forgecue::adapter_kit::{self, HeaderMap, HeaderValue, Method};
 use forgecue::{
     Account, AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo,
     AuthenticatedUser, CancellationToken, CheckStatus, CheckSummary, ContainerKind, Engine,
-    EngineConfig, ForgeAdapter, ForgeCueError, ForgeHttpClient, ForgeKind, Label, LinkedIssue,
-    ListNotificationsOptions, ListNotificationsOutcome, Milestone, Notification,
+    EngineConfig, ForgeAdapter, ForgeCueError, ForgeHttpClient, ForgeKind, Label, Language,
+    LinkedIssue, ListNotificationsOptions, ListNotificationsOutcome, Milestone, Notification,
     NotificationReason, NotificationUser, PlatformKind, PullRequestReviewer, ReactionContent,
     ReactionGroup, Repository, RepositoryOwner, ResolvedAuth, ReviewDecision, ReviewRequestType,
-    ReviewState, SecretToken, SubIssueProgress, Subject, SubjectState, SubjectType, Urgency, Url,
-    UrlResolveIntent, UserType, async_trait,
+    ReviewState, SearchToken, SecretToken, SubIssueProgress, Subject, SubjectState, SubjectType,
+    Urgency, Url, UrlResolveIntent, UserType, async_trait,
 };
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -44,8 +40,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tracing::{error, info};
 
+use crate::i18n;
 use crate::runtime;
 use crate::state::AppController;
+use crate::views::preferences::push_account_detail_for_demo;
 use crate::window::ForgeCueWindow;
 
 /// Execute `--screenshot-demo <out_dir>` inside an active `adw::Application`.
@@ -108,7 +106,13 @@ async fn capture_all_screenshots(
 ) -> Result<(), String> {
     let style_mgr = adw::StyleManager::default();
 
-    // 1. Desktop Light Mode (1280x820) with rich PR selected in detail pane
+    // Ensure deterministic English locale for primary captures regardless of host $LANG.
+    let _ = engine
+        .config()
+        .modify(|c| c.ui.language = Some(Language::En));
+    i18n::set_language(Some(Language::En));
+
+    // ---- 1. Desktop Inbox Light & Dark (1280x820) with rich PR selected ----
     style_mgr.set_color_scheme(adw::ColorScheme::ForceLight);
     let controller = AppController::new(engine.clone(), app.clone(), true);
     controller.select_notification(Some(pr_composite_key.to_string()), false);
@@ -118,24 +122,52 @@ async fn capture_all_screenshots(
     capture_window_png(&main_win.window, &out_dir.join("gnome-inbox-light.png"))?;
     info!("saved gnome-inbox-light.png");
 
-    // 2. Desktop Dark Mode (1280x820)
     style_mgr.set_color_scheme(adw::ColorScheme::ForceDark);
     settle_ui(320).await;
     capture_window_png(&main_win.window, &out_dir.join("gnome-inbox-dark.png"))?;
     info!("saved gnome-inbox-dark.png");
 
-    // 3. Gotify capability-driven destructive CTA view (1280x820, ForceLight)
+    // ---- 2. Gotify capability-driven destructive CTA Light & Dark ----
     style_mgr.set_color_scheme(adw::ColorScheme::ForceLight);
     controller.select_notification(Some(gotify_composite_key.to_string()), false);
     settle_ui(300).await;
     capture_window_png(&main_win.window, &out_dir.join("gnome-gotify-light.png"))?;
     info!("saved gnome-gotify-light.png");
 
-    // Restore PR selection for sheet backdrops
-    controller.select_notification(Some(pr_composite_key.to_string()), false);
-    settle_ui(200).await;
+    style_mgr.set_color_scheme(adw::ColorScheme::ForceDark);
+    settle_ui(280).await;
+    capture_window_png(&main_win.window, &out_dir.join("gnome-gotify-dark.png"))?;
+    info!("saved gnome-gotify-dark.png");
 
-    // 4. PreferencesDialog (1280x820, ForceLight, canonical 640x620 sheet)
+    // Restore PR selection for popover & dialog sheet backdrops
+    controller.select_notification(Some(pr_composite_key.to_string()), false);
+    style_mgr.set_color_scheme(adw::ColorScheme::ForceLight);
+    settle_ui(220).await;
+
+    // ---- 3. View Options Popover (Light) ----
+    main_win.show_view_options();
+    settle_ui(260).await;
+    capture_window_with_popover_png(
+        &main_win.window,
+        main_win.view_options_button(),
+        main_win.view_options_popover(),
+        &out_dir.join("gnome-view-options-popover-light.png"),
+    )?;
+    info!("saved gnome-view-options-popover-light.png");
+    main_win.hide_view_options();
+    settle_ui(160).await;
+
+    // ---- 4. Keyboard Shortcuts Dialog (Dark) ----
+    style_mgr.set_color_scheme(adw::ColorScheme::ForceDark);
+    let shortcuts_dlg = main_win.present_shortcuts();
+    settle_ui(300).await;
+    capture_window_png(&main_win.window, &out_dir.join("gnome-shortcuts-dark.png"))?;
+    info!("saved gnome-shortcuts-dark.png");
+    shortcuts_dlg.close();
+    settle_ui(160).await;
+
+    // ---- 5. PreferencesDialog: General (Light & Dark), Accounts (Light), Account Detail (Dark), Advanced (Light) ----
+    style_mgr.set_color_scheme(adw::ColorScheme::ForceLight);
     let prefs_dlg = main_win.present_preferences();
     settle_ui(340).await;
     capture_window_png(
@@ -143,10 +175,92 @@ async fn capture_all_screenshots(
         &out_dir.join("gnome-preferences-light.png"),
     )?;
     info!("saved gnome-preferences-light.png");
+
+    style_mgr.set_color_scheme(adw::ColorScheme::ForceDark);
+    settle_ui(280).await;
+    capture_window_png(
+        &main_win.window,
+        &out_dir.join("gnome-preferences-dark.png"),
+    )?;
+    info!("saved gnome-preferences-dark.png");
+
+    style_mgr.set_color_scheme(adw::ColorScheme::ForceLight);
+    prefs_dlg.set_visible_page_name("accounts");
+    settle_ui(260).await;
+    capture_window_png(
+        &main_win.window,
+        &out_dir.join("gnome-preferences-accounts-light.png"),
+    )?;
+    info!("saved gnome-preferences-accounts-light.png");
+
+    if let Some(gh_acct) = engine
+        .accounts()
+        .list()
+        .into_iter()
+        .find(|a| a.forge == ForgeKind::GitHub)
+    {
+        style_mgr.set_color_scheme(adw::ColorScheme::ForceDark);
+        push_account_detail_for_demo(&prefs_dlg, controller.clone(), &gh_acct);
+        settle_ui(280).await;
+        capture_window_png(
+            &main_win.window,
+            &out_dir.join("gnome-preferences-account-detail-dark.png"),
+        )?;
+        info!("saved gnome-preferences-account-detail-dark.png");
+        prefs_dlg.pop_subpage();
+        settle_ui(160).await;
+    }
+
+    style_mgr.set_color_scheme(adw::ColorScheme::ForceLight);
+    prefs_dlg.set_visible_page_name("advanced");
+    settle_ui(260).await;
+    capture_window_png(
+        &main_win.window,
+        &out_dir.join("gnome-preferences-advanced-light.png"),
+    )?;
+    info!("saved gnome-preferences-advanced-light.png");
     prefs_dlg.close();
     settle_ui(180).await;
 
-    // 5. AddAccountDialog (1280x820, ForceLight, 480x600 sheet with bespoke provider SVGs)
+    // ---- 6. PreferencesDialog Filters (Light & Dark) with 2 seeded include/exclude filter chips ----
+    let _ = engine.config().modify(|c| {
+        if let Ok(tok) = SearchToken::parse("org:forgecue") {
+            c.filters.include_search_tokens.push(tok);
+        }
+        if let Ok(tok) = SearchToken::parse("author:dependabot") {
+            c.filters.exclude_search_tokens.push(tok);
+        }
+    });
+    style_mgr.set_color_scheme(adw::ColorScheme::ForceLight);
+    let filters_dlg = main_win.present_preferences();
+    filters_dlg.set_visible_page_name("filters");
+    settle_ui(320).await;
+    capture_window_png(
+        &main_win.window,
+        &out_dir.join("gnome-preferences-filters-light.png"),
+    )?;
+    info!("saved gnome-preferences-filters-light.png");
+
+    style_mgr.set_color_scheme(adw::ColorScheme::ForceDark);
+    settle_ui(280).await;
+    capture_window_png(
+        &main_win.window,
+        &out_dir.join("gnome-preferences-filters-dark.png"),
+    )?;
+    info!("saved gnome-preferences-filters-dark.png");
+    filters_dlg.close();
+    settle_ui(160).await;
+
+    // Clear temporary filter tokens so subsequent captures show full inbox
+    let _ = engine.config().modify(|c| {
+        c.filters.include_search_tokens.clear();
+        c.filters.exclude_search_tokens.clear();
+    });
+    controller.notify_listeners();
+    settle_ui(160).await;
+
+    // ---- 7. AddAccountDialog Step 1 (Light & Dark) + Step 2 (GitHub Dark, Device Light, Bitbucket Light) ----
+    style_mgr.set_color_scheme(adw::ColorScheme::ForceLight);
     let add_dlg = main_win.present_add_account();
     settle_ui(340).await;
     capture_window_png(
@@ -154,20 +268,135 @@ async fn capture_all_screenshots(
         &out_dir.join("gnome-add-account-light.png"),
     )?;
     info!("saved gnome-add-account-light.png");
+
+    style_mgr.set_color_scheme(adw::ColorScheme::ForceDark);
+    settle_ui(280).await;
+    capture_window_png(
+        &main_win.window,
+        &out_dir.join("gnome-add-account-dark.png"),
+    )?;
+    info!("saved gnome-add-account-dark.png");
     add_dlg.close();
     settle_ui(160).await;
-    main_win.window.close();
 
-    // 6. Narrow / Mobile Adaptive Mode (420x800, ForceLight) triggering both 980sp and 680sp breakpoints
-    let narrow_ctrl = AppController::new(engine, app.clone(), true);
-    let narrow_win = ForgeCueWindow::build(narrow_ctrl, 420, 800);
+    let gh_step2 =
+        main_win.present_add_account_for_demo(Some(ForgeKind::GitHub), Some("token"), None);
+    settle_ui(320).await;
+    capture_window_png(
+        &main_win.window,
+        &out_dir.join("gnome-add-account-step2-github-dark.png"),
+    )?;
+    info!("saved gnome-add-account-step2-github-dark.png");
+    gh_step2.close();
+    settle_ui(160).await;
+
+    style_mgr.set_color_scheme(adw::ColorScheme::ForceLight);
+    let dev_step2 = main_win.present_add_account_for_demo(
+        Some(ForgeKind::GitHub),
+        Some("device"),
+        Some("WXYZ-4829"),
+    );
+    settle_ui(320).await;
+    capture_window_png(
+        &main_win.window,
+        &out_dir.join("gnome-add-account-step2-device-light.png"),
+    )?;
+    info!("saved gnome-add-account-step2-device-light.png");
+    dev_step2.close();
+    settle_ui(160).await;
+
+    let bb_step2 = main_win.present_add_account_for_demo(Some(ForgeKind::Bitbucket), None, None);
+    settle_ui(320).await;
+    capture_window_png(
+        &main_win.window,
+        &out_dir.join("gnome-add-account-step2-bitbucket-light.png"),
+    )?;
+    info!("saved gnome-add-account-step2-bitbucket-light.png");
+    bb_step2.close();
+    settle_ui(160).await;
+    main_win.window.close();
+    settle_ui(140).await;
+
+    // ---- 8. Narrow / Mobile Adaptive Mode (420x800): Light, Dark, Detail Light ----
+    style_mgr.set_color_scheme(adw::ColorScheme::ForceLight);
+    let narrow_ctrl = AppController::new(engine.clone(), app.clone(), true);
+    let narrow_win = ForgeCueWindow::build(narrow_ctrl.clone(), 420, 800);
     narrow_win.outer_split.set_show_sidebar(false);
     narrow_win.inner_split.set_show_content(false);
     narrow_win.window.present();
     settle_ui(380).await;
     capture_window_png(&narrow_win.window, &out_dir.join("gnome-narrow-light.png"))?;
     info!("saved gnome-narrow-light.png");
+
+    style_mgr.set_color_scheme(adw::ColorScheme::ForceDark);
+    settle_ui(280).await;
+    capture_window_png(&narrow_win.window, &out_dir.join("gnome-narrow-dark.png"))?;
+    info!("saved gnome-narrow-dark.png");
+
+    style_mgr.set_color_scheme(adw::ColorScheme::ForceLight);
+    narrow_ctrl.select_notification(Some(pr_composite_key.to_string()), true);
+    narrow_win.inner_split.set_show_content(true);
+    settle_ui(320).await;
+    capture_window_png(
+        &narrow_win.window,
+        &out_dir.join("gnome-narrow-detail-light.png"),
+    )?;
+    info!("saved gnome-narrow-detail-light.png");
     narrow_win.window.close();
+    settle_ui(140).await;
+
+    // ---- 9. Simplified Chinese (`zh-Hans`) Localization Captures ----
+    let _ = engine
+        .config()
+        .modify(|c| c.ui.language = Some(Language::ZhHans));
+    i18n::set_language(Some(Language::ZhHans));
+    style_mgr.set_color_scheme(adw::ColorScheme::ForceLight);
+
+    let zh_ctrl = AppController::new(engine.clone(), app.clone(), true);
+    zh_ctrl.select_notification(Some(pr_composite_key.to_string()), false);
+    let zh_win = ForgeCueWindow::build(zh_ctrl, 1280, 820);
+    zh_win.window.present();
+    settle_ui(380).await;
+    capture_window_png(
+        &zh_win.window,
+        &out_dir.join("gnome-inbox-zh-hans-light.png"),
+    )?;
+    info!("saved gnome-inbox-zh-hans-light.png");
+
+    let zh_prefs = zh_win.present_preferences();
+    settle_ui(340).await;
+    capture_window_png(
+        &zh_win.window,
+        &out_dir.join("gnome-preferences-zh-hans-light.png"),
+    )?;
+    info!("saved gnome-preferences-zh-hans-light.png");
+    zh_prefs.close();
+    settle_ui(160).await;
+
+    let zh_add = zh_win.present_add_account();
+    settle_ui(340).await;
+    capture_window_png(
+        &zh_win.window,
+        &out_dir.join("gnome-add-account-zh-hans-light.png"),
+    )?;
+    info!("saved gnome-add-account-zh-hans-light.png");
+    zh_add.close();
+    settle_ui(160).await;
+    zh_win.window.close();
+    settle_ui(140).await;
+
+    let zh_narrow_ctrl = AppController::new(engine, app.clone(), true);
+    let zh_narrow_win = ForgeCueWindow::build(zh_narrow_ctrl, 420, 800);
+    zh_narrow_win.outer_split.set_show_sidebar(false);
+    zh_narrow_win.inner_split.set_show_content(false);
+    zh_narrow_win.window.present();
+    settle_ui(380).await;
+    capture_window_png(
+        &zh_narrow_win.window,
+        &out_dir.join("gnome-narrow-zh-hans-light.png"),
+    )?;
+    info!("saved gnome-narrow-zh-hans-light.png");
+    zh_narrow_win.window.close();
 
     Ok(())
 }
@@ -190,6 +419,67 @@ fn capture_window_png(window: &adw::ApplicationWindow, path: &Path) -> Result<()
     let paintable = gtk4::WidgetPaintable::new(Some(window));
     let snapshot = gtk4::Snapshot::new();
     paintable.snapshot(&snapshot, f64::from(width), f64::from(height));
+
+    let node = snapshot.to_node().ok_or_else(|| {
+        format!(
+            "GTK snapshot produced no render node for {}",
+            path.display()
+        )
+    })?;
+    let native = window
+        .native()
+        .ok_or_else(|| "window has no gtk4::Native".to_string())?;
+    let renderer = native
+        .renderer()
+        .ok_or_else(|| "native surface has no gsk::Renderer".to_string())?;
+
+    let bounds = gtk4::graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
+    let texture = renderer.render_texture(&node, Some(&bounds));
+    texture
+        .save_to_png(path)
+        .map_err(|e| format!("failed to write PNG {}: {e}", path.display()))?;
+    Ok(())
+}
+
+fn capture_window_with_popover_png(
+    window: &adw::ApplicationWindow,
+    anchor: &impl IsA<gtk4::Widget>,
+    popover: &gtk4::Popover,
+    path: &Path,
+) -> Result<(), String> {
+    let width = window.width();
+    let height = window.height();
+    if width <= 0 || height <= 0 {
+        return Err(format!(
+            "window has non-positive dimensions ({width}x{height}) for {}",
+            path.display()
+        ));
+    }
+
+    let paintable = gtk4::WidgetPaintable::new(Some(window));
+    let snapshot = gtk4::Snapshot::new();
+    paintable.snapshot(&snapshot, f64::from(width), f64::from(height));
+
+    // GtkPopover renders in its own GtkNative popup surface; composite it cleanly over the
+    // window snapshot at the anchor button's coordinates so headless captures include it.
+    let pw = popover.width();
+    let ph = popover.height();
+    if popover.is_visible() && pw > 0 && ph > 0 {
+        let max_x = (width - pw).max(8) as f32;
+        let max_y = (height - ph).max(8) as f32;
+        let (px, py) = if let Some(rect) = anchor.compute_bounds(window) {
+            let x = (rect.x() + rect.width() * 0.5 - pw as f32 * 0.5).clamp(8.0, max_x);
+            let y = (rect.y() + rect.height()).clamp(8.0, max_y);
+            (x, y)
+        } else {
+            (max_x, 48.0)
+        };
+        snapshot.save();
+        snapshot.translate(&gtk4::graphene::Point::new(px, py));
+        let pop_paintable = gtk4::WidgetPaintable::new(Some(popover));
+        pop_paintable.snapshot(&snapshot, f64::from(pw), f64::from(ph));
+        snapshot.restore();
+    }
 
     let node = snapshot.to_node().ok_or_else(|| {
         format!(
@@ -596,7 +886,7 @@ fn build_demo_github_payload(now: DateTime<Utc>) -> Vec<DemoGhNotificationWire> 
         },
     ];
     pr_subject.milestone = Some(Milestone {
-        title: "v0.6.0 Multi-Platform Native".to_string(),
+        title: "v0.5.1 Multi-Platform Native".to_string(),
         open: true,
     });
     pr_subject.is_stacked = true;

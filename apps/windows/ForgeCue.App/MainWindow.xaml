@@ -40,7 +40,7 @@
                 <AutoSuggestBox
                     x:Name="TitleSearchBox"
                     MaxWidth="440"
-                    MinWidth="260"
+                    MinWidth="120"
                     HorizontalAlignment="Stretch"
                     VerticalAlignment="Center"
                     QueryIcon="Find"
@@ -50,13 +50,13 @@
             </TitleBar.Content>
 
             <TitleBar.RightHeader>
-                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="0,0,8,0">
+                <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0">
                     <!-- Calm borderless inline sync status (zero heavy pill chrome) -->
                     <StackPanel
                         x:Name="SyncStatusPanel"
                         Orientation="Horizontal"
                         Spacing="6"
-                        Padding="8,4"
+                        Padding="6,4"
                         Background="Transparent"
                         VerticalAlignment="Center">
                         <ProgressRing
@@ -125,7 +125,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="NavAllLabel" Grid.Column="0" Text="All inbox" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                            <TextBlock x:Name="NavAllCount" Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,4,0" Visibility="Collapsed" />
+                            <TextBlock x:Name="NavAllCount" Grid.Column="1" MinWidth="16" TextAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Visibility="Collapsed" />
                         </Grid>
                     </NavigationViewItem.Content>
                 </NavigationViewItem>
@@ -152,7 +152,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="NavReviewsLabel" Grid.Column="0" Text="Reviews" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                            <TextBlock x:Name="NavReviewsCount" Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,4,0" Visibility="Collapsed" />
+                            <TextBlock x:Name="NavReviewsCount" Grid.Column="1" MinWidth="16" TextAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Visibility="Collapsed" />
                         </Grid>
                     </NavigationViewItem.Content>
                 </NavigationViewItem>
@@ -169,7 +169,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="NavMentionsLabel" Grid.Column="0" Text="Mentions" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                            <TextBlock x:Name="NavMentionsCount" Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,4,0" Visibility="Collapsed" />
+                            <TextBlock x:Name="NavMentionsCount" Grid.Column="1" MinWidth="16" TextAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Visibility="Collapsed" />
                         </Grid>
                     </NavigationViewItem.Content>
                 </NavigationViewItem>
@@ -196,7 +196,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="NavTasksLabel" Grid.Column="0" Text="Tasks" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                            <TextBlock x:Name="NavTasksCount" Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,4,0" Visibility="Collapsed" />
+                            <TextBlock x:Name="NavTasksCount" Grid.Column="1" MinWidth="16" TextAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Visibility="Collapsed" />
                         </Grid>
                     </NavigationViewItem.Content>
                 </NavigationViewItem>
@@ -213,7 +213,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="NavFeedsLabel" Grid.Column="0" Text="Feeds" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                            <TextBlock x:Name="NavFeedsCount" Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,4,0" Visibility="Collapsed" />
+                            <TextBlock x:Name="NavFeedsCount" Grid.Column="1" MinWidth="16" TextAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Visibility="Collapsed" />
                         </Grid>
                     </NavigationViewItem.Content>
                 </NavigationViewItem>

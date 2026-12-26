@@ -31,14 +31,8 @@ public struct MenuBarInboxView: View {
         let lang = store.effectiveLanguage
 
         ZStack(alignment: .bottom) {
-            VStack(spacing: 0) {
-                headerChrome(lang: lang)
-
-                contentScrollArea(lang: lang)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                capsuleFooter(lang: lang)
-            }
+            contentScrollArea(lang: lang)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             if let message = store.transientStatusMessage {
                 TransientToastPill(message: message)
@@ -261,24 +255,45 @@ public struct MenuBarInboxView: View {
     @ViewBuilder
     private func contentScrollArea(lang: AppLanguage) -> some View {
         let usesGeneralizedGroups = ["ACCOUNT", "SOURCE_CATEGORY", "URGENCY"].contains(store.config.ui.groupBy)
-        let hasContent = usesGeneralizedGroups
-            ? (!store.popoverGroups.isEmpty || store.snapshot.failedAccountCount > 0)
-            : !store.popoverAccountSections.isEmpty
+        let failedAccountSections = store.popoverAccountSections.filter { $0.error != nil }
+        let showGlobalErrorInEmpty = (store.snapshot.status == "error" && store.snapshot.globalError != nil)
 
-        if !hasContent {
-            InboxEmptyStateView(
-                store: store,
-                language: lang,
-                isFiltered: store.hasActiveFilters || store.popoverScope != .all,
-                addAccountHost: .settings
-            )
-            .padding(.horizontal, 16)
+        if store.popoverItems.isEmpty {
+            VStack(spacing: 0) {
+                if !failedAccountSections.isEmpty && !showGlobalErrorInEmpty {
+                    VStack(spacing: 8) {
+                        ForEach(failedAccountSections) { failed in
+                            if let acctErr = failed.error {
+                                accountErrorCard(account: failed.account, error: acctErr, lang: lang)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.top, 2)
+                    .padding(.bottom, 6)
+                }
+
+                InboxEmptyStateView(
+                    store: store,
+                    language: lang,
+                    isFiltered: store.hasActiveFilters || store.popoverScope != .all,
+                    addAccountHost: .settings
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.horizontal, 16)
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                headerChrome(lang: lang)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                capsuleFooter(lang: lang)
+            }
         } else {
-            ScrollViewReader { proxy in
-                ScrollView {
+            ScrollView {
+                ScrollViewReader { proxy in
                     LazyVStack(alignment: .leading, spacing: 14) {
                         if usesGeneralizedGroups {
-                            ForEach(store.popoverAccountSections.filter { $0.error != nil }) { failed in
+                            ForEach(failedAccountSections) { failed in
                                 if let acctErr = failed.error {
                                     accountErrorCard(account: failed.account, error: acctErr, lang: lang)
                                 }
@@ -299,35 +314,94 @@ public struct MenuBarInboxView: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.top, 2)
-                    .padding(.bottom, 10)
-                }
-                .forgeCueScrollEdge([.top, .bottom], soft: true)
-                .onChange(of: store.popoverSelectedKey) { _, newKey in
-                    guard let newKey else { return }
-                    if reduceMotion {
-                        proxy.scrollTo(newKey, anchor: .center)
-                    } else {
-                        withAnimation(.easeOut(duration: 0.12)) {
+                    .padding(.bottom, 16)
+                    .onChange(of: store.popoverSelectedKey) { _, newKey in
+                        guard let newKey else { return }
+                        if reduceMotion {
                             proxy.scrollTo(newKey, anchor: .center)
+                        } else {
+                            withAnimation(.easeOut(duration: 0.12)) {
+                                proxy.scrollTo(newKey, anchor: .center)
+                            }
                         }
                     }
                 }
+            }
+            .forgeCueScrollEdge([.top, .bottom], soft: true)
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 12)
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 22)
+                }
+                .padding(.top, -12)
+                .padding(.bottom, -10)
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                headerChrome(lang: lang)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                capsuleFooter(lang: lang)
             }
         }
     }
 
     private func accountErrorCard(account: FfiAccount, error: FfiErrorInfo, lang: AppLanguage) -> some View {
-        InsetSurfaceCard(cornerRadius: 16) {
-            HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-                Text("\(PresentationMapping.displayAccountHandle(account)) · \(L10n.errorTitle(error.kind, language: lang)): \(L10n.errorDescription(error.kind, language: lang))")
-                    .font(.callout)
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let isAuthError = error.kind == "BAD_CREDENTIALS" || error.kind == "MISSING_SCOPES"
+
+        return HStack(alignment: .center, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(
+                    colorScheme == .light
+                        ? Color.orange.mix(with: .black, by: 0.12)
+                        : Color.orange.mix(with: .white, by: 0.14)
+                )
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(PresentationMapping.displayAccountHandle(account)) · \(L10n.errorTitle(error.kind, language: lang))")
+                    .font(.callout.weight(.semibold))
                     .foregroundStyle(.primary)
-                Spacer(minLength: 0)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(L10n.errorDescription(error.kind, language: lang))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(12)
+            Spacer(minLength: 4)
+            if isAuthError {
+                AppleCapsuleActionButton(prominent: false, compact: true) {
+                    store.presentAddAccountSheet(
+                        forge: account.forge,
+                        hostname: account.hostname,
+                        host: .settings
+                    )
+                } label: {
+                    Text(L10n.t("accounts.reauthenticate", language: lang))
+                        .fixedSize()
+                }
+            } else {
+                AppleCapsuleActionButton(prominent: false, compact: true) {
+                    Task { await store.refreshNow(force: true) }
+                } label: {
+                    Text(L10n.t("action.retry", language: lang))
+                        .fixedSize()
+                }
+            }
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Color.orange.opacity(colorScheme == .dark ? 0.18 : 0.11), in: shape)
+        .overlay(
+            shape.strokeBorder(
+                Color.orange.opacity(colorScheme == .dark ? 0.36 : 0.28),
+                lineWidth: 0.5
+            )
+        )
     }
 
     private func generalizedGroupTitle(_ group: RepoNotificationSection, lang: AppLanguage) -> String {
@@ -628,6 +702,7 @@ public struct MenuBarInboxView: View {
 
     private func capsuleFooter(lang: AppLanguage) -> some View {
         let canRefresh = !store.snapshot.accounts.isEmpty && !store.syncProgress.inProgress
+        let status = footerStatus(lang: lang)
 
         return HStack(spacing: 6) {
             AppleCapsuleActionButton(prominent: false, isDisabled: !canRefresh) {
@@ -635,12 +710,14 @@ public struct MenuBarInboxView: View {
             } label: {
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(footerStatusColor)
+                        .fill(status.color)
                         .frame(width: 7, height: 7)
-                    Text(footerStatusText(lang: lang))
+                    Text(status.text)
                         .lineLimit(1)
+                        .truncationMode(.tail)
                 }
             }
+            .layoutPriority(0)
             .help(L10n.t("action.refresh", language: lang))
 
             Spacer(minLength: 4)
@@ -652,6 +729,8 @@ public struct MenuBarInboxView: View {
                     Text(L10n.t("action.mark_all_read", language: lang))
                         .lineLimit(1)
                 }
+                .fixedSize()
+                .layoutPriority(1)
             }
 
             PopoverCircleActionButton(
@@ -698,43 +777,31 @@ public struct MenuBarInboxView: View {
         .padding(.bottom, 14)
     }
 
-    private var footerStatusColor: Color {
+    /// Single unified footer status state machine guaranteeing dot color and label never disagree.
+    private func footerStatus(lang: AppLanguage) -> (color: Color, text: String) {
         if !store.snapshot.isOnline || store.snapshot.status == "offline" {
-            return .secondary
+            return (.secondary, L10n.t("status.offline", language: lang))
+        }
+        if store.syncProgress.inProgress {
+            return (.orange, L10n.t("status.syncing", language: lang))
         }
         if store.snapshot.status == "error" || store.lastErrorMessage != nil {
-            return .red
+            return (.red, L10n.t("status.error_short", language: lang))
         }
         if store.snapshot.failedAccountCount > 0 {
-            return .orange
-        }
-        if store.syncProgress.inProgress {
-            return .orange
-        }
-        return .green
-    }
-
-    private func footerStatusText(lang: AppLanguage) -> String {
-        if !store.snapshot.isOnline || store.snapshot.status == "offline" {
-            return L10n.t("status.offline", language: lang)
-        }
-        if store.syncProgress.inProgress {
-            return L10n.t("status.syncing", language: lang)
-        }
-        if store.snapshot.status == "error" {
-            return L10n.t("status.error_short", language: lang)
-        }
-        if store.snapshot.failedAccountCount > 0 {
-            return L10n.plural("status.partial_failure", count: Int(store.snapshot.failedAccountCount), language: lang)
+            return (
+                .orange,
+                L10n.plural("status.partial_failure", count: Int(store.snapshot.failedAccountCount), language: lang)
+            )
         }
         let count = store.snapshot.accounts.count
         if count == 0 {
-            return L10n.t("status.up_to_date", language: lang)
+            return (.secondary, L10n.t("status.no_accounts", language: lang))
         }
         if count == 1, let acct = store.snapshot.accounts.first {
-            return PresentationMapping.displayAccountHandle(acct)
+            return (.green, PresentationMapping.displayAccountHandle(acct))
         }
-        return L10n.f("status.accounts_count", language: lang, count)
+        return (.green, L10n.f("status.accounts_count", language: lang, count))
     }
 
     // MARK: - Search & Keyboard Navigation Helpers

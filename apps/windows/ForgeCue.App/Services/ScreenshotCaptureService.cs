@@ -259,13 +259,100 @@ public static class ScreenshotCaptureService
                         offsetX = tx;
                         offsetY = ty;
                     }
+                    else if (!isModalDialog && (popup.HorizontalOffset > 0 || popup.VerticalOffset > 0))
+                    {
+                        offsetX = (int)Math.Round(popup.HorizontalOffset * rasterScale);
+                        offsetY = (int)Math.Round(popup.VerticalOffset * rasterScale);
+                    }
                 }
                 catch
                 {
-                    // Keep centered fallback when popup is in a separate visual branch.
+                    if (!isModalDialog && (popup.HorizontalOffset > 0 || popup.VerticalOffset > 0))
+                    {
+                        offsetX = (int)Math.Round(popup.HorizontalOffset * rasterScale);
+                        offsetY = (int)Math.Round(popup.VerticalOffset * rasterScale);
+                    }
                 }
 
-                AlphaCompositePremultiplied(canvas, width, height, popupPixels, pw, ph, offsetX, offsetY);
+                if (isModalDialog)
+                {
+                    (int boxX, int boxY, int boxW, int boxH) = FindOpaqueBoundingBox(popupPixels, pw, ph, alphaThreshold: 220);
+                    int dstX = offsetX + boxX;
+                    int dstY = offsetY + boxY;
+                    double dialogRadius = 8.0 * rasterScale;
+
+                    DrawRoundedRectDropShadow(
+                        canvas,
+                        width,
+                        height,
+                        dstX,
+                        dstY,
+                        boxW,
+                        boxH,
+                        dialogRadius,
+                        shadowOffsetY: 8.0 * rasterScale,
+                        shadowSpread: 28.0 * rasterScale,
+                        maxShadowAlpha: isDarkTheme ? 0.50 : 0.24);
+
+                    CompositeRoundedModalDialog(
+                        canvas,
+                        width,
+                        height,
+                        popupPixels,
+                        pw,
+                        ph,
+                        boxX,
+                        boxY,
+                        boxW,
+                        boxH,
+                        dstX,
+                        dstY,
+                        dialogRadius,
+                        rasterScale,
+                        isDarkTheme);
+                }
+                else
+                {
+                    (int boxX, int boxY, int boxW, int boxH) = FindOpaqueBoundingBox(popupPixels, pw, ph, alphaThreshold: 24);
+                    if (boxW < width - 8 || boxH < height - 8)
+                    {
+                        double flyoutRadius = 8.0 * rasterScale;
+                        int pad = (int)Math.Round(6.0 * rasterScale);
+                        int plateX = Math.Max(0, offsetX + boxX - pad);
+                        int plateY = Math.Max(0, offsetY + boxY - pad);
+                        int plateW = Math.Min(width - plateX, boxW + pad * 2);
+                        int plateH = Math.Min(height - plateY, boxH + pad * 2);
+
+                        DrawRoundedRectDropShadow(
+                            canvas,
+                            width,
+                            height,
+                            plateX,
+                            plateY,
+                            plateW,
+                            plateH,
+                            cornerRadius: flyoutRadius,
+                            shadowOffsetY: 4.0 * rasterScale,
+                            shadowSpread: 16.0 * rasterScale,
+                            maxShadowAlpha: isDarkTheme ? 0.36 : 0.16);
+
+                        // RenderTargetBitmap omits AcrylicBrush backdrops on MenuFlyout popups;
+                        // paint an authentic Fluent AcrylicFlyout plate beneath the rendered items.
+                        DrawRoundedFlyoutPlate(
+                            canvas,
+                            width,
+                            height,
+                            plateX,
+                            plateY,
+                            plateW,
+                            plateH,
+                            flyoutRadius,
+                            rasterScale,
+                            isDarkTheme);
+                    }
+
+                    AlphaCompositePremultiplied(canvas, width, height, popupPixels, pw, ph, offsetX, offsetY);
+                }
             }
         }
 
@@ -700,7 +787,8 @@ public static class ScreenshotCaptureService
                     matB = 0xF5 - 4.0 * tx + 4.0 * ty;
                 }
 
-                // Signed distance to shadow rounded-rect (shifted down by shadowOffsetY)
+                // Signed distance to shadow rounded-rect (shifted down by shadowOffsetY).
+                // Clamping negative interior distances eliminates the unshadowed band below the window.
                 double sdx = SignedDistanceRoundedRect(
                     x - (pad + winW * 0.5),
                     y - (pad + shadowOffsetY + winH * 0.5),
@@ -708,9 +796,10 @@ public static class ScreenshotCaptureService
                     winH * 0.5,
                     cornerRadius);
 
-                if (sdx > 0 && sdx < shadowSpread)
+                double clampedSdx = Math.Max(0.0, sdx);
+                if (clampedSdx < shadowSpread)
                 {
-                    double t = 1.0 - (sdx / shadowSpread);
+                    double t = 1.0 - (clampedSdx / shadowSpread);
                     double sa = maxShadowAlpha * t * t * t;
                     double keep = 1.0 - sa;
                     matR *= keep;
@@ -786,6 +875,217 @@ public static class ScreenshotCaptureService
         double ox = Math.Max(qx, 0.0);
         double oy = Math.Max(qy, 0.0);
         return Math.Sqrt(ox * ox + oy * oy) + Math.Min(Math.Max(qx, qy), 0.0) - r;
+    }
+
+    private static (int X, int Y, int Width, int Height) FindOpaqueBoundingBox(
+        byte[] bgra,
+        int width,
+        int height,
+        byte alphaThreshold)
+    {
+        int minX = width;
+        int minY = height;
+        int maxX = -1;
+        int maxY = -1;
+
+        for (int y = 0; y < height; y++)
+        {
+            int row = y * width * 4;
+            for (int x = 0; x < width; x++)
+            {
+                if (bgra[row + x * 4 + 3] >= alphaThreshold)
+                {
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            }
+        }
+
+        if (maxX < minX || maxY < minY)
+        {
+            return (0, 0, width, height);
+        }
+
+        return (minX, minY, maxX - minX + 1, maxY - minY + 1);
+    }
+
+    private static void DrawRoundedRectDropShadow(
+        byte[] canvas,
+        int canvasW,
+        int canvasH,
+        int rectX,
+        int rectY,
+        int rectW,
+        int rectH,
+        double cornerRadius,
+        double shadowOffsetY,
+        double shadowSpread,
+        double maxShadowAlpha)
+    {
+        int spreadInt = (int)Math.Ceiling(shadowSpread) + 2;
+        int offsetYInt = (int)Math.Ceiling(shadowOffsetY);
+        int minX = Math.Max(0, rectX - spreadInt);
+        int maxX = Math.Min(canvasW - 1, rectX + rectW + spreadInt);
+        int minY = Math.Max(0, rectY - spreadInt);
+        int maxY = Math.Min(canvasH - 1, rectY + rectH + offsetYInt + spreadInt);
+
+        double centerX = rectX + rectW * 0.5;
+        double centerY = rectY + shadowOffsetY + rectH * 0.5;
+        double halfW = rectW * 0.5;
+        double halfH = rectH * 0.5;
+
+        for (int y = minY; y <= maxY; y++)
+        {
+            for (int x = minX; x <= maxX; x++)
+            {
+                double sdx = SignedDistanceRoundedRect(x - centerX, y - centerY, halfW, halfH, cornerRadius);
+                double clampedSdx = Math.Max(0.0, sdx);
+                if (clampedSdx >= shadowSpread) continue;
+
+                double t = 1.0 - (clampedSdx / shadowSpread);
+                double sa = maxShadowAlpha * t * t * t;
+                double keep = 1.0 - sa;
+                int ci = (y * canvasW + x) * 4;
+                canvas[ci] = (byte)Math.Clamp((int)Math.Round(canvas[ci] * keep), 0, 255);
+                canvas[ci + 1] = (byte)Math.Clamp((int)Math.Round(canvas[ci + 1] * keep), 0, 255);
+                canvas[ci + 2] = (byte)Math.Clamp((int)Math.Round(canvas[ci + 2] * keep), 0, 255);
+            }
+        }
+    }
+
+    private static void CompositeRoundedModalDialog(
+        byte[] canvas,
+        int canvasW,
+        int canvasH,
+        byte[] popupPixels,
+        int popupW,
+        int popupH,
+        int boxX,
+        int boxY,
+        int boxW,
+        int boxH,
+        int dstX,
+        int dstY,
+        double cornerRadius,
+        double rasterScale,
+        bool isDarkTheme)
+    {
+        byte strokeR = isDarkTheme ? (byte)0x55 : (byte)0x75;
+        byte strokeG = isDarkTheme ? (byte)0x58 : (byte)0x75;
+        byte strokeB = isDarkTheme ? (byte)0x60 : (byte)0x75;
+        double strokeAlpha = isDarkTheme ? 0.48 : 0.28;
+        double borderThickness = Math.Max(1.0, 1.0 * rasterScale);
+
+        double halfW = boxW * 0.5;
+        double halfH = boxH * 0.5;
+
+        for (int ly = 0; ly < boxH; ly++)
+        {
+            int dy = dstY + ly;
+            int sy = boxY + ly;
+            if (dy < 0 || dy >= canvasH || sy < 0 || sy >= popupH) continue;
+
+            for (int lx = 0; lx < boxW; lx++)
+            {
+                int dx = dstX + lx;
+                int sx = boxX + lx;
+                if (dx < 0 || dx >= canvasW || sx < 0 || sx >= popupW) continue;
+
+                double sdf = SignedDistanceRoundedRect(lx + 0.5 - halfW, ly + 0.5 - halfH, halfW, halfH, cornerRadius);
+                if (sdf > 0.75) continue;
+
+                double maskCov = Math.Clamp(0.5 - sdf, 0.0, 1.0);
+                int si = (sy * popupW + sx) * 4;
+                byte sa = popupPixels[si + 3];
+                if (sa == 0) continue;
+
+                double srcAlpha = sa / 255.0;
+                double sr = Math.Min(255.0, popupPixels[si + 2] / srcAlpha);
+                double sg = Math.Min(255.0, popupPixels[si + 1] / srcAlpha);
+                double sb = Math.Min(255.0, popupPixels[si] / srcAlpha);
+
+                if (sdf > -borderThickness)
+                {
+                    double bMix = strokeAlpha * Math.Clamp((sdf + borderThickness) / borderThickness, 0.0, 1.0);
+                    sr = sr * (1.0 - bMix) + strokeR * bMix;
+                    sg = sg * (1.0 - bMix) + strokeG * bMix;
+                    sb = sb * (1.0 - bMix) + strokeB * bMix;
+                }
+
+                double cov = maskCov * srcAlpha;
+                double inv = 1.0 - cov;
+                int di = (dy * canvasW + dx) * 4;
+                canvas[di] = (byte)Math.Clamp((int)Math.Round(sb * cov + canvas[di] * inv), 0, 255);
+                canvas[di + 1] = (byte)Math.Clamp((int)Math.Round(sg * cov + canvas[di + 1] * inv), 0, 255);
+                canvas[di + 2] = (byte)Math.Clamp((int)Math.Round(sr * cov + canvas[di + 2] * inv), 0, 255);
+                canvas[di + 3] = 255;
+            }
+        }
+    }
+
+    private static void DrawRoundedFlyoutPlate(
+        byte[] canvas,
+        int canvasW,
+        int canvasH,
+        int dstX,
+        int dstY,
+        int boxW,
+        int boxH,
+        double cornerRadius,
+        double rasterScale,
+        bool isDarkTheme)
+    {
+        byte fillR = isDarkTheme ? (byte)0x2C : (byte)0xFA;
+        byte fillG = isDarkTheme ? (byte)0x2C : (byte)0xFA;
+        byte fillB = isDarkTheme ? (byte)0x2E : (byte)0xFC;
+        double fillAlpha = isDarkTheme ? 0.96 : 0.96;
+
+        byte strokeR = isDarkTheme ? (byte)0x55 : (byte)0x75;
+        byte strokeG = isDarkTheme ? (byte)0x58 : (byte)0x75;
+        byte strokeB = isDarkTheme ? (byte)0x60 : (byte)0x75;
+        double strokeAlpha = isDarkTheme ? 0.45 : 0.24;
+        double borderThickness = Math.Max(1.0, 1.0 * rasterScale);
+
+        double halfW = boxW * 0.5;
+        double halfH = boxH * 0.5;
+
+        for (int ly = 0; ly < boxH; ly++)
+        {
+            int dy = dstY + ly;
+            if (dy < 0 || dy >= canvasH) continue;
+
+            for (int lx = 0; lx < boxW; lx++)
+            {
+                int dx = dstX + lx;
+                if (dx < 0 || dx >= canvasW) continue;
+
+                double sdf = SignedDistanceRoundedRect(lx + 0.5 - halfW, ly + 0.5 - halfH, halfW, halfH, cornerRadius);
+                if (sdf > 0.75) continue;
+
+                double maskCov = Math.Clamp(0.5 - sdf, 0.0, 1.0);
+                double sr = fillR;
+                double sg = fillG;
+                double sb = fillB;
+
+                if (sdf > -borderThickness)
+                {
+                    double bMix = strokeAlpha * Math.Clamp((sdf + borderThickness) / borderThickness, 0.0, 1.0);
+                    sr = sr * (1.0 - bMix) + strokeR * bMix;
+                    sg = sg * (1.0 - bMix) + strokeG * bMix;
+                    sb = sb * (1.0 - bMix) + strokeB * bMix;
+                }
+
+                double cov = maskCov * fillAlpha;
+                double inv = 1.0 - cov;
+                int di = (dy * canvasW + dx) * 4;
+                canvas[di] = (byte)Math.Clamp((int)Math.Round(sb * cov + canvas[di] * inv), 0, 255);
+                canvas[di + 1] = (byte)Math.Clamp((int)Math.Round(sg * cov + canvas[di + 1] * inv), 0, 255);
+                canvas[di + 2] = (byte)Math.Clamp((int)Math.Round(sr * cov + canvas[di + 2] * inv), 0, 255);
+                canvas[di + 3] = 255;
+            }
+        }
     }
 
     private static void AlphaCompositePremultiplied(

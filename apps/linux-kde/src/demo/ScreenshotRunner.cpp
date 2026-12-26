@@ -1,6 +1,7 @@
 #include "ScreenshotRunner.h"
 
 #include "core/CoreBridge.h"
+#include "platform/I18nHelper.h"
 #include "platform/ThemeController.h"
 
 #include <QCoreApplication>
@@ -11,9 +12,13 @@
 #include <QMetaObject>
 #include <QQuickWindow>
 #include <QSize>
+#include <QStringList>
 #include <QTimer>
+#include <QVariant>
 
 #include <cstdio>
+#include <memory>
+#include <utility>
 
 namespace forgecue {
 
@@ -120,6 +125,33 @@ void ScreenshotRunner::runSync() {
     m_bridge->refresh(true);
 }
 
+QString ScreenshotRunner::findNotificationKey(const QString &forge, const QString &identifier) const {
+    const int count = m_bridge->notifications()->rowCount();
+    for (int i = 0; i < count; ++i) {
+        const auto row = m_bridge->notifications()->get(i);
+        if (row.value(QStringLiteral("forge")).toString() == forge
+            && (identifier.isEmpty() || row.value(QStringLiteral("identifier")).toString() == identifier)) {
+            return row.value(QStringLiteral("compositeKey")).toString();
+        }
+    }
+    return {};
+}
+
+void ScreenshotRunner::setDemoLanguage(const QString &lang) {
+    QVariantMap cfg = m_bridge->config();
+    QVariantMap ui = cfg.value(QStringLiteral("ui")).toMap();
+    if (lang.isEmpty() || lang == QStringLiteral("system")) {
+        ui.remove(QStringLiteral("language"));
+    } else {
+        ui.insert(QStringLiteral("language"), lang);
+    }
+    cfg.insert(QStringLiteral("ui"), ui);
+    m_bridge->updateConfig(cfg);
+    if (auto *i18n = m_bridge->i18nHelper()) {
+        i18n->setLanguage(lang);
+    }
+}
+
 void ScreenshotRunner::waitFramesThen(
     QQuickWindow *win,
     int frameCount,
@@ -192,108 +224,342 @@ QQuickWindow *ScreenshotRunner::findOpenSecondaryWindow() const {
     return nullptr;
 }
 
+void ScreenshotRunner::enqueueMainCapture(
+    const QString &fileName,
+    std::function<void()> setup,
+    int settleMs
+) {
+    m_steps.push_back([this, fileName, setup = std::move(setup), settleMs](std::function<void()> next) mutable {
+        QCursor::setPos(1435, 955);
+        if (setup) {
+            setup();
+        }
+        waitFramesThen(m_window, 3, settleMs, [this, fileName, next = std::move(next)]() mutable {
+            saveWindowPng(m_window, fileName);
+            next();
+        });
+    });
+}
+
+void ScreenshotRunner::enqueueSettingsCapture(
+    const QString &moduleId,
+    const QString &fileName,
+    std::function<void()> setup,
+    std::function<void()> teardown
+) {
+    m_steps.push_back(
+        [this, moduleId, fileName, setup = std::move(setup), teardown = std::move(teardown)](
+            std::function<void()> next
+        ) mutable {
+            QCursor::setPos(1435, 955);
+            if (setup) {
+                setup();
+            }
+            QMetaObject::invokeMethod(m_window, "openSettingsModule", Q_ARG(QVariant, moduleId));
+            QTimer::singleShot(450, this, [this, fileName, teardown = std::move(teardown), next = std::move(next)]() mutable {
+                QQuickWindow *settingsWin = findOpenSecondaryWindow();
+                QQuickWindow *target = settingsWin != nullptr ? settingsWin : m_window.data();
+                if (settingsWin != nullptr) {
+                    QCursor::setPos(1435, 955);
+                    settingsWin->setMinimumSize(QSize(720, 520));
+                    settingsWin->resize(880, 620);
+                    settingsWin->show();
+                    settingsWin->raise();
+                }
+                waitFramesThen(target, 3, 250, [this, target, settingsWin, fileName, teardown = std::move(teardown), next = std::move(next)]() mutable {
+                    saveWindowPng(target, fileName);
+                    if (settingsWin != nullptr) {
+                        settingsWin->close();
+                    } else {
+                        QMetaObject::invokeMethod(m_window, "closeSettings");
+                    }
+                    if (teardown) {
+                        teardown();
+                    }
+                    QTimer::singleShot(180, this, std::move(next));
+                });
+            });
+        }
+    );
+}
+
+void ScreenshotRunner::runNextStep() {
+    if (m_stepIndex >= m_steps.size()) {
+        // Restore original config cleanly before exiting
+        if (!m_savedConfig.isEmpty()) {
+            m_bridge->updateConfig(m_savedConfig);
+        }
+        finish(m_failed ? 1 : 0);
+        return;
+    }
+
+    auto step = std::move(m_steps[m_stepIndex]);
+    ++m_stepIndex;
+    step([this]() {
+        runNextStep();
+    });
+}
+
 void ScreenshotRunner::startCaptureSequence() {
     if (!m_window) {
         finish(1);
         return;
     }
 
-    // Park the virtual Xvfb cursor outside all captured window geometries so no stray
-    // hover highlight lands on list rows or FormSwitchDelegates during headless capture.
-    QCursor::setPos(1435, 955);
+    m_savedConfig = m_bridge->config();
+    m_steps.clear();
+    m_stepIndex = 0;
 
-    // Select the rich real-engine GitHub PR #1186 for the Detail Reader pane
-    QString preferredKey;
-    const int count = m_bridge->notifications()->rowCount();
-    for (int i = 0; i < count; ++i) {
-        const auto row = m_bridge->notifications()->get(i);
-        if (row.value(QStringLiteral("forge")).toString() == QStringLiteral("github")
-            && row.value(QStringLiteral("identifier")).toString() == QStringLiteral("#1186")) {
-            preferredKey = row.value(QStringLiteral("compositeKey")).toString();
-            break;
+    // Select the rich real-engine GitHub PR #1186 and Gotify message keys
+    QString prKey = findNotificationKey(QStringLiteral("github"), QStringLiteral("#1186"));
+    if (prKey.isEmpty()) {
+        prKey = findNotificationKey(QStringLiteral("github"));
+    }
+    if (prKey.isEmpty() && m_bridge->notifications()->rowCount() > 0) {
+        prKey = m_bridge->notifications()->get(0).value(QStringLiteral("compositeKey")).toString();
+    }
+    QString gotifyKey = findNotificationKey(QStringLiteral("gotify"));
+
+    auto selectPr = [this, prKey]() {
+        if (!prKey.isEmpty()) {
+            m_bridge->selectNotification(prKey);
         }
-    }
-    if (preferredKey.isEmpty()) {
-        for (int i = 0; i < count; ++i) {
-            const auto row = m_bridge->notifications()->get(i);
-            if (row.value(QStringLiteral("forge")).toString() == QStringLiteral("github")) {
-                preferredKey = row.value(QStringLiteral("compositeKey")).toString();
-                break;
-            }
-        }
-    }
-    if (preferredKey.isEmpty() && count > 0) {
-        preferredKey = m_bridge->notifications()->get(0).value(QStringLiteral("compositeKey")).toString();
-    }
-    if (!preferredKey.isEmpty()) {
-        m_bridge->selectNotification(preferredKey);
-    }
+    };
 
-    // 1. Inbox Light (1280x820, BreezeLight, Comfortable density, PR #1186 selected)
-    m_bridge->setCompactDensity(false);
-    m_theme->applyTheme(QStringLiteral("LIGHT"));
-    m_window->resize(1280, 820);
-    m_window->show();
-    m_window->raise();
+    // Ensure English locale for deterministic baseline captures
+    setDemoLanguage(QStringLiteral("en"));
+    selectPr();
 
-    waitFramesThen(m_window, 3, 250, [this]() {
-        saveWindowPng(m_window, QStringLiteral("kde-inbox-light.png"));
-
-        // 2. Inbox Dark (1280x820, BreezeDark, Comfortable density, PR #1186 selected)
-        m_theme->applyTheme(QStringLiteral("DARK"));
-        waitFramesThen(m_window, 3, 250, [this]() {
-            saveWindowPng(m_window, QStringLiteral("kde-inbox-dark.png"));
-
-            // 3. Narrow Light (460x840, BreezeLight, StatusBar cleanly omitted)
-            m_theme->applyTheme(QStringLiteral("LIGHT"));
-            m_window->resize(460, 840);
-            QMetaObject::invokeMethod(m_window, "prepareNarrowDemoView");
-            waitFramesThen(m_window, 3, 250, [this]() {
-                saveWindowPng(m_window, QStringLiteral("kde-narrow-light.png"));
-
-                // 4. Compact + Multi-Select Light (1280x820, BreezeLight, Compact density + batch toolbar active)
-                m_window->resize(1280, 820);
-                QMetaObject::invokeMethod(m_window, "restoreWideDemoView");
-                QMetaObject::invokeMethod(m_window, "prepareCompactMultiSelectDemoView");
-                waitFramesThen(m_window, 3, 250, [this]() {
-                    saveWindowPng(m_window, QStringLiteral("kde-compact-multiselect-light.png"));
-
-                    // Reset back to Comfortable + normal mode before opening Settings
-                    QMetaObject::invokeMethod(m_window, "exitCompactMultiSelectDemoView");
-
-                    // 5. Settings Light (880x620, BreezeLight, Plasma 6 System Settings proportions)
-                    QMetaObject::invokeMethod(m_window, "openSettings");
-                    QTimer::singleShot(450, this, [this]() {
-                        QQuickWindow *settingsWin = findOpenSecondaryWindow();
-                        QQuickWindow *target = settingsWin != nullptr ? settingsWin : m_window.data();
-                        if (settingsWin != nullptr) {
-                            QCursor::setPos(1435, 955);
-                            settingsWin->setMinimumSize(QSize(720, 520));
-                            settingsWin->resize(880, 620);
-                            settingsWin->show();
-                            settingsWin->raise();
-                        }
-                        waitFramesThen(target, 3, 250, [this, target, settingsWin]() {
-                            saveWindowPng(target, QStringLiteral("kde-settings-light.png"));
-                            if (settingsWin != nullptr) {
-                                settingsWin->close();
-                            }
-
-                            // 6. Add Account Light (1280x820, BreezeLight, AddAccountDialog)
-                            m_window->resize(1280, 820);
-                            QMetaObject::invokeMethod(m_window, "restoreWideDemoView");
-                            m_window->raise();
-                            QMetaObject::invokeMethod(m_window, "openAddAccount");
-                            waitFramesThen(m_window, 3, 250, [this]() {
-                                saveWindowPng(m_window, QStringLiteral("kde-add-account-light.png"));
-                                finish(m_failed ? 1 : 0);
-                            });
-                        });
-                    });
-                });
-            });
-        });
+    // ---- 1. Inbox Light (1280x820, BreezeLight, Comfortable, PR #1186) ----
+    enqueueMainCapture(QStringLiteral("kde-inbox-light.png"), [this, selectPr]() {
+        m_bridge->setCompactDensity(false);
+        m_theme->applyTheme(QStringLiteral("LIGHT"));
+        m_window->resize(1280, 820);
+        m_window->show();
+        m_window->raise();
+        QMetaObject::invokeMethod(m_window, "restoreWideDemoView");
+        selectPr();
     });
+
+    // ---- 2. Inbox Dark (1280x820, BreezeDark, Comfortable, PR #1186) ----
+    enqueueMainCapture(QStringLiteral("kde-inbox-dark.png"), [this, selectPr]() {
+        m_theme->applyTheme(QStringLiteral("DARK"));
+        selectPr();
+    });
+
+    // ---- 3. Gotify Detail Light (1280x820, BreezeLight, remote delete semantics) ----
+    enqueueMainCapture(QStringLiteral("kde-gotify-detail-light.png"), [this, gotifyKey]() {
+        m_theme->applyTheme(QStringLiteral("LIGHT"));
+        if (!gotifyKey.isEmpty()) {
+            m_bridge->selectNotification(gotifyKey);
+        }
+    });
+
+    // ---- 4. Narrow Light (460x840, BreezeLight, list view) ----
+    enqueueMainCapture(QStringLiteral("kde-narrow-light.png"), [this, selectPr]() {
+        m_theme->applyTheme(QStringLiteral("LIGHT"));
+        selectPr();
+        m_window->resize(460, 840);
+        QMetaObject::invokeMethod(m_window, "prepareNarrowDemoView");
+    });
+
+    // ---- 5. Narrow Dark (460x840, BreezeDark, list view) ----
+    enqueueMainCapture(QStringLiteral("kde-narrow-dark.png"), [this]() {
+        m_theme->applyTheme(QStringLiteral("DARK"));
+        m_window->resize(460, 840);
+        QMetaObject::invokeMethod(m_window, "prepareNarrowDemoView");
+    });
+
+    // ---- 6. Narrow Detail Light (460x840, BreezeLight, narrow detail reader on PR #1186) ----
+    enqueueMainCapture(QStringLiteral("kde-narrow-detail-light.png"), [this, selectPr]() {
+        m_theme->applyTheme(QStringLiteral("LIGHT"));
+        selectPr();
+        m_window->resize(460, 840);
+        QMetaObject::invokeMethod(m_window, "prepareNarrowDetailDemoView");
+    });
+
+    // ---- 7. Compact + Multi-Select Light (1280x820, BreezeLight) ----
+    enqueueMainCapture(QStringLiteral("kde-compact-multiselect-light.png"), [this, selectPr]() {
+        m_theme->applyTheme(QStringLiteral("LIGHT"));
+        m_window->resize(1280, 820);
+        QMetaObject::invokeMethod(m_window, "restoreWideDemoView");
+        selectPr();
+        QMetaObject::invokeMethod(m_window, "prepareCompactMultiSelectDemoView");
+    });
+
+    // ---- 8. Compact + Multi-Select Dark (1280x820, BreezeDark) ----
+    enqueueMainCapture(QStringLiteral("kde-compact-multiselect-dark.png"), [this]() {
+        m_theme->applyTheme(QStringLiteral("DARK"));
+    });
+
+    // ---- 9. Settings General Light (880x620, BreezeLight) ----
+    enqueueSettingsCapture(QStringLiteral("general"), QStringLiteral("kde-settings-light.png"), [this]() {
+        QMetaObject::invokeMethod(m_window, "exitCompactMultiSelectDemoView");
+        m_theme->applyTheme(QStringLiteral("LIGHT"));
+    });
+
+    // ---- 10. Settings General Dark (880x620, BreezeDark) ----
+    enqueueSettingsCapture(QStringLiteral("general"), QStringLiteral("kde-settings-dark.png"), [this]() {
+        m_theme->applyTheme(QStringLiteral("DARK"));
+    });
+
+    // ---- 11. Settings Notifications Light (880x620, BreezeLight) ----
+    enqueueSettingsCapture(QStringLiteral("notifications"), QStringLiteral("kde-settings-notifications-light.png"), [this]() {
+        m_theme->applyTheme(QStringLiteral("LIGHT"));
+    });
+
+    // ---- 12. Settings Filters Light (880x620, BreezeLight, transiently seeded include/exclude tokens) ----
+    enqueueSettingsCapture(
+        QStringLiteral("filters"),
+        QStringLiteral("kde-settings-filters-light.png"),
+        [this]() {
+            m_theme->applyTheme(QStringLiteral("LIGHT"));
+            QVariantMap cfg = m_bridge->config();
+            QVariantMap filters = cfg.value(QStringLiteral("filters")).toMap();
+            filters.insert(
+                QStringLiteral("includeSearchTokens"),
+                QStringList{QStringLiteral("org:kde"), QStringLiteral("urgency:high")}
+            );
+            filters.insert(
+                QStringLiteral("excludeSearchTokens"),
+                QStringList{QStringLiteral("source:feed"), QStringLiteral("author:dependabot")}
+            );
+            cfg.insert(QStringLiteral("filters"), filters);
+            m_bridge->updateConfig(cfg);
+        },
+        [this]() {
+            // Restore clean config immediately after capturing Filters tab
+            if (!m_savedConfig.isEmpty()) {
+                m_bridge->updateConfig(m_savedConfig);
+            }
+            setDemoLanguage(QStringLiteral("en"));
+        }
+    );
+
+    // ---- 13. Settings Accounts Dark (880x620, BreezeDark) ----
+    enqueueSettingsCapture(QStringLiteral("accounts"), QStringLiteral("kde-settings-accounts-dark.png"), [this]() {
+        m_theme->applyTheme(QStringLiteral("DARK"));
+    });
+
+    // ---- 14. Settings Data & Storage Light (880x620, BreezeLight) ----
+    enqueueSettingsCapture(QStringLiteral("advanced"), QStringLiteral("kde-settings-advanced-light.png"), [this]() {
+        m_theme->applyTheme(QStringLiteral("LIGHT"));
+    });
+
+    // ---- 15. Add Account Light (1280x820, BreezeLight, GitHub PAT) ----
+    enqueueMainCapture(
+        QStringLiteral("kde-add-account-light.png"),
+        [this, selectPr]() {
+            m_theme->applyTheme(QStringLiteral("LIGHT"));
+            m_window->resize(1280, 820);
+            QMetaObject::invokeMethod(m_window, "restoreWideDemoView");
+            selectPr();
+            m_window->raise();
+            QMetaObject::invokeMethod(
+                m_window,
+                "openAddAccountDemo",
+                Q_ARG(QVariant, QStringLiteral("github")),
+                Q_ARG(QVariant, QStringLiteral("pat"))
+            );
+        },
+        320
+    );
+
+    // ---- 16. Add Account Dark (1280x820, BreezeDark, GitHub PAT) ----
+    enqueueMainCapture(QStringLiteral("kde-add-account-dark.png"), [this]() {
+        m_theme->applyTheme(QStringLiteral("DARK"));
+    });
+
+    // ---- 17. Add Account Device Flow Light (1280x820, BreezeLight, GitHub Device Flow) ----
+    enqueueMainCapture(
+        QStringLiteral("kde-add-account-device-light.png"),
+        [this]() {
+            m_theme->applyTheme(QStringLiteral("LIGHT"));
+            QMetaObject::invokeMethod(
+                m_window,
+                "openAddAccountDemo",
+                Q_ARG(QVariant, QStringLiteral("github")),
+                Q_ARG(QVariant, QStringLiteral("device"))
+            );
+        },
+        280
+    );
+
+    // ---- 18. Add Account Bitbucket Cloud Light (1280x820, BreezeLight) ----
+    enqueueMainCapture(
+        QStringLiteral("kde-add-account-bitbucket-light.png"),
+        [this]() {
+            QMetaObject::invokeMethod(
+                m_window,
+                "openAddAccountDemo",
+                Q_ARG(QVariant, QStringLiteral("bitbucket")),
+                Q_ARG(QVariant, QStringLiteral("pat"))
+            );
+        },
+        280
+    );
+
+    // ---- 19. Keyboard Shortcuts Dark (1280x820, BreezeDark) ----
+    enqueueMainCapture(
+        QStringLiteral("kde-shortcuts-dark.png"),
+        [this]() {
+            QMetaObject::invokeMethod(m_window, "closeAddAccount");
+            m_theme->applyTheme(QStringLiteral("DARK"));
+            QMetaObject::invokeMethod(m_window, "openShortcuts");
+        },
+        320
+    );
+
+    // ---- 20. Inbox zh-Hans Light (1280x820, BreezeLight, Simplified Chinese) ----
+    enqueueMainCapture(
+        QStringLiteral("kde-inbox-zh-hans-light.png"),
+        [this, selectPr]() {
+            QMetaObject::invokeMethod(m_window, "closeShortcuts");
+            setDemoLanguage(QStringLiteral("zh-Hans"));
+            m_theme->applyTheme(QStringLiteral("LIGHT"));
+            m_window->resize(1280, 820);
+            QMetaObject::invokeMethod(m_window, "restoreWideDemoView");
+            selectPr();
+        },
+        300
+    );
+
+    // ---- 21. Narrow zh-Hans Light (460x840, BreezeLight, Simplified Chinese) ----
+    enqueueMainCapture(QStringLiteral("kde-narrow-zh-hans-light.png"), [this]() {
+        m_window->resize(460, 840);
+        QMetaObject::invokeMethod(m_window, "prepareNarrowDemoView");
+    });
+
+    // ---- 22. Settings zh-Hans Light (880x620, BreezeLight, Simplified Chinese) ----
+    enqueueSettingsCapture(QStringLiteral("general"), QStringLiteral("kde-settings-zh-hans-light.png"), [this]() {
+        m_window->resize(1280, 820);
+        QMetaObject::invokeMethod(m_window, "restoreWideDemoView");
+    });
+
+    // ---- 23. Add Account zh-Hans Light (1280x820, BreezeLight, Simplified Chinese) ----
+    enqueueMainCapture(
+        QStringLiteral("kde-add-account-zh-hans-light.png"),
+        [this]() {
+            m_window->resize(1280, 820);
+            QMetaObject::invokeMethod(m_window, "restoreWideDemoView");
+            m_window->raise();
+            QMetaObject::invokeMethod(
+                m_window,
+                "openAddAccountDemo",
+                Q_ARG(QVariant, QStringLiteral("github")),
+                Q_ARG(QVariant, QStringLiteral("pat"))
+            );
+        },
+        320
+    );
+
+    // Cleanly close dialog before exit
+    m_steps.push_back([this](std::function<void()> next) mutable {
+        QMetaObject::invokeMethod(m_window, "closeAddAccount");
+        QTimer::singleShot(100, this, std::move(next));
+    });
+
+    runNextStep();
 }
 
 void ScreenshotRunner::finish(int exitCode) {

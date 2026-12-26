@@ -15,6 +15,9 @@ Kirigami.ApplicationWindow {
 
     readonly property bool isWideLayout: root.width >= Kirigami.Units.gridUnit * 48
     readonly property int headerBarHeight: 44
+    readonly property color negativeFg: ThemeCtrl.isDark
+        ? Qt.lighter(Kirigami.Theme.negativeTextColor, 1.24)
+        : Kirigami.Theme.negativeTextColor
     readonly property bool textInputFocused: (activeFocusItem instanceof TextInput)
         || (activeFocusItem instanceof TextEdit)
     readonly property bool overlayDialogOpen: addAccountDialog.visible
@@ -44,12 +47,28 @@ Kirigami.ApplicationWindow {
         settingsView.openSized(defaultModule || "general")
     }
 
+    function closeSettings() {
+        settingsView.closeSettings()
+    }
+
     function openAddAccount() {
         addAccountDialog.open()
     }
 
+    function openAddAccountDemo(providerId, authMode) {
+        addAccountDialog.openWithDemoSelection(providerId || "", authMode || "")
+    }
+
+    function closeAddAccount() {
+        addAccountDialog.close()
+    }
+
     function openShortcuts() {
         shortcutsDialog.open()
+    }
+
+    function closeShortcuts() {
+        shortcutsDialog.close()
     }
 
     function requestDeleteMessage(accountId, notificationId, title) {
@@ -69,6 +88,12 @@ Kirigami.ApplicationWindow {
         root.multiSelectMode = false
         root.narrowDetailOpen = false
         sidebarDrawer.close()
+    }
+
+    function prepareNarrowDetailDemoView() {
+        root.multiSelectMode = false
+        sidebarDrawer.close()
+        root.narrowDetailOpen = true
     }
 
     function restoreWideDemoView() {
@@ -417,7 +442,14 @@ Kirigami.ApplicationWindow {
     Kirigami.PromptDialog {
         id: deleteMessageDialog
         title: I18n.strings.deleteConfirmTitle
-        standardButtons: Kirigami.Dialog.Cancel
+        standardButtons: Kirigami.Dialog.NoButton
+        customFooterActions: [
+            Kirigami.Action {
+                text: I18n.strings.cancel
+                icon.name: "dialog-cancel"
+                onTriggered: deleteMessageDialog.close()
+            }
+        ]
         mainItem: QQC2.Label {
             text: root.pendingDeleteTitle.length > 0
                 ? root.pendingDeleteTitle + "\n\n" + I18n.strings.deleteConfirmBody
@@ -425,38 +457,45 @@ Kirigami.ApplicationWindow {
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
         }
-        customFooterActions: [
-            Kirigami.Action {
-                text: I18n.strings.deleteMessage
-                icon.name: "edit-delete"
-                onTriggered: {
-                    Core.markAsDone(root.pendingDeleteAccountId, root.pendingDeleteNotificationId)
-                    deleteMessageDialog.close()
-                }
+        footerTrailingComponent: QQC2.Button {
+            text: I18n.strings.deleteMessage
+            icon.name: "edit-delete"
+            icon.color: root.negativeFg
+            Kirigami.Theme.textColor: root.negativeFg
+            onClicked: {
+                Core.markAsDone(root.pendingDeleteAccountId, root.pendingDeleteNotificationId)
+                deleteMessageDialog.close()
             }
-        ]
+        }
     }
 
     // Destructive Batch Gotify Delete Confirmation (Cancel is default!)
     Kirigami.PromptDialog {
         id: batchDeleteDialog
         title: I18n.strings.batchDeleteConfirmTitle
-        standardButtons: Kirigami.Dialog.Cancel
+        standardButtons: Kirigami.Dialog.NoButton
+        customFooterActions: [
+            Kirigami.Action {
+                text: I18n.strings.cancel
+                icon.name: "dialog-cancel"
+                onTriggered: batchDeleteDialog.close()
+            }
+        ]
         mainItem: QQC2.Label {
             text: I18n.strings.batchDeleteConfirmBody
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
         }
-        customFooterActions: [
-            Kirigami.Action {
-                text: I18n.strings.deleteMessage
-                icon.name: "edit-delete"
-                onTriggered: {
-                    Core.markBatchAsDone(root.pendingBatchDeleteItems)
-                    listPage.clearBatchSelection()
-                    batchDeleteDialog.close()
-                }
+        footerTrailingComponent: QQC2.Button {
+            text: I18n.strings.deleteMessage
+            icon.name: "edit-delete"
+            icon.color: root.negativeFg
+            Kirigami.Theme.textColor: root.negativeFg
+            onClicked: {
+                Core.markBatchAsDone(root.pendingBatchDeleteItems)
+                listPage.clearBatchSelection()
+                batchDeleteDialog.close()
             }
-        ]
+        }
     }
 }

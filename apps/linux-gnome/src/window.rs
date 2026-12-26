@@ -10,7 +10,7 @@
 
 use std::rc::Rc;
 
-use forgecue::DoneSemantics;
+use forgecue::{DoneSemantics, ForgeKind};
 use gtk4::gdk;
 use gtk4::gio;
 use gtk4::prelude::*;
@@ -20,7 +20,7 @@ use libadwaita::prelude::*;
 use crate::i18n::tr;
 use crate::runtime;
 use crate::state::AppController;
-use crate::views::add_account::build_add_account_dialog;
+use crate::views::add_account::{build_add_account_dialog, build_add_account_dialog_for_demo};
 use crate::views::confirm_destructive_delete;
 use crate::views::detail_view::DetailView;
 use crate::views::inbox_list::InboxListView;
@@ -32,6 +32,7 @@ pub struct ForgeCueWindow {
     pub window: adw::ApplicationWindow,
     pub outer_split: adw::OverlaySplitView,
     pub inner_split: adw::NavigationSplitView,
+    inbox_list: Rc<InboxListView>,
     controller: AppController,
 }
 
@@ -209,6 +210,7 @@ impl ForgeCueWindow {
             window,
             outer_split,
             inner_split,
+            inbox_list,
             controller,
         }
     }
@@ -229,6 +231,44 @@ impl ForgeCueWindow {
         let dlg = build_add_account_dialog(self.controller.clone());
         dlg.present(Some(&self.window));
         dlg
+    }
+
+    pub fn present_add_account_for_demo(
+        &self,
+        initial_forge: Option<ForgeKind>,
+        initial_auth_tab: Option<&str>,
+        preview_device_code: Option<&str>,
+    ) -> adw::Dialog {
+        let dlg = build_add_account_dialog_for_demo(
+            self.controller.clone(),
+            initial_forge,
+            initial_auth_tab,
+            preview_device_code,
+        );
+        dlg.present(Some(&self.window));
+        dlg
+    }
+
+    pub fn present_shortcuts(&self) -> adw::Dialog {
+        let dlg = build_shortcuts_dialog();
+        dlg.present(Some(&self.window));
+        dlg
+    }
+
+    pub fn show_view_options(&self) {
+        self.inbox_list.options_btn.popup();
+    }
+
+    pub fn hide_view_options(&self) {
+        self.inbox_list.options_btn.popdown();
+    }
+
+    pub fn view_options_button(&self) -> &gtk4::MenuButton {
+        &self.inbox_list.options_btn
+    }
+
+    pub fn view_options_popover(&self) -> &gtk4::Popover {
+        &self.inbox_list.options_popover
     }
 }
 

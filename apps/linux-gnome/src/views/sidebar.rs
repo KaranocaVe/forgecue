@@ -6,15 +6,16 @@
 //!   secondary Smart Views (`Reviews`, `Mentions`, `Alerts`, `Tasks`, `Feeds`, hidden when empty
 //!   unless active). Bold `--error-color` numeric text for urgent Alerts (ZERO pink pill capsule!).
 //! - Unified hierarchical `Accounts` tree (ZERO redundant `Sources` section): accounts with
-//!   distinct containers expose a subtle 18×18 flat `▸`/`▾` disclosure toggle revealing
-//!   26px-indented child rows; primary account (`position == 0`) auto-expands by default;
-//!   single self-named feeds omit both disclosure toggle and duplicate child row.
+//!   distinct containers expose a subtle flat `▸`/`▾` disclosure toggle revealing
+//!   38px-indented child rows; primary account (`position == 0`) auto-expands by default;
+//!   single self-named feeds omit both disclosure toggle and duplicate child row while reserving
+//!   a matching invisible chevron spacer so all parent provider icons align in one vertical column.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::{Rc, Weak};
 
-use forgecue::{AccountId, ContainerKind, ContainerSummary, InboxCategory};
+use forgecue::{AccountId, ContainerKind, ContainerSummary, InboxCategory, Language};
 use gtk4::gio;
 use gtk4::prelude::*;
 use libadwaita as adw;
@@ -112,6 +113,8 @@ impl SidebarView {
         }
 
         let last_lang = Rc::new(Cell::new(i18n::current_language()));
+        let expander_size_group_slot: Rc<RefCell<Option<gtk4::SizeGroup>>> =
+            Rc::new(RefCell::new(None));
 
         let refresh_fn: Rc<dyn Fn()> = {
             let ctrl = controller;
@@ -124,6 +127,7 @@ impl SidebarView {
             let self_ref = Rc::clone(&self_refresh);
             let m_btn = menu_btn;
             let lang_cell = last_lang;
+            let sg_slot = expander_size_group_slot;
 
             Rc::new(move || {
                 let cur_lang = i18n::current_language();
@@ -253,6 +257,7 @@ impl SidebarView {
                     .collect();
 
                 let any_expandable = account_children.iter().any(|c| !c.is_empty());
+                let expander_size_group = gtk4::SizeGroup::new(gtk4::SizeGroupMode::Horizontal);
 
                 for (account, children) in snap.accounts.iter().zip(account_children.iter()) {
                     let unread = *snap.per_account_unread.get(&account.id).unwrap_or(&0);
@@ -296,10 +301,11 @@ impl SidebarView {
                     let row = build_account_tree_row(
                         icons::forge_icon(&account.forge),
                         &account.display_handle(),
-                        account.forge.display_name(),
+                        i18n::forge_label(&account.forge),
                         unread,
                         (has_error, error_tip),
                         any_expandable,
+                        &expander_size_group,
                         is_expanded,
                         on_toggle_expand,
                     );
@@ -338,8 +344,20 @@ impl SidebarView {
                             lb.append(&child_row);
                             targets.borrow_mut().push(Some(child_nav));
                         }
+
+                        if children.len() > 6 {
+                            let extra = children.len() - 6;
+                            let more_text = match i18n::current_language() {
+                                Language::ZhHans => format!("还有 {extra} 项"),
+                                _ => format!("+{extra} more"),
+                            };
+                            lb.append(&build_more_children_row(&more_text));
+                            targets.borrow_mut().push(None);
+                        }
                     }
                 }
+
+                *sg_slot.borrow_mut() = Some(expander_size_group);
 
                 if let Some(row) = row_to_select {
                     lb.select_row(Some(&row));
@@ -484,10 +502,12 @@ fn build_account_tree_row(
     count: usize,
     status_error: (bool, Option<String>),
     reserve_expander_slot: bool,
+    expander_size_group: &gtk4::SizeGroup,
     is_expanded: bool,
     on_toggle_expand: Option<Rc<dyn Fn()>>,
 ) -> gtk4::ListBoxRow {
     let row = gtk4::ListBoxRow::new();
+    row.set_tooltip_text(Some(title));
     let hbox = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
     hbox.add_css_class("fc-sidebar-row");
     hbox.set_valign(gtk4::Align::Center);
@@ -512,11 +532,17 @@ fn build_account_tree_row(
             .build();
         exp_btn.add_css_class("flat");
         exp_btn.add_css_class("fc-sidebar-expander");
+        exp_btn.set_width_request(14);
         exp_btn.connect_clicked(move |_| toggle_cb());
+        expander_size_group.add_widget(&exp_btn);
         hbox.append(&exp_btn);
     } else if reserve_expander_slot {
         let spacer = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+        spacer.add_css_class("fc-sidebar-expander-spacer");
         spacer.set_width_request(14);
+        spacer.set_height_request(16);
+        spacer.set_valign(gtk4::Align::Center);
+        expander_size_group.add_widget(&spacer);
         hbox.append(&spacer);
     }
 
@@ -575,6 +601,25 @@ fn build_container_child_row(icon_name: &str, title: &str, count: usize) -> gtk4
     hbox.append(&title_lbl);
 
     append_count_label(&hbox, count, CountStyle::Muted);
+
+    row.set_child(Some(&hbox));
+    row
+}
+
+fn build_more_children_row(text: &str) -> gtk4::ListBoxRow {
+    let row = gtk4::ListBoxRow::new();
+    row.set_selectable(false);
+    row.set_activatable(false);
+
+    let hbox = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    hbox.add_css_class("fc-sidebar-child-row");
+    hbox.set_valign(gtk4::Align::Center);
+
+    let lbl = gtk4::Label::new(Some(text));
+    lbl.set_xalign(0.0);
+    lbl.add_css_class("caption");
+    lbl.add_css_class("dimmed");
+    hbox.append(&lbl);
 
     row.set_child(Some(&hbox));
     row

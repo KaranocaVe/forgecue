@@ -8,9 +8,17 @@ import "components" as Ui
 Kirigami.Dialog {
     id: dialog
 
+    readonly property real availableOverlayWidth: QQC2.Overlay.overlay
+        ? Math.max(300, QQC2.Overlay.overlay.width - Kirigami.Units.gridUnit * 2)
+        : Kirigami.Units.gridUnit * 46
+    readonly property real availableOverlayHeight: QQC2.Overlay.overlay
+        ? Math.max(360, QQC2.Overlay.overlay.height - Kirigami.Units.gridUnit * 4)
+        : Kirigami.Units.gridUnit * 30.2
+    readonly property bool compactLayout: preferredWidth < 700
+
     title: I18n.strings.addAccountTitle
-    preferredWidth: Kirigami.Units.gridUnit * 46
-    standardButtons: Kirigami.Dialog.Close
+    preferredWidth: Math.min(Kirigami.Units.gridUnit * 46, availableOverlayWidth)
+    standardButtons: Kirigami.Dialog.NoButton
 
     property string selectedProviderId: "github"
     property var selectedProvider: Core.providers.findById(selectedProviderId)
@@ -18,6 +26,8 @@ Kirigami.Dialog {
     property string authMode: "pat"
     property string _prevAuthMode: "pat"
     property string errorMessage: ""
+    property string pendingDemoProviderId: ""
+    property string pendingDemoAuthMode: ""
 
     onAuthModeChanged: {
         if (_prevAuthMode === "device" && authMode !== "device") {
@@ -95,6 +105,40 @@ Kirigami.Dialog {
                 authMode = "pat"
             }
         }
+        for (let i = 0; i < Core.providers.count; ++i) {
+            const p = Core.providers.get(i)
+            if (p && p.id === providerId) {
+                providerListView.positionViewAtIndex(i, ListView.Contain)
+                break
+            }
+        }
+    }
+
+    function openWithDemoSelection(providerId, mode) {
+        if (dialog.visible) {
+            Core.providers.categoryFilter = ""
+            Core.providers.searchFilter = ""
+            errorMessage = ""
+            Core.clearGitHubCliAccounts()
+            selectProvider(providerId && providerId.length > 0 ? providerId : "github")
+            if (mode && mode.length > 0) {
+                authMode = mode
+            }
+        } else {
+            pendingDemoProviderId = providerId || ""
+            pendingDemoAuthMode = mode || ""
+            open()
+        }
+    }
+
+    function categoryDisplayName(categorySlug, fallbackDisplayName) {
+        if (categorySlug && categorySlug.length > 0) {
+            const key = "sourceCat_" + categorySlug
+            if (I18n.strings[key]) {
+                return I18n.strings[key]
+            }
+        }
+        return fallbackDisplayName || categorySlug || ""
     }
 
     function submitPrimaryAction() {
@@ -130,7 +174,12 @@ Kirigami.Dialog {
         Core.providers.searchFilter = ""
         errorMessage = ""
         Core.clearGitHubCliAccounts()
-        selectProvider("github")
+        selectProvider(pendingDemoProviderId.length > 0 ? pendingDemoProviderId : "github")
+        if (pendingDemoAuthMode.length > 0) {
+            authMode = pendingDemoAuthMode
+        }
+        pendingDemoProviderId = ""
+        pendingDemoAuthMode = ""
     }
 
     onClosed: {
@@ -197,22 +246,31 @@ Kirigami.Dialog {
             icon.name: "network-connect"
             enabled: dialog.canStartDeviceFlow
             onTriggered: dialog.submitPrimaryAction()
+        },
+        Kirigami.Action {
+            text: I18n.strings.close
+            icon.name: "dialog-close"
+            onTriggered: dialog.close()
         }
     ]
 
     contentItem: Item {
-        implicitWidth: Kirigami.Units.gridUnit * 46
-        implicitHeight: Kirigami.Units.gridUnit * 27.2
+        implicitWidth: dialog.preferredWidth
+        implicitHeight: Math.min(Kirigami.Units.gridUnit * 30.2, dialog.availableOverlayHeight)
 
-        RowLayout {
+        GridLayout {
             anchors.fill: parent
-            spacing: 0
+            columns: dialog.compactLayout ? 1 : 3
+            rowSpacing: 0
+            columnSpacing: 0
 
-            // ---- Left Pane: Breeze Window Sidebar with 15 Unique Monochrome Provider SVGs ----
+            // ---- Left/Top Pane: Breeze Window Sidebar with 15 Unique Monochrome Provider SVGs ----
             Rectangle {
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 16.5
-                Layout.minimumWidth: Kirigami.Units.gridUnit * 15.5
-                Layout.fillHeight: true
+                Layout.preferredWidth: dialog.compactLayout ? -1 : Kirigami.Units.gridUnit * 16.5
+                Layout.minimumWidth: dialog.compactLayout ? 0 : Kirigami.Units.gridUnit * 15.5
+                Layout.fillWidth: dialog.compactLayout
+                Layout.fillHeight: !dialog.compactLayout
+                Layout.preferredHeight: dialog.compactLayout ? Kirigami.Units.gridUnit * 10 : -1
                 Kirigami.Theme.colorSet: Kirigami.Theme.Window
                 Kirigami.Theme.inherit: false
                 color: Kirigami.Theme.backgroundColor
@@ -256,12 +314,12 @@ Kirigami.Dialog {
                             clip: true
                             spacing: 0
 
-                            section.property: "categoryDisplayName"
+                            section.property: "category"
                             section.criteria: ViewSection.FullString
                             section.delegate: Kirigami.ListSectionHeader {
                                 required property string section
                                 width: providerListView.width
-                                label: section
+                                label: dialog.categoryDisplayName(section, section)
                             }
 
                             delegate: Delegates.RoundedItemDelegate {
@@ -290,7 +348,7 @@ Kirigami.Dialog {
 
                                         QQC2.Label {
                                             Layout.fillWidth: true
-                                            text: model.displayName
+                                            text: I18n.localizePlatform(model.displayName || "", I18n.language)
                                             textFormat: Text.PlainText
                                             font.weight: isSelected ? Font.DemiBold : Font.Normal
                                             elide: Text.ElideRight
@@ -314,13 +372,16 @@ Kirigami.Dialog {
             }
 
             Kirigami.Separator {
-                Layout.fillHeight: true
+                Layout.fillHeight: !dialog.compactLayout
+                Layout.fillWidth: dialog.compactLayout
+                Layout.preferredWidth: dialog.compactLayout ? -1 : 1
+                Layout.preferredHeight: dialog.compactLayout ? 1 : -1
             }
 
-            // ---- Right Pane: De-Carded Unified Breeze View Surface (ZERO stacked bordered card soup!) ----
+            // ---- Right/Bottom Pane: De-Carded Unified Breeze View Surface (ZERO stacked bordered card soup!) ----
             Rectangle {
                 Layout.fillWidth: true
-                Layout.minimumWidth: Kirigami.Units.gridUnit * 26
+                Layout.minimumWidth: dialog.compactLayout ? 0 : Kirigami.Units.gridUnit * 26
                 Layout.fillHeight: true
                 Kirigami.Theme.colorSet: Kirigami.Theme.View
                 Kirigami.Theme.inherit: false
@@ -368,14 +429,21 @@ Kirigami.Dialog {
                                     spacing: 1
 
                                     Kirigami.Heading {
-                                        text: dialog.selectedProvider ? dialog.selectedProvider.displayName : ""
+                                        text: dialog.selectedProvider
+                                            ? I18n.localizePlatform(dialog.selectedProvider.displayName || "", I18n.language)
+                                            : ""
                                         textFormat: Text.PlainText
                                         level: 2
                                         font.weight: Font.Bold
                                     }
 
                                     QQC2.Label {
-                                        text: dialog.selectedProvider ? dialog.selectedProvider.categoryDisplayName : ""
+                                        text: dialog.selectedProvider
+                                            ? dialog.categoryDisplayName(
+                                                dialog.selectedProvider.category,
+                                                dialog.selectedProvider.categoryDisplayName
+                                            )
+                                            : ""
                                         textFormat: Text.PlainText
                                         font: Kirigami.Theme.smallFont
                                         color: Kirigami.Theme.disabledTextColor
@@ -387,7 +455,12 @@ Kirigami.Dialog {
                                 Layout.fillWidth: true
                                 text: dialog.providerDescription(
                                     dialog.selectedProviderId,
-                                    dialog.selectedProvider ? dialog.selectedProvider.categoryDisplayName : ""
+                                    dialog.selectedProvider
+                                        ? dialog.categoryDisplayName(
+                                            dialog.selectedProvider.category,
+                                            dialog.selectedProvider.categoryDisplayName
+                                        )
+                                        : ""
                                 )
                                 font: Kirigami.Theme.smallFont
                                 color: Kirigami.Theme.disabledTextColor
@@ -523,8 +596,7 @@ Kirigami.Dialog {
                                 QQC2.Label {
                                     text: I18n.strings.hostname + ":"
                                     horizontalAlignment: Text.AlignRight
-                                    Layout.preferredWidth: 96
-                                    Layout.alignment: Qt.AlignVCenter
+                                    Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
                                     color: Kirigami.Theme.textColor
                                 }
                                 QQC2.TextField {
@@ -539,8 +611,7 @@ Kirigami.Dialog {
                                     visible: usernameField.visible
                                     text: I18n.strings.username + ":"
                                     horizontalAlignment: Text.AlignRight
-                                    Layout.preferredWidth: 96
-                                    Layout.alignment: Qt.AlignVCenter
+                                    Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
                                     color: Kirigami.Theme.textColor
                                 }
                                 QQC2.TextField {
@@ -561,8 +632,7 @@ Kirigami.Dialog {
                                     visible: tokenField.visible
                                     text: I18n.strings.token + ":"
                                     horizontalAlignment: Text.AlignRight
-                                    Layout.preferredWidth: 96
-                                    Layout.alignment: Qt.AlignVCenter
+                                    Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
                                     color: Kirigami.Theme.textColor
                                 }
                                 Kirigami.PasswordField {
@@ -577,8 +647,7 @@ Kirigami.Dialog {
                                     visible: clientIdField.visible
                                     text: I18n.strings.clientId + ":"
                                     horizontalAlignment: Text.AlignRight
-                                    Layout.preferredWidth: 96
-                                    Layout.alignment: Qt.AlignVCenter
+                                    Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
                                     color: Kirigami.Theme.textColor
                                 }
                                 QQC2.TextField {
@@ -591,11 +660,11 @@ Kirigami.Dialog {
 
                                 Item {
                                     visible: fullScopesCheck.visible
-                                    Layout.preferredWidth: 96
                                 }
                                 QQC2.CheckBox {
                                     id: fullScopesCheck
                                     visible: dialog.authMode === "device"
+                                    Layout.fillWidth: true
                                     text: I18n.strings.fullScopes
                                     checked: true
                                 }
@@ -707,7 +776,8 @@ Kirigami.Dialog {
                                         color: Kirigami.Theme.disabledTextColor
                                     }
 
-                                    RowLayout {
+                                    Flow {
+                                        Layout.fillWidth: true
                                         spacing: Kirigami.Units.smallSpacing
 
                                         Kirigami.Heading {
@@ -715,11 +785,13 @@ Kirigami.Dialog {
                                             textFormat: Text.PlainText
                                             level: 2
                                             font.family: Kirigami.Theme.fixedWidthFont.family
+                                            height: Math.max(implicitHeight, copyCodeBtn.implicitHeight)
+                                            verticalAlignment: Text.AlignVCenter
+                                            rightPadding: Kirigami.Units.smallSpacing
                                         }
 
-                                        Item { Layout.fillWidth: true }
-
                                         QQC2.Button {
+                                            id: copyCodeBtn
                                             text: I18n.strings.copyCode
                                             icon.name: "edit-copy"
                                             onClicked: Core.copyToClipboard(Core.deviceFlowUserCode)

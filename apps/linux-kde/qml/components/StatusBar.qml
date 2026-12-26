@@ -19,6 +19,10 @@ Rectangle {
     Kirigami.Theme.inherit: false
     color: Kirigami.Theme.backgroundColor
 
+    readonly property color negativeFg: ThemeCtrl.isDark
+        ? Qt.lighter(Kirigami.Theme.negativeTextColor, 1.24)
+        : Kirigami.Theme.negativeTextColor
+
     QQC2.Label {
         id: smallProbe
         visible: false
@@ -57,7 +61,7 @@ Rectangle {
             implicitWidth: 14
             implicitHeight: 14
             isMask: true
-            color: !Core.isOnline ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.negativeTextColor
+            color: !Core.isOnline ? Kirigami.Theme.neutralTextColor : statusBar.negativeFg
             Layout.alignment: Qt.AlignVCenter
         }
 
@@ -78,7 +82,9 @@ Rectangle {
                 if (Core.syncInProgress) {
                     const total = Math.max(Core.syncTotalAccounts, Core.accounts.count)
                     return total > 0
-                        ? (I18n.strings.statusSyncing + " " + Core.syncCompletedAccounts + " / " + total + " " + I18n.strings.statusSources + "…")
+                        ? I18n.strings.statusSyncingFmt
+                            .replace("%1", String(Core.syncCompletedAccounts))
+                            .replace("%2", String(total))
                         : (I18n.strings.statusSyncing + "…")
                 }
                 if (!Core.isOnline) {
@@ -86,11 +92,11 @@ Rectangle {
                 }
                 let parts = []
                 const syncPart = Core.lastSyncRelativeTime.length > 0
-                    ? (I18n.strings.statusSynced + " " + Core.lastSyncRelativeTime)
+                    ? I18n.strings.statusSyncedAt.replace("%1", Core.lastSyncRelativeTime)
                     : I18n.strings.statusSynced
                 parts.push(syncPart)
-                parts.push(Core.accounts.count + " " + I18n.strings.statusSources)
-                parts.push(Core.unreadCount + " " + I18n.strings.statusUnread)
+                parts.push(I18n.strings.statusSourcesFmt.replace("%1", String(Core.accounts.count)))
+                parts.push(I18n.strings.statusUnreadFmt.replace("%1", String(Core.unreadCount)))
                 return parts.join(" · ")
             }
             Layout.alignment: Qt.AlignVCenter
@@ -101,8 +107,8 @@ Rectangle {
             font.family: smallProbe.font.family
             font.pointSize: smallProbe.font.pointSize
             font.weight: Font.DemiBold
-            color: Kirigami.Theme.negativeTextColor
-            text: "· " + Core.urgentUnreadCount + " " + I18n.strings.statusUrgent
+            color: statusBar.negativeFg
+            text: "· " + I18n.strings.statusUrgentFmt.replace("%1", String(Core.urgentUnreadCount))
             Layout.alignment: Qt.AlignVCenter
         }
 
@@ -111,8 +117,8 @@ Rectangle {
             font.family: smallProbe.font.family
             font.pointSize: smallProbe.font.pointSize
             font.weight: Font.DemiBold
-            color: Kirigami.Theme.negativeTextColor
-            text: "· " + Core.failedAccountCount + " " + I18n.strings.statusFailed
+            color: statusBar.negativeFg
+            text: "· " + I18n.strings.statusFailedFmt.replace("%1", String(Core.failedAccountCount))
             Layout.alignment: Qt.AlignVCenter
         }
 
@@ -145,24 +151,49 @@ Rectangle {
         }
 
         // ---- Right Zone: Multi-Select Toggle + Dolphin Density Segmented Switch ----
-        QQC2.ToolButton {
+        QQC2.AbstractButton {
             id: multiSelectBtn
-            flat: !checked
             checkable: true
             checked: statusBar.multiSelectMode
-            icon.name: "edit-select-all"
-            icon.width: 14
-            icon.height: 14
-            text: I18n.strings.select
-            font: Kirigami.Theme.smallFont
-            implicitHeight: 24
+            hoverEnabled: true
+            implicitHeight: 22
             topPadding: 2
             bottomPadding: 2
-            leftPadding: 6
+            leftPadding: 7
             rightPadding: 8
+            Layout.alignment: Qt.AlignVCenter
             QQC2.ToolTip.visible: hovered
             QQC2.ToolTip.text: I18n.strings.selectTooltip
             onClicked: statusBar.toggleMultiSelectRequested()
+
+            background: Rectangle {
+                radius: Kirigami.Units.cornerRadius
+                color: multiSelectBtn.checked
+                    ? Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.28 : 0.18)
+                    : (multiSelectBtn.hovered ? Qt.alpha(Kirigami.Theme.textColor, 0.08) : "transparent")
+                border.width: multiSelectBtn.checked ? 1 : 0
+                border.color: Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.55 : 0.42)
+            }
+
+            contentItem: RowLayout {
+                spacing: 5
+
+                Kirigami.Icon {
+                    source: "edit-select-all"
+                    implicitWidth: 14
+                    implicitHeight: 14
+                    isMask: true
+                    color: multiSelectBtn.checked ? Kirigami.Theme.linkColor : Kirigami.Theme.textColor
+                }
+
+                QQC2.Label {
+                    text: I18n.strings.select
+                    font.family: smallProbe.font.family
+                    font.pointSize: smallProbe.font.pointSize
+                    font.weight: multiSelectBtn.checked ? Font.DemiBold : Font.Normal
+                    color: Kirigami.Theme.textColor
+                }
+            }
         }
 
         Kirigami.Separator {

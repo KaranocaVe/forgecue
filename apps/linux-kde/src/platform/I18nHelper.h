@@ -23,6 +23,14 @@ public:
     QVariantMap strings() const { return m_strings; }
     Q_INVOKABLE QString trKey(const QString &key) const;
     QString trKeyOr(const QString &key, const QString &fallback) const;
+    Q_INVOKABLE QString localizePlatform(const QString &platform, const QString &lang) const;
+    Q_INVOKABLE QString localizeAuthMethod(const QString &methodSlug, const QString &fallback, const QString &lang) const;
+    Q_INVOKABLE QString localizeGroupTitle(
+        const QString &groupBy,
+        const QString &groupKey,
+        const QString &rawTitle,
+        const QString &lang
+    ) const;
 
     static std::optional<QString> matchLocaleTag(const QString &raw);
     static QString resolveLanguage(const QString &preference, const QStringList &systemLocales);

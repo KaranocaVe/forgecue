@@ -99,7 +99,7 @@ public struct MenuBarNotificationCardRow: View {
 
                     metadataLine(lang: lang)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.trailing, showQuickActions ? 84 : 0)
+                        .padding(.trailing, showQuickActions ? CGFloat(visibleQuickActionCount * 26 + 12) : 0)
 
                     if let failure = actionFailure {
                         Label(
@@ -128,9 +128,8 @@ public struct MenuBarNotificationCardRow: View {
 
             if isExpanded {
                 expandedDetailTray(lang: lang)
-                    // 10pt inner leading + 6pt dot + 5pt gap + 28pt badge + 10pt gap = 59pt
-                    .padding(.leading, 59)
-                    .padding(.trailing, 10)
+                    .padding(.leading, 14)
+                    .padding(.trailing, 12)
                     .padding(.bottom, 10)
             }
         }
@@ -170,23 +169,36 @@ public struct MenuBarNotificationCardRow: View {
         return .clear
     }
 
+    private var visibleQuickActionCount: Int {
+        let isDestructive = PresentationMapping.isDestructiveDone(account)
+        let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
+        var count = 1
+        if !isDestructive && canDone { count += 1 }
+        if notification.unread { count += 1 }
+        return count
+    }
+
     // MARK: - Pure SF Pro Single-Line Metadata
 
     @ViewBuilder
     private func metadataLine(lang: AppLanguage) -> some View {
         let showRich = store.config.ui.showPills && (store.config.settings.detailedNotifications || notification.enriched)
-        let tokens = metadataTextSegments(lang: lang)
+        let prefixTokens = metadataPrefixSegments(lang: lang)
+        let reasonText = L10n.reasonTitle(notification.reason, language: lang)
 
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             if notification.urgency == "urgent" || notification.urgency == "high" {
                 let tint = PresentationMapping.urgencyColor(notification.urgency)
+                let fg: Color = isSelected
+                    ? .white
+                    : (colorScheme == .light ? tint.mix(with: .black, by: 0.14) : tint.mix(with: .white, by: 0.28))
                 HStack(spacing: 2.5) {
                     Image(systemName: PresentationMapping.urgencySymbol(notification.urgency))
                         .font(.system(size: 9, weight: .bold))
                     Text(L10n.urgencyLabel(notification.urgency, language: lang))
                         .font(.system(size: 10.5, weight: .semibold))
                 }
-                .foregroundStyle(isSelected ? Color.white : (colorScheme == .light ? tint.mix(with: .black, by: 0.14) : tint))
+                .foregroundStyle(fg)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 1.5)
                 .background(
@@ -195,14 +207,30 @@ public struct MenuBarNotificationCardRow: View {
                         : tint.opacity(colorScheme == .dark ? 0.22 : 0.13),
                     in: Capsule()
                 )
+                .overlay {
+                    if colorScheme == .dark && !isSelected {
+                        Capsule().strokeBorder(tint.opacity(0.35), lineWidth: 0.5)
+                    }
+                }
                 .fixedSize()
             }
-            if !tokens.isEmpty {
-                Text(tokens.joined(separator: " · "))
+            if !prefixTokens.isEmpty {
+                Text(prefixTokens.joined(separator: " · "))
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(isSelected ? Color.primary.opacity(0.84) : Color.secondary)
                     .lineLimit(1)
+                    .truncationMode(.tail)
+                Text("·")
+                    .font(.callout)
+                    .foregroundStyle(isSelected ? Color.primary.opacity(0.65) : Color.secondary.opacity(0.75))
+                    .fixedSize()
             }
+
+            Text(reasonText)
+                .font(.callout)
+                .foregroundStyle(isSelected ? Color.primary.opacity(0.84) : Color.secondary)
+                .lineLimit(1)
+                .layoutPriority(1)
 
             if showRich {
                 if let checkStatus = notification.checksStatus, notification.checksTotal > 0 {
@@ -248,7 +276,7 @@ public struct MenuBarNotificationCardRow: View {
         }
     }
 
-    private func metadataTextSegments(lang: AppLanguage) -> [String] {
+    private func metadataPrefixSegments(lang: AppLanguage) -> [String] {
         var parts: [String] = []
         if showInlineRepo {
             parts.append(notification.repoName)
@@ -259,7 +287,6 @@ public struct MenuBarNotificationCardRow: View {
         if let actor = notification.actorLogin {
             parts.append("@\(actor)")
         }
-        parts.append(L10n.reasonTitle(notification.reason, language: lang))
         return parts
     }
 
@@ -332,11 +359,14 @@ public struct MenuBarNotificationCardRow: View {
             if let excerpt = notification.excerpt?.trimmingCharacters(in: .whitespacesAndNewlines),
                !excerpt.isEmpty
             {
-                Text(excerpt)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(PresentationMapping.formattedTitle(
+                    excerpt,
+                    baseFont: .caption,
+                    codeFont: .caption.monospaced()
+                ))
+                .foregroundStyle(.secondary)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
             }
             if !notification.labels.isEmpty {
                 FlowLayout(spacing: 5, lineSpacing: 5) {
@@ -346,7 +376,7 @@ public struct MenuBarNotificationCardRow: View {
                                 .fill(PresentationMapping.labelSwatchColor(label.colorHex, colorScheme: colorScheme))
                                 .overlay(
                                     Circle().strokeBorder(
-                                        Color.primary.opacity(colorScheme == .dark ? 0.30 : 0.14),
+                                        colorScheme == .dark ? Color.white.opacity(0.35) : Color.primary.opacity(0.14),
                                         lineWidth: 0.5
                                     )
                                 )
@@ -381,7 +411,7 @@ public struct MenuBarNotificationCardRow: View {
                 }
             }
 
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 let isDestructive = PresentationMapping.isDestructiveDone(account)
                 let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
 

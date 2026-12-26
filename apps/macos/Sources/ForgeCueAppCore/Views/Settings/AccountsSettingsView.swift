@@ -42,7 +42,7 @@ public struct AccountsSettingsView: View {
             } else {
                 HStack(spacing: 0) {
                     accountsSidebarPane(lang: lang)
-                        .frame(width: 204)
+                        .frame(width: 224)
 
                     Rectangle()
                         .fill(Color(nsColor: .separatorColor).opacity(0.50))
@@ -58,8 +58,8 @@ public struct AccountsSettingsView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-                .frame(width: 660)
-                .frame(minHeight: 520, idealHeight: 560)
+                .frame(width: 680)
+                .frame(minHeight: 580, idealHeight: 640)
                 .background(Color(nsColor: .windowBackgroundColor))
             }
         }
@@ -88,7 +88,12 @@ public struct AccountsSettingsView: View {
                 Task { await store.removeAccount(acct.id) }
             }
         } message: { acct in
-            Text(L10n.f("alert.sign_out.message", language: lang, PresentationMapping.displayAccountHandle(acct), acct.hostname))
+            Text(L10n.f(
+                "alert.sign_out.message",
+                language: lang,
+                PresentationMapping.displayAccountHandle(acct),
+                PresentationMapping.displayHost(acct.hostname)
+            ))
         }
     }
 
@@ -165,6 +170,7 @@ public struct AccountsSettingsView: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary.opacity(0.85))
                         .frame(width: 28, height: 24)
                 }
                 .menuStyle(.borderlessButton)
@@ -184,6 +190,7 @@ public struct AccountsSettingsView: View {
                 } label: {
                     Image(systemName: "minus")
                         .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary.opacity(selectedAccount == nil ? 0.35 : 0.85))
                         .frame(width: 28, height: 24)
                         .contentShape(Rectangle())
                 }
@@ -229,11 +236,13 @@ public struct AccountsSettingsView: View {
             Section {
                 VStack(spacing: 8) {
                     ZStack(alignment: .bottomTrailing) {
+                        let badgeTint = PresentationMapping.forgeTint(account.forge)
+                        let avatarSeed = account.displayName ?? account.login
                         CircularAvatarView(
                             urlString: account.avatarUrl,
-                            seed: account.displayName ?? account.login,
+                            seed: avatarSeed,
                             size: 60,
-                            customTint: PresentationMapping.forgeTint(account.forge)
+                            customTint: PresentationMapping.avatarTint(for: avatarSeed, avoiding: badgeTint)
                         )
                         .mask {
                             HeroAvatarBadgeCutoutShape()
@@ -242,7 +251,7 @@ public struct AccountsSettingsView: View {
 
                         CategoryIconBadge(
                             symbolName: PresentationMapping.forgeSymbol(account.forge),
-                            tint: PresentationMapping.forgeTint(account.forge),
+                            tint: badgeTint,
                             size: 22,
                             iconScale: 0.52
                         )
@@ -428,6 +437,7 @@ public struct AccountsSettingsView: View {
                         } else {
                             Text(account.scopeStatus.granted.joined(separator: ", "))
                                 .font(.callout.monospaced())
+                                .multilineTextAlignment(.trailing)
                                 .textSelection(.enabled)
                         }
                     }
@@ -463,8 +473,11 @@ public struct AccountsSettingsView: View {
             }
 
             Section {
-                Button(L10n.t("accounts.sign_out", language: lang), role: .destructive) {
+                Button(role: .destructive) {
                     confirmRemoveAccount = account
+                } label: {
+                    Text(L10n.t("accounts.sign_out", language: lang))
+                        .foregroundStyle(.red)
                 }
             }
         }

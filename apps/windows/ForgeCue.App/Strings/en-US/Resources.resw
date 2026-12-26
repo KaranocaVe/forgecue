@@ -117,8 +117,11 @@
   <data name="Empty_AllCaughtUpSubtitle" xml:space="preserve"><value>No notifications match your active filters.</value></data>
   <data name="Empty_FlyoutSubtitle" xml:space="preserve"><value>No notifications in this view.</value></data>
   <data name="Empty_SelectNotification" xml:space="preserve"><value>Select a notification to inspect details, CI checks, and actions.</value></data>
+  <data name="Empty_NoAccountsDetail" xml:space="preserve"><value>Connect an account to start syncing notifications, CI checks, and review threads.</value></data>
   <data name="Confirm_DeleteGotifyTitle" xml:space="preserve"><value>Delete message from Gotify server?</value></data>
   <data name="Confirm_DeleteGotifyBody" xml:space="preserve"><value>This permanently deletes the message on the remote Gotify server and cannot be undone.</value></data>
+  <data name="Confirm_RemoveAccountTitle" xml:space="preserve"><value>Remove account?</value></data>
+  <data name="Confirm_RemoveAccountBody" xml:space="preserve"><value>Remove {0} ({1}) from ForgeCue? Stored credentials and local read state for this account will be deleted.</value></data>
   <data name="Confirm_FullResetTitle" xml:space="preserve"><value>Reset all accounts, cache, and settings?</value></data>
   <data name="Confirm_FullResetBody" xml:space="preserve"><value>All enrolled accounts, local watermarks, and configuration preferences will be permanently cleared.</value></data>
   <data name="Group_Repository" xml:space="preserve"><value>Repository / Container</value></data>
@@ -282,11 +285,11 @@
   <data name="Settings_DelayState_Header" xml:space="preserve"><value>Delay notification state removal</value></data>
   <data name="Settings_DelayState_Desc" xml:space="preserve"><value>Keep actioned notifications visible as read until the next sync cycle.</value></data>
   <data name="Settings_WrapTitle_Header" xml:space="preserve"><value>Wrap long notification titles</value></data>
-  <data name="Settings_WrapTitle_Desc" xml:space="preserve"><value>Display full titles across multiple lines instead of single-line truncation.</value></data>
+  <data name="Settings_WrapTitle_Desc" xml:space="preserve"><value>Display full titles without two-line truncation.</value></data>
   <data name="Settings_Sec_About" xml:space="preserve"><value>About</value></data>
   <data name="Settings_About_Header" xml:space="preserve"><value>ForgeCue for Windows 11</value></data>
   <data name="Settings_About_Desc" xml:space="preserve"><value>Unified developer notification inbox powered by shared Rust Core.</value></data>
-  <data name="Settings_About_Version" xml:space="preserve"><value>Version 0.5.0</value></data>
+  <data name="Settings_About_Version" xml:space="preserve"><value>Version 0.5.1</value></data>
   <data name="Settings_About_CoreHeader" xml:space="preserve"><value>Rust Core C-ABI contract</value></data>
   <data name="Settings_About_CoreDesc" xml:space="preserve"><value>All sync, capability enforcement, and query semantics execute inside forgecue_cabi.dll.</value></data>
   <data name="Settings_Sec_WinNotif" xml:space="preserve"><value>Windows notifications &amp; system tray</value></data>
@@ -303,7 +306,7 @@
   <data name="Settings_HotKey_Header" xml:space="preserve"><value>Global keyboard shortcut</value></data>
   <data name="Settings_HotKey_Desc" xml:space="preserve"><value>Toggle ForgeCue from any Windows application.</value></data>
   <data name="Settings_HotKeyAccel_Header" xml:space="preserve"><value>Shortcut accelerator</value></data>
-  <data name="Settings_HotKeyAccel_Desc" xml:space="preserve"><value>Example: CommandOrControl+Shift+G</value></data>
+  <data name="Settings_HotKeyAccel_Desc" xml:space="preserve"><value>Example: Ctrl+Shift+G</value></data>
   <data name="Settings_KeepOnBlur_Header" xml:space="preserve"><value>Keep tray flyout open on blur</value></data>
   <data name="Settings_KeepOnBlur_Desc" xml:space="preserve"><value>Prevent automatic flyout dismissal when clicking outside.</value></data>
   <data name="Settings_Sec_Filters" xml:space="preserve"><value>Portable filters</value></data>
@@ -320,10 +323,12 @@
   <data name="Settings_AddExclude_Placeholder" xml:space="preserve"><value>e.g. author:dependabot[bot]</value></data>
   <data name="Settings_ActiveExclude_Header" xml:space="preserve"><value>Active exclude tokens</value></data>
   <data name="Settings_TokensNone" xml:space="preserve"><value>None configured</value></data>
+  <data name="Settings_RemoveTokenTooltip" xml:space="preserve"><value>Remove {0}</value></data>
   <data name="Settings_Sec_Accounts" xml:space="preserve"><value>Connected accounts &amp; sources</value></data>
   <data name="Settings_Accounts_Empty" xml:space="preserve"><value>No accounts connected yet.</value></data>
   <data name="Settings_Accounts_Summary" xml:space="preserve"><value>{0} connected source(s) across {1} provider(s).</value></data>
   <data name="Settings_Account_PrimaryTag" xml:space="preserve"><value> · Primary</value></data>
+  <data name="Settings_Account_MissingScopes" xml:space="preserve"><value>Missing scopes: {0}</value></data>
   <data name="Settings_Account_IncludeBadge" xml:space="preserve"><value>Include in unread badge count</value></data>
   <data name="Settings_Account_ShowNotif" xml:space="preserve"><value>Show Windows notifications</value></data>
   <data name="Settings_Account_MinUrgency" xml:space="preserve"><value>Minimum notification urgency</value></data>
@@ -351,7 +356,7 @@
   <data name="Settings_FullReset_Desc" xml:space="preserve"><value>Permanently removes all accounts, local watermarks, cache, and settings.</value></data>
   <data name="Settings_Msg_MetaRefreshed" xml:space="preserve"><value>Account metadata refreshed.</value></data>
   <data name="Settings_Msg_HotKeyUpdated" xml:space="preserve"><value>Global shortcut updated to {0}.</value></data>
-  <data name="Settings_Msg_HotKeyInvalid" xml:space="preserve"><value>Invalid shortcut accelerator. Example: CommandOrControl+Shift+G</value></data>
+  <data name="Settings_Msg_HotKeyInvalid" xml:space="preserve"><value>Invalid shortcut accelerator. Example: Ctrl+Shift+G</value></data>
   <data name="Settings_Msg_HotKeyRegisterFailed" xml:space="preserve"><value>Shortcut saved, but Windows could not register '{0}' (it may be in use by another app).</value></data>
   <data name="Settings_Msg_StartupFailed" xml:space="preserve"><value>Could not update Windows sign-in startup setting.</value></data>
   <data name="Settings_Msg_TokenAdded" xml:space="preserve"><value>Added filter token '{0}'.</value></data>

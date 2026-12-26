@@ -403,13 +403,18 @@ public enum PresentationMapping {
     }
 
     /// Deterministic soft semantic avatar tint derived from handle/owner name.
-    public static func avatarTint(for seed: String) -> Color {
+    /// Optionally avoids a colliding tint (e.g. a corner forge badge) so badge and avatar stay distinct.
+    public static func avatarTint(for seed: String, avoiding avoid: Color? = nil) -> Color {
         let palette: [Color] = [.blue, .indigo, .purple, .teal, .mint, .orange, .pink, .cyan]
         var hash: UInt64 = 5381
         for byte in seed.utf8 {
             hash = ((hash << 5) &+ hash) &+ UInt64(byte)
         }
-        return palette[Int(hash % UInt64(palette.count))]
+        var idx = Int(hash % UInt64(palette.count))
+        if let avoid, palette[idx] == avoid {
+            idx = (idx + 3) % palette.count
+        }
+        return palette[idx]
     }
 
     /// Clean 1–2 letter monogram for circular avatar fallbacks.
@@ -507,7 +512,7 @@ public enum PresentationMapping {
     }
 
     /// Parse a 6-character hex color from a Forge label (fallback: accent color).
-    /// Gently lifts near-black swatches in Dark Mode so dark labels stay distinguishable.
+    /// Lifts near-black swatches in Dark Mode so dark labels stay clearly distinguishable.
     public static func labelSwatchColor(_ hex: String, colorScheme: ColorScheme = .light) -> Color {
         let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
         guard cleaned.count == 6, let val = UInt64(cleaned, radix: 16) else { return .accentColor }
@@ -517,8 +522,8 @@ public enum PresentationMapping {
         let base = Color(red: r, green: g, blue: b)
         if colorScheme == .dark {
             let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
-            if luminance < 0.12 {
-                return base.mix(with: .white, by: 0.22)
+            if luminance < 0.15 {
+                return base.mix(with: .white, by: 0.42)
             }
         }
         return base

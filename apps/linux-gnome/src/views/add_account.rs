@@ -1,4 +1,4 @@
-//! Native `adw::Dialog` (`480×600`) + `adw::NavigationView` for enrolling any of ForgeCue's
+//! Native `adw::Dialog` (`480×648`) + `adw::NavigationView` for enrolling any of ForgeCue's
 //! 15 built-in notification sources.
 //!
 //! GNOME 48 Circle Award craft:
@@ -13,7 +13,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use forgecue::{
-    CancellationToken, CredentialRequirement, DeviceFlowPollResult, GitHubCliIdentity,
+    CancellationToken, CredentialRequirement, DeviceFlowPollResult, ForgeKind, GitHubCliIdentity,
     GitHubScopePreset, ProviderDescriptor, SecretToken, SourceCategory,
 };
 use gtk4::gio;
@@ -27,17 +27,47 @@ use crate::icons;
 use crate::runtime;
 use crate::state::AppController;
 
-/// Construct an `adw::Dialog` (`480×600`) hosting the two-step Add Account `adw::NavigationView`.
+/// Construct an `adw::Dialog` (`480×648`) hosting the two-step Add Account `adw::NavigationView`.
 pub fn build_add_account_dialog(controller: AppController) -> adw::Dialog {
+    build_add_account_dialog_for_demo(controller, None, None, None)
+}
+
+/// Construct the Add Account `adw::Dialog`, optionally pre-navigated to a provider step & auth
+/// tab (with optional preview device code) for deterministic `--screenshot-demo` captures.
+pub fn build_add_account_dialog_for_demo(
+    controller: AppController,
+    initial_forge: Option<ForgeKind>,
+    initial_auth_tab: Option<&str>,
+    preview_device_code: Option<&str>,
+) -> adw::Dialog {
     let dialog = adw::Dialog::builder()
         .title(tr("Add Account", "添加账户"))
         .content_width(480)
-        .content_height(600)
+        .content_height(648)
         .build();
 
     let nav_view = adw::NavigationView::new();
-    let picker_page = build_provider_picker_page(controller, nav_view.clone(), dialog.clone());
+    let picker_page =
+        build_provider_picker_page(controller.clone(), nav_view.clone(), dialog.clone());
     nav_view.add(&picker_page);
+
+    if let Some(forge) = initial_forge {
+        let desc = controller
+            .engine()
+            .capabilities()
+            .providers()
+            .into_iter()
+            .find(|p| p.forge == forge)
+            .unwrap_or_else(|| forge.descriptor());
+        let auth_page = build_auth_page_inner(
+            controller,
+            desc,
+            dialog.clone(),
+            initial_auth_tab,
+            preview_device_code,
+        );
+        nav_view.push(&auth_page);
+    }
 
     dialog.set_child(Some(&nav_view));
     dialog
@@ -103,8 +133,9 @@ fn build_provider_picker_page(
 
         for desc in matching {
             let auth_hint = describe_provider_auth(desc);
+            let provider_name = localized_provider_name(desc);
             let row = adw::ActionRow::builder()
-                .title(&desc.display_name)
+                .title(provider_name)
                 .subtitle(&auth_hint)
                 .use_markup(false)
                 .activatable(true)
@@ -123,13 +154,19 @@ fn build_provider_picker_page(
             let dlg = dialog.clone();
             let desc_owned = desc.clone();
             row.connect_activated(move |_| {
-                let auth_page = build_auth_page(ctrl.clone(), desc_owned.clone(), dlg.clone());
+                let auth_page = build_auth_page_inner(
+                    ctrl.clone(),
+                    desc_owned.clone(),
+                    dlg.clone(),
+                    None,
+                    None,
+                );
                 nav.push(&auth_page);
             });
 
             let haystack = format!(
-                "{} {} {} {}",
-                desc.display_name, desc.id, cat_label, auth_hint
+                "{} {} {} {} {}",
+                provider_name, desc.display_name, desc.id, cat_label, auth_hint
             )
             .to_lowercase();
             group.add(&row);
@@ -217,17 +254,25 @@ fn describe_provider_auth(desc: &ProviderDescriptor) -> String {
     parts.join(" · ")
 }
 
-fn build_auth_page(
+fn localized_provider_name(desc: &ProviderDescriptor) -> &str {
+    if desc.forge == ForgeKind::Feed {
+        i18n::forge_label(&desc.forge)
+    } else {
+        desc.display_name.as_str()
+    }
+}
+
+fn build_auth_page_inner(
     controller: AppController,
     desc: ProviderDescriptor,
     dialog: adw::Dialog,
+    initial_auth_tab: Option<&str>,
+    preview_device_code: Option<&str>,
 ) -> adw::NavigationPage {
+    let provider_name = localized_provider_name(&desc).to_string();
     let toolbar = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
-    let title = adw::WindowTitle::new(
-        &desc.display_name,
-        i18n::source_category_label(desc.category),
-    );
+    let title = adw::WindowTitle::new(&provider_name, i18n::source_category_label(desc.category));
     header.set_title_widget(Some(&title));
     toolbar.add_top_bar(&header);
 
@@ -269,7 +314,7 @@ fn build_auth_page(
 
     if has_extra_modes {
         let toggle_group = adw::ToggleGroup::builder()
-            .homogeneous(true)
+            .homogeneous(false)
             .halign(gtk4::Align::Center)
             .build();
         toggle_group.add_css_class("round");
@@ -288,6 +333,7 @@ fn build_auth_page(
                     dialog.clone(),
                     status_lbl.clone(),
                     Rc::clone(&active_cancel),
+                    preview_device_code,
                 ),
                 Some("device"),
             );
@@ -309,14 +355,17 @@ fn build_auth_page(
                 ),
                 Some("cli"),
             );
-            let cli_toggle = adw::Toggle::builder()
-                .name("cli")
-                .label("GitHub CLI (gh)")
-                .build();
+            let cli_toggle = adw::Toggle::builder().name("cli").label("gh CLI").build();
             toggle_group.add(cli_toggle);
         }
 
-        toggle_group.set_active_name(Some("token"));
+        let initial_tab = match initial_auth_tab {
+            Some("device") if desc.supports_device_flow => "device",
+            Some("cli") if desc.supports_cli_auth => "cli",
+            _ => "token",
+        };
+        toggle_group.set_active_name(Some(initial_tab));
+        mode_stack.set_visible_child_name(initial_tab);
         {
             let stk = mode_stack.clone();
             let err = status_lbl.clone();
@@ -349,7 +398,7 @@ fn build_auth_page(
     toolbar.set_content(Some(&scrolled));
 
     let page = adw::NavigationPage::builder()
-        .title(&desc.display_name)
+        .title(&provider_name)
         .tag(&desc.id)
         .child(&toolbar)
         .build();
@@ -393,21 +442,33 @@ fn build_token_or_public_form(
         })
         .build();
 
-    let host_row = adw::EntryRow::builder()
-        .title(
-            if desc.credential_requirement == CredentialRequirement::Optional {
-                tr("URL or Hostname", "URL 或主机地址")
-            } else {
-                tr("Hostname / Instance URL", "主机名 / 实例地址")
-            },
-        )
-        .text(initial_host_text(&desc))
-        .editable(desc.hostname_editable)
-        .build();
-    if let Some(example) = host_example_hint(&desc) {
-        host_row.set_tooltip_text(Some(example));
-    }
-    group.add(&host_row);
+    let host_title = if desc.credential_requirement == CredentialRequirement::Optional {
+        tr("URL or Hostname", "URL 或主机地址")
+    } else {
+        tr("Hostname / Instance URL", "主机名 / 实例地址")
+    };
+    let fixed_host = initial_host_text(&desc).to_string();
+    let host_row: Option<adw::EntryRow> = if desc.hostname_editable {
+        let row = adw::EntryRow::builder()
+            .title(host_title)
+            .text(&fixed_host)
+            .build();
+        if let Some(example) = host_example_hint(&desc) {
+            row.set_tooltip_text(Some(example));
+        }
+        group.add(&row);
+        Some(row)
+    } else {
+        let row = adw::ActionRow::builder()
+            .title(host_title)
+            .subtitle(&fixed_host)
+            .subtitle_selectable(true)
+            .use_markup(false)
+            .build();
+        row.add_css_class("property");
+        group.add(&row);
+        None
+    };
 
     let show_username = matches!(
         desc.credential_requirement,
@@ -467,13 +528,16 @@ fn build_token_or_public_form(
         let dlg = dialog;
         let desc_c = desc;
         let host_e = host_row;
+        let host_fixed = fixed_host;
         let user_e = user_row;
         let tok_e = token_row;
         let st_lbl = status_lbl;
         let sp = spinner;
         let cancel_ref = active_cancel;
         connect_btn.connect_clicked(move |btn| {
-            let host = host_e.text().trim().to_string();
+            let host = host_e
+                .as_ref()
+                .map_or_else(|| host_fixed.clone(), |e| e.text().trim().to_string());
             let token_raw = tok_e.text().trim().to_string();
             let username = user_e
                 .as_ref()
@@ -588,6 +652,7 @@ fn build_device_flow_form(
     dialog: adw::Dialog,
     status_lbl: gtk4::Label,
     active_cancel: Rc<RefCell<Option<CancellationToken>>>,
+    preview_device_code: Option<&str>,
 ) -> gtk4::Box {
     let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 14);
 
@@ -648,8 +713,12 @@ fn build_device_flow_form(
     code_lbl.set_selectable(true);
     code_card.append(&code_lbl);
 
-    let code_actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-    code_actions.set_halign(gtk4::Align::Center);
+    let code_actions = adw::WrapBox::builder()
+        .child_spacing(8)
+        .line_spacing(8)
+        .align(0.5)
+        .halign(gtk4::Align::Center)
+        .build();
 
     let copy_code_btn = gtk4::Button::builder()
         .label(tr("Copy Code", "复制设备码"))
@@ -668,17 +737,48 @@ fn build_device_flow_form(
     code_actions.append(&cancel_btn);
     code_card.append(&code_actions);
 
+    let poll_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    poll_row.set_halign(gtk4::Align::Center);
+    poll_row.set_valign(gtk4::Align::Center);
+    let poll_spinner = adw::Spinner::new();
+    poll_row.append(&poll_spinner);
     let poll_status = gtk4::Label::new(Some(tr(
         "Waiting for browser authorization…",
         "正在等待浏览器确认授权…",
     )));
     poll_status.add_css_class("dimmed");
     poll_status.add_css_class("caption");
-    code_card.append(&poll_status);
+    poll_row.append(&poll_status);
+    code_card.append(&poll_row);
     vbox.append(&code_card);
 
     let verification_url: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
     let user_code_val: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
+
+    let start_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+    start_row.set_halign(gtk4::Align::Center);
+    start_row.set_valign(gtk4::Align::Center);
+    start_row.set_margin_top(6);
+
+    let start_spinner = adw::Spinner::new();
+    start_spinner.set_visible(false);
+    start_row.append(&start_spinner);
+
+    let start_btn = gtk4::Button::builder()
+        .label(tr("Start Device Flow", "开始设备码登录"))
+        .build();
+    start_btn.add_css_class("pill");
+    start_btn.add_css_class("suggested-action");
+    start_row.append(&start_btn);
+
+    if let Some(demo_code) = preview_device_code {
+        client_id_row.set_text("Iv1.forgecue_demo");
+        *user_code_val.borrow_mut() = demo_code.to_string();
+        *verification_url.borrow_mut() = "https://github.com/login/device".to_string();
+        code_lbl.set_text(demo_code);
+        code_card.set_visible(true);
+        start_row.set_visible(false);
+    }
 
     {
         let code_ref = Rc::clone(&user_code_val);
@@ -704,22 +804,18 @@ fn build_device_flow_form(
         });
     }
 
-    let start_btn = gtk4::Button::builder()
-        .label(tr("Start Device Flow", "开始设备码登录"))
-        .halign(gtk4::Align::Center)
-        .margin_top(6)
-        .build();
-    start_btn.add_css_class("pill");
-    start_btn.add_css_class("suggested-action");
-
     {
         let cancel_ref = Rc::clone(&active_cancel);
         let card = code_card.clone();
+        let srow = start_row.clone();
         let sbtn = start_btn.clone();
+        let ssp = start_spinner.clone();
         cancel_btn.connect_clicked(move |_| {
             cancel_active_token(&cancel_ref);
             card.set_visible(false);
+            ssp.set_visible(false);
             sbtn.set_sensitive(true);
+            srow.set_visible(true);
         });
     }
 
@@ -729,9 +825,11 @@ fn build_device_flow_form(
         let st_lbl = status_lbl;
         let cancel_ref = active_cancel;
         let card = code_card;
+        let srow = start_row.clone();
         let clbl = code_lbl;
         let uri_ref = verification_url;
         let code_ref = user_code_val;
+        let ssp = start_spinner;
         start_btn.connect_clicked(move |btn| {
             let host = host_row.text().trim().to_string();
             let cid = client_id_row.text().trim().to_string();
@@ -753,6 +851,7 @@ fn build_device_flow_form(
 
             st_lbl.set_visible(false);
             btn.set_sensitive(false);
+            ssp.set_visible(true);
             let cancel = replace_active_token(&cancel_ref);
             let cancel_start = cancel.clone();
 
@@ -760,6 +859,8 @@ fn build_device_flow_form(
             let c2 = ctrl.clone();
             let d2 = dlg.clone();
             let b2 = btn.clone();
+            let srow2 = srow.clone();
+            let ssp2 = ssp.clone();
             let st2 = st_lbl.clone();
             let card2 = card.clone();
             let clbl2 = clbl.clone();
@@ -774,87 +875,102 @@ fn build_device_flow_form(
                         .await
                         .map(|sess| (sess, cancel))
                 },
-                move |res| match res {
-                    Ok((mut session, cancel)) => {
-                        if cancel.is_cancelled() {
-                            b2.set_sensitive(true);
-                            return;
-                        }
-                        *code2.borrow_mut() = session.user_code.clone();
-                        *uri2.borrow_mut() = session.verification_uri.to_string();
-                        clbl2.set_text(&session.user_code);
-                        card2.set_visible(true);
+                move |res| {
+                    ssp2.set_visible(false);
+                    match res {
+                        Ok((mut session, cancel)) => {
+                            if cancel.is_cancelled() {
+                                b2.set_sensitive(true);
+                                srow2.set_visible(true);
+                                return;
+                            }
+                            *code2.borrow_mut() = session.user_code.clone();
+                            *uri2.borrow_mut() = session.verification_uri.to_string();
+                            clbl2.set_text(&session.user_code);
+                            card2.set_visible(true);
+                            srow2.set_visible(false);
 
-                        let engine_poll = c2.engine().clone();
-                        let c3 = c2.clone();
-                        let d3 = d2.clone();
-                        let b3 = b2.clone();
-                        let st3 = st2.clone();
-                        let card3 = card2.clone();
-                        let cancel_poll_check = cancel.clone();
+                            let engine_poll = c2.engine().clone();
+                            let c3 = c2.clone();
+                            let d3 = d2.clone();
+                            let b3 = b2.clone();
+                            let srow3 = srow2.clone();
+                            let st3 = st2.clone();
+                            let card3 = card2.clone();
+                            let cancel_poll_check = cancel.clone();
 
-                        runtime::run_on_tokio_then_glib(
-                            async move {
-                                loop {
-                                    if cancel.is_cancelled() {
-                                        return Err(tr("Sign-in cancelled", "登录已取消").to_string());
-                                    }
-                                    match engine_poll
-                                        .accounts()
-                                        .poll_github_device_flow(&mut session, true, Some(&cancel))
-                                        .await
-                                    {
-                                        Ok(DeviceFlowPollResult::Authorized(acct)) => {
-                                            let _ = engine_poll
-                                                .notifications()
-                                                .refresh_account(&acct.id, true, Some(&cancel))
-                                                .await;
-                                            return Ok(*acct);
-                                        }
-                                        Ok(DeviceFlowPollResult::Pending { next_interval }) => {
-                                            tokio::select! {
-                                                () = cancel.cancelled() => {
-                                                    return Err(tr("Sign-in cancelled", "登录已取消").to_string());
-                                                }
-                                                () = tokio::time::sleep(next_interval) => {}
-                                            }
-                                        }
-                                        Err(e) => return Err(e.message().to_string()),
-                                        _ => {
+                            runtime::run_on_tokio_then_glib(
+                                async move {
+                                    loop {
+                                        if cancel.is_cancelled() {
                                             return Err(
-                                                tr("Unexpected device flow state", "设备码状态异常")
-                                                    .to_string(),
+                                                tr("Sign-in cancelled", "登录已取消").to_string()
                                             );
                                         }
-                                    }
-                                }
-                            },
-                            move |poll_res| {
-                                card3.set_visible(false);
-                                b3.set_sensitive(true);
-                                match poll_res {
-                                    Ok(acct) => {
-                                        c3.notify_listeners();
-                                        d3.close();
-                                        c3.show_toast(&format!(
-                                            "{} {}",
-                                            tr("Connected", "已连接"),
-                                            acct.display_handle()
-                                        ));
-                                    }
-                                    Err(msg) => {
-                                        if !cancel_poll_check.is_cancelled() {
-                                            set_error(&st3, &msg);
+                                        match engine_poll
+                                            .accounts()
+                                            .poll_github_device_flow(
+                                                &mut session,
+                                                true,
+                                                Some(&cancel),
+                                            )
+                                            .await
+                                        {
+                                            Ok(DeviceFlowPollResult::Authorized(acct)) => {
+                                                let _ = engine_poll
+                                                    .notifications()
+                                                    .refresh_account(&acct.id, true, Some(&cancel))
+                                                    .await;
+                                                return Ok(*acct);
+                                            }
+                                            Ok(DeviceFlowPollResult::Pending { next_interval }) => {
+                                                tokio::select! {
+                                                    () = cancel.cancelled() => {
+                                                        return Err(tr("Sign-in cancelled", "登录已取消").to_string());
+                                                    }
+                                                    () = tokio::time::sleep(next_interval) => {}
+                                                }
+                                            }
+                                            Err(e) => return Err(e.message().to_string()),
+                                            _ => {
+                                                return Err(tr(
+                                                    "Unexpected device flow state",
+                                                    "设备码状态异常",
+                                                )
+                                                .to_string());
+                                            }
                                         }
                                     }
-                                }
-                            },
-                        );
-                    }
-                    Err(err) => {
-                        b2.set_sensitive(true);
-                        if !cancel_start.is_cancelled() {
-                            set_error(&st2, err.message());
+                                },
+                                move |poll_res| {
+                                    card3.set_visible(false);
+                                    b3.set_sensitive(true);
+                                    srow3.set_visible(true);
+                                    match poll_res {
+                                        Ok(acct) => {
+                                            c3.notify_listeners();
+                                            d3.close();
+                                            c3.show_toast(&format!(
+                                                "{} {}",
+                                                tr("Connected", "已连接"),
+                                                acct.display_handle()
+                                            ));
+                                        }
+                                        Err(msg) => {
+                                            if !cancel_poll_check.is_cancelled() {
+                                                set_error(&st3, &msg);
+                                            }
+                                        }
+                                    }
+                                },
+                            );
+                        }
+                        Err(err) => {
+                            b2.set_sensitive(true);
+                            srow2.set_visible(true);
+                            if !cancel_start.is_cancelled() {
+                                set_error(&st2, err.message());
+                            }
                         }
                     }
                 },
@@ -862,7 +978,7 @@ fn build_device_flow_form(
         });
     }
 
-    vbox.append(&start_btn);
+    vbox.append(&start_row);
     vbox
 }
 
@@ -890,14 +1006,22 @@ fn build_gh_cli_form(
     group.add(&host_row);
     vbox.append(&group);
 
+    let discover_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+    discover_row.set_halign(gtk4::Align::Center);
+    discover_row.set_valign(gtk4::Align::Center);
+    discover_row.set_margin_top(6);
+
+    let discover_spinner = adw::Spinner::new();
+    discover_spinner.set_visible(false);
+    discover_row.append(&discover_spinner);
+
     let discover_btn = gtk4::Button::builder()
         .label(tr("Discover gh Accounts", "扫描 gh 已登录账户"))
-        .halign(gtk4::Align::Center)
-        .margin_top(6)
         .build();
     discover_btn.add_css_class("pill");
     discover_btn.add_css_class("suggested-action");
-    vbox.append(&discover_btn);
+    discover_row.append(&discover_btn);
+    vbox.append(&discover_row);
 
     let results_list = gtk4::ListBox::new();
     results_list.add_css_class("boxed-list");
@@ -911,6 +1035,7 @@ fn build_gh_cli_form(
         let st_lbl = status_lbl;
         let cancel_ref = active_cancel;
         let list = results_list;
+        let dsp = discover_spinner;
         discover_btn.connect_clicked(move |btn| {
             let host = host_row.text().trim().to_string();
             if host.is_empty() {
@@ -922,6 +1047,7 @@ fn build_gh_cli_form(
             }
             st_lbl.set_visible(false);
             btn.set_sensitive(false);
+            dsp.set_visible(true);
 
             let cancel = replace_active_token(&cancel_ref);
             let cancel_discover = cancel.clone();
@@ -930,6 +1056,7 @@ fn build_gh_cli_form(
             let c2 = ctrl.clone();
             let d2 = dlg.clone();
             let b2 = btn.clone();
+            let dsp2 = dsp.clone();
             let st2 = st_lbl.clone();
             let list2 = list.clone();
             let host2 = host.clone();
@@ -943,6 +1070,7 @@ fn build_gh_cli_form(
                         .await
                 },
                 move |res| {
+                    dsp2.set_visible(false);
                     b2.set_sensitive(true);
                     if cancel_discover.is_cancelled() {
                         return;
@@ -1094,7 +1222,6 @@ fn set_error(label: &gtk4::Label, message: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forgecue::ForgeKind;
 
     #[test]
     fn host_prefill_only_populates_providers_with_real_default_hostname() {

@@ -493,7 +493,8 @@ RowLayout {
                         else if (base.pixelSize > 0) spec.pixelSize = base.pixelSize
                         return Qt.font(spec)
                     }
-                    color: cardBtn.isSelected ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
+                    color: Kirigami.Theme.textColor
+                    opacity: cardBtn.isSelected ? 1.0 : 0.78
                     elide: Text.ElideRight
                 }
             }

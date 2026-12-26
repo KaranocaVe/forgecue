@@ -35,6 +35,8 @@ pub struct InboxListView {
     pub page: adw::NavigationPage,
     pub search_bar: gtk4::SearchBar,
     pub search_entry: gtk4::SearchEntry,
+    pub options_btn: gtk4::MenuButton,
+    pub options_popover: gtk4::Popover,
     refresh_fn: Rc<dyn Fn()>,
 }
 
@@ -78,7 +80,7 @@ impl InboxListView {
         header.pack_start(&search_btn);
 
         // View Options popover menu button (crisp lightweight sliders matching Search & Refresh).
-        let options_popover = build_view_options_popover(controller.clone());
+        let options_popover = build_view_options_popover(controller.clone(), inner_split.clone());
         let options_btn = gtk4::MenuButton::builder()
             .icon_name("fc-sliders-symbolic")
             .tooltip_text(tr("View Options", "视图选项"))
@@ -87,6 +89,7 @@ impl InboxListView {
         header.pack_end(&options_btn);
 
         // Refresh button (swaps between symbolic refresh icon and `adw::Spinner` while syncing).
+        // Hidden in narrow collapsed mode so HeaderBar stays symmetric (Refresh moves into View Options).
         let refresh_stack = gtk4::Stack::new();
         let refresh_icon = gtk4::Image::from_icon_name("fc-refresh-symbolic");
         let refresh_spinner = adw::Spinner::new();
@@ -97,9 +100,16 @@ impl InboxListView {
         let refresh_btn = gtk4::Button::builder()
             .child(&refresh_stack)
             .tooltip_text(tr("Refresh (Ctrl+R)", "刷新 (Ctrl+R)"))
+            .visible(!inner_split.is_collapsed())
             .build();
         refresh_btn.add_css_class("flat");
         refresh_btn.add_css_class("image-button");
+        {
+            let rbtn = refresh_btn.clone();
+            inner_split.connect_collapsed_notify(move |split| {
+                rbtn.set_visible(!split.is_collapsed());
+            });
+        }
         {
             let ctrl = controller.clone();
             refresh_btn.connect_clicked(move |_| ctrl.refresh(true));
@@ -321,7 +331,7 @@ impl InboxListView {
             let nav_page = page.clone();
             let sb_btn = sidebar_btn;
             let srch_btn = search_btn;
-            let opt_btn = options_btn;
+            let opt_btn = options_btn.clone();
             let srch_entry = search_entry.clone();
             let load_lbl = loading_lbl;
             let onboard_p = onboarding;
@@ -394,31 +404,25 @@ impl InboxListView {
                 ref_btn.set_sensitive(!prog.in_progress);
                 ref_stk.set_visible_child_name(if prog.in_progress { "syncing" } else { "idle" });
 
-                // Update AdwBanner state (concise informal heading style, no trailing period).
+                // Update AdwBanner state (concise copy suited for 320-420px panes).
                 let any_sso = snap.account_notifications.iter().any(|b| b.sso_required);
                 if !snap.config_status.valid || snap.config_status.newer_schema {
                     bnr.set_title(
                         snap.config_status
                             .error
                             .as_deref()
-                            .unwrap_or(tr("Configuration error detected", "检测到配置文件错误")),
+                            .unwrap_or(tr("Configuration error", "配置文件错误")),
                     );
                     bnr.set_button_label(Some(tr("Preferences", "偏好设置")));
                     bnr_prefs.set(true);
                     bnr.set_revealed(true);
                 } else if !snap.is_online || snap.status == InboxStatus::Offline {
-                    bnr.set_title(tr(
-                        "You are offline — showing cached notifications",
-                        "当前处于离线状态 — 显示已缓存的通知",
-                    ));
+                    bnr.set_title(tr("Offline — cached view", "离线 — 已缓存"));
                     bnr.set_button_label(Some(tr("Retry", "重试")));
                     bnr_prefs.set(false);
                     bnr.set_revealed(true);
                 } else if any_sso {
-                    bnr.set_title(tr(
-                        "One or more accounts require SAML SSO authorization",
-                        "一个或多个账户需要完成 SAML SSO 授权",
-                    ));
+                    bnr.set_title(tr("SAML SSO authorization required", "需要 SAML SSO 授权"));
                     bnr.set_button_label(Some(tr("Accounts", "查看账户")));
                     bnr_prefs.set(true);
                     bnr.set_revealed(true);
@@ -426,7 +430,7 @@ impl InboxListView {
                     bnr.set_title(&format!(
                         "{} {}",
                         snap.failed_account_count,
-                        tr("account(s) failed to sync", "个账户同步失败")
+                        tr("account(s) failed", "个账户同步失败")
                     ));
                     bnr.set_button_label(Some(tr("Retry", "重试")));
                     bnr_prefs.set(false);
@@ -515,6 +519,8 @@ impl InboxListView {
             page,
             search_bar,
             search_entry,
+            options_btn,
+            options_popover,
             refresh_fn,
         }
     }
@@ -529,7 +535,10 @@ impl InboxListView {
     }
 }
 
-fn build_view_options_popover(controller: AppController) -> gtk4::Popover {
+fn build_view_options_popover(
+    controller: AppController,
+    inner_split: adw::NavigationSplitView,
+) -> gtk4::Popover {
     let popover = gtk4::Popover::new();
     let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
     vbox.set_margin_top(10);
@@ -647,10 +656,23 @@ fn build_view_options_popover(controller: AppController) -> gtk4::Popover {
 
     vbox.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
 
-    let mark_all_read = gtk4::Button::builder()
-        .label(tr("Mark All Read", "全部标为已读"))
-        .build();
-    mark_all_read.add_css_class("flat");
+    let (refresh_pop_btn, refresh_pop_lbl) =
+        make_popover_action_button_with_label("fc-refresh-symbolic", tr("Refresh", "立即刷新"));
+    refresh_pop_btn.set_visible(inner_split.is_collapsed());
+    {
+        let ctrl = controller.clone();
+        let pop = popover.clone();
+        refresh_pop_btn.connect_clicked(move |_| {
+            pop.popdown();
+            ctrl.refresh(true);
+        });
+    }
+    vbox.append(&refresh_pop_btn);
+
+    let (mark_all_read, mark_all_read_lbl) = make_popover_action_button_with_label(
+        "fc-check-symbolic",
+        tr("Mark All Read", "全部标为已读"),
+    );
     {
         let ctrl = controller.clone();
         let pop = popover.clone();
@@ -661,10 +683,10 @@ fn build_view_options_popover(controller: AppController) -> gtk4::Popover {
     }
     vbox.append(&mark_all_read);
 
-    let mark_all_done = gtk4::Button::builder()
-        .label(tr("Mark All Done", "全部标为完成"))
-        .build();
-    mark_all_done.add_css_class("flat");
+    let (mark_all_done, mark_all_done_lbl) = make_popover_action_button_with_label(
+        "fc-done-symbolic",
+        tr("Mark All Done", "全部标为完成"),
+    );
     {
         let ctrl = controller.clone();
         let pop = popover.clone();
@@ -678,13 +700,17 @@ fn build_view_options_popover(controller: AppController) -> gtk4::Popover {
     {
         let ctrl = controller;
         let sync_flag = syncing;
+        let inner = inner_split;
         popover.connect_show(move |_| {
             sync_flag.set(true);
             grp_title.set_text(tr("Group By", "分组方式"));
             sort_title.set_text(tr("Sort Order", "排序方式"));
             show_read_btn.set_label(Some(tr("Show Read", "显示已读")));
-            mark_all_read.set_label(tr("Mark All Read", "全部标为已读"));
-            mark_all_done.set_label(tr("Mark All Done", "全部标为完成"));
+            refresh_pop_lbl.set_text(tr("Refresh", "立即刷新"));
+            refresh_pop_btn.set_visible(inner.is_collapsed());
+            refresh_pop_btn.set_sensitive(!ctrl.progress().in_progress);
+            mark_all_read_lbl.set_text(tr("Mark All Read", "全部标为已读"));
+            mark_all_done_lbl.set_text(tr("Mark All Done", "全部标为完成"));
 
             let active_group = ctrl.engine().config().get().ui.group_by;
             for (mode, btn) in &group_btns {
@@ -772,15 +798,17 @@ fn build_row_factory(
 /// into a quick Read/Done batch button over visible items) + full right-click context popover.
 fn build_group_header_widget(hdr: GroupHeaderData, controller: AppController) -> gtk4::Box {
     let GroupHeaderData {
+        key,
+        group_by,
         title,
         forge,
+        source_category,
         container_kind,
         unread_count,
         total_count,
         is_first,
         unread_by_account,
         all_by_account,
-        ..
     } = hdr;
 
     let unread_batches: Vec<(AccountId, Vec<String>)> = unread_by_account
@@ -811,10 +839,20 @@ fn build_group_header_widget(hdr: GroupHeaderData, controller: AppController) ->
         icon.set_pixel_size(14);
         icon.add_css_class("dimmed");
         header_box.append(&icon);
+    } else if let Some(cat) = source_category {
+        let icon = gtk4::Image::from_icon_name(icons::source_category_icon(cat));
+        icon.set_pixel_size(14);
+        icon.add_css_class("dimmed");
+        header_box.append(&icon);
     }
 
-    let display_title = clean_container_label(&title, container_kind);
-    let title_lbl = gtk4::Label::new(Some(display_title));
+    let display_title = match group_by {
+        GroupBy::Date | GroupBy::Urgency | GroupBy::SourceCategory => {
+            i18n::group_header_title(group_by, &key, &title, source_category, Utc::now())
+        }
+        _ => clean_container_label(&title, container_kind).to_string(),
+    };
+    let title_lbl = gtk4::Label::new(Some(&display_title));
     title_lbl.add_css_class("caption-heading");
     title_lbl.add_css_class("dimmed");
     title_lbl.set_xalign(0.0);
@@ -972,7 +1010,10 @@ fn build_notification_row_widget(
     let time_overlay = gtk4::Overlay::new();
     time_overlay.set_valign(gtk4::Align::Start);
 
-    let time_lbl = gtk4::Label::new(Some(&i18n::format_relative_time(notif.updated_at, now)));
+    let time_lbl = gtk4::Label::new(Some(&i18n::format_compact_relative_time(
+        notif.updated_at,
+        now,
+    )));
     time_lbl.add_css_class("dimmed");
     time_lbl.add_css_class("caption");
     time_lbl.add_css_class("numeric");
@@ -1100,7 +1141,7 @@ fn format_row_metadata(notif: &Notification, group_by: GroupBy) -> String {
         if !parts.is_empty() {
             return parts.join(" · ");
         }
-        return notif.forge.display_name().to_string();
+        return i18n::forge_label(&notif.forge).to_string();
     }
 
     let container = clean_container_label(&notif.repository.full_name, Some(notif.repository.kind));
@@ -1241,10 +1282,7 @@ fn build_row_context_popover(
         } else {
             done_label
         };
-        let btn = make_popover_action_button(icon, label);
-        if is_destructive {
-            btn.add_css_class("destructive-action");
-        }
+        let btn = make_popover_action_button_styled(icon, label, is_destructive);
         let ctrl = controller.clone();
         let aid = notif.account_id.clone();
         let nid = notif.id.clone();
@@ -1332,6 +1370,35 @@ fn build_row_context_popover(
 }
 
 fn make_popover_action_button(icon_name: &str, label: &str) -> gtk4::Button {
+    make_popover_action_button_styled(icon_name, label, false)
+}
+
+fn make_popover_action_button_styled(
+    icon_name: &str,
+    label: &str,
+    destructive: bool,
+) -> gtk4::Button {
+    let (btn, lbl, icon) = make_popover_action_button_parts(icon_name, label);
+    if destructive {
+        icon.add_css_class("fc-icon-error");
+        lbl.add_css_class("error");
+        lbl.add_css_class("fc-icon-error");
+    }
+    btn
+}
+
+fn make_popover_action_button_with_label(
+    icon_name: &str,
+    label: &str,
+) -> (gtk4::Button, gtk4::Label) {
+    let (btn, lbl, _icon) = make_popover_action_button_parts(icon_name, label);
+    (btn, lbl)
+}
+
+fn make_popover_action_button_parts(
+    icon_name: &str,
+    label: &str,
+) -> (gtk4::Button, gtk4::Label, gtk4::Image) {
     let btn = gtk4::Button::new();
     btn.add_css_class("flat");
     let hbox = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
@@ -1339,7 +1406,9 @@ fn make_popover_action_button(icon_name: &str, label: &str) -> gtk4::Button {
     let icon = gtk4::Image::from_icon_name(icon_name);
     icon.set_pixel_size(15);
     hbox.append(&icon);
-    hbox.append(&gtk4::Label::new(Some(label)));
+    let lbl = gtk4::Label::new(Some(label));
+    lbl.set_xalign(0.0);
+    hbox.append(&lbl);
     btn.set_child(Some(&hbox));
-    btn
+    (btn, lbl, icon)
 }

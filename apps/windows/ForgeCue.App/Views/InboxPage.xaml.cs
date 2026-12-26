@@ -8,11 +8,14 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
+using Windows.UI;
 
 namespace ForgeCue.App.Views;
 
 public sealed partial class InboxPage : Page
 {
+    private const double NarrowThresholdWidth = 720.0;
+
     private AppStateController? _controller;
     private NotificationItemViewModel? _selectedItem;
     private bool _narrowShowingDetail;
@@ -28,7 +31,44 @@ public sealed partial class InboxPage : Page
     public InboxPage()
     {
         InitializeComponent();
+        Loaded += (_, _) => UpdateNarrowPaneVisibility();
         SizeChanged += InboxPage_SizeChanged;
+    }
+
+    public void ApplyDarkDimmedSurface(bool isDarkDimmed)
+    {
+        if (isDarkDimmed)
+        {
+            var cardFill = new SolidColorBrush(Color.FromArgb(255, 0x2D, 0x33, 0x3B));
+            var cardBorder = new SolidColorBrush(Color.FromArgb(255, 0x44, 0x4C, 0x56));
+            MasterPane.Background = cardFill;
+            MasterPane.BorderBrush = cardBorder;
+            DetailPane.Background = cardFill;
+            DetailPane.BorderBrush = cardBorder;
+        }
+        else
+        {
+            MasterPane.ClearValue(Border.BackgroundProperty);
+            MasterPane.ClearValue(Border.BorderBrushProperty);
+            DetailPane.ClearValue(Border.BackgroundProperty);
+            DetailPane.ClearValue(Border.BorderBrushProperty);
+        }
+    }
+
+    public void SetNarrowDetailVisible(bool showDetail)
+    {
+        _narrowShowingDetail = showDetail && _selectedItem is not null;
+        UpdateNarrowPaneVisibility();
+    }
+
+    public void OpenFilterFlyout()
+    {
+        FilterGroupButton.Flyout?.ShowAt(FilterGroupButton);
+    }
+
+    public void CloseFilterFlyout()
+    {
+        FilterGroupButton.Flyout?.Hide();
     }
 
     public void BindController(AppStateController controller)
@@ -204,6 +244,7 @@ public sealed partial class InboxPage : Page
         {
             SetSelectedItemProgrammatically(nextSelection);
             RenderDetail(nextSelection);
+            UpdateNarrowPaneVisibility();
         }
         else
         {
@@ -272,8 +313,11 @@ public sealed partial class InboxPage : Page
         DetailReactionsHeading.Text = loc.Get("Detail_Reactions");
         DetailBotBadgeText.Text = loc.Get("Badge_Bot");
         NarrowBackButtonText.Text = loc.Get("Detail_BackToList");
-        DetailEmptyText.Text = loc.Get("Empty_SelectNotification");
+        DetailEmptyText.Text = _controller.Snapshot.Accounts.Count == 0
+            ? loc.Get("Empty_NoAccountsDetail")
+            : loc.Get("Empty_SelectNotification");
 
+        DetailCtxLabelColumn.Width = new GridLength(loc.IsChinese ? 108.0 : 148.0);
         DetailCtxRepoLabel.Text = loc.Get("Detail_Ctx_Repository");
         DetailCtxAccountLabel.Text = loc.Get("Detail_Ctx_Account");
         DetailCtxReasonLabel.Text = loc.Get("Detail_Ctx_Reason");
@@ -319,7 +363,7 @@ public sealed partial class InboxPage : Page
         {
             CabiAccount? acct = _controller.Snapshot.Accounts.FirstOrDefault(a => a.Id == _controller.ActiveAccountId);
             ViewHeaderTitle.Text = acct is not null
-                ? $"{NotificationItemViewModel.FormatProviderName(acct.Forge)} · @{acct.Login}"
+                ? $"{NotificationItemViewModel.FormatProviderName(acct.Forge)} · {NotificationItemViewModel.FormatAccountHandle(acct)}"
                 : _controller.Loc.Get("Nav_AccountsHeader");
             return;
         }
@@ -531,14 +575,8 @@ public sealed partial class InboxPage : Page
             DetailDonePathBox.Visibility = Visibility.Collapsed;
         }
 
-        if (item.IsDestructiveDone)
-        {
-            DetailDoneButton.Foreground = FluentIconHelper.SemanticCritical(isDark).Foreground;
-        }
-        else
-        {
-            DetailDoneButton.ClearValue(Control.ForegroundProperty);
-        }
+        DetailDoneButton.Style = (Style)Application.Current.Resources[
+            item.IsDestructiveDone ? "DestructiveSubtleActionButtonStyle" : "SubtleActionButtonStyle"];
 
         DetailResolveButton.Visibility = item.ResolveVisibility;
         DetailUnsubscribeButton.Visibility = item.UnsubscribeVisibility;
@@ -605,6 +643,8 @@ public sealed partial class InboxPage : Page
         }
 
         // 8. Always-On Details & Thread Context Specification Table
+        bool isChinese = loc.IsChinese;
+        DetailCtxLabelColumn.Width = new GridLength(isChinese ? 108.0 : 148.0);
         var fields = new List<IssueFieldViewModel>(item.IssueFields);
         if (!string.IsNullOrWhiteSpace(item.Model.IssueStatusName))
         {
@@ -612,7 +652,7 @@ public sealed partial class InboxPage : Page
             {
                 Name = loc.Get("Detail_Field_Status"),
                 Value = item.Model.IssueStatusName,
-            }));
+            }, isChinese));
         }
         if (!string.IsNullOrWhiteSpace(item.Model.MilestoneTitle))
         {
@@ -620,7 +660,7 @@ public sealed partial class InboxPage : Page
             {
                 Name = loc.Get("Detail_Field_Milestone"),
                 Value = item.Model.MilestoneTitle,
-            }));
+            }, isChinese));
         }
         if (!string.IsNullOrWhiteSpace(item.Model.IssueTypeName))
         {
@@ -628,7 +668,7 @@ public sealed partial class InboxPage : Page
             {
                 Name = loc.Get("Detail_Field_Type"),
                 Value = item.Model.IssueTypeName,
-            }));
+            }, isChinese));
         }
         if (item.Model.LinkedIssuesCount > 0)
         {
@@ -636,7 +676,7 @@ public sealed partial class InboxPage : Page
             {
                 Name = loc.Get("Detail_Field_LinkedIssues"),
                 Value = loc.Format("Detail_LinkedIssuesFormat", item.Model.LinkedIssuesCount),
-            }));
+            }, isChinese));
         }
 
         bool showIssueFields = fields.Count > 0 || item.HasSubIssues;
@@ -669,7 +709,7 @@ public sealed partial class InboxPage : Page
 
     private void UpdateNarrowPaneVisibility()
     {
-        bool isNarrow = ActualWidth > 0 && ActualWidth < 840;
+        bool isNarrow = ActualWidth > 0 && ActualWidth < NarrowThresholdWidth;
         if (!isNarrow)
         {
             _narrowShowingDetail = false;
@@ -679,8 +719,11 @@ public sealed partial class InboxPage : Page
             MasterPane.Visibility = Visibility.Visible;
             DetailPane.Visibility = Visibility.Visible;
             NarrowBackButton.Visibility = Visibility.Collapsed;
+            DetailDocumentPanel.Padding = new Thickness(24, 14, 24, 16);
             return;
         }
+
+        DetailDocumentPanel.Padding = new Thickness(16, 14, 16, 20);
 
         if (_narrowShowingDetail && _selectedItem is not null)
         {
@@ -798,7 +841,7 @@ public sealed partial class InboxPage : Page
         if (NotificationListView.SelectedItem is NotificationItemViewModel item)
         {
             RenderDetail(item);
-            if (ActualWidth > 0 && ActualWidth < 840)
+            if (ActualWidth > 0 && ActualWidth < NarrowThresholdWidth)
             {
                 _narrowShowingDetail = true;
                 UpdateNarrowPaneVisibility();
@@ -816,7 +859,7 @@ public sealed partial class InboxPage : Page
                 RenderDetail(item);
             }
 
-            if (ActualWidth > 0 && ActualWidth < 840)
+            if (ActualWidth > 0 && ActualWidth < NarrowThresholdWidth)
             {
                 _narrowShowingDetail = true;
                 UpdateNarrowPaneVisibility();
@@ -1217,7 +1260,7 @@ public sealed partial class InboxPage : Page
                     return;
                 }
 
-                DetailCopyLinkIcon.Glyph = FluentIconHelper.GlyphStatusCheck;
+                DetailCopyLinkIcon.Glyph = FluentIconHelper.GlyphCheckMark;
                 ToolTipService.SetToolTip(DetailCopyLinkButton, _controller.Loc.Get("Action_Copied"));
                 await Task.Delay(1500);
                 if (_controller is not null)

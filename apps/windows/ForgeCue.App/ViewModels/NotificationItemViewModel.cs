@@ -106,11 +106,13 @@ public sealed class IssueFieldViewModel
     public string Value { get; }
     public SolidColorBrush DotBrush { get; }
     public Visibility HasDotVisibility { get; }
+    public GridLength LabelColumnWidth { get; }
 
-    public IssueFieldViewModel(CabiIssueField f)
+    public IssueFieldViewModel(CabiIssueField f, bool isChinese = false)
     {
         Name = f.Name;
         Value = f.Value;
+        LabelColumnWidth = new GridLength(isChinese ? 108.0 : 148.0);
         if (!string.IsNullOrWhiteSpace(f.FillColor))
         {
             DotBrush = new SolidColorBrush(ParseAccentOrHex(f.FillColor));
@@ -208,6 +210,8 @@ public sealed class NotificationItemViewModel
     public string UrgencyBadge { get; }
     public bool IsUrgentOrHigh => Model.Urgency is "urgent" or "high";
     public Visibility UrgentBadgeVisibility => IsUrgentOrHigh ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility UrgencyAndChecksSeparatorVisibility =>
+        IsUrgentOrHigh && Model.ChecksTotal > 0 ? Visibility.Visible : Visibility.Collapsed;
     public SolidColorBrush UrgencyForegroundBrush { get; }
     public SolidColorBrush UrgencyBackgroundBrush { get; }
 
@@ -321,8 +325,8 @@ public sealed class NotificationItemViewModel
         Account = account;
         Capabilities = account?.Capabilities ?? new CabiCapabilities();
         TrayUnreadDotVisibility = showTrayUnreadDot && model.Unread ? Visibility.Visible : Visibility.Collapsed;
-        TitleTextWrapping = wrapNotificationTitle ? TextWrapping.Wrap : TextWrapping.NoWrap;
-        TitleMaxLines = wrapNotificationTitle ? 0 : 1;
+        TitleTextWrapping = TextWrapping.Wrap;
+        TitleMaxLines = wrapNotificationTitle ? 0 : 2;
 
         CleanRepoFullName = FluentIconHelper.SanitizeContainerDisplayName(model.RepoFullName);
         if (string.IsNullOrWhiteSpace(CleanRepoFullName))
@@ -412,7 +416,7 @@ public sealed class NotificationItemViewModel
         if (account is not null)
         {
             string cleanHost = FluentIconHelper.SanitizeHostnameForDisplay(account.Hostname, account.Forge);
-            SourceAccountDisplay = $"{ProviderBadge} · @{account.Login} ({cleanHost})";
+            SourceAccountDisplay = $"{ProviderBadge} · {FormatAccountHandle(account)} ({cleanHost})";
         }
         else
         {
@@ -499,7 +503,14 @@ public sealed class NotificationItemViewModel
         Labels = model.Labels.Select(l => new LabelBadgeViewModel(l, isDark)).ToList();
         Reviewers = model.Reviewers.Select(r => new ReviewerViewModel(r, loc, isDark)).ToList();
         Reactions = model.Reactions.Select(r => new ReactionViewModel(r)).ToList();
-        IssueFields = model.IssueFields.Select(f => new IssueFieldViewModel(f)).ToList();
+        IssueFields = model.IssueFields.Select(f => new IssueFieldViewModel(f, loc.IsChinese)).ToList();
+    }
+
+    public static string FormatAccountHandle(CabiAccount account)
+    {
+        return string.Equals(account.Forge, "feed", StringComparison.OrdinalIgnoreCase)
+            ? account.Login
+            : $"@{account.Login}";
     }
 
     public static string FormatProviderName(string forge)

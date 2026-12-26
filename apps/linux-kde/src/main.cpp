@@ -29,7 +29,7 @@
 #include <memory>
 
 #ifndef FORGECUE_KDE_VERSION
-#define FORGECUE_KDE_VERSION "0.5.0"
+#define FORGECUE_KDE_VERSION "0.5.1"
 #endif
 
 int main(int argc, char *argv[]) {

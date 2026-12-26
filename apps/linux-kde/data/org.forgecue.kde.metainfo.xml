@@ -35,6 +35,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.5.1" date="2026-12-26">
+      <description>
+        <p>Large-scale visual polish across Breeze headers, avatars, settings, dark mode contrast, and Simplified Chinese dialogs.</p>
+      </description>
+    </release>
     <release version="0.5.0" date="2026-12-26">
       <description>
         <p>Initial native KDE Plasma 6 desktop release built with Qt 6, Kirigami 6, and Breeze.</p>

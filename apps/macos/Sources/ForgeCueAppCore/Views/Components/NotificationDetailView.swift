@@ -39,13 +39,16 @@ public struct NotificationDetailView: View {
                    !excerpt.isEmpty
                 {
                     detailCardContainer(title: L10n.t("detail.summary", language: lang)) {
-                        Text(excerpt)
-                            .font(.body)
-                            .foregroundStyle(.primary)
-                            .lineSpacing(3)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(16)
+                        Text(PresentationMapping.formattedTitle(
+                            excerpt,
+                            baseFont: .body,
+                            codeFont: .body.monospaced()
+                        ))
+                        .foregroundStyle(.primary)
+                        .lineSpacing(3)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(16)
                     }
                 }
 
@@ -85,7 +88,7 @@ public struct NotificationDetailView: View {
                 }
             }
             .frame(maxWidth: 640, alignment: .leading)
-            .padding(.horizontal, 28)
+            .padding(.horizontal, 22)
             .padding(.vertical, 22)
             .frame(maxWidth: .infinity, alignment: .center)
         }
@@ -195,88 +198,102 @@ public struct NotificationDetailView: View {
                 .foregroundStyle(.secondary)
 
                 // Apple Passwords-style centered capsule action pills right inside the Hero Card
-                HStack(spacing: 8) {
-                    let isDestructive = PresentationMapping.isDestructiveDone(account)
-                    let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
-
-                    AppleCapsuleActionButton(prominent: true) {
-                        Task {
-                            await store.openNotification(
-                                accountId: notification.accountId,
-                                notificationId: notification.id
-                            )
-                        }
-                    } label: {
-                        Label(L10n.t("action.open_in_browser", language: lang), systemImage: "arrow.up.right.square")
-                    }
-
-                    if !isDestructive && canDone {
-                        AppleCapsuleActionButton(prominent: false) {
-                            store.requestMarkAsDone(
-                                accountId: notification.accountId,
-                                ids: [notification.id],
-                                title: notification.title
-                            )
-                        } label: {
-                            Label(
-                                L10n.doneActionLabel(doneSemantics: account?.capabilities.doneSemantics, language: lang),
-                                systemImage: L10n.doneActionSymbol(doneSemantics: account?.capabilities.doneSemantics)
-                            )
-                        }
-                    } else if notification.unread {
-                        AppleCapsuleActionButton(prominent: false) {
-                            Task {
-                                await store.markAsRead(
-                                    accountId: notification.accountId,
-                                    ids: [notification.id]
-                                )
-                            }
-                        } label: {
-                            Label(L10n.t("action.mark_read", language: lang), systemImage: "envelope.open")
-                        }
-                    }
-
-                    if isDestructive {
-                        AppleCapsuleActionButton(prominent: false, destructive: true) {
-                            store.requestMarkAsDone(
-                                accountId: notification.accountId,
-                                ids: [notification.id],
-                                title: notification.title
-                            )
-                        } label: {
-                            Label(
-                                L10n.doneActionLabel(doneSemantics: "delete_remote", short: true, language: lang),
-                                systemImage: "trash"
-                            )
-                        }
-                        .help(L10n.doneActionLabel(doneSemantics: "delete_remote", language: lang))
-                    }
-
-                    if account?.capabilities.remoteResolve == true {
-                        AppleCapsuleActionButton(prominent: false) {
-                            Task {
-                                await store.resolveNotifications(
-                                    accountId: notification.accountId,
-                                    ids: [notification.id]
-                                )
-                            }
-                        } label: {
-                            Label(L10n.t("action.resolve_remote_short", language: lang), systemImage: "checkmark.shield")
-                        }
-                        .help(L10n.t("action.resolve_remote", language: lang))
-                    }
+                ViewThatFits(in: .horizontal) {
+                    heroActionPills(account: account, lang: lang, compact: false)
+                    heroActionPills(account: account, lang: lang, compact: true)
                 }
                 .padding(.top, 4)
             }
-            .padding(.horizontal, 26)
+            .padding(.horizontal, 20)
             .padding(.vertical, 24)
             .frame(maxWidth: .infinity, alignment: .center)
         }
     }
 
+    private func heroActionPills(account: FfiAccount?, lang: AppLanguage, compact: Bool) -> some View {
+        let isDestructive = PresentationMapping.isDestructiveDone(account)
+        let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
+
+        return HStack(spacing: compact ? 6 : 8) {
+            AppleCapsuleActionButton(prominent: true, compact: compact) {
+                Task {
+                    await store.openNotification(
+                        accountId: notification.accountId,
+                        notificationId: notification.id
+                    )
+                }
+            } label: {
+                Label(L10n.t("action.open_in_browser", language: lang), systemImage: "arrow.up.right.square")
+                    .fixedSize()
+            }
+
+            if !isDestructive && canDone {
+                AppleCapsuleActionButton(prominent: false, compact: compact) {
+                    store.requestMarkAsDone(
+                        accountId: notification.accountId,
+                        ids: [notification.id],
+                        title: notification.title
+                    )
+                } label: {
+                    Label(
+                        L10n.doneActionLabel(doneSemantics: account?.capabilities.doneSemantics, language: lang),
+                        systemImage: L10n.doneActionSymbol(doneSemantics: account?.capabilities.doneSemantics)
+                    )
+                    .fixedSize()
+                }
+            } else if notification.unread {
+                AppleCapsuleActionButton(prominent: false, compact: compact) {
+                    Task {
+                        await store.markAsRead(
+                            accountId: notification.accountId,
+                            ids: [notification.id]
+                        )
+                    }
+                } label: {
+                    Label(L10n.t("action.mark_read", language: lang), systemImage: "envelope.open")
+                        .fixedSize()
+                }
+            }
+
+            if isDestructive {
+                AppleCapsuleActionButton(prominent: false, destructive: true, compact: compact) {
+                    store.requestMarkAsDone(
+                        accountId: notification.accountId,
+                        ids: [notification.id],
+                        title: notification.title
+                    )
+                } label: {
+                    Label(
+                        L10n.doneActionLabel(doneSemantics: "delete_remote", short: true, language: lang),
+                        systemImage: "trash"
+                    )
+                    .fixedSize()
+                }
+                .help(L10n.doneActionLabel(doneSemantics: "delete_remote", language: lang))
+            }
+
+            if account?.capabilities.remoteResolve == true {
+                AppleCapsuleActionButton(prominent: false, compact: compact) {
+                    Task {
+                        await store.resolveNotifications(
+                            accountId: notification.accountId,
+                            ids: [notification.id]
+                        )
+                    }
+                } label: {
+                    Label(L10n.t("action.resolve_remote_short", language: lang), systemImage: "checkmark.shield")
+                        .fixedSize()
+                }
+                .help(L10n.t("action.resolve_remote", language: lang))
+            }
+        }
+    }
+
     private func urgencyBadge(lang: AppLanguage) -> some View {
         let tint = PresentationMapping.urgencyColor(notification.urgency)
-        let fg: Color = colorScheme == .light ? tint.mix(with: .black, by: 0.14) : tint
+        let fg: Color = colorScheme == .light
+            ? tint.mix(with: .black, by: 0.14)
+            : tint.mix(with: .white, by: 0.28)
 
         return HStack(spacing: 4) {
             Image(systemName: PresentationMapping.urgencySymbol(notification.urgency))
@@ -288,6 +305,11 @@ public struct NotificationDetailView: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 2.5)
         .background(tint.opacity(colorScheme == .dark ? 0.22 : 0.13), in: Capsule())
+        .overlay {
+            if colorScheme == .dark {
+                Capsule().strokeBorder(tint.opacity(0.35), lineWidth: 0.5)
+            }
+        }
     }
 
     // MARK: - Contextual Status Banners
@@ -313,7 +335,14 @@ public struct NotificationDetailView: View {
             Int(notification.checksTotal)
         )
 
-        let ratio = min(1.0, max(0.0, Double(notification.checksPassed) / Double(max(1, notification.checksTotal))))
+        let total = max(1, Int(notification.checksTotal))
+        let passed = min(total, Int(notification.checksPassed))
+        let rawFailed = min(total - passed, Int(notification.checksFailed))
+        let failed = (rawFailed == 0 && notification.checksStatus == "failure" && passed < total)
+            ? (total - passed)
+            : rawFailed
+        let pending = max(0, total - passed - failed)
+        let activeSegments = (passed > 0 ? 1 : 0) + (failed > 0 ? 1 : 0) + (pending > 0 ? 1 : 0)
 
         return NativeStatusBanner(
             symbolName: symbol,
@@ -326,12 +355,29 @@ public struct NotificationDetailView: View {
                 .foregroundStyle(colorScheme == .light ? color.mix(with: .black, by: 0.12) : color)
         } bottom: {
             GeometryReader { geo in
+                let gap: CGFloat = activeSegments > 1 ? 1.5 : 0
+                let usableWidth = max(0, geo.size.width - gap * CGFloat(max(0, activeSegments - 1)))
                 ZStack(alignment: .leading) {
                     Capsule()
                         .fill(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.10))
-                    Capsule()
-                        .fill(color)
-                        .frame(width: max(ratio > 0 ? 5 : 0, geo.size.width * ratio))
+                    HStack(spacing: gap) {
+                        if passed > 0 {
+                            Rectangle()
+                                .fill(Color.green)
+                                .frame(width: usableWidth * CGFloat(passed) / CGFloat(total))
+                        }
+                        if failed > 0 {
+                            Rectangle()
+                                .fill(Color.red)
+                                .frame(width: usableWidth * CGFloat(failed) / CGFloat(total))
+                        }
+                        if pending > 0 {
+                            Rectangle()
+                                .fill(Color.orange)
+                                .frame(width: usableWidth * CGFloat(pending) / CGFloat(total))
+                        }
+                    }
+                    .clipShape(Capsule())
                 }
             }
             .frame(height: 5)
@@ -439,8 +485,16 @@ public struct NotificationDetailView: View {
         if let issueType = notification.issueTypeName {
             rows.append((L10n.t("detail.issue_type", language: lang), issueType))
         }
-        if let issueStatus = notification.issueStatusName {
+        let canonicalStatuses: Set<String> = [
+            "backlog", "todo", "in_progress", "inprogress", "in_review", "inreview",
+            "done", "not_planned", "notplanned", "duplicate",
+        ]
+        if let kind = notification.issueStatusKind?.lowercased(), canonicalStatuses.contains(kind) {
+            rows.append((L10n.t("detail.issue_status", language: lang), L10n.issueStatusLabel(kind, language: lang)))
+        } else if let issueStatus = notification.issueStatusName, !issueStatus.isEmpty {
             rows.append((L10n.t("detail.issue_status", language: lang), issueStatus))
+        } else if let kind = notification.issueStatusKind, !kind.isEmpty {
+            rows.append((L10n.t("detail.issue_status", language: lang), L10n.issueStatusLabel(kind, language: lang)))
         }
         if let total = notification.subIssuesTotal, total > 0 {
             let done = notification.subIssuesCompleted ?? 0
@@ -461,7 +515,10 @@ public struct NotificationDetailView: View {
             if let trimmedExcerpt, !trimmedExcerpt.isEmpty, trimmedVal == trimmedExcerpt {
                 continue
             }
-            rows.append((field.name, field.value))
+            rows.append((
+                L10n.issueFieldLabel(field.name, language: lang),
+                L10n.issueFieldValue(name: field.name, value: field.value, language: lang)
+            ))
         }
 
         return detailCardContainer(title: nil) {
@@ -555,7 +612,7 @@ public struct NotificationDetailView: View {
                             .fill(PresentationMapping.labelSwatchColor(label.colorHex, colorScheme: colorScheme))
                             .overlay(
                                 Circle().strokeBorder(
-                                    Color.primary.opacity(colorScheme == .dark ? 0.30 : 0.14),
+                                    colorScheme == .dark ? Color.white.opacity(0.35) : Color.primary.opacity(0.14),
                                     lineWidth: 0.5
                                 )
                             )

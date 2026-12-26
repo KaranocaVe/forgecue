@@ -127,6 +127,10 @@ const SYMBOLIC_ICONS: &[(&str, &str)] = &[
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M7.25 2.5v4.75H2.5v1.5h4.75v4.75h1.5V8.75h4.75v-1.5H8.75V2.5h-1.5z"/></svg>"##,
     ),
     (
+        "fc-close-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M4.22 3.16 3.16 4.22 6.94 8l-3.78 3.78 1.06 1.06L8 9.06l3.78 3.78 1.06-1.06L9.06 8l3.78-3.78-1.06-1.06L8 6.94 4.22 3.16z"/></svg>"##,
+    ),
+    (
         "fc-check-symbolic",
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#241f31" d="M13.3 4.2 6.5 11 2.7 7.2 1.64 8.26l4.86 4.86 7.86-7.86L13.3 4.2z"/></svg>"##,
     ),
@@ -453,7 +457,12 @@ mod tests {
 
     #[test]
     fn all_bundled_symbolic_icons_are_valid_svgs() {
-        assert!(SYMBOLIC_ICONS.len() >= 52);
+        assert!(SYMBOLIC_ICONS.len() >= 53);
+        let names: HashSet<&str> = SYMBOLIC_ICONS.iter().map(|(name, _)| *name).collect();
+        assert!(
+            names.contains("fc-close-symbolic"),
+            "fc-close-symbolic must be bundled"
+        );
         for &(name, svg) in SYMBOLIC_ICONS {
             assert!(
                 name.ends_with("-symbolic"),
@@ -500,6 +509,12 @@ mod tests {
             created
                 .path()
                 .join("hicolor/scalable/actions/fc-inbox-symbolic.svg")
+                .is_file()
+        );
+        assert!(
+            created
+                .path()
+                .join("hicolor/scalable/actions/fc-close-symbolic.svg")
                 .is_file()
         );
 

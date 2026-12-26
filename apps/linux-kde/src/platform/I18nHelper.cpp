@@ -1,6 +1,8 @@
 #include "I18nHelper.h"
 
+#include <QDate>
 #include <QLocale>
+#include <QRegularExpression>
 
 namespace forgecue {
 
@@ -111,6 +113,103 @@ QString I18nHelper::trKeyOr(const QString &key, const QString &fallback) const {
     return fallback;
 }
 
+QString I18nHelper::localizePlatform(const QString &platform, const QString &lang) const {
+    const QString effectiveLang = lang.isEmpty() ? m_language : lang;
+    if (effectiveLang != QStringLiteral("zh-Hans") || platform.isEmpty()) {
+        return platform;
+    }
+    if (platform == QStringLiteral("Atom / RSS Feed")) {
+        return QStringLiteral("Atom / RSS 订阅源");
+    }
+    if (platform == QStringLiteral("Gerrit Code Review")) {
+        return QStringLiteral("Gerrit 代码评审");
+    }
+    QString out = platform;
+    out.replace(QStringLiteral("Self-Managed"), QStringLiteral("自托管"));
+    out.replace(QStringLiteral("Self-Hosted"), QStringLiteral("自托管"));
+    return out;
+}
+
+QString I18nHelper::localizeAuthMethod(const QString &methodSlug, const QString &fallback, const QString &lang) const {
+    Q_UNUSED(lang)
+    const QString slug = methodSlug.trimmed().toLower();
+    if (!slug.isEmpty()) {
+        const QString key = QStringLiteral("authMethod_") + slug;
+        const auto it = m_strings.constFind(key);
+        if (it != m_strings.constEnd()) {
+            return it.value().toString();
+        }
+    }
+    return fallback;
+}
+
+QString I18nHelper::localizeGroupTitle(
+    const QString &groupBy,
+    const QString &groupKey,
+    const QString &rawTitle,
+    const QString &lang
+) const {
+    const QString effectiveLang = lang.isEmpty() ? m_language : lang;
+    const QString upperGroupBy = groupBy.trimmed().toUpper();
+
+    if (upperGroupBy == QStringLiteral("SOURCE_CATEGORY")) {
+        QString slug;
+        if (groupKey.startsWith(QStringLiteral("category:"))) {
+            slug = groupKey.mid(9).trimmed().toLower();
+        }
+        if (!slug.isEmpty()) {
+            const auto it = m_strings.constFind(QStringLiteral("sourceCat_") + slug);
+            if (it != m_strings.constEnd()) {
+                return it.value().toString();
+            }
+        }
+        return rawTitle;
+    }
+
+    if (upperGroupBy == QStringLiteral("URGENCY")) {
+        QString slug;
+        if (groupKey.startsWith(QStringLiteral("urgency:"))) {
+            slug = groupKey.mid(8).trimmed().toLower();
+        } else {
+            slug = rawTitle.trimmed().toLower();
+        }
+        if (!slug.isEmpty()) {
+            const auto it = m_strings.constFind(QStringLiteral("urgencyGroup_") + slug);
+            if (it != m_strings.constEnd()) {
+                return it.value().toString();
+            }
+        }
+        return rawTitle;
+    }
+
+    if (upperGroupBy == QStringLiteral("DATE")) {
+        const QString dateStr = groupKey.startsWith(QStringLiteral("date:"))
+            ? groupKey.mid(5).trimmed()
+            : rawTitle.trimmed();
+        const QDate parsed = QDate::fromString(dateStr, Qt::ISODate);
+        if (parsed.isValid()) {
+            const QDate today = QDate::currentDate();
+            if (parsed == today) {
+                return trKeyOr(QStringLiteral("dateToday"), QStringLiteral("Today"));
+            }
+            if (parsed == today.addDays(-1)) {
+                return trKeyOr(QStringLiteral("dateYesterday"), QStringLiteral("Yesterday"));
+            }
+            if (effectiveLang == QStringLiteral("zh-Hans")) {
+                return QStringLiteral("%1年%2月%3日").arg(parsed.year()).arg(parsed.month()).arg(parsed.day());
+            }
+        }
+        return rawTitle;
+    }
+
+    static const QRegularExpression kLocalHostPrefix(
+        QStringLiteral(R"(^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?/)")
+    );
+    QString cleaned = rawTitle;
+    cleaned.remove(kLocalHostPrefix);
+    return cleaned;
+}
+
 void I18nHelper::rebuildStrings() {
     const bool zh = (m_language == QStringLiteral("zh-Hans"));
     QVariantMap m;
@@ -153,6 +252,8 @@ void I18nHelper::rebuildStrings() {
     set("selectTooltip", "Toggle multi-select batch mode (X)", "切换多选批量模式 (X)");
     set("selectItems", "Select items", "选择通知");
     set("selectedSuffix", "selected", "项已选");
+    set("selectAllVisible", "Select all visible notifications", "全选当前列表通知");
+    set("deselectAllVisible", "Clear selection", "取消全选");
     set("exitSelection", "Exit selection mode (Esc)", "退出多选模式 (Esc)");
     set("selectForBatch", "Select for Batch Action", "加入批量选择");
     set("markAllRead", "Mark All Read", "全部标为已读");
@@ -249,12 +350,18 @@ void I18nHelper::rebuildStrings() {
 
     // Status Bar & Shortcuts
     set("statusSynced", "Synced", "已同步");
+    set("statusSyncedAt", "Synced %1", "%1已同步");
     set("statusSyncing", "Syncing", "正在同步");
+    set("statusSyncingFmt", "Syncing %1 / %2 sources…", "正在同步 %1 / %2 个数据源…");
     set("statusOffline", "Offline · Cached view", "离线 · 本地缓存");
     set("statusSources", "sources", "个数据源");
+    set("statusSourcesFmt", "%1 sources", "%1个数据源");
     set("statusUnread", "unread", "条未读");
+    set("statusUnreadFmt", "%1 unread", "%1条未读");
     set("statusUrgent", "urgent", "条紧急");
+    set("statusUrgentFmt", "%1 urgent", "%1条紧急");
     set("statusFailed", "failed", "个异常");
+    set("statusFailedFmt", "%1 failed", "%1个异常");
     set("shortcutsHint", "J/K · R · E · O · ?", "J/K · R · E · O · ?");
     set("shortcutsTooltip", "View keyboard triage shortcuts (?)", "查看键盘快捷键 (?)");
     set("keyboardShortcuts", "Keyboard Shortcuts", "键盘快捷键");
@@ -278,6 +385,25 @@ void I18nHelper::rebuildStrings() {
     set("groupAccount", "Account", "账户");
     set("groupCategory", "Source Category", "数据源分类");
     set("groupUrgency", "Urgency", "紧急程度");
+    set("dateToday", "Today", "今天");
+    set("dateYesterday", "Yesterday", "昨天");
+    set("urgencyGroup_urgent", "Urgent", "紧急");
+    set("urgencyGroup_high", "High", "高优先级");
+    set("urgencyGroup_normal", "Normal", "普通");
+    set("urgencyGroup_low", "Low", "低优先级");
+    set("sourceCat_git_forge", "Git Forges", "代码托管平台");
+    set("sourceCat_code_review", "Code Review", "代码评审");
+    set("sourceCat_issue_tracker", "Issue Trackers", "问题追踪");
+    set("sourceCat_community", "Developer Communities", "开发者社区");
+    set("sourceCat_observability", "Observability & Alerts", "监控与告警");
+    set("sourceCat_push_relay", "Push Relays", "推送中继");
+    set("sourceCat_feed", "Feeds", "订阅源");
+    set("authMethod_oauth", "OAuth Device Flow", "OAuth 设备授权");
+    set("authMethod_custom_oauth", "Custom OAuth App", "自定义 OAuth 应用");
+    set("authMethod_gh_cli", "GitHub CLI", "GitHub CLI");
+    set("authMethod_pat", "Personal Access Token", "个人访问令牌");
+    set("authMethod_none", "Public (No Auth)", "公开源（无需认证）");
+    set("authMethod_public", "Public (No Auth)", "公开源（无需认证）");
     set("sortStabilized", "Stabilized", "稳定顺序");
     set("sortNewest", "Newest First", "最新优先");
     set("sortOldest", "Oldest First", "最早优先");
@@ -307,6 +433,7 @@ void I18nHelper::rebuildStrings() {
     set("detailEmptyDesc", "Choose an item from the list to inspect CI checks, reviewers, labels, and actions.", "从列表中选择通知以查看构建检查、评审状态、标签及操作。");
     set("inboxEmptyTitle", "All Caught Up", "全部处理完毕");
     set("inboxEmptyDesc", "No notifications match your current filter.", "当前筛选条件下没有通知。");
+    set("inboxAllClearDesc", "You have no notifications right now.", "当前没有待处理的通知。");
     set("noAccountsTitle", "Connect Your First Source", "连接你的第一个数据源");
     set("noAccountsDesc", "Add GitHub, GitLab, Gitea, Linear, Sentry, Gotify, or RSS feeds to unify your developer inbox.", "添加 GitHub、GitLab、Gitea、Linear、Sentry、Gotify 或 RSS 订阅源。");
     set("summary", "Summary", "摘要");
@@ -350,6 +477,8 @@ void I18nHelper::rebuildStrings() {
     set("batchDeleteConfirmBody", "Your selection includes Gotify messages that will be permanently deleted on the server. Other items will be marked done or dismissed normally.", "当前选择包含 Gotify 消息，将在服务器上被永久删除；其余通知将正常标为已完成或忽略。");
     set("removeAccountConfirmTitle", "Remove Connected Account?", "移除已连接的账户？");
     set("removeAccountConfirmBody", "This removes the account, its stored credentials, and its cached notifications from ForgeCue.", "此操作将从 ForgeCue 移除该账户、其保存的凭据以及本地缓存的通知。");
+    set("resetConfigConfirmTitle", "Reset Configuration File?", "重置配置文件？");
+    set("resetConfigConfirmBody", "This rewrites config.json with clean default settings. Enrolled accounts remain intact.", "此操作将以干净的默认设置重写 config.json，已连接的账户不受影响。");
     set("fullResetTitle", "Full Reset ForgeCue?", "完全重置 ForgeCue？");
     set("fullResetBody", "This clears all accounts, credentials, cached notifications, and settings.", "这将清除所有账户、凭据、本地通知缓存与设置。");
 
@@ -395,6 +524,7 @@ void I18nHelper::rebuildStrings() {
     set("hideBotsDesc", "Exclude bot-authored threads while preserving system alerts and push relays.", "排除机器人发起的会话，同时保留系统告警与推送消息。");
     set("includeTokens", "Include Search Tokens", "包含搜索词条");
     set("excludeTokens", "Exclude Search Tokens", "排除搜索词条");
+    set("addFilterTokenLabel", "Add filter token", "添加筛选词条");
     set("addTokenPlaceholder", "e.g. org:kde, source:sentry, urgency:high", "例如 org:kde、source:sentry、urgency:high");
     set("addToken", "Add", "添加");
     set("includeInBadge", "Include in Unread Badge", "计入未读角标");
@@ -409,6 +539,7 @@ void I18nHelper::rebuildStrings() {
     set("oauthScopeHealth", "OAuth Scope Health", "OAuth 权限范围检查");
     set("missingScopesPrefix", "Missing scopes:", "缺少权限：");
     set("runCliRefreshHint", "run: %1", "请运行：%1");
+    set("copyCommand", "Copy Command", "复制命令");
     set("setPrimaryAccount", "Set as Primary Account", "设为主账户");
     set("openWebNotifications", "Open Web Notifications", "打开网页通知");
     set("refreshAccountMetadata", "Refresh Account Metadata", "刷新账户元数据");
@@ -419,6 +550,10 @@ void I18nHelper::rebuildStrings() {
     set("configValidMessage", "Configuration is valid and up to date.", "配置文件有效且为最新格式。");
     set("configCheckFailed", "Configuration check failed.", "配置检查失败。");
     set("importGitify", "Import Gitify Config", "导入 Gitify 配置");
+    set("browseAction", "Browse…", "浏览…");
+    set("selectGitifyConfigTitle", "Select Gitify Configuration", "选择 Gitify 配置文件");
+    set("jsonFilesFilter", "JSON files (*.json)", "JSON 文件 (*.json)");
+    set("allFilesFilter", "All files (*)", "所有文件 (*)");
     set("importAction", "Import", "导入");
     set("dangerZone", "Reset Options", "重置选项");
     set("resetSettings", "Reset Settings", "重置设置");
