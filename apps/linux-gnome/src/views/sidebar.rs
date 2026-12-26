@@ -53,31 +53,7 @@ impl SidebarView {
         let win_title = adw::WindowTitle::new("ForgeCue", "");
         header.set_title_widget(Some(&win_title));
 
-        let menu = gio::Menu::new();
-        let section_sync = gio::Menu::new();
-        section_sync.append(Some(tr("Refresh", "立即刷新")), Some("win.refresh"));
-        section_sync.append(
-            Some(tr("Mark All Read", "全部标为已读")),
-            Some("win.mark-all-read"),
-        );
-        menu.append_section(None, &section_sync);
-
-        let section_app = gio::Menu::new();
-        section_app.append(Some(tr("Preferences", "偏好设置")), Some("win.preferences"));
-        section_app.append(
-            Some(tr("Keyboard Shortcuts", "快捷键")),
-            Some("win.shortcuts"),
-        );
-        section_app.append(
-            Some(tr("About ForgeCue", "关于 ForgeCue")),
-            Some("win.about"),
-        );
-        menu.append_section(None, &section_app);
-
-        let section_quit = gio::Menu::new();
-        section_quit.append(Some(tr("Quit", "退出")), Some("app.quit"));
-        menu.append_section(None, &section_quit);
-
+        let menu = build_primary_menu();
         let menu_btn = gtk4::MenuButton::builder()
             .icon_name("fc-menu-symbolic")
             .tooltip_text(tr("Main Menu", "主菜单"))
@@ -120,10 +96,13 @@ impl SidebarView {
                 }
                 if let Some(row) = maybe_row {
                     let idx = row.index();
-                    if idx >= 0
-                        && let Some(Some(nav)) = targets.borrow().get(idx as usize)
-                    {
-                        ctrl.set_nav(nav.clone());
+                    // Extract nav and drop the RefCell borrow BEFORE calling `ctrl.set_nav(...)`,
+                    // which synchronously notifies listeners and calls `targets.borrow_mut()`.
+                    let maybe_nav = usize::try_from(idx)
+                        .ok()
+                        .and_then(|i| targets.borrow().get(i).and_then(Clone::clone));
+                    if let Some(nav) = maybe_nav {
+                        ctrl.set_nav(nav);
                         if split.is_collapsed() {
                             split.set_show_sidebar(false);
                         }
@@ -131,6 +110,8 @@ impl SidebarView {
                 }
             });
         }
+
+        let last_lang = Rc::new(Cell::new(i18n::current_language()));
 
         let refresh_fn: Rc<dyn Fn()> = {
             let ctrl = controller;
@@ -141,8 +122,17 @@ impl SidebarView {
             let init_exp = Rc::clone(&initialized_default_expansion);
             let add_cb = on_add_account;
             let self_ref = Rc::clone(&self_refresh);
+            let m_btn = menu_btn;
+            let lang_cell = last_lang;
 
             Rc::new(move || {
+                let cur_lang = i18n::current_language();
+                if cur_lang != lang_cell.get() {
+                    lang_cell.set(cur_lang);
+                    m_btn.set_menu_model(Some(&build_primary_menu()));
+                    m_btn.set_tooltip_text(Some(tr("Main Menu", "主菜单")));
+                }
+
                 updating_flag.set(true);
 
                 while let Some(child) = lb.first_child() {
@@ -293,7 +283,8 @@ impl SidebarView {
                                     set.insert(aid.clone());
                                 }
                             }
-                            if let Some(cb) = weak_ref.borrow().upgrade() {
+                            let maybe_cb = weak_ref.borrow().upgrade();
+                            if let Some(cb) = maybe_cb {
                                 cb();
                             }
                         }))
@@ -376,6 +367,34 @@ enum CountStyle {
     Muted,
     Active,
     UrgentText,
+}
+
+fn build_primary_menu() -> gio::Menu {
+    let menu = gio::Menu::new();
+    let section_sync = gio::Menu::new();
+    section_sync.append(Some(tr("Refresh", "立即刷新")), Some("win.refresh"));
+    section_sync.append(
+        Some(tr("Mark All Read", "全部标为已读")),
+        Some("win.mark-all-read"),
+    );
+    menu.append_section(None, &section_sync);
+
+    let section_app = gio::Menu::new();
+    section_app.append(Some(tr("Preferences", "偏好设置")), Some("win.preferences"));
+    section_app.append(
+        Some(tr("Keyboard Shortcuts", "快捷键")),
+        Some("win.shortcuts"),
+    );
+    section_app.append(
+        Some(tr("About ForgeCue", "关于 ForgeCue")),
+        Some("win.about"),
+    );
+    menu.append_section(None, &section_app);
+
+    let section_quit = gio::Menu::new();
+    section_quit.append(Some(tr("Quit", "退出")), Some("app.quit"));
+    menu.append_section(None, &section_quit);
+    menu
 }
 
 fn has_distinct_containers(account_handle: &str, containers: &[&ContainerSummary]) -> bool {

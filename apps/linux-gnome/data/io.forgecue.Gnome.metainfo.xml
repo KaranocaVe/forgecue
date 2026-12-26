@@ -35,7 +35,7 @@
     <control>touch</control>
   </supports>
   <releases>
-    <release version="0.6.0" date="2026-12-25">
+    <release version="0.5.0" date="2026-12-26">
       <description>
         <p>Initial native GNOME desktop release built with GTK 4 and Libadwaita.</p>
       </description>

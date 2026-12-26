@@ -183,8 +183,15 @@ impl ForgeCueWindow {
                 dv.refresh();
 
                 let ui = ctrl.ui_state();
-                if inner.is_collapsed() && ui.detail_requested && ui.selected_key.is_some() {
-                    inner.set_show_content(true);
+                if inner.is_collapsed() {
+                    if ui.selected_key.is_none() {
+                        inner.set_show_content(false);
+                        ctrl.clear_detail_request();
+                    } else if ui.detail_requested {
+                        inner.set_show_content(true);
+                        ctrl.clear_detail_request();
+                    }
+                } else if ui.detail_requested {
                     ctrl.clear_detail_request();
                 }
             })
@@ -313,6 +320,11 @@ fn install_triage_key_controller(window: &adw::ApplicationWindow, controller: Ap
     let key_ctrl = gtk4::EventControllerKey::new();
     let win_ref = window.clone();
     key_ctrl.connect_key_pressed(move |_ctrl, keyval, _keycode, state| {
+        // Never fire inbox triage shortcuts while a modal AdwDialog (Preferences, Add Account,
+        // Shortcuts, About, or destructive AlertDialog) is presented over the main window.
+        if win_ref.visible_dialog().is_some() {
+            return gtk4::glib::Propagation::Proceed;
+        }
         // Ignore modified shortcuts (Ctrl/Alt/Super) and ignore when focus is in an editable input.
         let mods = state
             & (gdk::ModifierType::CONTROL_MASK
@@ -427,7 +439,10 @@ fn build_shortcuts_dialog() -> adw::Dialog {
 }
 
 fn add_shortcut_row(group: &adw::PreferencesGroup, title: &str, accel: &str) {
-    let row = adw::ActionRow::builder().title(title).build();
+    let row = adw::ActionRow::builder()
+        .title(title)
+        .use_markup(false)
+        .build();
     let badge = gtk4::Label::new(Some(accel));
     badge.add_css_class("fc-keycap");
     badge.set_valign(gtk4::Align::Center);

@@ -13,6 +13,7 @@
 //! - Unboxed `Labels` and `Reactions` flowing natively on `--window-bg-color` via Libadwaita 1.7
 //!   `adw::WrapBox`, keeping `Metadata` (`Milestone`, `Sub-Issues`) cleanly visible above the fold.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use chrono::Utc;
@@ -94,15 +95,29 @@ impl DetailView {
             .child(&toolbar)
             .build();
 
+        let last_lang = Rc::new(Cell::new(i18n::current_language()));
+
         let refresh_fn: Rc<dyn Fn()> = {
             let ctrl = controller;
             let act_box = actions_box;
             let hdr_title = header_title;
             let stk = stack;
+            let empty_st = empty_status;
             let vbox = content_vbox;
             let nav_page = page.clone();
+            let lang_cell = last_lang;
 
             Rc::new(move || {
+                let cur_lang = i18n::current_language();
+                if cur_lang != lang_cell.get() {
+                    lang_cell.set(cur_lang);
+                    empty_st.set_title(tr("Select a Notification", "选择一条通知"));
+                    empty_st.set_description(Some(tr(
+                        "Pick a notification from the list to inspect checks, reviews, metadata, and actions",
+                        "从左侧列表中选择通知，即可查看 CI 检查、评审状态、属性详情并执行操作",
+                    )));
+                }
+
                 clear_box(&act_box);
                 clear_box(&vbox);
 
@@ -661,6 +676,7 @@ fn build_checks_group(checks: forgecue::CheckSummary) -> adw::PreferencesGroup {
     let row = adw::ActionRow::builder()
         .title(i18n::check_status_label(checks.status))
         .subtitle(&subtitle)
+        .use_markup(false)
         .build();
 
     let icon = gtk4::Image::from_icon_name(icon_name);
@@ -720,6 +736,7 @@ fn build_reviews_group(
     if reviewers.is_empty() {
         let empty_row = adw::ActionRow::builder()
             .title(tr("No individual reviews yet", "暂无评审人记录"))
+            .use_markup(false)
             .build();
         empty_row.add_css_class("dimmed");
         group.add(&empty_row);
@@ -747,6 +764,7 @@ fn build_reviewer_row(reviewer: &forgecue::PullRequestReviewer) -> adw::ActionRo
     let row = adw::ActionRow::builder()
         .title(&reviewer.user)
         .subtitle(&subtitle)
+        .use_markup(false)
         .build();
     let avatar = adw::Avatar::new(28, Some(&reviewer.user), true);
     row.add_prefix(&avatar);
@@ -868,6 +886,7 @@ fn build_extra_detail_rows(notif: &Notification) -> Vec<adw::ActionRow> {
                 tr("completed", "已完成"),
                 sub.percent_completed
             ))
+            .use_markup(false)
             .build();
         row.add_css_class("property");
 
@@ -902,6 +921,7 @@ fn build_extra_detail_rows(notif: &Notification) -> Vec<adw::ActionRow> {
             .title(tr("Linked Issues", "关联议题"))
             .subtitle(joined.join(", "))
             .subtitle_selectable(true)
+            .use_markup(false)
             .build();
         row.add_css_class("property");
         row.add_css_class("monospace");

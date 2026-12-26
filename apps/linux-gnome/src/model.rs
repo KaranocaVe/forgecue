@@ -1,24 +1,37 @@
 //! Virtualized list row model backing `gtk4::ListView` without requiring `unsafe` GObject macros.
 
-use forgecue::{AccountId, ContainerKind, ForgeKind, GroupBy, Notification, NotificationGroup};
+use forgecue::{AccountId, ContainerKind, ForgeKind, Notification, NotificationGroup};
 
 /// Payload for a flattened group header row.
 #[derive(Debug, Clone)]
 pub struct GroupHeaderData {
     pub key: String,
     pub title: String,
-    pub account_id: Option<AccountId>,
     pub forge: Option<ForgeKind>,
     pub container_kind: Option<ContainerKind>,
     pub unread_count: usize,
     pub total_count: usize,
     pub is_first: bool,
-    /// Repository full name when `group_by == GroupBy::Repository` for bulk group actions.
-    pub repo_full_name: Option<String>,
-    /// Unread notification IDs grouped by account for non-repository bulk group actions.
+    /// Visible unread notification IDs in this group, bucketed by account.
     pub unread_by_account: Vec<(AccountId, Vec<String>)>,
-    /// All notification IDs in this group grouped by account for group Done actions.
+    /// All visible notification IDs in this group, bucketed by account.
     pub all_by_account: Vec<(AccountId, Vec<String>)>,
+}
+
+/// Filter visible per-account notification batches to only accounts whose `DoneSemantics`
+/// allow safe non-destructive batch Done actions (excluding e.g. Gotify `DeleteRemote`).
+pub fn filter_safe_done_batches<F>(
+    all_by_account: &[(AccountId, Vec<String>)],
+    mut is_safe_for_auto_done: F,
+) -> Vec<(AccountId, Vec<String>)>
+where
+    F: FnMut(&AccountId) -> bool,
+{
+    all_by_account
+        .iter()
+        .filter(|(aid, ids)| !ids.is_empty() && is_safe_for_auto_done(aid))
+        .cloned()
+        .collect()
 }
 
 /// A single flattened row inside the inbox `gtk4::ListView` (`GroupHeader` or `Notification`).
@@ -50,24 +63,16 @@ pub fn flatten_groups(groups: Vec<NotificationGroup>) -> Vec<InboxRow> {
             }
         }
 
-        let repo_full_name = if group.group_by == GroupBy::Repository {
-            Some(group.title.clone())
-        } else {
-            None
-        };
-
         let total_count = group.notifications.len();
         let container_kind = group.notifications.first().map(|n| n.repository.kind);
         rows.push(InboxRow::GroupHeader(Box::new(GroupHeaderData {
             key: group.key,
             title: group.title,
-            account_id: group.account_id,
             forge: group.forge,
             container_kind,
             unread_count: group.unread_count,
             total_count,
             is_first: idx == 0,
-            repo_full_name,
             unread_by_account: unread_map.into_iter().collect(),
             all_by_account: all_map.into_iter().collect(),
         })));
@@ -120,5 +125,41 @@ mod tests {
         };
         assert!(flatten_groups(Vec::new()).is_empty());
         assert_eq!(n.composite_key(), format!("{}:101", aid.as_str()));
+    }
+
+    #[test]
+    fn filter_safe_done_batches_excludes_unsafe_and_empty_accounts() {
+        let gh = AccountId::generate(
+            &ForgeKind::GitHub,
+            "github.com",
+            "1",
+            AuthMethod::PersonalAccessToken,
+        );
+        let gotify = AccountId::generate(
+            &ForgeKind::Gotify,
+            "gotify.example.com",
+            "2",
+            AuthMethod::PersonalAccessToken,
+        );
+        let empty = AccountId::generate(
+            &ForgeKind::GitLab,
+            "gitlab.com",
+            "3",
+            AuthMethod::PersonalAccessToken,
+        );
+
+        let batches = vec![
+            (gh.clone(), vec!["1".to_string(), "2".to_string()]),
+            (gotify.clone(), vec!["9".to_string()]),
+            (empty, Vec::new()),
+        ];
+
+        let safe = filter_safe_done_batches(&batches, |aid| aid != &gotify);
+        assert_eq!(safe.len(), 1);
+        assert_eq!(safe[0].0, gh);
+        assert_eq!(safe[0].1, vec!["1".to_string(), "2".to_string()]);
+
+        let none_safe = filter_safe_done_batches(&batches, |_| false);
+        assert!(none_safe.is_empty());
     }
 }

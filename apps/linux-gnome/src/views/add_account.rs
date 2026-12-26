@@ -106,6 +106,7 @@ fn build_provider_picker_page(
             let row = adw::ActionRow::builder()
                 .title(&desc.display_name)
                 .subtitle(&auth_hint)
+                .use_markup(false)
                 .activatable(true)
                 .build();
 
@@ -236,14 +237,12 @@ fn build_auth_page(
     root_box.set_margin_start(18);
     root_box.set_margin_end(18);
 
-    // Active cancellation token for in-flight auth / Device Flow polling.
+    // Active cancellation token for in-flight auth / Device Flow / CLI discovery.
     let active_cancel: Rc<RefCell<Option<CancellationToken>>> = Rc::new(RefCell::new(None));
     {
         let cancel_ref = Rc::clone(&active_cancel);
         dialog.connect_closed(move |_| {
-            if let Some(tok) = cancel_ref.borrow_mut().take() {
-                tok.cancel();
-            }
+            cancel_active_token(&cancel_ref);
         });
     }
 
@@ -321,7 +320,9 @@ fn build_auth_page(
         {
             let stk = mode_stack.clone();
             let err = status_lbl.clone();
+            let cancel_ref = Rc::clone(&active_cancel);
             toggle_group.connect_active_name_notify(move |tg| {
+                cancel_active_token(&cancel_ref);
                 if let Some(name) = tg.active_name() {
                     err.set_visible(false);
                     stk.set_visible_child_name(name.as_str());
@@ -347,11 +348,18 @@ fn build_auth_page(
         .build();
     toolbar.set_content(Some(&scrolled));
 
-    adw::NavigationPage::builder()
+    let page = adw::NavigationPage::builder()
         .title(&desc.display_name)
         .tag(&desc.id)
         .child(&toolbar)
-        .build()
+        .build();
+    {
+        let cancel_ref = active_cancel;
+        page.connect_hidden(move |_| {
+            cancel_active_token(&cancel_ref);
+        });
+    }
+    page
 }
 
 fn build_token_or_public_form(
@@ -393,13 +401,12 @@ fn build_token_or_public_form(
                 tr("Hostname / Instance URL", "主机名 / 实例地址")
             },
         )
-        .text(
-            desc.default_hostname
-                .as_deref()
-                .unwrap_or(&desc.hostname_placeholder),
-        )
+        .text(initial_host_text(&desc))
         .editable(desc.hostname_editable)
         .build();
+    if let Some(example) = host_example_hint(&desc) {
+        host_row.set_tooltip_text(Some(example));
+    }
     group.add(&host_row);
 
     let show_username = matches!(
@@ -430,6 +437,17 @@ fn build_token_or_public_form(
     group.add(&token_row);
 
     vbox.append(&group);
+
+    if let Some(example) = host_example_hint(&desc) {
+        let hint_lbl = gtk4::Label::new(Some(&format!("{}: {example}", tr("Example", "示例"))));
+        hint_lbl.add_css_class("caption");
+        hint_lbl.add_css_class("dimmed");
+        hint_lbl.set_xalign(0.0);
+        hint_lbl.set_margin_start(4);
+        hint_lbl.set_wrap(true);
+        hint_lbl.set_selectable(true);
+        vbox.append(&hint_lbl);
+    }
 
     let submit_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
     submit_row.set_halign(gtk4::Align::Center);
@@ -495,8 +513,8 @@ fn build_token_or_public_form(
             btn.set_sensitive(false);
             sp.set_visible(true);
 
-            let cancel = CancellationToken::new();
-            *cancel_ref.borrow_mut() = Some(cancel.clone());
+            let cancel = replace_active_token(&cancel_ref);
+            let cancel_check = cancel.clone();
 
             let engine = ctrl.engine().clone();
             let forge = desc_c.forge.clone();
@@ -549,7 +567,9 @@ fn build_token_or_public_form(
                             ));
                         }
                         Err(err) => {
-                            set_error(&st2, err.message());
+                            if !cancel_check.is_cancelled() {
+                                set_error(&st2, err.message());
+                            }
                         }
                     }
                 },
@@ -697,9 +717,7 @@ fn build_device_flow_form(
         let card = code_card.clone();
         let sbtn = start_btn.clone();
         cancel_btn.connect_clicked(move |_| {
-            if let Some(tok) = cancel_ref.borrow_mut().take() {
-                tok.cancel();
-            }
+            cancel_active_token(&cancel_ref);
             card.set_visible(false);
             sbtn.set_sensitive(true);
         });
@@ -735,8 +753,8 @@ fn build_device_flow_form(
 
             st_lbl.set_visible(false);
             btn.set_sensitive(false);
-            let cancel = CancellationToken::new();
-            *cancel_ref.borrow_mut() = Some(cancel.clone());
+            let cancel = replace_active_token(&cancel_ref);
+            let cancel_start = cancel.clone();
 
             let engine = ctrl.engine().clone();
             let c2 = ctrl.clone();
@@ -758,6 +776,10 @@ fn build_device_flow_form(
                 },
                 move |res| match res {
                     Ok((mut session, cancel)) => {
+                        if cancel.is_cancelled() {
+                            b2.set_sensitive(true);
+                            return;
+                        }
                         *code2.borrow_mut() = session.user_code.clone();
                         *uri2.borrow_mut() = session.verification_uri.to_string();
                         clbl2.set_text(&session.user_code);
@@ -769,6 +791,7 @@ fn build_device_flow_form(
                         let b3 = b2.clone();
                         let st3 = st2.clone();
                         let card3 = card2.clone();
+                        let cancel_poll_check = cancel.clone();
 
                         runtime::run_on_tokio_then_glib(
                             async move {
@@ -819,14 +842,20 @@ fn build_device_flow_form(
                                             acct.display_handle()
                                         ));
                                     }
-                                    Err(msg) => set_error(&st3, &msg),
+                                    Err(msg) => {
+                                        if !cancel_poll_check.is_cancelled() {
+                                            set_error(&st3, &msg);
+                                        }
+                                    }
                                 }
                             },
                         );
                     }
                     Err(err) => {
                         b2.set_sensitive(true);
-                        set_error(&st2, err.message());
+                        if !cancel_start.is_cancelled() {
+                            set_error(&st2, err.message());
+                        }
                     }
                 },
             );
@@ -894,8 +923,8 @@ fn build_gh_cli_form(
             st_lbl.set_visible(false);
             btn.set_sensitive(false);
 
-            let cancel = CancellationToken::new();
-            *cancel_ref.borrow_mut() = Some(cancel.clone());
+            let cancel = replace_active_token(&cancel_ref);
+            let cancel_discover = cancel.clone();
 
             let engine = ctrl.engine().clone();
             let c2 = ctrl.clone();
@@ -904,6 +933,7 @@ fn build_gh_cli_form(
             let st2 = st_lbl.clone();
             let list2 = list.clone();
             let host2 = host.clone();
+            let cancel_ref2 = Rc::clone(&cancel_ref);
 
             runtime::run_on_tokio_then_glib(
                 async move {
@@ -914,6 +944,9 @@ fn build_gh_cli_form(
                 },
                 move |res| {
                     b2.set_sensitive(true);
+                    if cancel_discover.is_cancelled() {
+                        return;
+                    }
                     while let Some(child) = list2.first_child() {
                         list2.remove(&child);
                     }
@@ -943,6 +976,7 @@ fn build_gh_cli_form(
                                 let row = adw::ActionRow::builder()
                                     .title(&label)
                                     .subtitle(sub)
+                                    .use_markup(false)
                                     .build();
                                 let icon = gtk4::Image::from_icon_name("fc-terminal-symbolic");
                                 row.add_prefix(&icon);
@@ -957,8 +991,12 @@ fn build_gh_cli_form(
                                 let st3 = st2.clone();
                                 let h3 = host2.clone();
                                 let ident = discovered.identity.clone();
+                                let cancel_ref_row = Rc::clone(&cancel_ref2);
                                 conn_btn.connect_clicked(move |cb| {
                                     cb.set_sensitive(false);
+                                    st3.set_visible(false);
+                                    let cancel = replace_active_token(&cancel_ref_row);
+                                    let cancel_connect = cancel.clone();
                                     let eng = c3.engine().clone();
                                     let c4 = c3.clone();
                                     let d4 = d3.clone();
@@ -970,12 +1008,12 @@ fn build_gh_cli_form(
                                         async move {
                                             let res = eng
                                                 .accounts()
-                                                .add_github_cli(&h4, Some(id4), None)
+                                                .add_github_cli(&h4, Some(id4), Some(&cancel))
                                                 .await;
                                             if let Ok(ref acct) = res {
                                                 let _ = eng
                                                     .notifications()
-                                                    .refresh_account(&acct.id, true, None)
+                                                    .refresh_account(&acct.id, true, Some(&cancel))
                                                     .await;
                                             }
                                             res
@@ -992,7 +1030,11 @@ fn build_gh_cli_form(
                                                         acct.display_handle()
                                                     ));
                                                 }
-                                                Err(e) => set_error(&st4, e.message()),
+                                                Err(e) => {
+                                                    if !cancel_connect.is_cancelled() {
+                                                        set_error(&st4, e.message());
+                                                    }
+                                                }
                                             }
                                         },
                                     );
@@ -1014,8 +1056,86 @@ fn build_gh_cli_form(
     vbox
 }
 
+/// Only pre-fill the host input when the provider has a real default cloud hostname;
+/// self-hosted / URL-based providers start blank so Connect never submits an example URL.
+fn initial_host_text(desc: &ProviderDescriptor) -> &str {
+    desc.default_hostname.as_deref().unwrap_or("")
+}
+
+/// Return an example URL/hostname hint for providers without a fixed default hostname.
+fn host_example_hint(desc: &ProviderDescriptor) -> Option<&str> {
+    if desc.default_hostname.is_some() {
+        return None;
+    }
+    let placeholder = desc.hostname_placeholder.trim();
+    (!placeholder.is_empty()).then_some(placeholder)
+}
+
+fn cancel_active_token(slot: &RefCell<Option<CancellationToken>>) {
+    let prev = slot.borrow_mut().take();
+    if let Some(tok) = prev {
+        tok.cancel();
+    }
+}
+
+fn replace_active_token(slot: &RefCell<Option<CancellationToken>>) -> CancellationToken {
+    cancel_active_token(slot);
+    let next = CancellationToken::new();
+    *slot.borrow_mut() = Some(next.clone());
+    next
+}
+
 fn set_error(label: &gtk4::Label, message: &str) {
     label.set_text(message);
     label.add_css_class("fc-icon-error");
     label.set_visible(true);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forgecue::ForgeKind;
+
+    #[test]
+    fn host_prefill_only_populates_providers_with_real_default_hostname() {
+        let gh = ForgeKind::GitHub.descriptor();
+        assert_eq!(initial_host_text(&gh), "github.com");
+        assert_eq!(host_example_hint(&gh), None);
+
+        for self_hosted in [
+            ForgeKind::Gitea,
+            ForgeKind::BitbucketDataCenter,
+            ForgeKind::Gerrit,
+            ForgeKind::Discourse,
+            ForgeKind::Gotify,
+            ForgeKind::Ntfy,
+            ForgeKind::Feed,
+        ] {
+            let desc = self_hosted.descriptor();
+            assert_eq!(
+                initial_host_text(&desc),
+                "",
+                "{self_hosted:?} must not prefill placeholder URL"
+            );
+            assert!(
+                host_example_hint(&desc).is_some(),
+                "{self_hosted:?} should display example hint"
+            );
+        }
+    }
+
+    #[test]
+    fn replace_active_token_cancels_previous_in_flight_token() {
+        let slot: RefCell<Option<CancellationToken>> = RefCell::new(None);
+        let t1 = replace_active_token(&slot);
+        assert!(!t1.is_cancelled());
+
+        let t2 = replace_active_token(&slot);
+        assert!(t1.is_cancelled(), "previous token must be cancelled");
+        assert!(!t2.is_cancelled());
+
+        cancel_active_token(&slot);
+        assert!(t2.is_cancelled());
+        assert!(slot.borrow().is_none());
+    }
 }

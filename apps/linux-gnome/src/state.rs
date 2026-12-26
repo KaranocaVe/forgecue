@@ -7,9 +7,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use forgecue::{
-    AccountId, ContainerSummary, Engine, EngineStateSnapshot, EventStreamItem, FilterFacetCounts,
-    FilterSet, ForgeCapabilities, GroupBy, InboxCategory, Notification, NotificationGroup,
-    NotificationQuery, SortOrder, StateEvent, SyncProgress, UrlResolveIntent,
+    Account, AccountId, ContainerSummary, Engine, EngineStateSnapshot, EventStreamItem,
+    FilterFacetCounts, FilterSet, ForgeCapabilities, ForgeCueConfig, ForgeCueError, GroupBy,
+    InboxCategory, Notification, NotificationGroup, NotificationQuery, SortOrder, StateEvent,
+    SyncProgress, UrlResolveIntent,
 };
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -20,6 +21,47 @@ use crate::i18n::{self, tr};
 use crate::platform;
 use crate::runtime;
 use crate::style;
+
+/// Build an `adw::Toast` with Pango markup disabled so raw strings containing `&`, `<`, or `>`
+/// render literally without Pango markup warnings or injection.
+pub fn plain_toast(message: &str) -> adw::Toast {
+    let toast = adw::Toast::new(message);
+    toast.set_use_markup(false);
+    toast
+}
+
+/// Reconcile active sidebar navigation against the current enrolled accounts.
+/// Falls back to `NavSelection::SmartView(InboxCategory::All)` whenever the referenced account
+/// no longer exists.
+pub fn reconcile_nav(nav: &NavSelection, accounts: &[Account]) -> NavSelection {
+    match nav {
+        NavSelection::SmartView(_) => nav.clone(),
+        NavSelection::Account(aid)
+        | NavSelection::Container {
+            account_id: aid, ..
+        } => {
+            if accounts.iter().any(|a| &a.id == aid) {
+                nav.clone()
+            } else {
+                NavSelection::SmartView(InboxCategory::All)
+            }
+        }
+    }
+}
+
+/// Reconcile the selected notification composite key against currently visible filtered items.
+/// Clears selection when the selected item is no longer visible.
+pub fn reconcile_selected_key(
+    selected_key: Option<&str>,
+    visible_keys: &[String],
+) -> Option<String> {
+    let key = selected_key?;
+    if visible_keys.iter().any(|k| k == key) {
+        Some(key.to_string())
+    } else {
+        None
+    }
+}
 
 /// Active left-sidebar navigation target.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,7 +98,7 @@ impl Default for UiState {
             nav: NavSelection::SmartView(InboxCategory::All),
             search_query: String::new(),
             sort_order: SortOrder::Stabilized,
-            show_read: true,
+            show_read: false,
             selected_key: None,
             detail_requested: false,
         }
@@ -90,13 +132,17 @@ impl AppController {
         style::apply_theme(cfg.ui.theme);
 
         let snapshot = engine.snapshot();
+        let initial_ui = UiState {
+            show_read: cfg.settings.fetch_read_notifications,
+            ..UiState::default()
+        };
         Self {
             inner: Rc::new(Inner {
                 engine,
                 app,
                 demo_mode,
                 toast_overlay: RefCell::new(None),
-                ui: RefCell::new(UiState::default()),
+                ui: RefCell::new(initial_ui),
                 snapshot: RefCell::new(snapshot),
                 progress: RefCell::new(SyncProgress::default()),
                 listeners: RefCell::new(Vec::new()),
@@ -121,8 +167,9 @@ impl AppController {
     }
 
     pub fn show_toast(&self, message: &str) {
-        if let Some(overlay) = self.inner.toast_overlay.borrow().as_ref() {
-            let toast = adw::Toast::new(message);
+        let overlay = self.inner.toast_overlay.borrow().clone();
+        if let Some(overlay) = overlay {
+            let toast = plain_toast(message);
             toast.set_timeout(3);
             overlay.add_toast(toast);
         }
@@ -133,10 +180,47 @@ impl AppController {
         self.inner.listeners.borrow_mut().push(Rc::new(callback));
     }
 
+    /// Drop all subscribed window listeners (used before re-creating the window on re-activation
+    /// or during application shutdown).
+    pub fn clear_listeners(&self) {
+        self.inner.listeners.borrow_mut().clear();
+    }
+
+    /// Reconcile `ui.nav` and `ui.selected_key` against the latest snapshot and visible items.
+    pub fn reconcile_ui_state(&self) {
+        let accounts = self.inner.snapshot.borrow().accounts.clone();
+        {
+            let mut ui = self.inner.ui.borrow_mut();
+            let next_nav = reconcile_nav(&ui.nav, &accounts);
+            if next_nav != ui.nav {
+                ui.nav = next_nav;
+                ui.detail_requested = false;
+            }
+        }
+
+        let has_selection = self.inner.ui.borrow().selected_key.is_some();
+        if has_selection {
+            let visible_keys: Vec<String> = self
+                .query_groups()
+                .into_iter()
+                .flat_map(|g| g.notifications.into_iter().map(|n| n.composite_key()))
+                .collect();
+            let mut ui = self.inner.ui.borrow_mut();
+            let next_key = reconcile_selected_key(ui.selected_key.as_deref(), &visible_keys);
+            if next_key != ui.selected_key {
+                ui.selected_key = next_key;
+                if ui.selected_key.is_none() {
+                    ui.detail_requested = false;
+                }
+            }
+        }
+    }
+
     /// Notify all subscribed UI components to re-render from current state.
     pub fn notify_listeners(&self) {
         let snapshot = self.inner.engine.snapshot();
         *self.inner.snapshot.borrow_mut() = snapshot;
+        self.reconcile_ui_state();
         let listeners: Vec<Listener> = self.inner.listeners.borrow().clone();
         for cb in listeners {
             cb();
@@ -189,13 +273,58 @@ impl AppController {
         self.notify_listeners();
     }
 
-    pub fn set_show_read(&self, show_read: bool) {
+    pub fn set_show_read(&self, show_read: bool) -> Result<(), ForgeCueError> {
+        let cfg = self.inner.engine.config().get();
+        let current_ui_show_read = self.inner.ui.borrow().show_read;
+        if cfg.settings.fetch_read_notifications == show_read && current_ui_show_read == show_read {
+            return Ok(());
+        }
+        self.inner
+            .engine
+            .config()
+            .modify(|c| c.settings.fetch_read_notifications = show_read)?;
         {
             let mut ui = self.inner.ui.borrow_mut();
-            if ui.show_read == show_read {
-                return;
-            }
             ui.show_read = show_read;
+        }
+        self.notify_listeners();
+        Ok(())
+    }
+
+    /// Synchronize ephemeral UI fields driven by `ForgeCueConfig` after config reload/reset.
+    pub fn sync_ui_from_config(&self, cfg: &ForgeCueConfig) {
+        self.inner.ui.borrow_mut().show_read = cfg.settings.fetch_read_notifications;
+    }
+
+    /// Reset UI view state (navigation, search, selection, sort, and read visibility) to defaults.
+    pub fn reset_ui_state(&self) {
+        let cfg = self.inner.engine.config().get();
+        {
+            let mut ui = self.inner.ui.borrow_mut();
+            *ui = UiState {
+                show_read: cfg.settings.fetch_read_notifications,
+                ..UiState::default()
+            };
+        }
+        self.notify_listeners();
+    }
+
+    /// Focus a notification invoked from an external surface (e.g., GNOME desktop notification).
+    /// Resets view/search filters to `All` only if the notification is not currently visible.
+    pub fn focus_notification_by_key(&self, composite_key: String) {
+        let visible_now = self.query_groups().into_iter().any(|g| {
+            g.notifications
+                .iter()
+                .any(|n| n.composite_key() == composite_key)
+        });
+        {
+            let mut ui = self.inner.ui.borrow_mut();
+            if !visible_now {
+                ui.nav = NavSelection::SmartView(InboxCategory::All);
+                ui.search_query.clear();
+            }
+            ui.selected_key = Some(composite_key);
+            ui.detail_requested = true;
         }
         self.notify_listeners();
     }
@@ -305,8 +434,8 @@ impl AppController {
 
     /// Active header title for the currently selected sidebar item.
     pub fn active_view_title(&self) -> String {
-        let ui = self.inner.ui.borrow();
-        match &ui.nav {
+        let nav = self.inner.ui.borrow().nav.clone();
+        match &nav {
             NavSelection::SmartView(cat) => i18n::smart_view_label(*cat).to_string(),
             NavSelection::Account(aid) => self
                 .inner
@@ -387,6 +516,7 @@ impl AppController {
                                 if !ctrl_ev.is_demo_mode() {
                                     style::apply_theme(cfg.ui.theme);
                                 }
+                                ctrl_ev.sync_ui_from_config(&cfg);
                             }
                             StateEvent::ActionFailed { failure, .. } => {
                                 ctrl_ev.show_toast(&failure.error.message);
@@ -589,32 +719,6 @@ impl AppController {
         );
     }
 
-    pub fn mark_repository(&self, account_id: AccountId, repo_full_name: String, as_done: bool) {
-        let engine = self.inner.engine.clone();
-        let ctrl = self.clone();
-        runtime::run_on_tokio_then_glib(
-            async move {
-                engine
-                    .notifications()
-                    .mark_repository(&account_id, &repo_full_name, as_done, None)
-                    .await
-            },
-            move |res| match res {
-                Ok(report) => {
-                    ctrl.notify_listeners();
-                    if let Some((_, first_err)) = report.failed.first() {
-                        ctrl.show_toast(&first_err.message);
-                    } else if as_done {
-                        ctrl.show_toast(tr("Group marked as done", "分组已标为完成"));
-                    } else {
-                        ctrl.show_toast(tr("Group marked as read", "分组已标为已读"));
-                    }
-                }
-                Err(err) => ctrl.show_toast(err.message()),
-            },
-        );
-    }
-
     pub fn mark_batch(&self, batches: Vec<(AccountId, Vec<String>)>, as_done: bool) {
         if batches.is_empty() {
             return;
@@ -698,5 +802,95 @@ impl AppController {
             }
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forgecue::{AuthMethod, AuthenticatedUser, ForgeKind, PlatformKind};
+
+    fn make_account(forge: ForgeKind, host: &str, user_id: &str) -> Account {
+        let id = AccountId::generate(&forge, host, user_id, AuthMethod::PersonalAccessToken);
+        Account {
+            id,
+            forge,
+            method: AuthMethod::PersonalAccessToken,
+            platform: PlatformKind::GitHubCloud,
+            hostname: host.to_string(),
+            version: None,
+            client_id: None,
+            username: None,
+            cli_identity: None,
+            user: AuthenticatedUser {
+                id: user_id.to_string(),
+                login: format!("user-{user_id}"),
+                name: None,
+                avatar_url: None,
+            },
+            scopes: Vec::new(),
+            credential_generation: 1,
+            position: 0,
+            created_at: chrono::Utc::now(),
+            last_refreshed_at: None,
+            delivery_policy: None,
+        }
+    }
+
+    #[test]
+    fn reconcile_nav_falls_back_to_all_when_account_removed() {
+        let a1 = make_account(ForgeKind::GitHub, "github.com", "1");
+        let a2 = make_account(ForgeKind::GitLab, "gitlab.com", "2");
+        let accounts = vec![a1.clone()];
+
+        assert_eq!(
+            reconcile_nav(&NavSelection::SmartView(InboxCategory::Reviews), &accounts),
+            NavSelection::SmartView(InboxCategory::Reviews)
+        );
+        assert_eq!(
+            reconcile_nav(&NavSelection::Account(a1.id.clone()), &accounts),
+            NavSelection::Account(a1.id.clone())
+        );
+        assert_eq!(
+            reconcile_nav(
+                &NavSelection::Container {
+                    account_id: a1.id.clone(),
+                    full_name: "org/repo".to_string(),
+                },
+                &accounts
+            ),
+            NavSelection::Container {
+                account_id: a1.id,
+                full_name: "org/repo".to_string(),
+            }
+        );
+
+        // Removed account and its container must fall back to All.
+        assert_eq!(
+            reconcile_nav(&NavSelection::Account(a2.id.clone()), &accounts),
+            NavSelection::SmartView(InboxCategory::All)
+        );
+        assert_eq!(
+            reconcile_nav(
+                &NavSelection::Container {
+                    account_id: a2.id,
+                    full_name: "org/removed".to_string(),
+                },
+                &accounts
+            ),
+            NavSelection::SmartView(InboxCategory::All)
+        );
+    }
+
+    #[test]
+    fn reconcile_selected_key_clears_stale_and_preserves_visible() {
+        let visible = vec!["acc:1".to_string(), "acc:2".to_string()];
+        assert_eq!(
+            reconcile_selected_key(Some("acc:2"), &visible),
+            Some("acc:2".to_string())
+        );
+        assert_eq!(reconcile_selected_key(Some("acc:999"), &visible), None);
+        assert_eq!(reconcile_selected_key(None, &visible), None);
+        assert_eq!(reconcile_selected_key(Some("acc:1"), &[]), None);
     }
 }

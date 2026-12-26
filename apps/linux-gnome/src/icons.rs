@@ -7,7 +7,8 @@
 //! Linux desktops while inheriting Light/Dark/High-Contrast foreground recoloring natively.
 
 use std::fs;
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
 
 use forgecue::{ForgeKind, InboxCategory, SourceCategory, SubjectState, SubjectType};
 use gtk4::gdk;
@@ -284,31 +285,32 @@ const SYMBOLIC_ICONS: &[(&str, &str)] = &[
     ),
 ];
 
-/// RAII guard owning the ephemeral runtime icon theme directory so temporary files are always cleaned up on exit.
+/// RAII guard owning the ephemeral `0700` runtime icon theme directory so temporary files are
+/// always cleaned up on exit.
 pub struct IconThemeGuard {
-    root_dir: Option<PathBuf>,
+    _temp_dir: Option<tempfile::TempDir>,
 }
 
-impl Drop for IconThemeGuard {
-    fn drop(&mut self) {
-        if let Some(dir) = self.root_dir.take() {
-            let _ = fs::remove_dir_all(dir);
-        }
-    }
-}
-
-/// Materialize all bundled symbolic SVGs and the app logo into a runtime `hicolor` theme tree
-/// and register it with GTK 4's `IconTheme` for the active display.
-pub fn install_icon_theme() -> IconThemeGuard {
-    let dir = std::env::temp_dir().join(format!("forgecue-gnome-icons-{}", std::process::id()));
-    let actions_dir = dir.join("hicolor/scalable/actions");
-    let apps_dir = dir.join("hicolor/scalable/apps");
-
-    if let Err(err) = fs::create_dir_all(&actions_dir).and_then(|()| fs::create_dir_all(&apps_dir))
+/// Create a private (`0700` on Unix) runtime icon theme directory, preferring `XDG_RUNTIME_DIR`
+/// when available and falling back to a secure `tempfile::TempDir`.
+fn create_secure_icon_dir(xdg_runtime_dir: Option<&Path>) -> io::Result<tempfile::TempDir> {
+    if let Some(base) = xdg_runtime_dir.filter(|p| !p.as_os_str().is_empty() && p.is_dir())
+        && let Ok(dir) = tempfile::Builder::new()
+            .prefix("forgecue-gnome-icons-")
+            .tempdir_in(base)
     {
-        warn!(error = %err, "failed to create runtime icon theme directory");
-        return IconThemeGuard { root_dir: None };
+        return Ok(dir);
     }
+    tempfile::Builder::new()
+        .prefix("forgecue-gnome-icons-")
+        .tempdir()
+}
+
+fn materialize_icon_theme(root: &Path) -> io::Result<()> {
+    let actions_dir = root.join("hicolor/scalable/actions");
+    let apps_dir = root.join("hicolor/scalable/apps");
+    fs::create_dir_all(&actions_dir)?;
+    fs::create_dir_all(&apps_dir)?;
 
     for &(name, svg) in SYMBOLIC_ICONS {
         let path = actions_dir.join(format!("{name}.svg"));
@@ -322,13 +324,33 @@ pub fn install_icon_theme() -> IconThemeGuard {
         warn!(error = %err, "failed to write bundled app icon");
     }
 
+    Ok(())
+}
+
+/// Materialize all bundled symbolic SVGs and the app logo into a runtime `hicolor` theme tree
+/// and register it with GTK 4's `IconTheme` for the active display.
+pub fn install_icon_theme() -> IconThemeGuard {
+    let xdg = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+    let temp_dir = match create_secure_icon_dir(xdg.as_deref()) {
+        Ok(dir) => dir,
+        Err(err) => {
+            warn!(error = %err, "failed to create secure runtime icon theme directory");
+            return IconThemeGuard { _temp_dir: None };
+        }
+    };
+
+    if let Err(err) = materialize_icon_theme(temp_dir.path()) {
+        warn!(error = %err, "failed to populate runtime icon theme directory");
+        return IconThemeGuard { _temp_dir: None };
+    }
+
     if let Some(display) = gdk::Display::default() {
         let theme = gtk4::IconTheme::for_display(&display);
-        theme.add_search_path(&dir);
+        theme.add_search_path(temp_dir.path());
     }
 
     IconThemeGuard {
-        root_dir: Some(dir),
+        _temp_dir: Some(temp_dir),
     }
 }
 
@@ -455,5 +477,57 @@ mod tests {
             );
         }
         assert_eq!(seen.len(), 15);
+    }
+
+    #[test]
+    fn secure_icon_dir_prefers_xdg_runtime_and_cleans_up_on_drop() {
+        let fake_xdg = tempfile::tempdir().expect("fake xdg runtime dir");
+        let created =
+            create_secure_icon_dir(Some(fake_xdg.path())).expect("icon dir inside xdg runtime");
+        assert!(created.path().starts_with(fake_xdg.path()));
+        materialize_icon_theme(created.path()).expect("materialize svgs");
+        assert!(
+            created
+                .path()
+                .join("hicolor/scalable/apps/io.forgecue.Gnome.svg")
+                .is_file()
+        );
+        assert!(
+            created
+                .path()
+                .join("hicolor/scalable/actions/fc-inbox-symbolic.svg")
+                .is_file()
+        );
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(created.path())
+                .expect("metadata")
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o700, "runtime icon dir must be private 0700");
+        }
+
+        let created_path = created.path().to_path_buf();
+        drop(created);
+        assert!(
+            !created_path.exists(),
+            "icon dir must be cleaned up when IconThemeGuard drops"
+        );
+
+        // Fallback when XDG_RUNTIME_DIR is unset or invalid must also succeed with 0700.
+        let fallback = create_secure_icon_dir(None).expect("fallback tempdir");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(fallback.path())
+                .expect("metadata")
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o700, "fallback icon dir must be private 0700");
+        }
     }
 }

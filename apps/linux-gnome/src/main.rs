@@ -99,6 +99,16 @@ fn main() -> glib::ExitCode {
                 return;
             }
 
+            // Re-activation after window close: reuse the existing Engine & controller instead of
+            // spawning duplicate engines, event bridges, or D-Bus monitors.
+            let existing_ctrl = ctrl_slot.borrow().clone();
+            if let Some(controller) = existing_ctrl {
+                controller.clear_listeners();
+                let main_win = ForgeCueWindow::build(controller, 1240, 800);
+                main_win.window.present();
+                return;
+            }
+
             let engine = match Engine::builder().config(EngineConfig::default()).build() {
                 Ok(e) => e,
                 Err(err) => {
@@ -143,12 +153,18 @@ fn main() -> glib::ExitCode {
         });
     }
 
-    // Shutdown: gracefully stop ForgeCue Engine and drop runtime icon theme guard.
+    // Shutdown: gracefully stop ForgeCue Engine, release controller, and drop runtime icon theme guard.
     {
         let engine_slot = Rc::clone(&active_engine);
+        let ctrl_slot = Rc::clone(&active_controller);
         let guard_slot = Rc::clone(&icon_guard);
         app.connect_shutdown(move |_| {
-            if let Some(engine) = engine_slot.borrow_mut().take() {
+            let maybe_ctrl = ctrl_slot.borrow_mut().take();
+            if let Some(ctrl) = maybe_ctrl {
+                ctrl.clear_listeners();
+            }
+            let maybe_engine = engine_slot.borrow_mut().take();
+            if let Some(engine) = maybe_engine {
                 let _ = runtime::runtime().block_on(engine.shutdown());
             }
             let _ = guard_slot.borrow_mut().take();
@@ -198,7 +214,7 @@ fn wire_desktop_notification_actions(app: &adw::Application, controller: AppCont
             if let Some(key) = param.and_then(|v| v.str())
                 && let Some((aid, nid)) = ctrl.find_account_and_id_by_composite_key(key)
             {
-                ctrl.select_notification(Some(key.to_string()), true);
+                ctrl.focus_notification_by_key(key.to_string());
                 ctrl.open_notification(aid, nid);
             }
             if let Some(win) = app_c.active_window() {
