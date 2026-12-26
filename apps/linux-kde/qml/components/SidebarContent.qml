@@ -28,6 +28,10 @@ Rectangle {
         ThemeCtrl.isDark ? 0.16 : 0.14
     )
 
+    readonly property color negativeFg: ThemeCtrl.isDark
+        ? Qt.lighter(Kirigami.Theme.negativeTextColor, 1.24)
+        : Kirigami.Theme.negativeTextColor
+
     QQC2.Label {
         id: smallProbe
         visible: false
@@ -237,7 +241,7 @@ Rectangle {
                                 font.weight: (isCurrent || (modelData.id === "alerts" && Core.urgentUnreadCount > 0))
                                     ? Font.DemiBold : Font.Normal
                                 color: (modelData.id === "alerts" && Core.urgentUnreadCount > 0)
-                                    ? Kirigami.Theme.negativeTextColor
+                                    ? sidebar.negativeFg
                                     : (isCurrent ? Kirigami.Theme.linkColor : Kirigami.Theme.disabledTextColor)
                             }
                         }
@@ -289,7 +293,7 @@ Rectangle {
 
                                 QQC2.Label {
                                     Layout.fillWidth: true
-                                    text: model.login || model.platform
+                                    text: model.login || I18n.localizePlatform(model.platform || "", I18n.language)
                                     textFormat: Text.PlainText
                                     elide: Text.ElideRight
                                     font.weight: isCurrent ? Font.DemiBold : Font.Normal
@@ -298,7 +302,7 @@ Rectangle {
 
                                 QQC2.Label {
                                     Layout.fillWidth: true
-                                    text: model.platform
+                                    text: I18n.localizePlatform(model.platform || "", I18n.language)
                                     textFormat: Text.PlainText
                                     font: Kirigami.Theme.smallFont
                                     elide: Text.ElideRight
@@ -312,7 +316,7 @@ Rectangle {
                                 source: "error-symbolic"
                                 implicitWidth: 14
                                 implicitHeight: 14
-                                color: Kirigami.Theme.negativeTextColor
+                                color: sidebar.negativeFg
                                 isMask: true
                             }
 

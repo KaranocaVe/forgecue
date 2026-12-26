@@ -36,6 +36,10 @@ QQC2.ItemDelegate {
         ThemeCtrl.isDark ? 0.14 : 0.12
     )
 
+    readonly property color negativeFg: ThemeCtrl.isDark
+        ? Qt.lighter(Kirigami.Theme.negativeTextColor, 1.24)
+        : Kirigami.Theme.negativeTextColor
+
     QQC2.Label {
         id: smallProbe
         visible: false
@@ -44,10 +48,14 @@ QQC2.ItemDelegate {
 
     highlighted: selected || (multiSelectMode && batchChecked)
     hoverEnabled: true
+    leftInset: 0
+    rightInset: 0
+    topInset: 0
+    bottomInset: 0
     topPadding: compactDensity ? 5 : 8
     bottomPadding: compactDensity ? 5 : 8
-    leftPadding: compactDensity ? 8 : 10
-    rightPadding: compactDensity ? 10 : 12
+    leftPadding: compactDensity ? 8 : 14
+    rightPadding: compactDensity ? 10 : 16
 
     function subjectIconName(subjectType, forge) {
         switch (subjectType) {
@@ -70,7 +78,7 @@ QQC2.ItemDelegate {
 
     function subjectIconColor(subjectType, state, urgency, unread) {
         if (urgency === "urgent" || state === "failure") {
-            return Kirigami.Theme.negativeTextColor
+            return rowDelegate.negativeFg
         }
         if (urgency === "high") {
             return Kirigami.Theme.neutralTextColor
@@ -166,8 +174,8 @@ QQC2.ItemDelegate {
                 left: parent.left
                 right: parent.right
                 bottom: parent.bottom
-                leftMargin: 40
-                rightMargin: 12
+                leftMargin: 44
+                rightMargin: 16
             }
             height: 1
             color: rowDelegate.hairlineColor
@@ -216,7 +224,10 @@ QQC2.ItemDelegate {
             onTriggered: rowDelegate.resolveClicked(model.accountId, model.id)
         }
 
-        QQC2.MenuSeparator {}
+        QQC2.MenuSeparator {
+            visible: Boolean(model.unread) || rowDelegate.hasDoneAction || Boolean(model.canResolve)
+            height: visible ? implicitHeight : 0
+        }
 
         QQC2.MenuItem {
             text: I18n.strings.openInBrowser
@@ -238,7 +249,10 @@ QQC2.ItemDelegate {
             onTriggered: rowDelegate.unsubscribeClicked(model.accountId, model.id)
         }
 
-        QQC2.MenuSeparator {}
+        QQC2.MenuSeparator {
+            visible: Boolean(model.unread) || rowDelegate.hasDoneAction || Boolean(model.canResolve)
+            height: visible ? implicitHeight : 0
+        }
 
         QQC2.MenuItem {
             text: I18n.strings.selectForBatch
@@ -340,7 +354,7 @@ QQC2.ItemDelegate {
                         if (model.actorLogin) {
                             parts.push("@" + model.actorLogin)
                         } else if (model.groupBy === "REPOSITORY" && model.accountPlatform) {
-                            parts.push(model.accountPlatform)
+                            parts.push(I18n.localizePlatform(model.accountPlatform, I18n.language))
                         }
                         const r = rowDelegate.reasonText(model.reason)
                         if (r.length > 0) {
@@ -366,7 +380,7 @@ QQC2.ItemDelegate {
                         implicitWidth: 12
                         implicitHeight: 12
                         isMask: true
-                        color: Kirigami.Theme.negativeTextColor
+                        color: rowDelegate.negativeFg
                     }
 
                     QQC2.Label {
@@ -374,7 +388,7 @@ QQC2.ItemDelegate {
                         font.family: smallProbe.font.family
                         font.pointSize: smallProbe.font.pointSize
                         font.weight: Font.DemiBold
-                        color: Kirigami.Theme.negativeTextColor
+                        color: rowDelegate.negativeFg
                     }
                 }
 
@@ -391,7 +405,7 @@ QQC2.ItemDelegate {
                         implicitHeight: 12
                         isMask: true
                         color: model.checksStatus === "failure"
-                            ? Kirigami.Theme.negativeTextColor
+                            ? rowDelegate.negativeFg
                             : (model.checksStatus === "success"
                                 ? Kirigami.Theme.positiveTextColor
                                 : Kirigami.Theme.neutralTextColor)
@@ -403,7 +417,7 @@ QQC2.ItemDelegate {
                         font.pointSize: smallProbe.font.pointSize
                         font.weight: model.checksStatus === "failure" ? Font.DemiBold : Font.Normal
                         color: model.checksStatus === "failure"
-                            ? Kirigami.Theme.negativeTextColor
+                            ? rowDelegate.negativeFg
                             : Kirigami.Theme.disabledTextColor
                     }
                 }
@@ -465,7 +479,7 @@ QQC2.ItemDelegate {
                     implicitWidth: 12
                     implicitHeight: 12
                     isMask: true
-                    color: Kirigami.Theme.negativeTextColor
+                    color: rowDelegate.negativeFg
                 }
 
                 QQC2.Label {
@@ -473,7 +487,7 @@ QQC2.ItemDelegate {
                     font.family: smallProbe.font.family
                     font.pointSize: smallProbe.font.pointSize
                     font.weight: Font.DemiBold
-                    color: Kirigami.Theme.negativeTextColor
+                    color: rowDelegate.negativeFg
                 }
             }
 
@@ -487,7 +501,7 @@ QQC2.ItemDelegate {
                     implicitWidth: 12
                     implicitHeight: 12
                     isMask: true
-                    color: Kirigami.Theme.negativeTextColor
+                    color: rowDelegate.negativeFg
                 }
 
                 QQC2.Label {
@@ -495,7 +509,7 @@ QQC2.ItemDelegate {
                     font.family: smallProbe.font.family
                     font.pointSize: smallProbe.font.pointSize
                     font.weight: Font.DemiBold
-                    color: Kirigami.Theme.negativeTextColor
+                    color: rowDelegate.negativeFg
                 }
             }
 

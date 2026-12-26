@@ -320,6 +320,17 @@ private Q_SLOTS:
 
         i18n.setLanguage(QStringLiteral("zh-Hans"));
         QCOMPARE(i18n.trKey(QStringLiteral("settings")), QStringLiteral("设置"));
+        QCOMPARE(i18n.trKey(QStringLiteral("sourceCat_issue_tracker")), QStringLiteral("问题追踪"));
+        QCOMPARE(i18n.localizePlatform(QStringLiteral("GitLab Self-Managed"), QStringLiteral("zh-Hans")),
+                 QStringLiteral("GitLab 自托管"));
+        QCOMPARE(i18n.localizePlatform(QStringLiteral("Atom / RSS Feed"), QStringLiteral("zh-Hans")),
+                 QStringLiteral("Atom / RSS 订阅源"));
+        QCOMPARE(i18n.localizeAuthMethod(QStringLiteral("pat"), QStringLiteral("Personal Access Token"), QStringLiteral("zh-Hans")),
+                 QStringLiteral("个人访问令牌"));
+        QCOMPARE(i18n.localizeGroupTitle(QStringLiteral("URGENCY"), QStringLiteral("urgency:urgent"), QStringLiteral("Urgent"), QStringLiteral("zh-Hans")),
+                 QStringLiteral("紧急"));
+        QCOMPARE(i18n.localizeGroupTitle(QStringLiteral("SOURCE_CATEGORY"), QStringLiteral("category:push_relay"), QStringLiteral("Push Relays"), QStringLiteral("zh-Hans")),
+                 QStringLiteral("推送中继"));
 
         // Locale matching parity with forgecue::Language::match_locale_tag
         QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh-Hans")}), QStringLiteral("zh-Hans"));
