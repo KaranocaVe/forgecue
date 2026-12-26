@@ -169,8 +169,8 @@ nix run github:KaranocaVe/forgecue#forgecue-gnome    # 或 #forgecue-kde / #forg
 <details>
 <summary>更多 Linux 安装方式（Arch Linux、Flatpak、单包下载与 Homebrew CLI）</summary>
 
-- **Arch Linux（基于本仓库 `PKGBUILD`）**：配合 Release 的 `SHA256SUMS.txt` 运行 `./scripts/generate-aur.sh`，再执行 `makepkg -si`（[说明](packaging/aur/README.md)）。
-- **Flatpak（基于本仓库清单）**：运行 `./scripts/generate-flatpak-sources.sh`，使用 `flatpak-builder --user --install` 构建 `packaging/flatpak/io.github.karanocave.ForgeCue.{Gnome,Kde}.yml`（[说明](packaging/flatpak/README.md)）。
+- **Arch Linux（基于本仓库 `PKGBUILD`）**：配合 Release 的 `SHA256SUMS.txt` 运行 `just generate-aur <ver> SHA256SUMS.txt dist-aur`，再执行 `makepkg -si`（[说明](packaging/aur/README.md)）。
+- **Flatpak（基于本仓库清单）**：运行 `just generate-flatpak-sources`，使用 `flatpak-builder --user --install` 构建 `packaging/flatpak/io.github.karanocave.ForgeCue.{Gnome,Kde}.yml`（[说明](packaging/flatpak/README.md)）。
 - **单包与便携归档**：每个 [GitHub Release](https://github.com/KaranocaVe/forgecue/releases) 均附带独立 `.deb`、`.rpm` 与 `.tar.gz`。
 - **Homebrew（Linux CLI）**：`brew tap karanocave/forgecue && brew install forgecue-cli`。
 

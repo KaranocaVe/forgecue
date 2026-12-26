@@ -12,6 +12,10 @@ permissions:
   id-token: write
   attestations: write
 
+concurrency:
+  group: release-please-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release-please:
     name: Manage Release PR & Tag
@@ -30,11 +34,19 @@ jobs:
 
       - name: Run Release Please
         id: release
-        uses: googleapis/release-please-action@v4
+        uses: googleapis/release-please-action@v5
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+      - name: Checkout repository for Cargo.lock sync recipe
+        if: steps.release.outputs.pr != ''
+        uses: actions/checkout@v7
+
+      - name: Setup just for Cargo.lock sync
+        if: steps.release.outputs.pr != ''
+        uses: extractions/setup-just@v4
 
       - name: Install stable Rust toolchain for Cargo.lock sync
         if: steps.release.outputs.pr != ''
@@ -45,27 +57,7 @@ jobs:
         env:
           PR_JSON: ${{ steps.release.outputs.pr }}
           GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
-        run: |
-          set -euo pipefail
-          PR_BRANCH="$(python3 -c 'import json, os; print(json.loads(os.environ["PR_JSON"]).get("headBranchName", ""))')"
-          if [[ -z "$PR_BRANCH" ]]; then
-            echo "No Release Please PR branch found; skipping Cargo.lock sync."
-            exit 0
-          fi
-          echo "Checking out Release Please PR branch: $PR_BRANCH"
-          git clone --depth=1 --branch "$PR_BRANCH" "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" pr-repo
-          cd pr-repo
-          cargo update --workspace --offline
-          cargo update --workspace --offline --manifest-path apps/linux-gnome/Cargo.toml
-          if git diff --quiet Cargo.lock apps/linux-gnome/Cargo.lock; then
-            echo "Cargo.lock files are already in sync."
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Cargo.lock apps/linux-gnome/Cargo.lock
-          git commit -m "chore(release): sync Cargo.lock files with bumped workspace version"
-          git push origin "$PR_BRANCH"
+        run: just release-sync-lockfiles
 
   build-and-publish-release:
     name: Build & Publish Multi-Platform Release Assets

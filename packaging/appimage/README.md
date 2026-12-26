@@ -1,6 +1,6 @@
 # ForgeCue Velopack Linux AppImage Packaging
 
-ForgeCue builds self-updating Linux AppImages for both native desktop frontends on `debian:trixie` (GTK 4.18+, Libadwaita 1.7+, Qt 6.8+, Kirigami 6.13+) using **Velopack** (`vpk [linux] pack`) on distinct, collision-free GitHub Release channels:
+ForgeCue builds self-updating Linux AppImages for both native desktop frontends on `debian:trixie` (GTK 4.18+, Libadwaita 1.7+, Qt 6.8+, Kirigami 6.13+) using **Velopack** (`vpk [linux] pack`) via `just` ([`just/packaging.just`](../../just/packaging.just)) on distinct, collision-free GitHub Release channels:
 
 | Frontend | Pack ID (`-u`) | Channel (`-c`) | Runtime (`-r`) | Main Executable (`-e`) |
 | --- | --- | --- | --- | --- |
@@ -10,26 +10,20 @@ ForgeCue builds self-updating Linux AppImages for both native desktop frontends 
 ## Prerequisites (Build Container)
 
 - `debian:trixie` with the GNOME or KDE runtime packages installed
-- `squashfs-tools` (`mksquashfs`), `zstd` (for Velopack delta updates), `librsvg2-bin` (`rsvg-convert`), `patchelf`
-- Velopack CLI (`vpk`) via .NET 8+ (`dotnet tool install -g vpk`)
+- `just`, `squashfs-tools` (`mksquashfs`), `zstd` (for Velopack delta updates), `librsvg2-bin` (`rsvg-convert`), `patchelf`
+- Velopack CLI (`vpk`) via .NET 10 (`dotnet tool install -g vpk`)
 
 ## Usage
 
 ```bash
 # GNOME AppImage
-./scripts/package-appimage-gnome.sh \
-  --version 0.6.0 \
-  --input stage-gnome/forgecue-gnome-0.6.0-linux-x86_64 \
-  --output dist-appimage-gnome
+just package-appimage-gnome 0.6.1 stage-gnome/forgecue-gnome-0.6.1-linux-x86_64 dist-appimage-gnome
 
 # KDE AppImage
-./scripts/package-appimage-kde.sh \
-  --version 0.6.0 \
-  --input stage-kde/forgecue-kde-0.6.0-linux-x86_64 \
-  --output dist-appimage-kde
+just package-appimage-kde 0.6.1 stage-kde/forgecue-kde-0.6.1-linux-x86_64 dist-appimage-kde
 ```
 
-Pass `--dry-run` (and optionally `--keep-appdir`) to assemble and verify the `.AppDir` structure without invoking `vpk`.
+Pass `x64 1` (dry run) or `x64 1 1` (dry run + keep `.AppDir`) to assemble and verify the `.AppDir` structure without invoking `vpk`.
 
 ## How Velopack `.AppDir` Packing Works
 

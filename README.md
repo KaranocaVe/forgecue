@@ -169,8 +169,8 @@ nix run github:KaranocaVe/forgecue#forgecue-gnome    # or #forgecue-kde / #forge
 <details>
 <summary>More Linux install options (Arch Linux, Flatpak, standalone packages &amp; Homebrew CLI)</summary>
 
-- **Arch Linux (`PKGBUILD` from this repo):** Run `./scripts/generate-aur.sh` with release `SHA256SUMS.txt` and build with `makepkg -si` ([guide](packaging/aur/README.md)).
-- **Flatpak (from this repo):** Generate offline sources with `./scripts/generate-flatpak-sources.sh` and install via `flatpak-builder --user --install` using `packaging/flatpak/io.github.karanocave.ForgeCue.{Gnome,Kde}.yml` ([guide](packaging/flatpak/README.md)).
+- **Arch Linux (`PKGBUILD` from this repo):** Run `just generate-aur <ver> SHA256SUMS.txt dist-aur` with release `SHA256SUMS.txt` and build with `makepkg -si` ([guide](packaging/aur/README.md)).
+- **Flatpak (from this repo):** Generate offline sources with `just generate-flatpak-sources` and install via `flatpak-builder --user --install` using `packaging/flatpak/io.github.karanocave.ForgeCue.{Gnome,Kde}.yml` ([guide](packaging/flatpak/README.md)).
 - **Direct downloads:** Standalone `.deb`, `.rpm`, and portable `.tar.gz` archives are attached to every [GitHub Release](https://github.com/KaranocaVe/forgecue/releases).
 - **Homebrew (Linux CLI):** `brew tap karanocave/forgecue && brew install forgecue-cli`.
 

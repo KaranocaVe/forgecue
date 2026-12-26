@@ -30,7 +30,7 @@ ForgeCue embeds the Rust Core directly inside every native desktop frontend with
 
 ## UniFFI (`crates/forgecue-ffi`, Contract `0.6.0`)
 
-- Generated deterministically via `./scripts/generate-swift-bindings.sh`, producing `bindings/swift/Sources/ForgeCueFFI/Generated/forgecue_ffi.swift` and `bindings/swift/Frameworks/ForgeCueFFI.xcframework` consumed by `bindings/swift/Package.swift` without `unsafeFlags`.
+- Generated deterministically via `just swift-bindings` (`just/macos.just`), producing `bindings/swift/Sources/ForgeCueFFI/Generated/forgecue_ffi.swift` and `bindings/swift/Frameworks/ForgeCueFFI.xcframework` consumed by `bindings/swift/Package.swift` without `unsafeFlags`.
 - `FfiEngine`, `FfiSubscription`, `FfiCancelToken`, and `FfiDeviceFlowSession` bridge Rust `Arc<T>` cleanly to Swift ARC.
 
 ## Compatibility Policy

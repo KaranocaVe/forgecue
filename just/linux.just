@@ -1,0 +1,129 @@
+# Linux Native Frontends (GNOME 48 GTK 4/Libadwaita, KDE Plasma 6 Qt 6/Kirigami 6) & Nix Flake
+
+# Validate GNOME desktop & AppStream metadata
+[group('linux')]
+gnome-check-metadata:
+    desktop-file-validate apps/linux-gnome/data/io.forgecue.Gnome.desktop
+    appstreamcli validate --no-net apps/linux-gnome/data/io.forgecue.Gnome.metainfo.xml
+
+# Format check, strict Clippy, and unit/integration tests for Linux GNOME frontend
+[group('linux')]
+test-gnome: gnome-check-metadata
+    cargo fmt --manifest-path apps/linux-gnome/Cargo.toml -- --check
+    cargo clippy --manifest-path apps/linux-gnome/Cargo.toml --all-targets -- -D warnings
+    cargo test --manifest-path apps/linux-gnome/Cargo.toml
+
+# Build release GNOME binary (locked)
+[group('linux')]
+build-gnome:
+    cargo build --manifest-path apps/linux-gnome/Cargo.toml --release --locked
+
+# Stage GNOME release directory (bin, desktop, metainfo, icon, licenses)
+[group('linux')]
+gnome-stage version stage_root="stage-gnome":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    VER="{{version}}"
+    VER="${VER#v}"
+    STAGE="{{stage_root}}/forgecue-gnome-${VER}-linux-x86_64"
+    rm -rf "$STAGE"
+    install -Dm755 apps/linux-gnome/target/release/forgecue-gnome "$STAGE/bin/forgecue-gnome"
+    strip --strip-unneeded "$STAGE/bin/forgecue-gnome" || true
+    install -Dm644 apps/linux-gnome/data/io.forgecue.Gnome.desktop "$STAGE/share/applications/io.forgecue.Gnome.desktop"
+    install -Dm644 apps/linux-gnome/data/io.forgecue.Gnome.metainfo.xml "$STAGE/share/metainfo/io.forgecue.Gnome.metainfo.xml"
+    install -Dm644 apps/linux-gnome/data/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg "$STAGE/share/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg"
+    install -Dm644 LICENSE "$STAGE/LICENSE"
+    install -Dm644 THIRD_PARTY_NOTICES.md "$STAGE/THIRD_PARTY_NOTICES.md"
+    echo "==> Staged GNOME release tree at $STAGE"
+
+# Validate KDE Plasma 6 desktop & AppStream metadata
+[group('linux')]
+kde-check-metadata:
+    desktop-file-validate apps/linux-kde/data/org.forgecue.kde.desktop
+    appstreamcli validate --no-net apps/linux-kde/data/org.forgecue.kde.metainfo.xml
+
+# Download Velopack C library for Linux KDE AppImage builds
+[group('linux')]
+[private]
+kde-fetch-velopack-libc dest="/tmp/velopack_libc":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p "{{dest}}"
+    if [[ ! -f "{{dest}}/velopack_libc_linux_x64_gnu.so" ]]; then
+      curl -fsSL "https://github.com/velopack/velopack/releases/download/${VELOPACK_VERSION}/velopack_libc_${VELOPACK_VERSION}.zip" \
+        -o "{{dest}}/velopack_libc.zip"
+      unzip -qo "{{dest}}/velopack_libc.zip" -d "{{dest}}"
+      rm -f "{{dest}}/velopack_libc.zip"
+    fi
+
+# Build, CTest, install-stage, and verify ELF linkage for KDE Plasma 6 (mode: distro | velopack)
+[group('linux')]
+kde-build mode="distro" build_dir="build-kde" stage_dir="stage-kde" run_tests="1":
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    CMAKE_ARGS=(
+      -S apps/linux-kde
+      -B "{{build_dir}}"
+      -G Ninja
+      -DCMAKE_BUILD_TYPE=Release
+      -DCMAKE_INSTALL_PREFIX=/usr
+      -DCMAKE_INSTALL_LIBDIR=lib
+      -DFORGECUE_CABI_LIB_DIR="$PWD/target/release"
+      -DFORGECUE_CABI_INCLUDE_DIR="$PWD/crates/forgecue-cabi/include"
+    )
+
+    if [[ "{{mode}}" == "velopack" ]]; then
+      "{{just_executable()}}" kde-fetch-velopack-libc /tmp/velopack_libc
+      CMAKE_ARGS+=(-DFORGECUE_ENABLE_VELOPACK=ON -DVELOPACK_LIBC_DIR=/tmp/velopack_libc)
+    else
+      CMAKE_ARGS+=(-DFORGECUE_ENABLE_VELOPACK=OFF)
+    fi
+
+    if [[ "{{run_tests}}" != "1" ]]; then
+      CMAKE_ARGS+=(-DBUILD_TESTING=OFF)
+    fi
+
+    cmake "${CMAKE_ARGS[@]}"
+    cmake --build "{{build_dir}}"
+
+    if [[ "{{run_tests}}" == "1" ]]; then
+      if command -v dbus-run-session >/dev/null 2>&1 && command -v xvfb-run >/dev/null 2>&1; then
+        dbus-run-session -- xvfb-run -a env QT_QPA_PLATFORM=offscreen \
+          ctest --test-dir "{{build_dir}}" --output-on-failure -V
+      else
+        QT_QPA_PLATFORM=offscreen ctest --test-dir "{{build_dir}}" --output-on-failure -V
+      fi
+    fi
+
+    if [[ -n "{{stage_dir}}" ]]; then
+      rm -rf "{{stage_dir}}"
+      DESTDIR="$PWD/{{stage_dir}}" cmake --install "{{build_dir}}"
+      readelf -d "{{stage_dir}}/usr/bin/forgecue-kde" | grep -E 'RUNPATH|RPATH'
+      test -f "{{stage_dir}}/usr/lib/libforgecue_cabi.so"
+      if [[ "{{mode}}" == "velopack" ]]; then
+        test -f "{{stage_dir}}/usr/lib/velopack_libc_linux_x64_gnu.so"
+      fi
+      LDD_OUT="$(ldd "{{stage_dir}}/usr/bin/forgecue-kde")"
+      if grep -q 'not found' <<< "$LDD_OUT"; then
+        echo "ERROR: unresolved library in staged forgecue-kde ({{mode}} mode)" >&2
+        printf '%s\n' "$LDD_OUT"
+        exit 1
+      fi
+    fi
+
+# Build and test Linux KDE Plasma 6 frontend (distro mode)
+[group('linux')]
+test-kde: build-cabi kde-check-metadata (kde-build "distro" "build-kde" "stage-kde" "1")
+
+# Verify Nix flake checks and build CLI, GNOME, and KDE derivations
+[group('linux')]
+nix-verify:
+    nix flake check --no-build --no-eval-cache --print-build-logs
+    nix build --no-eval-cache .#checks.x86_64-linux.metadata-validation --print-build-logs
+    nix build --no-eval-cache .#forgecue-cli --print-build-logs
+    ./result/bin/forgecue --version
+    nix build --no-eval-cache .#forgecue-gnome --print-build-logs
+    test -x ./result/bin/forgecue-gnome
+    nix build --no-eval-cache .#forgecue-kde --print-build-logs
+    test -x ./result/bin/forgecue-kde

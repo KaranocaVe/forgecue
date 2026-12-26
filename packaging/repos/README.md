@@ -1,6 +1,6 @@
 # ForgeCue Signed Package Repositories & GitHub Pages Distribution
 
-This directory holds the static template for the unified GitHub Pages distribution root (`https://karanocave.github.io/forgecue/`) assembled by [`scripts/build-pages-site.sh`](../../scripts/build-pages-site.sh).
+This directory holds the static template for the unified GitHub Pages distribution root (`https://karanocave.github.io/forgecue/`) assembled by `just build-pages-site` ([`just/release.just`](../../just/release.just)).
 
 ## Repository Layout
 
@@ -30,25 +30,11 @@ gh-pages/
 
 ```bash
 # 1. Build signed APT repository (requires apt-utils, gpg)
-./scripts/build-apt-repo.sh \
-  --debs dist-deb \
-  --existing gh-pages/apt \
-  --keep-versions 3 \
-  --output site-apt
+just build-apt-repo dist-deb site-apt gh-pages/apt 3
 
 # 2. Build signed RPM repository (requires rpm-sign, createrepo_c, gpg)
-./scripts/build-rpm-repo.sh \
-  --rpms dist-rpm \
-  --existing gh-pages/rpm \
-  --keep-versions 3 \
-  --output site-rpm
+just build-rpm-repo dist-rpm site-rpm gh-pages/rpm 3
 
 # 3. Assemble unified GitHub Pages root
-./scripts/build-pages-site.sh \
-  --version 0.6.0 \
-  --existing gh-pages \
-  --apt-dir site-apt \
-  --rpm-dir site-rpm \
-  --appcast dist-macos/appcast.xml \
-  --output site-dist
+just build-pages-site 0.6.1 site-dist gh-pages site-apt site-rpm dist-macos/appcast.xml
 ```

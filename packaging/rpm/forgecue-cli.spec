@@ -26,7 +26,7 @@ feeds across 15+ sources with structured JSON output and shell completions.
 %autosetup -n %{name}-%{version}
 
 %build
-# Pre-built release binary staged via scripts/package-rpm.sh
+# Pre-built release binary staged via `just package-rpm`
 
 %install
 rm -rf %{buildroot}

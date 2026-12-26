@@ -31,7 +31,7 @@
 
 ## Liquid Glass, SDK Linkage & Accessibility
 
-- **SDK Version Linkage (`scripts/build-macos.sh`):** SwiftPM defaults `LC_BUILD_VERSION.sdk` to the deployment target (`15.0`) unless explicitly passed `-Xlinker -platform_version -Xlinker macos -Xlinker 15.0 -Xlinker "$SDK_VERSION"`. Stamping the host SDK version preserves macOS 15 runtime compatibility while unlocking macOS 26/27's full native Liquid Glass chrome (detached floating sidebars, fused glass toolbar pills, continuous window corners, Liquid Glass Settings tab pills).
+- **SDK Version Linkage (`just/macos.just`):** SwiftPM defaults `LC_BUILD_VERSION.sdk` to the deployment target (`15.0`) unless explicitly passed `-Xlinker -platform_version -Xlinker macos -Xlinker 15.0 -Xlinker "$SDK_VERSION"`. Stamping the host SDK version preserves macOS 15 runtime compatibility while unlocking macOS 26/27's full native Liquid Glass chrome (detached floating sidebars, fused glass toolbar pills, continuous window corners, Liquid Glass Settings tab pills).
 - **Two-Layer Liquid Glass Discipline:** Liquid Glass lives exclusively on the floating functional layer; content rows, lists, and reader views stay calm and un-glassed, with `.scrollEdgeEffectStyle(.soft)` on macOS 26+.
 - **macOS 15 Deployment Target & CI:** GitHub Actions (`ci-macos.yml` and `release.yml`) builds and tests on `macos-26` targeting `MACOSX_DEPLOYMENT_TARGET=15.0`. All macOS 26+ SwiftUI APIs (`ToolbarSpacer`, `.scrollEdgeEffectStyle`) are guarded behind `#if compiler(>=6.2)` and `if #available(macOS 26.0, *)` so the app runs cleanly on macOS 15 while also building locally on Xcode 16.
 - **System-Respecting Accessibility:** Follows macOS Light/Dark Mode, Increase Contrast, Reduce Transparency, and Reduce Motion automatically with zero redundant app-level appearance toggles, native `.primary` selection vibrancy, `>= 10 pt` typography, full VoiceOver labels, and zero hover-only essential controls.
@@ -40,14 +40,14 @@
 
 ```bash
 # 1. Regenerate Swift bindings & XCFramework
-./scripts/generate-swift-bindings.sh
+just swift-bindings
 
 # 2. Run Swift FFI integration tests
-cd bindings/swift && swift test
+just test-ffi-swift
 
 # 3. Run macOS app Swift Testing suite
-cd apps/macos && swift test
+just test-macos
 
-# 4. Build standalone ForgeCue.app bundle (set FORGECUE_UNIVERSAL=1 for arm64 + x86_64)
-./scripts/build-macos.sh
+# 4. Build standalone ForgeCue.app bundle (pass "release 1 1" for universal DMG)
+just build-macos
 ```

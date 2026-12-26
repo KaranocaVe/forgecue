@@ -19,19 +19,16 @@ winget install KaranocaVe.ForgeCue.CLI
 
 ## Generating Manifests
 
-Run `scripts/generate-winget-manifests.py` against a release `SHA256SUMS.txt`:
+Run `just generate-winget` ([`just/packaging.just`](../../just/packaging.just)) against a release `SHA256SUMS.txt`:
 
 ```bash
-python3 scripts/generate-winget-manifests.py \
-  --version 0.6.0 \
-  --checksums SHA256SUMS.txt \
-  --output dist/winget
+just generate-winget 0.6.1 SHA256SUMS.txt dist/winget
 ```
 
 For local smoke testing without a release `SHA256SUMS.txt`:
 
 ```bash
-python3 scripts/generate-winget-manifests.py --version 0.6.0 --dry-run
+just generate-winget 0.6.1 "" "" "" 1 1
 ```
 
 This emits the exact `microsoft/winget-pkgs` directory tree:
@@ -44,14 +41,14 @@ This emits the exact `microsoft/winget-pkgs` directory tree:
 On Windows 11 with WinGet installed:
 
 ```powershell
-winget validate --manifest dist\winget\manifests\k\KaranocaVe\ForgeCue\0.6.0
-winget validate --manifest dist\winget\manifests\k\KaranocaVe\ForgeCue\CLI\0.6.0
+winget validate --manifest dist\winget\manifests\k\KaranocaVe\ForgeCue\0.6.1
+winget validate --manifest dist\winget\manifests\k\KaranocaVe\ForgeCue\CLI\0.6.1
 
 # Optional local install test (requires LocalManifestFiles enabled in winget settings)
-winget install --manifest dist\winget\manifests\k\KaranocaVe\ForgeCue\0.6.0
+winget install --manifest dist\winget\manifests\k\KaranocaVe\ForgeCue\0.6.1
 ```
 
-Submit the generated directories under `manifests/` to [`microsoft/winget-pkgs`](https://github.com/microsoft/winget-pkgs) via Pull Request (or `wingetcreate submit`).
+Submit the generated directories under `manifests/` to [`microsoft/winget-pkgs`](https://github.com/microsoft/winget-pkgs) via Pull Request (or `komac update --submit`).
 
 ## Technical Notes
 

@@ -3,14 +3,40 @@ name: "CI: Linux Packaging & Repositories"
 on:
   push:
     branches: ["main"]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "flake.nix"
+      - "crates/**"
+      - "apps/linux-gnome/**"
+      - "apps/linux-kde/**"
+      - "packaging/**"
+      - "justfile"
+      - "just/linux.just"
+      - "just/packaging.just"
+      - "just/release.just"
+      - ".github/workflows/ci-packaging.yml"
   pull_request:
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "flake.nix"
+      - "crates/**"
+      - "apps/linux-gnome/**"
+      - "apps/linux-kde/**"
+      - "packaging/**"
+      - "justfile"
+      - "just/linux.just"
+      - "just/packaging.just"
+      - "just/release.just"
+      - ".github/workflows/ci-packaging.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-packaging-${{ github.workflow }}-${{ github.ref }}
+  group: ci-packaging-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
@@ -23,21 +49,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: extractions/setup-just@v4
       - uses: DeterminateSystems/nix-installer-action@main
         with:
           extra-conf: |
             eval-cache = false
       - name: Evaluate flake outputs & build metadata + CLI + GNOME + KDE
-        run: |
-          nix flake check --no-build --no-eval-cache --print-build-logs
-          nix build --no-eval-cache .#checks.x86_64-linux.metadata-validation --print-build-logs
-          nix build --no-eval-cache .#forgecue-cli --print-build-logs
-          ./result/bin/forgecue --version
-          nix build --no-eval-cache .#forgecue-gnome --print-build-logs
-          test -x ./result/bin/forgecue-gnome
-          nix build --no-eval-cache .#forgecue-kde --print-build-logs
-          test -x ./result/bin/forgecue-kde
+        run: just nix-verify
 
   deb-and-apt-repo:
     name: Debian 13 (.deb + Signed APT Repo + apt-get install)
@@ -46,14 +65,14 @@ jobs:
       image: debian:trixie
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Install build, GTK 4, Libadwaita, Qt 6, KF6 & APT repo tooling
+      - name: Install build, GTK 4, Libadwaita, Qt 6, KF6, just & APT repo tooling
         run: |
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates curl git pkg-config build-essential cmake ninja-build patchelf \
+            ca-certificates curl git pkg-config build-essential cmake ninja-build patchelf just \
             dpkg-dev apt-utils gnupg python3 lintian xz-utils gzip \
             desktop-file-utils appstream \
             libgtk-4-dev libadwaita-1-dev adwaita-icon-theme gsettings-desktop-schemas hicolor-icon-theme \
@@ -71,62 +90,8 @@ jobs:
             | sh -s -- -y --default-toolchain stable --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-      - name: Build CLI, GNOME & KDE binaries
-        run: |
-          cargo build --release --locked -p forgecue-cli -p forgecue-cabi
-          cargo build --manifest-path apps/linux-gnome/Cargo.toml --release --locked
-          cmake -S apps/linux-kde -B build-kde -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX=/usr \
-            -DCMAKE_INSTALL_LIBDIR=lib \
-            -DFORGECUE_ENABLE_VELOPACK=OFF \
-            -DFORGECUE_CABI_LIB_DIR="$PWD/target/release" \
-            -DFORGECUE_CABI_INCLUDE_DIR="$PWD/crates/forgecue-cabi/include" \
-            -DBUILD_TESTING=OFF
-          cmake --build build-kde
-          DESTDIR="$PWD/stage-kde" cmake --install build-kde
-
-      - name: Build .deb packages (cli, gnome, kde)
-        run: |
-          VER="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
-          mkdir -p /tmp/debs
-          ./scripts/package-deb.sh --package cli --version "$VER" --arch amd64 \
-            --input target/release/forgecue --output /tmp/debs
-          ./scripts/package-deb.sh --package gnome --version "$VER" --arch amd64 \
-            --input apps/linux-gnome/target/release/forgecue-gnome --output /tmp/debs
-          ./scripts/package-deb.sh --package kde --version "$VER" --arch amd64 \
-            --input "$PWD/stage-kde" --output /tmp/debs
-          ls -la /tmp/debs
-
-      - name: Build Ed25519-signed APT repo & test real apt-get install (Sequoia sqv)
-        run: |
-          export GNUPGHOME="$(mktemp -d)"
-          chmod 700 "$GNUPGHOME"
-          gpg --batch --passphrase "" --quick-generate-key \
-            "ForgeCue CI Test <ci@example.invalid>" ed25519 sign 1y
-          ./scripts/build-apt-repo.sh \
-            --debs /tmp/debs \
-            --output /tmp/apt-repo \
-            --base-url "http://127.0.0.1:18080"
-
-          python3 -m http.server 18080 --bind 127.0.0.1 --directory /tmp/apt-repo &
-          SRV_PID=$!
-          trap 'kill "$SRV_PID" 2>/dev/null || true; rm -rf "$GNUPGHOME"' EXIT
-          sleep 1
-
-          install -Dm644 /tmp/apt-repo/forgecue.gpg /usr/share/keyrings/forgecue-archive-keyring.gpg
-          install -Dm644 /tmp/apt-repo/forgecue.sources /etc/apt/sources.list.d/forgecue.sources
-
-          export DEBIAN_FRONTEND=noninteractive
-          apt-get update
-          apt-get install -y forgecue-cli forgecue-gnome forgecue-kde
-
-          forgecue --version
-          test -f /usr/share/bash-completion/completions/forgecue
-          test -f /usr/share/zsh/vendor-completions/_forgecue
-          test -f /usr/share/fish/vendor_completions.d/forgecue.fish
-          ! ldd /usr/bin/forgecue-gnome | grep -q 'not found'
-          ! ldd /usr/bin/forgecue-kde | grep -q 'not found'
+      - name: Build .deb packages, signed APT repo & verify real apt-get install
+        run: just ci-deb-apt-verify
 
   rpm-and-yum-repo:
     name: Fedora 44 (.rpm + Signed DNF/YUM Repo + dnf install)
@@ -135,12 +100,12 @@ jobs:
       image: fedora:44
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Install build, GTK 4, Libadwaita, Qt 6, KF6 & RPM repo tooling
+      - name: Install build, GTK 4, Libadwaita, Qt 6, KF6, just & RPM repo tooling
         run: |
           dnf -y install --setopt=install_weak_deps=False \
-            git curl ca-certificates pkgconf-pkg-config gcc gcc-c++ cmake ninja-build patchelf \
+            git curl ca-certificates pkgconf-pkg-config gcc gcc-c++ cmake ninja-build patchelf just \
             rpm-build rpm-sign createrepo_c gnupg2 python3 rpmlint tar gzip \
             desktop-file-utils appstream \
             gtk4-devel libadwaita-devel adwaita-icon-theme gsettings-desktop-schemas hicolor-icon-theme \
@@ -156,56 +121,8 @@ jobs:
             | sh -s -- -y --default-toolchain stable --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-      - name: Build CLI, GNOME & KDE binaries
-        run: |
-          cargo build --release --locked -p forgecue-cli -p forgecue-cabi
-          cargo build --manifest-path apps/linux-gnome/Cargo.toml --release --locked
-          cmake -S apps/linux-kde -B build-kde -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX=/usr \
-            -DCMAKE_INSTALL_LIBDIR=lib \
-            -DFORGECUE_ENABLE_VELOPACK=OFF \
-            -DFORGECUE_CABI_LIB_DIR="$PWD/target/release" \
-            -DFORGECUE_CABI_INCLUDE_DIR="$PWD/crates/forgecue-cabi/include" \
-            -DBUILD_TESTING=OFF
-          cmake --build build-kde
-          DESTDIR="$PWD/stage-kde" cmake --install build-kde
-
-      - name: Build .rpm packages (cli, gnome, kde)
-        run: |
-          VER="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
-          mkdir -p /tmp/rpms
-          ./scripts/package-rpm.sh --package cli --version "$VER" --arch x86_64 \
-            --input target/release/forgecue --output /tmp/rpms
-          ./scripts/package-rpm.sh --package gnome --version "$VER" --arch x86_64 \
-            --input apps/linux-gnome/target/release/forgecue-gnome --output /tmp/rpms
-          ./scripts/package-rpm.sh --package kde --version "$VER" --arch x86_64 \
-            --input "$PWD/stage-kde" --output /tmp/rpms
-          ls -la /tmp/rpms
-
-      - name: Build Ed25519-signed RPM repo & test real dnf install
-        run: |
-          export GNUPGHOME="$(mktemp -d)"
-          chmod 700 "$GNUPGHOME"
-          gpg --batch --passphrase "" --quick-generate-key \
-            "ForgeCue CI Test <ci@example.invalid>" ed25519 sign 1y
-          ./scripts/build-rpm-repo.sh \
-            --rpms /tmp/rpms \
-            --output /tmp/rpm-repo \
-            --base-url "http://127.0.0.1:18081"
-
-          python3 -m http.server 18081 --bind 127.0.0.1 --directory /tmp/rpm-repo &
-          SRV_PID=$!
-          trap 'kill "$SRV_PID" 2>/dev/null || true; rm -rf "$GNUPGHOME"' EXIT
-          sleep 1
-
-          install -Dm644 /tmp/rpm-repo/forgecue.repo /etc/yum.repos.d/forgecue.repo
-          dnf -y makecache --repo=forgecue
-          dnf -y install --repo=forgecue forgecue-cli forgecue-gnome forgecue-kde
-
-          forgecue --version
-          ! ldd /usr/bin/forgecue-gnome | grep -q 'not found'
-          ! ldd /usr/bin/forgecue-kde | grep -q 'not found'
+      - name: Build .rpm packages, signed DNF repo & verify real dnf install
+        run: just ci-rpm-dnf-verify
 
   velopack-appimage:
     name: Velopack Linux AppImages (GNOME & KDE on Debian 13)
@@ -214,15 +131,15 @@ jobs:
       image: debian:trixie
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Install build, GTK 4, Libadwaita, Qt 6, KF6, squashfs & .NET 10 (vpk)
+      - name: Install build, GTK 4, Libadwaita, Qt 6, KF6, squashfs, zstd, just & .NET 10 (vpk)
         run: |
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates curl unzip git pkg-config build-essential cmake ninja-build patchelf \
-            librsvg2-bin squashfs-tools file libicu-dev \
+            ca-certificates curl unzip git pkg-config build-essential cmake ninja-build patchelf just \
+            librsvg2-bin squashfs-tools zstd file libicu-dev \
             desktop-file-utils appstream \
             libgtk-4-dev libadwaita-1-dev adwaita-icon-theme gsettings-desktop-schemas hicolor-icon-theme \
             qt6-base-dev qt6-declarative-dev qt6-tools-dev qt6-svg-dev \
@@ -243,64 +160,11 @@ jobs:
           export DOTNET_ROOT=/usr/local/dotnet
           export PATH="$HOME/.cargo/bin:$HOME/.dotnet/tools:/usr/local/dotnet:$PATH"
           dotnet tool install -g vpk --version "${VELOPACK_VERSION}"
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
-          echo "/usr/local/dotnet" >> "$GITHUB_PATH"
+          printf '%s\n' "$HOME/.cargo/bin" "$HOME/.dotnet/tools" "/usr/local/dotnet" >> "$GITHUB_PATH"
           echo "DOTNET_ROOT=/usr/local/dotnet" >> "$GITHUB_ENV"
 
-      - name: Build GNOME & KDE (Velopack ON) and pack Velopack AppImages
-        run: |
-          VER="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
-          cargo build --release --locked -p forgecue-cabi
-          cargo build --manifest-path apps/linux-gnome/Cargo.toml --release --locked
-
-          mkdir -p /tmp/velopack_libc
-          curl -fsSL "https://github.com/velopack/velopack/releases/download/${VELOPACK_VERSION}/velopack_libc_${VELOPACK_VERSION}.zip" \
-            -o /tmp/velopack_libc.zip
-          unzip -q /tmp/velopack_libc.zip -d /tmp/velopack_libc
-
-          cmake -S apps/linux-kde -B build-kde -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX=/usr \
-            -DCMAKE_INSTALL_LIBDIR=lib \
-            -DFORGECUE_ENABLE_VELOPACK=ON \
-            -DVELOPACK_LIBC_DIR=/tmp/velopack_libc \
-            -DFORGECUE_CABI_LIB_DIR="$PWD/target/release" \
-            -DFORGECUE_CABI_INCLUDE_DIR="$PWD/crates/forgecue-cabi/include" \
-            -DBUILD_TESTING=OFF
-          cmake --build build-kde
-          DESTDIR="$PWD/stage-kde" cmake --install build-kde
-
-          ./scripts/package-appimage-gnome.sh \
-            --version "$VER" \
-            --input apps/linux-gnome/target/release/forgecue-gnome \
-            --output /tmp/appimage-gnome
-          ./scripts/package-appimage-kde.sh \
-            --version "$VER" \
-            --input "$PWD/stage-kde" \
-            --output /tmp/appimage-kde
-
-          ls -la /tmp/appimage-gnome /tmp/appimage-kde
-          test -x /tmp/appimage-gnome/ForgeCueGnome-linux-gnome-x64.AppImage
-          test -f /tmp/appimage-gnome/releases.linux-gnome-x64.json
-          test -x /tmp/appimage-kde/ForgeCueKde-linux-kde-x64.AppImage
-          test -f /tmp/appimage-kde/releases.linux-kde-x64.json
-
-          # Extract without FUSE to verify Velopack stubs + bundled libs
-          mkdir -p /tmp/extract-gnome /tmp/extract-kde
-          (cd /tmp/extract-gnome && /tmp/appimage-gnome/ForgeCueGnome-linux-gnome-x64.AppImage --appimage-extract >/dev/null)
-          test -x /tmp/extract-gnome/squashfs-root/AppRun
-          test -x /tmp/extract-gnome/squashfs-root/usr/bin/forgecue-gnome
-          test -x /tmp/extract-gnome/squashfs-root/usr/bin/UpdateNix
-          test -f /tmp/extract-gnome/squashfs-root/usr/bin/sq.version
-
-          (cd /tmp/extract-kde && /tmp/appimage-kde/ForgeCueKde-linux-kde-x64.AppImage --appimage-extract >/dev/null)
-          test -x /tmp/extract-kde/squashfs-root/AppRun
-          test -x /tmp/extract-kde/squashfs-root/usr/bin/forgecue-kde
-          test -x /tmp/extract-kde/squashfs-root/usr/bin/UpdateNix
-          test -f /tmp/extract-kde/squashfs-root/usr/bin/sq.version
-          test -f /tmp/extract-kde/squashfs-root/usr/lib/libforgecue_cabi.so
-          test -f /tmp/extract-kde/squashfs-root/usr/lib/velopack_libc_linux_x64_gnu.so
+      - name: Build GNOME & KDE (Velopack ON) and verify AppImages
+        run: just ci-appimage-verify
 
   aur-verify:
     name: Arch Linux AUR (PKGBUILD + .SRCINFO + makepkg + namcap)
@@ -309,95 +173,26 @@ jobs:
       image: archlinux:latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Install base-devel, namcap, rust & build CLI tarball
-        run: |
-          pacman -Syu --noconfirm --needed base-devel namcap rust cargo git python sudo
-          cargo build --release --locked -p forgecue-cli
+      - name: Install base-devel, namcap, just & rust
+        run: pacman -Syu --noconfirm --needed base-devel namcap rust cargo git python sudo just
 
       - name: Generate PKGBUILDs, verify .SRCINFO parity & run makepkg + namcap
-        run: |
-          VER="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
-          STAGE="/tmp/aur-serve"
-          mkdir -p "$STAGE"
-
-          # Real CLI tarball
-          tar -czf "$STAGE/forgecue-v${VER}-x86_64-unknown-linux-gnu.tar.gz" \
-            -C target/release forgecue -C "$PWD" LICENSE THIRD_PARTY_NOTICES.md
-
-          # Synthetic GNOME/KDE tarballs for PKGBUILD + .SRCINFO structural parity checks
-          mkdir -p "/tmp/dummy/forgecue-gnome-${VER}-linux-x86_64/bin" "/tmp/dummy/forgecue-kde-${VER}-linux-x86_64/bin"
-          tar -czf "$STAGE/forgecue-gnome-${VER}-linux-x86_64.tar.gz" -C /tmp/dummy "forgecue-gnome-${VER}-linux-x86_64"
-          tar -czf "$STAGE/forgecue-kde-${VER}-linux-x86_64.tar.gz" -C /tmp/dummy "forgecue-kde-${VER}-linux-x86_64"
-
-          (cd "$STAGE" && sha256sum -- *.tar.gz > SHA256SUMS.txt)
-          ./scripts/generate-aur.sh --version "$VER" --checksums "$STAGE/SHA256SUMS.txt" --output /tmp/aur-out
-
-          useradd -m builder
-          chown -R builder:builder /tmp/aur-out
-
-          # Verify generated .SRCINFO matches `makepkg --printsrcinfo` verbatim for all 3 packages
-          for pkg in forgecue-cli-bin forgecue-gnome-bin forgecue-kde-bin; do
-            echo "==> Checking .SRCINFO parity for $pkg"
-            su - builder -c "cd /tmp/aur-out/$pkg && makepkg --printsrcinfo > /tmp/${pkg}.gen.SRCINFO"
-            diff -u "/tmp/aur-out/$pkg/.SRCINFO" "/tmp/${pkg}.gen.SRCINFO"
-          done
-
-          # Rewrite forgecue-cli-bin source URL to loopback HTTP and build real .pkg.tar.zst with makepkg
-          python3 -m http.server 18083 --bind 127.0.0.1 --directory "$STAGE" &
-          SRV_PID=$!
-          trap 'kill "$SRV_PID" 2>/dev/null || true' EXIT
-          sleep 1
-
-          sed -i "s|https://github.com/KaranocaVe/forgecue/releases/download/v${VER}|http://127.0.0.1:18083|g" \
-            /tmp/aur-out/forgecue-cli-bin/PKGBUILD
-          su - builder -c "cd /tmp/aur-out/forgecue-cli-bin && makepkg -f --noconfirm"
-          namcap /tmp/aur-out/forgecue-cli-bin/PKGBUILD
-          namcap /tmp/aur-out/forgecue-cli-bin/forgecue-cli-bin-*.pkg.tar.zst
+        run: just ci-aur-verify
 
   flatpak-lint:
     name: Flathub Manifests, Offline Cargo Sources & AppStream Lint
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: extractions/setup-just@v4
 
       - name: Install flatpak & appstreamcli
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends flatpak appstream desktop-file-utils python3-venv python3-yaml
 
-      - name: Generate & validate offline Flatpak Cargo source JSONs
-        run: ./scripts/generate-flatpak-sources.sh
-
-      - name: Validate manifests & AppStream metadata
-        run: |
-          python3 -c '
-          import yaml
-          for p in [
-              "packaging/flatpak/io.github.karanocave.ForgeCue.Gnome.yml",
-              "packaging/flatpak/io.github.karanocave.ForgeCue.Kde.yml",
-          ]:
-              doc = yaml.safe_load(open(p))
-              assert doc["id"].startswith("io.github.karanocave.ForgeCue.")
-              assert doc["modules"]
-              print("YAML OK:", p, doc["id"], doc["runtime"], doc["runtime-version"])
-          '
-          desktop-file-validate apps/linux-gnome/data/io.forgecue.Gnome.desktop
-          desktop-file-validate apps/linux-kde/data/org.forgecue.kde.desktop
-          appstreamcli validate --no-net apps/linux-gnome/data/io.forgecue.Gnome.metainfo.xml
-          appstreamcli validate --no-net apps/linux-kde/data/org.forgecue.kde.metainfo.xml
-
-      - name: Run official Flathub flatpak-builder-lint
-        run: |
-          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user -y flathub org.flatpak.Builder
-          flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest \
-            packaging/flatpak/io.github.karanocave.ForgeCue.Gnome.yml
-          flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest \
-            packaging/flatpak/io.github.karanocave.ForgeCue.Kde.yml
-          flatpak run --command=flatpak-builder-lint org.flatpak.Builder appstream \
-            apps/linux-gnome/data/io.forgecue.Gnome.metainfo.xml
-          flatpak run --command=flatpak-builder-lint org.flatpak.Builder appstream \
-            apps/linux-kde/data/org.forgecue.kde.metainfo.xml
+      - name: Generate offline Cargo sources & run Flathub flatpak-builder-lint
+        run: just ci-flatpak-verify

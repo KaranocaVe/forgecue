@@ -1,6 +1,6 @@
 # ForgeCue Arch Linux (AUR) Packaging
 
-ForgeCue provides three `-bin` AUR packages generated deterministically from release `SHA256SUMS.txt` via [`scripts/generate-aur.sh`](../../scripts/generate-aur.sh):
+ForgeCue provides three `-bin` AUR packages generated deterministically from release `SHA256SUMS.txt` via `just generate-aur` ([`just/packaging.just`](../../just/packaging.just)):
 
 - **`forgecue-cli-bin`**: Standalone `forgecue` binary + bash, zsh, and fish completions.
 - **`forgecue-gnome-bin`**: Native GNOME (GTK 4 + Libadwaita) app using Arch `extra` `gtk4`, `libadwaita`, `adwaita-icon-theme`, `gsettings-desktop-schemas`.
@@ -9,10 +9,7 @@ ForgeCue provides three `-bin` AUR packages generated deterministically from rel
 ## Usage
 
 ```bash
-./scripts/generate-aur.sh \
-  --version 0.6.0 \
-  --checksums release-artifacts/SHA256SUMS.txt \
-  --output dist-aur
+just generate-aur 0.6.1 release-artifacts/SHA256SUMS.txt dist-aur
 ```
 
 This creates:
@@ -24,12 +21,8 @@ dist-aur/
 └── forgecue-kde-bin/{PKGBUILD,.SRCINFO}
 ```
 
-## Publishing to AUR
+## Building Directly with `makepkg`
 
 ```bash
-git clone ssh://aur@aur.archlinux.org/forgecue-cli-bin.git
-cp dist-aur/forgecue-cli-bin/{PKGBUILD,.SRCINFO} forgecue-cli-bin/
-cd forgecue-cli-bin && git add PKGBUILD .SRCINFO && git commit -m "Update to 0.6.0" && git push
+cd dist-aur/forgecue-cli-bin && makepkg -si   # or forgecue-gnome-bin / forgecue-kde-bin
 ```
-
-Repeat for `forgecue-gnome-bin` and `forgecue-kde-bin`.

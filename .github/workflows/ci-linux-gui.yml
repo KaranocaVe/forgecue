@@ -3,14 +3,34 @@ name: "CI: Linux Native Apps (GNOME & KDE Plasma 6)"
 on:
   push:
     branches: ["main"]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "crates/**"
+      - "apps/linux-gnome/**"
+      - "apps/linux-kde/**"
+      - "justfile"
+      - "just/linux.just"
+      - "just/rust.just"
+      - ".github/workflows/ci-linux-gui.yml"
   pull_request:
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "crates/**"
+      - "apps/linux-gnome/**"
+      - "apps/linux-kde/**"
+      - "justfile"
+      - "just/linux.just"
+      - "just/rust.just"
+      - ".github/workflows/ci-linux-gui.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-linux-gui-${{ github.workflow }}-${{ github.ref }}
+  group: ci-linux-gui-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
@@ -26,12 +46,12 @@ jobs:
       image: fedora:44
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Install GTK 4, Libadwaita & Rust toolchain
+      - name: Install GTK 4, Libadwaita, just & Rust toolchain
         run: |
           dnf -y install --setopt=install_weak_deps=False \
-            git curl ca-certificates pkgconf-pkg-config gcc mold \
+            git curl ca-certificates pkgconf-pkg-config gcc mold just \
             desktop-file-utils appstream \
             gtk4-devel libadwaita-devel adwaita-icon-theme gsettings-desktop-schemas \
             xorg-x11-server-Xvfb dbus-daemon mesa-dri-drivers mesa-libGL
@@ -39,16 +59,8 @@ jobs:
             | sh -s -- -y --default-toolchain stable --profile minimal --component clippy,rustfmt
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-      - name: Verify desktop & AppStream metadata
-        run: |
-          desktop-file-validate apps/linux-gnome/data/io.forgecue.Gnome.desktop
-          appstreamcli validate --no-net apps/linux-gnome/data/io.forgecue.Gnome.metainfo.xml
-
-      - name: Format, Clippy & Test GNOME app
-        run: |
-          cargo fmt --manifest-path apps/linux-gnome/Cargo.toml -- --check
-          cargo clippy --manifest-path apps/linux-gnome/Cargo.toml --all-targets -- -D warnings
-          cargo test --manifest-path apps/linux-gnome/Cargo.toml
+      - name: Validate metadata, format, Clippy & test GNOME app
+        run: just test-gnome
 
   kde:
     name: KDE Plasma 6 (Qt 6 + Kirigami 6, Distro & Velopack Modes)
@@ -57,12 +69,12 @@ jobs:
       image: fedora:44
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Install Qt 6, KF6 Kirigami, Breeze & Rust toolchain
+      - name: Install Qt 6, KF6 Kirigami, Breeze, just & Rust toolchain
         run: |
           dnf -y install --setopt=install_weak_deps=False \
-            git curl unzip ca-certificates pkgconf-pkg-config gcc gcc-c++ cmake ninja-build mold \
+            git curl unzip ca-certificates pkgconf-pkg-config gcc gcc-c++ cmake ninja-build mold just \
             desktop-file-utils appstream binutils \
             qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qttools-devel qt6-qtsvg-devel \
             extra-cmake-modules \
@@ -77,59 +89,13 @@ jobs:
             | sh -s -- -y --default-toolchain stable --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-      - name: Verify desktop & AppStream metadata
+      - name: Validate metadata & build forgecue-cabi
         run: |
-          desktop-file-validate apps/linux-kde/data/org.forgecue.kde.desktop
-          appstreamcli validate --no-net apps/linux-kde/data/org.forgecue.kde.metainfo.xml
+          just kde-check-metadata
+          just build-cabi
 
-      - name: Build forgecue-cabi
-        run: cargo build -p forgecue-cabi --release --locked
+      - name: Build & test KDE Plasma 6 (distro mode, Velopack OFF)
+        run: just kde-build distro build-kde-distro stage-kde-distro 1
 
-      - name: Build & test KDE Plasma 6 app (system package mode, Velopack OFF)
-        run: |
-          cmake -S apps/linux-kde -B build-kde-distro -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX=/usr \
-            -DCMAKE_INSTALL_LIBDIR=lib \
-            -DFORGECUE_ENABLE_VELOPACK=OFF \
-            -DFORGECUE_CABI_LIB_DIR="$PWD/target/release" \
-            -DFORGECUE_CABI_INCLUDE_DIR="$PWD/crates/forgecue-cabi/include"
-          cmake --build build-kde-distro
-          dbus-run-session -- xvfb-run -a env QT_QPA_PLATFORM=offscreen \
-            ctest --test-dir build-kde-distro --output-on-failure -V
-          DESTDIR="$PWD/stage-kde-distro" cmake --install build-kde-distro
-          readelf -d stage-kde-distro/usr/bin/forgecue-kde | grep -E 'RUNPATH|RPATH'
-          test -f stage-kde-distro/usr/lib/libforgecue_cabi.so
-          LDD_OUT="$(ldd stage-kde-distro/usr/bin/forgecue-kde)"
-          if grep -q 'not found' <<< "$LDD_OUT"; then
-            echo "ERROR: unresolved library in staged forgecue-kde (distro mode)" >&2
-            printf '%s\n' "$LDD_OUT"
-            exit 1
-          fi
-
-      - name: Build & test KDE Plasma 6 app (AppImage mode, Velopack ON)
-        run: |
-          mkdir -p /tmp/velopack_libc
-          curl -fsSL "https://github.com/velopack/velopack/releases/download/${VELOPACK_VERSION}/velopack_libc_${VELOPACK_VERSION}.zip" \
-            -o /tmp/velopack_libc.zip
-          unzip -q /tmp/velopack_libc.zip -d /tmp/velopack_libc
-          cmake -S apps/linux-kde -B build-kde-velopack -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX=/usr \
-            -DCMAKE_INSTALL_LIBDIR=lib \
-            -DFORGECUE_ENABLE_VELOPACK=ON \
-            -DVELOPACK_LIBC_DIR=/tmp/velopack_libc \
-            -DFORGECUE_CABI_LIB_DIR="$PWD/target/release" \
-            -DFORGECUE_CABI_INCLUDE_DIR="$PWD/crates/forgecue-cabi/include"
-          cmake --build build-kde-velopack
-          dbus-run-session -- xvfb-run -a env QT_QPA_PLATFORM=offscreen \
-            ctest --test-dir build-kde-velopack --output-on-failure -V
-          DESTDIR="$PWD/stage-kde-velopack" cmake --install build-kde-velopack
-          test -f stage-kde-velopack/usr/lib/libforgecue_cabi.so
-          test -f stage-kde-velopack/usr/lib/velopack_libc_linux_x64_gnu.so
-          LDD_OUT="$(ldd stage-kde-velopack/usr/bin/forgecue-kde)"
-          printf '%s\n' "$LDD_OUT"
-          if grep -q 'not found' <<< "$LDD_OUT"; then
-            echo "ERROR: unresolved library in staged forgecue-kde (Velopack mode)" >&2
-            exit 1
-          fi
+      - name: Build & test KDE Plasma 6 (AppImage mode, Velopack ON)
+        run: just kde-build velopack build-kde-velopack stage-kde-velopack 1

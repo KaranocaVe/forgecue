@@ -12,7 +12,7 @@ ForgeCue ships two Flathub-ready Flatpak manifests with GitHub Pages domain-veri
 Both lockfiles (`Cargo.lock` and `apps/linux-gnome/Cargo.lock`) contain zero `git+` dependencies and work cleanly offline via `flatpak-cargo-generator.py`:
 
 ```bash
-./scripts/generate-flatpak-sources.sh
+just generate-flatpak-sources
 ```
 
 This generates:
@@ -51,6 +51,6 @@ flatpak run --command=flatpak-builder-lint org.flatpak.Builder repo flatpak-repo
 
 ## 3. Flathub Submission Checklist
 
-1. **Domain Verification:** Place the Flathub verification token at `.well-known/org.flathub.VerifiedApps.txt` on the `gh-pages` site (`https://karanocave.github.io/.well-known/org.flathub.VerifiedApps.txt` — supported directly by `scripts/build-pages-site.sh --flathub-token`).
+1. **Domain Verification:** Place the Flathub verification token at `.well-known/org.flathub.VerifiedApps.txt` on the `gh-pages` site (`https://karanocave.github.io/.well-known/org.flathub.VerifiedApps.txt` — supported directly by `just build-pages-site` `flathub_token`).
 2. **Release Source Pinning:** In the Flathub PR manifest, replace `type: dir` (`path: ../..`) with the release `type: archive` tarball URL + `sha256` (or `type: git` with `tag` + exact `commit`).
-3. **AppStream Screenshots:** Ensure release metainfo includes `<screenshots>` referencing tagged GitHub raw URLs (e.g. `assets/screenshot-gnome-dark.png`, `assets/screenshot-kde-dark.png`) before submitting to Flathub.
+3. **AppStream Screenshots:** Ensure release metainfo includes `<screenshots>` referencing tagged GitHub raw URLs (`assets/screenshot-gnome-dark.png`, `assets/screenshot-kde-dark.png`).

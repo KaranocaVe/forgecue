@@ -32,7 +32,7 @@ fast, native GNOME desktop inbox built with GTK 4 and Libadwaita.
 %autosetup -n %{name}-%{version}
 
 %build
-# Pre-built release binary staged via scripts/package-rpm.sh
+# Pre-built release binary staged via `just package-rpm`
 
 %install
 rm -rf %{buildroot}

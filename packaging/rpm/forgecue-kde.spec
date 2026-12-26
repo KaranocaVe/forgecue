@@ -50,7 +50,7 @@ Breeze.
 %autosetup -n %{name}-%{version}
 
 %build
-# Pre-built release binary and private libforgecue_cabi.so staged via scripts/package-rpm.sh
+# Pre-built release binary and private libforgecue_cabi.so staged via `just package-rpm`
 
 %install
 rm -rf %{buildroot}

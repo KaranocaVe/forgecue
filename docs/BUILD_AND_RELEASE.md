@@ -23,20 +23,21 @@ cargo test -p forgecue-cabi
 ```
 
 ### Native macOS Application (`apps/macos/`)
-Requires macOS 15.0+ and Xcode (Swift 6 toolchain). `apps/macos/Package.swift` links **Sparkle `2.11.1`** and embeds `Sparkle.framework` inside `ForgeCue.app/Contents/Frameworks/`:
+Requires macOS 15.0+, Xcode (Swift 6 toolchain), and [`just`](https://github.com/casey/just). `apps/macos/Package.swift` links **Sparkle `2.11.1`** and embeds `Sparkle.framework` inside `ForgeCue.app/Contents/Frameworks/`:
 ```bash
 # Generates bindings/swift/Sources/ForgeCueFFI/Generated/forgecue_ffi.swift
 # and packages bindings/swift/Frameworks/ForgeCueFFI.xcframework
-MACOSX_DEPLOYMENT_TARGET=15.0 ./scripts/generate-swift-bindings.sh
+just swift-bindings
 
-# Build dist/ForgeCue.app (ad-hoc signed inside-out with fixed Bundle ID io.forgecue.app)
-./scripts/build-macos.sh
+# Build & verify dist/ForgeCue.app (ad-hoc signed inside-out with fixed Bundle ID io.forgecue.app)
+just build-macos
+just verify-macos
 
 # Build Universal Binary (arm64 + x86_64) and DMG (dist/ForgeCue-<ver>-macos.dmg)
-FORGECUE_UNIVERSAL=1 FORGECUE_CREATE_DMG=1 ./scripts/build-macos.sh
+just build-macos release 1 1
 ```
 
-`scripts/build-macos.sh` embeds `SUFeedURL` (`https://karanocave.github.io/forgecue/macos/appcast.xml`) and `SUPublicEDKey` (`uSVkv0tNnoaLzkfnQNAXbPAayMHpwTnIYNMFhzpEhA0=`) into `Info.plist` unless `FORGECUE_DISABLE_SPARKLE=1` is set. Signing is strictly inside-out (`Installer.xpc`, `Downloader.xpc` with `--preserve-metadata=entitlements`, `Autoupdate`, `Updater.app`, `Sparkle.framework`, then `ForgeCue.app`) without `--deep`. When `APPLE_CODESIGN_IDENTITY` is unset, it uses ad-hoc signing (`codesign --force --sign -`) with fixed bundle identifier `io.forgecue.app`, allowing a future upgrade to Developer ID signing + Apple notarization without breaking macOS Keychain or Sparkle identity.
+`just build-macos` (`just/macos.just`) embeds `SUFeedURL` (`https://karanocave.github.io/forgecue/macos/appcast.xml`) and `SUPublicEDKey` (`uSVkv0tNnoaLzkfnQNAXbPAayMHpwTnIYNMFhzpEhA0=`) into `Info.plist` unless `FORGECUE_DISABLE_SPARKLE=1` is set. Signing is strictly inside-out (`Installer.xpc`, `Downloader.xpc` with `--preserve-metadata=entitlements`, `Autoupdate`, `Updater.app`, `Sparkle.framework`, then `ForgeCue.app`) without `--deep`. When `APPLE_CODESIGN_IDENTITY` is unset, it uses ad-hoc signing (`codesign --force --sign -`) with fixed bundle identifier `io.forgecue.app`, allowing a future upgrade to Developer ID signing + Apple notarization without breaking macOS Keychain or Sparkle identity.
 
 ### Native Linux GNOME 48 Application (`apps/linux-gnome/`)
 Requires GTK 4.16+ (4.14+ API floor), Libadwaita 1.7+, and Rust 1.89+ (built on `debian:trixie` for `.deb` / AppImage and `fedora:44` for `.rpm` / portable tarball):
@@ -111,13 +112,13 @@ All desktop clients honor ForgeCue's portable `platform.automaticUpdates` (`disa
 
 ## Multi-Channel Packaging & Repository Reproduction
 
-All packaging scripts live under `scripts/` (with matching `just` recipes in `justfile`) and packaging metadata under `packaging/`.
+All build, packaging, repository signing, and release tasks live in the modular [`justfile`](../justfile) + [`just/`](../just/) command plane (`just --list` for the complete grouped index) alongside packaging metadata under [`packaging/`](../packaging/). There are no standalone helper scripts.
 
 ### 1. macOS Sparkle Appcast (`macos/appcast.xml`)
-`scripts/generate-appcast.sh` signs the Universal `.dmg` using Sparkle `2.11.1`'s `sign_update --ed-key-file -`, reading `SPARKLE_EDDSA_PRIVATE_KEY` from the environment via stdin (never on command-line arguments):
+`just generate-appcast` (`just/macos.just`) signs the Universal `.dmg` using Sparkle `2.11.1`'s `sign_update --ed-key-file -`, reading `SPARKLE_EDDSA_PRIVATE_KEY` from the environment via stdin (never on command-line arguments):
 ```bash
 export SPARKLE_EDDSA_PRIVATE_KEY="<base64-ed25519-private-key>"
-just generate-appcast 0.6.0 dist/ForgeCue-0.6.0-macos.dmg dist/appcast.xml --existing gh-pages/macos/appcast.xml
+just generate-appcast 0.6.1 dist/ForgeCue-0.6.1-macos.dmg dist/appcast.xml gh-pages/macos/appcast.xml
 ```
 
 ### 2. Homebrew Tap (`KaranocaVe/homebrew-forgecue`)
@@ -125,14 +126,15 @@ just generate-appcast 0.6.0 dist/ForgeCue-0.6.0-macos.dmg dist/appcast.xml --exi
 - Formula `forgecue-cli` supports macOS (`arm64`, `x86_64`) and Linux (`x86_64`, `aarch64`) with bash/zsh/fish completions.
 
 ### 3. Windows Package Managers (WinGet & Scoop)
-Both generators consume release `SHA256SUMS.txt` (or support `--sample --dry-run` for local schema validation):
+Both generators (`just/packaging.just`) consume release `SHA256SUMS.txt` (or support sample dry-run validation locally):
 ```bash
 # WinGet 1.12.0 multi-file manifests for KaranocaVe.ForgeCue & KaranocaVe.ForgeCue.CLI
-just generate-winget 0.6.0 --checksums release-artifacts/SHA256SUMS.txt --output dist/winget
-# On Windows: winget validate --manifest dist\winget\manifests\k\KaranocaVe\ForgeCue\0.6.0
+just generate-winget 0.6.1 release-artifacts/SHA256SUMS.txt dist/winget
+# Dry-run schema check without SHA256SUMS.txt:
+just generate-winget 0.6.1 "" "" "" 1 1
 
 # Scoop manifests (forgecue.json using Portable.zip + forgecue-cli.json)
-just generate-scoop 0.6.0 --checksums release-artifacts/SHA256SUMS.txt --output dist/scoop
+just generate-scoop 0.6.1 release-artifacts/SHA256SUMS.txt dist/scoop
 ```
 See [packaging/winget/README.md](../packaging/winget/README.md) and [packaging/scoop/](../packaging/scoop/) for channel details.
 
@@ -141,35 +143,35 @@ The official ForgeCue Ed25519 archive signing key (fingerprint `7C88 E682 2FC4 5
 
 ```bash
 # Build .deb packages (CLI on ubuntu:24.04 or debian:trixie; GNOME & KDE on debian:trixie)
-just package-deb cli   0.6.0 amd64 target/release/forgecue dist/deb
-just package-deb gnome 0.6.0 amd64 stage-gnome/forgecue-gnome-0.6.0-linux-x86_64 dist/deb
-just package-deb kde   0.6.0 amd64 stage-kde/forgecue-kde-0.6.0-linux-x86_64 dist/deb
+just package-deb cli   0.6.1 amd64 target/release/forgecue dist/deb
+just package-deb gnome 0.6.1 amd64 stage-gnome/forgecue-gnome-0.6.1-linux-x86_64 dist/deb
+just package-deb kde   0.6.1 amd64 stage-kde/forgecue-kde-0.6.1-linux-x86_64 dist/deb
 
 # Build .rpm packages (Fedora 44+)
-just package-rpm cli   0.6.0 x86_64 target/release/forgecue dist/rpm
-just package-rpm gnome 0.6.0 x86_64 dist-gnome/forgecue-gnome-0.6.0-linux-x86_64.tar.gz dist/rpm
-just package-rpm kde   0.6.0 x86_64 dist-kde/forgecue-kde-0.6.0-linux-x86_64.tar.gz dist/rpm
+just package-rpm cli   0.6.1 x86_64 target/release/forgecue dist/rpm
+just package-rpm gnome 0.6.1 x86_64 dist-gnome/forgecue-gnome-0.6.1-linux-x86_64.tar.gz dist/rpm
+just package-rpm kde   0.6.1 x86_64 dist-kde/forgecue-kde-0.6.1-linux-x86_64.tar.gz dist/rpm
 
 # Build signed APT repository (requires apt-utils, gpg; reads GPG_PRIVATE_KEY / GPG_PASSPHRASE)
-just build-apt-repo dist/deb dist/site-apt --existing gh-pages/apt --keep-versions 3
+just build-apt-repo dist/deb dist/site-apt gh-pages/apt 3
 
 # Build signed RPM/DNF repository (requires rpm-sign, createrepo_c, gpg; reads GPG_PRIVATE_KEY / GPG_PASSPHRASE)
-just build-rpm-repo dist/rpm dist/site-rpm --existing gh-pages/rpm --keep-versions 3
+just build-rpm-repo dist/rpm dist/site-rpm gh-pages/rpm 3
 ```
 See [packaging/deb/README.md](../packaging/deb/README.md) and [packaging/rpm/README.md](../packaging/rpm/README.md) for private `libforgecue_cabi.so` `RUNPATH` and `dpkg-shlibdeps` / RPM dependency notes.
 
 ### 5. Linux Self-Updating Velopack AppImages (`debian:trixie`)
 Requires `squashfs-tools`, `zstd`, `librsvg2-bin`, `patchelf`, and `vpk` (`dotnet tool install -g vpk`):
 ```bash
-just package-appimage-gnome 0.6.0 stage-gnome/forgecue-gnome-0.6.0-linux-x86_64 dist/appimage-gnome
-just package-appimage-kde   0.6.0 stage-kde/forgecue-kde-0.6.0-linux-x86_64 dist/appimage-kde
+just package-appimage-gnome 0.6.1 stage-gnome/forgecue-gnome-0.6.1-linux-x86_64 dist/appimage-gnome
+just package-appimage-kde   0.6.1 stage-kde/forgecue-kde-0.6.1-linux-x86_64 dist/appimage-kde
 ```
-Pass `--dry-run` (and optionally `--keep-appdir`) to assemble and verify `.AppDir` bundles without invoking `vpk`. See [packaging/appimage/README.md](../packaging/appimage/README.md).
+Pass `dry_run=1` (and optionally `keep_appdir=1`) to assemble and verify `.AppDir` bundles without invoking `vpk`. See [packaging/appimage/README.md](../packaging/appimage/README.md).
 
 ### 6. Arch Linux (AUR) & Flatpak / Flathub
 ```bash
 # Generate PKGBUILD + .SRCINFO for forgecue-cli-bin, forgecue-gnome-bin, forgecue-kde-bin
-just generate-aur 0.6.0 release-artifacts/SHA256SUMS.txt dist/aur
+just generate-aur 0.6.1 release-artifacts/SHA256SUMS.txt dist/aur
 
 # Generate offline Cargo source JSON manifests for Flatpak manifests
 just generate-flatpak-sources
@@ -178,22 +180,18 @@ just generate-flatpak-sources
 See [packaging/aur/README.md](../packaging/aur/README.md) and [packaging/flatpak/README.md](../packaging/flatpak/README.md).
 
 ### 7. Unified GitHub Pages Distribution Hub (`https://karanocave.github.io/forgecue/`)
-`scripts/build-pages-site.sh` assembles `index.html`, `macos/appcast.xml`, `apt/`, `rpm/`, `forgecue-archive-keyring.asc`, `.nojekyll`, and `.well-known/org.flathub.VerifiedApps.txt` while preserving up to `--keep-versions 3` prior versions from an existing `gh-pages` tree:
+`just build-pages-site` (`just/release.just`) assembles `index.html`, `macos/appcast.xml`, `apt/`, `rpm/`, `forgecue-archive-keyring.asc`, `.nojekyll`, and `.well-known/org.flathub.VerifiedApps.txt` while preserving prior versions from an existing `gh-pages` tree:
 ```bash
-just build-pages-site 0.6.0 dist/site \
-  --existing gh-pages \
-  --apt-dir dist/site-apt \
-  --rpm-dir dist/site-rpm \
-  --appcast dist/appcast.xml
+just build-pages-site 0.6.1 dist/site gh-pages dist/site-apt dist/site-rpm dist/appcast.xml
 ```
 See [packaging/repos/README.md](../packaging/repos/README.md) for the exact `gh-pages` directory layout.
 
 ## Release Automation (Release Please) & GitHub Actions Secrets
 
-Releases are automated end-to-end with **[Release Please](https://github.com/googleapis/release-please)** (`.github/workflows/release-please.yml`, `release-please-config.json`, `.release-please-manifest.json`):
+Releases are automated end-to-end with **[Release Please](https://github.com/googleapis/release-please)** (`.github/workflows/release-please.yml`, `release-please-config.json`, `.release-please-manifest.json`), with all CI/CD workflows executing directly through `just`:
 
-1. **Conventional Commits on `main`** (`feat:`, `fix:`, `perf:`, etc.) automatically open and keep up to date a single Release PR (`chore(main): release X.Y.Z`) that updates `CHANGELOG.md`, `.release-please-manifest.json`, and all 16 multi-language version manifests marked with `x-release-please-version` (Rust workspace, GNOME, KDE CMake/C++, Windows `.csproj`/`app.manifest`/XAML/`.resw`, RPM `.spec`, and `scripts/build-macos.sh`).
-2. **Automatic `Cargo.lock` sync**: whenever a Release PR is opened or updated, `release-please.yml` runs `cargo update --workspace --offline` on both the root workspace and `apps/linux-gnome/Cargo.toml` so `--locked` CI builds stay green.
+1. **Conventional Commits on `main`** (`feat:`, `fix:`, `perf:`, etc.) automatically open and keep up to date a single Release PR (`chore(main): release X.Y.Z`) that updates `CHANGELOG.md`, `.release-please-manifest.json`, and all 15 multi-language version manifests marked with `x-release-please-version` (Rust workspace, GNOME, KDE CMake/C++, Windows `.csproj`/`app.manifest`/XAML/C#/`.resw`, and RPM `.spec`).
+2. **Automatic `Cargo.lock` sync**: whenever a Release PR is opened or updated, `release-please.yml` runs `just release-sync-lockfiles` (`cargo update --workspace --offline` on both the root workspace and `apps/linux-gnome/Cargo.toml`) so `--locked` CI builds stay green.
 3. **One-click release on merge**: merging the Release PR tags `vX.Y.Z`, creates a draft GitHub Release (`draft: true`), and automatically invokes `.github/workflows/release.yml` via `workflow_call` (or via `push: tags` if a custom `RELEASE_PLEASE_TOKEN` PAT is configured). Once all platform binaries, checksums, and attestations succeed, `release.yml` uploads every asset, publishes the release (`draft: false`), updates GitHub Pages (`appcast.xml`, APT, RPM), and dispatches downstream package channels.
 
 Manual tag pushes (`v*.*.*`) also remain supported directly by `.github/workflows/release.yml`, which produces:

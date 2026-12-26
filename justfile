@@ -1,169 +1,201 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
+set windows-shell := ["pwsh", "-NoLogo", "-NoProfile", "-Command"]
 
-# Show available recipes
+export VELOPACK_VERSION := env("VELOPACK_VERSION", "1.3.39-g8d2844f")
+
+import 'just/rust.just'
+import 'just/macos.just'
+import 'just/windows.just'
+import 'just/linux.just'
+import 'just/packaging.just'
+import 'just/release.just'
+
+# Show available recipes grouped by domain
 default:
-    @just --list
+    @{{just_executable()}} --list --unsorted
+
+# Print canonical workspace version from Cargo.toml (strips comments safely)
+[group('governance')]
+[unix]
+version:
+    @awk -F'"' '/^version[[:space:]]*=[[:space:]]*"/ { print $2; exit }' Cargo.toml
+
+# Print canonical workspace version from Cargo.toml (Windows)
+[group('governance')]
+[windows]
+version:
+    @if ((Get-Content -Raw Cargo.toml) -match '(?m)^version\s*=\s*"([^"]+)"') { Write-Output $Matches[1] } else { throw "Could not determine workspace version from Cargo.toml" }
 
 # Verify required local toolchains
+[group('governance')]
+[unix]
 setup:
     rustc --version
     cargo --version
+    {{just_executable()}} --version
     @if command -v swift >/dev/null 2>&1; then swift --version; else echo "swift not found (only needed for macOS bindings/app)"; fi
+    @if command -v dotnet >/dev/null 2>&1; then dotnet --version; else echo "dotnet not found (only needed for Windows tests/Velopack)"; fi
 
-# Format all Rust code
-fmt:
-    cargo fmt --all
+# Verify required local toolchains (Windows)
+[group('governance')]
+[windows]
+setup:
+    rustc --version
+    cargo --version
+    just --version
+    dotnet --version
 
-# Check formatting without modifying files
-fmt-check:
-    cargo fmt --all -- --check
+# Validate repository governance, manifests, workflows, Release Please markers, and XML/JSON/YAML
+[group('governance')]
+check-repo:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    PYTHON=""
+    for cand in python3 python; do
+      if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import sys; assert sys.version_info >= (3, 10)' >/dev/null 2>&1; then
+        PYTHON="$cand"
+        break
+      fi
+    done
+    [[ -n "$PYTHON" ]] || { echo "error: Python 3.10+ is required" >&2; exit 1; }
 
-# Run Clippy across the workspace with warnings and complexity checks as errors
-lint:
-    cargo clippy --workspace --all-targets -- -D warnings -W clippy::cognitive_complexity
+    "$PYTHON" - <<'PY'
+    import json
+    import pathlib
+    import re
+    import sys
+    import xml.etree.ElementTree as ET
 
-# Build Rust Core & SDK (no Xcode required)
-build-core:
-    cargo build -p forgecue -p forgecue-core -p forgecue-models -p forgecue-platform -p forgecue-adapters
+    root = pathlib.Path(".")
 
-# Build standalone release CLI binary
-build-cli:
-    cargo build -p forgecue-cli --release
+    # 1. Verify zero legacy scripts/ directory remains
+    if (root / "scripts").exists():
+        raise SystemExit("error: legacy scripts/ directory must not exist; use justfile / just/*.just")
 
-# Build panic-free C99 ABI shared/static library (for Windows & KDE frontends)
-build-cabi:
-    cargo build -p forgecue-cabi --release
+    # 2. Verify workspace version matches .release-please-manifest.json and all extra-files markers
+    cargo_text = (root / "Cargo.toml").read_text(encoding="utf-8")
+    m = re.search(r'(?m)^version\s*=\s*"([^"]+)"', cargo_text)
+    if not m:
+        raise SystemExit("error: could not parse workspace version from Cargo.toml")
+    workspace_ver = m.group(1)
 
-# Test C99 ABI crate
-test-cabi:
-    cargo test -p forgecue-cabi
+    manifest = json.loads((root / ".release-please-manifest.json").read_text(encoding="utf-8"))
+    if manifest.get(".") != workspace_ver:
+        raise SystemExit(
+            f"error: .release-please-manifest.json ({manifest.get('.')!r}) != Cargo.toml ({workspace_ver!r})"
+        )
 
-# Build and test Linux GNOME frontend (requires GTK 4.16+ and Libadwaita 1.7+)
-test-gnome:
-    cargo fmt --manifest-path apps/linux-gnome/Cargo.toml -- --check
-    cargo clippy --manifest-path apps/linux-gnome/Cargo.toml --all-targets -- -D warnings
-    cargo test --manifest-path apps/linux-gnome/Cargo.toml
+    rp_cfg = json.loads((root / "release-please-config.json").read_text(encoding="utf-8"))
+    extra_files = rp_cfg["packages"]["."]["extra-files"]
+    for item in extra_files:
+        p = root / item["path"]
+        if not p.is_file():
+            raise SystemExit(f"error: release-please extra-file missing: {p}")
+        text = p.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        in_block = False
+        matched = 0
+        for line in lines:
+            if "x-release-please-start-version" in line:
+                in_block = True
+                continue
+            if "x-release-please-end" in line:
+                in_block = False
+                continue
+            if in_block or "x-release-please-version" in line:
+                found = re.findall(r"\d+\.\d+\.\d+", line)
+                matched += len(found)
+                for ver in found:
+                    if ver != workspace_ver:
+                        raise SystemExit(
+                            f"error: release-please marker version mismatch in {p}: found {ver!r}, expected {workspace_ver!r}"
+                        )
+        if in_block:
+            raise SystemExit(f"error: unclosed x-release-please-start-version in {p}")
+        if matched == 0:
+            raise SystemExit(f"error: no semver matched by release-please marker in {p}")
 
-# Build and test Linux KDE Plasma 6 frontend (requires Qt 6 + KF6 Kirigami 6)
-test-kde: build-cabi
-    cmake -S apps/linux-kde -B build-kde -G Ninja -DCMAKE_BUILD_TYPE=Release -DFORGECUE_CABI_LIB_DIR="$PWD/target/release" -DFORGECUE_CABI_INCLUDE_DIR="$PWD/crates/forgecue-cabi/include"
-    cmake --build build-kde
-    ctest --test-dir build-kde --output-on-failure
+    # 3. Validate JSON files
+    for jp in [
+        "release-please-config.json",
+        ".release-please-manifest.json",
+        "skills-lock.json",
+        "packaging/scoop/forgecue.json",
+        "packaging/scoop/forgecue-cli.json",
+    ]:
+        json.loads((root / jp).read_text(encoding="utf-8"))
 
-# Run Windows C-ABI .NET integration tests (cross-platform .NET 8 SDK)
-test-windows-core: build-cabi
-    FORGECUE_CABI_DIR="$PWD/target/release" dotnet test apps/windows/ForgeCue.Core.Tests/ForgeCue.Core.Tests.csproj -c Release
+    # 4. Validate Windows XML/XAML/RESW/CSPROJ files
+    for xp in [
+        "apps/windows/ForgeCue.App/ForgeCue.App.csproj",
+        "apps/windows/ForgeCue.App/app.manifest",
+        "apps/windows/ForgeCue.App/Strings/en-US/Resources.resw",
+        "apps/windows/ForgeCue.App/Strings/zh-CN/Resources.resw",
+        "apps/windows/ForgeCue.App/Views/SettingsPage.xaml",
+        "apps/windows/ForgeCue.Core/ForgeCue.Core.csproj",
+        "apps/windows/ForgeCue.Core.Tests/ForgeCue.Core.Tests.csproj",
+    ]:
+        ET.parse(root / xp)
 
-# Run Rust Core, Adapter, SDK, and CLI tests (no Xcode required)
-test-core:
-    cargo test --workspace --exclude forgecue-ffi --exclude forgecue-benchmarks
-    cargo test --doc -p forgecue
+    # 5. Validate YAML files when PyYAML is available
+    try:
+        import yaml  # type: ignore
 
-# Run all workspace Rust tests including FFI Rust tests
-test:
-    cargo test --workspace --exclude forgecue-benchmarks
-    cargo test --doc -p forgecue
+        yaml_paths = (
+            sorted((root / ".github").rglob("*.yml"))
+            + sorted((root / ".github").rglob("*.yaml"))
+            + sorted((root / "packaging").rglob("*.yml"))
+        )
+        for yp in yaml_paths:
+            data = yaml.safe_load(yp.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise SystemExit(f"error: invalid YAML mapping in {yp}")
+    except ImportError:
+        pass
 
-# Verify Cargo feature isolation (--no-default-features and subset builds)
-test-features:
-    cargo clippy -p forgecue --no-default-features -- -D warnings -W clippy::cognitive_complexity
-    cargo test -p forgecue --no-default-features
-    cargo test -p forgecue-adapters --no-default-features
-    cargo test -p forgecue-adapters --no-default-features --features git-forges
-    cargo test -p forgecue-core --no-default-features
+    # 6. Verify required open-source governance files exist
+    for required in [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md",
+        "SECURITY.md",
+        "CONTRIBUTING.md",
+        "CODE_OF_CONDUCT.md",
+        "GOVERNANCE.md",
+        "SUPPORT.md",
+        "CHANGELOG.md",
+        ".editorconfig",
+        ".gitattributes",
+        ".github/CODEOWNERS",
+        ".github/dependabot.yml",
+        ".github/PULL_REQUEST_TEMPLATE.md",
+    ]:
+        if not (root / required).is_file():
+            raise SystemExit(f"error: required governance file missing: {required}")
 
-# Run dependency license, ban, and RustSec security audits
-security:
-    cargo deny check
-    cargo audit
+    # 7. Ensure workflows and justfiles never reference deleted standalone scripts
+    stale_script_re = re.compile(r"(?:\./|\b)scripts/[a-z0-9_-]+\.(?:sh|py)\b")
+    for check_path in (
+        list((root / ".github").rglob("*.yml"))
+        + list((root / "just").glob("*.just"))
+        + [root / "justfile"]
+    ):
+        txt = check_path.read_text(encoding="utf-8")
+        if stale_script_re.search(txt):
+            raise SystemExit(f"error: stale scripts/ reference found in {check_path}")
 
-# Build FFI library and generate deterministic Swift bindings + XCFramework
-generate-bindings:
-    ./scripts/generate-swift-bindings.sh
+    print(f"==> Repository governance & manifest checks passed (v{workspace_ver}, {len(extra_files)} release-please files)")
+    PY
 
-# Test Swift bindings against Rust FFI
-test-ffi-swift: generate-bindings
-    swift test --package-path bindings/swift
+    # 8. Verify every just module parses cleanly
+    "{{just_executable()}}" --list >/dev/null
 
-# Build native macOS application bundle (dist/ForgeCue.app)
-build-macos:
-    ./scripts/build-macos.sh
-
-# Test native macOS application
-test-macos: generate-bindings
-    swift test --package-path apps/macos
-
-# Run Criterion microbenchmarks
-benchmark:
-    cargo bench -p forgecue-benchmarks --bench core_bench
-
-# Run public SDK examples
-examples:
-    cargo run -p forgecue --example quickstart
-    cargo run -p forgecue --example custom_adapter
-
-# Verify workspace Rustdoc builds cleanly without warnings
-docs:
-    RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
-
-# Run complete local Rust verification suite
-verify-rust: fmt-check lint test test-features examples docs security
-
-# Generate or update Sparkle 2 macOS appcast.xml (requires SPARKLE_EDDSA_PRIVATE_KEY)
-generate-appcast version dmg output *args:
-    ver="{{version}}"; ver="${ver#v}"; \
-    ./scripts/generate-appcast.sh \
-      --version "$ver" \
-      --dmg "{{dmg}}" \
-      --download-url "https://github.com/KaranocaVe/forgecue/releases/download/v${ver}/ForgeCue-${ver}-macos.dmg" \
-      --release-url "https://github.com/KaranocaVe/forgecue/releases/tag/v${ver}" \
-      --output "{{output}}" \
-      {{args}}
-
-# Generate WinGet 1.12.0 manifests (pass e.g. --checksums SHA256SUMS.txt --output dist/winget, or --dry-run)
-generate-winget version *args:
-    python3 scripts/generate-winget-manifests.py --version "{{version}}" {{args}}
-
-# Generate Scoop bucket manifests (pass e.g. --checksums SHA256SUMS.txt --output dist/scoop, or --dry-run)
-generate-scoop version *args:
-    python3 scripts/generate-scoop-manifests.py --version "{{version}}" {{args}}
-
-# Generate Arch Linux AUR PKGBUILD and .SRCINFO files for cli/gnome/kde -bin packages
-generate-aur version checksums output *args:
-    ./scripts/generate-aur.sh --version "{{version}}" --checksums "{{checksums}}" --output "{{output}}" {{args}}
-
-# Generate offline Flatpak Cargo source JSON manifests in packaging/flatpak/
-generate-flatpak-sources *args:
-    ./scripts/generate-flatpak-sources.sh {{args}}
-
-# Build Debian/Ubuntu .deb package (package: cli|gnome|kde, arch: amd64|arm64)
-package-deb package version arch input output:
-    ./scripts/package-deb.sh --package "{{package}}" --version "{{version}}" --arch "{{arch}}" --input "{{input}}" --output "{{output}}"
-
-# Build Fedora 44+ .rpm package (package: cli|gnome|kde, arch: x86_64|aarch64)
-package-rpm package version arch input output *args:
-    ./scripts/package-rpm.sh --package "{{package}}" --version "{{version}}" --arch "{{arch}}" --input "{{input}}" --output "{{output}}" {{args}}
-
-# Build self-updating Linux GNOME Velopack AppImage (debian:trixie)
-package-appimage-gnome version input output *args:
-    ./scripts/package-appimage-gnome.sh --version "{{version}}" --input "{{input}}" --output "{{output}}" {{args}}
-
-# Build self-updating Linux KDE Plasma 6 Velopack AppImage (debian:trixie)
-package-appimage-kde version input output *args:
-    ./scripts/package-appimage-kde.sh --version "{{version}}" --input "{{input}}" --output "{{output}}" {{args}}
-
-# Build signed Debian/Ubuntu APT repository (Ed25519 GPG)
-build-apt-repo debs output *args:
-    ./scripts/build-apt-repo.sh --debs "{{debs}}" --output "{{output}}" {{args}}
-
-# Build signed Fedora/RPM DNF repository (Ed25519 GPG)
-build-rpm-repo rpms output *args:
-    ./scripts/build-rpm-repo.sh --rpms "{{rpms}}" --output "{{output}}" {{args}}
-
-# Assemble unified GitHub Pages distribution root (APT, RPM, Sparkle appcast, keyring)
-build-pages-site version output *args:
-    ./scripts/build-pages-site.sh --version "{{version}}" --output "{{output}}" {{args}}
+    # 9. Run actionlint on GitHub workflows when installed
+    if command -v actionlint >/dev/null 2>&1; then
+      echo "==> Running actionlint on .github/workflows..."
+      actionlint
+    fi
 
 # Restore project-scoped agent skills from skills-lock.json (gitignored locally)
+[group('governance')]
 skills-install:
     npx skills install

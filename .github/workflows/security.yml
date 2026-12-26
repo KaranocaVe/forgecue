@@ -3,9 +3,19 @@ name: "Security & License Audit"
 on:
   push:
     branches: ["main"]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "deny.toml"
+      - "apps/linux-gnome/Cargo.toml"
+      - "apps/linux-gnome/Cargo.lock"
+      - "justfile"
+      - "just/rust.just"
+      - ".github/workflows/security.yml"
   pull_request:
   schedule:
     - cron: "0 6 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -20,19 +30,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: extractions/setup-just@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@cargo-deny
       - uses: taiki-e/install-action@cargo-audit
 
-      - name: Check licenses, advisories, bans, and sources (cargo-deny)
-        run: cargo deny check
-
-      - name: Audit Cargo.lock against RustSec (cargo-audit)
-        run: cargo audit
-
-      - name: Audit Linux GNOME Cargo.lock against RustSec (cargo-audit)
-        run: cargo audit --file apps/linux-gnome/Cargo.lock
+      - name: Run cargo-deny and cargo-audit across root workspace & GNOME app
+        run: just security
 
   dependency-review:
     name: GitHub Dependency Review
@@ -40,7 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/dependency-review-action@v4
         with:
           fail-on-severity: high

@@ -17,26 +17,23 @@ Before writing code, please read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) an
 
 You do **not** need Xcode to build or test Rust Core or the CLI.
 
-- Install Rust `1.89+` via [rustup](https://rustup.rs/).
-- Optionally install [`just`](https://github.com/casey/just) for unified task commands.
+- Install Rust `1.89+` via [rustup](https://rustup.rs/) and [`just`](https://github.com/casey/just) (`just --list` shows every build, test, packaging, and governance recipe).
 
 ```bash
-cargo test --workspace --exclude forgecue-benchmarks
-cargo test --doc -p forgecue
-cargo clippy --workspace --all-targets -- -D warnings -W clippy::cognitive_complexity
-cargo fmt --all -- --check
+just verify-rust
+just check-repo
 ```
 
 ### macOS Native Client & Swift Bindings
 
-- macOS `15.0+` with Xcode (Swift 6 toolchain).
-- Run `./scripts/generate-swift-bindings.sh` whenever `crates/forgecue-ffi` changes.
-- Optional: restore project AI/design skills (e.g., Apple HIG `apple-design`) from `skills-lock.json` via `npx skills install` (skill directories under `.agents/skills/` are gitignored and must not be committed).
+- macOS `15.0+` with Xcode (Swift 6 toolchain) and `just`.
+- Run `just swift-bindings` whenever `crates/forgecue-ffi` changes.
+- Optional: restore project AI/design skills (e.g., Apple HIG `apple-design`) from `skills-lock.json` via `just skills-install` (skill directories under `.agents/skills/` are gitignored and must not be committed).
 - Run tests across both Swift packages:
 
 ```bash
-swift test --package-path bindings/swift
-swift test --package-path apps/macos
+just test-ffi-swift
+just test-macos
 ```
 
 ### Windows 11, Linux GNOME & Linux KDE Plasma 6 Clients

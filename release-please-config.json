@@ -36,8 +36,7 @@
         { "type": "generic", "path": "apps/windows/ForgeCue.Core/ForgeCue.Core.csproj" },
         { "type": "generic", "path": "packaging/rpm/forgecue-cli.spec" },
         { "type": "generic", "path": "packaging/rpm/forgecue-gnome.spec" },
-        { "type": "generic", "path": "packaging/rpm/forgecue-kde.spec" },
-        { "type": "generic", "path": "scripts/build-macos.sh" }
+        { "type": "generic", "path": "packaging/rpm/forgecue-kde.spec" }
       ]
     }
   }

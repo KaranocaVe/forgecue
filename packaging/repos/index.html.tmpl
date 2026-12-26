@@ -164,7 +164,7 @@ sudo dnf install forgecue-cli    # or forgecue-gnome / forgecue-kde</code></pre>
       </p>
       <pre><code>git clone {{REPO_URL}}.git &amp;&amp; cd forgecue
 curl -fsSL {{REPO_URL}}/releases/download/v{{VERSION}}/SHA256SUMS.txt -o SHA256SUMS.txt
-./scripts/generate-aur.sh --version {{VERSION}} --checksums SHA256SUMS.txt --output dist-aur
+just generate-aur {{VERSION}} SHA256SUMS.txt dist-aur
 cd dist-aur/forgecue-cli-bin &amp;&amp; makepkg -si   # or forgecue-gnome-bin / forgecue-kde-bin</code></pre>
     </div>
 
@@ -174,7 +174,7 @@ cd dist-aur/forgecue-cli-bin &amp;&amp; makepkg -si   # or forgecue-gnome-bin / 
         Build and install directly from the in-tree Flatpak manifests:
       </p>
       <pre><code>git clone {{REPO_URL}}.git &amp;&amp; cd forgecue
-./scripts/generate-flatpak-sources.sh
+just generate-flatpak-sources
 flatpak-builder --user --install --force-clean build-flatpak-gnome \
   packaging/flatpak/io.github.karanocave.ForgeCue.Gnome.yml   # or .Kde.yml</code></pre>
     </div>

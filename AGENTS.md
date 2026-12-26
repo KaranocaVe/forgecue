@@ -27,6 +27,7 @@ This guide defines the architectural invariants, build commands, and verificatio
 - `apps/windows/` — .NET 8 C# + WinUI 3 (Windows App SDK 1.8) + Fluent 2 client (`win-x64` & `win-arm64`) over `forgecue-cabi`.
 - `apps/linux-gnome/` — Standalone Rust GTK 4.14 + Libadwaita 1.7 client (`io.forgecue.Gnome`) linking directly against `forgecue` (`#![forbid(unsafe_code)]`).
 - `apps/linux-kde/` — C++20 + Qt 6.6 + QML + Kirigami 6 + Breeze client (`org.forgecue.kde`) over `forgecue-cabi`.
+- `justfile` + `just/` — Single modular `just` command plane powering local development, packaging, repository governance, and all GitHub Actions CI/CD workflows (zero standalone shell/Python helper scripts).
 - `benchmarks/` — Criterion microbenchmarks (`forgecue-benchmarks`).
 - `docs/` — Architecture, API, security, feature parity, benchmarks, and ADRs (`docs/adr/`).
 
@@ -52,19 +53,19 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 cargo bench -p forgecue-benchmarks --bench core_bench
 ```
 
-macOS FFI & Native App (requires Xcode / Swift 6 on macOS):
+macOS FFI & Native App (requires Xcode / Swift 6 and `just` on macOS):
 
 ```bash
-# Regenerate UniFFI Swift bindings + XCFramework (add FORGECUE_UNIVERSAL=1 for arm64+x86_64)
-./scripts/generate-swift-bindings.sh
+# Regenerate UniFFI Swift bindings + XCFramework (pass "release 1" for universal arm64+x86_64)
+just swift-bindings
 
 # Test Swift FFI bindings and macOS app
-# (Set DEVELOPER_DIR to Xcode if xcode-select points to CommandLineTools)
-swift test --package-path bindings/swift
-swift test --package-path apps/macos
+just test-ffi-swift
+just test-macos
 
-# Assemble native dist/ForgeCue.app
-./scripts/build-macos.sh
+# Assemble and verify native dist/ForgeCue.app (pass "release 1 1" for universal DMG)
+just build-macos
+just verify-macos
 ```
 
 Windows 11, Linux GNOME & Linux KDE Plasma 6 frontends:
@@ -91,7 +92,7 @@ cmake --build build-kde
 ctest --test-dir build-kde --output-on-failure
 ```
 
-Unified shortcuts are also available in `justfile` (`just fmt`, `just lint`, `just test`, `just test-cabi`, `just test-gnome`, `just test-kde`, `just test-windows-core`, `just build-macos`, `just benchmark`, `just skills-install`).
+All local and CI workflows share the unified `justfile` + `just/*.just` command plane (`just --list` for all recipes, including `just check-repo`, `just verify-rust`, `just test-cabi`, `just test-gnome`, `just test-kde`, `just test-windows-core`, `just build-macos`, `just benchmark`, `just skills-install`).
 
 ## Agent Skills (`skills-lock.json`)
 
@@ -106,7 +107,7 @@ npx skills install
 ## App Icon Pipeline
 
 - The authoritative macOS app icon is an Apple Icon Composer layered bundle at `apps/macos/Assets/AppIcon.icon/` (full-bleed 1024×1024 vector SVG layers + `icon.json`, supporting macOS 26+ Liquid Glass Default/Dark/Clear/Tinted appearances).
-- `scripts/build-macos.sh` compiles `AppIcon.icon` via `xcrun actool` into `Assets.car` + `AppIcon.icns` on Xcode 26+ (used in `ci-macos.yml` on `macos-26` with `MACOSX_DEPLOYMENT_TARGET=15.0`), falling back cleanly to `xcrun actool` on `apps/macos/Assets/Assets.xcassets` when building locally with Xcode 16.
+- `just build-macos` (`just/macos.just`) compiles `AppIcon.icon` via `xcrun actool` into `Assets.car` + `AppIcon.icns` on Xcode 26+ (used in `ci-macos.yml` on `macos-26` with `MACOSX_DEPLOYMENT_TARGET=15.0`), falling back cleanly to `xcrun actool` on `apps/macos/Assets/Assets.xcassets` when building locally with Xcode 16.
 
 ## Coding & Security Rules
 

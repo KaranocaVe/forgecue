@@ -1,5 +1,5 @@
 {
-    "##": "Template Scoop manifest — run scripts/generate-scoop-manifests.py --version <ver> --checksums SHA256SUMS.txt --output packaging/scoop during release to populate real SHA256 hashes.",
+    "##": "Template Scoop manifest — live hashes are published in KaranocaVe/scoop-forgecue via `just generate-scoop`.",
     "version": "0.6.0",
     "description": "Command-line interface for ForgeCue, the cross-platform Rust developer notification inbox.",
     "homepage": "https://github.com/KaranocaVe/forgecue",
