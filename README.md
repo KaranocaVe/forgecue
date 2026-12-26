@@ -101,19 +101,6 @@ Connect as many personal, work, and self-hosted accounts as you need across **15
 - **Native localization in 12 languages** — Available in English, 简体中文, 繁體中文, 日本語, 한국어, Deutsch, Français, Español, Português (Brasil), Русский, Italiano, and Polski, built with each operating system's native localization system (Xcode String Catalog, WinUI MRT Core, GNU gettext, and KDE `KI18n`) for authentic platform idioms and instant language switching.
 - **Smooth switch from Gitify** — Covers Gitify's full workflow across accounts, filters, and actions, with built-in import for non-sensitive Gitify settings.
 
-## Light Enough to Forget It's Running
-
-Measured on the same Apple Silicon Mac (Apple M5, 32 GB RAM) comparing **ForgeCue** (`v0.1.0`) side by side against **Gitify** (`v8.4.0`, Electron):
-
-| Metric | Electron (Gitify `v8.4.0`) | ForgeCue (Native) | Difference |
-| --- | ---: | ---: | --- |
-| App size on disk (`arm64`) | 266.2 MB | **15.6 MB** | **17× smaller** |
-| Idle memory footprint | 203.0 MB | **22.0 MB** | **9.2× lower** |
-| Running processes | 5 processes | **1 process** | **5× fewer** |
-| Idle CPU | 0.0% | **0.0%** | — |
-
-*Full test setup, methodology, and core microbenchmarks are documented in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).*
-
 ## Download
 
 All releases, checksums, and build provenance attestations are published on [GitHub Releases](https://github.com/KaranocaVe/forgecue/releases) and the [ForgeCue Distribution Hub](https://karanocave.github.io/forgecue/).

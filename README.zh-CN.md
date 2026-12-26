@@ -101,19 +101,6 @@ ForgeCue 严格遵循各操作系统的设计语言、材质、系统通知与�
 - **12 种语言原生本地化** — 完整支持 English、简体中文、繁體中文、日本語、한국어、Deutsch、Français、Español、Português (Brasil)、Русский、Italiano 与 Polski，各平台分别采用原生本地化方案（Xcode String Catalog、WinUI MRT Core、GNU gettext 与 KDE `KI18n`），保留系统术语习惯并支持即时切换语言。
 - **从 Gitify 平滑迁移** — 完整覆盖 Gitify 的日常工作流，并内置非敏感配置的直接导入。
 
-## 轻到几乎感觉不到它在后台运行
-
-同一台 Apple Silicon 主机（Apple M5，32 GB 内存）上，**ForgeCue**（`v0.1.0`）与 **Gitify**（`v8.4.0`，Electron）的同机实测对比：
-
-| 指标 | Electron（Gitify `v8.4.0`） | ForgeCue（原生） | 对比 |
-| --- | ---: | ---: | --- |
-| 应用磁盘体积（`arm64`） | 266.2 MB | **15.6 MB** | **小 17 倍** |
-| 静置物理内存 | 203.0 MB | **22.0 MB** | **低 9.2 倍** |
-| 后台进程数 | 5 个进程 | **1 个进程** | **少 5 倍** |
-| 静置 CPU | 0.0% | **0.0%** | — |
-
-*完整测试环境、口径说明与核心微基准详见 [docs/BENCHMARKS.md](docs/BENCHMARKS.md)。*
-
 ## 下载安装
 
 所有发行版安装包、校验文件与构建溯源证明均发布于 [GitHub Releases](https://github.com/KaranocaVe/forgecue/releases) 与 [ForgeCue 分发中心](https://karanocave.github.io/forgecue/)。
