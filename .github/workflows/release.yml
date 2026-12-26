@@ -985,7 +985,9 @@ jobs:
                 --output built-rpm \
                 --keep-versions 3 \
                 "${EXISTING_ARG[@]}"
+              chmod -R a+rX built-rpm
             '
+          sudo chown -R "$(id -u):$(id -g)" built-rpm
 
       - name: Assemble unified GitHub Pages site
         run: |

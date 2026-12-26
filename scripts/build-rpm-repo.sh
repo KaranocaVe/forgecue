@@ -70,9 +70,11 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 
 PASS_FILE=""
 if [[ -n "${GPG_PASSPHRASE:-}" ]]; then
-  umask 077
   PASS_FILE="$WORK_DIR/gpg-passphrase"
-  printf '%s' "$GPG_PASSPHRASE" > "$PASS_FILE"
+  (
+    umask 077
+    printf '%s' "$GPG_PASSPHRASE" > "$PASS_FILE"
+  )
   chmod 600 "$PASS_FILE"
 fi
 

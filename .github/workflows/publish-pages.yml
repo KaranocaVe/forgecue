@@ -1,0 +1,160 @@
+name: "Publish GitHub Pages Distribution Repos"
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing GitHub Release tag to publish to GitHub Pages (e.g. v0.6.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  sign-appcast:
+    name: Sign macOS DMG & Generate Sparkle Appcast (${{ inputs.tag }})
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download release DMG & sign Sparkle appcast.xml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SPARKLE_EDDSA_PRIVATE_KEY: ${{ secrets.SPARKLE_EDDSA_PRIVATE_KEY }}
+        run: |
+          TAG="${{ inputs.tag }}"
+          VER="${TAG#v}"
+          DMG="ForgeCue-${VER}-macos.dmg"
+          mkdir -p dist dist-pages
+          gh release download "$TAG" -R "${GITHUB_REPOSITORY}" --pattern "$DMG" -D dist
+          test -f "dist/${DMG}"
+
+          EXISTING_APPCAST="${RUNNER_TEMP}/existing-appcast.xml"
+          if curl -fsSL "https://karanocave.github.io/forgecue/macos/appcast.xml" -o "$EXISTING_APPCAST" 2>/dev/null; then
+            EXISTING_ARGS=(--existing "$EXISTING_APPCAST")
+          else
+            EXISTING_ARGS=()
+          fi
+
+          ./scripts/generate-appcast.sh \
+            --version "$VER" \
+            --dmg "dist/${DMG}" \
+            --download-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${DMG}" \
+            --release-url "https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}" \
+            --output dist-pages/appcast.xml \
+            "${EXISTING_ARGS[@]}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pages-macos-appcast
+          path: dist-pages/appcast.xml
+
+  publish-pages:
+    name: Build Signed APT/RPM Repos & Publish gh-pages (${{ inputs.tag }})
+    needs: [sign-appcast]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout existing gh-pages branch
+        uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: existing-pages
+          fetch-depth: 1
+
+      - name: Download Sparkle appcast.xml
+        uses: actions/download-artifact@v4
+        with:
+          name: pages-macos-appcast
+          path: incoming-appcast
+
+      - name: Download .deb and .rpm assets from GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.tag }}"
+          mkdir -p incoming-debs incoming-rpms
+          gh release download "$TAG" -R "${GITHUB_REPOSITORY}" --pattern '*.deb' -D incoming-debs
+          gh release download "$TAG" -R "${GITHUB_REPOSITORY}" --pattern '*.rpm' -D incoming-rpms
+          ls -la incoming-debs incoming-rpms
+
+      - name: Install APT repo signing tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends apt-utils gnupg xz-utils gzip
+
+      - name: Build Ed25519-signed APT repository
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          EXISTING_APT=()
+          if [[ -d existing-pages/apt ]]; then
+            EXISTING_APT=(--existing existing-pages/apt)
+          fi
+          ./scripts/build-apt-repo.sh \
+            --debs incoming-debs \
+            --output built-apt \
+            --keep-versions 3 \
+            "${EXISTING_APT[@]}"
+
+      - name: Build Ed25519-signed RPM/DNF repository (in Fedora 44 container)
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          mkdir -p built-rpm
+          docker run --rm \
+            -e GPG_PRIVATE_KEY \
+            -e GPG_PASSPHRASE \
+            -v "$PWD:/work" \
+            -w /work \
+            fedora:44 \
+            bash -euo pipefail -c '
+              dnf -y install --setopt=install_weak_deps=False rpm-sign createrepo_c gnupg2 findutils
+              EXISTING_ARG=()
+              if [[ -d existing-pages/rpm ]]; then
+                EXISTING_ARG=(--existing existing-pages/rpm)
+              fi
+              ./scripts/build-rpm-repo.sh \
+                --rpms incoming-rpms \
+                --output built-rpm \
+                --keep-versions 3 \
+                "${EXISTING_ARG[@]}"
+              chmod -R a+rX built-rpm
+            '
+          sudo chown -R "$(id -u):$(id -g)" built-rpm
+
+      - name: Assemble unified GitHub Pages site
+        run: |
+          TAG="${{ inputs.tag }}"
+          VER="${TAG#v}"
+          ./scripts/build-pages-site.sh \
+            --version "$VER" \
+            --existing existing-pages \
+            --apt-dir built-apt \
+            --rpm-dir built-rpm \
+            --appcast incoming-appcast/appcast.xml \
+            --output site-out
+
+      - name: Commit and push gh-pages branch
+        run: |
+          TAG="${{ inputs.tag }}"
+          cd existing-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          find . -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
+          cp -a ../site-out/. .
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to gh-pages."
+            exit 0
+          fi
+          git commit -m "chore(pages): publish ForgeCue ${TAG} (appcast, APT, RPM)"
+          git push origin gh-pages
