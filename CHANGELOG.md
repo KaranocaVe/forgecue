@@ -4,6 +4,29 @@ All notable changes to **ForgeCue** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While in `0.x`, breaking changes to the Rust SDK or FFI/C ABI contracts are documented explicitly before `1.0.0`.
 
+## [0.5.1] — 2026-12-26
+
+Four-platform large-scale visual QA and UI polish release resolving 116 pixel-verified visual defects across **macOS**, **Windows 11**, **Linux GNOME 48**, and **Linux KDE Plasma 6**, verified across 120 live high-resolution captures covering Light & Dark modes, `en` & `zh-Hans`/`zh-CN`, compact/narrow layouts, Settings panes, Add Account wizards, and Menu Bar / Tray flyouts. The FFI & C99 ABI contract version remains unchanged at `0.6.0`.
+
+### Fixed & Polished
+
+- **macOS Native SwiftUI / Liquid Glass (`apps/macos/`)**:
+  - Eliminated opaque dark header boxes on Liquid Glass surfaces, restored vivid accent blue on selected Smart List tiles, refined `Notifications` 4-section height/scrolling, added clean rounded-border inputs on `Filters`, and made Bitbucket Data Center's PAT field visible without scroll cutoff.
+  - Upgraded CI progress tracks to proportional multi-segment passed/failed/pending bars (including 100% full-red `0/4` failure state), fixed Dark Mode label swatch contrast, surfaced actionable orange `@account` failure cards cleanly, and completed `zh-Hans` localization across sheets and settings.
+  - Centered `PopoverCircleMenuButton` glyphs (`≡` and `…`) cleanly inside their `28×28pt` circular glass plates (eliminating AppKit `NSPopUpButton` left-offset and right-margin spill) and tightened popover footer truncation priority.
+- **Windows 11 Fluent 2 / WinUI 3 (`apps/windows/`)**:
+  - Fixed reading pane right-edge clipping in compact (`48px`) `NavigationView` mode by moving the `860px` max readable measure off `ScrollViewer`'s direct child onto a `Grid.ColumnDefinition` with `HorizontalScrollMode="Disabled"`.
+  - Fixed `SettingsSelectorBar` indicator pill synchronization across cached navigation and live language changes, lowered `TitleSearchBox` minimum width (`260 -> 120`) so narrow `680px` windows keep the search magnifier visible, localized auth method subtitles in `zh-CN` account cards, and refined CommunityToolkit `SettingsCard` / `SettingsExpander` layouts across all 5 Settings tabs and 4 `DesktopAcrylic` tray flyouts.
+  - Expanded `--screenshot-demo` to 29 deterministic end-to-end views and removed conflicting `ConfigPath` alongside `GithubApiBaseOverride` so demo runs stay strictly in memory.
+- **Linux GNOME 48 GTK 4 / Libadwaita 1.7 (`apps/linux-gnome/`)**:
+  - Resolved 26 visual defects across dialog spacing, Dark Mode contrast, label chips, sidebar alignment, and `zh-Hans` localization; replaced `gtk4::Box` with `adw::Bin` on `.fc-actor-badge` (fixing vertical stretch on non-human Gotify/bot details) and hid `Start Device Flow` while the active OAuth code card is displayed.
+  - Expanded `--screenshot-demo` to 25 deterministic views across Light/Dark, narrow, Settings, Add Account, and `zh-Hans`.
+- **Linux KDE Plasma 6 Qt 6 / Kirigami 6 / Breeze (`apps/linux-kde/`)**:
+  - Resolved 30 visual defects with zero QML warnings: restored full wide header `ActionToolBar` visibility (`Group`, `Sort`, `Refresh`, `Mark Read`, `Mark as Done`, `Open`), fixed `GridLayout` row placement on `Request Private Repo Scopes`, localized all dialog `Close` / `Cancel` footer buttons in `zh-Hans`, eliminated right-border bleed and dark-mode avatar contrast defects, aligned `Source & Synchronization` flush-left, and stripped loopback host prefixes in Gotify detail metadata.
+  - Expanded `--screenshot-demo` to 23 deterministic views across Light/Dark, narrow, compact multi-select, Settings, Add Account, shortcuts, and `zh-Hans`.
+- **Documentation & Showcase Assets (`assets/`)**:
+  - Refreshed all 10 README showcase screenshots across macOS, Windows 11, GNOME 48, and KDE Plasma 6 from live post-polish `v0.5.1` captures.
+
 ## [0.5.0] — 2026-12-26
 
 Full multi-platform native desktop release introducing the panic-free C99 ABI (`forgecue-cabi`), first-party native desktop applications for **Windows 11 (Fluent 2 / WinUI 3)**, **Linux GNOME 48 (GTK 4 / Libadwaita 1.7)**, and **Linux KDE Plasma 6 (Qt 6 / Kirigami 6 / Breeze)** alongside macOS, pre-release adversarial audit hardening across all layers, and full multi-platform release packaging.

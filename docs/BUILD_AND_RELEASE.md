@@ -73,7 +73,7 @@ dotnet publish apps/windows/ForgeCue.App/ForgeCue.App.csproj -c Release -p:Platf
 
 ## Versioning Policy
 
-- **Workspace crates, CLI, and desktop apps** share unified `0.x` SemVer (`0.5.0`) while remaining structurally decoupled for independent versioning when needed.
+- **Workspace crates, CLI, and desktop apps** share unified `0.x` SemVer (`0.5.1`) while remaining structurally decoupled for independent versioning when needed.
 - **FFI & C ABI Contracts** are tracked explicitly via `ffi_contract_version()` and `forgecue_cabi_contract_version()` (`0.6.0`). Binary ABI compatibility is not promised across `0.x` minor bumps.
 
 ## Release Automation & Signing Requirements
