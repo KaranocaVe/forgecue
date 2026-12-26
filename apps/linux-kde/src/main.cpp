@@ -35,7 +35,7 @@
 #include <string_view>
 
 #ifndef FORGECUE_KDE_VERSION
-#define FORGECUE_KDE_VERSION "0.6.1" // x-release-please-version
+#define FORGECUE_KDE_VERSION "0.6.2" // x-release-please-version
 #endif
 
 #if defined(FORGECUE_ENABLE_VELOPACK) && FORGECUE_ENABLE_VELOPACK

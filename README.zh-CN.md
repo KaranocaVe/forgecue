@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCue-0.6.1-macos.dmg"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-macOS%20(DMG)-000000?style=for-the-badge&logo=apple&logoColor=white" alt="一键下载 macOS DMG" /></a> <!-- x-release-please-version -->
+  <a href="https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCue-0.6.2"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-macOS%20(DMG)-000000?style=for-the-badge&logo=apple&logoColor=white" alt="一键下载 macOS DMG" /></a> <!-- x-release-please-version -->
   <a href="https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCue-win-x64-Setup.exe"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Windows%2011%20(x64)-0078D4?style=for-the-badge&logo=windows11&logoColor=white" alt="一键下载 Windows 11 x64 安装包" /></a>
   <a href="https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCueGnome-linux-gnome-x64.AppImage"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Linux%20GNOME-4A86CF?style=for-the-badge&logo=gnome&logoColor=white" alt="一键下载 Linux GNOME AppImage" /></a>
   <a href="https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCueKde-linux-kde-x64.AppImage"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Linux%20KDE-1D99F3?style=for-the-badge&logo=kde&logoColor=white" alt="一键下载 Linux KDE Plasma 6 AppImage" /></a>
@@ -25,8 +25,8 @@
   <sub>
     其他直链：
     <a href="https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCue-win-arm64-Setup.exe">Windows ARM64</a> ·
-    <a href="https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-gnome_0.6.1_amd64.deb">Ubuntu/Debian (.deb)</a> · <!-- x-release-please-version -->
-    <a href="https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-gnome-0.6.1-1.fc44.x86_64.rpm">Fedora (.rpm)</a> · <!-- x-release-please-version -->
+    <a href="https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-gnome_0.6.2_amd64.deb">Ubuntu/Debian (.deb)</a> · <!-- x-release-please-version -->
+    <a href="https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-gnome-0.6.2">Fedora (.rpm)</a> · <!-- x-release-please-version -->
     <a href="#下载安装">Homebrew · Scoop · WinGet · APT · DNF · Nix · CLI ↓</a>
   </sub>
 </p>
@@ -153,11 +153,11 @@ Outlook 风格阅读视图、半透明系统托盘浮窗、Windows 原生通知�
 
 | 平台 | 直链安装程序（支持自动更新） | 便携包 / 包管理器 |
 | --- | --- | --- |
-| **macOS 15+** *（Apple Silicon 与 Intel 通用）* | [下载 `ForgeCue-0.6.1-macos.dmg`](https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCue-0.6.1-macos.dmg) <!-- x-release-please-version --> | `brew install --cask karanocave/forgecue/forgecue` |
+| **macOS 15+** *（Apple Silicon 与 Intel 通用）* | [下载 `ForgeCue-0.6.2`](https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCue-0.6.1-macos.dmg) <!-- x-release-please-version --> | `brew install --cask karanocave/forgecue/forgecue` |
 | **Windows 11（`x64`）** | [下载 `ForgeCue-win-x64-Setup.exe`](https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCue-win-x64-Setup.exe) | [便携版 `.zip`](https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCue-win-x64-Portable.zip) · Scoop · WinGet |
 | **Windows 11（`ARM64`）** | [下载 `ForgeCue-win-arm64-Setup.exe`](https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCue-win-arm64-Setup.exe) | [便携版 `.zip`](https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCue-win-arm64-Portable.zip) · Scoop · WinGet |
-| **Linux GNOME（`x86_64`）** | [下载 `ForgeCueGnome.AppImage`](https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCueGnome-linux-gnome-x64.AppImage) | [`.deb`](https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-gnome_0.6.1_amd64.deb) · [`.rpm`](https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-gnome-0.6.1-1.fc44.x86_64.rpm) · [`.tar.gz`](https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-gnome-0.6.1-linux-x86_64.tar.gz) <!-- x-release-please-version --> |
-| **Linux KDE Plasma 6（`x86_64`）** | [下载 `ForgeCueKde.AppImage`](https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCueKde-linux-kde-x64.AppImage) | [`.deb`](https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-kde_0.6.1_amd64.deb) · [`.rpm`](https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-kde-0.6.1-1.fc44.x86_64.rpm) · [`.tar.gz`](https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-kde-0.6.1-linux-x86_64.tar.gz) <!-- x-release-please-version --> |
+| **Linux GNOME（`x86_64`）** | [下载 `ForgeCueGnome.AppImage`](https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCueGnome-linux-gnome-x64.AppImage) | [`.deb`](https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-gnome_0.6.2_amd64.deb) · [`.rpm`](https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-gnome-0.6.1-1.fc44.x86_64.rpm) · [`.tar.gz`](https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-gnome-0.6.1-linux-x86_64.tar.gz) <!-- x-release-please-version --> |
+| **Linux KDE Plasma 6（`x86_64`）** | [下载 `ForgeCueKde.AppImage`](https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCueKde-linux-kde-x64.AppImage) | [`.deb`](https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-kde_0.6.2_amd64.deb) · [`.rpm`](https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-kde-0.6.1-1.fc44.x86_64.rpm) · [`.tar.gz`](https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-kde-0.6.1-linux-x86_64.tar.gz) <!-- x-release-please-version --> |
 
 完整校验文件（[`SHA256SUMS.txt`](https://github.com/KaranocaVe/forgecue/releases/latest/download/SHA256SUMS.txt)）、独立 CLI 压缩包与构建溯源证明均发布于 [GitHub Releases](https://github.com/KaranocaVe/forgecue/releases/latest) 与 [ForgeCue 分发中心](https://karanocave.github.io/forgecue/)。
 
