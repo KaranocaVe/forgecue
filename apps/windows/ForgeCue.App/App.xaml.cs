@@ -494,11 +494,12 @@ public partial class App : Application
             await Task.Delay(400);
             await CaptureMainAsync("win-inbox-narrow-detail-dark.png", isDark: true);
 
-            // Restore wide 1280x820 layout
+            // Restore wide 1280x820 layout (allow AppWindow resize layout pass before re-expanding NavigationView)
             _mainWindow.SetInboxNarrowDetailVisible(false);
             _mainWindow.ResizeToDips(1280, 820);
+            await Task.Delay(300);
             _mainWindow.SetNavPaneOpen(true);
-            await Task.Delay(350);
+            await Task.Delay(300);
 
             // 9. win-settings-light.png (1280x820, en-US, General tab)
             SetDemoConfigTheme("LIGHT", ElementTheme.Light);
@@ -648,13 +649,21 @@ public partial class App : Application
             _trayFlyout.Close();
             _trayFlyout = null;
 
-            // 23. win-inbox-zh-cn.png (1280x820, zh-CN, Light Mica)
+            // 23. win-inbox-zh-cn.png (1280x820, zh-CN, Light Mica, expanded nav)
             SetDemoConfigTheme("LIGHT", ElementTheme.Light);
+            _mainWindow.SetNavPaneOpen(true);
             _mainWindow.RefreshShellState();
             _mainWindow.ShowInbox();
             _mainWindow.SelectInboxNotificationByIdentifier("#1186");
             await Task.Delay(450);
             await CaptureMainAsync("win-inbox-zh-cn.png", isDark: false);
+
+            // 23b. win-inbox-compact-nav-zh-cn.png (1280x820, zh-CN, Light Mica, compact 48px nav rail regression check)
+            _mainWindow.SetNavPaneOpen(false);
+            await Task.Delay(400);
+            await CaptureMainAsync("win-inbox-compact-nav-zh-cn.png", isDark: false);
+            _mainWindow.SetNavPaneOpen(true);
+            await Task.Delay(350);
 
             // 24. win-settings-zh-cn.png (1280x820, zh-CN, Light Mica, General tab)
             _mainWindow.ShowSettings("general");

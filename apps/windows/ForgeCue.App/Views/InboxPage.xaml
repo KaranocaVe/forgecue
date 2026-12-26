@@ -649,8 +649,15 @@
                     <ScrollViewer
                         x:Name="DetailScrollViewer"
                         Visibility="Collapsed"
+                        HorizontalScrollMode="Disabled"
+                        HorizontalScrollBarVisibility="Disabled"
                         VerticalScrollBarVisibility="Auto">
-                        <StackPanel x:Name="DetailDocumentPanel" Padding="24,14,24,16" MaxWidth="820" HorizontalAlignment="Stretch" Spacing="0">
+                        <Grid HorizontalAlignment="Stretch">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" MaxWidth="860" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel x:Name="DetailDocumentPanel" Grid.Column="0" Padding="24,14,24,16" HorizontalAlignment="Stretch" Spacing="0">
                             <Button
                                 x:Name="NarrowBackButton"
                                 Visibility="Collapsed"
@@ -1283,6 +1290,7 @@
                                 </StackPanel>
                             </StackPanel>
                         </StackPanel>
+                        </Grid>
                     </ScrollViewer>
                 </Grid>
             </Border>

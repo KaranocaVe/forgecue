@@ -82,15 +82,51 @@ public sealed partial class SettingsPage : Page
         PopulateAll(forceRebuild: false);
     }
 
+    private bool _suppressTabSelection;
+
     public void SelectTab(string tag)
     {
         SelectorBarItem? item = SettingsSelectorBar.Items
             .OfType<SelectorBarItem>()
             .FirstOrDefault(i => string.Equals(i.Tag as string, tag, StringComparison.OrdinalIgnoreCase));
-        if (item is not null)
+        if (item is null) return;
+
+        ApplyActiveTabVisibility(tag);
+        SettingsSelectorBar.UpdateLayout();
+        SettingsSelectorBar.SelectedItem = item;
+
+        // WinUI 3 SelectorBar on NavigationCacheMode="Required" pages can retain the prior
+        // selection pill transform when tab labels/visibility update before layout settles.
+        DispatcherQueue?.TryEnqueue(() =>
         {
-            SettingsSelectorBar.SelectedItem = item;
-        }
+            if (SettingsSelectorBar.SelectedItem != item)
+            {
+                SettingsSelectorBar.SelectedItem = item;
+                return;
+            }
+            _suppressTabSelection = true;
+            try
+            {
+                SettingsSelectorBar.SelectedItem = null;
+                SettingsSelectorBar.UpdateLayout();
+                SettingsSelectorBar.SelectedItem = item;
+                SettingsSelectorBar.UpdateLayout();
+            }
+            finally
+            {
+                _suppressTabSelection = false;
+            }
+        });
+    }
+
+    private void ApplyActiveTabVisibility(string tag)
+    {
+        string normalized = tag.ToLowerInvariant();
+        GeneralSection.Visibility = normalized == "general" ? Visibility.Visible : Visibility.Collapsed;
+        NotificationsSection.Visibility = normalized == "notifications" ? Visibility.Visible : Visibility.Collapsed;
+        FiltersSection.Visibility = normalized == "filters" ? Visibility.Visible : Visibility.Collapsed;
+        AccountsSection.Visibility = normalized == "accounts" ? Visibility.Visible : Visibility.Collapsed;
+        AdvancedSection.Visibility = normalized == "advanced" ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public void ConfigureDemoExpansion(string tab)
@@ -535,10 +571,11 @@ public sealed partial class SettingsPage : Page
                 scopeHint = $" · {missingLabel}{cliHint}";
             }
 
+            string localizedMethod = LocalizeAuthMethod(acct.MethodSlug, acct.MethodCompact, loc);
             var expander = new SettingsExpander
             {
                 Header = $"{providerName} — {accountHandle}{primaryTag}",
-                Description = $"{cleanHost} · {acct.MethodCompact}{scopeHint}",
+                Description = $"{cleanHost} · {localizedMethod}{scopeHint}",
                 HeaderIcon = FluentIconHelper.CreateProviderIconElement(acct.Forge, string.Empty),
                 IsExpanded = accounts.Count <= 2,
             };
@@ -819,14 +856,25 @@ public sealed partial class SettingsPage : Page
 
     /* ---- Event Handlers ---- */
 
+    private static string LocalizeAuthMethod(string? methodSlug, string fallback, LocalizationService loc)
+    {
+        string slug = (methodSlug ?? string.Empty).Trim().ToLowerInvariant();
+        return slug switch
+        {
+            "personal_access_token" or "pat" or "token" or "api_token" => loc.Get("Auth_TokenPat"),
+            "basic" or "basic_auth" => loc.Get("Auth_Basic"),
+            "oauth" or "oauth_device" or "device_flow" => loc.Get("Auth_DeviceFlow"),
+            "github_cli" or "gh_cli" or "cli" => loc.Get("Auth_GhCli"),
+            "public" or "none" or "anonymous" => loc.Get("Auth_Public"),
+            _ => string.IsNullOrWhiteSpace(fallback) ? slug : fallback,
+        };
+    }
+
     private void SettingsSelectorBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
+        if (_suppressTabSelection) return;
         string tag = (sender.SelectedItem as SelectorBarItem)?.Tag as string ?? "general";
-        GeneralSection.Visibility = tag == "general" ? Visibility.Visible : Visibility.Collapsed;
-        NotificationsSection.Visibility = tag == "notifications" ? Visibility.Visible : Visibility.Collapsed;
-        FiltersSection.Visibility = tag == "filters" ? Visibility.Visible : Visibility.Collapsed;
-        AccountsSection.Visibility = tag == "accounts" ? Visibility.Visible : Visibility.Collapsed;
-        AdvancedSection.Visibility = tag == "advanced" ? Visibility.Visible : Visibility.Collapsed;
+        ApplyActiveTabVisibility(tag);
     }
 
     private void UpdateThemeCardsSelection(string? themeSlug)

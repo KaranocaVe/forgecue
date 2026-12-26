@@ -40,7 +40,7 @@
                 <AutoSuggestBox
                     x:Name="TitleSearchBox"
                     MaxWidth="440"
-                    MinWidth="260"
+                    MinWidth="120"
                     HorizontalAlignment="Stretch"
                     VerticalAlignment="Center"
                     QueryIcon="Find"
