@@ -812,7 +812,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Download release artifacts only
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: release-*
           path: release-artifacts
@@ -966,21 +966,21 @@ jobs:
           fetch-depth: 1
 
       - name: Download .deb, .rpm & macOS appcast artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: repo-deb-*
           path: incoming-debs
           merge-multiple: true
 
       - name: Download .rpm artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: repo-rpm-*
           path: incoming-rpms
           merge-multiple: true
 
       - name: Download Sparkle appcast.xml
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: pages-macos-appcast
           path: incoming-appcast
@@ -1073,7 +1073,7 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: manifests-downstream
           path: generated-manifests

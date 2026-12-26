@@ -69,7 +69,7 @@ jobs:
           fetch-depth: 1
 
       - name: Download Sparkle appcast.xml
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: pages-macos-appcast
           path: incoming-appcast
