@@ -179,7 +179,8 @@ package-deb package version arch input output:
         fi
 
         SECTION="devel"
-        RECOMMENDS="ca-certificates"
+        EXPLICIT_DEPENDS="ca-certificates"
+        RECOMMENDS=""
         DESCRIPTION="Unified multi-source developer notification CLI
      ForgeCue CLI aggregates pull request reviews, CI failures, issue mentions,
      observability alerts, push relays, and Atom/RSS feeds across 15+ sources
@@ -238,7 +239,7 @@ package-deb package version arch input output:
 
         ELF_TARGETS+=("$STAGE/usr/bin/forgecue-gnome")
         SECTION="gnome"
-        EXPLICIT_DEPENDS="libadwaita-1-0 (>= 1.7), libgtk-4-1 (>= 4.16), adwaita-icon-theme, gsettings-desktop-schemas, hicolor-icon-theme"
+        EXPLICIT_DEPENDS="ca-certificates, libadwaita-1-0 (>= 1.7), libgtk-4-1 (>= 4.16), adwaita-icon-theme, gsettings-desktop-schemas, hicolor-icon-theme"
         RECOMMENDS="gnome-keyring | libsecret-1-0, xdg-utils"
         DESCRIPTION="Native GNOME developer notification inbox (GTK 4 + Libadwaita)
      ForgeCue brings pull request reviews, CI failures, issue mentions, Sentry
@@ -316,7 +317,7 @@ package-deb package version arch input output:
         fi
 
         SECTION="kde"
-        EXPLICIT_DEPENDS="qml6-module-org-kde-kirigami, qml6-module-org-kde-kirigamiaddons-components, qml6-module-org-kde-kirigamiaddons-formcard, qml6-module-org-kde-kirigamiaddons-settings, qml6-module-org-kde-kirigamiaddons-delegates, qml6-module-org-kde-desktop, qml6-module-org-kde-breeze, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window, kf6-breeze-icon-theme | breeze-icon-theme, hicolor-icon-theme"
+        EXPLICIT_DEPENDS="ca-certificates, libxcb-cursor0, qml6-module-org-kde-kirigami, qml6-module-org-kde-kirigamiaddons-components, qml6-module-org-kde-kirigamiaddons-formcard, qml6-module-org-kde-kirigamiaddons-settings, qml6-module-org-kde-kirigamiaddons-delegates, qml6-module-org-kde-desktop, qml6-module-org-kde-breeze, qml6-module-qtquick-controls, qml6-module-qtquick-dialogs, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window, kf6-breeze-icon-theme | breeze-icon-theme, hicolor-icon-theme"
         RECOMMENDS="kwalletmanager | gnome-keyring, xdg-utils"
         DESCRIPTION="Native KDE Plasma 6 developer notification hub (Qt 6 + Kirigami 6)
      ForgeCue brings pull request reviews, CI failures, issue mentions, Sentry
@@ -743,13 +744,13 @@ package-appimage-gnome version input output arch="x64" dry_run="0" keep_appdir="
     is_excluded_lib() {
       case "$1" in
         linux-vdso.so*|ld-linux*.so*|libc.so*|libm.so*|libdl.so*|librt.so*|libpthread.so*|libresolv.so*|libutil.so*|libanl.so*) return 0 ;;
-        libstdc++.so*|libgcc_s.so*|libatomic.so*) return 0 ;;
+        libstdc++.so*|libgcc_s.so*) return 0 ;;
         libGL.so*|libGLX.so*|libGLdispatch.so*|libEGL.so*|libGLES*.so*|libOpenGL.so*|libdrm*.so*|libgbm*.so*|libvulkan*.so*) return 0 ;;
-        libX11*.so*|libxcb*.so*|libXau.so*|libXdmcp.so*|libXext.so*|libXfixes.so*|libXi.so*|libXrandr.so*|libXrender.so*|libXcursor.so*|libXdamage.so*|libXcomposite.so*|libXinerama.so*) return 0 ;;
-        libwayland-client.so*|libwayland-cursor.so*|libwayland-egl.so*|libwayland-server.so*|libxkbcommon*.so*) return 0 ;;
+        libX11.so*|libX11-xcb.so*|libxcb.so*|libXau.so*|libXdmcp.so*|libXext.so*|libXfixes.so*|libXi.so*|libXrandr.so*|libXrender.so*|libXcursor.so*|libXdamage.so*|libXcomposite.so*|libXinerama.so*) return 0 ;;
+        libwayland-client.so*|libwayland-cursor.so*|libwayland-egl.so*|libwayland-server.so*|libxkbcommon.so*) return 0 ;;
         libfontconfig.so*|libfreetype.so*|libharfbuzz.so*|libdbus-1.so*|libsystemd.so*|libudev.so*) return 0 ;;
         libasound.so*|libpipewire*.so*|libpulse*.so*|libz.so*|libexpat.so*|libuuid.so*) return 0 ;;
-        libnss*.so*|libnsl.so*|libkrb5*.so*|libk5crypto.so*|libgssapi_krb5.so*|libcom_err.so*|libkeyutils.so*|libgpg-error.so*|libgmp.so*) return 0 ;;
+        libnss*.so*|libnsl.so*|libgpg-error.so*|libgmp.so*) return 0 ;;
         *) return 1 ;;
       esac
     }
@@ -1107,13 +1108,13 @@ package-appimage-kde version input output arch="x64" dry_run="0" keep_appdir="0"
     is_excluded_lib() {
       case "$1" in
         linux-vdso.so*|ld-linux*.so*|libc.so*|libm.so*|libdl.so*|librt.so*|libpthread.so*|libresolv.so*|libutil.so*|libanl.so*) return 0 ;;
-        libstdc++.so*|libgcc_s.so*|libatomic.so*) return 0 ;;
+        libstdc++.so*|libgcc_s.so*) return 0 ;;
         libGL.so*|libGLX.so*|libGLdispatch.so*|libEGL.so*|libGLES*.so*|libOpenGL.so*|libdrm*.so*|libgbm*.so*|libvulkan*.so*) return 0 ;;
-        libX11*.so*|libxcb*.so*|libXau.so*|libXdmcp.so*|libXext.so*|libXfixes.so*|libXi.so*|libXrandr.so*|libXrender.so*|libXcursor.so*|libXdamage.so*|libXcomposite.so*|libXinerama.so*) return 0 ;;
-        libwayland-client.so*|libwayland-cursor.so*|libwayland-egl.so*|libwayland-server.so*|libxkbcommon*.so*) return 0 ;;
+        libX11.so*|libX11-xcb.so*|libxcb.so*|libXau.so*|libXdmcp.so*|libXext.so*|libXfixes.so*|libXi.so*|libXrandr.so*|libXrender.so*|libXcursor.so*|libXdamage.so*|libXcomposite.so*|libXinerama.so*) return 0 ;;
+        libwayland-client.so*|libwayland-cursor.so*|libwayland-egl.so*|libwayland-server.so*|libxkbcommon.so*) return 0 ;;
         libfontconfig.so*|libfreetype.so*|libharfbuzz.so*|libdbus-1.so*|libsystemd.so*|libudev.so*) return 0 ;;
         libasound.so*|libpipewire*.so*|libpulse*.so*|libz.so*|libexpat.so*|libuuid.so*) return 0 ;;
-        libnss*.so*|libnsl.so*|libkrb5*.so*|libk5crypto.so*|libgssapi_krb5.so*|libcom_err.so*|libkeyutils.so*|libgpg-error.so*|libgmp.so*) return 0 ;;
+        libnss*.so*|libnsl.so*|libgpg-error.so*|libgmp.so*) return 0 ;;
         *) return 1 ;;
       esac
     }

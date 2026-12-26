@@ -152,7 +152,6 @@ build-apt-repo debs output existing="" keep_versions="3" base_url="https://karan
     URIs: ${BASE_URL%/}
     Suites: ${SUITE}
     Components: ${COMPONENT}
-    Architectures: ${ARCHITECTURES[*]}
     Signed-By: /usr/share/keyrings/forgecue-archive-keyring.gpg
     EOF
 
@@ -483,6 +482,9 @@ release-package-cli target tag deb_arch="":
     set -euo pipefail
     JUST_BIN="{{just_executable()}}"
     mkdir -p dist-cli
+    if [[ "$(uname -s)" == "Darwin" ]] && command -v codesign >/dev/null 2>&1; then
+      codesign --force --sign - "target/{{target}}/release/forgecue"
+    fi
     tar -czf "dist-cli/forgecue-{{tag}}-{{target}}.tar.gz" \
       -C "target/{{target}}/release" "forgecue" \
       -C "$PWD" LICENSE THIRD_PARTY_NOTICES.md

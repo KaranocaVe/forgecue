@@ -221,6 +221,11 @@ int main(int argc, char *argv[]) {
     engine.loadFromModule(QStringLiteral("io.forgecue.kde"), QStringLiteral("Main"));
 
     if (engine.rootObjects().isEmpty()) {
+        std::fprintf(
+            stderr,
+            "ForgeCue KDE failed to load Main.qml (verify required QtQuick/Kirigami QML modules are installed).\n"
+        );
+        trayController.reset();
         return 1;
     }
 

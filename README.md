@@ -189,7 +189,7 @@ Includes automatic in-app updates via Sparkle 2.
 
 ### Linux (GNOME, KDE Plasma 6 & CLI)
 
-**Debian 13+ / Ubuntu (Signed APT Repository):**
+**Debian 13+ / Ubuntu 25.04+ (CLI also supports Ubuntu 24.04 LTS — Signed APT Repository):**
 ```bash
 curl -fsSL https://karanocave.github.io/forgecue/apt/forgecue.gpg | sudo tee /usr/share/keyrings/forgecue-archive-keyring.gpg >/dev/null
 curl -fsSL https://karanocave.github.io/forgecue/apt/forgecue.sources | sudo tee /etc/apt/sources.list.d/forgecue.sources >/dev/null

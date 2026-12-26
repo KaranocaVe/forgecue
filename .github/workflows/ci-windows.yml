@@ -100,6 +100,21 @@ jobs:
         shell: pwsh
         run: just windows-verify-pkg-managers
 
+      - name: Build & verify static-CRT standalone CLI (${{ matrix.rust_target }})
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          just build-cli ${{ matrix.rust_target }}
+          $cli = "target/${{ matrix.rust_target }}/release/forgecue.exe"
+          & $cli --version
+          & $cli | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "Bare forgecue.exe exited $LASTEXITCODE (must exit 0 for WinGet)" }
+          $bytes = [System.IO.File]::ReadAllBytes($cli)
+          $ascii = [System.Text.Encoding]::ASCII.GetString($bytes)
+          if ($ascii -match 'VCRUNTIME140\.dll') {
+            throw "forgecue.exe dynamically imports VCRUNTIME140.dll; static CRT (+crt-static) required for bare Windows Sandbox"
+          }
+
       - name: Upload Windows Velopack artifacts (${{ matrix.rid }})
         uses: actions/upload-artifact@v7
         with:

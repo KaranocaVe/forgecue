@@ -107,6 +107,11 @@ TrayController::TrayController(CoreBridge *bridge, I18nHelper *i18n, QObject *pa
 }
 
 TrayController::~TrayController() {
+    // KStatusNotifierItem takes ownership of the context menu assigned via setContextMenu().
+    // Delete m_sni first so it tears down its owned QMenu safely, then delete m_menu only if
+    // it was not already destroyed (tracked by QPointer<QMenu>).
+    delete m_sni;
+    m_sni = nullptr;
     delete m_menu;
 }
 

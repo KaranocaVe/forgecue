@@ -450,6 +450,7 @@ verify-macos app="dist/ForgeCue.app" verify_dmg="0":
       trap 'hdiutil detach "$MOUNT_DIR" -force >/dev/null 2>&1 || true; rm -rf "$MOUNT_DIR"' EXIT
       hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MOUNT_DIR"
       test -d "$MOUNT_DIR/ForgeCue.app"
+      test -L "$MOUNT_DIR/Applications"
       codesign --verify --deep --strict "$MOUNT_DIR/ForgeCue.app"
       hdiutil detach "$MOUNT_DIR"
     fi
