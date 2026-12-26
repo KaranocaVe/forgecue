@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: DeterminateSystems/nix-installer-action@main
         with:
           extra-conf: |
@@ -46,7 +46,7 @@ jobs:
       image: debian:trixie
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install build, GTK 4, Libadwaita, Qt 6, KF6 & APT repo tooling
         run: |
@@ -135,7 +135,7 @@ jobs:
       image: fedora:44
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install build, GTK 4, Libadwaita, Qt 6, KF6 & RPM repo tooling
         run: |
@@ -214,7 +214,7 @@ jobs:
       image: debian:trixie
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install build, GTK 4, Libadwaita, Qt 6, KF6, squashfs & .NET 10 (vpk)
         run: |
@@ -309,7 +309,7 @@ jobs:
       image: archlinux:latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install base-devel, namcap, rust & build CLI tarball
         run: |
@@ -361,7 +361,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install flatpak & appstreamcli
         run: |
