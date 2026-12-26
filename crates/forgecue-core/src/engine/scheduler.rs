@@ -70,6 +70,85 @@ impl CoreEngine {
     }
 }
 
+/// Outcome of a single scheduler wait step.
+enum SchedulerStep {
+    /// Exit the scheduler loop (cancelled or engine dropped).
+    Stop,
+    /// Re-evaluate scheduler flags and loop without syncing.
+    Continue,
+    /// Run a sync cycle (`force_refresh = bool`).
+    Sync(bool),
+}
+
+async fn run_paused_or_offline_step(
+    weak: &Weak<CoreEngine>,
+    cancel: &CancellationToken,
+    notify: &Notify,
+) -> SchedulerStep {
+    tokio::select! {
+        () = cancel.cancelled() => return SchedulerStep::Stop,
+        () = notify.notified() => {}
+    }
+    if cancel.is_cancelled() {
+        return SchedulerStep::Stop;
+    }
+    let Some(engine) = weak.upgrade() else {
+        return SchedulerStep::Stop;
+    };
+    let (paused, online, has_accounts) = engine.state.scheduler_flags();
+    if paused || !online {
+        return SchedulerStep::Continue;
+    }
+    let force = match engine.take_scheduler_wake() {
+        Some(SchedulerWake::SyncForceOnce) => true,
+        Some(SchedulerWake::SyncNormal) | None => false,
+        Some(SchedulerWake::RescheduleOnly) => return SchedulerStep::Continue,
+    };
+    if has_accounts {
+        SchedulerStep::Sync(force)
+    } else {
+        SchedulerStep::Continue
+    }
+}
+
+async fn run_active_poll_step(
+    weak: &Weak<CoreEngine>,
+    cancel: &CancellationToken,
+    notify: &Notify,
+    wait: Duration,
+) -> SchedulerStep {
+    let woke_by_timer = tokio::select! {
+        () = cancel.cancelled() => return SchedulerStep::Stop,
+        () = notify.notified() => false,
+        () = tokio::time::sleep(wait) => true,
+    };
+    if cancel.is_cancelled() {
+        return SchedulerStep::Stop;
+    }
+    let Some(engine) = weak.upgrade() else {
+        return SchedulerStep::Stop;
+    };
+    let (paused, online, has_accounts) = engine.state.scheduler_flags();
+    if paused || !online {
+        return SchedulerStep::Continue;
+    }
+    let wake = engine.take_scheduler_wake();
+    let force = if woke_by_timer {
+        matches!(wake, Some(SchedulerWake::SyncForceOnce))
+    } else {
+        match wake {
+            Some(SchedulerWake::SyncForceOnce) => true,
+            Some(SchedulerWake::SyncNormal) => false,
+            Some(SchedulerWake::RescheduleOnly) | None => return SchedulerStep::Continue,
+        }
+    };
+    if has_accounts {
+        SchedulerStep::Sync(force)
+    } else {
+        SchedulerStep::Continue
+    }
+}
+
 pub(super) async fn run_sync_scheduler(
     weak: Weak<CoreEngine>,
     cancel: CancellationToken,
@@ -97,63 +176,25 @@ pub(super) async fn run_sync_scheduler(
             break;
         };
         let (is_paused, is_online, _) = engine.state.scheduler_flags();
-        if is_paused || !is_online {
+        let step = if is_paused || !is_online {
             drop(engine);
-            tokio::select! {
-                () = cancel.cancelled() => break,
-                () = notify.notified() => {}
-            }
-            if cancel.is_cancelled() {
-                break;
-            }
-            let Some(engine) = weak.upgrade() else {
-                break;
-            };
-            let (paused, online, has_accounts) = engine.state.scheduler_flags();
-            if paused || !online {
-                continue;
-            }
-            let force = match engine.take_scheduler_wake() {
-                Some(SchedulerWake::SyncForceOnce) => true,
-                Some(SchedulerWake::SyncNormal) | None => false,
-                Some(SchedulerWake::RescheduleOnly) => continue,
-            };
-            if has_accounts {
-                let _ = engine.sync_all(force, Some(&cancel)).await;
-            }
-            continue;
-        }
-
-        let wait = engine.effective_poll_interval();
-        drop(engine);
-        let woke_by_timer = tokio::select! {
-            () = cancel.cancelled() => break,
-            () = notify.notified() => false,
-            () = tokio::time::sleep(wait) => true,
-        };
-
-        if cancel.is_cancelled() {
-            break;
-        }
-        let Some(engine) = weak.upgrade() else {
-            break;
-        };
-        let (paused, online, has_accounts) = engine.state.scheduler_flags();
-        if paused || !online {
-            continue;
-        }
-        let wake = engine.take_scheduler_wake();
-        let force = if woke_by_timer {
-            matches!(wake, Some(SchedulerWake::SyncForceOnce))
+            run_paused_or_offline_step(&weak, &cancel, &notify).await
         } else {
-            match wake {
-                Some(SchedulerWake::SyncForceOnce) => true,
-                Some(SchedulerWake::SyncNormal) => false,
-                Some(SchedulerWake::RescheduleOnly) | None => continue,
-            }
+            let wait = engine.effective_poll_interval();
+            drop(engine);
+            run_active_poll_step(&weak, &cancel, &notify, wait).await
         };
-        if has_accounts {
-            let _ = engine.sync_all(force, Some(&cancel)).await;
+
+        match step {
+            SchedulerStep::Stop => break,
+            SchedulerStep::Continue => {}
+            SchedulerStep::Sync(force) => {
+                if let Some(engine) = weak.upgrade() {
+                    let _ = engine.sync_all(force, Some(&cancel)).await;
+                } else {
+                    break;
+                }
+            }
         }
     }
 }
