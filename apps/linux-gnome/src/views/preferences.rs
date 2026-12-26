@@ -45,8 +45,10 @@ pub fn build_preferences_dialog(
         .search_enabled(true)
         .build();
 
+    type RebuildCallback = Rc<dyn Fn()>;
+
     let pages: Rc<RefCell<Option<BuiltPages>>> = Rc::new(RefCell::new(None));
-    let rebuild_slot: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+    let rebuild_slot: Rc<RefCell<Option<RebuildCallback>>> = Rc::new(RefCell::new(None));
 
     // Defer page rebuilds to the next idle turn so the widget emitting a signal (e.g., Language
     // ComboRow or Reset Button) finishes cleanly before its parent PreferencesPage is removed.
