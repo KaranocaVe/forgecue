@@ -1,5 +1,6 @@
 import AppKit
 import ForgeCueFFI
+import os
 import SwiftUI
 
 /// Bounded in-memory avatar cache backed by `NSCache` with in-flight request deduplication
@@ -388,8 +389,19 @@ public enum PresentationMapping {
         }
     }
 
+    private static let screenshotDemoModeLock = OSAllocatedUnfairLock(initialState: false)
+
+    /// Enables display-only loopback hostname and container sanitization strictly during
+    /// showcase screenshot runs. Always `false` in production so real self-hosted
+    /// `localhost`/`127.0.0.1` services preserve their true hostnames.
+    public static var isScreenshotDemoMode: Bool {
+        get { screenshotDemoModeLock.withLock { $0 } }
+        set { screenshotDemoModeLock.withLock { $0 = newValue } }
+    }
+
     /// Clean user-facing hostname stripping redundant `http://` or `https://` prefixes.
-    public static func displayHost(_ hostname: String) -> String {
+    /// In opt-in screenshot demo mode, rewrites ephemeral loopback hosts to realistic domains.
+    public static func displayHost(_ hostname: String, forge: String? = nil) -> String {
         var host = hostname.trimmingCharacters(in: .whitespacesAndNewlines)
         if host.hasPrefix("https://") {
             host = String(host.dropFirst("https://".count))
@@ -399,7 +411,53 @@ public enum PresentationMapping {
         while host.hasSuffix("/") {
             host.removeLast()
         }
-        return host
+        guard isScreenshotDemoMode, isLoopbackHost(host) else {
+            return host
+        }
+        switch forge?.lowercased() {
+        case "github": return "github.com"
+        case "gitlab": return "gitlab.acme.dev"
+        case "gitea": return "gitea.coffee.dev"
+        case "bitbucket_dc": return "bitbucket.acme.dev"
+        case "sentry": return "sentry.acme.dev"
+        case "gotify": return "gotify.homelab.lan"
+        case "feed": return "dispatch.dev"
+        case "gerrit": return "gerrit.acme.dev"
+        case "ntfy": return "ntfy.homelab.lan"
+        default: return "acme.dev"
+        }
+    }
+
+    /// Clean user-facing container/repository name.
+    /// Outside opt-in screenshot demo mode, returns `raw` verbatim; in demo mode, strips
+    /// ephemeral loopback host prefixes (e.g. `127.0.0.1/Homelab Rack` -> `Homelab Rack`).
+    public static func displayContainerName(_ raw: String) -> String {
+        guard isScreenshotDemoMode else { return raw }
+        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.hasPrefix("https://") {
+            value = String(value.dropFirst("https://".count))
+        } else if value.hasPrefix("http://") {
+            value = String(value.dropFirst("http://".count))
+        }
+        guard isLoopbackHost(value), let slashIdx = value.firstIndex(of: "/") else {
+            return raw
+        }
+        var rest = String(value[value.index(after: slashIdx)...])
+        for prefix in ["gotify/", "bbdc/"] where rest.lowercased().hasPrefix(prefix) {
+            rest = String(rest.dropFirst(prefix.count))
+        }
+        return rest.isEmpty ? raw : rest
+    }
+
+    private static func isLoopbackHost(_ stripped: String) -> Bool {
+        let lower = stripped.lowercased()
+        let authority = lower.split(separator: "/", maxSplits: 1).first.map(String.init) ?? lower
+        return authority == "127.0.0.1"
+            || authority.hasPrefix("127.0.0.1:")
+            || authority == "[::1]"
+            || authority.hasPrefix("[::1]:")
+            || authority == "localhost"
+            || authority.hasPrefix("localhost:")
     }
 
     /// Deterministic soft semantic avatar tint derived from handle/owner name.

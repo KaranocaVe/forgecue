@@ -266,93 +266,86 @@ public struct MenuBarInboxView: View {
         let failedAccountSections = store.popoverAccountSections.filter { $0.error != nil }
         let showGlobalErrorInEmpty = (store.snapshot.status == "error" && store.snapshot.globalError != nil)
 
-        if store.popoverItems.isEmpty {
-            VStack(spacing: 0) {
-                if !failedAccountSections.isEmpty && !showGlobalErrorInEmpty {
-                    VStack(spacing: 8) {
-                        ForEach(failedAccountSections) { failed in
-                            if let acctErr = failed.error {
-                                accountErrorCard(account: failed.account, error: acctErr, lang: lang)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.top, 2)
-                    .padding(.bottom, 6)
-                }
+        VStack(spacing: 0) {
+            headerChrome(lang: lang)
 
-                InboxEmptyStateView(
-                    store: store,
-                    language: lang,
-                    isFiltered: store.hasActiveFilters || store.popoverScope != .all,
-                    addAccountHost: .settings
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.horizontal, 16)
-            }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                headerChrome(lang: lang)
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                capsuleFooter(lang: lang)
-            }
-        } else {
-            ScrollView {
-                ScrollViewReader { proxy in
-                    LazyVStack(alignment: .leading, spacing: 14) {
-                        if usesGeneralizedGroups {
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor).opacity(colorScheme == .dark ? 0.32 : 0.40))
+                .frame(height: 0.5)
+
+            if store.popoverItems.isEmpty {
+                VStack(spacing: 0) {
+                    if !failedAccountSections.isEmpty && !showGlobalErrorInEmpty {
+                        VStack(spacing: 8) {
                             ForEach(failedAccountSections) { failed in
                                 if let acctErr = failed.error {
                                     accountErrorCard(account: failed.account, error: acctErr, lang: lang)
                                 }
                             }
-                            ForEach(store.popoverGroups) { group in
-                                generalizedPopoverGroup(group: group, lang: lang)
-                            }
-                        } else {
-                            let showAccountHeader = store.snapshot.accounts.count > 1 || store.config.ui.showAccountHeader
-                            ForEach(store.popoverAccountSections) { acctSection in
-                                accountSectionView(
-                                    acctSection: acctSection,
-                                    showAccountHeader: showAccountHeader,
-                                    lang: lang
-                                )
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.top, 10)
+                        .padding(.bottom, 6)
+                    }
+
+                    InboxEmptyStateView(
+                        store: store,
+                        language: lang,
+                        isFiltered: store.hasActiveFilters || store.popoverScope != .all,
+                        addAccountHost: .settings
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.horizontal, 16)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    ScrollViewReader { proxy in
+                        LazyVStack(alignment: .leading, spacing: 14) {
+                            if usesGeneralizedGroups {
+                                ForEach(failedAccountSections) { failed in
+                                    if let acctErr = failed.error {
+                                        accountErrorCard(account: failed.account, error: acctErr, lang: lang)
+                                    }
+                                }
+                                ForEach(store.popoverGroups) { group in
+                                    generalizedPopoverGroup(group: group, lang: lang)
+                                }
+                            } else {
+                                let showAccountHeader = store.snapshot.accounts.count > 1 || store.config.ui.showAccountHeader
+                                ForEach(store.popoverAccountSections) { acctSection in
+                                    accountSectionView(
+                                        acctSection: acctSection,
+                                        showAccountHeader: showAccountHeader,
+                                        lang: lang
+                                    )
+                                }
                             }
                         }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.top, 2)
-                    .padding(.bottom, 16)
-                    .onChange(of: store.popoverSelectedKey) { _, newKey in
-                        guard let newKey else { return }
-                        if reduceMotion {
-                            proxy.scrollTo(newKey, anchor: .center)
-                        } else {
-                            withAnimation(.easeOut(duration: 0.12)) {
+                        .padding(.horizontal, 14)
+                        .padding(.top, 10)
+                        .padding(.bottom, 14)
+                        .onChange(of: store.popoverSelectedKey) { _, newKey in
+                            guard let newKey else { return }
+                            if reduceMotion {
                                 proxy.scrollTo(newKey, anchor: .center)
+                            } else {
+                                withAnimation(.easeOut(duration: 0.12)) {
+                                    proxy.scrollTo(newKey, anchor: .center)
+                                }
                             }
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .forgeCueScrollEdge([.top, .bottom], soft: true)
             }
-            .forgeCueScrollEdge([.top, .bottom], soft: true)
-            .mask {
-                VStack(spacing: 0) {
-                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 12)
-                    Color.black
-                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 22)
-                }
-                .padding(.top, -12)
-                .padding(.bottom, -10)
-            }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                headerChrome(lang: lang)
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                capsuleFooter(lang: lang)
-            }
+
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor).opacity(colorScheme == .dark ? 0.32 : 0.40))
+                .frame(height: 0.5)
+
+            capsuleFooter(lang: lang)
         }
     }
 
@@ -420,14 +413,14 @@ public struct MenuBarInboxView: View {
             if let cat = group.sourceCategory {
                 return L10n.sourceCategoryTitle(cat, language: lang)
             }
-            return group.repoFullName
+            return PresentationMapping.displayContainerName(group.repoFullName)
         case "ACCOUNT":
             if let aid = group.accountId, let acct = store.account(for: aid) {
                 return PresentationMapping.displayAccountHandle(acct)
             }
-            return group.repoFullName
+            return PresentationMapping.displayContainerName(group.repoFullName)
         default:
-            return group.repoFullName
+            return PresentationMapping.displayContainerName(group.repoFullName)
         }
     }
 
@@ -522,19 +515,22 @@ public struct MenuBarInboxView: View {
                 toggleCollapse(&store.collapsedAccountIds, id: account.id)
             } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: collapsed ? "chevron.right" : "chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.tertiary)
                     Image(systemName: PresentationMapping.forgeSymbol(account.forge))
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(PresentationMapping.forgeTint(account.forge))
                     Text(PresentationMapping.displayAccountHandle(account))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.primary)
-                    Text("· \(PresentationMapping.displayHost(account.hostname))")
+                    Text("· \(PresentationMapping.displayHost(account.hostname, forge: account.forge))")
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
+                    if collapsed {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
                 }
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -572,7 +568,7 @@ public struct MenuBarInboxView: View {
                             .foregroundStyle(.secondary)
                             .frame(width: 11)
 
-                        Text(repoSection.repoFullName)
+                        Text(PresentationMapping.displayContainerName(repoSection.repoFullName))
                             .font(.callout.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)

@@ -121,7 +121,7 @@ public struct MenuBarNotificationCardRow: View {
             .overlay(alignment: .bottomTrailing) {
                 if showQuickActions {
                     quickActionCluster(lang: lang)
-                        .padding(.bottom, 6)
+                        .padding(.bottom, 8)
                         .padding(.trailing, 8)
                 }
             }
@@ -134,15 +134,6 @@ public struct MenuBarNotificationCardRow: View {
             }
         }
         .background(rowBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-            if isSelected {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(
-                        Color.accentColor.opacity(colorScheme == .dark ? 0.48 : 0.26),
-                        lineWidth: 0.75
-                    )
-            }
-        }
         .padding(.horizontal, 4)
         .padding(.vertical, 2)
         .onHover { hovering in
@@ -152,7 +143,7 @@ public struct MenuBarNotificationCardRow: View {
             notificationContextMenu(lang: lang)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(notification.repoFullName), \(notification.title)")
+        .accessibilityLabel("\(PresentationMapping.displayContainerName(notification.repoFullName)), \(notification.title)")
         .accessibilityValue(L10n.t(notification.unread ? "a11y.unread" : "a11y.read", language: lang))
         .accessibilityAddTraits(.isButton)
     }
@@ -186,7 +177,7 @@ public struct MenuBarNotificationCardRow: View {
         let prefixTokens = metadataPrefixSegments(lang: lang)
         let reasonText = L10n.reasonTitle(notification.reason, language: lang)
 
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             if notification.urgency == "urgent" || notification.urgency == "high" {
                 let tint = PresentationMapping.urgencyColor(notification.urgency)
                 let fg: Color = isSelected
@@ -239,7 +230,11 @@ public struct MenuBarNotificationCardRow: View {
                     case "failure": ("xmark.circle.fill", .red)
                     default: ("clock.fill", .orange)
                     }
-                    HStack(spacing: 2) {
+                    Text("·")
+                        .font(.callout)
+                        .foregroundStyle(isSelected ? Color.primary.opacity(0.55) : Color.secondary.opacity(0.65))
+                        .fixedSize()
+                    HStack(spacing: 2.5) {
                         Image(systemName: sym)
                             .foregroundStyle(color)
                         Text("\(notification.checksPassed)/\(notification.checksTotal)")
@@ -256,6 +251,10 @@ public struct MenuBarNotificationCardRow: View {
                     case "changes_requested": ("exclamationmark.bubble.fill", .red, "review.changes_requested")
                     default: ("eye.fill", .orange, "review.review_required")
                     }
+                    Text("·")
+                        .font(.callout)
+                        .foregroundStyle(isSelected ? Color.primary.opacity(0.55) : Color.secondary.opacity(0.65))
+                        .fixedSize()
                     Image(systemName: sym)
                         .font(.system(size: 11))
                         .foregroundStyle(color)
@@ -263,7 +262,11 @@ public struct MenuBarNotificationCardRow: View {
                 }
 
                 if let comments = notification.commentCount, comments > 0 {
-                    HStack(spacing: 2) {
+                    Text("·")
+                        .font(.callout)
+                        .foregroundStyle(isSelected ? Color.primary.opacity(0.55) : Color.secondary.opacity(0.65))
+                        .fixedSize()
+                    HStack(spacing: 2.5) {
                         Image(systemName: "bubble.right")
                         Text("\(comments)")
                             .monospacedDigit()
@@ -328,28 +331,23 @@ public struct MenuBarNotificationCardRow: View {
                 onToggleExpand()
             }
         }
-        .padding(.horizontal, 3)
-        .padding(.vertical, 2)
+        .padding(.horizontal, 2)
+        .padding(.vertical, 1)
         .background(
             colorScheme == .light
-                ? Color.white.opacity(0.95)
-                : Color(red: 0.22, green: 0.23, blue: 0.26, opacity: 0.94),
+                ? Color.white.opacity(0.88)
+                : Color(red: 0.22, green: 0.23, blue: 0.26, opacity: 0.88),
             in: Capsule()
         )
         .overlay {
-            Capsule()
-                .strokeBorder(
-                    increased
-                        ? Color.primary.opacity(0.42)
-                        : (colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.08)),
-                    lineWidth: increased ? 1 : 0.5
-                )
+            if increased {
+                Capsule()
+                    .strokeBorder(Color.primary.opacity(0.42), lineWidth: 1)
+            } else if colorScheme == .dark {
+                Capsule()
+                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5)
+            }
         }
-        .shadow(
-            color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.08),
-            radius: 4,
-            y: 1
-        )
     }
 
     // MARK: - Calendar-Style Soft Capsule Inline Detail Tray

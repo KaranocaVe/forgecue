@@ -208,7 +208,7 @@ public struct MailNotificationRowView: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(notification.repoFullName), \(notification.title)")
+        .accessibilityLabel("\(PresentationMapping.displayContainerName(notification.repoFullName)), \(notification.title)")
         .accessibilityValue(L10n.t(notification.unread ? "a11y.unread" : "a11y.read", language: lang))
     }
 
@@ -221,19 +221,21 @@ public struct MailNotificationRowView: View {
     private func metadataRow(lang: AppLanguage, isProminent: Bool) -> some View {
         let showRich = store.config.ui.showPills && (store.config.settings.detailedNotifications || notification.enriched)
 
-        HStack(spacing: 5) {
+        HStack(alignment: .center, spacing: 5) {
             if notification.urgency == "urgent" || notification.urgency == "high" {
                 let uColor = PresentationMapping.urgencyColor(notification.urgency)
-                HStack(spacing: 2) {
-                    Image(systemName: PresentationMapping.urgencySymbol(notification.urgency))
-                        .font(.system(size: 10, weight: .bold))
-                    Text(L10n.urgencyLabel(notification.urgency, language: lang))
-                        .font(.caption.weight(.semibold))
-                }
-                .foregroundStyle(isProminent ? AnyShapeStyle(.primary) : AnyShapeStyle(uColor))
-                .fixedSize()
+                Text(L10n.urgencyLabel(notification.urgency, language: lang))
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(isProminent ? Color.white : uColor)
+                    .padding(.horizontal, 5.5)
+                    .padding(.vertical, 1)
+                    .background(
+                        (isProminent ? Color.white.opacity(0.22) : uColor.opacity(0.14)),
+                        in: Capsule()
+                    )
+                    .fixedSize()
                 Text("·")
-                    .opacity(0.6)
+                    .opacity(0.55)
             }
 
             if showInlineRepo {
@@ -241,7 +243,7 @@ public struct MailNotificationRowView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Text("·")
-                    .opacity(0.6)
+                    .opacity(0.55)
             }
 
             if store.config.ui.showNumber, let ident = notification.identifier {
@@ -249,7 +251,7 @@ public struct MailNotificationRowView: View {
                     .monospacedDigit()
                     .fixedSize()
                 Text("·")
-                    .opacity(0.6)
+                    .opacity(0.55)
             }
 
             if let actor = notification.actorLogin {
@@ -262,7 +264,7 @@ public struct MailNotificationRowView: View {
             }
 
             Text("·")
-                .opacity(0.6)
+                .opacity(0.55)
 
             Text(L10n.reasonTitle(notification.reason, language: lang))
                 .lineLimit(1)
@@ -275,8 +277,11 @@ public struct MailNotificationRowView: View {
                     case "failure": ("xmark.circle.fill", .red)
                     default: ("clock.fill", .orange)
                     }
+                    Text("·")
+                        .opacity(0.55)
                     HStack(spacing: 2.5) {
                         Image(systemName: sym)
+                            .font(.system(size: 11))
                             .foregroundStyle(isProminent ? AnyShapeStyle(.primary) : AnyShapeStyle(color))
                         Text("\(notification.checksPassed)/\(notification.checksTotal)")
                             .monospacedDigit()
@@ -290,14 +295,20 @@ public struct MailNotificationRowView: View {
                     case "changes_requested": ("exclamationmark.bubble.fill", .red, "review.changes_requested")
                     default: ("eye.fill", .orange, "review.review_required")
                     }
+                    Text("·")
+                        .opacity(0.55)
                     Image(systemName: sym)
+                        .font(.system(size: 11))
                         .foregroundStyle(isProminent ? AnyShapeStyle(.primary) : AnyShapeStyle(color))
                         .accessibilityLabel(L10n.t(key, language: lang))
                 }
 
                 if let comments = notification.commentCount, comments > 0 {
+                    Text("·")
+                        .opacity(0.55)
                     HStack(spacing: 2.5) {
                         Image(systemName: "bubble.right")
+                            .font(.system(size: 10.5))
                         Text("\(comments)")
                             .monospacedDigit()
                     }

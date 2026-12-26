@@ -121,6 +121,10 @@ public final class AppStore {
     // Software updater (Sparkle 2; safely inert outside Sparkle-configured .app bundles)
     public let updater = SparkleUpdaterController()
 
+    /// Strictly opt-in display-only transform used exclusively by offline screenshot capture harnesses
+    /// (always `nil` in production).
+    public var screenshotDemoNotificationDecorator: ((FfiNotification) -> FfiNotification)?
+
     // Internal collaborators accessed by AppStore extensions
     let engine: FfiEngine
     let notificationsDelivery = NativeNotificationDelivery()
@@ -614,14 +618,23 @@ public final class AppStore {
             limit: nil
         )
 
+        let decorate = screenshotDemoNotificationDecorator
         if config.ui.groupBy == "DATE" {
-            let results = (try? engine.queryNotifications(params: params)) ?? []
-            self.visibleNotifications = results
+            let rawResults = (try? engine.queryNotifications(params: params)) ?? []
+            self.visibleNotifications = decorate.map { fn in rawResults.map(fn) } ?? rawResults
             self.groupedVisibleSections = []
         } else {
             let coreGroups = (try? engine.queryGroups(params: params)) ?? []
-            self.groupedVisibleSections = coreGroups.map(RepoNotificationSection.init(group:))
-            self.visibleNotifications = coreGroups.flatMap(\.notifications)
+            let sections = coreGroups.map { group -> RepoNotificationSection in
+                if let decorate {
+                    var decorated = group
+                    decorated.notifications = group.notifications.map(decorate)
+                    return RepoNotificationSection(group: decorated)
+                }
+                return RepoNotificationSection(group: group)
+            }
+            self.groupedVisibleSections = sections
+            self.visibleNotifications = sections.flatMap(\.notifications)
         }
         let results = self.visibleNotifications
 
@@ -668,17 +681,27 @@ public final class AppStore {
             limit: nil
         )
 
-        let coreGroups: [FfiNotificationGroup]
+        let decorate = screenshotDemoNotificationDecorator
+        let mappedGroups: [RepoNotificationSection]
         let results: [FfiNotification]
         if groupBy == "DATE" {
-            coreGroups = []
-            results = (try? engine.queryNotifications(params: params)) ?? []
+            mappedGroups = []
+            let rawResults = (try? engine.queryNotifications(params: params)) ?? []
+            results = decorate.map { fn in rawResults.map(fn) } ?? rawResults
         } else {
-            coreGroups = (try? engine.queryGroups(params: params)) ?? []
-            results = coreGroups.flatMap(\.notifications)
+            let coreGroups = (try? engine.queryGroups(params: params)) ?? []
+            mappedGroups = coreGroups.map { group -> RepoNotificationSection in
+                if let decorate {
+                    var decorated = group
+                    decorated.notifications = group.notifications.map(decorate)
+                    return RepoNotificationSection(group: decorated)
+                }
+                return RepoNotificationSection(group: group)
+            }
+            results = mappedGroups.flatMap(\.notifications)
         }
         self.popoverItems = results
-        self.popoverGroups = coreGroups.map(RepoNotificationSection.init(group:))
+        self.popoverGroups = mappedGroups
 
         let groupedByAccount = Dictionary(grouping: results, by: \.accountId)
         let repoSectionsByAccount = Dictionary(

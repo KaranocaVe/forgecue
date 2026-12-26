@@ -168,17 +168,16 @@ public struct AppleDetailGroupSurface<Content: View>: View {
 
     private var surfaceFill: Color {
         colorScheme == .light
-            ? Color.primary.opacity(0.042)
-            : Color.white.opacity(0.065)
+            ? Color.primary.opacity(0.036)
+            : Color.white.opacity(0.055)
     }
 }
 
-// MARK: - Apple Mail macOS 26/27 Category Capsule Bar (Zero Big Sur Rectangular Chrome)
+// MARK: - Apple Mail macOS 26/27 Unified Capsule Segmented Control
 
-/// Semantic capsule category bar modeled directly on macOS 26/27 Apple Mail (`Primary / ...`).
-///
-/// Active capsule lights up in solid system Accent Blue with white icon, label, and tabular count;
-/// inactive capsules stay calm soft translucent pills. Zero global animation leakage into lists.
+/// Unified macOS segmented pill bar inside a single translucent capsule track:
+/// active segment glides as an elevated crisp pill (white in Light Mode, luminous
+/// translucent glass in Dark Mode) instead of disconnected flat color blocks.
 public struct MailCategoryCapsuleBar<Option: Identifiable & Hashable>: View {
     let options: [Option]
     @Binding var selection: Option
@@ -207,7 +206,7 @@ public struct MailCategoryCapsuleBar<Option: Identifiable & Hashable>: View {
     public var body: some View {
         let increased = (contrast == .increased)
 
-        HStack(spacing: 7) {
+        HStack(spacing: 2) {
             ForEach(options) { option in
                 let isSelected = (selection == option)
                 let isHovered = (hoveredOption == option)
@@ -216,9 +215,10 @@ public struct MailCategoryCapsuleBar<Option: Identifiable & Hashable>: View {
                 Button {
                     selection = option
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 4.5) {
                         Image(systemName: symbol(option))
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
 
                         Text(title(option))
                             .font(.callout.weight(isSelected ? .semibold : .medium))
@@ -229,28 +229,37 @@ public struct MailCategoryCapsuleBar<Option: Identifiable & Hashable>: View {
                                 .font(.caption.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(
                                     isSelected
-                                        ? Color.white.opacity(0.86)
+                                        ? Color.accentColor.opacity(0.90)
                                         : Color.secondary
                                 )
                         }
                     }
-                    .foregroundStyle(isSelected ? Color.white : (isHovered ? Color.primary : Color.primary.opacity(0.82)))
+                    .foregroundStyle(isSelected ? Color.primary : (isHovered ? Color.primary : Color.primary.opacity(0.74)))
                     .frame(maxWidth: .infinity)
-                    .frame(height: 30)
+                    .frame(height: 26)
                     .padding(.horizontal, 8)
                     .background(
-                        pillBackground(isSelected: isSelected, isHovered: isHovered),
+                        segmentFill(isSelected: isSelected, isHovered: isHovered),
                         in: Capsule()
                     )
                     .overlay {
-                        if increased && !isSelected {
+                        if isSelected {
                             Capsule()
-                                .strokeBorder(Color.primary.opacity(0.30), lineWidth: 1)
-                        } else if colorScheme == .dark && !isSelected {
-                            Capsule()
-                                .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
+                                .strokeBorder(
+                                    colorScheme == .dark
+                                        ? Color.white.opacity(0.16)
+                                        : Color.black.opacity(increased ? 0.20 : 0.06),
+                                    lineWidth: increased ? 1 : 0.5
+                                )
                         }
                     }
+                    .shadow(
+                        color: isSelected
+                            ? Color.black.opacity(colorScheme == .dark ? 0.24 : 0.08)
+                            : .clear,
+                        radius: 2.5,
+                        y: 1
+                    )
                     .contentShape(Capsule())
                 }
                 .buttonStyle(TactilePressButtonStyle())
@@ -260,20 +269,32 @@ public struct MailCategoryCapsuleBar<Option: Identifiable & Hashable>: View {
                 .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             }
         }
+        .padding(3)
+        .background(
+            colorScheme == .dark
+                ? Color.white.opacity(0.07)
+                : Color.primary.opacity(0.06),
+            in: Capsule()
+        )
+        .overlay {
+            if increased {
+                Capsule().strokeBorder(Color.primary.opacity(0.28), lineWidth: 1)
+            } else if colorScheme == .dark {
+                Capsule().strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5)
+            }
+        }
     }
 
-    private func pillBackground(isSelected: Bool, isHovered: Bool) -> Color {
+    private func segmentFill(isSelected: Bool, isHovered: Bool) -> Color {
         if isSelected {
-            return .accentColor
+            return colorScheme == .dark
+                ? Color(red: 0.24, green: 0.25, blue: 0.29, opacity: 0.92)
+                : Color.white
         }
         if isHovered {
-            return colorScheme == .dark
-                ? Color(red: 0.20, green: 0.21, blue: 0.24, opacity: 0.78)
-                : Color.primary.opacity(0.11)
+            return Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.04)
         }
-        return colorScheme == .dark
-            ? Color(red: 0.14, green: 0.15, blue: 0.17, opacity: 0.60)
-            : Color.primary.opacity(0.065)
+        return .clear
     }
 }
 
@@ -981,17 +1002,13 @@ public struct NativeStatusBanner<TrailingContent: View, BottomContent: View>: Vi
     }
 
     public var body: some View {
-        AppleDetailGroupSurface(cornerRadius: 14) {
+        AppleDetailGroupSurface(cornerRadius: 12) {
             VStack(alignment: .leading, spacing: 9) {
-                HStack(alignment: .center, spacing: 11) {
-                    ZStack {
-                        Circle()
-                            .fill(tint)
-                        Image(systemName: symbolName)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.white)
-                    }
-                    .frame(width: 28, height: 28)
+                HStack(alignment: .center, spacing: 10) {
+                    Image(systemName: symbolName)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(tint)
+                        .frame(width: 22, height: 22)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title)
@@ -1014,8 +1031,8 @@ public struct NativeStatusBanner<TrailingContent: View, BottomContent: View>: Vi
 
                 bottom()
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 13)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
         }
     }
 }

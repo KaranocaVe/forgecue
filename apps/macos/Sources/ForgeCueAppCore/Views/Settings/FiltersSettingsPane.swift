@@ -43,7 +43,7 @@ public struct FiltersSettingsPane: View {
                         VStack(alignment: .leading, spacing: 6) {
                             ForEach(store.snapshot.accounts, id: \.id) { acct in
                                 Toggle(
-                                    "\(PresentationMapping.displayAccountHandle(acct)) (\(PresentationMapping.displayHost(acct.hostname)))",
+                                    "\(PresentationMapping.displayAccountHandle(acct)) (\(PresentationMapping.displayHost(acct.hostname, forge: acct.forge)))",
                                     isOn: Binding(
                                         get: { store.localAccountFilters.contains(acct.id) },
                                         set: { _ in store.toggleLocalAccountFilter(acct.id) }

@@ -30,9 +30,11 @@ public struct NotificationDetailView: View {
         let monochrome = !store.config.ui.showStatusIconColors
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                // 1. Centered Apple Passwords-style Hero Summary Card
+            VStack(alignment: .leading, spacing: 18) {
+                // 1. Calm Left-Aligned Editorial Document Header (zero centered sticker box)
                 heroSummaryCard(account: account, monochrome: monochrome, lang: lang)
+
+                Divider()
 
                 // 2. Excerpt Summary (Sentry culprits, Gotify/ntfy bodies, Gerrit reasons, Feed summaries)
                 if let excerpt = notification.excerpt?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -48,11 +50,12 @@ public struct NotificationDetailView: View {
                         .lineSpacing(3)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(16)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
                     }
                 }
 
-                // 3. Contextual Status Cards (Error / CI Checks / PR Review)
+                // 3. Contextual Status Cards (Error / CI Checks / PR Review Decision)
                 if let failure {
                     NativeStatusBanner(
                         symbolName: "exclamationmark.triangle.fill",
@@ -70,15 +73,15 @@ public struct NotificationDetailView: View {
                     reviewBanner(lang: lang)
                 }
 
-                // 4. Apple Passwords / System Settings Borderless Grouped Information Card
+                // 4. Structured Thread Context Card
                 informationCard(account: account, lang: lang)
 
-                // 4. Reviewers Card
+                // 5. Reviewers Card
                 if !notification.reviewers.isEmpty {
                     reviewersCard(lang: lang)
                 }
 
-                // 5. Labels & Reactions Cards
+                // 6. Labels & Reactions Cards
                 if !notification.labels.isEmpty {
                     labelsCard(lang: lang)
                 }
@@ -88,7 +91,7 @@ public struct NotificationDetailView: View {
                 }
             }
             .frame(maxWidth: 640, alignment: .leading)
-            .padding(.horizontal, 22)
+            .padding(.horizontal, 26)
             .padding(.vertical, 22)
             .frame(maxWidth: .infinity, alignment: .center)
         }
@@ -96,7 +99,7 @@ public struct NotificationDetailView: View {
         .forgeCueScrollEdge(.top)
     }
 
-    // MARK: - Apple Passwords-Style Centered Hero Summary Card
+    // MARK: - Left-Aligned Apple Editorial Reading Header
 
     private func heroSummaryCard(
         account: FfiAccount?,
@@ -112,102 +115,98 @@ public struct NotificationDetailView: View {
             subjectType: notification.subjectType,
             state: notification.state
         )
+        let isMuted = monochrome || !notification.unread
+        let badgeForeground: Color = isMuted
+            ? .secondary
+            : (colorScheme == .light ? tint.mix(with: .black, by: 0.14) : tint.mix(with: .white, by: 0.24))
 
-        let subtitleParts: [String] = {
-            var parts: [String] = [L10n.subjectTypeLabel(notification.subjectType, language: lang)]
-            if let ident = notification.identifier, !ident.isEmpty {
-                parts[0] = "\(parts[0]) \(ident)"
-            }
-            if let st = notification.state, !st.isEmpty {
-                parts.append(L10n.stateLabel(st, language: lang))
-            }
-            return parts
-        }()
-
+        let stateText: String? = notification.state.flatMap { $0.isEmpty ? nil : L10n.stateLabel($0, language: lang) }
+        let kindLabel = L10n.subjectTypeLabel(notification.subjectType, language: lang)
         let actorDisplay = notification.actorName
             ?? notification.actorLogin.map { "@\($0)" }
             ?? notification.repoOwnerLogin
 
-        return AppleDetailGroupSurface(cornerRadius: 16) {
-            VStack(spacing: 12) {
-                CategoryIconBadge(
-                    symbolName: symbol,
-                    tint: tint,
-                    size: 48,
-                    iconScale: 0.46,
-                    muted: monochrome || !notification.unread
+        return VStack(alignment: .leading, spacing: 12) {
+            // Eyebrow row: compact semantic state pill + subject identifier + relative timestamp
+            HStack(alignment: .center, spacing: 8) {
+                HStack(spacing: 5) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(stateText ?? kindLabel)
+                        .font(.caption.weight(.semibold))
+                }
+                .foregroundStyle(badgeForeground)
+                .padding(.horizontal, 8.5)
+                .padding(.vertical, 3)
+                .background(
+                    (isMuted ? Color.primary : tint).opacity(colorScheme == .dark ? 0.18 : 0.11),
+                    in: Capsule()
                 )
 
-                VStack(spacing: 6) {
-                    Text(PresentationMapping.formattedTitle(
-                        notification.title,
-                        baseFont: .title2.weight(.bold),
-                        codeFont: .system(size: 16, weight: .semibold, design: .monospaced)
-                    ))
-                    .foregroundStyle(.primary)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(2)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                    HStack(spacing: 8) {
-                        Text(subtitleParts.joined(separator: " · "))
-                            .font(.callout.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(
-                                (monochrome || !notification.unread)
-                                    ? Color.secondary
-                                    : (colorScheme == .light ? tint.mix(with: .black, by: 0.14) : tint)
-                            )
-
-                        if notification.urgency == "urgent" || notification.urgency == "high" {
-                            urgencyBadge(lang: lang)
-                        }
-                    }
+                if let ident = notification.identifier, !ident.isEmpty {
+                    Text(stateText != nil ? "\(kindLabel) \(ident)" : ident)
+                        .font(.callout.weight(.medium).monospacedDigit())
+                        .foregroundStyle(.secondary)
                 }
 
-                HStack(spacing: 7) {
-                    CircularAvatarView(
-                        urlString: notification.actorAvatarUrl ?? notification.repoOwnerAvatarUrl,
-                        seed: notification.actorLogin ?? notification.repoOwnerLogin,
-                        fallbackSymbol: notification.actorIsBot ? "cpu.fill" : nil,
-                        size: 20
-                    )
-
-                    Text(actorDisplay)
-                        .fontWeight(.medium)
-                        .foregroundStyle(.primary)
-
-                    Text("·")
-                        .foregroundStyle(.tertiary)
-
-                    Text(notification.repoFullName)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
-
-                    Text("·")
-                        .foregroundStyle(.tertiary)
-
-                    Text(PresentationMapping.compactRelativeTime(
-                        fromEpochMs: notification.updatedAtEpochMs,
-                        language: lang
-                    ))
-                    .monospacedDigit()
+                if notification.urgency == "urgent" || notification.urgency == "high" {
+                    urgencyBadge(lang: lang)
                 }
-                .font(.callout)
-                .foregroundStyle(.secondary)
 
-                // Apple Passwords-style centered capsule action pills right inside the Hero Card
-                ViewThatFits(in: .horizontal) {
-                    heroActionPills(account: account, lang: lang, compact: false)
-                    heroActionPills(account: account, lang: lang, compact: true)
-                }
-                .padding(.top, 4)
+                Spacer(minLength: 8)
+
+                Text(PresentationMapping.compactRelativeTime(
+                    fromEpochMs: notification.updatedAtEpochMs,
+                    language: lang
+                ))
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.tertiary)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 24)
-            .frame(maxWidth: .infinity, alignment: .center)
+
+            // Left-aligned bold subject title
+            Text(PresentationMapping.formattedTitle(
+                notification.title,
+                baseFont: .title2.weight(.bold),
+                codeFont: .system(size: 16, weight: .semibold, design: .monospaced)
+            ))
+            .foregroundStyle(.primary)
+            .multilineTextAlignment(.leading)
+            .lineSpacing(2)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+
+            // Compact author + repository bar
+            HStack(spacing: 6) {
+                CircularAvatarView(
+                    urlString: notification.actorAvatarUrl ?? notification.repoOwnerAvatarUrl,
+                    seed: notification.actorLogin ?? notification.repoOwnerLogin,
+                    fallbackSymbol: notification.actorIsBot ? "cpu.fill" : nil,
+                    size: 20
+                )
+
+                Text(actorDisplay)
+                    .fontWeight(.medium)
+                    .foregroundStyle(.primary)
+
+                Text("·")
+                    .foregroundStyle(.tertiary)
+
+                Text(PresentationMapping.displayContainerName(notification.repoFullName))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .textSelection(.enabled)
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+
+            // Left-aligned action strip
+            ViewThatFits(in: .horizontal) {
+                heroActionPills(account: account, lang: lang, compact: false)
+                heroActionPills(account: account, lang: lang, compact: true)
+            }
+            .padding(.top, 2)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func heroActionPills(account: FfiAccount?, lang: AppLanguage, compact: Bool) -> some View {
@@ -388,17 +387,9 @@ public struct NotificationDetailView: View {
     }
 
     private var shouldShowReviewBanner: Bool {
-        if notification.reviewDecision != nil {
-            return true
-        }
-        guard notification.reason == "review_requested"
-            || notification.reason == "approval_requested"
-            || notification.reason == "attention_requested"
-        else {
-            return false
-        }
-        let st = notification.state?.lowercased()
-        return st == nil || st == "open" || st == "draft" || st == "reopened"
+        // Only render a dedicated review banner when an explicit review decision exists
+        // (Approved / Changes requested); plain "Review requested" is already surfaced in Details.
+        notification.reviewDecision != nil
     }
 
     private func reviewBanner(lang: AppLanguage) -> some View {
@@ -463,7 +454,7 @@ public struct NotificationDetailView: View {
 
     private func informationCard(account: FfiAccount?, lang: AppLanguage) -> some View {
         var rows: [(String, String)] = [
-            (L10n.containerKindLabel(notification.containerKind, language: lang), notification.repoFullName),
+            (L10n.containerKindLabel(notification.containerKind, language: lang), PresentationMapping.displayContainerName(notification.repoFullName)),
             (L10n.t("detail.reason", language: lang), L10n.reasonTitle(notification.reason, language: lang)),
             (
                 L10n.t("detail.updated", language: lang),
@@ -476,7 +467,7 @@ public struct NotificationDetailView: View {
         if let account {
             rows.append((
                 L10n.t("detail.account", language: lang),
-                "\(PresentationMapping.displayAccountHandle(account)) · \(PresentationMapping.displayHost(account.hostname))"
+                "\(PresentationMapping.displayAccountHandle(account)) · \(PresentationMapping.displayHost(account.hostname, forge: account.forge))"
             ))
         }
         if let milestone = notification.milestoneTitle {
@@ -521,31 +512,31 @@ public struct NotificationDetailView: View {
             ))
         }
 
-        return detailCardContainer(title: nil) {
+        return detailCardContainer(title: L10n.t("detail.information", language: lang)) {
             VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { idx, row in
                     HStack(alignment: .firstTextBaseline, spacing: 16) {
                         Text(row.0)
                             .font(.body)
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(.secondary)
                             .fixedSize(horizontal: true, vertical: false)
 
                         Spacer(minLength: 16)
 
                         Text(row.1)
                             .font(.body.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.primary)
                             .multilineTextAlignment(.trailing)
                             .lineLimit(2)
                             .layoutPriority(1)
                             .textSelection(.enabled)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
 
                     if idx < rows.count - 1 {
                         Divider()
-                            .padding(.leading, 16)
+                            .padding(.leading, 14)
                     }
                 }
             }

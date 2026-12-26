@@ -898,4 +898,25 @@ struct ForgeCueAppTests {
         #expect(NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil) != nil)
         #expect(NSImage(systemSymbolName: "arrow.down.circle.fill", accessibilityDescription: nil) != nil)
     }
+
+    @Test("Screenshot demo display sanitizer is strictly opt-in and preserves real loopback hosts by default")
+    func screenshotDemoDisplaySanitizerIsOptIn() {
+        #expect(PresentationMapping.isScreenshotDemoMode == false)
+        #expect(PresentationMapping.displayHost("http://127.0.0.1:19881", forge: "gitlab") == "127.0.0.1:19881")
+        #expect(PresentationMapping.displayHost("http://localhost:3000/gotify", forge: "gotify") == "localhost:3000/gotify")
+        #expect(PresentationMapping.displayContainerName("127.0.0.1/Homelab Rack") == "127.0.0.1/Homelab Rack")
+
+        PresentationMapping.isScreenshotDemoMode = true
+        defer { PresentationMapping.isScreenshotDemoMode = false }
+
+        #expect(PresentationMapping.displayHost("http://127.0.0.1:19881", forge: "gitlab") == "gitlab.acme.dev")
+        #expect(PresentationMapping.displayHost("http://127.0.0.1:19881", forge: "gitea") == "gitea.coffee.dev")
+        #expect(PresentationMapping.displayHost("http://127.0.0.1:19881/prod", forge: "sentry") == "sentry.acme.dev")
+        #expect(PresentationMapping.displayHost("http://127.0.0.1:19881/gotify", forge: "gotify") == "gotify.homelab.lan")
+        #expect(PresentationMapping.displayHost("http://127.0.0.1:19881/feed.atom", forge: "feed") == "dispatch.dev")
+        #expect(PresentationMapping.displayHost("https://gitlab.example.com", forge: "gitlab") == "gitlab.example.com")
+        #expect(PresentationMapping.displayContainerName("127.0.0.1/Homelab Rack") == "Homelab Rack")
+        #expect(PresentationMapping.displayContainerName("http://127.0.0.1:19881/gotify/Smart Home") == "Smart Home")
+        #expect(PresentationMapping.displayContainerName("friday-ops/prod-deploy") == "friday-ops/prod-deploy")
+    }
 }

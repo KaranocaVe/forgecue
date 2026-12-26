@@ -227,7 +227,7 @@ public struct MainInboxView: View {
             return store.account(for: aid).map(PresentationMapping.displayAccountHandle)
                 ?? L10n.t("settings.pane.accounts", language: lang)
         case .container(_, let fullName):
-            return fullName
+            return PresentationMapping.displayContainerName(fullName)
         }
     }
 
@@ -304,12 +304,12 @@ public struct MainInboxView: View {
                         store.sidebarSelection = .tasks
                     }
                 }
-                .listRowInsets(EdgeInsets(top: 6, leading: 2, bottom: 8, trailing: 2))
+                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
 
-                HStack(spacing: 9) {
-                    SidebarListIconCircle(
+                HStack(spacing: 8) {
+                    SidebarSymbolIcon(
                         symbolName: "dot.radiowaves.up.forward",
                         tint: .green
                     )
@@ -330,8 +330,8 @@ public struct MainInboxView: View {
                             ?? store.facetCounts.accounts[account.id]
                             ?? 0
 
-                        HStack(spacing: 9) {
-                            SidebarListIconCircle(
+                        HStack(spacing: 8) {
+                            SidebarSymbolIcon(
                                 symbolName: hasIssue
                                     ? "exclamationmark.triangle.fill"
                                     : PresentationMapping.forgeSymbol(account.forge),
@@ -340,7 +340,7 @@ public struct MainInboxView: View {
                             Text(handle)
                                 .lineLimit(1)
                         }
-                        .help("\(handle) · \(PresentationMapping.displayHost(account.hostname))")
+                        .help("\(handle) · \(PresentationMapping.displayHost(account.hostname, forge: account.forge))")
                         .badge(badgeCount)
                         .tag(SidebarDestination.account(account.id))
                     }
@@ -351,16 +351,16 @@ public struct MainInboxView: View {
             if !containers.isEmpty {
                 Section(L10n.t("sidebar.section.containers", language: lang)) {
                     ForEach(containers, id: \.self) { entry in
-                        HStack(spacing: 9) {
-                            SidebarListIconCircle(
+                        HStack(spacing: 8) {
+                            SidebarSymbolIcon(
                                 symbolName: PresentationMapping.containerSymbol(entry.containerKind),
-                                tint: PresentationMapping.avatarTint(for: entry.fullName)
+                                tint: nil
                             )
-                            Text(entry.displayName)
+                            Text(PresentationMapping.displayContainerName(entry.displayName))
                                 .lineLimit(1)
-                                .truncationMode(.middle)
+                                .truncationMode(.tail)
                         }
-                        .help(entry.fullName)
+                        .help(PresentationMapping.displayContainerName(entry.fullName))
                         .badge(Int(entry.unreadCount))
                         .tag(SidebarDestination.container(accountId: entry.accountId, fullName: entry.fullName))
                     }
@@ -560,14 +560,14 @@ public struct MainInboxView: View {
             if let cat = section.sourceCategory {
                 return L10n.sourceCategoryTitle(cat, language: lang)
             }
-            return section.repoFullName
+            return PresentationMapping.displayContainerName(section.repoFullName)
         case "ACCOUNT":
             if let aid = section.accountId, let acct = store.account(for: aid) {
                 return PresentationMapping.displayAccountHandle(acct)
             }
-            return section.repoFullName
+            return PresentationMapping.displayContainerName(section.repoFullName)
         default:
-            return section.repoFullName
+            return PresentationMapping.displayContainerName(section.repoFullName)
         }
     }
 
@@ -582,71 +582,65 @@ public struct MainInboxView: View {
             : "action.mark_group_done"
         let bulkDoneSymbol = L10n.doneActionSymbol(doneSemantics: account?.capabilities.doneSemantics)
 
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Text(sectionDisplayTitle(section, lang: lang))
-                    .font(.system(size: 13.5, weight: .bold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+        return HStack(spacing: 6) {
+            Text(sectionDisplayTitle(section, lang: lang))
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
 
-                if let subtitle = section.subtitle, !subtitle.isEmpty, section.groupBy != "REPOSITORY" {
-                    Text("· \(subtitle)")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                }
-
-                Text("\(section.notifications.count)")
-                    .font(.callout.weight(.medium).monospacedDigit())
+            if let subtitle = section.subtitle, !subtitle.isEmpty, section.groupBy != "REPOSITORY" {
+                Text("· \(subtitle)")
+                    .font(.caption)
                     .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
 
-                Spacer(minLength: 6)
+            Text("\(section.notifications.count)")
+                .font(.caption.weight(.medium).monospacedDigit())
+                .foregroundStyle(.tertiary)
 
-                if hasUnread, supportsRepoActions, let aid = section.accountId {
-                    HStack(spacing: 1) {
-                        if allowSafeBulkDone {
-                            CompactHoverIconButton(
-                                systemImage: bulkDoneSymbol,
-                                helpText: L10n.t(bulkDoneKey, language: lang),
-                                symbolSize: 11.5,
-                                symbolWeight: .semibold
-                            ) {
-                                Task {
-                                    await store.markRepository(
-                                        accountId: aid,
-                                        repoFullName: section.repoFullName,
-                                        asDone: true
-                                    )
-                                }
-                            }
-                        }
+            Spacer(minLength: 6)
 
+            if hasUnread, supportsRepoActions, let aid = section.accountId {
+                HStack(spacing: 1) {
+                    if allowSafeBulkDone {
                         CompactHoverIconButton(
-                            systemImage: "envelope.open",
-                            helpText: L10n.t("action.mark_group_read", language: lang),
-                            symbolSize: 11.5
+                            systemImage: bulkDoneSymbol,
+                            helpText: L10n.t(bulkDoneKey, language: lang),
+                            symbolSize: 11.5,
+                            symbolWeight: .semibold
                         ) {
                             Task {
                                 await store.markRepository(
                                     accountId: aid,
                                     repoFullName: section.repoFullName,
-                                    asDone: false
+                                    asDone: true
                                 )
                             }
                         }
                     }
-                    .opacity(isHovered ? 1.0 : 0.0)
-                }
-            }
 
-            Rectangle()
-                .fill(Color(nsColor: .separatorColor).opacity(colorScheme == .dark ? 0.40 : 0.50))
-                .frame(height: 0.5)
+                    CompactHoverIconButton(
+                        systemImage: "envelope.open",
+                        helpText: L10n.t("action.mark_group_read", language: lang),
+                        symbolSize: 11.5
+                    ) {
+                        Task {
+                            await store.markRepository(
+                                accountId: aid,
+                                repoFullName: section.repoFullName,
+                                asDone: false
+                            )
+                        }
+                    }
+                }
+                .opacity(isHovered ? 1.0 : 0.0)
+            }
         }
-        .padding(.top, 8)
+        .padding(.top, 6)
         .padding(.bottom, 2)
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .onHover { hovering in
@@ -701,24 +695,20 @@ public struct MainInboxView: View {
     }
 }
 
-/// Reminders `My Lists`-style 22pt solid circular list icon for Sidebar rows.
-private struct SidebarListIconCircle: View {
+/// Calm native macOS sidebar SF Symbol (18pt aligned column, zero heavy color blocks).
+private struct SidebarSymbolIcon: View {
     let symbolName: String
-    let tint: Color
+    let tint: Color?
 
     @Environment(\.backgroundProminence) private var backgroundProminence
 
     var body: some View {
         let isProminent = (backgroundProminence == .increased)
 
-        ZStack {
-            Circle()
-                .fill(isProminent ? Color.white : tint)
-            Image(systemName: symbolName)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(isProminent ? tint : Color.white)
-        }
-        .frame(width: 22, height: 22)
-        .accessibilityHidden(true)
+        Image(systemName: symbolName)
+            .font(.system(size: 13.5, weight: .medium))
+            .foregroundStyle(isProminent ? AnyShapeStyle(.primary) : (tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary)))
+            .frame(width: 18, height: 18, alignment: .center)
+            .accessibilityHidden(true)
     }
 }

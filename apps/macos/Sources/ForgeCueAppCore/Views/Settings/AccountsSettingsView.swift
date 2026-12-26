@@ -59,7 +59,7 @@ public struct AccountsSettingsView: View {
                     }
                 }
                 .frame(width: 680)
-                .frame(minHeight: 520, idealHeight: 600)
+                .frame(minHeight: 540, idealHeight: 620)
                 .background(Color(nsColor: .windowBackgroundColor))
             }
         }
@@ -92,7 +92,7 @@ public struct AccountsSettingsView: View {
                 "alert.sign_out.message",
                 language: lang,
                 PresentationMapping.displayAccountHandle(acct),
-                PresentationMapping.displayHost(acct.hostname)
+                PresentationMapping.displayHost(acct.hostname, forge: acct.forge)
             ))
         }
     }
@@ -113,48 +113,21 @@ public struct AccountsSettingsView: View {
                     let bucket = store.bucket(for: account.id)
                     let needsAttention = bucket?.error != nil || bucket?.ssoRequired == true
 
-                    HStack(spacing: 9) {
-                        CategoryIconBadge(
-                            symbolName: PresentationMapping.forgeSymbol(account.forge),
-                            tint: PresentationMapping.forgeTint(account.forge),
-                            size: 28,
-                            iconScale: 0.48
-                        )
-
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(account.displayName ?? PresentationMapping.displayAccountHandle(account))
-                                .font(.body.weight(.medium))
-                                .lineLimit(1)
-
-                            Text(PresentationMapping.displayHost(account.hostname))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-
-                        Spacer(minLength: 4)
-
-                        if needsAttention {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.caption)
-                                .foregroundStyle(.orange)
-                                .help(L10n.t("accounts.status.attention", language: lang))
-                        } else if account.isPrimary {
-                            Image(systemName: "star.fill")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.tertiary)
-                                .help(L10n.t("accounts.primary", language: lang))
-                        }
-                    }
-                    .padding(.vertical, 3)
+                    AccountSidebarRow(
+                        account: account,
+                        isSelected: selectedAccount?.id == account.id,
+                        needsAttention: needsAttention,
+                        lang: lang
+                    )
+                    .listRowSeparator(.hidden)
                     .tag(account.id)
                 }
             }
-            .listStyle(.inset)
+            .listStyle(.sidebar)
 
             Rectangle()
-                .fill(Color(nsColor: .separatorColor).opacity(0.50))
-                .frame(height: 1)
+                .fill(Color(nsColor: .separatorColor).opacity(0.45))
+                .frame(height: 0.5)
 
             HStack(spacing: 0) {
                 Menu {
@@ -180,7 +153,7 @@ public struct AccountsSettingsView: View {
                 .accessibilityLabel(L10n.t("accounts.add_button", language: lang))
 
                 Rectangle()
-                    .fill(Color(nsColor: .separatorColor).opacity(0.65))
+                    .fill(Color(nsColor: .separatorColor).opacity(0.55))
                     .frame(width: 0.5, height: 14)
 
                 Button {
@@ -201,9 +174,9 @@ public struct AccountsSettingsView: View {
 
                 Spacer()
             }
-            .padding(.horizontal, 4)
-            .frame(height: 28)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .padding(.horizontal, 6)
+            .frame(height: 30)
+            .background(Color(nsColor: .underPageBackgroundColor).opacity(0.35))
         }
     }
 
@@ -241,27 +214,29 @@ public struct AccountsSettingsView: View {
                         CircularAvatarView(
                             urlString: account.avatarUrl,
                             seed: avatarSeed,
-                            size: 60,
+                            size: 56,
                             customTint: PresentationMapping.avatarTint(for: avatarSeed, avoiding: badgeTint)
                         )
-                        .mask {
-                            HeroAvatarBadgeCutoutShape()
-                                .fill(style: FillStyle(eoFill: true))
-                        }
 
-                        CategoryIconBadge(
-                            symbolName: PresentationMapping.forgeSymbol(account.forge),
-                            tint: badgeTint,
-                            size: 22,
-                            iconScale: 0.52
+                        ZStack {
+                            Circle()
+                                .fill(badgeTint)
+                            Image(systemName: PresentationMapping.forgeSymbol(account.forge))
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(.white)
+                        }
+                        .frame(width: 20, height: 20)
+                        .overlay(
+                            Circle()
+                                .strokeBorder(Color(nsColor: .controlBackgroundColor), lineWidth: 2)
                         )
-                        .offset(x: 3, y: 3)
+                        .offset(x: 2, y: 2)
                     }
 
                     Text(account.displayName ?? handle)
                         .font(.title3.weight(.bold))
 
-                    Text("\(handle) · \(PresentationMapping.displayHost(account.hostname))")
+                    Text("\(handle) · \(PresentationMapping.displayHost(account.hostname, forge: account.forge))")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -485,24 +460,51 @@ public struct AccountsSettingsView: View {
     }
 }
 
-/// Pure vector even-odd clip mask cutting a crisp 2pt concentric moat around the bottom-right
-/// 22×22pt Forge badge so the exact native grouped card surface shows through in any appearance.
-private struct HeroAvatarBadgeCutoutShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.addRect(rect)
-        // Badge is 22×22 aligned bottom-trailing with offset (+3, +3); moat expands by 2pt on all sides.
-        let cutout = CGRect(
-            x: rect.maxX - 22 + 3 - 2,
-            y: rect.maxY - 22 + 3 - 2,
-            width: 26,
-            height: 26
-        )
-        path.addRoundedRect(
-            in: cutout,
-            cornerSize: CGSize(width: 7.5, height: 7.5),
-            style: .continuous
-        )
-        return path
+/// Calm native macOS sidebar row for Settings → Accounts, adapting cleanly to focused blue
+/// selection via `@Environment(\.backgroundProminence)` without heavy color blocks.
+private struct AccountSidebarRow: View {
+    let account: FfiAccount
+    let isSelected: Bool
+    let needsAttention: Bool
+    let lang: AppLanguage
+
+    @Environment(\.backgroundProminence) private var backgroundProminence
+
+    var body: some View {
+        let isProminent = isSelected || (backgroundProminence == .increased)
+
+        HStack(spacing: 9) {
+            Image(systemName: PresentationMapping.forgeSymbol(account.forge))
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(isProminent ? Color.white : PresentationMapping.forgeTint(account.forge))
+                .frame(width: 22, height: 22, alignment: .center)
+
+            VStack(alignment: .leading, spacing: 1.5) {
+                Text(account.displayName ?? PresentationMapping.displayAccountHandle(account))
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(isProminent ? Color.white : Color.primary)
+                    .lineLimit(1)
+
+                Text(PresentationMapping.displayHost(account.hostname, forge: account.forge))
+                    .font(.caption)
+                    .foregroundStyle(isProminent ? Color.white.opacity(0.84) : Color.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 4)
+
+            if needsAttention {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(isProminent ? Color.white : Color.orange)
+                    .help(L10n.t("accounts.status.attention", language: lang))
+            } else if account.isPrimary {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(isProminent ? Color.white.opacity(0.92) : Color.secondary)
+                    .help(L10n.t("accounts.primary", language: lang))
+            }
+        }
+        .padding(.vertical, 3)
     }
 }
