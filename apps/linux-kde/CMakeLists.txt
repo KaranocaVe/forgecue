@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(forgecue-kde
-    VERSION 0.5.2
+    VERSION 0.6.0
     DESCRIPTION "ForgeCue native KDE Plasma 6 developer notification hub"
     LANGUAGES CXX
 )
@@ -83,6 +83,62 @@ get_filename_component(FORGECUE_CABI_RESOLVED_LIB_DIR "${FORGECUE_CABI_LIBRARY}"
 message(STATUS "ForgeCue C ABI include: ${FORGECUE_CABI_INCLUDE_DIR}")
 message(STATUS "ForgeCue C ABI library: ${FORGECUE_CABI_LIBRARY}")
 
+# Optional Velopack auto-updater for Linux AppImage builds (gracefully disabled for pure-source / distro packages)
+option(FORGECUE_ENABLE_VELOPACK "Enable Velopack auto-updater for AppImage builds" ON)
+set(VELOPACK_LIBC_DIR
+    ""
+    CACHE PATH "Path to extracted velopack_libc directory"
+)
+
+set(FORGECUE_VELOPACK_ENABLED 0)
+set(VELOPACK_LIBC_INCLUDE_DIR "")
+set(VELOPACK_LIBC_LIBRARY "")
+set(VELOPACK_LIBC_RESOLVED_LIB_DIR "")
+set(VELOPACK_LIBC_REALPATH "")
+set(VELOPACK_LIBC_FILENAME "")
+
+if(FORGECUE_ENABLE_VELOPACK AND NOT "${VELOPACK_LIBC_DIR}" STREQUAL "")
+    set(_vpk_arch "")
+    string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _proc_lower)
+    if(_proc_lower MATCHES "^(x86_64|amd64)$")
+        set(_vpk_arch "x64")
+    elseif(_proc_lower MATCHES "^(aarch64|arm64)$")
+        set(_vpk_arch "arm64")
+    endif()
+
+    set(_vpk_header "${VELOPACK_LIBC_DIR}/include/Velopack.hpp")
+    set(_vpk_candidates "")
+    if(NOT "${_vpk_arch}" STREQUAL "")
+        list(APPEND _vpk_candidates
+            "${VELOPACK_LIBC_DIR}/lib/velopack_libc_linux_${_vpk_arch}_gnu.so"
+            "${VELOPACK_LIBC_DIR}/velopack_libc_linux_${_vpk_arch}_gnu.so"
+            "${VELOPACK_LIBC_DIR}/lib-static/velopack_libc_linux_${_vpk_arch}_gnu.a"
+            "${VELOPACK_LIBC_DIR}/lib/velopack_libc_linux_${_vpk_arch}_gnu.a"
+            "${VELOPACK_LIBC_DIR}/velopack_libc_linux_${_vpk_arch}_gnu.a"
+        )
+    endif()
+
+    foreach(_cand IN LISTS _vpk_candidates)
+        if(EXISTS "${_cand}")
+            set(VELOPACK_LIBC_LIBRARY "${_cand}")
+            break()
+        endif()
+    endforeach()
+
+    if(EXISTS "${_vpk_header}" AND NOT "${VELOPACK_LIBC_LIBRARY}" STREQUAL "")
+        set(FORGECUE_VELOPACK_ENABLED 1)
+        set(VELOPACK_LIBC_INCLUDE_DIR "${VELOPACK_LIBC_DIR}/include")
+        get_filename_component(VELOPACK_LIBC_RESOLVED_LIB_DIR "${VELOPACK_LIBC_LIBRARY}" DIRECTORY)
+        get_filename_component(VELOPACK_LIBC_REALPATH "${VELOPACK_LIBC_LIBRARY}" REALPATH)
+        get_filename_component(VELOPACK_LIBC_FILENAME "${VELOPACK_LIBC_LIBRARY}" NAME)
+        message(STATUS "Velopack enabled — include: ${VELOPACK_LIBC_INCLUDE_DIR}, library: ${VELOPACK_LIBC_LIBRARY}")
+    else()
+        message(STATUS "Velopack disabled — VELOPACK_LIBC_DIR (${VELOPACK_LIBC_DIR}) missing include/Velopack.hpp or matching Linux library for '${CMAKE_SYSTEM_PROCESSOR}'")
+    endif()
+else()
+    message(STATUS "Velopack disabled — system/source package build")
+endif()
+
 # Core + Platform + Demo library shared by app executable and QTest targets
 add_library(forgecue_kde_core STATIC
     src/core/CabiHelpers.h
@@ -106,6 +162,8 @@ add_library(forgecue_kde_core STATIC
     src/platform/ThemeController.cpp
     src/platform/I18nHelper.h
     src/platform/I18nHelper.cpp
+    src/platform/UpdateController.h
+    src/platform/UpdateController.cpp
     src/demo/DemoMockServer.h
     src/demo/DemoMockServer.cpp
     src/demo/ScreenshotRunner.h
@@ -141,6 +199,35 @@ target_link_libraries(forgecue_kde_core
         "${FORGECUE_CABI_LIBRARY}"
 )
 
+target_compile_definitions(forgecue_kde_core
+    PUBLIC
+        FORGECUE_ENABLE_VELOPACK=${FORGECUE_VELOPACK_ENABLED}
+)
+
+if(FORGECUE_VELOPACK_ENABLED)
+    target_include_directories(forgecue_kde_core
+        SYSTEM PUBLIC
+            "${VELOPACK_LIBC_INCLUDE_DIR}"
+    )
+    if("${VELOPACK_LIBC_FILENAME}" MATCHES "\\.so(\\.[0-9]+)*$")
+        # Official velopack_libc_linux_*_gnu.so has no DT_SONAME; link via -L/-l:filename
+        # so DT_NEEDED stores only the bare filename and resolves via $ORIGIN/../lib.
+        target_link_directories(forgecue_kde_core
+            PUBLIC
+                "${VELOPACK_LIBC_RESOLVED_LIB_DIR}"
+        )
+        target_link_libraries(forgecue_kde_core
+            PUBLIC
+                "-l:${VELOPACK_LIBC_FILENAME}"
+        )
+    else()
+        target_link_libraries(forgecue_kde_core
+            PUBLIC
+                "${VELOPACK_LIBC_LIBRARY}"
+        )
+    endif()
+endif()
+
 target_compile_options(forgecue_kde_core
     PRIVATE
         -Wall
@@ -158,6 +245,11 @@ target_compile_definitions(forgecue-kde
         FORGECUE_KDE_VERSION="${PROJECT_VERSION}"
 )
 
+set(_forgecue_build_rpath "${FORGECUE_CABI_RESOLVED_LIB_DIR}")
+if(FORGECUE_VELOPACK_ENABLED AND NOT "${VELOPACK_LIBC_RESOLVED_LIB_DIR}" STREQUAL "")
+    list(APPEND _forgecue_build_rpath "${VELOPACK_LIBC_RESOLVED_LIB_DIR}")
+endif()
+
 set(_forgecue_install_rpath "\$ORIGIN/../lib")
 if(NOT "${KDE_INSTALL_LIBDIR}" STREQUAL "lib")
     list(APPEND _forgecue_install_rpath "\$ORIGIN/../${KDE_INSTALL_LIBDIR}")
@@ -165,7 +257,7 @@ endif()
 list(APPEND _forgecue_install_rpath "${CMAKE_INSTALL_FULL_LIBDIR}")
 
 set_target_properties(forgecue-kde PROPERTIES
-    BUILD_RPATH "${FORGECUE_CABI_RESOLVED_LIB_DIR}"
+    BUILD_RPATH "${_forgecue_build_rpath}"
     INSTALL_RPATH "${_forgecue_install_rpath}"
     INSTALL_RPATH_USE_LINK_PATH FALSE
 )
@@ -220,6 +312,17 @@ if("${FORGECUE_CABI_FILENAME}" MATCHES "\\.so(\\.[0-9]+)*$")
     install(FILES "${FORGECUE_CABI_REALPATH}"
         DESTINATION "${KDE_INSTALL_LIBDIR}"
         RENAME "${FORGECUE_CABI_FILENAME}"
+        PERMISSIONS
+            OWNER_READ OWNER_WRITE OWNER_EXECUTE
+            GROUP_READ GROUP_EXECUTE
+            WORLD_READ WORLD_EXECUTE
+    )
+endif()
+
+if(FORGECUE_VELOPACK_ENABLED AND "${VELOPACK_LIBC_FILENAME}" MATCHES "\\.so(\\.[0-9]+)*$")
+    install(FILES "${VELOPACK_LIBC_REALPATH}"
+        DESTINATION "${KDE_INSTALL_LIBDIR}"
+        RENAME "${VELOPACK_LIBC_FILENAME}"
         PERMISSIONS
             OWNER_READ OWNER_WRITE OWNER_EXECUTE
             GROUP_READ GROUP_EXECUTE

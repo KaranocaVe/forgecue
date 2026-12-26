@@ -25,6 +25,22 @@
   <developer id="org.forgecue">
     <name>ForgeCue Contributors</name>
   </developer>
+  <branding>
+    <color type="primary" scheme_preference="light">#3daee9</color>
+    <color type="primary" scheme_preference="dark">#1d99f3</color>
+  </branding>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/KaranocaVe/forgecue/v0.5.2/assets/screenshot-kde-light.png</image>
+      <caption>Unified three-pane developer notification inbox in Breeze Light mode</caption>
+      <caption xml:lang="zh-CN">Breeze 浅色模式下的三栏开发者统一通知收件箱</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/KaranocaVe/forgecue/v0.5.2/assets/screenshot-kde-dark.png</image>
+      <caption>Rich pull request reviews, CI status checks, and Breeze Dark styling</caption>
+      <caption xml:lang="zh-CN">Breeze 深色模式下的拉取请求评审、CI 构建状态与富信息详情</caption>
+    </screenshot>
+  </screenshots>
   <content_rating type="oars-1.1" />
   <requires>
     <display_length compare="ge">360</display_length>
@@ -35,6 +51,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.6.0" date="2026-12-26">
+      <description>
+        <p>Added Velopack auto-updates for Linux AppImage builds plus multi-channel Linux packaging (APT/RPM repositories, DEB, RPM, Nix flake, AUR, and Flathub manifests).</p>
+      </description>
+    </release>
     <release version="0.5.2" date="2026-12-26">
       <description>
         <p>Wired window focus cache refresh to activeChanged and included Rust Core scheduler wake, 304 settling, and filter count fixes.</p>

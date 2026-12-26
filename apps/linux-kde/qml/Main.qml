@@ -170,6 +170,16 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    Connections {
+        target: Updater
+
+        function onUpdateNotificationRequested(message, level) {
+            if (!DemoMode) {
+                root.showPassiveNotification(message, level === "error" ? "long" : "short")
+            }
+        }
+    }
+
     // ---- Global & Triage Keyboard Shortcuts (strictly guarded from hijacking text inputs) ----
     Shortcut {
         sequences: [StandardKey.Preferences]

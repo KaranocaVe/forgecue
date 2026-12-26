@@ -3,7 +3,7 @@ add_executable(test_core_bridge
 )
 
 set_target_properties(test_core_bridge PROPERTIES
-    BUILD_RPATH "${FORGECUE_CABI_RESOLVED_LIB_DIR}"
+    BUILD_RPATH "${_forgecue_build_rpath}"
 )
 
 target_link_libraries(test_core_bridge

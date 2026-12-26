@@ -14,6 +14,7 @@ mod platform;
 mod runtime;
 mod state;
 mod style;
+mod updater;
 mod views;
 mod window;
 
@@ -47,15 +48,20 @@ fn parse_screenshot_demo_dir(args: &[String]) -> Option<PathBuf> {
 }
 
 fn main() -> glib::ExitCode {
+    let raw_args: Vec<String> = std::env::args().collect();
+    let demo_out_dir = parse_screenshot_demo_dir(&raw_args);
+
+    // Velopack must run before GTK/Adwaita initialization; skip only for deterministic screenshot demos.
+    if demo_out_dir.is_none() {
+        velopack::VelopackApp::build().run();
+    }
+
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
         .init();
-
-    let raw_args: Vec<String> = std::env::args().collect();
-    let demo_out_dir = parse_screenshot_demo_dir(&raw_args);
 
     let flags = if demo_out_dir.is_some() {
         gio::ApplicationFlags::NON_UNIQUE
@@ -142,6 +148,7 @@ fn main() -> glib::ExitCode {
                     Ok(()) => {
                         info!("ForgeCue Engine started");
                         controller.notify_listeners();
+                        updater::run_startup_check(controller.clone());
                     }
                     Err(err) => {
                         error!(error = %err, "ForgeCue Engine failed to start");
