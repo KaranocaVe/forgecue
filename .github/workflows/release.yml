@@ -480,16 +480,21 @@ jobs:
         id: notes
         run: just release-notes "${{ env.RELEASE_TAG }}" "${{ needs.build-macos-app.outputs.notarized }}"
 
-      - name: Create or Publish GitHub Release
+      - name: Upload all assets to Draft GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: ForgeCue ${{ env.RELEASE_TAG }}
-          draft: false
+          draft: true
           prerelease: false
           generate_release_notes: ${{ github.event_name != 'workflow_call' }}
           body: ${{ steps.notes.outputs.body }}
           files: release-artifacts/*
+
+      - name: Atomically publish GitHub Release (Immutable Releases compatible)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "${{ env.RELEASE_TAG }}" --draft=false --prerelease=false
 
   publish-pages-repos:
     name: Publish Signed APT/RPM Repos & Sparkle Appcast to GitHub Pages
