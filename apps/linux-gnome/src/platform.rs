@@ -14,7 +14,7 @@ use gtk4::prelude::*;
 use libadwaita as adw;
 use tracing::{debug, info, warn};
 
-use crate::i18n::{self, tr};
+use crate::i18n::{self, tr, tr_fmt, trn};
 use crate::runtime;
 
 /// Monitor `gio::NetworkMonitor` reachability changes and forward them into `Engine`.
@@ -110,10 +110,15 @@ pub fn send_desktop_notifications(app: &adw::Application, items: &[Notification]
 
     if items.len() > 3 {
         let notif = gio::Notification::new("ForgeCue");
-        let body = format!(
-            "{} {}",
-            items.len(),
-            tr("new developer notifications", "条新的开发者通知")
+        let count = items.len() as u64;
+        let count_str = count.to_string();
+        let body = tr_fmt(
+            trn(
+                "{n} new developer notification",
+                "{n} new developer notifications",
+                count,
+            ),
+            &[("n", &count_str)],
         );
         notif.set_body(Some(&body));
         notif.set_default_action("app.present-window");
@@ -138,7 +143,7 @@ pub fn send_desktop_notifications(app: &adw::Application, items: &[Notification]
         let target = glib::Variant::from(key.as_str());
         notif.set_default_action_and_target_value("app.open-notification", Some(&target));
         notif.add_button_with_target_value(
-            tr("Mark Read", "标为已读"),
+            tr("Mark Read"),
             "app.mark-read-notification",
             Some(&target),
         );

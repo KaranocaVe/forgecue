@@ -341,13 +341,12 @@ fn install_window_actions(
                 .application_name("ForgeCue")
                 .application_icon("io.forgecue.Gnome")
                 .version(env!("CARGO_PKG_VERSION"))
-                .developer_name("ForgeCue Contributors")
+                .developer_name(tr("ForgeCue Contributors"))
                 .license_type(gtk4::License::MitX11)
                 .website("https://github.com/KaranocaVe/forgecue")
                 .issue_url("https://github.com/KaranocaVe/forgecue/issues")
                 .comments(tr(
                     "Native GNOME notification inbox powered by ForgeCue Rust Core",
-                    "由 ForgeCue Rust 核心驱动的原生 GNOME 开发者通知收件箱",
                 ))
                 .build();
             about.present(Some(&win));
@@ -398,14 +397,14 @@ fn install_triage_key_controller(window: &adw::ApplicationWindow, controller: Ap
                         controller.mark_as_done(
                             notif.account_id,
                             vec![notif.id],
-                            tr("Marked as done", "已标为完成"),
+                            tr("Marked as done"),
                         );
                     }
                     DoneSemantics::LocalDismiss => {
                         controller.mark_as_done(
                             notif.account_id,
                             vec![notif.id],
-                            tr("Notification dismissed", "通知已忽略"),
+                            tr("Notification dismissed"),
                         );
                     }
                     DoneSemantics::DeleteRemote => {
@@ -434,7 +433,7 @@ fn install_triage_key_controller(window: &adw::ApplicationWindow, controller: Ap
 /// Native Libadwaita Keyboard Shortcuts `adw::Dialog` (avoids deprecated `gtk4::ShortcutsWindow`).
 fn build_shortcuts_dialog() -> adw::Dialog {
     let dialog = adw::Dialog::builder()
-        .title(tr("Keyboard Shortcuts", "快捷键"))
+        .title(tr("Keyboard Shortcuts"))
         .content_width(440)
         .content_height(500)
         .build();
@@ -446,31 +445,25 @@ fn build_shortcuts_dialog() -> adw::Dialog {
     let page = adw::PreferencesPage::new();
 
     let nav_group = adw::PreferencesGroup::builder()
-        .title(tr("Navigation", "导航"))
+        .title(tr("Navigation"))
         .build();
-    add_shortcut_row(&nav_group, tr("Toggle Sidebar", "切换侧边栏"), "F9");
-    add_shortcut_row(
-        &nav_group,
-        tr("Search Notifications", "搜索通知"),
-        "Ctrl + F",
-    );
-    add_shortcut_row(&nav_group, tr("Refresh Inbox", "刷新收件箱"), "Ctrl + R");
+    add_shortcut_row(&nav_group, tr("Toggle Sidebar"), "F9");
+    add_shortcut_row(&nav_group, tr("Search Notifications"), "Ctrl + F");
+    add_shortcut_row(&nav_group, tr("Refresh Inbox"), "Ctrl + R");
     page.add(&nav_group);
 
-    let triage_group = adw::PreferencesGroup::builder()
-        .title(tr("Triage", "快捷处理"))
-        .build();
-    add_shortcut_row(&triage_group, tr("Mark as Read", "标为已读"), "M");
-    add_shortcut_row(&triage_group, tr("Mark as Done", "标为完成"), "E");
-    add_shortcut_row(&triage_group, tr("Open in Browser", "在浏览器中打开"), "O");
+    let triage_group = adw::PreferencesGroup::builder().title(tr("Triage")).build();
+    add_shortcut_row(&triage_group, tr("Mark as Read"), "M");
+    add_shortcut_row(&triage_group, tr("Mark as Done"), "E");
+    add_shortcut_row(&triage_group, tr("Open in Browser"), "O");
     page.add(&triage_group);
 
     let app_group = adw::PreferencesGroup::builder()
-        .title(tr("Application", "应用"))
+        .title(tr("Application"))
         .build();
-    add_shortcut_row(&app_group, tr("Preferences", "偏好设置"), "Ctrl + ,");
-    add_shortcut_row(&app_group, tr("Keyboard Shortcuts", "快捷键"), "Ctrl + ?");
-    add_shortcut_row(&app_group, tr("Quit ForgeCue", "退出 ForgeCue"), "Ctrl + Q");
+    add_shortcut_row(&app_group, tr("Preferences"), "Ctrl + ,");
+    add_shortcut_row(&app_group, tr("Keyboard Shortcuts"), "Ctrl + ?");
+    add_shortcut_row(&app_group, tr("Quit ForgeCue"), "Ctrl + Q");
     page.add(&app_group);
 
     toolbar.set_content(Some(&page));

@@ -25,7 +25,7 @@ use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
-use crate::i18n::{self, tr};
+use crate::i18n::{self, tr, tr_fmt, trc, trn};
 use crate::icons;
 use crate::state::AppController;
 use crate::views::{
@@ -59,11 +59,8 @@ impl DetailView {
 
         let empty_status = adw::StatusPage::builder()
             .icon_name("fc-inbox-symbolic")
-            .title(tr("Select a Notification", "选择一条通知"))
-            .description(tr(
-                "Pick a notification from the list to inspect checks, reviews, metadata, and actions",
-                "从左侧列表中选择通知，即可查看 CI 检查、评审状态、属性详情并执行操作",
-            ))
+            .title(tr("Select a Notification"))
+            .description(tr("Pick a notification from the list to inspect checks, reviews, metadata, and actions"))
             .build();
         stack.add_named(&empty_status, Some("empty"));
 
@@ -90,7 +87,7 @@ impl DetailView {
         toolbar.set_content(Some(&stack));
 
         let page = adw::NavigationPage::builder()
-            .title(tr("Details", "详情"))
+            .title(tr("Details"))
             .tag("detail")
             .child(&toolbar)
             .build();
@@ -111,11 +108,8 @@ impl DetailView {
                 let cur_lang = i18n::current_language();
                 if cur_lang != lang_cell.get() {
                     lang_cell.set(cur_lang);
-                    empty_st.set_title(tr("Select a Notification", "选择一条通知"));
-                    empty_st.set_description(Some(tr(
-                        "Pick a notification from the list to inspect checks, reviews, metadata, and actions",
-                        "从左侧列表中选择通知，即可查看 CI 检查、评审状态、属性详情并执行操作",
-                    )));
+                    empty_st.set_title(tr("Select a Notification"));
+                    empty_st.set_description(Some(tr("Pick a notification from the list to inspect checks, reviews, metadata, and actions")));
                 }
 
                 clear_box(&act_box);
@@ -124,7 +118,7 @@ impl DetailView {
                 let Some(notif) = ctrl.selected_notification() else {
                     hdr_title.set_title("");
                     hdr_title.set_subtitle("");
-                    nav_page.set_title(tr("Details", "详情"));
+                    nav_page.set_title(tr("Details"));
                     stk.set_visible_child_name("empty");
                     return;
                 };
@@ -171,7 +165,7 @@ impl DetailView {
                 let details_rows = build_extra_detail_rows(&notif);
                 if !details_rows.is_empty() {
                     let meta_group = adw::PreferencesGroup::builder()
-                        .title(tr("Metadata", "详细属性"))
+                        .title(tr("Metadata"))
                         .build();
                     for row in details_rows {
                         meta_group.add(&row);
@@ -235,9 +229,9 @@ fn populate_header_actions(
         let semantics = caps.done_semantics;
         done_btn.connect_clicked(move |_| {
             let ok_msg = if semantics == DoneSemantics::LocalDismiss {
-                tr("Notification dismissed", "通知已忽略")
+                tr("Notification dismissed")
             } else {
-                tr("Marked as done", "已标为完成")
+                tr("Marked as done")
             };
             ctrl.mark_as_done(aid.clone(), vec![nid.clone()], ok_msg);
         });
@@ -247,7 +241,7 @@ fn populate_header_actions(
     // 3. Overflow popover menu (flat icon-only): Open in Browser, Copy Link, Resolve, Unsubscribe, Delete
     let overflow_btn = gtk4::MenuButton::builder()
         .icon_name("fc-more-symbolic")
-        .tooltip_text(tr("More Actions", "更多操作"))
+        .tooltip_text(tr("More Actions"))
         .build();
     overflow_btn.add_css_class("flat");
 
@@ -258,10 +252,7 @@ fn populate_header_actions(
     pbox.set_margin_start(6);
     pbox.set_margin_end(6);
 
-    let open_item = make_menu_button(
-        "fc-external-symbolic",
-        tr("Open in Browser", "在浏览器中打开"),
-    );
+    let open_item = make_menu_button("fc-external-symbolic", tr("Open in Browser"));
     {
         let ctrl = controller.clone();
         let aid = notif.account_id.clone();
@@ -274,7 +265,7 @@ fn populate_header_actions(
     }
     pbox.append(&open_item);
 
-    let copy_item = make_menu_button("fc-copy-symbolic", tr("Copy Link", "复制链接"));
+    let copy_item = make_menu_button("fc-copy-symbolic", tr("Copy Link"));
     {
         let ctrl = controller.clone();
         let aid = notif.account_id.clone();
@@ -289,8 +280,7 @@ fn populate_header_actions(
     pbox.append(&copy_item);
 
     if caps.remote_resolve {
-        let resolve_item =
-            make_menu_button("fc-resolve-symbolic", tr("Resolve Issue", "解决远端问题"));
+        let resolve_item = make_menu_button("fc-resolve-symbolic", tr("Resolve Issue"));
         let ctrl = controller.clone();
         let aid = notif.account_id.clone();
         let nid = notif.id.clone();
@@ -303,7 +293,7 @@ fn populate_header_actions(
     }
 
     if caps.unsubscribe_thread {
-        let unsub_item = make_menu_button("fc-mute-symbolic", tr("Unsubscribe", "取消订阅"));
+        let unsub_item = make_menu_button("fc-mute-symbolic", tr("Unsubscribe"));
         let ctrl = controller.clone();
         let aid = notif.account_id.clone();
         let nid = notif.id.clone();
@@ -317,11 +307,7 @@ fn populate_header_actions(
 
     if caps.done_semantics == DoneSemantics::DeleteRemote {
         pbox.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
-        let del_item = make_menu_button_styled(
-            "fc-trash-symbolic",
-            tr("Delete Message…", "删除消息…"),
-            true,
-        );
+        let del_item = make_menu_button_styled("fc-trash-symbolic", tr("Delete Message…"), true);
         let ctrl = controller;
         let aid = notif.account_id.clone();
         let nid = notif.id.clone();
@@ -429,8 +415,15 @@ fn build_editorial_hero(
         stack_box.append(&s_icon);
 
         let stack_text = match (notif.subject.stack_position, notif.subject.stack_depth) {
-            (Some(pos), Some(depth)) => format!("{} {pos}/{depth}", tr("Stack", "堆叠")),
-            _ => tr("Stack", "堆叠").to_string(),
+            (Some(pos), Some(depth)) => {
+                let pos_str = pos.to_string();
+                let depth_str = depth.to_string();
+                tr_fmt(
+                    tr("Stack {position}/{depth}"),
+                    &[("position", &pos_str), ("depth", &depth_str)],
+                )
+            }
+            _ => tr("Stack").to_string(),
         };
         let s_lbl = gtk4::Label::new(Some(&stack_text));
         s_lbl.add_css_class("caption");
@@ -489,7 +482,7 @@ fn build_editorial_hero(
     name_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     name_line.append(&name_lbl);
     if is_bot {
-        let bot_lbl = gtk4::Label::new(Some(tr("Bot", "机器人")));
+        let bot_lbl = gtk4::Label::new(Some(tr("Bot")));
         bot_lbl.add_css_class("caption");
         bot_lbl.add_css_class("dimmed");
         bot_lbl.set_valign(gtk4::Align::Center);
@@ -502,11 +495,16 @@ fn build_editorial_hero(
     if let Some(comments) = notif.subject.comment_count
         && comments > 0
     {
-        context_parts.push(format!("{comments} {}", tr("comments", "条评论")));
+        let count = u64::from(comments);
+        let count_str = count.to_string();
+        context_parts.push(tr_fmt(
+            trn("{n} comment", "{n} comments", count),
+            &[("n", &count_str)],
+        ));
     }
     context_parts.push(i18n::format_relative_time(notif.updated_at, Utc::now()));
     if caps.read_state_ownership == ReadStateOwnership::LocalWatermark {
-        context_parts.push(tr("Local read tracking", "本地已读追踪").to_string());
+        context_parts.push(tr("Local read tracking").to_string());
     }
     let context_lbl = gtk4::Label::new(Some(&context_parts.join(" · ")));
     context_lbl.add_css_class("caption");
@@ -548,9 +546,7 @@ fn build_editorial_hero(
         .margin_top(10)
         .build();
 
-    let open_btn = gtk4::Button::builder()
-        .label(tr("Open in Browser", "在浏览器中打开"))
-        .build();
+    let open_btn = gtk4::Button::builder().label(tr("Open in Browser")).build();
     open_btn.add_css_class("pill");
     open_btn.add_css_class("fc-detail-pill");
     {
@@ -565,11 +561,8 @@ fn build_editorial_hero(
 
     if caps.remote_resolve {
         let resolve_btn = gtk4::Button::builder()
-            .label(tr("Resolve", "解决"))
-            .tooltip_text(tr(
-                "Resolve issue on remote server",
-                "在远端服务器中标记此问题为已解决",
-            ))
+            .label(tr("Resolve"))
+            .tooltip_text(tr("Resolve issue on remote server"))
             .build();
         resolve_btn.add_css_class("pill");
         resolve_btn.add_css_class("fc-detail-pill");
@@ -584,11 +577,8 @@ fn build_editorial_hero(
 
     if caps.done_semantics == DoneSemantics::DeleteRemote {
         let del_btn = gtk4::Button::builder()
-            .label(tr("Delete Message…", "删除消息…"))
-            .tooltip_text(tr(
-                "Permanently delete message on Gotify server",
-                "从 Gotify 服务器永久删除此消息",
-            ))
+            .label(tr("Delete Message…"))
+            .tooltip_text(tr("Permanently delete message on Gotify server"))
             .build();
         del_btn.add_css_class("pill");
         del_btn.add_css_class("destructive-action");
@@ -605,7 +595,7 @@ fn build_editorial_hero(
 
     let copy_btn = gtk4::Button::builder()
         .icon_name("fc-copy-symbolic")
-        .tooltip_text(tr("Copy Link", "复制链接"))
+        .tooltip_text(tr("Copy Link"))
         .valign(gtk4::Align::Center)
         .build();
     copy_btn.add_css_class("circular");
@@ -626,7 +616,7 @@ fn build_editorial_hero(
 
 fn build_checks_group(checks: forgecue::CheckSummary) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(tr("CI Checks", "CI 检查"))
+        .title(tr("CI Checks"))
         .build();
 
     let suffix_lbl = gtk4::Label::new(Some(&format!("{}/{}", checks.passed, checks.total)));
@@ -658,14 +648,16 @@ fn build_checks_group(checks: forgecue::CheckSummary) -> adw::PreferencesGroup {
         ),
     };
 
-    let subtitle = format!(
-        "{} {} · {} {} · {} {}",
-        checks.passed,
-        tr("passed", "通过"),
-        checks.failed,
-        tr("failed", "失败"),
-        checks.pending,
-        tr("pending", "进行中"),
+    let passed_str = checks.passed.to_string();
+    let failed_str = checks.failed.to_string();
+    let pending_str = checks.pending.to_string();
+    let subtitle = tr_fmt(
+        tr("{passed} passed · {failed} failed · {pending} pending"),
+        &[
+            ("passed", &passed_str),
+            ("failed", &failed_str),
+            ("pending", &pending_str),
+        ],
     );
 
     let row = adw::ActionRow::builder()
@@ -701,7 +693,7 @@ fn build_reviews_group(
     reviewers: &[forgecue::PullRequestReviewer],
 ) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(tr("Reviews", "代码评审"))
+        .title(trc("detail-section", "Reviews"))
         .build();
 
     if let Some(decision) = review_decision {
@@ -730,7 +722,7 @@ fn build_reviews_group(
 
     if reviewers.is_empty() {
         let empty_row = adw::ActionRow::builder()
-            .title(tr("No individual reviews yet", "暂无评审人记录"))
+            .title(tr("No individual reviews yet"))
             .use_markup(false)
             .build();
         empty_row.add_css_class("dimmed");
@@ -746,11 +738,16 @@ fn build_reviews_group(
 
 fn build_reviewer_row(reviewer: &forgecue::PullRequestReviewer) -> adw::ActionRow {
     let subtitle = if reviewer.total_threads > 0 {
-        format!(
-            "{}/{} {}",
-            reviewer.resolved_threads,
-            reviewer.total_threads,
-            tr("threads resolved", "条讨论已解决")
+        let resolved_str = reviewer.resolved_threads.to_string();
+        let total = u64::from(reviewer.total_threads);
+        let total_str = total.to_string();
+        tr_fmt(
+            trn(
+                "{resolved}/{n} thread resolved",
+                "{resolved}/{n} threads resolved",
+                total,
+            ),
+            &[("resolved", &resolved_str), ("n", &total_str)],
         )
     } else {
         String::new()
@@ -792,7 +789,7 @@ fn build_reviewer_row(reviewer: &forgecue::PullRequestReviewer) -> adw::ActionRo
 
 fn build_labels_section(labels: &[forgecue::Label]) -> gtk4::Box {
     let section = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
-    let title = gtk4::Label::new(Some(tr("Labels", "标签")));
+    let title = gtk4::Label::new(Some(tr("Labels")));
     title.add_css_class("heading");
     title.set_xalign(0.0);
     section.append(&title);
@@ -815,7 +812,7 @@ fn build_extra_detail_rows(notif: &Notification) -> Vec<adw::ActionRow> {
 
     if let Some(milestone) = &notif.subject.milestone {
         let row = adw::ActionRow::builder()
-            .title(tr("Milestone", "里程碑"))
+            .title(tr("Milestone"))
             .subtitle(&milestone.title)
             .subtitle_selectable(true)
             .use_markup(false)
@@ -823,9 +820,9 @@ fn build_extra_detail_rows(notif: &Notification) -> Vec<adw::ActionRow> {
         row.add_css_class("property");
 
         let state_lbl = gtk4::Label::new(Some(if milestone.open {
-            tr("Open", "进行中")
+            trc("milestone-state", "Open")
         } else {
-            tr("Closed", "已关闭")
+            tr("Closed")
         }));
         state_lbl.add_css_class("caption");
         state_lbl.add_css_class(if milestone.open {
@@ -840,7 +837,7 @@ fn build_extra_detail_rows(notif: &Notification) -> Vec<adw::ActionRow> {
 
     if let Some(issue_type) = &notif.subject.issue_type {
         let row = adw::ActionRow::builder()
-            .title(tr("Issue Type", "议题类型"))
+            .title(tr("Issue Type"))
             .subtitle(&issue_type.name)
             .subtitle_selectable(true)
             .use_markup(false)
@@ -851,7 +848,7 @@ fn build_extra_detail_rows(notif: &Notification) -> Vec<adw::ActionRow> {
 
     if let Some(issue_status) = &notif.subject.issue_status {
         let row = adw::ActionRow::builder()
-            .title(tr("Workflow Status", "工作流状态"))
+            .title(tr("Workflow Status"))
             .subtitle(&issue_status.name)
             .subtitle_selectable(true)
             .use_markup(false)
@@ -862,7 +859,7 @@ fn build_extra_detail_rows(notif: &Notification) -> Vec<adw::ActionRow> {
 
     if let Some(parent) = &notif.subject.parent_issue {
         let row = adw::ActionRow::builder()
-            .title(tr("Parent Issue", "父议题"))
+            .title(tr("Parent Issue"))
             .subtitle(format!("#{} {}", parent.number, parent.title))
             .subtitle_selectable(true)
             .use_markup(false)
@@ -872,15 +869,20 @@ fn build_extra_detail_rows(notif: &Notification) -> Vec<adw::ActionRow> {
     }
 
     if let Some(sub) = notif.subject.sub_issue_progress {
+        let completed_str = sub.completed.to_string();
+        let total_str = sub.total.to_string();
+        let percent_str = sub.percent_completed.to_string();
+        let sub_subtitle = tr_fmt(
+            tr("{completed}/{total} completed ({percent}%)"),
+            &[
+                ("completed", &completed_str),
+                ("total", &total_str),
+                ("percent", &percent_str),
+            ],
+        );
         let row = adw::ActionRow::builder()
-            .title(tr("Sub-Issues", "子议题进度"))
-            .subtitle(format!(
-                "{}/{} {} ({}%)",
-                sub.completed,
-                sub.total,
-                tr("completed", "已完成"),
-                sub.percent_completed
-            ))
+            .title(tr("Sub-Issues"))
+            .subtitle(&sub_subtitle)
             .use_markup(false)
             .build();
         row.add_css_class("property");
@@ -913,7 +915,7 @@ fn build_extra_detail_rows(notif: &Notification) -> Vec<adw::ActionRow> {
             .map(|li| format!("#{}", li.number))
             .collect();
         let row = adw::ActionRow::builder()
-            .title(tr("Linked Issues", "关联议题"))
+            .title(tr("Linked Issues"))
             .subtitle(joined.join(", "))
             .subtitle_selectable(true)
             .use_markup(false)
@@ -943,7 +945,7 @@ fn build_extra_detail_rows(notif: &Notification) -> Vec<adw::ActionRow> {
 
 fn build_reactions_section(reactions: &[forgecue::ReactionGroup]) -> gtk4::Box {
     let section = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
-    let title = gtk4::Label::new(Some(tr("Reactions", "表态反馈")));
+    let title = gtk4::Label::new(Some(tr("Reactions")));
     title.add_css_class("heading");
     title.set_xalign(0.0);
     section.append(&title);

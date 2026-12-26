@@ -12,7 +12,7 @@ use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_fmt};
 use crate::state::AppController;
 use crate::style;
 
@@ -25,20 +25,18 @@ pub fn confirm_destructive_delete(
     notification_id: String,
     title: &str,
 ) {
-    let heading = tr("Delete Message on Server?", "永久删除服务器上的消息？");
-    let body = format!(
-        "{}\n\n“{}”",
+    let heading = tr("Delete Message on Server?");
+    let body = tr_fmt(
         tr(
-            "Gotify does not have a non-destructive archive. Deleting this notification permanently removes the message from your Gotify server.",
-            "Gotify 不支持非破坏性归档。删除此通知将从 Gotify 服务器永久移除该消息。"
+            "Gotify does not have a non-destructive archive. Deleting this notification permanently removes the message from your Gotify server.\n\n“{title}”",
         ),
-        title
+        &[("title", title)],
     );
 
     let dialog = adw::AlertDialog::new(Some(heading), Some(&body));
     dialog.add_responses(&[
-        ("cancel", tr("Cancel", "取消")),
-        ("delete", tr("Delete Permanently", "永久删除")),
+        ("cancel", tr("Cancel")),
+        ("delete", tr("Delete Permanently")),
     ]);
     dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
     dialog.set_default_response(Some("cancel"));
@@ -49,7 +47,7 @@ pub fn confirm_destructive_delete(
             controller.mark_as_done(
                 account_id.clone(),
                 vec![notification_id.clone()],
-                tr("Deleted remote message", "已删除远端消息"),
+                tr("Deleted remote message"),
             );
         }
     });
