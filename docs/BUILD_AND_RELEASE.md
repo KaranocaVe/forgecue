@@ -103,7 +103,7 @@ nix flake check
 | Platform | Engine & Version | Feed / Source | Channel / Identity | External Package Manager Handling |
 | --- | --- | --- | --- | --- |
 | **macOS** | Sparkle `2.11.1` (MIT) | `https://karanocave.github.io/forgecue/macos/appcast.xml` | Bundle ID `io.forgecue.app`, Ed25519 `SUPublicEDKey` `uSVkv0tNnoaLzkfnQNAXbPAayMHpwTnIYNMFhzpEhA0=` | Homebrew Cask sets `auto_updates true`; Sparkle only activates inside bundled `.app` with feed/key configured. |
-| **Windows 11** | Velopack `1.3.39-g8d2844f` (MIT) | GitHub Releases (`KaranocaVe/forgecue`) | `win-x64`, `win-arm64` (`Setup.exe` per-user install under `%LocalAppData%\ForgeCue`) | Automatically disabled for `Portable.zip` (`.portable`), Scoop (`\scoop\apps\`), Chocolatey (`\chocolatey\lib\`), and dev builds. |
+| **Windows 11** | Velopack `1.3.39-g8d2844f` (MIT) | GitHub Releases (`KaranocaVe/forgecue`) | `win-x64`, `win-arm64` (`Setup.exe` per-user install under `%LocalAppData%\ForgeCue`) | Automatically disabled for `Portable.zip` (`.portable`), Scoop (`\scoop\apps\`), and dev builds. |
 | **Linux GNOME** | Velopack `1.3.39-g8d2844f` (MIT, Rust `velopack` crate) | GitHub Releases (`KaranocaVe/forgecue`) | `linux-gnome-x64` (`ForgeCueGnome-linux-gnome-x64.AppImage`) | Automatically detects and defers to Flatpak (`/.flatpak-info`), Nix (`/nix/store`), system packages (`/usr`), and portable `.tar.gz`. |
 | **Linux KDE Plasma 6** | Velopack `1.3.39-g8d2844f` (MIT, C++20 `velopack_libc`) | GitHub Releases (`KaranocaVe/forgecue`) | `linux-kde-x64` (`ForgeCueKde-linux-kde-x64.AppImage`) | Omitted in source/distro builds; at runtime detects and defers to Flatpak, Nix, system packages, and portable `.tar.gz`. |
 
@@ -124,8 +124,8 @@ just generate-appcast 0.6.0 dist/ForgeCue-0.6.0-macos.dmg dist/appcast.xml --exi
 - Cask `forgecue` (`auto_updates true`) downloads `ForgeCue-<ver>-macos.dmg` from GitHub Releases.
 - Formula `forgecue-cli` supports macOS (`arm64`, `x86_64`) and Linux (`x86_64`, `aarch64`) with bash/zsh/fish completions.
 
-### 3. Windows Package Managers (WinGet, Scoop, Chocolatey)
-All three generators consume release `SHA256SUMS.txt` (or support `--sample --dry-run` for local schema validation):
+### 3. Windows Package Managers (WinGet & Scoop)
+Both generators consume release `SHA256SUMS.txt` (or support `--sample --dry-run` for local schema validation):
 ```bash
 # WinGet 1.12.0 multi-file manifests for KaranocaVe.ForgeCue & KaranocaVe.ForgeCue.CLI
 just generate-winget 0.6.0 --checksums release-artifacts/SHA256SUMS.txt --output dist/winget
@@ -133,12 +133,8 @@ just generate-winget 0.6.0 --checksums release-artifacts/SHA256SUMS.txt --output
 
 # Scoop manifests (forgecue.json using Portable.zip + forgecue-cli.json)
 just generate-scoop 0.6.0 --checksums release-artifacts/SHA256SUMS.txt --output dist/scoop
-
-# Chocolatey sources (forgecue using Portable.zip + .ignore shims, plus forgecue-cli)
-just generate-chocolatey 0.6.0 --checksums release-artifacts/SHA256SUMS.txt --output dist/chocolatey
-# On Windows: choco pack dist\chocolatey\forgecue\forgecue.nuspec --outputdirectory dist\chocolatey\nupkg
 ```
-See [packaging/winget/README.md](../packaging/winget/README.md), [packaging/scoop/](../packaging/scoop/), and [packaging/chocolatey/README.md](../packaging/chocolatey/README.md) for registry submission steps.
+See [packaging/winget/README.md](../packaging/winget/README.md) and [packaging/scoop/](../packaging/scoop/) for channel details.
 
 ### 4. Linux Native Packages (`.deb`, `.rpm`) & Signed Repositories (APT, DNF)
 The official ForgeCue Ed25519 archive signing key (fingerprint `7C88 E682 2FC4 5B63 E2BF C2DC C08B E346 D70B 9BF4`, public key committed at [packaging/keys/forgecue-archive-keyring.asc](../packaging/keys/forgecue-archive-keyring.asc)) signs both the APT repository (`InRelease` / `Release.gpg`) and RPM packages + `repodata/repomd.xml.asc`.
@@ -216,7 +212,6 @@ Secrets are strictly opt-in — signing and external publishing jobs run **only*
 | `HOMEBREW_TAP_TOKEN` | Recommended (external tap) | Dispatches `update-forgecue.yml` in `KaranocaVe/homebrew-forgecue` with the released tag. |
 | `SCOOP_BUCKET_TOKEN` | Recommended (external bucket) | Pushes updated `forgecue.json` & `forgecue-cli.json` to `KaranocaVe/scoop-forgecue`. |
 | `APPLE_CODESIGN_IDENTITY`, `APPLE_DEVELOPER_CERT_P12`, `APPLE_DEVELOPER_CERT_PASSWORD`, `APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER_ID`, `APPLE_NOTARY_KEY_P8` | Optional (production macOS signing) | Replaces ad-hoc signing with Developer ID signing + Apple notarization & stapling. |
-| `CHOCOLATEY_API_KEY` | Optional (Chocolatey Community Repo) | Publishes packed `forgecue` and `forgecue-cli` `.nupkg` artifacts to `push.chocolatey.org`. |
 | `AUR_SSH_PRIVATE_KEY` | Optional (Arch User Repository) | Pushes generated `PKGBUILD` / `.SRCINFO` to `aur.archlinux.org` (`forgecue-{cli,gnome,kde}-bin`). |
 | `FLATHUB_VERIFICATION_TOKEN` | Optional (Flathub verification) | Populates `.well-known/org.flathub.VerifiedApps.txt` on `gh-pages` for Flathub app-ID ownership verification. |
 | `CARGO_REGISTRY_TOKEN` | Optional (crates.io) | Publishes workspace crates to crates.io upon explicit maintainer approval. |

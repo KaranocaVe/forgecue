@@ -157,15 +157,26 @@ sudo apt install forgecue-cli    # or forgecue-gnome / forgecue-kde</code></pre>
 sudo dnf install forgecue-cli    # or forgecue-gnome / forgecue-kde</code></pre>
     </div>
 
-    <h2>Arch Linux (AUR)</h2>
+    <h2>Arch Linux (PKGBUILD from Repository)</h2>
     <div class="card">
-      <pre><code>paru -S forgecue-cli-bin         # or forgecue-gnome-bin / forgecue-kde-bin</code></pre>
+      <p style="margin: 0;">
+        Build and install directly from the ForgeCue repository using <code>makepkg</code>:
+      </p>
+      <pre><code>git clone {{REPO_URL}}.git &amp;&amp; cd forgecue
+curl -fsSL {{REPO_URL}}/releases/download/v{{VERSION}}/SHA256SUMS.txt -o SHA256SUMS.txt
+./scripts/generate-aur.sh --version {{VERSION}} --checksums SHA256SUMS.txt --output dist-aur
+cd dist-aur/forgecue-cli-bin &amp;&amp; makepkg -si   # or forgecue-gnome-bin / forgecue-kde-bin</code></pre>
     </div>
 
-    <h2>Flatpak / Flathub</h2>
+    <h2>Flatpak (from Repository Manifests)</h2>
     <div class="card">
-      <pre><code>flatpak install flathub io.github.karanocave.ForgeCue.Gnome
-flatpak install flathub io.github.karanocave.ForgeCue.Kde</code></pre>
+      <p style="margin: 0;">
+        Build and install directly from the in-tree Flatpak manifests:
+      </p>
+      <pre><code>git clone {{REPO_URL}}.git &amp;&amp; cd forgecue
+./scripts/generate-flatpak-sources.sh
+flatpak-builder --user --install --force-clean build-flatpak-gnome \
+  packaging/flatpak/io.github.karanocave.ForgeCue.Gnome.yml   # or .Kde.yml</code></pre>
     </div>
 
     <h2>Nix Flakes</h2>

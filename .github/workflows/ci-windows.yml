@@ -180,7 +180,7 @@ jobs:
             throw "Velopack uninstall did not remove installed ForgeCue.exe"
           }
 
-      - name: Verify WinGet, Scoop & Chocolatey packaging end-to-end (x64)
+      - name: Verify WinGet & Scoop packaging end-to-end (x64)
         if: matrix.rid == 'win-x64'
         shell: pwsh
         run: |
@@ -247,64 +247,6 @@ jobs:
           foreach ($jf in @("dist/scoop-out/forgecue.json", "dist/scoop-out/forgecue-cli.json")) {
             $parsed = Get-Content -Raw $jf | ConvertFrom-Json
             if ($parsed.version -ne $ver) { throw "Scoop manifest version mismatch in $jf" }
-          }
-
-          # 3. Chocolatey pack + real local HTTP install & uninstall smoke test
-          python scripts/generate-chocolatey.py `
-            --version $ver `
-            --checksums $sumsFile `
-            --sample `
-            --output dist/choco-out
-
-          $chocoPkgOut = "dist\choco-nupkg"
-          New-Item -ItemType Directory -Force -Path $chocoPkgOut | Out-Null
-          choco pack "dist\choco-out\forgecue\forgecue.nuspec" --outputdirectory $chocoPkgOut
-          choco pack "dist\choco-out\forgecue-cli\forgecue-cli.nuspec" --outputdirectory $chocoPkgOut
-
-          # Rewrite URLs in a temporary copy to serve our freshly built zips over loopback HTTP
-          $chocoTestSrc = "dist\choco-test-src"
-          $chocoTestPkg = "dist\choco-test-nupkg"
-          Copy-Item -Recurse -Force "dist\choco-out" $chocoTestSrc
-          New-Item -ItemType Directory -Force -Path $chocoTestPkg | Out-Null
-
-          $basePrefix = "https://github.com/KaranocaVe/forgecue/releases/download/v$ver"
-          foreach ($ps1 in @(
-            "$chocoTestSrc\forgecue\tools\chocolateyinstall.ps1",
-            "$chocoTestSrc\forgecue-cli\tools\chocolateyinstall.ps1"
-          )) {
-            $content = (Get-Content -Raw $ps1).Replace($basePrefix, "http://127.0.0.1:18082")
-            Set-Content -Path $ps1 -Value $content -Encoding utf8
-          }
-          choco pack "$chocoTestSrc\forgecue\forgecue.nuspec" --outputdirectory $chocoTestPkg
-          choco pack "$chocoTestSrc\forgecue-cli\forgecue-cli.nuspec" --outputdirectory $chocoTestPkg
-
-          $srv = Start-Process -FilePath python -ArgumentList "-m", "http.server", "18082", "--bind", "127.0.0.1", "--directory", (Resolve-Path $staging).Path -PassThru -NoNewWindow
-          try {
-            Start-Sleep -Seconds 2
-            choco install forgecue --source (Resolve-Path $chocoTestPkg).Path -y --no-progress
-            $commonShortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'ForgeCue.lnk'
-            $userShortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'ForgeCue.lnk'
-            if (-not ((Test-Path $commonShortcut) -or (Test-Path $userShortcut))) {
-              throw "Chocolatey forgecue install did not create ForgeCue.lnk Start Menu shortcut"
-            }
-            $chocoAppDir = Join-Path $env:ChocolateyInstall "lib\forgecue\tools\app"
-            if (-not (Test-Path (Join-Path $chocoAppDir "ForgeCue.exe.ignore"))) {
-              throw "Expected ForgeCue.exe.ignore shim guard missing"
-            }
-            choco uninstall forgecue -y --no-progress
-            if ((Test-Path $commonShortcut) -or (Test-Path $userShortcut)) {
-              throw "Chocolatey forgecue uninstall did not remove ForgeCue.lnk"
-            }
-
-            choco install forgecue-cli --source (Resolve-Path $chocoTestPkg).Path -y --no-progress
-            $cliShim = Join-Path $env:ChocolateyInstall "bin\forgecue.exe"
-            if (-not (Test-Path $cliShim)) {
-              throw "Expected Chocolatey CLI shim missing at $cliShim"
-            }
-            & $cliShim --version
-            choco uninstall forgecue-cli -y --no-progress
-          } finally {
-            Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
           }
 
       - name: Upload Windows Velopack artifacts (${{ matrix.rid }})

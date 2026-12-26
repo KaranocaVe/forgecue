@@ -15,7 +15,6 @@ public enum AppInstallChannel
     VelopackInstalled,
     Portable,
     Scoop,
-    Chocolatey,
     Development,
 }
 
@@ -23,7 +22,7 @@ public enum AppInstallChannel
 /// Production Velopack auto-update coordinator for ForgeCue Windows 11.
 /// Uses <see cref="GithubSource"/> with <c>ExplicitChannel = null</c> so Velopack resolves the
 /// architecture channel (<c>win-x64</c> / <c>win-arm64</c>) directly from <c>sq.version</c>, and
-/// strictly blocks self-updates for Portable ZIP, Scoop, Chocolatey, and Development builds.
+/// strictly blocks self-updates for Portable ZIP, Scoop, and Development builds.
 /// </summary>
 public sealed class UpdateService : IDisposable
 {
@@ -95,8 +94,7 @@ public sealed class UpdateService : IDisposable
             isPortable: isPortable,
             baseDirectory: baseDir,
             scoopDir: Environment.GetEnvironmentVariable("SCOOP"),
-            scoopGlobalDir: Environment.GetEnvironmentVariable("SCOOP_GLOBAL"),
-            chocolateyDir: Environment.GetEnvironmentVariable("ChocolateyInstall"));
+            scoopGlobalDir: Environment.GetEnvironmentVariable("SCOOP_GLOBAL"));
 
         CurrentVersion = ResolveCurrentVersion(_updateManager);
 
@@ -123,19 +121,13 @@ public sealed class UpdateService : IDisposable
         bool isPortable,
         string baseDirectory,
         string? scoopDir,
-        string? scoopGlobalDir,
-        string? chocolateyDir)
+        string? scoopGlobalDir)
     {
         string normalizedBase = NormalizeDirectoryForMatch(baseDirectory);
 
         if (IsUnderScoop(normalizedBase, scoopDir, scoopGlobalDir))
         {
             return AppInstallChannel.Scoop;
-        }
-
-        if (IsUnderChocolatey(normalizedBase, chocolateyDir))
-        {
-            return AppInstallChannel.Chocolatey;
         }
 
         // Velopack -Portable.zip ships .portable + Update.exe + sq.version, so IsInstalled is true
@@ -175,26 +167,6 @@ public sealed class UpdateService : IDisposable
             string normGlobal = NormalizeDirectoryForMatch(scoopGlobalDir);
             if (normalizedBase.StartsWith($"{normGlobal}apps\\", StringComparison.OrdinalIgnoreCase) ||
                 normalizedBase.StartsWith(normGlobal, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool IsUnderChocolatey(string normalizedBase, string? chocolateyDir)
-    {
-        if (normalizedBase.Contains("\\chocolatey\\lib\\", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        if (!string.IsNullOrWhiteSpace(chocolateyDir))
-        {
-            string normChoco = NormalizeDirectoryForMatch(chocolateyDir);
-            if (normalizedBase.StartsWith($"{normChoco}lib\\", StringComparison.OrdinalIgnoreCase) ||
-                normalizedBase.StartsWith(normChoco, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
@@ -269,7 +241,7 @@ public sealed class UpdateService : IDisposable
             return $"{asmVer.Major}.{asmVer.Minor}.{build}";
         }
 
-        return "0.5.2";
+        return "0.6.0";
     }
 
     public string GetInstallChannelDisplayName()
@@ -278,7 +250,6 @@ public sealed class UpdateService : IDisposable
         {
             AppInstallChannel.VelopackInstalled => _loc.Get("UpdateChannel_Velopack"),
             AppInstallChannel.Scoop => _loc.Get("UpdateChannel_Scoop"),
-            AppInstallChannel.Chocolatey => _loc.Get("UpdateChannel_Chocolatey"),
             AppInstallChannel.Portable => _loc.Get("UpdateChannel_Portable"),
             _ => _loc.Get("UpdateChannel_Development"),
         };
@@ -605,7 +576,6 @@ public sealed class UpdateService : IDisposable
             UpdateStatusKind.UnsupportedChannel => InstallChannel switch
             {
                 AppInstallChannel.Scoop => _loc.Get("UpdateStatus_UnsupportedScoop"),
-                AppInstallChannel.Chocolatey => _loc.Get("UpdateStatus_UnsupportedChocolatey"),
                 AppInstallChannel.Portable => _loc.Get("UpdateStatus_UnsupportedPortable"),
                 _ => _loc.Get("UpdateStatus_UnsupportedDev"),
             },

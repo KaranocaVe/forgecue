@@ -1116,7 +1116,6 @@ public sealed partial class SettingsPage : Page
             UpdateActionButton.Content = _updateService.InstallChannel switch
             {
                 AppInstallChannel.Scoop => loc.Get("UpdateBtn_ManagedByScoop"),
-                AppInstallChannel.Chocolatey => loc.Get("UpdateBtn_ManagedByChocolatey"),
                 AppInstallChannel.Portable => loc.Get("UpdateBtn_PortableZip"),
                 _ => loc.Get("UpdateBtn_Development"),
             };

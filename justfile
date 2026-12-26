@@ -128,10 +128,6 @@ generate-winget version *args:
 generate-scoop version *args:
     python3 scripts/generate-scoop-manifests.py --version "{{version}}" {{args}}
 
-# Generate Chocolatey package sources (pass e.g. --checksums SHA256SUMS.txt --output dist/chocolatey, or --dry-run)
-generate-chocolatey version *args:
-    python3 scripts/generate-chocolatey.py --version "{{version}}" {{args}}
-
 # Generate Arch Linux AUR PKGBUILD and .SRCINFO files for cli/gnome/kde -bin packages
 generate-aur version checksums output *args:
     ./scripts/generate-aur.sh --version "{{version}}" --checksums "{{checksums}}" --output "{{output}}" {{args}}

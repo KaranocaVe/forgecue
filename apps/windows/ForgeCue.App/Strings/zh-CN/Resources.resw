@@ -443,10 +443,8 @@
   <data name="UpdateChannel_Velopack" xml:space="preserve"><value>Windows 安装程序（Velopack）</value></data>
   <data name="UpdateChannel_Portable" xml:space="preserve"><value>便携压缩包</value></data>
   <data name="UpdateChannel_Scoop" xml:space="preserve"><value>Scoop 软件包</value></data>
-  <data name="UpdateChannel_Chocolatey" xml:space="preserve"><value>Chocolatey 软件包</value></data>
   <data name="UpdateChannel_Development" xml:space="preserve"><value>开发构建</value></data>
   <data name="UpdateBtn_ManagedByScoop" xml:space="preserve"><value>由 Scoop 管理</value></data>
-  <data name="UpdateBtn_ManagedByChocolatey" xml:space="preserve"><value>由 Chocolatey 管理</value></data>
   <data name="UpdateBtn_PortableZip" xml:space="preserve"><value>便携版构建</value></data>
   <data name="UpdateBtn_Development" xml:space="preserve"><value>开发构建</value></data>
   <data name="UpdateStatus_Idle" xml:space="preserve"><value>当前版本 {0}</value></data>
@@ -457,7 +455,6 @@
   <data name="UpdateStatus_ReadyToRestart" xml:space="preserve"><value>ForgeCue v{0} 已就绪，重启即可应用更新。</value></data>
   <data name="UpdateStatus_Error" xml:space="preserve"><value>更新检查失败：{0}</value></data>
   <data name="UpdateStatus_UnsupportedScoop" xml:space="preserve"><value>更新由 Scoop 管理，请运行 “scoop update forgecue” 升级。</value></data>
-  <data name="UpdateStatus_UnsupportedChocolatey" xml:space="preserve"><value>更新由 Chocolatey 管理，请运行 “choco upgrade forgecue” 升级。</value></data>
   <data name="UpdateStatus_UnsupportedPortable" xml:space="preserve"><value>便携压缩包版本已禁用内置自动更新，请前往 GitHub 下载新版本。</value></data>
   <data name="UpdateStatus_UnsupportedDev" xml:space="preserve"><value>开发构建已禁用内置自动更新。</value></data>
   <data name="Toast_UpdateAvailableTitle" xml:space="preserve"><value>发现新版本 ForgeCue v{0}</value></data>

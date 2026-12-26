@@ -4,6 +4,16 @@ All notable changes to **ForgeCue** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While in `0.x`, breaking changes to the Rust SDK or FFI/C ABI contracts are documented explicitly before `1.0.0`.
 
+## [Unreleased]
+
+### Removed
+
+- Removed Chocolatey packaging scripts, CI/release jobs, and Windows `AppInstallChannel.Chocolatey` detection (`packaging/chocolatey/`, `scripts/generate-chocolatey.py`); Windows distribution focuses on Velopack `Setup.exe`, `Portable.zip`, WinGet, and Scoop.
+
+### Changed
+
+- Updated README and GitHub Pages distribution hub (`packaging/repos/index.html.tmpl`) to document direct repository-based installation for Arch Linux (`makepkg`) and Flatpak (`flatpak-builder`) without requiring external AUR/Flathub listings.
+
 ## [0.6.0] — 2026-12-26
 
 Multi-channel release, deployment, and built-in auto-updater overhaul across **macOS**, **Windows 11**, and **Linux** (GNOME 48, KDE Plasma 6, and CLI). The FFI & C99 ABI contract version remains `0.6.0`.

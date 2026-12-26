@@ -819,7 +819,7 @@ jobs:
             mv ../SHA256SUMS.txt SHA256SUMS.txt
           )
 
-      - name: Generate downstream package-manager manifests (WinGet, Scoop, Chocolatey, AUR)
+      - name: Generate downstream package-manager manifests (WinGet, Scoop, AUR)
         run: |
           VER="${GITHUB_REF_NAME#v}"
           RELEASE_DATE="$(date -u +%Y-%m-%d)"
@@ -832,10 +832,6 @@ jobs:
             --version "$VER" \
             --checksums release-artifacts/SHA256SUMS.txt \
             --output generated-manifests/scoop
-          python3 scripts/generate-chocolatey.py \
-            --version "$VER" \
-            --checksums release-artifacts/SHA256SUMS.txt \
-            --output generated-manifests/chocolatey
           ./scripts/generate-aur.sh \
             --version "$VER" \
             --checksums release-artifacts/SHA256SUMS.txt \
@@ -1016,14 +1012,13 @@ jobs:
           git push origin gh-pages
 
   publish-downstream-channels:
-    name: Dispatch Downstream Package Channels (Homebrew, Scoop, WinGet, Choco, AUR)
+    name: Dispatch Downstream Package Channels (Homebrew, Scoop, WinGet, AUR)
     needs: [publish-release, publish-pages-repos]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       HAS_HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
       HAS_SCOOP_BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN != '' }}
-      HAS_CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY != '' }}
       HAS_AUR_SSH_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY != '' }}
       HAS_WINGET_PR_TOKEN: ${{ secrets.WINGET_PR_TOKEN != '' }}
     steps:
@@ -1094,41 +1089,3 @@ jobs:
             --version "$VER" \
             --urls "${BASE}/forgecue-${GITHUB_REF_NAME}-x86_64-pc-windows-msvc.zip" "${BASE}/forgecue-${GITHUB_REF_NAME}-aarch64-pc-windows-msvc.zip" \
             --submit
-
-  publish-chocolatey:
-    name: Pack & Conditionally Push Chocolatey Packages
-    needs: [publish-release]
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: manifests-downstream
-          path: generated-manifests
-
-      - name: Pack forgecue and forgecue-cli Chocolatey .nupkg packages
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path choco-out | Out-Null
-          choco pack generated-manifests/chocolatey/forgecue/forgecue.nuspec --outputdirectory choco-out
-          choco pack generated-manifests/chocolatey/forgecue-cli/forgecue-cli.nuspec --outputdirectory choco-out
-          Get-ChildItem choco-out -Filter "*.nupkg" | Format-Table Name, Length
-
-      - name: Upload packed Chocolatey .nupkg artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: chocolatey-packages
-          path: choco-out/*.nupkg
-
-      - name: Push to Chocolatey Community Repository (when CHOCOLATEY_API_KEY is configured)
-        shell: pwsh
-        env:
-          CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
-        run: |
-          if ([string]::IsNullOrWhiteSpace($env:CHOCOLATEY_API_KEY)) {
-            Write-Host "CHOCOLATEY_API_KEY secret not configured — packed .nupkg artifacts uploaded; skipping choco push."
-            exit 0
-          }
-          foreach ($pkg in Get-ChildItem choco-out -Filter "*.nupkg") {
-            choco push $pkg.FullName --source https://push.chocolatey.org/ --api-key $env:CHOCOLATEY_API_KEY
-          }
