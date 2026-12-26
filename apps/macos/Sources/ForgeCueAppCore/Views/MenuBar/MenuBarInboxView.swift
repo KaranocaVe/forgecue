@@ -714,8 +714,10 @@ public struct MenuBarInboxView: View {
                         .frame(width: 7, height: 7)
                     Text(status.text)
                         .lineLimit(1)
+                        .truncationMode(.tail)
                 }
             }
+            .layoutPriority(0)
             .help(L10n.t("action.refresh", language: lang))
 
             Spacer(minLength: 4)
@@ -727,6 +729,8 @@ public struct MenuBarInboxView: View {
                     Text(L10n.t("action.mark_all_read", language: lang))
                         .lineLimit(1)
                 }
+                .fixedSize()
+                .layoutPriority(1)
             }
 
             PopoverCircleActionButton(

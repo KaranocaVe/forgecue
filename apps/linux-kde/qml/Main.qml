@@ -442,7 +442,14 @@ Kirigami.ApplicationWindow {
     Kirigami.PromptDialog {
         id: deleteMessageDialog
         title: I18n.strings.deleteConfirmTitle
-        standardButtons: Kirigami.Dialog.Cancel
+        standardButtons: Kirigami.Dialog.NoButton
+        customFooterActions: [
+            Kirigami.Action {
+                text: I18n.strings.cancel
+                icon.name: "dialog-cancel"
+                onTriggered: deleteMessageDialog.close()
+            }
+        ]
         mainItem: QQC2.Label {
             text: root.pendingDeleteTitle.length > 0
                 ? root.pendingDeleteTitle + "\n\n" + I18n.strings.deleteConfirmBody
@@ -466,7 +473,14 @@ Kirigami.ApplicationWindow {
     Kirigami.PromptDialog {
         id: batchDeleteDialog
         title: I18n.strings.batchDeleteConfirmTitle
-        standardButtons: Kirigami.Dialog.Cancel
+        standardButtons: Kirigami.Dialog.NoButton
+        customFooterActions: [
+            Kirigami.Action {
+                text: I18n.strings.cancel
+                icon.name: "dialog-cancel"
+                onTriggered: batchDeleteDialog.close()
+            }
+        ]
         mainItem: QQC2.Label {
             text: I18n.strings.batchDeleteConfirmBody
             textFormat: Text.PlainText

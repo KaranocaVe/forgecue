@@ -18,7 +18,7 @@ Kirigami.Dialog {
 
     title: I18n.strings.addAccountTitle
     preferredWidth: Math.min(Kirigami.Units.gridUnit * 46, availableOverlayWidth)
-    standardButtons: Kirigami.Dialog.Close
+    standardButtons: Kirigami.Dialog.NoButton
 
     property string selectedProviderId: "github"
     property var selectedProvider: Core.providers.findById(selectedProviderId)
@@ -246,6 +246,11 @@ Kirigami.Dialog {
             icon.name: "network-connect"
             enabled: dialog.canStartDeviceFlow
             onTriggered: dialog.submitPrimaryAction()
+        },
+        Kirigami.Action {
+            text: I18n.strings.close
+            icon.name: "dialog-close"
+            onTriggered: dialog.close()
         }
     ]
 
@@ -653,10 +658,12 @@ Kirigami.Dialog {
                                     onAccepted: dialog.submitPrimaryAction()
                                 }
 
+                                Item {
+                                    visible: fullScopesCheck.visible
+                                }
                                 QQC2.CheckBox {
                                     id: fullScopesCheck
                                     visible: dialog.authMode === "device"
-                                    Layout.column: 1
                                     Layout.fillWidth: true
                                     text: I18n.strings.fullScopes
                                     checked: true

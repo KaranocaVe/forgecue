@@ -331,15 +331,14 @@ Rectangle {
                     level: 3
                     type: Kirigami.Heading.Primary
                     elide: Text.ElideRight
-                    Layout.fillWidth: true
+                    Layout.fillWidth: false
                     Layout.minimumWidth: 72
-                    Layout.preferredWidth: 72
+                    Layout.maximumWidth: Math.max(88, Math.round(listHeaderRow.width * 0.42))
                 }
 
                 Kirigami.ActionToolBar {
                     id: listToolBar
-                    Layout.fillWidth: false
-                    Layout.maximumWidth: Math.max(110, listHeaderRow.width - 120)
+                    Layout.fillWidth: true
                     alignment: Qt.AlignRight
                     display: page.width >= 380 ? QQC2.Button.TextBesideIcon : QQC2.Button.IconOnly
 

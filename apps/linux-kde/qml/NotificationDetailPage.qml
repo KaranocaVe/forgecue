@@ -49,6 +49,16 @@ Rectangle {
     Kirigami.Theme.inherit: false
     color: Kirigami.Theme.backgroundColor
 
+    function cleanDemoHost(raw) {
+        if (!raw) return ""
+        return String(raw).replace(/^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\//, "")
+    }
+
+    function isLoopbackHost(raw) {
+        if (!raw) return false
+        return /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(String(raw).trim())
+    }
+
     // Deterministic theme-aware avatar palette guaranteeing >= 4.5:1 contrast in Light & Dark modes
     function avatarColor(seed) {
         const s = String(seed || "F")
@@ -260,17 +270,18 @@ Rectangle {
                 }
 
                 Kirigami.Heading {
-                    Layout.fillWidth: true
+                    Layout.fillWidth: false
                     Layout.minimumWidth: 72
-                    Layout.preferredWidth: 72
+                    Layout.maximumWidth: detailPage.isWideLayout
+                        ? Math.max(96, Math.round(detailHeaderRow.width * 0.36))
+                        : Math.max(88, detailHeaderRow.width - 172)
                     level: 4
                     type: Kirigami.Heading.Secondary
                     elide: Text.ElideMiddle
                     textFormat: Text.PlainText
                     text: {
                         if (!detailPage.hasSelection) return I18n.strings.detailEmptyTitle
-                        const rawRepo = detailPage.item.repoFullName || ""
-                        const repo = rawRepo.replace(/^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\//, "")
+                        const repo = detailPage.cleanDemoHost(detailPage.item.repoFullName || "")
                         const id = detailPage.item.identifier || ""
                         if (repo.length > 0 && id.length > 0) return repo + " · " + id
                         return repo || id || detailPage.item.title || ""
@@ -279,8 +290,7 @@ Rectangle {
 
                 Kirigami.ActionToolBar {
                     id: detailToolBar
-                    Layout.fillWidth: false
-                    Layout.maximumWidth: Math.max(120, detailHeaderRow.width - (detailPage.isWideLayout ? 140 : 124))
+                    Layout.fillWidth: true
                     alignment: Qt.AlignRight
                     display: detailPage.isWideLayout ? QQC2.Button.TextBesideIcon : QQC2.Button.IconOnly
 
@@ -555,10 +565,19 @@ Rectangle {
                                 spacing: 8
                                 height: 26
 
+                                readonly property string cleanOwner: detailPage.isLoopbackHost(detailPage.item.repoOwnerLogin)
+                                    ? ""
+                                    : (detailPage.item.repoOwnerLogin || "")
+                                readonly property string platformFallback: I18n.localizePlatform(
+                                    detailPage.item.accountPlatform || detailPage.item.forge || "",
+                                    I18n.language
+                                )
+
                                 Components.Avatar {
                                     readonly property string avatarSeed: detailPage.item.actorName
                                         || detailPage.item.actorLogin
-                                        || detailPage.item.repoOwnerLogin
+                                        || parent.cleanOwner
+                                        || parent.platformFallback
                                         || "F"
                                     name: avatarSeed
                                     source: detailPage.item.actorAvatarUrl || detailPage.item.repoOwnerAvatarUrl || ""
@@ -570,7 +589,7 @@ Rectangle {
 
                                 QQC2.Label {
                                     text: (detailPage.item.actorName
-                                        || (detailPage.item.actorLogin ? "@" + detailPage.item.actorLogin : (detailPage.item.repoOwnerLogin || detailPage.item.forge)))
+                                        || (detailPage.item.actorLogin ? "@" + detailPage.item.actorLogin : (parent.cleanOwner || parent.platformFallback)))
                                         || ""
                                     textFormat: Text.PlainText
                                     font.weight: Font.DemiBold
@@ -1283,7 +1302,7 @@ Rectangle {
                                 Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                             }
                             Kirigami.SelectableLabel {
-                                text: detailPage.item.repoFullName || "—"
+                                text: detailPage.cleanDemoHost(detailPage.item.repoFullName || "") || "—"
                                 textFormat: Text.PlainText
                                 wrapMode: Text.WrapAnywhere
                                 Layout.fillWidth: true

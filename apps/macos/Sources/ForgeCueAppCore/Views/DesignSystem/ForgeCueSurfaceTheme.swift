@@ -513,15 +513,20 @@ public struct PopoverCircleMenuButton<MenuContent: View>: View {
         Menu {
             menuContent
         } label: {
-            Image(systemName: systemImage)
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(isActive ? Color.white : (isHovered ? Color.primary : Color.primary.opacity(0.76)))
+            Color.clear
                 .frame(width: 28, height: 28)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .frame(width: 28, height: 28)
+        .clipped()
         .background(circleFill, in: Circle())
+        .overlay {
+            Image(systemName: systemImage)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(isActive ? Color.white : (isHovered ? Color.primary : Color.primary.opacity(0.76)))
+                .allowsHitTesting(false)
+        }
         .overlay {
             if colorScheme == .dark && !isActive {
                 Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)

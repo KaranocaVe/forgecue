@@ -15,7 +15,14 @@ Kirigami.Dialog {
 
     title: I18n.strings.keyboardShortcuts
     preferredWidth: Math.min(Kirigami.Units.gridUnit * 28, availableOverlayWidth)
-    standardButtons: Kirigami.Dialog.Close
+    standardButtons: Kirigami.Dialog.NoButton
+    customFooterActions: [
+        Kirigami.Action {
+            text: I18n.strings.close
+            icon.name: "dialog-close"
+            onTriggered: shortcutsDialog.close()
+        }
+    ]
 
     readonly property var bindings: [
         { keys: "J / ↓", descKey: "shortcutNext" },

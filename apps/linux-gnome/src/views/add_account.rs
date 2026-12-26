@@ -755,12 +755,29 @@ fn build_device_flow_form(
     let verification_url: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
     let user_code_val: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
 
+    let start_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+    start_row.set_halign(gtk4::Align::Center);
+    start_row.set_valign(gtk4::Align::Center);
+    start_row.set_margin_top(6);
+
+    let start_spinner = adw::Spinner::new();
+    start_spinner.set_visible(false);
+    start_row.append(&start_spinner);
+
+    let start_btn = gtk4::Button::builder()
+        .label(tr("Start Device Flow", "开始设备码登录"))
+        .build();
+    start_btn.add_css_class("pill");
+    start_btn.add_css_class("suggested-action");
+    start_row.append(&start_btn);
+
     if let Some(demo_code) = preview_device_code {
         client_id_row.set_text("Iv1.forgecue_demo");
         *user_code_val.borrow_mut() = demo_code.to_string();
         *verification_url.borrow_mut() = "https://github.com/login/device".to_string();
         code_lbl.set_text(demo_code);
         code_card.set_visible(true);
+        start_row.set_visible(false);
     }
 
     {
@@ -787,25 +804,10 @@ fn build_device_flow_form(
         });
     }
 
-    let start_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
-    start_row.set_halign(gtk4::Align::Center);
-    start_row.set_valign(gtk4::Align::Center);
-    start_row.set_margin_top(6);
-
-    let start_spinner = adw::Spinner::new();
-    start_spinner.set_visible(false);
-    start_row.append(&start_spinner);
-
-    let start_btn = gtk4::Button::builder()
-        .label(tr("Start Device Flow", "开始设备码登录"))
-        .build();
-    start_btn.add_css_class("pill");
-    start_btn.add_css_class("suggested-action");
-    start_row.append(&start_btn);
-
     {
         let cancel_ref = Rc::clone(&active_cancel);
         let card = code_card.clone();
+        let srow = start_row.clone();
         let sbtn = start_btn.clone();
         let ssp = start_spinner.clone();
         cancel_btn.connect_clicked(move |_| {
@@ -813,6 +815,7 @@ fn build_device_flow_form(
             card.set_visible(false);
             ssp.set_visible(false);
             sbtn.set_sensitive(true);
+            srow.set_visible(true);
         });
     }
 
@@ -822,6 +825,7 @@ fn build_device_flow_form(
         let st_lbl = status_lbl;
         let cancel_ref = active_cancel;
         let card = code_card;
+        let srow = start_row.clone();
         let clbl = code_lbl;
         let uri_ref = verification_url;
         let code_ref = user_code_val;
@@ -855,6 +859,7 @@ fn build_device_flow_form(
             let c2 = ctrl.clone();
             let d2 = dlg.clone();
             let b2 = btn.clone();
+            let srow2 = srow.clone();
             let ssp2 = ssp.clone();
             let st2 = st_lbl.clone();
             let card2 = card.clone();
@@ -876,17 +881,20 @@ fn build_device_flow_form(
                         Ok((mut session, cancel)) => {
                             if cancel.is_cancelled() {
                                 b2.set_sensitive(true);
+                                srow2.set_visible(true);
                                 return;
                             }
                             *code2.borrow_mut() = session.user_code.clone();
                             *uri2.borrow_mut() = session.verification_uri.to_string();
                             clbl2.set_text(&session.user_code);
                             card2.set_visible(true);
+                            srow2.set_visible(false);
 
                             let engine_poll = c2.engine().clone();
                             let c3 = c2.clone();
                             let d3 = d2.clone();
                             let b3 = b2.clone();
+                            let srow3 = srow2.clone();
                             let st3 = st2.clone();
                             let card3 = card2.clone();
                             let cancel_poll_check = cancel.clone();
@@ -937,6 +945,7 @@ fn build_device_flow_form(
                                 move |poll_res| {
                                     card3.set_visible(false);
                                     b3.set_sensitive(true);
+                                    srow3.set_visible(true);
                                     match poll_res {
                                         Ok(acct) => {
                                             c3.notify_listeners();
@@ -958,6 +967,7 @@ fn build_device_flow_form(
                         }
                         Err(err) => {
                             b2.set_sensitive(true);
+                            srow2.set_visible(true);
                             if !cancel_start.is_cancelled() {
                                 set_error(&st2, err.message());
                             }

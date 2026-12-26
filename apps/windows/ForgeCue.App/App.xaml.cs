@@ -376,9 +376,6 @@ public partial class App : Application
     private async Task RunScreenshotDemoAsync(string outDir)
     {
         int exitCode = 0;
-        string demoConfigPath = Path.Combine(
-            Path.GetTempPath(),
-            $"forgecue-win11-demo-{Environment.ProcessId}.json");
 
         try
         {
@@ -393,7 +390,6 @@ public partial class App : Application
             {
                 InMemoryStorage = true,
                 InMemoryCredentials = true,
-                ConfigPath = demoConfigPath,
                 EnableBackgroundScheduler = false,
                 GithubApiBaseOverride = $"{_demoServer.BaseUrl}/",
             });
@@ -720,17 +716,6 @@ public partial class App : Application
         finally
         {
             await CleanupResourcesAsync();
-            try
-            {
-                if (File.Exists(demoConfigPath))
-                {
-                    File.Delete(demoConfigPath);
-                }
-            }
-            catch
-            {
-                // Ignore temp file cleanup errors.
-            }
             Environment.Exit(exitCode);
         }
     }

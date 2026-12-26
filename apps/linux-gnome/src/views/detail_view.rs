@@ -976,20 +976,20 @@ fn build_reactions_section(reactions: &[forgecue::ReactionGroup]) -> gtk4::Box {
 }
 
 fn build_actor_badge(icon_name: &str) -> gtk4::Widget {
-    let badge = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    badge.add_css_class("fc-actor-badge");
-    badge.set_halign(gtk4::Align::Center);
-    badge.set_valign(gtk4::Align::Center);
-    badge.set_width_request(28);
-    badge.set_height_request(28);
-
     let icon = gtk4::Image::from_icon_name(icon_name);
     icon.set_pixel_size(16);
     icon.set_halign(gtk4::Align::Center);
     icon.set_valign(gtk4::Align::Center);
-    icon.set_hexpand(true);
-    icon.set_vexpand(true);
-    badge.append(&icon);
+
+    let badge = adw::Bin::new();
+    badge.add_css_class("fc-actor-badge");
+    badge.set_halign(gtk4::Align::Center);
+    badge.set_valign(gtk4::Align::Center);
+    badge.set_hexpand(false);
+    badge.set_vexpand(false);
+    badge.set_width_request(28);
+    badge.set_height_request(28);
+    badge.set_child(Some(&icon));
     badge.upcast()
 }
 

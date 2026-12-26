@@ -1032,7 +1032,14 @@ Settings.ConfigurationView {
             Kirigami.PromptDialog {
                 id: removeAccountDialog
                 title: I18n.strings.removeAccountConfirmTitle
-                standardButtons: Kirigami.Dialog.Cancel
+                standardButtons: Kirigami.Dialog.NoButton
+                customFooterActions: [
+                    Kirigami.Action {
+                        text: I18n.strings.cancel
+                        icon.name: "dialog-cancel"
+                        onTriggered: removeAccountDialog.close()
+                    }
+                ]
                 mainItem: QQC2.Label {
                     text: accountsPage.pendingRemoveAccountLabel.length > 0
                         ? accountsPage.pendingRemoveAccountLabel + "\n\n" + I18n.strings.removeAccountConfirmBody
@@ -1250,7 +1257,14 @@ Settings.ConfigurationView {
             Kirigami.PromptDialog {
                 id: resetConfigDialog
                 title: I18n.strings.resetConfigConfirmTitle
-                standardButtons: Kirigami.Dialog.Cancel
+                standardButtons: Kirigami.Dialog.NoButton
+                customFooterActions: [
+                    Kirigami.Action {
+                        text: I18n.strings.cancel
+                        icon.name: "dialog-cancel"
+                        onTriggered: resetConfigDialog.close()
+                    }
+                ]
                 mainItem: QQC2.Label {
                     text: I18n.strings.resetConfigConfirmBody
                     textFormat: Text.PlainText
@@ -1271,7 +1285,14 @@ Settings.ConfigurationView {
             Kirigami.PromptDialog {
                 id: fullResetDialog
                 title: I18n.strings.fullResetTitle
-                standardButtons: Kirigami.Dialog.Cancel
+                standardButtons: Kirigami.Dialog.NoButton
+                customFooterActions: [
+                    Kirigami.Action {
+                        text: I18n.strings.cancel
+                        icon.name: "dialog-cancel"
+                        onTriggered: fullResetDialog.close()
+                    }
+                ]
                 mainItem: QQC2.Label {
                     text: I18n.strings.fullResetBody
                     textFormat: Text.PlainText
