@@ -1,0 +1,44 @@
+# Enforce consistent LF line endings across cross-platform tooling and source files.
+* text=auto eol=lf
+
+# Build, task runner, and CI definitions must strictly keep LF.
+justfile        text eol=lf
+*.just          text eol=lf
+*.sh            text eol=lf
+*.yml           text eol=lf
+*.yaml          text eol=lf
+*.toml          text eol=lf
+*.json          text eol=lf
+*.spec          text eol=lf
+*.desktop       text eol=lf
+*.metainfo.xml  text eol=lf
+*.nix           text eol=lf
+*.rs            text eol=lf
+*.swift         text eol=lf
+*.cpp           text eol=lf
+*.h             text eol=lf
+*.qml           text eol=lf
+*.py            text eol=lf
+*.cs            text eol=lf
+*.csproj        text eol=lf
+*.xaml          text eol=lf
+*.resw          text eol=lf
+*.manifest      text eol=lf
+
+# Binary assets (never mangle line endings).
+*.png           binary
+*.jpg           binary
+*.jpeg          binary
+*.webp          binary
+*.ico           binary
+*.icns          binary
+*.dmg           binary
+*.zip           binary
+*.gz            binary
+*.deb           binary
+*.rpm           binary
+*.AppImage      binary
+*.nupkg         binary
+*.ttf           binary
+*.otf           binary
+*.pdf           binary

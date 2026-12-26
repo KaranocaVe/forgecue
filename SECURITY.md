@@ -10,7 +10,8 @@ ForgeCue is currently in pre-1.0 (`0.x`) active development:
 
 | Version | Supported |
 | --- | --- |
-| `0.5.x` / `main` | Yes |
+| `0.6.x` / `main` | Yes |
+| `< 0.6.0` | No (upgrade to latest `0.6.x`) |
 
 ## Reporting a Vulnerability
 

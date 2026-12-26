@@ -10,5 +10,11 @@
 /apps/windows/                   @KaranocaVe
 /apps/linux-gnome/               @KaranocaVe
 /apps/linux-kde/                 @KaranocaVe
+/justfile                        @KaranocaVe
+/just/                           @KaranocaVe
+/packaging/                      @KaranocaVe
+/flake.nix                       @KaranocaVe
+/release-please-config.json      @KaranocaVe
+/.release-please-manifest.json   @KaranocaVe
 /.github/                        @KaranocaVe
 /SECURITY.md                     @KaranocaVe

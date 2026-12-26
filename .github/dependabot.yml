@@ -6,6 +6,8 @@ updates:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 10
+    commit-message:
+      prefix: "chore(deps)"
     groups:
       rust-minor-and-patch:
         update-types:
@@ -15,12 +17,56 @@ updates:
       - "dependencies"
       - "rust"
 
+  - package-ecosystem: "cargo"
+    directory: "/apps/linux-gnome"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      gnome-rust-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+    labels:
+      - "dependencies"
+      - "rust"
+      - "linux"
+
+  - package-ecosystem: "nuget"
+    directory: "/apps/windows"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      windows-nuget-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+    labels:
+      - "dependencies"
+      - "windows"
+
+  # Note: apps/macos/Package.swift depends on local generated bindings/swift/Frameworks/ForgeCueFFI.xcframework,
+  # which Dependabot's swift ecosystem cannot resolve cleanly; Sparkle updates are tracked manually.
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 5
+    commit-message:
+      prefix: "ci(deps)"
+    groups:
+      github-actions-updates:
+        patterns:
+          - "*"
     labels:
       - "dependencies"
       - "ci"

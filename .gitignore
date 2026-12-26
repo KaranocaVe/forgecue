@@ -49,6 +49,21 @@ apps/macos/build/
 coverage/
 lcov.info
 dist/
+dist-*/
+build-kde*/
+stage-*/
+generated-manifests/
+incoming-*/
+built-*/
+site-out/
+existing-pages/
+release-artifacts/
+
+# Platform build outputs
+apps/linux-gnome/target/
+apps/windows/**/bin/
+apps/windows/**/obj/
+apps/windows/native/
 
 # Project-scoped agent skill bodies (tracked via skills-lock.json only)
 /.agents/skills/

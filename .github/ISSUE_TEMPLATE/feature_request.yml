@@ -1,11 +1,11 @@
 name: Feature Request
-description: Propose a new capability or improvement for ForgeCue Core, CLI, SDK, or native macOS app.
+description: Propose a new capability or improvement for ForgeCue Core, CLI, SDK, or native desktop apps (macOS, Windows 11, Linux GNOME, Linux KDE Plasma 6).
 labels: ["enhancement", "triage"]
 body:
   - type: markdown
     attributes:
       value: |
-        Please focus on **the user problem and workflow** first rather than prescribing a specific implementation. Core capabilities are designed in Rust Core first so CLI, macOS, and future native frontends benefit equally.
+        Please focus on **the user problem and workflow** first rather than prescribing a specific implementation. Core capabilities are designed in Rust Core first so CLI, macOS, Windows 11, Linux GNOME, Linux KDE Plasma 6, and future native frontends benefit equally.
 
   - type: dropdown
     id: scope
@@ -16,7 +16,11 @@ body:
         - Notification Sync / Filtering / Actions
         - CLI (`forgecue`)
         - Native macOS App
+        - Native Windows 11 App
+        - Native Linux GNOME App
+        - Native Linux KDE Plasma 6 App
         - Security / Authentication
+        - Build / CI / Packaging
         - Documentation / Developer Experience
     validations:
       required: true
