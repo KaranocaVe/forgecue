@@ -16,6 +16,7 @@ namespace ForgeCue.App.Views;
 public sealed partial class SettingsPage : Page
 {
     private AppStateController? _controller;
+    private UpdateService? _updateService;
     private bool _loading;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _volumeDebounceTimer;
     private byte? _pendingVolume;
@@ -44,9 +45,31 @@ public sealed partial class SettingsPage : Page
         PopulateAll(forceRebuild: true);
     }
 
+    public void BindUpdateService(UpdateService? updateService)
+    {
+        if (_updateService is not null)
+        {
+            _updateService.StateChanged -= OnUpdateServiceStateChanged;
+        }
+
+        _updateService = updateService;
+        if (_updateService is not null)
+        {
+            _updateService.StateChanged -= OnUpdateServiceStateChanged;
+            _updateService.StateChanged += OnUpdateServiceStateChanged;
+        }
+
+        UpdateUpdatesSectionUi();
+    }
+
     public void UnbindController()
     {
         FlushPendingVolume();
+        if (_updateService is not null)
+        {
+            _updateService.StateChanged -= OnUpdateServiceStateChanged;
+            _updateService = null;
+        }
         if (_controller is not null)
         {
             _controller.StateChanged -= OnStateChanged;
@@ -62,6 +85,11 @@ public sealed partial class SettingsPage : Page
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
+        if (_updateService is not null)
+        {
+            _updateService.StateChanged -= OnUpdateServiceStateChanged;
+            _updateService.StateChanged += OnUpdateServiceStateChanged;
+        }
         if (e.Parameter is AppStateController controller)
         {
             BindController(controller);
@@ -76,11 +104,24 @@ public sealed partial class SettingsPage : Page
         {
             _controller.StateChanged -= OnStateChanged;
         }
+        if (_updateService is not null)
+        {
+            _updateService.StateChanged -= OnUpdateServiceStateChanged;
+        }
     }
 
     private void OnStateChanged()
     {
         PopulateAll(forceRebuild: false);
+    }
+
+    private void OnUpdateServiceStateChanged()
+    {
+        UpdateUpdatesSectionUi();
+        if (_updateService is not null && _updateService.HasError && !string.IsNullOrWhiteSpace(_updateService.StatusMessage))
+        {
+            ShowInfo(InfoBarSeverity.Error, _updateService.StatusMessage);
+        }
     }
 
     private bool _suppressTabSelection;
@@ -136,6 +177,7 @@ public sealed partial class SettingsPage : Page
         HotKeyExpander.IsExpanded = false;
         ResetForgeCueExpander.IsExpanded = false;
         SyncTriageExpander.IsExpanded = false;
+        UpdatesExpander.IsExpanded = false;
         AboutExpander.IsExpanded = false;
 
         switch (tab.ToLowerInvariant())
@@ -233,11 +275,27 @@ public sealed partial class SettingsPage : Page
         WrapTitleCard.Header = loc.Get("Settings_WrapTitle_Header");
         WrapTitleCard.Description = loc.Get("Settings_WrapTitle_Desc");
 
+        // Updates section
+        SecUpdatesText.Text = loc.Get("Settings_Sec_Updates");
+        UpdatesExpander.Header = loc.Get("Settings_Updates_Header");
+        UpdatesExpander.Description = loc.Get("Settings_Updates_Desc");
+        UpdateChannelCard.Header = loc.Get("Settings_UpdateChannel_Header");
+        UpdateChannelCard.Description = loc.Get("Settings_UpdateChannel_Desc");
+        UpdatePolicyCard.Header = loc.Get("Settings_UpdatePolicy_Header");
+        UpdatePolicyCard.Description = loc.Get("Settings_UpdatePolicy_Desc");
+        UpdatePolicyDefaultItem.Content = loc.Get("UpdatePolicy_Default");
+        UpdatePolicyEnabledItem.Content = loc.Get("UpdatePolicy_Enabled");
+        UpdatePolicyDisabledItem.Content = loc.Get("UpdatePolicy_Disabled");
+        UpdateNotifyCard.Header = loc.Get("Settings_UpdateNotify_Header");
+        UpdateNotifyCard.Description = loc.Get("Settings_UpdateNotify_Desc");
+
         // About section
         SecAboutText.Text = loc.Get("Settings_Sec_About");
         AboutExpander.Header = loc.Get("Settings_About_Header");
         AboutExpander.Description = loc.Get("Settings_About_Desc");
-        AboutVersionText.Text = loc.Get("Settings_About_Version");
+        AboutVersionText.Text = _updateService is not null
+            ? loc.Format("Settings_About_VersionFormat", _updateService.CurrentVersion)
+            : loc.Get("Settings_About_Version");
         AboutCoreCard.Header = loc.Get("Settings_About_CoreHeader");
         AboutCoreCard.Description = loc.Get("Settings_About_CoreDesc");
         try
@@ -325,6 +383,7 @@ public sealed partial class SettingsPage : Page
             MarkDoneOnUnsubscribeToggle,
             DelayStateToggle,
             WrapTitleToggle,
+            UpdateNotifyToggle,
             ShowToastsToggle,
             PlaySoundToggle,
             TrayCountToggle,
@@ -359,6 +418,9 @@ public sealed partial class SettingsPage : Page
             SelectComboByTag(LanguageComboBox, cfg.Ui.Language ?? string.Empty, languageChanged);
             SelectComboByTag(GroupByComboBox, cfg.Ui.GroupBy, languageChanged);
             SelectComboByTag(OpenLinksComboBox, cfg.Platform.OpenLinks, languageChanged);
+            SelectComboByTag(UpdatePolicyComboBox, cfg.Platform.AutomaticUpdates, languageChanged);
+            UpdateNotifyToggle.IsOn = cfg.Platform.ShowUpdateNotifications;
+            UpdateUpdatesSectionUi();
 
             LaunchAtLoginToggle.IsOn = StartupService.IsLaunchAtLoginEnabled();
             if (FetchIntervalBox.FocusState == FocusState.Unfocused)
@@ -975,6 +1037,143 @@ public sealed partial class SettingsPage : Page
             cfg.Settings.DelayNotificationState = DelayStateToggle.IsOn;
             cfg.Ui.WrapNotificationTitle = WrapTitleToggle.IsOn;
         });
+    }
+
+    private void UpdatePolicyComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        if ((UpdatePolicyComboBox.SelectedItem as ComboBoxItem)?.Tag is string policy)
+        {
+            SaveCurrentConfig(cfg => cfg.Platform.AutomaticUpdates = policy);
+        }
+    }
+
+    private void UpdateNotifyToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        SaveCurrentConfig(cfg => cfg.Platform.ShowUpdateNotifications = UpdateNotifyToggle.IsOn);
+    }
+
+    private async void UpdateActionButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_updateService is null || !_updateService.IsSelfUpdateSupported)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_updateService.UpdateReadyToRestart)
+            {
+                _updateService.ApplyUpdatesAndRestart();
+            }
+            else if (!string.IsNullOrWhiteSpace(_updateService.AvailableVersion))
+            {
+                await _updateService.DownloadUpdatesAsync();
+            }
+            else
+            {
+                await _updateService.CheckForUpdatesAsync(userInitiated: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowInfo(InfoBarSeverity.Error, ex.Message);
+        }
+    }
+
+    private void UpdateUpdatesSectionUi()
+    {
+        if (_controller is null)
+        {
+            return;
+        }
+
+        LocalizationService loc = _controller.Loc;
+
+        if (_updateService is null)
+        {
+            UpdateChannelValueText.Text = loc.Get("UpdateChannel_Development");
+            UpdateStatusDetailText.Text = loc.Get("UpdateStatus_UnsupportedDev");
+            UpdateBusyRing.IsActive = false;
+            UpdateBusyRing.Visibility = Visibility.Collapsed;
+            UpdateDownloadProgressBar.Visibility = Visibility.Collapsed;
+            UpdateActionButton.IsEnabled = false;
+            UpdateActionButton.Content = loc.Get("UpdateBtn_Development");
+            ApplyUpdateActionButtonStyle(isAccent: false);
+            return;
+        }
+
+        UpdateChannelValueText.Text = _updateService.GetInstallChannelDisplayName();
+        UpdateStatusDetailText.Text = _updateService.StatusMessage;
+
+        if (!_updateService.IsSelfUpdateSupported)
+        {
+            UpdateBusyRing.IsActive = false;
+            UpdateBusyRing.Visibility = Visibility.Collapsed;
+            UpdateDownloadProgressBar.Visibility = Visibility.Collapsed;
+            UpdateActionButton.IsEnabled = false;
+            UpdateActionButton.Content = _updateService.InstallChannel switch
+            {
+                AppInstallChannel.Scoop => loc.Get("UpdateBtn_ManagedByScoop"),
+                AppInstallChannel.Chocolatey => loc.Get("UpdateBtn_ManagedByChocolatey"),
+                AppInstallChannel.Portable => loc.Get("UpdateBtn_PortableZip"),
+                _ => loc.Get("UpdateBtn_Development"),
+            };
+            ApplyUpdateActionButtonStyle(isAccent: false);
+            return;
+        }
+
+        bool busy = _updateService.IsChecking || _updateService.IsDownloading;
+        UpdateBusyRing.IsActive = busy;
+        UpdateBusyRing.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+
+        if (_updateService.IsDownloading)
+        {
+            UpdateDownloadProgressBar.Value = _updateService.DownloadProgress;
+            UpdateDownloadProgressBar.Visibility = Visibility.Visible;
+            UpdateActionButton.IsEnabled = false;
+            UpdateActionButton.Content = loc.Get("Action_DownloadAndInstall");
+            ApplyUpdateActionButtonStyle(isAccent: false);
+        }
+        else if (_updateService.IsChecking)
+        {
+            UpdateDownloadProgressBar.Visibility = Visibility.Collapsed;
+            UpdateActionButton.IsEnabled = false;
+            UpdateActionButton.Content = loc.Get("Action_CheckForUpdates");
+            ApplyUpdateActionButtonStyle(isAccent: false);
+        }
+        else if (_updateService.UpdateReadyToRestart)
+        {
+            UpdateDownloadProgressBar.Value = 100;
+            UpdateDownloadProgressBar.Visibility = Visibility.Collapsed;
+            UpdateActionButton.IsEnabled = true;
+            UpdateActionButton.Content = loc.Get("Action_RestartToApply");
+            ApplyUpdateActionButtonStyle(isAccent: true);
+        }
+        else if (!string.IsNullOrWhiteSpace(_updateService.AvailableVersion))
+        {
+            UpdateDownloadProgressBar.Visibility = Visibility.Collapsed;
+            UpdateActionButton.IsEnabled = true;
+            UpdateActionButton.Content = loc.Get("Action_DownloadAndInstall");
+            ApplyUpdateActionButtonStyle(isAccent: true);
+        }
+        else
+        {
+            UpdateDownloadProgressBar.Visibility = Visibility.Collapsed;
+            UpdateActionButton.IsEnabled = true;
+            UpdateActionButton.Content = loc.Get("Action_CheckForUpdates");
+            ApplyUpdateActionButtonStyle(isAccent: false);
+        }
+    }
+
+    private void ApplyUpdateActionButtonStyle(bool isAccent)
+    {
+        string key = isAccent ? "AccentButtonStyle" : "DefaultButtonStyle";
+        if (Application.Current.Resources.TryGetValue(key, out object? resource) && resource is Style style)
+        {
+            UpdateActionButton.Style = style;
+        }
     }
 
     private void PlatformToggle_Toggled(object sender, RoutedEventArgs e)
