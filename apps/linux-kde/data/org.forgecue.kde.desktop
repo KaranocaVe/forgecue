@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=ForgeCue
+Name[zh_CN]=ForgeCue
+GenericName=Developer Notification Hub
+GenericName[zh_CN]=开发者通知中心
+Comment=Unified native notification hub for Git forges, issue trackers, observability alerts, push relays, and feeds
+Comment[zh_CN]=适用于代码托管平台、问题追踪器、可观测性告警、推送中继与订阅源的原生通知中心
+Exec=forgecue-kde
+Icon=org.forgecue.kde
+Terminal=false
+Categories=Development;Qt;KDE;
+Keywords=github;gitlab;gitea;sentry;gotify;rss;notifications;pull requests;issues;
+StartupNotify=true
+SingleMainWindow=true

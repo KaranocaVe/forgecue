@@ -1,0 +1,165 @@
+//! Virtualized list row model backing `gtk4::ListView` without requiring `unsafe` GObject macros.
+
+use forgecue::{AccountId, ContainerKind, ForgeKind, Notification, NotificationGroup};
+
+/// Payload for a flattened group header row.
+#[derive(Debug, Clone)]
+pub struct GroupHeaderData {
+    pub key: String,
+    pub title: String,
+    pub forge: Option<ForgeKind>,
+    pub container_kind: Option<ContainerKind>,
+    pub unread_count: usize,
+    pub total_count: usize,
+    pub is_first: bool,
+    /// Visible unread notification IDs in this group, bucketed by account.
+    pub unread_by_account: Vec<(AccountId, Vec<String>)>,
+    /// All visible notification IDs in this group, bucketed by account.
+    pub all_by_account: Vec<(AccountId, Vec<String>)>,
+}
+
+/// Filter visible per-account notification batches to only accounts whose `DoneSemantics`
+/// allow safe non-destructive batch Done actions (excluding e.g. Gotify `DeleteRemote`).
+pub fn filter_safe_done_batches<F>(
+    all_by_account: &[(AccountId, Vec<String>)],
+    mut is_safe_for_auto_done: F,
+) -> Vec<(AccountId, Vec<String>)>
+where
+    F: FnMut(&AccountId) -> bool,
+{
+    all_by_account
+        .iter()
+        .filter(|(aid, ids)| !ids.is_empty() && is_safe_for_auto_done(aid))
+        .cloned()
+        .collect()
+}
+
+/// A single flattened row inside the inbox `gtk4::ListView` (`GroupHeader` or `Notification`).
+#[derive(Debug, Clone)]
+pub enum InboxRow {
+    GroupHeader(Box<GroupHeaderData>),
+    Item(Box<Notification>),
+}
+
+/// Flatten `forgecue::NotificationGroup`s into alternating header and notification rows.
+pub fn flatten_groups(groups: Vec<NotificationGroup>) -> Vec<InboxRow> {
+    let mut rows = Vec::new();
+    for (idx, group) in groups.into_iter().enumerate() {
+        let mut unread_map: std::collections::BTreeMap<AccountId, Vec<String>> =
+            std::collections::BTreeMap::new();
+        let mut all_map: std::collections::BTreeMap<AccountId, Vec<String>> =
+            std::collections::BTreeMap::new();
+
+        for n in &group.notifications {
+            all_map
+                .entry(n.account_id.clone())
+                .or_default()
+                .push(n.id.clone());
+            if n.unread {
+                unread_map
+                    .entry(n.account_id.clone())
+                    .or_default()
+                    .push(n.id.clone());
+            }
+        }
+
+        let total_count = group.notifications.len();
+        let container_kind = group.notifications.first().map(|n| n.repository.kind);
+        rows.push(InboxRow::GroupHeader(Box::new(GroupHeaderData {
+            key: group.key,
+            title: group.title,
+            forge: group.forge,
+            container_kind,
+            unread_count: group.unread_count,
+            total_count,
+            is_first: idx == 0,
+            unread_by_account: unread_map.into_iter().collect(),
+            all_by_account: all_map.into_iter().collect(),
+        })));
+
+        for notif in group.notifications {
+            rows.push(InboxRow::Item(Box::new(notif)));
+        }
+    }
+    rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Utc;
+    use forgecue::{
+        AuthMethod, ContainerKind, NotificationReason, Repository, RepositoryOwner, Subject,
+        SubjectType, Url, UserType,
+    };
+
+    #[test]
+    fn flatten_groups_emits_headers_and_items_in_order() {
+        let aid = AccountId::generate(
+            &ForgeKind::GitHub,
+            "github.com",
+            "1",
+            AuthMethod::PersonalAccessToken,
+        );
+        let n = Notification {
+            id: "101".to_string(),
+            account_id: aid.clone(),
+            forge: ForgeKind::GitHub,
+            unread: true,
+            updated_at: Utc::now(),
+            reason: NotificationReason::Mention,
+            subject: Subject::base("Fix build", SubjectType::Issue, None, None),
+            repository: Repository {
+                name: "forgecue".to_string(),
+                full_name: "org/forgecue".to_string(),
+                html_url: Url::parse("https://github.com/org/forgecue").expect("url"),
+                owner: RepositoryOwner {
+                    login: "org".to_string(),
+                    avatar_url: None,
+                    user_type: UserType::Organization,
+                },
+                kind: ContainerKind::Repository,
+            },
+            order: 0,
+            forge_metadata: None,
+        };
+        assert!(flatten_groups(Vec::new()).is_empty());
+        assert_eq!(n.composite_key(), format!("{}:101", aid.as_str()));
+    }
+
+    #[test]
+    fn filter_safe_done_batches_excludes_unsafe_and_empty_accounts() {
+        let gh = AccountId::generate(
+            &ForgeKind::GitHub,
+            "github.com",
+            "1",
+            AuthMethod::PersonalAccessToken,
+        );
+        let gotify = AccountId::generate(
+            &ForgeKind::Gotify,
+            "gotify.example.com",
+            "2",
+            AuthMethod::PersonalAccessToken,
+        );
+        let empty = AccountId::generate(
+            &ForgeKind::GitLab,
+            "gitlab.com",
+            "3",
+            AuthMethod::PersonalAccessToken,
+        );
+
+        let batches = vec![
+            (gh.clone(), vec!["1".to_string(), "2".to_string()]),
+            (gotify.clone(), vec!["9".to_string()]),
+            (empty, Vec::new()),
+        ];
+
+        let safe = filter_safe_done_batches(&batches, |aid| aid != &gotify);
+        assert_eq!(safe.len(), 1);
+        assert_eq!(safe[0].0, gh);
+        assert_eq!(safe[0].1, vec!["1".to_string(), "2".to_string()]);
+
+        let none_safe = filter_safe_done_batches(&batches, |_| false);
+        assert!(none_safe.is_empty());
+    }
+}

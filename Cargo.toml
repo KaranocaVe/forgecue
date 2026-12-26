@@ -8,11 +8,12 @@ members = [
     "crates/forgecue",
     "crates/forgecue-cli",
     "crates/forgecue-ffi",
+    "crates/forgecue-cabi",
     "benchmarks",
 ]
 
 [workspace.package]
-version = "0.4.2"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
@@ -47,11 +48,11 @@ cast_precision_loss = "allow"
 
 [workspace.dependencies]
 # Internal crates
-forgecue-models = { path = "crates/forgecue-models", version = "0.4.2" }
-forgecue-platform = { path = "crates/forgecue-platform", version = "0.4.2" }
-forgecue-adapters = { path = "crates/forgecue-adapters", version = "0.4.2" }
-forgecue-core = { path = "crates/forgecue-core", version = "0.4.2" }
-forgecue = { path = "crates/forgecue", version = "0.4.2" }
+forgecue-models = { path = "crates/forgecue-models", version = "0.5.0" }
+forgecue-platform = { path = "crates/forgecue-platform", version = "0.5.0" }
+forgecue-adapters = { path = "crates/forgecue-adapters", version = "0.5.0" }
+forgecue-core = { path = "crates/forgecue-core", version = "0.5.0" }
+forgecue = { path = "crates/forgecue", version = "0.5.0" }
 
 # Async & concurrency (minimal base features; crates opt into rt/process/signal as needed)
 tokio = { version = "1.55.0", default-features = false, features = ["sync", "time"] }

@@ -12,7 +12,7 @@ use std::process::ExitCode;
 use clap::{CommandFactory, Parser};
 use forgecue::{CancellationToken, Engine, EngineConfig, ErrorKind, ForgeCueError};
 
-use cli::{Cli, Commands};
+use cli::{AccountsCmd, Cli, Commands, ConfigCmd};
 use output::{exit_code_for, print_error, print_json};
 
 #[tokio::main]
@@ -45,6 +45,24 @@ async fn main() -> ExitCode {
     }
 }
 
+fn uses_in_memory_storage(cli: &Cli) -> bool {
+    cli.config_path_print
+        || cli.config_check_flag
+        || matches!(
+            &cli.command,
+            Some(
+                Commands::Config {
+                    action: ConfigCmd::Show
+                        | ConfigCmd::Path
+                        | ConfigCmd::Schema
+                        | ConfigCmd::Check
+                } | Commands::Accounts {
+                    action: AccountsCmd::Providers
+                }
+            )
+        )
+}
+
 async fn run(cli: Cli) -> Result<ExitCode, ForgeCueError> {
     if let Some(Commands::Completions { shell }) = &cli.command {
         let mut cmd = Cli::command();
@@ -66,15 +84,18 @@ async fn run(cli: Cli) -> Result<ExitCode, ForgeCueError> {
         return Ok(ExitCode::SUCCESS);
     }
 
+    let in_memory_storage = uses_in_memory_storage(&cli);
     // `--data-dir` overrides only the SQLite database location, preserving default `config.json`
     // unless `--config-path` is also explicitly specified.
     let mut cfg = EngineConfig::new()
+        .with_in_memory_storage(in_memory_storage)
+        .with_in_memory_config(false)
         .with_in_memory_credentials(cli.memory_credentials)
         .with_background_scheduler(false);
     if let Some(config_path) = cli.config_path.clone() {
         cfg = cfg.with_config_path(config_path);
     }
-    if let Some(data_dir) = &cli.data_dir {
+    if !in_memory_storage && let Some(data_dir) = &cli.data_dir {
         cfg = cfg.with_database_path(data_dir.join("forgecue.sqlite"));
     }
 

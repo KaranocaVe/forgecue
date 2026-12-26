@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Platforms>AnyCPU;x64;ARM64</Platforms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <LangVersion>12.0</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ForgeCue.Core\ForgeCue.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Resolve native forgecue_cabi shared library from FORGECUE_CABI_DIR, staged CI dir, or cargo target -->
+  <PropertyGroup>
+    <_NativeLibName Condition="$([MSBuild]::IsOSPlatform('Windows'))">forgecue_cabi.dll</_NativeLibName>
+    <_NativeLibName Condition="$([MSBuild]::IsOSPlatform('OSX'))">libforgecue_cabi.dylib</_NativeLibName>
+    <_NativeLibName Condition="'$(_NativeLibName)' == ''">libforgecue_cabi.so</_NativeLibName>
+
+    <_ResolvedCabiPath Condition="'$(FORGECUE_CABI_DIR)' != '' and Exists('$(FORGECUE_CABI_DIR)\$(_NativeLibName)')">$(FORGECUE_CABI_DIR)\$(_NativeLibName)</_ResolvedCabiPath>
+    <_ResolvedCabiPath Condition="'$(_ResolvedCabiPath)' == '' and '$(RuntimeIdentifier)' != '' and Exists('$(MSBuildThisFileDirectory)..\native\$(RuntimeIdentifier)\$(_NativeLibName)')">$(MSBuildThisFileDirectory)..\native\$(RuntimeIdentifier)\$(_NativeLibName)</_ResolvedCabiPath>
+    <_ResolvedCabiPath Condition="'$(_ResolvedCabiPath)' == '' and '$(Platform)' == 'ARM64' and Exists('$(MSBuildThisFileDirectory)..\native\win-arm64\$(_NativeLibName)')">$(MSBuildThisFileDirectory)..\native\win-arm64\$(_NativeLibName)</_ResolvedCabiPath>
+    <_ResolvedCabiPath Condition="'$(_ResolvedCabiPath)' == '' and '$(Platform)' == 'x64' and Exists('$(MSBuildThisFileDirectory)..\native\win-x64\$(_NativeLibName)')">$(MSBuildThisFileDirectory)..\native\win-x64\$(_NativeLibName)</_ResolvedCabiPath>
+    <_ResolvedCabiPath Condition="'$(_ResolvedCabiPath)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\..\target\release\$(_NativeLibName)')">$(MSBuildThisFileDirectory)..\..\..\target\release\$(_NativeLibName)</_ResolvedCabiPath>
+    <_ResolvedCabiPath Condition="'$(_ResolvedCabiPath)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\..\target\debug\$(_NativeLibName)')">$(MSBuildThisFileDirectory)..\..\..\target\debug\$(_NativeLibName)</_ResolvedCabiPath>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(_ResolvedCabiPath)' != ''">
+    <None Include="$(_ResolvedCabiPath)" Link="$(_NativeLibName)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -4,7 +4,11 @@
 /crates/forgecue-core/           @KaranocaVe
 /crates/forgecue-adapters/       @KaranocaVe
 /crates/forgecue-ffi/            @KaranocaVe
+/crates/forgecue-cabi/           @KaranocaVe
 /bindings/swift/                 @KaranocaVe
 /apps/macos/                     @KaranocaVe
+/apps/windows/                   @KaranocaVe
+/apps/linux-gnome/               @KaranocaVe
+/apps/linux-kde/                 @KaranocaVe
 /.github/                        @KaranocaVe
 /SECURITY.md                     @KaranocaVe

@@ -1,23 +1,23 @@
 name: Platform Frontend Request
-description: Propose or coordinate a native frontend for Windows, Linux, iOS, Android, or TUI.
+description: Propose or coordinate a new native frontend or distribution package (iOS, Android, TUI, Flatpak, MSIX, etc.).
 labels: ["platform", "enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        ForgeCue follows **Shared Core, Native Frontends**. See [docs/ADDING_A_FRONTEND.md](https://github.com/KaranocaVe/forgecue/blob/main/docs/ADDING_A_FRONTEND.md) and [docs/ROADMAP.md](https://github.com/KaranocaVe/forgecue/blob/main/docs/ROADMAP.md).
+        ForgeCue follows **Shared Core, Native Frontends**. First-party desktop frontends already exist for **macOS (SwiftUI / Liquid Glass)**, **Windows 11 (WinUI 3 / Fluent 2)**, **Linux GNOME (GTK 4 / Libadwaita)**, and **Linux KDE Plasma 6 (Qt 6 / Kirigami 6 / Breeze)**. See [docs/ADDING_A_FRONTEND.md](https://github.com/KaranocaVe/forgecue/blob/main/docs/ADDING_A_FRONTEND.md) and [docs/ROADMAP.md](https://github.com/KaranocaVe/forgecue/blob/main/docs/ROADMAP.md).
 
   - type: dropdown
     id: platform
     attributes:
       label: Target Platform / Interface
       options:
-        - Windows (WinUI 3)
-        - Linux (GTK 4 / Libadwaita)
-        - Linux (Qt / KDE)
         - iOS / iPadOS (SwiftUI)
         - Android (Kotlin / Jetpack Compose)
         - Terminal UI (TUI)
+        - Linux Packaging (Flatpak / AppImage / Distro)
+        - Windows Packaging (MSIX / winget)
+        - Headless Daemon / Editor Integration
         - Other
     validations:
       required: true
@@ -26,7 +26,7 @@ body:
     id: integration
     attributes:
       label: Native UI Framework & System Integration Notes
-      description: Mention tray/menu bar APIs, credential vault expectations, notification center integration, and preferred binding path (Rust SDK direct vs UniFFI).
+      description: Mention tray/menu bar APIs, credential vault expectations, notification center integration, and preferred binding path (direct Rust SDK, UniFFI, or C99 ABI `forgecue-cabi`).
     validations:
       required: true
 

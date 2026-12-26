@@ -1,35 +1,39 @@
-# FFI Architecture (`forgecue-ffi` & `bindings/swift`)
+# FFI Architecture (`forgecue-ffi`, `forgecue-cabi`, & Direct Rust SDK)
 
-ForgeCue embeds the Rust Core directly inside native frontends via **UniFFI 0.33**, eliminating local HTTP/WebSocket servers and background daemons while keeping `forgecue-ffi` as a strictly thin translation layer.
+ForgeCue embeds the Rust Core directly inside every native desktop frontend without local HTTP/WebSocket servers or background daemons, choosing the cleanest integration mechanism for each host language (see [ADR-0004](adr/0004-uniffi-bindings.md) and [ADR-0011](adr/0011-c-abi-for-windows-and-kde.md)):
 
-## Design Principles
+| Frontend | Binding Layer | Transport / Ownership |
+| --- | --- | --- |
+| **macOS (Swift 6)** | `crates/forgecue-ffi` + `bindings/swift` | UniFFI 0.33 static `ForgeCueFFI.xcframework` (`Arc` ↔ ARC, `async/await`) |
+| **Windows 11 (.NET 8 C#)** | `crates/forgecue-cabi` (`forgecue_cabi.dll`) | C99 ABI (`0.6.0`), `[LibraryImport]`, `[UnmanagedCallersOnly]`, `System.Text.Json` |
+| **Linux KDE Plasma 6 (C++20 / Qt 6.6)** | `crates/forgecue-cabi` (`libforgecue_cabi.so`) | C99 ABI (`0.6.0`), `include/forgecue_cabi.h`, `CoreBridge` + `Qt::QueuedConnection` |
+| **Linux GNOME 48 (Rust GTK 4.14 / Libadwaita 1.7)** | Direct `forgecue` crate | Zero FFI, `#![forbid(unsafe_code)]`, 2-thread Tokio runtime ↔ GLib main-loop bridge |
 
-1. **SDK-only dependency:** `forgecue-ffi` (`publish = false`) depends solely on the public `forgecue` crate (plus `uniffi`, `tokio`, `serde`, `serde_json`, `thiserror`, `tracing`) — never on `forgecue-core`, `forgecue-adapters`, `tokio-util`, `chrono`, `url`, or SQLite internals.
-2. **Thin translation only:** All filtering, sorting, grouping, synchronization, retry, and mutation semantics live in Rust Core. FFI converts domain values into compact UniFFI records/enums.
-3. **Zero panics across FFI:** `#![deny(clippy::panic)]` is enforced at crate level. Errors are translated into the structured `FfiError` enum; JSON encoders are fallible; production code forbids `unwrap()` and unguarded indexing.
-4. **Confidential secrets never cross FFI:** `FfiDeviceFlowSession` is an opaque `#[derive(uniffi::Object)]` handle whose confidential `device_code` stays strictly inside Rust memory (only `hostname()`, `client_id()`, `user_code()`, `verification_uri()`, `interval_secs()`, and `expires_at_iso()` are readable from foreign code). Account hostnames carrying query tokens are redacted via `redact_hostname_for_display`.
-5. **Non-blocking async bridge:** Exported async methods use `#[uniffi::export(async_runtime = "tokio")]`, bridging Tokio futures onto Swift `async`/`await` without ever blocking Swift's `@MainActor`. Foreign Swift observer callbacks are dispatched via `tokio::task::spawn_blocking` so slow UI observers can never starve Tokio runtime workers.
-6. **Explicit cooperative cancellation:** Long-running operations accept an `FfiCancelToken` wrapping `forgecue::CancellationToken`.
-7. **Push events & strict Core-side queries:** Swift registers an `FfiEventObserver` foreign callback interface driven by `EventSubscription` and `ProgressSubscription` (backpressure and lag trigger `on_resync_required(latest_revision)`, and shutdown terminates both loops cleanly). All filtering, category, reason, forge, source category, urgency, repository, deduplication, grouping, and search queries execute inside Rust Core via `FfiQueryParams` (strictly validating enum/slug values and returning `FfiError::InvalidInput` on unknown values rather than silently widening queries), returning typed `FfiNotification`, `FfiNotificationGroup`, `FfiContainerSummary`, and `FfiFacetCounts` (including `accounts` counts) records with `updated_at_epoch_ms` timestamps.
-8. **Deterministic generation and XCFramework packaging:** `./scripts/generate-swift-bindings.sh` builds `libforgecue_ffi.a`, runs the in-workspace `uniffi-bindgen` binary, and packages `bindings/swift/Frameworks/ForgeCueFFI.xcframework` consumed by `bindings/swift/Package.swift` without `unsafeFlags`.
+## Shared Design Principles
 
-## Ownership & Memory Management
+1. **SDK-only dependency:** Both `forgecue-ffi` and `forgecue-cabi` (`publish = false`) depend strictly on the public `forgecue` crate — never on `forgecue-core`, `forgecue-adapters`, or SQLite internals.
+2. **Thin translation only:** All filtering, sorting, grouping, synchronization, retry, capability, and mutation semantics live in Rust Core.
+3. **Zero panics across FFI:** `#![deny(clippy::panic)]` is enforced across both FFI crates. Every `forgecue-cabi` `#[unsafe(no_mangle)] pub extern "C"` entry point is additionally wrapped in `std::panic::catch_unwind`, rejects NULL pointers with structured `invalid_input` JSON errors, and documents every `unsafe` block (`#![deny(clippy::undocumented_unsafe_blocks)]`).
+4. **Confidential secrets never cross FFI:** Both `FfiDeviceFlowSession` and `ForgeCueDeviceFlowSession` keep the confidential OAuth `device_code` strictly inside Rust memory. Hostnames carrying query tokens are redacted via `redact_hostname_for_display`.
+5. **Non-blocking async & ordered push events:** Foreign observer callbacks execute on Tokio's blocking pool in strict FIFO order per subscription so slow UI handlers never starve async I/O workers or deadlock shutdown.
 
-- Rust objects exported via `#[derive(uniffi::Object)]` (`FfiEngine`, `FfiSubscription`, `FfiCancelToken`, `FfiDeviceFlowSession`) are reference-counted (`Arc<T>`).
-- Swift wrapper classes hold an opaque pointer managed by ARC and release the Rust `Arc` in `deinit`.
-- Subscriptions (`FfiSubscription`) cancel their background listener task on `unsubscribe()` **and** in `Drop`, preventing leaked tasks or retain cycles if the Swift holder is deallocated.
-- `FfiEngine` triggers non-blocking `request_shutdown()` in `Drop` as a safety net alongside explicit `await engine.shutdown()`, ensuring background tasks terminate even if a caller forgets to await shutdown.
-- `Engine::shutdown()` cancels the root `CancellationToken` and joins all background tasks before returning.
+## C99 ABI (`crates/forgecue-cabi`, Contract `0.6.0`)
+
+- **Header:** [`crates/forgecue-cabi/include/forgecue_cabi.h`](../crates/forgecue-cabi/include/forgecue_cabi.h) (64 exported symbols covering 100% of `forgecue-ffi` `0.6.0` plus `forgecue_engine_add_account_public`).
+- **Private runtime lifecycle:** Each `ForgeCueEngine*` owns a bounded 2-thread Tokio runtime stored outside the task-shared `Arc<EngineInner>`, eliminating runtime-drop-in-worker panics and DLL unload races.
+- **Leak-free memory model:**
+  - Synchronous JSON results (`ForgeCueJsonResult`) transfer owned `char*` buffers freed via `forgecue_json_result_free`.
+  - Asynchronous callbacks (`ForgeCueAsyncCallback`) receive **borrowed** `const char*` pointers valid for the callback duration so managed callers (`Marshal.PtrToStringUTF8` / `QString::fromUtf8`) can never leak async buffers.
+  - Event subscriptions accept `on_event`, `on_progress`, `on_resync`, and `on_drop(user_data)`, which runs strictly once after all in-flight observer callbacks drain (allowing deterministic `GCHandle.Free()` in C# and `std::shared_ptr` cleanup in C++20).
+
+- **Runtime library staging:** Windows 11 self-contained bundles co-locate `forgecue_cabi.dll` alongside `ForgeCue.exe`; Linux KDE Plasma 6 release tarballs bundle `lib/libforgecue_cabi.so` resolved via `$ORIGIN/../lib` `RUNPATH` (verified with `readelf -d` and `ldd` in release CI).
+
+## UniFFI (`crates/forgecue-ffi`, Contract `0.6.0`)
+
+- Generated deterministically via `./scripts/generate-swift-bindings.sh`, producing `bindings/swift/Sources/ForgeCueFFI/Generated/forgecue_ffi.swift` and `bindings/swift/Frameworks/ForgeCueFFI.xcframework` consumed by `bindings/swift/Package.swift` without `unsafeFlags`.
+- `FfiEngine`, `FfiSubscription`, `FfiCancelToken`, and `FfiDeviceFlowSession` bridge Rust `Arc<T>` cleanly to Swift ARC.
 
 ## Compatibility Policy
 
-- Binary FFI ABI compatibility is versioned independently via `ffi_contract_version()` (currently `0.6.0`).
-- `FfiEngine::list_providers()` exposes self-describing `FfiProviderDescriptor` records (category, `read_state_ownership`, `done_semantics`, `supports_remote_resolve`, `credential_requirement`, default/placeholder hostnames, and capability flags) so native frontends drive enrollment forms, destructive-action guardrails, and menus directly from Core without hardcoding provider lists.
-- `FfiAccount` exposes `method_slug` alongside display labels for clean frontend localization, `FfiStateSnapshot` exposes `per_account_unread`, and `FfiEngine` exposes `set_account_delivery_policy` + `reset_account_delivery_policy`.
-- Generalized Core aggregation and safety primitives (`query_groups`, `container_summaries`, `resolve_notifications`, and `set_account_delivery_policy` / `reset_account_delivery_policy`) keep every native frontend free of duplicated grouping, badge counting, or delivery-policy business logic.
-- `FfiAccountWebUrls` uses optional URL fields so non-Git sources cleanly omit inapplicable views.
-- During `0.x`, regenerated Swift bindings must always match the compiled `ForgeCueFFI.xcframework` produced from the same commit.
-
-## Extending to Other Languages
-
-Because `forgecue-ffi` uses standard UniFFI proc-macros, future frontends can generate bindings for Kotlin (Android/JVM) or C# (`uniffi-bindgen-cs` for Windows WinUI 3), or add a minimal `extern "C"` facade if needed, without altering Core.
+- Both `ffi_contract_version()` and `forgecue_cabi_contract_version()` are currently `0.6.0` and versioned independently of Rust SDK source SemVer.
+- During `0.x`, native frontend binaries and bindings must match the compiled Core library produced from the same commit.

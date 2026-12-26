@@ -1,0 +1,16 @@
+[Desktop Entry]
+Name=ForgeCue
+Name[zh_CN]=ForgeCue 通知中心
+GenericName=Developer Notification Inbox
+GenericName[zh_CN]=开发者通知收件箱
+Comment=Unified developer notifications across Git forges, trackers, alerts, and feeds
+Comment[zh_CN]=统一管理 Git 托管平台、问题追踪、告警和订阅源的开发者通知
+Exec=forgecue-gnome
+Icon=io.forgecue.Gnome
+Terminal=false
+Type=Application
+Categories=Development;GNOME;GTK;
+Keywords=GitHub;GitLab;Gitea;Linear;Sentry;Notifications;Inbox;Forge;
+StartupNotify=true
+StartupWMClass=io.forgecue.Gnome
+DBusActivatable=false

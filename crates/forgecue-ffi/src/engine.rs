@@ -311,9 +311,21 @@ impl FfiEngine {
         cli_login: Option<String>,
         cancel: Option<Arc<FfiCancelToken>>,
     ) -> Result<FfiAccount, FfiError> {
-        let identity = match identity_kind.as_deref() {
-            Some("environment") => Some(GitHubCliIdentity::Environment),
-            _ => cli_login.map(|login| GitHubCliIdentity::Account { login }),
+        let identity = match identity_kind.as_deref().map(str::trim) {
+            None | Some("") => cli_login.map(|login| GitHubCliIdentity::Account { login }),
+            Some(k) if k.eq_ignore_ascii_case("environment") => {
+                Some(GitHubCliIdentity::Environment)
+            }
+            Some(k) if k.eq_ignore_ascii_case("account") => {
+                cli_login.map(|login| GitHubCliIdentity::Account { login })
+            }
+            Some(other) => {
+                return Err(FfiError::InvalidInput {
+                    message: format!(
+                        "unknown GitHub CLI identity_kind '{other}' (expected 'account' or 'environment')"
+                    ),
+                });
+            }
         };
         let tok = cancel.as_ref().map(|c| &c.token);
         let acct = self

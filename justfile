@@ -30,6 +30,30 @@ build-core:
 build-cli:
     cargo build -p forgecue-cli --release
 
+# Build panic-free C99 ABI shared/static library (for Windows & KDE frontends)
+build-cabi:
+    cargo build -p forgecue-cabi --release
+
+# Test C99 ABI crate
+test-cabi:
+    cargo test -p forgecue-cabi
+
+# Build and test Linux GNOME frontend (requires GTK 4.14+ and Libadwaita 1.5+)
+test-gnome:
+    cargo fmt --manifest-path apps/linux-gnome/Cargo.toml -- --check
+    cargo clippy --manifest-path apps/linux-gnome/Cargo.toml --all-targets -- -D warnings
+    cargo test --manifest-path apps/linux-gnome/Cargo.toml
+
+# Build and test Linux KDE Plasma 6 frontend (requires Qt 6 + KF6 Kirigami 6)
+test-kde: build-cabi
+    cmake -S apps/linux-kde -B build-kde -G Ninja -DCMAKE_BUILD_TYPE=Release -DFORGECUE_CABI_LIB_DIR="$PWD/target/release" -DFORGECUE_CABI_INCLUDE_DIR="$PWD/crates/forgecue-cabi/include"
+    cmake --build build-kde
+    ctest --test-dir build-kde --output-on-failure
+
+# Run Windows C-ABI .NET integration tests (cross-platform .NET 8 SDK)
+test-windows-core: build-cabi
+    FORGECUE_CABI_DIR="$PWD/target/release" dotnet test apps/windows/ForgeCue.Core.Tests/ForgeCue.Core.Tests.csproj -c Release
+
 # Run Rust Core, Adapter, SDK, and CLI tests (no Xcode required)
 test-core:
     cargo test --workspace --exclude forgecue-ffi --exclude forgecue-benchmarks

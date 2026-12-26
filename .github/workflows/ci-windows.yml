@@ -1,0 +1,112 @@
+name: "CI: Windows 11 WinUI 3 & C ABI"
+
+on:
+  push:
+    branches: ["main", "feat/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-windows-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+
+jobs:
+  windows-build-and-test:
+    name: Windows 11 (${{ matrix.rid }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-arm64
+            platform: ARM64
+            rust_target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
+          - rid: win-x64
+            platform: x64
+            rust_target: x86_64-pc-windows-msvc
+            runner: windows-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-${{ matrix.rust_target }}
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Build forgecue_cabi.dll (${{ matrix.rust_target }})
+        shell: pwsh
+        run: |
+          cargo build -p forgecue-cabi --release --target ${{ matrix.rust_target }}
+          $dll = "target\${{ matrix.rust_target }}\release\forgecue_cabi.dll"
+          if (-not (Test-Path $dll)) {
+            throw "Expected native library not found at $dll"
+          }
+          $stageDir = "apps\windows\native\${{ matrix.rid }}"
+          New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+          Copy-Item -Force $dll "$stageDir\forgecue_cabi.dll"
+          Get-Item "$stageDir\forgecue_cabi.dll" | Format-List FullName, Length
+
+      - name: Run ForgeCue.Core xUnit integration tests
+        shell: pwsh
+        env:
+          FORGECUE_CABI_DIR: ${{ github.workspace }}\apps\windows\native\${{ matrix.rid }}
+        run: |
+          dotnet test apps/windows/ForgeCue.Core.Tests/ForgeCue.Core.Tests.csproj `
+            -c Release `
+            -p:Platform=${{ matrix.platform }} `
+            -r ${{ matrix.rid }} `
+            --verbosity normal
+
+      - name: Publish self-contained WinUI 3 app (${{ matrix.rid }})
+        shell: pwsh
+        env:
+          FORGECUE_CABI_DLL: ${{ github.workspace }}\apps\windows\native\${{ matrix.rid }}\forgecue_cabi.dll
+        run: |
+          $outDir = "dist\ForgeCue-${{ matrix.rid }}"
+          dotnet publish apps/windows/ForgeCue.App/ForgeCue.App.csproj `
+            -c Release `
+            -p:Platform=${{ matrix.platform }} `
+            -r ${{ matrix.rid }} `
+            -p:SelfContained=true `
+            -p:WindowsAppSDKSelfContained=true `
+            -o $outDir
+
+          Copy-Item -Force LICENSE "$outDir\LICENSE"
+          Copy-Item -Force THIRD_PARTY_NOTICES.md "$outDir\THIRD_PARTY_NOTICES.md"
+
+          foreach ($required in @("ForgeCue.exe", "forgecue_cabi.dll", "Assets\ForgeCue.ico", "Assets\ForgeCue-48.png")) {
+            $path = Join-Path $outDir $required
+            if (-not (Test-Path $path)) {
+              throw "Published bundle missing required file: $path"
+            }
+          }
+
+          $zipPath = "dist\ForgeCue-${{ matrix.rid }}.zip"
+          if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+          Compress-Archive -Path "$outDir\*" -DestinationPath $zipPath
+          Get-Item $zipPath | Format-List FullName, Length
+
+      - name: Upload Windows artifact (${{ matrix.rid }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: ForgeCue-${{ matrix.rid }}
+          path: dist/ForgeCue-${{ matrix.rid }}.zip
+          retention-days: 14

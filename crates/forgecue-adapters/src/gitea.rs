@@ -439,6 +439,9 @@ impl ForgeAdapter for GiteaAdapter {
         intent: UrlResolveIntent,
         cancel: &CancellationToken,
     ) -> Result<Url, CoreError> {
+        if cancel.is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
         if let Some(html) = &notification.subject.html_url {
             return Ok(html.clone());
         }
@@ -469,19 +472,25 @@ impl ForgeAdapter for GiteaAdapter {
                 .await;
             match resp {
                 Ok(r) if r.status().is_success() => {
-                    if let Ok(val) = read_json_bounded::<serde_json::Value>(
+                    match read_json_bounded::<serde_json::Value>(
                         r,
                         MAX_METADATA_JSON_BYTES,
                         "Gitea resource",
                         cancel,
                     )
                     .await
-                        && let Some(u) = val
-                            .get("html_url")
-                            .and_then(serde_json::Value::as_str)
-                            .and_then(parse_safe_web_url)
                     {
-                        return Ok(u);
+                        Ok(val) => {
+                            if let Some(u) = val
+                                .get("html_url")
+                                .and_then(serde_json::Value::as_str)
+                                .and_then(parse_safe_web_url)
+                            {
+                                return Ok(u);
+                            }
+                        }
+                        Err(e) if e.is_cancelled() => return Err(e),
+                        Err(_) => {}
                     }
                 }
                 Ok(r) if matches!(r.status().as_u16(), 404 | 410) && idx + 1 < targets.len() => {
@@ -490,7 +499,7 @@ impl ForgeAdapter for GiteaAdapter {
                 Ok(r) if intent == UrlResolveIntent::Copy => {
                     return Err(classify_http_error("Gitea", r.status(), r.headers(), None));
                 }
-                Err(e) if intent == UrlResolveIntent::Copy => return Err(e),
+                Err(e) if e.is_cancelled() || intent == UrlResolveIntent::Copy => return Err(e),
                 _ => break,
             }
         }
@@ -630,5 +639,97 @@ mod tests {
         );
         assert!(parse_gitea_origin("https://example.com/gitea").is_err());
         assert!(parse_gitea_origin("https://user:pass@example.com").is_err());
+    }
+
+    #[tokio::test]
+    async fn resolve_notification_url_open_propagates_cancellation() {
+        use std::time::Duration;
+
+        use forgecue_models::{AccountId, AuthMethod};
+        use secrecy::SecretString;
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/v1/repos/org/repo/issues/7"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_delay(Duration::from_secs(5))
+                    .set_body_json(serde_json::json!({
+                        "html_url": "https://codeberg.org/org/repo/issues/7"
+                    })),
+            )
+            .mount(&server)
+            .await;
+
+        let base = Url::parse(&format!("{}/api/v1/", server.uri())).expect("base");
+        let http = ForgeHttpClient::new(crate::http::RetryPolicy::default()).expect("http");
+        let adapter = GiteaAdapter::with_base_url_override(http, base.clone());
+        let account = Account {
+            id: AccountId::from_raw("gitea:test:1:pat"),
+            forge: ForgeKind::Gitea,
+            method: AuthMethod::PersonalAccessToken,
+            platform: PlatformKind::Gitea,
+            hostname: server.uri(),
+            version: None,
+            client_id: None,
+            username: None,
+            cli_identity: None,
+            user: AuthenticatedUser {
+                id: "1".to_string(),
+                login: "alice".to_string(),
+                name: None,
+                avatar_url: None,
+            },
+            scopes: Vec::new(),
+            credential_generation: 1,
+            position: 0,
+            created_at: Utc::now(),
+            last_refreshed_at: None,
+            delivery_policy: None,
+        };
+        let auth = ResolvedAuth::Token(SecretString::from("a".repeat(40)));
+        let api_url = base.join("repos/org/repo/issues/7").expect("api url");
+        let notif = Notification {
+            id: "77".to_string(),
+            account_id: account.id.clone(),
+            forge: ForgeKind::Gitea,
+            unread: true,
+            updated_at: Utc::now(),
+            reason: NotificationReason::Subscribed,
+            subject: Subject::base("Slow Gitea issue", SubjectType::Issue, Some(api_url), None),
+            repository: Repository {
+                name: "repo".to_string(),
+                full_name: "org/repo".to_string(),
+                html_url: Url::parse("https://codeberg.org/org/repo").expect("url"),
+                owner: RepositoryOwner {
+                    login: "org".to_string(),
+                    avatar_url: None,
+                    user_type: UserType::Organization,
+                },
+                kind: ContainerKind::Repository,
+            },
+            order: 0,
+            forge_metadata: None,
+        };
+
+        let cancel = CancellationToken::new();
+        let cancel_bg = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            cancel_bg.cancel();
+        });
+        let err = adapter
+            .resolve_notification_url(&account, &auth, &notif, UrlResolveIntent::Open, &cancel)
+            .await
+            .expect_err("mid-flight cancellation must not fall back to default_web_url");
+        assert!(err.is_cancelled(), "expected Cancelled, got {err:?}");
+
+        let err2 = adapter
+            .resolve_notification_url(&account, &auth, &notif, UrlResolveIntent::Open, &cancel)
+            .await
+            .expect_err("pre-cancelled token must return Cancelled");
+        assert!(err2.is_cancelled());
     }
 }

@@ -2,7 +2,37 @@
 
 All notable changes to **ForgeCue** are documented in this file.
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While in `0.x`, breaking changes to the Rust SDK or UniFFI contract are documented explicitly before `1.0.0`.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While in `0.x`, breaking changes to the Rust SDK or FFI/C ABI contracts are documented explicitly before `1.0.0`.
+
+## [0.5.0] — 2026-12-26
+
+Full multi-platform native desktop release introducing the panic-free C99 ABI (`forgecue-cabi`), first-party native desktop applications for **Windows 11 (Fluent 2 / WinUI 3)**, **Linux GNOME 48 (GTK 4 / Libadwaita 1.7)**, and **Linux KDE Plasma 6 (Qt 6 / Kirigami 6 / Breeze)** alongside macOS, pre-release adversarial audit hardening across all layers, and full multi-platform release packaging.
+
+### Added
+
+- **Panic-Free C99 ABI (`crates/forgecue-cabi`, Contract `0.6.0`)**:
+  - Added a dedicated `cdylib`/`staticlib` C99 ABI (`crates/forgecue-cabi/include/forgecue_cabi.h`, 64 exported symbols) wrapping the public `forgecue` Rust SDK with 100% parity with `forgecue-ffi` `0.6.0` plus `forgecue_engine_add_account_public` for unauthenticated feeds and public ntfy topics (see [ADR-0011](docs/adr/0011-c-abi-for-windows-and-kde.md)).
+  - Enforced `#![deny(clippy::panic)]`, `#![deny(clippy::undocumented_unsafe_blocks)]`, and `std::panic::catch_unwind` at every `extern "C"` boundary; owned private 2-thread Tokio runtime per `ForgeCueEngine*`; borrowed UTF-8 JSON buffers for async callbacks; deterministic `on_drop(user_data)` subscription finalizer; and opaque `ForgeCueDeviceFlowSession*` handles keeping confidential OAuth `device_code` secrets strictly inside Rust.
+- **Native Windows 11 Fluent 2 / WinUI 3 Client (`apps/windows/`)**:
+  - Built a first-party .NET 8 C# + WinUI 3 (Windows App SDK 1.8) client for both **`win-x64`** and **`win-arm64`**, consuming `forgecue_cabi.dll` via `[LibraryImport]` / `[UnmanagedCallersOnly]` (`ForgeCue.Core`) with xUnit integration tests (`ForgeCue.Core.Tests`).
+  - Crafted an Outlook-style dual-sheet inbox shell on `MicaBackdrop` with a unified Reading Document detail pane, 15 custom Fluent vector `PathIcon` provider glyphs, a 4-card visual theme selector, CommunityToolkit `SettingsCard` / `SettingsExpander` preferences, a `Win+N`-style `DesktopAcrylicBackdrop` system tray flyout, native Windows Toast notifications, power/network lifecycle listeners, and full `en-US` + `zh-CN` localization.
+- **Native Linux GNOME 48 GTK 4 / Libadwaita 1.7 Client (`apps/linux-gnome/`)**:
+  - Built a standalone Rust GTK 4.14 + Libadwaita 1.7 desktop application (`io.forgecue.Gnome`) linking directly against the public `forgecue` Rust SDK in-process with zero FFI boundary and `#![forbid(unsafe_code)]`.
+  - Delivered an adaptive three-pane `AdwOverlaySplitView` + `AdwNavigationSplitView` layout with a hierarchical Accounts tree in the sidebar, an open editorial unboxed notification reader, 15 symbolic provider SVGs, a 3-card visual style picker, native `GNotification` / `GNetworkMonitor` / D-Bus sleep-wake integration, validated desktop/AppStream metadata, and `en` + `zh-CN` localization.
+- **Native Linux KDE Plasma 6 Qt 6 / Kirigami 6 / Breeze Client (`apps/linux-kde/`)**:
+  - Built a native C++20 + Qt 6.6 + QML + Kirigami 6 + Kirigami Addons + Breeze desktop application (`org.forgecue.kde`) consuming `libforgecue_cabi.so` through `CoreBridge`, reactive `QAbstractListModel`s, and CTest integration tests.
+  - Delivered a resizable `SplitView` workspace, a unified `View`-backed detail reader, a Dolphin-style `StatusBar` with zebra-striped compact multi-select notification rows, 15 monochrome Breeze provider SVGs, a Plasma 6 visual `ThemePreviewPicker`, `KStatusNotifierItem` tray + `KNotification` desktop alerts, `Settings.ConfigurationView` + `FormCard` preferences, and `en` + `zh-CN` localization.
+- **Multi-Platform Release Pipeline & CI Hardening (`.github/workflows/release.yml`, `security.yml`, `deny.toml`)**:
+  - Expanded GitHub Releases to publish native desktop builds for **macOS Universal** (`.dmg` + `.app.zip`, unchanged names for `homebrew-forgecue`), **Windows 11** (`ForgeCue-<ver>-windows-x64.zip` + `ForgeCue-<ver>-windows-arm64.zip`), **Linux GNOME 48** (`forgecue-gnome-<ver>-linux-x86_64.tar.gz`), and **Linux KDE Plasma 6** (`forgecue-kde-<ver>-linux-x86_64.tar.gz`).
+  - Expanded standalone CLI release binaries from 4 to **6 targets**, adding **`aarch64-unknown-linux-gnu`** and **`aarch64-pc-windows-msvc`** alongside macOS (`aarch64`, `x86_64`), Linux (`x86_64`), and Windows (`x86_64`).
+  - Added dual Cargo dependency inventories (`cargo-metadata-sbom.json` + `cargo-metadata-gnome-sbom.json`), `SHA256SUMS.txt`, GitHub build provenance attestation, optional `HOMEBREW_TAP_TOKEN`-gated Homebrew Tap dispatch, `cargo audit --file apps/linux-gnome/Cargo.lock`, and ARM64 target checks in `deny.toml`.
+
+### Fixed & Hardened
+
+- **Pre-Release Adversarial Audit Fixes (Core, C-ABI, GNOME, KDE, Windows 11)**:
+  - Hardened `forgecue-cabi` pointer/UTF-8 validation, panic containment, loopback-only test override boundaries, and subscription teardown draining across concurrent shutdowns.
+  - Aligned capability-gated `DoneSemantics` and destructive remote-delete confirmation guardrails across GNOME, KDE, and Windows 11 views to match Rust Core invariants.
+  - Hardened Linux KDE relocatable tarball staging with verified `$ORIGIN/../lib` `RUNPATH` and `ldd` resolution against bundled `lib/libforgecue_cabi.so`, validated desktop and AppStream metainfo files for both GNOME and KDE, and verified required native DLL/asset presence in Windows 11 self-contained publish bundles.
 
 ## [0.4.2] — 2026-12-25
 

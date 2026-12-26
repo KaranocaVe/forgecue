@@ -1,0 +1,1348 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls as QQC2
+import org.kde.kirigami as Kirigami
+import org.kde.kirigamiaddons.components as Components
+import "components" as Ui
+
+Rectangle {
+    id: detailPage
+
+    property real headerBarHeight: 44
+    property bool isWideLayout: true
+
+    signal backRequested()
+    signal deleteMessageRequested(string accountId, string notificationId, string title)
+
+    readonly property var item: Core.selectedNotification || ({})
+    readonly property bool hasSelection: item && (item.compositeKey || "").length > 0
+    readonly property string doneSemantics: item.doneSemantics || "none"
+    readonly property bool hasDoneAction: doneSemantics === "archive_inbox"
+        || doneSemantics === "mark_done"
+        || doneSemantics === "local_dismiss"
+        || doneSemantics === "delete_remote"
+    readonly property int checksPending: Math.max(
+        0,
+        (item.checksTotal || 0) - (item.checksPassed || 0) - (item.checksFailed || 0)
+    )
+
+    readonly property color subtleRuleColor: Kirigami.ColorUtils.linearInterpolation(
+        Kirigami.Theme.backgroundColor,
+        Kirigami.Theme.textColor,
+        ThemeCtrl.isDark ? 0.14 : 0.11
+    )
+
+    QQC2.Label {
+        id: smallProbe
+        visible: false
+        font: Kirigami.Theme.smallFont
+    }
+
+    // Unified Merkuro Mail / Marknote Breeze View Document Surface (NO gray card soup!)
+    Kirigami.Theme.colorSet: Kirigami.Theme.View
+    Kirigami.Theme.inherit: false
+    color: Kirigami.Theme.backgroundColor
+
+    function stateColor(state) {
+        switch (state) {
+        case "merged":
+        case "completed":
+        case "resolved":
+        case "success":
+            return Kirigami.Theme.positiveTextColor
+        case "failure":
+        case "action_required":
+        case "cancelled":
+        case "timed_out":
+            return Kirigami.Theme.negativeTextColor
+        case "open":
+        case "reopened":
+            return Kirigami.Theme.linkColor
+        case "draft":
+        case "pending":
+        case "in_progress":
+            return Kirigami.Theme.neutralTextColor
+        default:
+            return Kirigami.Theme.disabledTextColor
+        }
+    }
+
+    function stateIcon(state) {
+        switch (state) {
+        case "merged":
+        case "completed":
+        case "resolved":
+        case "success":
+            return "checkmark-symbolic"
+        case "failure":
+        case "action_required":
+        case "cancelled":
+        case "timed_out":
+            return "window-close-symbolic"
+        case "draft":
+        case "pending":
+        case "in_progress":
+            return "chronometer"
+        default:
+            return ""
+        }
+    }
+
+    function stateLabel(state) {
+        switch (state) {
+        case "open":
+        case "reopened": return I18n.strings.stateOpen
+        case "merged": return I18n.strings.stateMerged
+        case "closed": return I18n.strings.stateClosed
+        case "completed": return I18n.strings.stateCompleted
+        case "resolved": return I18n.strings.stateResolved
+        case "success": return I18n.strings.stateSuccess
+        case "failure": return I18n.strings.stateFailure
+        case "draft": return I18n.strings.stateDraft
+        case "pending":
+        case "in_progress": return I18n.strings.statePending
+        default: {
+            if (!state) return ""
+            const clean = state.replace(/_/g, " ")
+            return clean.charAt(0).toUpperCase() + clean.slice(1)
+        }
+        }
+    }
+
+    function reviewerColor(state) {
+        switch (state) {
+        case "approved": return Kirigami.Theme.positiveTextColor
+        case "changes_requested": return Kirigami.Theme.negativeTextColor
+        case "commented": return Kirigami.Theme.linkColor
+        case "dismissed": return Kirigami.Theme.disabledTextColor
+        default: return Kirigami.Theme.neutralTextColor
+        }
+    }
+
+    function reviewerIcon(state) {
+        switch (state) {
+        case "approved": return "checkmark-symbolic"
+        case "changes_requested": return "window-close-symbolic"
+        case "commented": return "dialog-messages"
+        case "dismissed": return "dialog-cancel"
+        default: return "chronometer"
+        }
+    }
+
+    function reviewerLabel(state) {
+        switch (state) {
+        case "approved": return I18n.strings.reviewerApproved
+        case "changes_requested": return I18n.strings.reviewerChangesRequested
+        case "commented": return I18n.strings.reviewerCommented
+        case "dismissed": return I18n.strings.reviewerDismissed
+        default: return I18n.strings.reviewerPending
+        }
+    }
+
+    function reasonText(reason) {
+        switch (reason) {
+        case "review_requested": return I18n.strings.reasonReviewRequested
+        case "approval_requested": return I18n.strings.reasonApprovalRequested
+        case "mention": return I18n.strings.reasonMention
+        case "team_mention": return I18n.strings.reasonTeamMention
+        case "assign": return I18n.strings.reasonAssign
+        case "ci_activity": return I18n.strings.reasonCiActivity
+        case "alert": return I18n.strings.reasonAlert
+        case "security_alert": return I18n.strings.reasonSecurityAlert
+        case "broadcast": return I18n.strings.reasonBroadcast
+        case "comment": return I18n.strings.reasonComment
+        case "subscribed": return I18n.strings.reasonSubscribed
+        default: {
+            if (!reason) return "—"
+            const clean = reason.replace(/_/g, " ")
+            return clean.charAt(0).toUpperCase() + clean.slice(1)
+        }
+        }
+    }
+
+    function doneSemanticsDescription(sem) {
+        switch (sem) {
+        case "archive_inbox": return I18n.strings.doneSemArchive
+        case "mark_done": return I18n.strings.doneSemMarkDone
+        case "local_dismiss": return I18n.strings.doneSemLocalDismiss
+        case "delete_remote": return I18n.strings.doneSemDeleteRemote
+        default: return I18n.strings.doneSemNone
+        }
+    }
+
+    function reactionIcon(content) {
+        switch (content) {
+        case "thumbs_up": return "go-up"
+        case "thumbs_down": return "go-down"
+        case "hooray": return "draw-star"
+        case "heart": return "favorite"
+        case "rocket": return "run-build"
+        case "eyes": return "view-visible"
+        case "laugh": return "face-smile"
+        default: return "favorite"
+        }
+    }
+
+    function reactionText(content, count) {
+        switch (content) {
+        case "thumbs_up": return "+1 · " + count
+        case "thumbs_down": return "-1 · " + count
+        default: return String(count)
+        }
+    }
+
+    // Reusable subtle horizontal dot separator in inline metadata strips
+    component MetaDot: QQC2.Label {
+        text: "·"
+        font: Kirigami.Theme.smallFont
+        color: Kirigami.Theme.disabledTextColor
+        opacity: 0.72
+    }
+
+    // Reusable inset document section divider
+    component SectionDivider: Kirigami.Separator {
+        Layout.fillWidth: true
+        Layout.leftMargin: 24
+        Layout.rightMargin: 24
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        // ---- Unified 44px Kirigami.Theme.Header Band ----
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: detailPage.headerBarHeight
+            Kirigami.Theme.colorSet: Kirigami.Theme.Header
+            Kirigami.Theme.inherit: false
+            color: Kirigami.Theme.backgroundColor
+
+            RowLayout {
+                id: detailHeaderRow
+                anchors {
+                    fill: parent
+                    leftMargin: detailPage.isWideLayout ? 20 : Kirigami.Units.smallSpacing
+                    rightMargin: Kirigami.Units.smallSpacing
+                }
+                spacing: Kirigami.Units.smallSpacing
+
+                QQC2.ToolButton {
+                    visible: !detailPage.isWideLayout
+                    icon.name: "go-previous"
+                    display: QQC2.AbstractButton.IconOnly
+                    onClicked: detailPage.backRequested()
+                }
+
+                Kirigami.Heading {
+                    Layout.fillWidth: false
+                    Layout.maximumWidth: Math.max(96, detailHeaderRow.width - 370)
+                    level: 4
+                    type: Kirigami.Heading.Secondary
+                    elide: Text.ElideMiddle
+                    textFormat: Text.PlainText
+                    text: {
+                        if (!detailPage.hasSelection) return I18n.strings.detailEmptyTitle
+                        const rawRepo = detailPage.item.repoFullName || ""
+                        const repo = rawRepo.replace(/^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\//, "")
+                        const id = detailPage.item.identifier || ""
+                        if (repo.length > 0 && id.length > 0) return repo + " · " + id
+                        return repo || id || detailPage.item.title || ""
+                    }
+                }
+
+                Kirigami.ActionToolBar {
+                    id: detailToolBar
+                    Layout.fillWidth: true
+                    alignment: Qt.AlignRight
+                    display: QQC2.Button.TextBesideIcon
+
+                    actions: [
+                        Kirigami.Action {
+                            visible: detailPage.hasSelection && Boolean(detailPage.item.unread)
+                            text: I18n.strings.markRead
+                            icon.name: "mail-mark-read"
+                            displayHint: Kirigami.DisplayHint.KeepVisible
+                            onTriggered: Core.markAsRead(detailPage.item.accountId, detailPage.item.id)
+                        },
+                        Kirigami.Action {
+                            visible: detailPage.hasSelection && detailPage.hasDoneAction
+                            text: detailPage.doneSemantics === "delete_remote"
+                                ? (I18n.strings.deleteMessage + "…")
+                                : (detailPage.doneSemantics === "local_dismiss" ? I18n.strings.dismiss : I18n.strings.markDone)
+                            icon.name: detailPage.doneSemantics === "delete_remote"
+                                ? "edit-delete"
+                                : (detailPage.doneSemantics === "local_dismiss" ? "archive-insert-symbolic" : "dialog-ok-apply")
+                            displayHint: Kirigami.DisplayHint.KeepVisible
+                            onTriggered: {
+                                if (detailPage.doneSemantics === "delete_remote") {
+                                    detailPage.deleteMessageRequested(detailPage.item.accountId, detailPage.item.id, detailPage.item.title)
+                                } else {
+                                    Core.markAsDone(detailPage.item.accountId, detailPage.item.id)
+                                }
+                            }
+                        },
+                        Kirigami.Action {
+                            visible: detailPage.hasSelection && Boolean(detailPage.item.canResolve)
+                            text: I18n.strings.resolve
+                            icon.name: "task-complete"
+                            displayHint: Kirigami.DisplayHint.KeepVisible
+                            onTriggered: Core.resolveNotification(detailPage.item.accountId, detailPage.item.id)
+                        },
+                        Kirigami.Action {
+                            visible: detailPage.hasSelection
+                            text: I18n.strings.openInBrowser
+                            icon.name: "external-link-symbolic"
+                            displayHint: Kirigami.DisplayHint.KeepVisible
+                            onTriggered: Core.openNotification(detailPage.item.accountId, detailPage.item.id)
+                        },
+                        Kirigami.Action {
+                            visible: detailPage.hasSelection
+                            text: I18n.strings.copyLink
+                            icon.name: "edit-copy"
+                            displayHint: Kirigami.DisplayHint.AlwaysHide
+                            onTriggered: Core.copyNotificationLink(detailPage.item.accountId, detailPage.item.id)
+                        },
+                        Kirigami.Action {
+                            visible: detailPage.hasSelection && Boolean(detailPage.item.canUnsubscribe)
+                            text: I18n.strings.unsubscribe
+                            icon.name: "notifications-disabled"
+                            displayHint: Kirigami.DisplayHint.AlwaysHide
+                            onTriggered: Core.unsubscribeNotification(detailPage.item.accountId, detailPage.item.id)
+                        }
+                    ]
+                }
+            }
+        }
+
+        Kirigami.Separator { Layout.fillWidth: true }
+
+        // ---- Unified Edge-to-Edge Breeze View Document Canvas ----
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+
+            Kirigami.PlaceholderMessage {
+                anchors.centerIn: parent
+                width: parent.width - Kirigami.Units.largeSpacing * 4
+                visible: !detailPage.hasSelection
+                icon.name: "mail-read"
+                text: I18n.strings.detailEmptyTitle
+                explanation: I18n.strings.detailEmptyDesc
+            }
+
+            QQC2.ScrollView {
+                id: detailScroll
+                anchors.fill: parent
+                visible: detailPage.hasSelection
+                background: Item {}
+                contentWidth: availableWidth
+                QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
+                QQC2.ScrollBar.vertical.policy: QQC2.ScrollBar.AsNeeded
+
+                ColumnLayout {
+                    width: detailScroll.availableWidth
+                    spacing: 0
+
+                    // ==== 1. Document Header Band: Title FIRST, Quiet Inline Metadata Underneath ====
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 24
+                        Layout.rightMargin: 24
+                        Layout.topMargin: 20
+                        Layout.bottomMargin: 16
+                        spacing: 10
+
+                        // Title FIRST (Merkuro Mail / KMail / Marknote hierarchy)
+                        Kirigami.Heading {
+                            Layout.fillWidth: true
+                            text: detailPage.item.title || ""
+                            textFormat: Text.PlainText
+                            level: 2
+                            type: Kirigami.Heading.Primary
+                            font.weight: Font.Bold
+                            wrapMode: Text.Wrap
+                            lineHeight: 1.22
+                        }
+
+                        // Single Quiet Inline Metadata Strip (ZERO boxed pills!)
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            // Bundled Monochrome Provider SVG + Platform
+                            Row {
+                                visible: (detailPage.item.accountPlatform || detailPage.item.forge || "").length > 0
+                                spacing: 5
+
+                                Ui.ProviderIcon {
+                                    forge: detailPage.item.forge || ""
+                                    size: 14
+                                    color: Kirigami.Theme.disabledTextColor
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+
+                                QQC2.Label {
+                                    text: detailPage.item.accountPlatform || detailPage.item.forge || ""
+                                    textFormat: Text.PlainText
+                                    font: Kirigami.Theme.smallFont
+                                    color: Kirigami.Theme.disabledTextColor
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                            }
+
+                            MetaDot {
+                                visible: (detailPage.item.accountPlatform || detailPage.item.forge || "").length > 0
+                                    && (detailPage.item.identifier || "").length > 0
+                            }
+
+                            // Monospace Identifier
+                            QQC2.Label {
+                                visible: (detailPage.item.identifier || "").length > 0
+                                text: detailPage.item.identifier || ""
+                                textFormat: Text.PlainText
+                                font.family: Kirigami.Theme.fixedWidthFont.family
+                                font.pointSize: smallProbe.font.pointSize
+                                color: Kirigami.Theme.disabledTextColor
+                            }
+
+                            MetaDot {
+                                visible: (detailPage.item.state || "").length > 0
+                            }
+
+                            // Semantic State Indicator (dot or 13px icon + colored semibold text, NO box!)
+                            Row {
+                                visible: (detailPage.item.state || "").length > 0
+                                spacing: 5
+
+                                Rectangle {
+                                    visible: detailPage.stateIcon(detailPage.item.state || "").length === 0
+                                    width: 7
+                                    height: 7
+                                    radius: 3.5
+                                    color: detailPage.stateColor(detailPage.item.state || "")
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+
+                                Kirigami.Icon {
+                                    visible: detailPage.stateIcon(detailPage.item.state || "").length > 0
+                                    source: detailPage.stateIcon(detailPage.item.state || "")
+                                    implicitWidth: 13
+                                    implicitHeight: 13
+                                    isMask: true
+                                    color: detailPage.stateColor(detailPage.item.state || "")
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+
+                                QQC2.Label {
+                                    text: detailPage.stateLabel(detailPage.item.state || "")
+                                    textFormat: Text.PlainText
+                                    font.family: smallProbe.font.family
+                                    font.pointSize: smallProbe.font.pointSize
+                                    font.weight: Font.DemiBold
+                                    color: detailPage.stateColor(detailPage.item.state || "")
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                            }
+
+                            MetaDot {
+                                visible: detailPage.item.urgency === "urgent" || detailPage.item.urgency === "high"
+                            }
+
+                            // Priority indicator (plain icon + colored text, NO box!)
+                            Row {
+                                visible: detailPage.item.urgency === "urgent" || detailPage.item.urgency === "high"
+                                spacing: 4
+
+                                Kirigami.Icon {
+                                    source: detailPage.item.urgency === "urgent" ? "error-symbolic" : "security-medium"
+                                    implicitWidth: 13
+                                    implicitHeight: 13
+                                    isMask: true
+                                    color: detailPage.item.urgency === "urgent"
+                                        ? Kirigami.Theme.negativeTextColor
+                                        : Kirigami.Theme.neutralTextColor
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+
+                                QQC2.Label {
+                                    text: detailPage.item.urgency === "urgent"
+                                        ? I18n.strings.urgent
+                                        : I18n.strings.highPriority
+                                    font.family: smallProbe.font.family
+                                    font.pointSize: smallProbe.font.pointSize
+                                    font.weight: detailPage.item.urgency === "urgent" ? Font.DemiBold : Font.Medium
+                                    color: detailPage.item.urgency === "urgent"
+                                        ? Kirigami.Theme.negativeTextColor
+                                        : Kirigami.Theme.neutralTextColor
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                            }
+
+                            MetaDot {
+                                visible: Boolean(detailPage.item.isStacked) && (detailPage.item.stackDepth || 0) > 1
+                            }
+
+                            // Stack Indicator (plain icon + text, NO box!)
+                            Row {
+                                visible: Boolean(detailPage.item.isStacked) && (detailPage.item.stackDepth || 0) > 1
+                                spacing: 4
+
+                                Kirigami.Icon {
+                                    source: "vcs-branch"
+                                    implicitWidth: 13
+                                    implicitHeight: 13
+                                    isMask: true
+                                    color: Kirigami.Theme.disabledTextColor
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+
+                                QQC2.Label {
+                                    text: I18n.strings.stackLabel + " " + (detailPage.item.stackPosition || 1) + " / " + (detailPage.item.stackDepth || 1)
+                                    textFormat: Text.PlainText
+                                    font: Kirigami.Theme.smallFont
+                                    color: Kirigami.Theme.disabledTextColor
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                            }
+                        }
+
+                        // Author & Context Strip (baseline-aligned)
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 2
+                            spacing: 10
+
+                            Components.Avatar {
+                                name: detailPage.item.actorName || detailPage.item.actorLogin || detailPage.item.repoOwnerLogin || "F"
+                                source: detailPage.item.actorAvatarUrl || detailPage.item.repoOwnerAvatarUrl || ""
+                                implicitWidth: 26
+                                implicitHeight: 26
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+
+                            QQC2.Label {
+                                text: (detailPage.item.actorName
+                                    || (detailPage.item.actorLogin ? "@" + detailPage.item.actorLogin : (detailPage.item.repoOwnerLogin || detailPage.item.forge)))
+                                    || ""
+                                textFormat: Text.PlainText
+                                font.weight: Font.DemiBold
+                                color: Kirigami.Theme.textColor
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+
+                            QQC2.Label {
+                                visible: Boolean(detailPage.item.actorName && detailPage.item.actorLogin)
+                                text: "@" + (detailPage.item.actorLogin || "")
+                                textFormat: Text.PlainText
+                                font: Kirigami.Theme.smallFont
+                                color: Kirigami.Theme.disabledTextColor
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+
+                            QQC2.Label {
+                                visible: Boolean(detailPage.item.actorIsBot)
+                                text: "· " + I18n.strings.botLabel
+                                textFormat: Text.PlainText
+                                font: Kirigami.Theme.smallFont
+                                color: Kirigami.Theme.disabledTextColor
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+
+                            QQC2.Label {
+                                visible: (detailPage.item.relativeTime || "").length > 0
+                                text: "· " + (detailPage.item.relativeTime || "")
+                                textFormat: Text.PlainText
+                                font: Kirigami.Theme.smallFont
+                                color: Kirigami.Theme.disabledTextColor
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+
+                            RowLayout {
+                                visible: (detailPage.item.commentCount || 0) > 0
+                                spacing: 4
+                                Layout.alignment: Qt.AlignVCenter
+
+                                QQC2.Label {
+                                    text: "·"
+                                    font: Kirigami.Theme.smallFont
+                                    color: Kirigami.Theme.disabledTextColor
+                                }
+
+                                Kirigami.Icon {
+                                    source: "dialog-messages"
+                                    implicitWidth: 13
+                                    implicitHeight: 13
+                                    isMask: true
+                                    color: Kirigami.Theme.disabledTextColor
+                                }
+
+                                QQC2.Label {
+                                    text: (detailPage.item.commentCount || 0) + " " + I18n.strings.commentsLabel
+                                    textFormat: Text.PlainText
+                                    font: Kirigami.Theme.smallFont
+                                    color: Kirigami.Theme.disabledTextColor
+                                }
+                            }
+
+                            QQC2.Label {
+                                visible: (detailPage.item.linkedIssuesCount || 0) > 0
+                                text: "· " + (detailPage.item.linkedIssuesCount || 0) + " " + I18n.strings.linkedIssuesCount
+                                textFormat: Text.PlainText
+                                font: Kirigami.Theme.smallFont
+                                color: Kirigami.Theme.disabledTextColor
+                                elide: Text.ElideRight
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+
+                            Item { Layout.fillWidth: true }
+                        }
+                    }
+
+                    // ==== 2. Optional Excerpt / Prose Body directly on View Canvas ====
+                    SectionDivider {
+                        visible: (detailPage.item.excerpt || "").length > 0
+                    }
+
+                    Kirigami.SelectableLabel {
+                        visible: (detailPage.item.excerpt || "").length > 0
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 24
+                        Layout.rightMargin: 24
+                        Layout.topMargin: 14
+                        Layout.bottomMargin: 14
+                        text: detailPage.item.excerpt || ""
+                        wrapMode: Text.WordWrap
+                        textFormat: Text.PlainText
+                        color: Kirigami.Theme.textColor
+                    }
+
+                    // ==== 3. CI Checks & Build Status (ZERO red pill boxes!) ====
+                    SectionDivider {
+                        visible: (detailPage.item.checksTotal || 0) > 0 || (detailPage.item.checksStatus || "").length > 0
+                    }
+
+                    ColumnLayout {
+                        visible: (detailPage.item.checksTotal || 0) > 0 || (detailPage.item.checksStatus || "").length > 0
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 24
+                        Layout.rightMargin: 24
+                        Layout.topMargin: 14
+                        Layout.bottomMargin: 14
+                        spacing: 10
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Kirigami.Icon {
+                                source: "run-build"
+                                implicitWidth: 15
+                                implicitHeight: 15
+                                isMask: true
+                                color: Kirigami.Theme.disabledTextColor
+                            }
+
+                            Kirigami.Heading {
+                                text: I18n.strings.ciChecks
+                                level: 4
+                                font.weight: Font.DemiBold
+                                Layout.fillWidth: true
+                            }
+
+                            // Plain semantic text summary (NO rectangular red box!)
+                            RowLayout {
+                                spacing: 4
+
+                                Kirigami.Icon {
+                                    source: detailPage.item.checksStatus === "failure"
+                                        ? "window-close-symbolic"
+                                        : (detailPage.item.checksStatus === "success" ? "checkmark-symbolic" : "chronometer")
+                                    implicitWidth: 14
+                                    implicitHeight: 14
+                                    isMask: true
+                                    color: detailPage.item.checksStatus === "failure"
+                                        ? Kirigami.Theme.negativeTextColor
+                                        : (detailPage.item.checksStatus === "success"
+                                            ? Kirigami.Theme.positiveTextColor
+                                            : Kirigami.Theme.neutralTextColor)
+                                }
+
+                                QQC2.Label {
+                                    font.family: smallProbe.font.family
+                                    font.pointSize: smallProbe.font.pointSize
+                                    font.weight: Font.DemiBold
+                                    color: detailPage.item.checksStatus === "failure"
+                                        ? Kirigami.Theme.negativeTextColor
+                                        : (detailPage.item.checksStatus === "success"
+                                            ? Kirigami.Theme.positiveTextColor
+                                            : Kirigami.Theme.neutralTextColor)
+                                    text: {
+                                        const total = detailPage.item.checksTotal || 0
+                                        const passed = detailPage.item.checksPassed || 0
+                                        const failed = detailPage.item.checksFailed || 0
+                                        if (total > 0 && failed === 0 && detailPage.checksPending === 0) {
+                                            return passed + " / " + total + " " + I18n.strings.passed
+                                        }
+                                        if (total > 0 && failed > 0) {
+                                            return passed + " / " + total + " " + I18n.strings.passed + " · " + failed + " " + I18n.strings.failed
+                                        }
+                                        if (total > 0) {
+                                            return passed + " / " + total + " " + I18n.strings.passed
+                                        }
+                                        return detailPage.stateLabel(detailPage.item.checksStatus || "pending")
+                                    }
+                                }
+                            }
+                        }
+
+                        // Flat 6px Breeze check progress bar
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 6
+                            radius: 3
+                            color: Qt.alpha(Kirigami.Theme.textColor, 0.10)
+                            clip: true
+
+                            Row {
+                                anchors.fill: parent
+                                readonly property int totalChecks: Math.max(1, detailPage.item.checksTotal || 1)
+
+                                Rectangle {
+                                    width: Math.round(parent.width * ((detailPage.item.checksPassed || 0) / parent.totalChecks))
+                                    height: parent.height
+                                    color: Kirigami.Theme.positiveTextColor
+                                }
+
+                                Rectangle {
+                                    width: Math.round(parent.width * ((detailPage.item.checksFailed || 0) / parent.totalChecks))
+                                    height: parent.height
+                                    color: Kirigami.Theme.negativeTextColor
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Kirigami.Units.largeSpacing
+
+                            RowLayout {
+                                spacing: 4
+                                Kirigami.Icon {
+                                    source: "checkmark-symbolic"
+                                    implicitWidth: 13
+                                    implicitHeight: 13
+                                    isMask: true
+                                    color: Kirigami.Theme.positiveTextColor
+                                }
+                                QQC2.Label {
+                                    text: (detailPage.item.checksPassed || 0) + " " + I18n.strings.passed
+                                    font: Kirigami.Theme.smallFont
+                                    color: Kirigami.Theme.textColor
+                                }
+                            }
+
+                            RowLayout {
+                                visible: (detailPage.item.checksFailed || 0) > 0
+                                spacing: 4
+                                Kirigami.Icon {
+                                    source: "window-close-symbolic"
+                                    implicitWidth: 13
+                                    implicitHeight: 13
+                                    isMask: true
+                                    color: Kirigami.Theme.negativeTextColor
+                                }
+                                QQC2.Label {
+                                    text: (detailPage.item.checksFailed || 0) + " " + I18n.strings.failed
+                                    font.family: smallProbe.font.family
+                                    font.pointSize: smallProbe.font.pointSize
+                                    font.weight: Font.DemiBold
+                                    color: Kirigami.Theme.negativeTextColor
+                                }
+                            }
+
+                            RowLayout {
+                                visible: detailPage.checksPending > 0
+                                spacing: 4
+                                Kirigami.Icon {
+                                    source: "chronometer"
+                                    implicitWidth: 13
+                                    implicitHeight: 13
+                                    isMask: true
+                                    color: Kirigami.Theme.neutralTextColor
+                                }
+                                QQC2.Label {
+                                    text: detailPage.checksPending + " " + I18n.strings.pending
+                                    font: Kirigami.Theme.smallFont
+                                    color: Kirigami.Theme.disabledTextColor
+                                }
+                            }
+
+                            Item { Layout.fillWidth: true }
+
+                            QQC2.Label {
+                                text: (detailPage.item.checksTotal || 0) + " " + I18n.strings.checksTotal
+                                font: Kirigami.Theme.smallFont
+                                color: Kirigami.Theme.disabledTextColor
+                            }
+                        }
+                    }
+
+                    // ==== 4. Reviewers & Review Threads (ZERO pastel boxes — semantic 14px Breeze icons + text!) ====
+                    SectionDivider {
+                        visible: Boolean((detailPage.item.reviewers && detailPage.item.reviewers.length > 0)
+                            || (detailPage.item.reviewDecision || "").length > 0)
+                    }
+
+                    ColumnLayout {
+                        visible: Boolean((detailPage.item.reviewers && detailPage.item.reviewers.length > 0)
+                            || (detailPage.item.reviewDecision || "").length > 0)
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 24
+                        Layout.rightMargin: 24
+                        Layout.topMargin: 14
+                        Layout.bottomMargin: 14
+                        spacing: 8
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Kirigami.Icon {
+                                source: "vcs-merge-request"
+                                implicitWidth: 15
+                                implicitHeight: 15
+                                isMask: true
+                                color: Kirigami.Theme.disabledTextColor
+                            }
+
+                            Kirigami.Heading {
+                                text: I18n.strings.reviewers
+                                level: 4
+                                font.weight: Font.DemiBold
+                                Layout.fillWidth: true
+                            }
+
+                            RowLayout {
+                                visible: (detailPage.item.reviewDecision || "").length > 0
+                                spacing: 5
+
+                                Kirigami.Icon {
+                                    source: detailPage.reviewerIcon(detailPage.item.reviewDecision || "")
+                                    implicitWidth: 14
+                                    implicitHeight: 14
+                                    isMask: true
+                                    color: detailPage.reviewerColor(detailPage.item.reviewDecision || "")
+                                }
+
+                                QQC2.Label {
+                                    text: detailPage.reviewerLabel(detailPage.item.reviewDecision || "")
+                                    font.family: smallProbe.font.family
+                                    font.pointSize: smallProbe.font.pointSize
+                                    font.weight: Font.DemiBold
+                                    color: detailPage.reviewerColor(detailPage.item.reviewDecision || "")
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+
+                            Repeater {
+                                model: detailPage.item.reviewers || []
+
+                                delegate: ColumnLayout {
+                                    required property var modelData
+                                    required property int index
+                                    readonly property bool hasUnresolved: (modelData.totalThreads || 0) > (modelData.resolvedThreads || 0)
+                                    readonly property string revState: modelData.state || "pending"
+
+                                    Layout.fillWidth: true
+                                    spacing: 0
+
+                                    Rectangle {
+                                        visible: index > 0
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: 1
+                                        color: detailPage.subtleRuleColor
+                                        opacity: 0.65
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Layout.topMargin: 6
+                                        Layout.bottomMargin: 6
+                                        spacing: 12
+
+                                        Components.Avatar {
+                                            name: modelData.user || "?"
+                                            implicitWidth: 22
+                                            implicitHeight: 22
+                                        }
+
+                                        QQC2.Label {
+                                            Layout.fillWidth: true
+                                            text: "@" + (modelData.user || "")
+                                            textFormat: Text.PlainText
+                                            font.weight: Font.Medium
+                                            color: Kirigami.Theme.textColor
+                                        }
+
+                                        // Quiet inline thread counter (NO box!)
+                                        RowLayout {
+                                            visible: (modelData.totalThreads || 0) > 0
+                                            spacing: 4
+
+                                            Kirigami.Icon {
+                                                source: "dialog-messages"
+                                                implicitWidth: 13
+                                                implicitHeight: 13
+                                                isMask: true
+                                                color: hasUnresolved ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.disabledTextColor
+                                            }
+
+                                            QQC2.Label {
+                                                text: (modelData.resolvedThreads || 0) + "/" + (modelData.totalThreads || 0) + " " + I18n.strings.threads
+                                                font: Kirigami.Theme.smallFont
+                                                color: hasUnresolved ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.disabledTextColor
+                                            }
+                                        }
+
+                                        // Semantic 14px Breeze icon + colored review verdict (NO pastel box!)
+                                        RowLayout {
+                                            Layout.minimumWidth: 128
+                                            spacing: 5
+
+                                            Item { Layout.fillWidth: true }
+
+                                            Kirigami.Icon {
+                                                source: detailPage.reviewerIcon(revState)
+                                                implicitWidth: 14
+                                                implicitHeight: 14
+                                                isMask: true
+                                                color: detailPage.reviewerColor(revState)
+                                            }
+
+                                            QQC2.Label {
+                                                text: detailPage.reviewerLabel(revState)
+                                                font.family: smallProbe.font.family
+                                                font.pointSize: smallProbe.font.pointSize
+                                                font.weight: revState === "changes_requested" ? Font.DemiBold : Font.Medium
+                                                color: detailPage.reviewerColor(revState)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ==== 5. Labels, Milestone & Reactions (ONLY borderless FlatLabelTag + NeoChat borderless reactions) ====
+                    SectionDivider {
+                        visible: Boolean(
+                            (detailPage.item.labels && detailPage.item.labels.length > 0)
+                            || (detailPage.item.milestoneTitle || "").length > 0
+                            || (detailPage.item.reactions && detailPage.item.reactions.length > 0)
+                        )
+                    }
+
+                    ColumnLayout {
+                        visible: Boolean(
+                            (detailPage.item.labels && detailPage.item.labels.length > 0)
+                            || (detailPage.item.milestoneTitle || "").length > 0
+                            || (detailPage.item.reactions && detailPage.item.reactions.length > 0)
+                        )
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 24
+                        Layout.rightMargin: 24
+                        Layout.topMargin: 14
+                        Layout.bottomMargin: 14
+                        spacing: 10
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Kirigami.Icon {
+                                source: "tag"
+                                implicitWidth: 15
+                                implicitHeight: 15
+                                isMask: true
+                                color: Kirigami.Theme.disabledTextColor
+                            }
+
+                            Kirigami.Heading {
+                                text: I18n.strings.labelsTitle
+                                level: 4
+                                font.weight: Font.DemiBold
+                                Layout.fillWidth: true
+                            }
+                        }
+
+                        // Borderless FlatLabelTag chips (6px color dot + subtle tint, border.width: 0)
+                        Flow {
+                            Layout.fillWidth: true
+                            visible: Boolean(detailPage.item.labels && detailPage.item.labels.length > 0)
+                            spacing: 8
+
+                            Repeater {
+                                model: detailPage.item.labels || []
+
+                                delegate: Ui.FlatLabelTag {
+                                    required property var modelData
+                                    text: modelData.name || ""
+                                    colorHex: modelData.colorHex || "3daee9"
+                                }
+                            }
+                        }
+
+                        // Milestone + Borderless NeoChat Reactions row
+                        RowLayout {
+                            visible: (detailPage.item.milestoneTitle || "").length > 0
+                                || Boolean(detailPage.item.reactions && detailPage.item.reactions.length > 0)
+                            Layout.fillWidth: true
+                            Layout.topMargin: 2
+                            spacing: Kirigami.Units.largeSpacing
+
+                            RowLayout {
+                                visible: (detailPage.item.milestoneTitle || "").length > 0
+                                spacing: 6
+
+                                Kirigami.Icon {
+                                    source: "flag"
+                                    implicitWidth: 14
+                                    implicitHeight: 14
+                                    isMask: true
+                                    color: Kirigami.Theme.disabledTextColor
+                                }
+
+                                QQC2.Label {
+                                    text: I18n.strings.milestone + ":"
+                                    font: Kirigami.Theme.smallFont
+                                    color: Kirigami.Theme.disabledTextColor
+                                }
+
+                                QQC2.Label {
+                                    text: detailPage.item.milestoneTitle || ""
+                                    textFormat: Text.PlainText
+                                    font.weight: Font.DemiBold
+                                    color: Kirigami.Theme.textColor
+                                }
+                            }
+
+                            Item { Layout.fillWidth: true }
+
+                            // Understated NeoChat-style borderless reaction pills
+                            RowLayout {
+                                visible: Boolean(detailPage.item.reactions && detailPage.item.reactions.length > 0)
+                                spacing: 6
+
+                                Repeater {
+                                    model: detailPage.item.reactions || []
+
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        implicitWidth: reactRow.implicitWidth + 12
+                                        implicitHeight: 22
+                                        radius: 11
+                                        border.width: 0
+                                        color: Qt.alpha(Kirigami.Theme.textColor, ThemeCtrl.isDark ? 0.08 : 0.06)
+
+                                        RowLayout {
+                                            id: reactRow
+                                            anchors.centerIn: parent
+                                            spacing: 4
+
+                                            Kirigami.Icon {
+                                                source: detailPage.reactionIcon(modelData.content || "")
+                                                implicitWidth: 12
+                                                implicitHeight: 12
+                                                isMask: true
+                                                color: Kirigami.Theme.disabledTextColor
+                                            }
+
+                                            QQC2.Label {
+                                                text: detailPage.reactionText(modelData.content || "", modelData.count || 0)
+                                                font: Kirigami.Theme.smallFont
+                                                color: Kirigami.Theme.textColor
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ==== 6. Structured Issue Fields & Sub-Issues (KMail/Merkuro Left-Anchored Twin Column) ====
+                    SectionDivider {
+                        visible: Boolean(
+                            (detailPage.item.issueFields && detailPage.item.issueFields.length > 0)
+                            || (detailPage.item.subIssuesTotal || 0) > 0
+                            || (detailPage.item.issueStatusName || "").length > 0
+                        )
+                    }
+
+                    ColumnLayout {
+                        visible: Boolean(
+                            (detailPage.item.issueFields && detailPage.item.issueFields.length > 0)
+                            || (detailPage.item.subIssuesTotal || 0) > 0
+                            || (detailPage.item.issueStatusName || "").length > 0
+                        )
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 24
+                        Layout.rightMargin: 24
+                        Layout.topMargin: 14
+                        Layout.bottomMargin: 14
+                        spacing: 10
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Kirigami.Icon {
+                                source: "view-pim-tasks"
+                                implicitWidth: 15
+                                implicitHeight: 15
+                                isMask: true
+                                color: Kirigami.Theme.disabledTextColor
+                            }
+
+                            Kirigami.Heading {
+                                text: I18n.strings.issueFieldsTitle
+                                level: 4
+                                font.weight: Font.DemiBold
+                                Layout.fillWidth: true
+                            }
+
+                            QQC2.Label {
+                                visible: (detailPage.item.issueStatusName || "").length > 0
+                                text: detailPage.item.issueStatusName || ""
+                                textFormat: Text.PlainText
+                                font.family: smallProbe.font.family
+                                font.pointSize: smallProbe.font.pointSize
+                                font.weight: Font.DemiBold
+                                color: Kirigami.Theme.linkColor
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            visible: Boolean(detailPage.item.issueFields && detailPage.item.issueFields.length > 0)
+                            spacing: 6
+
+                            Repeater {
+                                model: detailPage.item.issueFields || []
+
+                                delegate: RowLayout {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    spacing: 14
+
+                                    QQC2.Label {
+                                        Layout.preferredWidth: 108
+                                        horizontalAlignment: Text.AlignRight
+                                        text: (modelData.name || "") + ":"
+                                        textFormat: Text.PlainText
+                                        font: Kirigami.Theme.smallFont
+                                        color: Kirigami.Theme.disabledTextColor
+                                    }
+
+                                    Kirigami.SelectableLabel {
+                                        Layout.fillWidth: true
+                                        text: modelData.value || ""
+                                        textFormat: Text.PlainText
+                                        wrapMode: Text.Wrap
+                                        color: Kirigami.Theme.textColor
+                                    }
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            visible: (detailPage.item.subIssuesTotal || 0) > 0
+                            spacing: 4
+
+                            QQC2.Label {
+                                text: I18n.strings.subIssuesProgress
+                                    .replace("%1", String(detailPage.item.subIssuesCompleted || 0))
+                                    .replace("%2", String(detailPage.item.subIssuesTotal || 0))
+                                textFormat: Text.PlainText
+                                font: Kirigami.Theme.smallFont
+                                color: Kirigami.Theme.disabledTextColor
+                            }
+
+                            QQC2.ProgressBar {
+                                Layout.fillWidth: true
+                                from: 0
+                                to: Math.max(1, detailPage.item.subIssuesTotal || 1)
+                                value: detailPage.item.subIssuesCompleted || 0
+                            }
+                        }
+                    }
+
+                    // ==== 7. Source & Synchronization (KMail / Merkuro Aligned Metadata Block) ====
+                    SectionDivider {}
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 24
+                        Layout.rightMargin: 24
+                        Layout.topMargin: 14
+                        Layout.bottomMargin: 20
+                        spacing: 10
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Kirigami.Icon {
+                                source: "help-about-symbolic"
+                                implicitWidth: 15
+                                implicitHeight: 15
+                                isMask: true
+                                color: Kirigami.Theme.disabledTextColor
+                            }
+
+                            Kirigami.Heading {
+                                text: I18n.strings.details
+                                level: 4
+                                font.weight: Font.DemiBold
+                                Layout.fillWidth: true
+                            }
+                        }
+
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: 2
+                            columnSpacing: 14
+                            rowSpacing: 7
+
+                            QQC2.Label {
+                                text: I18n.strings.repositoryLabel + ":"
+                                font: Kirigami.Theme.smallFont
+                                color: Kirigami.Theme.disabledTextColor
+                                horizontalAlignment: Text.AlignRight
+                                Layout.preferredWidth: 108
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+                            Kirigami.SelectableLabel {
+                                text: detailPage.item.repoFullName || "—"
+                                textFormat: Text.PlainText
+                                Layout.fillWidth: true
+                                color: Kirigami.Theme.textColor
+                            }
+
+                            QQC2.Label {
+                                text: I18n.strings.sourceLabel + ":"
+                                font: Kirigami.Theme.smallFont
+                                color: Kirigami.Theme.disabledTextColor
+                                horizontalAlignment: Text.AlignRight
+                                Layout.preferredWidth: 108
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                Ui.ProviderIcon {
+                                    forge: detailPage.item.forge || ""
+                                    size: 14
+                                    color: Kirigami.Theme.disabledTextColor
+                                    Layout.alignment: Qt.AlignVCenter
+                                }
+
+                                QQC2.Label {
+                                    text: (detailPage.item.accountPlatform || detailPage.item.forge || "—")
+                                        + (detailPage.item.accountLogin ? (" (@" + detailPage.item.accountLogin + ")") : "")
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                    color: Kirigami.Theme.textColor
+                                }
+                            }
+
+                            QQC2.Label {
+                                text: I18n.strings.reasonLabel + ":"
+                                font: Kirigami.Theme.smallFont
+                                color: Kirigami.Theme.disabledTextColor
+                                horizontalAlignment: Text.AlignRight
+                                Layout.preferredWidth: 108
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+                            QQC2.Label {
+                                text: detailPage.reasonText(detailPage.item.reason || "")
+                                textFormat: Text.PlainText
+                                Layout.fillWidth: true
+                                color: Kirigami.Theme.textColor
+                            }
+
+                            QQC2.Label {
+                                visible: (detailPage.item.linkedIssuesCount || 0) > 0
+                                text: I18n.strings.linkedIssues + ":"
+                                font: Kirigami.Theme.smallFont
+                                color: Kirigami.Theme.disabledTextColor
+                                horizontalAlignment: Text.AlignRight
+                                Layout.preferredWidth: 108
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+                            QQC2.Label {
+                                visible: (detailPage.item.linkedIssuesCount || 0) > 0
+                                text: (detailPage.item.linkedIssuesCount || 0) + " " + I18n.strings.linkedIssuesCount
+                                textFormat: Text.PlainText
+                                Layout.fillWidth: true
+                                color: Kirigami.Theme.textColor
+                            }
+
+                            QQC2.Label {
+                                text: I18n.strings.readStateLabel + ":"
+                                font: Kirigami.Theme.smallFont
+                                color: Kirigami.Theme.disabledTextColor
+                                horizontalAlignment: Text.AlignRight
+                                Layout.preferredWidth: 108
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                QQC2.Label {
+                                    text: detailPage.item.readStateOwnership === "local_watermark"
+                                        ? I18n.strings.readStateLocalWatermark
+                                        : I18n.strings.readStateServer
+                                    textFormat: Text.PlainText
+                                    color: Kirigami.Theme.textColor
+                                }
+
+                                Kirigami.ContextualHelpButton {
+                                    visible: detailPage.item.readStateOwnership === "local_watermark"
+                                    toolTipText: I18n.strings.localWatermarkHint
+                                }
+
+                                Item { Layout.fillWidth: true }
+                            }
+
+                            QQC2.Label {
+                                text: I18n.strings.availableActions + ":"
+                                font: Kirigami.Theme.smallFont
+                                color: Kirigami.Theme.disabledTextColor
+                                horizontalAlignment: Text.AlignRight
+                                Layout.preferredWidth: 108
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+                            QQC2.Label {
+                                text: detailPage.doneSemanticsDescription(detailPage.doneSemantics)
+                                    + (detailPage.item.canResolve ? (" · " + I18n.strings.remoteResolveCap) : "")
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                                Layout.fillWidth: true
+                                color: Kirigami.Theme.textColor
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.forgecue.Gnome</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>ForgeCue</name>
+  <summary>Unified native notification inbox for developers</summary>
+  <summary xml:lang="zh-CN">面向开发者的原生统一通知收件箱</summary>
+  <description>
+    <p>
+      ForgeCue brings pull request reviews, CI failures, issue mentions, Sentry alerts,
+      Gotify push messages, and Atom/RSS release feeds together into a fast, native
+      GNOME desktop inbox built with GTK 4 and Libadwaita.
+    </p>
+    <ul>
+      <li>15 built-in notification sources including GitHub, GitLab, Gitea/Forgejo, Bitbucket, Gerrit, Linear, Sentry, Discourse, Gotify, ntfy, and Feeds</li>
+      <li>Adaptive three-pane Libadwaita layout with Smart Views, flexible grouping, and rich pull request details</li>
+      <li>Capability-aware actions that strictly distinguish inbox triage from destructive remote deletion</li>
+      <li>Native GNOME desktop notifications, network reachability monitoring, and sleep/wake recovery</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.forgecue.Gnome.desktop</launchable>
+  <url type="homepage">https://github.com/KaranocaVe/forgecue</url>
+  <url type="bugtracker">https://github.com/KaranocaVe/forgecue/issues</url>
+  <developer id="io.forgecue">
+    <name>ForgeCue Contributors</name>
+  </developer>
+  <content_rating type="oars-1.1" />
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <releases>
+    <release version="0.5.0" date="2026-12-26">
+      <description>
+        <p>Initial native GNOME desktop release built with GTK 4 and Libadwaita.</p>
+      </description>
+    </release>
+  </releases>
+</component>
