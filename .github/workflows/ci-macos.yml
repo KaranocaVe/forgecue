@@ -2,8 +2,9 @@ name: "CI: macOS Swift FFI & Native App"
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "feat/**"]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,9 +19,9 @@ env:
 
 jobs:
   macos-ffi-and-app:
-    name: Swift FFI & macOS App
+    name: Swift FFI, Sparkle 2 & macOS App
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -32,21 +33,65 @@ jobs:
       - name: Run Swift FFI integration tests
         run: swift test --package-path bindings/swift
 
-      - name: Run macOS native app Swift Testing suite
-        run: swift test --package-path apps/macos
+      - name: Run macOS native app Swift Testing suite (warnings as errors)
+        run: swift test --package-path apps/macos -Xswiftc -warnings-as-errors
 
-      - name: Build and verify release native macOS app bundle
+      - name: Build and verify release macOS app bundle, Sparkle 2 & DMG
         run: |
-          FORGECUE_BUILD_PROFILE=release ./scripts/build-macos.sh
-          plutil -lint dist/ForgeCue.app/Contents/Info.plist
-          codesign --verify --strict dist/ForgeCue.app
-          test -f dist/ForgeCue.app/Contents/Resources/LICENSE
-          test -f dist/ForgeCue.app/Contents/Resources/THIRD_PARTY_NOTICES.md
-          test -d dist/ForgeCue.app/Contents/Resources/ForgeCueMacOS_ForgeCueAppCore.bundle
-          plutil -extract CFBundleLocalizations xml1 -o - dist/ForgeCue.app/Contents/Info.plist | grep -Fq '<string>en</string>'
-          plutil -extract CFBundleLocalizations xml1 -o - dist/ForgeCue.app/Contents/Info.plist | grep -Fq '<string>zh-Hans</string>'
+          FORGECUE_BUILD_PROFILE=release FORGECUE_CREATE_DMG=1 ./scripts/build-macos.sh
+          APP="dist/ForgeCue.app"
+          PLIST="$APP/Contents/Info.plist"
+
+          plutil -lint "$PLIST"
+          BUNDLE_ID="$(plutil -extract CFBundleIdentifier raw "$PLIST")"
+          test "$BUNDLE_ID" = "io.forgecue.app"
+
+          FEED_URL="$(plutil -extract SUFeedURL raw "$PLIST")"
+          test "$FEED_URL" = "https://karanocave.github.io/forgecue/macos/appcast.xml"
+
+          PUB_KEY="$(plutil -extract SUPublicEDKey raw "$PLIST")"
+          test "$PUB_KEY" = "uSVkv0tNnoaLzkfnQNAXbPAayMHpwTnIYNMFhzpEhA0="
+
+          test -d "$APP/Contents/Frameworks/Sparkle.framework"
+          otool -L "$APP/Contents/MacOS/ForgeCue" | grep -Fq '@rpath/Sparkle.framework/Versions/B/Sparkle'
+          otool -l "$APP/Contents/MacOS/ForgeCue" | grep -Fq '@executable_path/../Frameworks'
+
+          codesign --verify --deep --strict "$APP"
+
+          test -f "$APP/Contents/Resources/LICENSE"
+          test -f "$APP/Contents/Resources/THIRD_PARTY_NOTICES.md"
+          test -d "$APP/Contents/Resources/ForgeCueMacOS_ForgeCueAppCore.bundle"
+          plutil -extract CFBundleLocalizations xml1 -o - "$PLIST" | grep -Fq '<string>en</string>'
+          plutil -extract CFBundleLocalizations xml1 -o - "$PLIST" | grep -Fq '<string>zh-Hans</string>'
+
           # Ensure production binary never retains SwiftPM's build-path-bound Bundle.module fatalError
-          if strings dist/ForgeCue.app/Contents/MacOS/ForgeCue | grep -Fq 'could not load resource bundle'; then
+          if strings "$APP/Contents/MacOS/ForgeCue" | grep -Fq 'could not load resource bundle'; then
             echo "error: binary embeds SwiftPM resource_bundle_accessor (crashes outside build dir)" >&2
             exit 1
           fi
+
+          # Verify DMG mounts cleanly and contains ForgeCue.app
+          DMG="$(ls dist/ForgeCue-*-macos.dmg | head -n 1)"
+          test -f "$DMG"
+          MOUNT_DIR="$(mktemp -d)"
+          trap 'hdiutil detach "$MOUNT_DIR" -force >/dev/null 2>&1 || true; rm -rf "$MOUNT_DIR"' EXIT
+          hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MOUNT_DIR"
+          test -d "$MOUNT_DIR/ForgeCue.app"
+          codesign --verify --deep --strict "$MOUNT_DIR/ForgeCue.app"
+          hdiutil detach "$MOUNT_DIR"
+
+      - name: Verify Sparkle appcast generation with ephemeral Ed25519 key
+        run: |
+          DMG="$(ls dist/ForgeCue-*-macos.dmg | head -n 1)"
+          VER="$(plutil -extract CFBundleShortVersionString raw dist/ForgeCue.app/Contents/Info.plist)"
+          EPHEMERAL_SEED="$(openssl genpkey -algorithm ED25519 -outform DER 2>/dev/null | tail -c 32 | base64 | tr -d '\r\n')"
+          APPCAST_OUT="$(mktemp -t forgecue-appcast).xml"
+          trap 'rm -f "$APPCAST_OUT"' EXIT
+          SPARKLE_EDDSA_PRIVATE_KEY="$EPHEMERAL_SEED" ./scripts/generate-appcast.sh \
+            --version "$VER" \
+            --dmg "$DMG" \
+            --download-url "https://github.com/KaranocaVe/forgecue/releases/download/v${VER}/$(basename "$DMG")" \
+            --release-url "https://github.com/KaranocaVe/forgecue/releases/tag/v${VER}" \
+            --output "$APPCAST_OUT"
+          grep -Fq 'sparkle:edSignature=' "$APPCAST_OUT"
+          grep -Fq "$(basename "$DMG")" "$APPCAST_OUT"

@@ -4,6 +4,33 @@ All notable changes to **ForgeCue** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While in `0.x`, breaking changes to the Rust SDK or FFI/C ABI contracts are documented explicitly before `1.0.0`.
 
+## [0.6.0] — 2026-12-26
+
+Multi-channel release, deployment, and built-in auto-updater overhaul across **macOS**, **Windows 11**, and **Linux** (GNOME 48, KDE Plasma 6, and CLI). The FFI & C99 ABI contract version remains `0.6.0`.
+
+### Added
+
+- **macOS Built-In Sparkle 2 Auto-Updater & DMG-Only Releases (`apps/macos/`, `scripts/build-macos.sh`, `scripts/generate-appcast.sh`)**:
+  - Integrated **Sparkle `2.11.1`** (`SPUStandardUpdaterController`) with inside-out ad-hoc signing (`codesign --force --sign -`), fixed Bundle ID `io.forgecue.app`, Ed25519 signature verification (`SUPublicEDKey`), and a GitHub Pages–hosted RSS feed at `https://karanocave.github.io/forgecue/macos/appcast.xml`.
+  - Wired **Check for Updates…** in the menu bar / Advanced settings and mapped `AutomaticUpdates` (`Disabled` / `Default` / `Enabled`) cleanly onto Sparkle's `automaticallyChecksForUpdates` and `automaticallyDownloadsUpdates`.
+  - Simplified GitHub Release macOS assets to **DMG-only** (`ForgeCue-<ver>-macos.dmg`, removing `.app.zip`) and updated `KaranocaVe/homebrew-forgecue` with `auto_updates true` and Linux `arm64` CLI support.
+- **Windows 11 Velopack Auto-Updater & Package Managers (`apps/windows/`, `scripts/generate-{winget,scoop,chocolatey}.py`, `packaging/`)**:
+  - Integrated **Velopack `1.3.39-g8d2844f`** (`VelopackApp.Build().Run()` in custom `Program.cs` and `UpdateService` on `win-x64` / `win-arm64` channels) producing `Setup.exe`, `Portable.zip`, `.nupkg`, and `releases.win-{x64,arm64}.json`, with automatic package-manager detection that disables self-updates for Scoop, Chocolatey, and portable installations.
+  - Added multi-file **WinGet `1.28.0`** manifest generator (`KaranocaVe.ForgeCue` & `KaranocaVe.ForgeCue.CLI`, `en-US` + `zh-CN`), **Scoop** bucket (`KaranocaVe/scoop-forgecue`) & generator, and **Chocolatey** `.nuspec`/install/uninstall scripts with CI `choco pack` / install / uninstall verification.
+- **Linux Velopack Auto-Updater & 8-Channel Distribution (`apps/linux-gnome/`, `apps/linux-kde/`, `flake.nix`, `scripts/`, `packaging/`)**:
+  - Integrated **Velopack `1.3.39-g8d2844f`** into **GNOME 48** (Rust `velopack` crate with `#![forbid(unsafe_code)]`, `linux-gnome-x64`) and **KDE Plasma 6** (optional C++20 `velopack_libc`, `linux-kde-x64`) for self-updating AppImage builds, automatically deferring to system package managers for DEB/RPM/AUR/Nix/Flatpak installs.
+  - Added full Linux packaging & repository infrastructure:
+    - **Signed APT Repository** (Debian 13 Trixie+ / Ubuntu 24.04 CLI / 26.04+ GUI, deb822 + Ed25519 GPG key `7C88 E682 2FC4 5B63 E2BF C2DC C08B E346 D70B 9BF4`) hosted on GitHub Pages (`https://karanocave.github.io/forgecue/apt/`).
+    - **Signed RPM/DNF Repository** (Fedora 44+, `rpmsign` + `createrepo_c` + signed `repomd.xml.asc`) hosted on GitHub Pages (`https://karanocave.github.io/forgecue/rpm/`).
+    - Direct **`.deb`** (`scripts/package-deb.sh`) and **`.rpm`** (`scripts/package-rpm.sh`, `packaging/rpm/*.spec`) builders for `forgecue-cli`, `forgecue-gnome`, and `forgecue-kde`.
+    - **Nix Flake** (`flake.nix`) building `forgecue-cli`, `forgecue-cabi`, `forgecue-gnome`, and `forgecue-kde` with overlay and devShells.
+    - **Arch AUR** generator (`scripts/generate-aur.sh`) for `forgecue-{cli,gnome,kde}-bin` (`PKGBUILD` + `.SRCINFO`).
+    - **Flathub** manifests (`io.github.karanocave.ForgeCueGnome.yml`, `io.github.karanocave.ForgeCueKde.yml`) and offline Cargo source generator (`scripts/generate-flatpak-sources.sh`).
+    - **Velopack AppImages** (`scripts/package-appimage-{gnome,kde}.sh`) and portable **`.tar.gz`** archives.
+- **End-to-End Packaging CI & GitHub Pages Distribution Hub (`.github/workflows/ci-packaging.yml`, `release.yml`, `scripts/build-pages-site.sh`)**:
+  - Added `ci-packaging.yml` verifying Nix flake builds, real `apt-get install` on Debian 13 (Sequoia `sqv`), real `dnf install` on Fedora 44, Velopack AppImage assembly & extraction, Arch `makepkg` + `namcap` + `.SRCINFO` parity, and Flathub `flatpak-builder-lint` on every PR.
+  - Upgraded `ci-linux-gui.yml` and `release.yml` from EOL Fedora 42 to Fedora 44 and Debian 13 (`debian:trixie`).
+
 ## [0.5.2] — 2026-12-26
 
 System notifications, scheduler reliability, and cross-platform runtime bug-fix release across **Rust Core**, **macOS**, **Windows 11**, **Linux GNOME 48**, and **Linux KDE Plasma 6**. The FFI & C99 ABI contract version remains unchanged at `0.6.0`.
