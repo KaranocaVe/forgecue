@@ -4,6 +4,33 @@ All notable changes to **ForgeCue** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While in `0.x`, breaking changes to the Rust SDK or FFI/C ABI contracts are documented explicitly before `1.0.0`.
 
+## [0.6.2](https://github.com/KaranocaVe/forgecue/compare/v0.6.1...v0.6.2) (2026-12-26)
+
+
+### Features
+
+* **core:** expand language metadata and locale resolution to 12 languages ([96bd282](https://github.com/KaranocaVe/forgecue/commit/96bd2821293d961e0b08562285b03879c6e7a636))
+* **gnome:** migrate to 12-language native GNU gettext PO/MO catalogs ([a2d94ba](https://github.com/KaranocaVe/forgecue/commit/a2d94ba8ff5ee93b61477614e4a58999c3142225))
+* **kde:** migrate to 12-language native KF6::I18n PO/MO catalogs ([79d866a](https://github.com/KaranocaVe/forgecue/commit/79d866a118816bd2d81d2c4d2f2cf332d2410bd3))
+* **macos:** add 12-language native Xcode String Catalog localization ([ae135da](https://github.com/KaranocaVe/forgecue/commit/ae135daf1653c0c4854107202842eee363f68929))
+* **windows:** migrate to 12-language native WinUI 3 MRT Core Resources.resw ([df2b812](https://github.com/KaranocaVe/forgecue/commit/df2b8127bdc1359c5bbf0d3f6408893b3e2dfd0d))
+
+
+### Bug Fixes
+
+* **ci:** add .ps1 extension to Windows pwsh just recipes and SHA256-verified actionlint ([f95a49a](https://github.com/KaranocaVe/forgecue/commit/f95a49abb82d8207bf76e3526226e6a6e1582ae0))
+* **ci:** fix Windows just default paths and online Cargo.lock sync in Release Please ([c19cabe](https://github.com/KaranocaVe/forgecue/commit/c19cabe303cf019e64e8939f8e9eb795a3584309))
+* **core:** avoid Windows Velopack data collision and tolerate missing OS CA store ([dddc7dd](https://github.com/KaranocaVe/forgecue/commit/dddc7dd70ca2b7f74df60147df7f615aef1b1170))
+* **packaging:** fix KDE deb/shutdown crash, AppImage libs, and Windows static-CRT CLI ([3f3538f](https://github.com/KaranocaVe/forgecue/commit/3f3538f17f93f0a1525dcd192c5effe118307f39))
+* **platform:** satisfy Windows clippy single_match_else in resolve_local_dirs ([79a7aac](https://github.com/KaranocaVe/forgecue/commit/79a7aac89820da5c1d6f85332c97d89b115b83bf))
+* **windows:** verify ForgeCue.pri and all 12 compiled MRT languages in CI ([21c2354](https://github.com/KaranocaVe/forgecue/commit/21c2354f0bce45c2ee26ed71216b0e46138c5edc))
+
+
+### Documentation
+
+* **readme:** add one-click download links and scenario-driven visuals ([73f2ecf](https://github.com/KaranocaVe/forgecue/commit/73f2ecf7e0bd8c30d9e71ff9e0acc2d303bd676c))
+* **readme:** remove side-by-side comparison section ([76bf647](https://github.com/KaranocaVe/forgecue/commit/76bf647250969a693817dc1d9ed13115c28b1fd1))
+
 ## [0.6.1] — 2026-12-26
 
 UI polish for macOS, streamlined distribution channels, and refreshed product documentation & showcase visuals. The FFI & C99 ABI contract version remains `0.6.0`.

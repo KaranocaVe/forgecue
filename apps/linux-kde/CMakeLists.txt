@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(forgecue-kde
-    VERSION 0.6.1 # x-release-please-version
+    VERSION 0.6.2 # x-release-please-version
     DESCRIPTION "ForgeCue native KDE Plasma 6 developer notification hub"
     LANGUAGES CXX
 )
