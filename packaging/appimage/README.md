@@ -10,7 +10,7 @@ ForgeCue builds self-updating Linux AppImages for both native desktop frontends 
 ## Prerequisites (Build Container)
 
 - `debian:trixie` with the GNOME or KDE runtime packages installed
-- `squashfs-tools` (`mksquashfs`), `librsvg2-bin` (`rsvg-convert`), `patchelf`
+- `squashfs-tools` (`mksquashfs`), `zstd` (for Velopack delta updates), `librsvg2-bin` (`rsvg-convert`), `patchelf`
 - Velopack CLI (`vpk`) via .NET 8+ (`dotnet tool install -g vpk`)
 
 ## Usage

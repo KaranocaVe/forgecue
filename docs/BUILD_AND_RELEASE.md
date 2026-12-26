@@ -159,7 +159,7 @@ just build-rpm-repo dist/rpm dist/site-rpm --existing gh-pages/rpm --keep-versio
 See [packaging/deb/README.md](../packaging/deb/README.md) and [packaging/rpm/README.md](../packaging/rpm/README.md) for private `libforgecue_cabi.so` `RUNPATH` and `dpkg-shlibdeps` / RPM dependency notes.
 
 ### 5. Linux Self-Updating Velopack AppImages (`debian:trixie`)
-Requires `squashfs-tools`, `librsvg2-bin`, `patchelf`, and `vpk` (`dotnet tool install -g vpk`):
+Requires `squashfs-tools`, `zstd`, `librsvg2-bin`, `patchelf`, and `vpk` (`dotnet tool install -g vpk`):
 ```bash
 just package-appimage-gnome 0.6.0 stage-gnome/forgecue-gnome-0.6.0-linux-x86_64 dist/appimage-gnome
 just package-appimage-kde   0.6.0 stage-kde/forgecue-kde-0.6.0-linux-x86_64 dist/appimage-kde
@@ -188,9 +188,15 @@ just build-pages-site 0.6.0 dist/site \
 ```
 See [packaging/repos/README.md](../packaging/repos/README.md) for the exact `gh-pages` directory layout.
 
-## Release Automation & GitHub Actions Secrets
+## Release Automation (Release Please) & GitHub Actions Secrets
 
-GitHub Actions (`.github/workflows/release.yml`) triggers on `v*.*.*` Git tags and produces:
+Releases are automated end-to-end with **[Release Please](https://github.com/googleapis/release-please)** (`.github/workflows/release-please.yml`, `release-please-config.json`, `.release-please-manifest.json`):
+
+1. **Conventional Commits on `main`** (`feat:`, `fix:`, `perf:`, etc.) automatically open and keep up to date a single Release PR (`chore(main): release X.Y.Z`) that updates `CHANGELOG.md`, `.release-please-manifest.json`, and all 16 multi-language version manifests marked with `x-release-please-version` (Rust workspace, GNOME, KDE CMake/C++, Windows `.csproj`/`app.manifest`/XAML/`.resw`, RPM `.spec`, and `scripts/build-macos.sh`).
+2. **Automatic `Cargo.lock` sync**: whenever a Release PR is opened or updated, `release-please.yml` runs `cargo update --workspace --offline` on both the root workspace and `apps/linux-gnome/Cargo.toml` so `--locked` CI builds stay green.
+3. **One-click release on merge**: merging the Release PR tags `vX.Y.Z`, creates a draft GitHub Release (`draft: true`), and automatically invokes `.github/workflows/release.yml` via `workflow_call` (or via `push: tags` if a custom `RELEASE_PLEASE_TOKEN` PAT is configured). Once all platform binaries, checksums, and attestations succeed, `release.yml` uploads every asset, publishes the release (`draft: false`), updates GitHub Pages (`appcast.xml`, APT, RPM), and dispatches downstream package channels.
+
+Manual tag pushes (`v*.*.*`) also remain supported directly by `.github/workflows/release.yml`, which produces:
 - **macOS Universal App:** strictly `ForgeCue-<ver>-macos.dmg` (no `.app.zip`; ad-hoc signed inside-out with fixed bundle ID `io.forgecue.app`, or Developer ID signed + Apple notarized when Apple secrets are configured)
 - **Windows 11 Native App (`x64` & `arm64`, self-contained .NET 8 / WinUI 3 + Velopack):** `ForgeCue-win-{x64,arm64}-Setup.exe`, `ForgeCue-win-{x64,arm64}-Portable.zip`, `.nupkg`, and `releases.win-{x64,arm64}.json`
 - **Linux Native Packages & AppImages:**
@@ -207,6 +213,7 @@ Secrets are strictly opt-in — signing and external publishing jobs run **only*
 
 | Secret(s) | Requirement | Purpose |
 | --- | --- | --- |
+| `RELEASE_PLEASE_TOKEN` | Optional (PAT) | Optional GitHub PAT for Release Please so Release PRs trigger standard CI workflows automatically; without it, default `GITHUB_TOKEN` still opens Release PRs and chains `release.yml` directly via `workflow_call`. |
 | `SPARKLE_EDDSA_PRIVATE_KEY` | Required for macOS auto-update feed | Signs `ForgeCue-<ver>-macos.dmg` into `macos/appcast.xml` via Sparkle `sign_update` (matches `SUPublicEDKey`). |
 | `GPG_PRIVATE_KEY` *(+ optional `GPG_PASSPHRASE`)* | Required for signed Linux APT/RPM repos | Signs APT `InRelease`/`Release.gpg` and RPM packages + `repomd.xml.asc` with Ed25519 key `7C88 E682 2FC4 5B63 E2BF C2DC C08B E346 D70B 9BF4`. |
 | `HOMEBREW_TAP_TOKEN` | Recommended (external tap) | Dispatches `update-forgecue.yml` in `KaranocaVe/homebrew-forgecue` with the released tag. |

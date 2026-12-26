@@ -1,4 +1,6 @@
+# x-release-please-start-version
 %{!?version:%define version 0.6.1}
+# x-release-please-end
 %{!?release_num:%define release_num 1}
 %global debug_package %{nil}
 %global _build_id_links none

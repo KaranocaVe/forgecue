@@ -1,0 +1,44 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "simple",
+  "draft": true,
+  "include-component-in-tag": false,
+  "bump-minor-pre-major": true,
+  "bump-patch-for-minor-pre-major": true,
+  "changelog-path": "CHANGELOG.md",
+  "changelog-sections": [
+    { "type": "feat", "section": "Features" },
+    { "type": "fix", "section": "Bug Fixes" },
+    { "type": "perf", "section": "Performance Improvements" },
+    { "type": "refactor", "section": "Code Refactoring" },
+    { "type": "docs", "section": "Documentation", "hidden": false },
+    { "type": "build", "section": "Build & Packaging", "hidden": false },
+    { "type": "ci", "section": "Continuous Integration", "hidden": true },
+    { "type": "chore", "section": "Miscellaneous", "hidden": true },
+    { "type": "style", "section": "Styling", "hidden": true },
+    { "type": "test", "section": "Tests", "hidden": true }
+  ],
+  "packages": {
+    ".": {
+      "package-name": "forgecue",
+      "extra-files": [
+        { "type": "generic", "path": "Cargo.toml" },
+        { "type": "generic", "path": "apps/linux-gnome/Cargo.toml" },
+        { "type": "generic", "path": "apps/linux-kde/CMakeLists.txt" },
+        { "type": "generic", "path": "apps/linux-kde/src/main.cpp" },
+        { "type": "generic", "path": "apps/windows/ForgeCue.App/ForgeCue.App.csproj" },
+        { "type": "generic", "path": "apps/windows/ForgeCue.App/app.manifest" },
+        { "type": "generic", "path": "apps/windows/ForgeCue.App/Services/UpdateService.cs" },
+        { "type": "generic", "path": "apps/windows/ForgeCue.App/Services/LocalizationService.cs" },
+        { "type": "generic", "path": "apps/windows/ForgeCue.App/Strings/en-US/Resources.resw" },
+        { "type": "generic", "path": "apps/windows/ForgeCue.App/Strings/zh-CN/Resources.resw" },
+        { "type": "generic", "path": "apps/windows/ForgeCue.App/Views/SettingsPage.xaml" },
+        { "type": "generic", "path": "apps/windows/ForgeCue.Core/ForgeCue.Core.csproj" },
+        { "type": "generic", "path": "packaging/rpm/forgecue-cli.spec" },
+        { "type": "generic", "path": "packaging/rpm/forgecue-gnome.spec" },
+        { "type": "generic", "path": "packaging/rpm/forgecue-kde.spec" },
+        { "type": "generic", "path": "scripts/build-macos.sh" }
+      ]
+    }
+  }
+}

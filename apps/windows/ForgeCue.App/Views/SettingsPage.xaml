@@ -597,6 +597,7 @@
                             <controls:SettingsExpander.HeaderIcon>
                                 <ImageIcon Source="ms-appx:///Assets/ForgeCue-48.png" Width="20" Height="20" />
                             </controls:SettingsExpander.HeaderIcon>
+                            <!-- x-release-please-start-version -->
                             <TextBlock
                                 x:Name="AboutVersionText"
                                 Text="Version 0.6.1"
@@ -604,6 +605,7 @@
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 IsTextSelectionEnabled="True"
                                 VerticalAlignment="Center" />
+                            <!-- x-release-please-end -->
                             <controls:SettingsExpander.Items>
                                 <controls:SettingsCard
                                     x:Name="AboutCoreCard"

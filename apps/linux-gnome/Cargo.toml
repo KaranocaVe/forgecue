@@ -1,6 +1,6 @@
 [package]
 name = "forgecue-gnome"
-version = "0.6.1"
+version = "0.6.1" # x-release-please-version
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"

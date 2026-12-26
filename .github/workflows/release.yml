@@ -4,11 +4,18 @@ on:
   push:
     tags:
       - "v*.*.*"
+  workflow_call:
+    inputs:
+      tag:
+        description: "Release tag to build and publish (e.g. v0.6.2), passed by Release Please"
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
   CARGO_TERM_COLOR: always
   MACOSX_DEPLOYMENT_TARGET: "15.0"
   VELOPACK_VERSION: "1.3.39-g8d2844f"
@@ -42,6 +49,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -57,7 +66,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist-cli
-          TAG="${GITHUB_REF_NAME}"
+          TAG="${RELEASE_TAG}"
           tar -czf "dist-cli/forgecue-${TAG}-${{ matrix.target }}.tar.gz" \
             -C "target/${{ matrix.target }}/release" "forgecue" \
             -C "$GITHUB_WORKSPACE" LICENSE THIRD_PARTY_NOTICES.md
@@ -66,7 +75,7 @@ jobs:
         if: matrix.deb_arch != ''
         shell: bash
         run: |
-          VER="${GITHUB_REF_NAME#v}"
+          VER="${RELEASE_TAG#v}"
           mkdir -p dist-deb
           ./scripts/package-deb.sh \
             --package cli \
@@ -81,7 +90,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist-cli | Out-Null
-          $tag = $env:GITHUB_REF_NAME
+          $tag = $env:RELEASE_TAG
           Compress-Archive -Path "target/${{ matrix.target }}/release/forgecue.exe", "LICENSE", "THIRD_PARTY_NOTICES.md" `
             -DestinationPath "dist-cli/forgecue-$tag-${{ matrix.target }}.zip"
 
@@ -115,6 +124,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Install Rust & RPM build tools
         run: |
@@ -126,7 +137,7 @@ jobs:
 
       - name: Build & package forgecue-cli RPM
         run: |
-          VER="${GITHUB_REF_NAME#v}"
+          VER="${RELEASE_TAG#v}"
           cargo build --release --locked -p forgecue-cli
           mkdir -p dist-rpm
           ./scripts/package-rpm.sh \
@@ -154,6 +165,8 @@ jobs:
       notarized: ${{ steps.notarize.outputs.notarized }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
@@ -187,7 +200,7 @@ jobs:
 
       - name: Build & verify Universal ForgeCue.app (Sparkle 2 + fixed Bundle ID)
         env:
-          FORGECUE_VERSION: ${{ github.ref_name }}
+          FORGECUE_VERSION: ${{ env.RELEASE_TAG }}
           FORGECUE_BUILD_PROFILE: release
           FORGECUE_UNIVERSAL: "1"
           FORGECUE_CREATE_DMG: "0"
@@ -220,7 +233,7 @@ jobs:
         id: notarize
         env:
           SIGNED: ${{ steps.signing.outputs.signed }}
-          FORGECUE_VERSION: ${{ github.ref_name }}
+          FORGECUE_VERSION: ${{ env.RELEASE_TAG }}
           APPLE_CODESIGN_IDENTITY: ${{ secrets.APPLE_CODESIGN_IDENTITY }}
           APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
@@ -274,7 +287,7 @@ jobs:
             echo "error: SPARKLE_EDDSA_PRIVATE_KEY secret is required to sign the Sparkle appcast" >&2
             exit 1
           fi
-          VER="${GITHUB_REF_NAME#v}"
+          VER="${RELEASE_TAG#v}"
           DMG="dist/ForgeCue-${VER}-macos.dmg"
           EXISTING_APPCAST="${RUNNER_TEMP}/existing-appcast.xml"
           if curl -fsSL "https://karanocave.github.io/forgecue/macos/appcast.xml" -o "$EXISTING_APPCAST" 2>/dev/null; then
@@ -286,8 +299,8 @@ jobs:
           ./scripts/generate-appcast.sh \
             --version "$VER" \
             --dmg "$DMG" \
-            --download-url "https://github.com/KaranocaVe/forgecue/releases/download/${GITHUB_REF_NAME}/ForgeCue-${VER}-macos.dmg" \
-            --release-url "https://github.com/KaranocaVe/forgecue/releases/tag/${GITHUB_REF_NAME}" \
+            --download-url "https://github.com/KaranocaVe/forgecue/releases/download/${RELEASE_TAG}/ForgeCue-${VER}-macos.dmg" \
+            --release-url "https://github.com/KaranocaVe/forgecue/releases/tag/${RELEASE_TAG}" \
             --output dist-pages/appcast.xml \
             "${EXISTING_ARGS[@]}"
 
@@ -333,6 +346,8 @@ jobs:
       DOTNET_NOLOGO: 1
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.rust_target }}
@@ -379,7 +394,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $ver = $env:GITHUB_REF_NAME -replace '^v', ''
+          $ver = $env:RELEASE_TAG -replace '^v', ''
           $numericVer = ($ver -split '-')[0]
           $outDir = "dist-win/publish-${{ matrix.rid }}"
           dotnet publish apps/windows/ForgeCue.App/ForgeCue.App.csproj `
@@ -455,6 +470,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Install GTK 4, Libadwaita 1.7, Rust, squashfs & .NET 10 (vpk)
         run: |
@@ -462,7 +479,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             ca-certificates curl git pkg-config build-essential binutils patchelf \
-            dpkg-dev librsvg2-bin squashfs-tools libicu-dev tar gzip \
+            dpkg-dev librsvg2-bin squashfs-tools zstd libicu-dev tar gzip \
             desktop-file-utils appstream \
             libgtk-4-dev libadwaita-1-dev adwaita-icon-theme gsettings-desktop-schemas hicolor-icon-theme
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
@@ -487,7 +504,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VER="${GITHUB_REF_NAME#v}"
+          VER="${RELEASE_TAG#v}"
           cargo test --manifest-path apps/linux-gnome/Cargo.toml --release --locked
           cargo build --manifest-path apps/linux-gnome/Cargo.toml --release --locked
 
@@ -545,6 +562,8 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Install GTK 4, Libadwaita, RPM tools & Rust
         run: |
@@ -558,7 +577,7 @@ jobs:
 
       - name: Build & package forgecue-gnome RPM
         run: |
-          VER="${GITHUB_REF_NAME#v}"
+          VER="${RELEASE_TAG#v}"
           cargo build --manifest-path apps/linux-gnome/Cargo.toml --release --locked
           mkdir -p dist-rpm
           ./scripts/package-rpm.sh \
@@ -586,6 +605,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Install Qt 6, KF6 Kirigami, Breeze, Rust, squashfs & .NET 10 (vpk)
         run: |
@@ -593,7 +614,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             ca-certificates curl unzip git pkg-config build-essential binutils cmake ninja-build patchelf \
-            dpkg-dev librsvg2-bin squashfs-tools libicu-dev tar gzip \
+            dpkg-dev librsvg2-bin squashfs-tools zstd libicu-dev tar gzip \
             desktop-file-utils appstream \
             qt6-base-dev qt6-declarative-dev qt6-tools-dev qt6-svg-dev \
             extra-cmake-modules \
@@ -623,7 +644,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VER="${GITHUB_REF_NAME#v}"
+          VER="${RELEASE_TAG#v}"
           desktop-file-validate apps/linux-kde/data/org.forgecue.kde.desktop
           appstreamcli validate --no-net apps/linux-kde/data/org.forgecue.kde.metainfo.xml
           cargo build --release --locked -p forgecue-cabi
@@ -715,6 +736,8 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Install Qt 6, KF6 Kirigami, Breeze, RPM tools & Rust
         run: |
@@ -735,7 +758,7 @@ jobs:
 
       - name: Build & package forgecue-kde RPM
         run: |
-          VER="${GITHUB_REF_NAME#v}"
+          VER="${RELEASE_TAG#v}"
           cargo build --release --locked -p forgecue-cabi
           cmake -S apps/linux-kde -B build-kde -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
@@ -784,6 +807,8 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Download release artifacts only
@@ -795,7 +820,7 @@ jobs:
 
       - name: Enforce macOS DMG-only release contract
         run: |
-          VER="${GITHUB_REF_NAME#v}"
+          VER="${RELEASE_TAG#v}"
           EXPECTED_DMG="ForgeCue-${VER}-macos.dmg"
           test -f "release-artifacts/${EXPECTED_DMG}"
           if ls release-artifacts/*.app.zip 2>/dev/null; then
@@ -821,7 +846,7 @@ jobs:
 
       - name: Generate downstream package-manager manifests (WinGet, Scoop, AUR)
         run: |
-          VER="${GITHUB_REF_NAME#v}"
+          VER="${RELEASE_TAG#v}"
           RELEASE_DATE="$(date -u +%Y-%m-%d)"
           python3 scripts/generate-winget-manifests.py \
             --version "$VER" \
@@ -853,7 +878,21 @@ jobs:
         env:
           NOTARIZED: ${{ needs.build-macos-app.outputs.notarized }}
         run: |
-          VER="${GITHUB_REF_NAME#v}"
+          VER="${RELEASE_TAG#v}"
+          CHANGELOG_SECTION="$(python3 - "$VER" <<'PY'
+          import re, sys
+          ver = re.escape(sys.argv[1])
+          try:
+              text = open("CHANGELOG.md", encoding="utf-8").read()
+          except FileNotFoundError:
+              sys.exit(0)
+          m = re.search(rf"(?ms)^##\s+(?:\[v?{ver}\]|v?{ver})(?=[\s(\]—-]|$)[^\n]*\n(.*?)(?=^##\s+|\Z)", text)
+          if m:
+              body = m.group(1).strip()
+              if body:
+                  print(body)
+          PY
+          )"
           if [[ "${NOTARIZED}" == "true" ]]; then
             SIGN_NOTE="This macOS release is **Developer ID signed and Apple notarized**."
           else
@@ -861,7 +900,11 @@ jobs:
           fi
           {
             echo "body<<EOF"
-            echo "### ForgeCue ${GITHUB_REF_NAME}"
+            echo "### ForgeCue ${RELEASE_TAG}"
+            if [[ -n "${CHANGELOG_SECTION}" ]]; then
+              echo ""
+              printf '%s\n' "${CHANGELOG_SECTION}"
+            fi
             echo ""
             echo "#### macOS (Universal \`arm64\` + \`x86_64\`, macOS 15+, Liquid Glass on macOS 26+)"
             echo "- **Direct Download (DMG only)**: \`ForgeCue-${VER}-macos.dmg\` — built-in **Sparkle 2** auto-updater via [\`appcast.xml\`](https://karanocave.github.io/forgecue/macos/appcast.xml)"
@@ -885,19 +928,21 @@ jobs:
             echo "- **Direct Packages**: \`.deb\` (Debian 13+ / Ubuntu 26.04+ GUI, Ubuntu 24.04+ CLI) and \`.rpm\` (Fedora 44+)"
             echo "- **Self-Updating Velopack AppImages**: \`ForgeCueGnome-linux-gnome-x64.AppImage\`, \`ForgeCueKde-linux-kde-x64.AppImage\`"
             echo "- **Nix Flake**: \`nix run github:KaranocaVe/forgecue#forgecue-cli\` (\`#forgecue-gnome\`, \`#forgecue-kde\`)"
-            echo "- **Portable Archives**: \`forgecue-${GITHUB_REF_NAME}-*.tar.gz\`, \`forgecue-gnome-${VER}-linux-x86_64.tar.gz\`, \`forgecue-kde-${VER}-linux-x86_64.tar.gz\`"
+            echo "- **Portable Archives**: \`forgecue-${RELEASE_TAG}-*.tar.gz\`, \`forgecue-gnome-${VER}-linux-x86_64.tar.gz\`, \`forgecue-kde-${VER}-linux-x86_64.tar.gz\`"
             echo ""
             echo "#### Verification"
             echo "- Checksums in \`SHA256SUMS.txt\`, Cargo dependency inventories in \`cargo-metadata-sbom.json\` and \`cargo-metadata-gnome-sbom.json\`, and GitHub build provenance attestation attached."
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Create GitHub Release
+      - name: Create or Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: ForgeCue ${{ env.RELEASE_TAG }}
           draft: false
           prerelease: false
-          generate_release_notes: true
+          generate_release_notes: ${{ github.event_name != 'workflow_call' }}
           body: ${{ steps.notes.outputs.body }}
           files: release-artifacts/*
 
@@ -910,6 +955,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Checkout existing gh-pages branch
         uses: actions/checkout@v4
@@ -987,7 +1034,7 @@ jobs:
 
       - name: Assemble unified GitHub Pages site
         run: |
-          VER="${GITHUB_REF_NAME#v}"
+          VER="${RELEASE_TAG#v}"
           ./scripts/build-pages-site.sh \
             --version "$VER" \
             --existing existing-pages \
@@ -1008,7 +1055,7 @@ jobs:
             echo "No changes to gh-pages."
             exit 0
           fi
-          git commit -m "chore(pages): publish ForgeCue ${GITHUB_REF_NAME} (appcast, APT, RPM)"
+          git commit -m "chore(pages): publish ForgeCue ${RELEASE_TAG} (appcast, APT, RPM)"
           git push origin gh-pages
 
   publish-downstream-channels:
@@ -1023,6 +1070,8 @@ jobs:
       HAS_WINGET_PR_TOKEN: ${{ secrets.WINGET_PR_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - uses: actions/download-artifact@v4
         with:
@@ -1034,14 +1083,14 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        run: gh workflow run update-forgecue.yml -R KaranocaVe/homebrew-forgecue -f tag="${GITHUB_REF_NAME}"
+        run: gh workflow run update-forgecue.yml -R KaranocaVe/homebrew-forgecue -f tag="${RELEASE_TAG}"
 
       - name: Dispatch Scoop Bucket update
         if: env.HAS_SCOOP_BUCKET_TOKEN == 'true' || env.HAS_HOMEBREW_TAP_TOKEN == 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN || secrets.HOMEBREW_TAP_TOKEN }}
-        run: gh workflow run update-scoop.yml -R KaranocaVe/scoop-forgecue -f tag="${GITHUB_REF_NAME}"
+        run: gh workflow run update-scoop.yml -R KaranocaVe/scoop-forgecue -f tag="${RELEASE_TAG}"
 
       - name: Publish AUR packages (when AUR_SSH_PRIVATE_KEY is configured)
         if: env.HAS_AUR_SSH_KEY == 'true'
@@ -1063,7 +1112,7 @@ jobs:
               git config user.email "forgecue-packages@users.noreply.github.com"
               git add PKGBUILD .SRCINFO
               if ! git diff --cached --quiet; then
-                git commit -m "Update ${pkg} to ${GITHUB_REF_NAME}"
+                git commit -m "Update ${pkg} to ${RELEASE_TAG}"
                 git push origin master
               fi
             )
@@ -1075,8 +1124,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.WINGET_PR_TOKEN }}
         run: |
-          VER="${GITHUB_REF_NAME#v}"
-          BASE="https://github.com/KaranocaVe/forgecue/releases/download/${GITHUB_REF_NAME}"
+          VER="${RELEASE_TAG#v}"
+          BASE="https://github.com/KaranocaVe/forgecue/releases/download/${RELEASE_TAG}"
           gh release download --repo russellbanks/Komac --pattern 'komac-*-x86_64-unknown-linux-gnu.tar.gz' -D /tmp/komac
           tar -xzf /tmp/komac/komac-*.tar.gz -C /tmp/komac
           KOMAC_BIN="$(find /tmp/komac -type f -name komac | head -n 1)"
@@ -1087,5 +1136,5 @@ jobs:
             --submit
           "$KOMAC_BIN" update KaranocaVe.ForgeCue.CLI \
             --version "$VER" \
-            --urls "${BASE}/forgecue-${GITHUB_REF_NAME}-x86_64-pc-windows-msvc.zip" "${BASE}/forgecue-${GITHUB_REF_NAME}-aarch64-pc-windows-msvc.zip" \
+            --urls "${BASE}/forgecue-${RELEASE_TAG}-x86_64-pc-windows-msvc.zip" "${BASE}/forgecue-${RELEASE_TAG}-aarch64-pc-windows-msvc.zip" \
             --submit
