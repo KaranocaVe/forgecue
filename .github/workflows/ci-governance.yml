@@ -13,6 +13,10 @@ concurrency:
   group: ci-governance-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+env:
+  ACTIONLINT_VERSION: "1.7.12"
+  ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+
 jobs:
   governance:
     name: Repo Governance, Justfiles, Actionlint & Manifests
@@ -21,12 +25,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: extractions/setup-just@v4
-      - uses: taiki-e/install-action@actionlint
 
-      - name: Install PyYAML for workflow & Flatpak YAML validation
+      - name: Install PyYAML & SHA256-verified actionlint
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3-yaml
+          sudo apt-get install -y --no-install-recommends python3-yaml shellcheck
+          TMP="$(mktemp -d)"
+          trap 'rm -rf "$TMP"' EXIT
+          TARBALL="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${TARBALL}" -o "$TMP/$TARBALL"
+          echo "${ACTIONLINT_SHA256}  $TMP/$TARBALL" | sha256sum -c -
+          tar -xzf "$TMP/$TARBALL" -C "$TMP" actionlint
+          sudo install -m 0755 "$TMP/actionlint" /usr/local/bin/actionlint
+          actionlint --version
 
       - name: Run repository governance, Release Please, XML/JSON/YAML & actionlint checks
         run: just check-repo

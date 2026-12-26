@@ -497,6 +497,7 @@ release-package-cli target tag deb_arch="":
 # Package release CLI archive (Windows)
 [group('release')]
 [windows]
+[extension('.ps1')]
 [private]
 release-package-cli target tag deb_arch="":
     #!/usr/bin/env pwsh

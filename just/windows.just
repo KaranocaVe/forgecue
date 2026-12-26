@@ -9,6 +9,7 @@ test-windows-core: build-cabi
 # Run Windows C-ABI .NET Core integration tests (Windows host)
 [group('windows')]
 [windows]
+[extension('.ps1')]
 test-windows-core platform="x64" rid="win-x64":
     #!/usr/bin/env pwsh
     $ErrorActionPreference = "Stop"
@@ -27,6 +28,7 @@ test-windows-core platform="x64" rid="win-x64":
 # Build forgecue_cabi.dll for a Windows target and stage it under apps/windows/native/<rid>
 [group('windows')]
 [windows]
+[extension('.ps1')]
 windows-build-cabi rust_target rid:
     #!/usr/bin/env pwsh
     $ErrorActionPreference = "Stop"
@@ -42,6 +44,7 @@ windows-build-cabi rust_target rid:
 # Publish self-contained WinUI 3 app and pack with Velopack (optionally downloading prior release for deltas)
 [group('windows')]
 [windows]
+[extension('.ps1')]
 windows-publish-velopack platform rid version="" download_prior="0" vpk_out="dist/vpk-{{rid}}":
     #!/usr/bin/env pwsh
     $ErrorActionPreference = "Stop"
@@ -113,6 +116,7 @@ windows-publish-velopack platform rid version="" download_prior="0" vpk_out="dis
 # Stage curated Windows Velopack artifacts for GitHub Release upload
 [group('windows')]
 [windows]
+[extension('.ps1')]
 [private]
 windows-stage-release rid version vpk_dir="dist/vpk-{{rid}}" upload_dir="dist-upload":
     #!/usr/bin/env pwsh
@@ -134,6 +138,7 @@ windows-stage-release rid version vpk_dir="dist/vpk-{{rid}}" upload_dir="dist-up
 # Smoke-test Velopack Setup.exe silent install and Update.exe silent uninstall
 [group('windows')]
 [windows]
+[extension('.ps1')]
 windows-smoke-velopack rid setup_dir="dist/vpk-{{rid}}":
     #!/usr/bin/env pwsh
     $ErrorActionPreference = "Stop"
@@ -159,6 +164,7 @@ windows-smoke-velopack rid setup_dir="dist/vpk-{{rid}}":
 # Verify Windows WinGet 1.12.0 & Scoop manifests end-to-end on x64 CI runner
 [group('windows')]
 [windows]
+[extension('.ps1')]
 windows-verify-pkg-managers:
     #!/usr/bin/env pwsh
     $ErrorActionPreference = "Stop"
