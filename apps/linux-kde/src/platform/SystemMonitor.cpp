@@ -18,6 +18,7 @@ SystemMonitor::SystemMonitor(CoreBridge *bridge, QObject *parent)
                 this,
                 &SystemMonitor::onReachabilityChanged
             );
+            onReachabilityChanged(netInfo->reachability());
         }
     }
 

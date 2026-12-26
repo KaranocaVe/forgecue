@@ -296,6 +296,7 @@ QQC2.ItemDelegate {
                 QQC2.Label {
                     Layout.fillWidth: true
                     text: model.title
+                    textFormat: Text.PlainText
                     font.weight: model.unread ? Font.DemiBold : Font.Normal
                     elide: Text.ElideRight
                     maximumLineCount: 2
@@ -305,6 +306,7 @@ QQC2.ItemDelegate {
 
                 QQC2.Label {
                     text: model.relativeTime
+                    textFormat: Text.PlainText
                     font: Kirigami.Theme.smallFont
                     color: Kirigami.Theme.disabledTextColor
                     visible: !hoverActions.visible
@@ -321,6 +323,7 @@ QQC2.ItemDelegate {
                 QQC2.Label {
                     visible: (model.identifier || "").length > 0
                     text: model.identifier || ""
+                    textFormat: Text.PlainText
                     font.family: Kirigami.Theme.fixedWidthFont.family
                     font.pointSize: smallProbe.font.pointSize
                     color: Kirigami.Theme.disabledTextColor
@@ -328,6 +331,7 @@ QQC2.ItemDelegate {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: {
                         let parts = []
                         if (model.groupBy !== "REPOSITORY" && model.repoFullName) {
@@ -435,6 +439,7 @@ QQC2.ItemDelegate {
             QQC2.Label {
                 visible: (model.identifier || "").length > 0
                 text: model.identifier || ""
+                textFormat: Text.PlainText
                 font.family: Kirigami.Theme.fixedWidthFont.family
                 font.pointSize: smallProbe.font.pointSize
                 color: Kirigami.Theme.disabledTextColor
@@ -443,6 +448,7 @@ QQC2.ItemDelegate {
             QQC2.Label {
                 Layout.fillWidth: true
                 text: model.title
+                textFormat: Text.PlainText
                 font.weight: model.unread ? Font.DemiBold : Font.Normal
                 elide: Text.ElideRight
                 maximumLineCount: 1

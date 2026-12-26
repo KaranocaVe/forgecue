@@ -44,6 +44,7 @@ Rectangle {
 
         QQC2.Label {
             text: tag.text
+            textFormat: Text.PlainText
             font.family: smallProbe.font.family
             font.pointSize: smallProbe.font.pointSize
             font.weight: Font.Medium

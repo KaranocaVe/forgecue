@@ -17,11 +17,13 @@ Kirigami.ApplicationWindow {
     readonly property int headerBarHeight: 44
     readonly property bool textInputFocused: (activeFocusItem instanceof TextInput)
         || (activeFocusItem instanceof TextEdit)
-    readonly property bool modalDialogOpen: addAccountDialog.visible
+    readonly property bool overlayDialogOpen: addAccountDialog.visible
         || shortcutsDialog.visible
         || deleteMessageDialog.visible
         || batchDeleteDialog.visible
+    readonly property bool modalDialogOpen: overlayDialogOpen || sidebarDrawer.drawerOpen
 
+    property bool quitting: false
     property bool sidebarVisible: true
     property bool narrowDetailOpen: false
     property bool multiSelectMode: false
@@ -89,6 +91,24 @@ Kirigami.ApplicationWindow {
         Core.compactDensity = false
     }
 
+    function requestQuit() {
+        quitting = true
+        Qt.quit()
+    }
+
+    onClosing: (close) => {
+        if (TrayActive && !quitting) {
+            close.accepted = false
+            root.hide()
+        }
+    }
+
+    onNarrowDetailOpenChanged: {
+        if (narrowDetailOpen && !root.isWideLayout && !detailPage.hasSelection) {
+            narrowDetailOpen = false
+        }
+    }
+
     onIsWideLayoutChanged: {
         if (isWideLayout) {
             sidebarDrawer.close()
@@ -129,6 +149,11 @@ Kirigami.ApplicationWindow {
     Shortcut {
         sequences: [StandardKey.Preferences]
         onActivated: root.openSettings()
+    }
+
+    Shortcut {
+        sequences: [StandardKey.Quit]
+        onActivated: root.requestQuit()
     }
 
     Shortcut {
@@ -198,9 +223,11 @@ Kirigami.ApplicationWindow {
 
     Shortcut {
         sequence: "Escape"
-        enabled: !root.modalDialogOpen
+        enabled: !root.overlayDialogOpen
         onActivated: {
-            if (root.multiSelectMode) {
+            if (sidebarDrawer.drawerOpen) {
+                sidebarDrawer.close()
+            } else if (root.multiSelectMode) {
                 root.multiSelectMode = false
             } else if (listPage.isSearchFocused() || listPage.hasSearchText()) {
                 listPage.clearSearch()
@@ -356,6 +383,11 @@ Kirigami.ApplicationWindow {
                 headerBarHeight: root.headerBarHeight
                 isWideLayout: root.isWideLayout
 
+                onHasSelectionChanged: {
+                    if (!root.isWideLayout && !detailPage.hasSelection && root.narrowDetailOpen) {
+                        root.narrowDetailOpen = false
+                    }
+                }
                 onBackRequested: root.narrowDetailOpen = false
                 onDeleteMessageRequested: (accountId, notificationId, title) => {
                     root.requestDeleteMessage(accountId, notificationId, title)
@@ -385,10 +417,14 @@ Kirigami.ApplicationWindow {
     Kirigami.PromptDialog {
         id: deleteMessageDialog
         title: I18n.strings.deleteConfirmTitle
-        subtitle: root.pendingDeleteTitle.length > 0
-            ? root.pendingDeleteTitle + "\n\n" + I18n.strings.deleteConfirmBody
-            : I18n.strings.deleteConfirmBody
         standardButtons: Kirigami.Dialog.Cancel
+        mainItem: QQC2.Label {
+            text: root.pendingDeleteTitle.length > 0
+                ? root.pendingDeleteTitle + "\n\n" + I18n.strings.deleteConfirmBody
+                : I18n.strings.deleteConfirmBody
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+        }
         customFooterActions: [
             Kirigami.Action {
                 text: I18n.strings.deleteMessage
@@ -405,8 +441,12 @@ Kirigami.ApplicationWindow {
     Kirigami.PromptDialog {
         id: batchDeleteDialog
         title: I18n.strings.batchDeleteConfirmTitle
-        subtitle: I18n.strings.batchDeleteConfirmBody
         standardButtons: Kirigami.Dialog.Cancel
+        mainItem: QQC2.Label {
+            text: I18n.strings.batchDeleteConfirmBody
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+        }
         customFooterActions: [
             Kirigami.Action {
                 text: I18n.strings.deleteMessage

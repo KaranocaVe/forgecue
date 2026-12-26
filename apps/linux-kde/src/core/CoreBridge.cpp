@@ -1,5 +1,7 @@
 #include "CoreBridge.h"
 
+#include "platform/I18nHelper.h"
+
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QDateTime>
@@ -11,6 +13,9 @@
 #include <QMetaObject>
 #include <QSettings>
 #include <QUrl>
+
+#include <chrono>
+#include <condition_variable>
 
 namespace forgecue {
 
@@ -24,13 +29,25 @@ CoreBridge::CoreBridge(QObject *parent)
 
 CoreBridge::~CoreBridge() {
     m_deviceFlowPollTimer.stop();
+    ++m_deviceFlowGeneration;
+    ++m_ghCliGeneration;
+
     if (m_deviceFlowCancel) {
         forgecue_cancel_token_cancel(m_deviceFlowCancel.get());
+        m_deviceFlowCancel.reset();
+    }
+    if (m_refreshCancel) {
+        forgecue_cancel_token_cancel(m_refreshCancel.get());
+        m_refreshCancel.reset();
     }
     m_deviceFlowSession.reset();
 
+    // Serialize callback invalidation with any in-flight worker-thread trampolines
+    // before tearing down subscriptions, engine, or QApplication.
     if (m_guard) {
-        m_guard->alive.store(false, std::memory_order_release);
+        std::lock_guard<std::mutex> lock(m_guard->mutex);
+        m_guard->alive = false;
+        m_guard->bridge = nullptr;
     }
 
     if (m_subscription != nullptr) {
@@ -40,9 +57,68 @@ CoreBridge::~CoreBridge() {
     }
 
     if (m_engine != nullptr) {
+        // Perform graceful engine shutdown with a bounded wait before freeing the engine handle.
+        struct ShutdownWaiter {
+            std::mutex mutex;
+            std::condition_variable cv;
+            bool done = false;
+
+            static void callback(void *userData, int32_t, const char *, const char *) {
+                std::unique_ptr<std::shared_ptr<ShutdownWaiter>> holder(
+                    static_cast<std::shared_ptr<ShutdownWaiter> *>(userData)
+                );
+                if (holder && *holder) {
+                    {
+                        std::lock_guard<std::mutex> lk((*holder)->mutex);
+                        (*holder)->done = true;
+                    }
+                    (*holder)->cv.notify_all();
+                }
+            }
+        };
+        auto waiter = std::make_shared<ShutdownWaiter>();
+        auto *waiterPtr = new std::shared_ptr<ShutdownWaiter>(waiter);
+        forgecue_engine_shutdown(
+            m_engine,
+            &ShutdownWaiter::callback,
+            waiterPtr
+        );
+
+        {
+            std::unique_lock<std::mutex> lk(waiter->mutex);
+            waiter->cv.wait_for(lk, std::chrono::seconds(3), [&waiter]() {
+                return waiter->done;
+            });
+        }
+
         forgecue_engine_free(m_engine);
         m_engine = nullptr;
     }
+}
+
+void CoreBridge::setI18nHelper(I18nHelper *i18n) {
+    if (m_i18n == i18n) {
+        return;
+    }
+    if (m_i18n) {
+        disconnect(m_i18n, nullptr, this, nullptr);
+    }
+    m_i18n = i18n;
+    m_notifications.setI18nHelper(i18n);
+    if (m_i18n) {
+        connect(m_i18n, &I18nHelper::languageChanged, this, [this]() {
+            m_notifications.refreshRelativeTimes();
+            syncSelectedNotification();
+            Q_EMIT snapshotUpdated();
+        });
+    }
+}
+
+QString CoreBridge::trStr(const char *key, const char *fallback) const {
+    if (m_i18n) {
+        return m_i18n->trKeyOr(QString::fromLatin1(key), QString::fromUtf8(fallback));
+    }
+    return QString::fromUtf8(fallback);
 }
 
 QString CoreBridge::contractVersion() const {
@@ -84,6 +160,7 @@ bool CoreBridge::initialize(const QJsonObject &engineConfig) {
     }
 
     m_lastInitError.clear();
+    m_refreshCancel.reset(forgecue_cancel_token_new());
 
     // Subscribe to state events and progress with refcounted guard freed strictly once in on_drop
     auto *subGuard = new std::shared_ptr<CallbackGuard>(m_guard);
@@ -133,6 +210,9 @@ void CoreBridge::start() {
     if (m_engine == nullptr) {
         return;
     }
+    if (!m_refreshCancel || forgecue_cancel_token_is_cancelled(m_refreshCancel.get()) != 0) {
+        m_refreshCancel.reset(forgecue_cancel_token_new());
+    }
     forgecue_engine_start(
         m_engine,
         &CoreBridge::asyncCallbackTrampoline,
@@ -152,6 +232,10 @@ void CoreBridge::start() {
 void CoreBridge::shutdown() {
     if (m_engine == nullptr) {
         return;
+    }
+    cancelGitHubDeviceFlow();
+    if (m_refreshCancel) {
+        forgecue_cancel_token_cancel(m_refreshCancel.get());
     }
     forgecue_engine_shutdown(
         m_engine,
@@ -177,7 +261,10 @@ void CoreBridge::asyncCallbackTrampoline(
     if (!ctx || !ctx->guard) {
         return;
     }
-    if (!ctx->guard->alive.load(std::memory_order_acquire)) {
+
+    auto guard = ctx->guard;
+    std::lock_guard<std::mutex> lock(guard->mutex);
+    if (!guard->alive) {
         return;
     }
 
@@ -191,12 +278,16 @@ void CoreBridge::asyncCallbackTrampoline(
         return;
     }
 
-    auto guard = ctx->guard;
     auto handler = std::move(ctx->handler);
     QMetaObject::invokeMethod(
         app,
-        [guard = std::move(guard), handler = std::move(handler), success, data, err]() mutable {
-            if (guard->alive.load(std::memory_order_acquire) && guard->bridge && handler) {
+        [guard, handler = std::move(handler), success, data, err]() mutable {
+            bool isAlive = false;
+            {
+                std::lock_guard<std::mutex> lk(guard->mutex);
+                isAlive = guard->alive && !guard->bridge.isNull();
+            }
+            if (isAlive && handler) {
                 handler(success, data, err);
             }
         },
@@ -221,7 +312,13 @@ void CoreBridge::deviceFlowStartTrampoline(
         }
     );
 
-    if (!ctx || !ctx->guard || !ctx->guard->alive.load(std::memory_order_acquire)) {
+    if (!ctx || !ctx->guard) {
+        return;
+    }
+
+    auto guard = ctx->guard;
+    std::lock_guard<std::mutex> lock(guard->mutex);
+    if (!guard->alive) {
         return;
     }
 
@@ -229,24 +326,39 @@ void CoreBridge::deviceFlowStartTrampoline(
     const QByteArray err = errorJson != nullptr ? QByteArray(errorJson) : QByteArray();
     const bool success = (ok != 0);
     const bool isCustom = ctx->isCustomApp;
+    const quint64 generation = ctx->generation;
 
     auto *app = QCoreApplication::instance();
     if (app == nullptr) {
         return;
     }
 
-    auto guard = ctx->guard;
     QMetaObject::invokeMethod(
         app,
-        [guard = std::move(guard), ownedSession = std::move(ownedSession), success, isCustom, info, err]() mutable {
-            if (!guard->alive.load(std::memory_order_acquire) || !guard->bridge) {
+        [guard, ownedSession = std::move(ownedSession), success, isCustom, generation, info, err]() mutable {
+            CoreBridge *self = nullptr;
+            {
+                std::lock_guard<std::mutex> lk(guard->mutex);
+                if (!guard->alive || !guard->bridge) {
+                    return;
+                }
+                self = guard->bridge.data();
+            }
+
+            // Discard stale start completions from cancelled or superseded flows
+            // (ownedSession is automatically freed on return).
+            if (generation != self->m_deviceFlowGeneration) {
                 return;
             }
-            CoreBridge *self = guard->bridge.data();
+
             self->setAccountBusy(false);
 
             if (!success || !ownedSession) {
                 const auto parsed = cabi::ParsedError::fromJsonBytes(err);
+                if (parsed.code == QStringLiteral("cancelled")) {
+                    self->clearDeviceFlowState();
+                    return;
+                }
                 self->clearDeviceFlowState(parsed.message);
                 Q_EMIT self->accountOperationError(parsed.message);
                 return;
@@ -257,7 +369,10 @@ void CoreBridge::deviceFlowStartTrampoline(
             self->m_deviceFlowCustomApp = isCustom;
             self->m_deviceFlowUserCode = obj.value(QStringLiteral("userCode")).toString();
             self->m_deviceFlowVerificationUri = obj.value(QStringLiteral("verificationUri")).toString();
-            self->m_deviceFlowStatus = QStringLiteral("Waiting for browser authorization…");
+            self->m_deviceFlowStatus = self->trStr(
+                "deviceFlowWaiting",
+                "Waiting for browser authorization…"
+            );
             const int intervalSecs = qMax(2, obj.value(QStringLiteral("intervalSecs")).toInt(5));
             Q_EMIT self->deviceFlowChanged();
             self->m_deviceFlowPollTimer.start(intervalSecs * 1000);
@@ -272,7 +387,8 @@ void CoreBridge::eventCallbackTrampoline(void *userData, const char *eventJson) 
         return;
     }
     auto guard = *guardHolder;
-    if (!guard->alive.load(std::memory_order_acquire)) {
+    std::lock_guard<std::mutex> lock(guard->mutex);
+    if (!guard->alive) {
         return;
     }
     const QByteArray payload = eventJson != nullptr ? QByteArray(eventJson) : QByteArray();
@@ -282,10 +398,16 @@ void CoreBridge::eventCallbackTrampoline(void *userData, const char *eventJson) 
     }
     QMetaObject::invokeMethod(
         app,
-        [guard = std::move(guard), payload]() {
-            if (guard->alive.load(std::memory_order_acquire) && guard->bridge) {
-                guard->bridge->handleStateEventJson(payload);
+        [guard, payload]() {
+            CoreBridge *self = nullptr;
+            {
+                std::lock_guard<std::mutex> lk(guard->mutex);
+                if (!guard->alive || !guard->bridge) {
+                    return;
+                }
+                self = guard->bridge.data();
             }
+            self->handleStateEventJson(payload);
         },
         Qt::QueuedConnection
     );
@@ -297,7 +419,8 @@ void CoreBridge::progressCallbackTrampoline(void *userData, const char *progress
         return;
     }
     auto guard = *guardHolder;
-    if (!guard->alive.load(std::memory_order_acquire)) {
+    std::lock_guard<std::mutex> lock(guard->mutex);
+    if (!guard->alive) {
         return;
     }
     const QByteArray payload = progressJson != nullptr ? QByteArray(progressJson) : QByteArray();
@@ -307,10 +430,16 @@ void CoreBridge::progressCallbackTrampoline(void *userData, const char *progress
     }
     QMetaObject::invokeMethod(
         app,
-        [guard = std::move(guard), payload]() {
-            if (guard->alive.load(std::memory_order_acquire) && guard->bridge) {
-                guard->bridge->handleProgressJson(payload);
+        [guard, payload]() {
+            CoreBridge *self = nullptr;
+            {
+                std::lock_guard<std::mutex> lk(guard->mutex);
+                if (!guard->alive || !guard->bridge) {
+                    return;
+                }
+                self = guard->bridge.data();
             }
+            self->handleProgressJson(payload);
         },
         Qt::QueuedConnection
     );
@@ -322,7 +451,8 @@ void CoreBridge::resyncCallbackTrampoline(void *userData, uint64_t latestRevisio
         return;
     }
     auto guard = *guardHolder;
-    if (!guard->alive.load(std::memory_order_acquire)) {
+    std::lock_guard<std::mutex> lock(guard->mutex);
+    if (!guard->alive) {
         return;
     }
     auto *app = QCoreApplication::instance();
@@ -331,10 +461,16 @@ void CoreBridge::resyncCallbackTrampoline(void *userData, uint64_t latestRevisio
     }
     QMetaObject::invokeMethod(
         app,
-        [guard = std::move(guard), rev = static_cast<quint64>(latestRevision)]() {
-            if (guard->alive.load(std::memory_order_acquire) && guard->bridge) {
-                guard->bridge->handleResync(rev);
+        [guard, rev = static_cast<quint64>(latestRevision)]() {
+            CoreBridge *self = nullptr;
+            {
+                std::lock_guard<std::mutex> lk(guard->mutex);
+                if (!guard->alive || !guard->bridge) {
+                    return;
+                }
+                self = guard->bridge.data();
             }
+            self->handleResync(rev);
         },
         Qt::QueuedConnection
     );
@@ -378,6 +514,22 @@ void CoreBridge::handleStateEventJson(const QByteArray &json) {
         return;
     }
 
+    if (type == QStringLiteral("notificationsCleared")) {
+        const auto arr = obj.value(QStringLiteral("compositeKeys")).toArray();
+        QStringList keys;
+        keys.reserve(arr.size());
+        for (const auto &v : arr) {
+            if (v.isString()) {
+                keys.append(v.toString());
+            }
+        }
+        if (!keys.isEmpty()) {
+            Q_EMIT notificationsCleared(keys);
+        }
+        refreshSnapshotSync();
+        return;
+    }
+
     if (type == QStringLiteral("actionFailed")) {
         const auto failure = obj.value(QStringLiteral("failure")).toObject();
         const auto errObj = failure.value(QStringLiteral("error")).toObject();
@@ -389,7 +541,7 @@ void CoreBridge::handleStateEventJson(const QByteArray &json) {
         return;
     }
 
-    // StatusChanged, AccountsChanged, NotificationsUpdated, NotificationsCleared
+    // StatusChanged, AccountsChanged, NotificationsUpdated
     refreshSnapshotSync();
 }
 
@@ -624,7 +776,7 @@ void CoreBridge::setActiveCategory(const QString &category) {
 }
 
 void CoreBridge::setActiveAccountId(const QString &accountId) {
-    if (m_activeAccountId == accountId) {
+    if (m_activeAccountId == accountId && m_activeRepository.isEmpty()) {
         return;
     }
     m_activeAccountId = accountId;
@@ -638,6 +790,22 @@ void CoreBridge::setActiveRepository(const QString &repository) {
         return;
     }
     m_activeRepository = repository;
+    requeryNotifications();
+    Q_EMIT queryChanged();
+}
+
+void CoreBridge::selectContainer(const QString &accountId, const QString &fullName) {
+    const QString nextCategory = QStringLiteral("all");
+    const QString nextAccount = fullName.isEmpty() ? QString() : accountId;
+    const QString nextRepo = fullName;
+    if (m_activeCategory == nextCategory
+        && m_activeAccountId == nextAccount
+        && m_activeRepository == nextRepo) {
+        return;
+    }
+    m_activeCategory = nextCategory;
+    m_activeAccountId = nextAccount;
+    m_activeRepository = nextRepo;
     requeryNotifications();
     Q_EMIT queryChanged();
 }
@@ -656,8 +824,20 @@ void CoreBridge::setGroupBy(const QString &groupBy) {
         return;
     }
     m_groupBy = groupBy;
-    requeryNotifications();
     Q_EMIT queryChanged();
+
+    if (m_engine != nullptr && !m_configReadOnly) {
+        QVariantMap cfg = m_config;
+        QVariantMap ui = cfg.value(QStringLiteral("ui")).toMap();
+        if (ui.value(QStringLiteral("groupBy")).toString() != m_groupBy) {
+            ui.insert(QStringLiteral("groupBy"), m_groupBy);
+            cfg.insert(QStringLiteral("ui"), ui);
+            if (updateConfig(cfg)) {
+                return;
+            }
+        }
+    }
+    requeryNotifications();
 }
 
 void CoreBridge::setSortOrder(const QString &sortOrder) {
@@ -679,15 +859,15 @@ QString CoreBridge::lastSyncRelativeTime() const {
     }
     const qint64 diffSecs = qMax<qint64>(0, dt.secsTo(QDateTime::currentDateTimeUtc()));
     if (diffSecs < 60) {
-        return QStringLiteral("just now");
+        return trStr("relJustNow", "just now");
     }
     if (diffSecs < 3600) {
-        return QStringLiteral("%1m ago").arg(diffSecs / 60);
+        return trStr("relMinutesAgo", "%1m ago").arg(diffSecs / 60);
     }
     if (diffSecs < 86400) {
-        return QStringLiteral("%1h ago").arg(diffSecs / 3600);
+        return trStr("relHoursAgo", "%1h ago").arg(diffSecs / 3600);
     }
-    return QStringLiteral("%1d ago").arg(diffSecs / 86400);
+    return trStr("relDaysAgo", "%1d ago").arg(diffSecs / 86400);
 }
 
 void CoreBridge::setCompactDensity(bool compact) {
@@ -725,10 +905,13 @@ void CoreBridge::refresh(bool force) {
     if (m_engine == nullptr) {
         return;
     }
+    if (!m_refreshCancel || forgecue_cancel_token_is_cancelled(m_refreshCancel.get()) != 0) {
+        m_refreshCancel.reset(forgecue_cancel_token_new());
+    }
     forgecue_engine_refresh(
         m_engine,
         force ? 1 : 0,
-        nullptr,
+        m_refreshCancel.get(),
         &CoreBridge::asyncCallbackTrampoline,
         makeAsyncContext([this](bool ok, const QByteArray &data, const QByteArray &err) {
             if (ok) {
@@ -741,6 +924,9 @@ void CoreBridge::refresh(bool force) {
                 Q_EMIT syncCompleted(true, {});
             } else {
                 const auto parsed = cabi::ParsedError::fromJsonBytes(err);
+                if (parsed.code == QStringLiteral("cancelled")) {
+                    return;
+                }
                 refreshSnapshotSync();
                 Q_EMIT syncCompleted(false, parsed.message);
                 Q_EMIT toastRequested(parsed.message, QStringLiteral("error"));
@@ -808,7 +994,7 @@ void CoreBridge::markAsRead(const QString &accountId, const QString &notificatio
                     .value(QStringLiteral("message")).toString();
                 Q_EMIT toastRequested(msg, QStringLiteral("error"));
             } else {
-                Q_EMIT toastRequested(QStringLiteral("Marked as read"), QStringLiteral("info"));
+                Q_EMIT toastRequested(trStr("toastMarkedRead", "Marked as read"), QStringLiteral("info"));
             }
         })
     );
@@ -840,7 +1026,7 @@ void CoreBridge::markAsDone(const QString &accountId, const QString &notificatio
                     .value(QStringLiteral("message")).toString();
                 Q_EMIT toastRequested(msg, QStringLiteral("error"));
             } else {
-                Q_EMIT toastRequested(QStringLiteral("Marked as done"), QStringLiteral("info"));
+                Q_EMIT toastRequested(trStr("toastMarkedDone", "Marked as done"), QStringLiteral("info"));
             }
         })
     );
@@ -910,7 +1096,7 @@ void CoreBridge::markBatchAsRead(const QVariantList &items) {
                         Q_EMIT toastRequested(state->firstError, QStringLiteral("error"));
                     } else if (state->succeeded > 0) {
                         Q_EMIT toastRequested(
-                            QStringLiteral("Marked %1 notification(s) as read").arg(state->succeeded),
+                            trStr("toastBatchMarkedRead", "Marked %1 notification(s) as read").arg(state->succeeded),
                             QStringLiteral("info")
                         );
                     }
@@ -984,7 +1170,7 @@ void CoreBridge::markBatchAsDone(const QVariantList &items) {
                         Q_EMIT toastRequested(state->firstError, QStringLiteral("error"));
                     } else if (state->succeeded > 0) {
                         Q_EMIT toastRequested(
-                            QStringLiteral("Completed %1 notification(s)").arg(state->succeeded),
+                            trStr("toastBatchMarkedDone", "Completed %1 notification(s)").arg(state->succeeded),
                             QStringLiteral("info")
                         );
                     }
@@ -1020,7 +1206,7 @@ void CoreBridge::resolveNotification(const QString &accountId, const QString &no
                     .value(QStringLiteral("message")).toString();
                 Q_EMIT toastRequested(msg, QStringLiteral("error"));
             } else {
-                Q_EMIT toastRequested(QStringLiteral("Resolved remotely"), QStringLiteral("info"));
+                Q_EMIT toastRequested(trStr("toastResolved", "Resolved remotely"), QStringLiteral("info"));
             }
         })
     );
@@ -1041,7 +1227,7 @@ void CoreBridge::unsubscribeNotification(const QString &accountId, const QString
         makeAsyncContext([this](bool ok, const QByteArray &, const QByteArray &err) {
             refreshSnapshotSync();
             if (ok) {
-                Q_EMIT toastRequested(QStringLiteral("Unsubscribed from thread"), QStringLiteral("info"));
+                Q_EMIT toastRequested(trStr("toastUnsubscribed", "Unsubscribed from thread"), QStringLiteral("info"));
             } else {
                 Q_EMIT toastRequested(cabi::ParsedError::fromJsonBytes(err).message, QStringLiteral("error"));
             }
@@ -1094,7 +1280,7 @@ void CoreBridge::copyNotificationLink(const QString &accountId, const QString &n
                 : QString::fromUtf8(data);
             if (!url.isEmpty()) {
                 copyToClipboard(url);
-                Q_EMIT toastRequested(QStringLiteral("Link copied to clipboard"), QStringLiteral("info"));
+                Q_EMIT toastRequested(trStr("toastLinkCopied", "Link copied to clipboard"), QStringLiteral("info"));
             }
         })
     );
@@ -1119,7 +1305,8 @@ void CoreBridge::markRepository(const QString &accountId, const QString &repoFul
             refreshSnapshotSync();
             if (ok) {
                 Q_EMIT toastRequested(
-                    asDone ? QStringLiteral("Group marked as done") : QStringLiteral("Group marked as read"),
+                    asDone ? trStr("toastGroupDone", "Group marked as done")
+                           : trStr("toastGroupRead", "Group marked as read"),
                     QStringLiteral("info")
                 );
             } else {
@@ -1142,8 +1329,8 @@ void CoreBridge::markAll(bool asDone) {
             refreshSnapshotSync();
             if (ok) {
                 Q_EMIT toastRequested(
-                    asDone ? QStringLiteral("All eligible items marked as done")
-                           : QStringLiteral("All notifications marked as read"),
+                    asDone ? trStr("toastAllDone", "All eligible items marked as done")
+                           : trStr("toastAllRead", "All notifications marked as read"),
                     QStringLiteral("info")
                 );
             } else {
@@ -1190,7 +1377,7 @@ void CoreBridge::addAccountPat(
                 refreshSnapshotSync();
                 const auto acct = QJsonDocument::fromJson(data).object().toVariantMap();
                 Q_EMIT accountAdded(acct);
-                Q_EMIT toastRequested(QStringLiteral("Account connected"), QStringLiteral("info"));
+                Q_EMIT toastRequested(trStr("toastAccountConnected", "Account connected"), QStringLiteral("info"));
             } else {
                 const auto parsed = cabi::ParsedError::fromJsonBytes(err);
                 Q_EMIT accountOperationError(parsed.message);
@@ -1220,7 +1407,7 @@ void CoreBridge::addAccountPublic(const QString &forge, const QString &hostname)
                 refreshSnapshotSync();
                 const auto acct = QJsonDocument::fromJson(data).object().toVariantMap();
                 Q_EMIT accountAdded(acct);
-                Q_EMIT toastRequested(QStringLiteral("Public source connected"), QStringLiteral("info"));
+                Q_EMIT toastRequested(trStr("toastPublicSourceConnected", "Public source connected"), QStringLiteral("info"));
             } else {
                 const auto parsed = cabi::ParsedError::fromJsonBytes(err);
                 Q_EMIT accountOperationError(parsed.message);
@@ -1238,6 +1425,7 @@ void CoreBridge::startGitHubDeviceFlow(
         return;
     }
     cancelGitHubDeviceFlow();
+    const quint64 generation = ++m_deviceFlowGeneration;
     setAccountBusy(true);
     m_deviceFlowCancel.reset(forgecue_cancel_token_new());
 
@@ -1247,7 +1435,7 @@ void CoreBridge::startGitHubDeviceFlow(
         {QStringLiteral("fullScopes"), fullScopes},
     };
     const QByteArray payload = cabi::toCompactJson(req);
-    auto *ctx = new DeviceFlowStartContext{m_guard, true};
+    auto *ctx = new DeviceFlowStartContext{m_guard, true, generation};
 
     forgecue_engine_start_github_device_flow(
         m_engine,
@@ -1264,15 +1452,18 @@ void CoreBridge::pollDeviceFlowStep() {
     }
     // Keep session shared_ptr alive until Rust finishes polling
     auto sessionRef = m_deviceFlowSession;
+    const quint64 generation = m_deviceFlowGeneration;
     forgecue_engine_poll_github_device_flow(
         m_engine,
         sessionRef.get(),
         m_deviceFlowCustomApp ? 1 : 0,
         m_deviceFlowCancel.get(),
         &CoreBridge::asyncCallbackTrampoline,
-        makeAsyncContext([this, sessionRef](bool ok, const QByteArray &data, const QByteArray &err) {
+        makeAsyncContext([this, sessionRef, generation](bool ok, const QByteArray &data, const QByteArray &err) {
             Q_UNUSED(sessionRef);
-            if (!m_deviceFlowSession || m_deviceFlowSession.get() != sessionRef.get()) {
+            if (generation != m_deviceFlowGeneration
+                || !m_deviceFlowSession
+                || m_deviceFlowSession.get() != sessionRef.get()) {
                 return;
             }
             if (!ok) {
@@ -1290,7 +1481,7 @@ void CoreBridge::pollDeviceFlowStep() {
                 clearDeviceFlowState();
                 refreshSnapshotSync();
                 Q_EMIT accountAdded(acct);
-                Q_EMIT toastRequested(QStringLiteral("GitHub account authorized"), QStringLiteral("info"));
+                Q_EMIT toastRequested(trStr("toastGitHubAuthorized", "GitHub account authorized"), QStringLiteral("info"));
             } else {
                 const int nextSecs = qMax(2, obj.value(QStringLiteral("nextIntervalSecs")).toInt(5));
                 m_deviceFlowPollTimer.start(nextSecs * 1000);
@@ -1300,11 +1491,13 @@ void CoreBridge::pollDeviceFlowStep() {
 }
 
 void CoreBridge::cancelGitHubDeviceFlow() {
+    ++m_deviceFlowGeneration;
     m_deviceFlowPollTimer.stop();
     if (m_deviceFlowCancel) {
         forgecue_cancel_token_cancel(m_deviceFlowCancel.get());
         m_deviceFlowCancel.reset();
     }
+    setAccountBusy(false);
     clearDeviceFlowState();
 }
 
@@ -1317,11 +1510,26 @@ void CoreBridge::clearDeviceFlowState(const QString &statusMsg) {
     Q_EMIT deviceFlowChanged();
 }
 
+void CoreBridge::clearGitHubCliAccounts() {
+    ++m_ghCliGeneration;
+    const bool changed = m_ghCliDiscovering
+        || m_ghCliDiscoveryAttempted
+        || !m_ghCliAccounts.isEmpty();
+    m_ghCliDiscovering = false;
+    m_ghCliDiscoveryAttempted = false;
+    m_ghCliAccounts.clear();
+    if (changed) {
+        Q_EMIT ghCliChanged();
+    }
+}
+
 void CoreBridge::discoverGitHubCliAccounts(const QString &hostname) {
     if (m_engine == nullptr) {
         return;
     }
+    const quint64 generation = ++m_ghCliGeneration;
     m_ghCliDiscovering = true;
+    m_ghCliDiscoveryAttempted = false;
     m_ghCliAccounts.clear();
     Q_EMIT ghCliChanged();
 
@@ -1333,7 +1541,10 @@ void CoreBridge::discoverGitHubCliAccounts(const QString &hostname) {
         host.constData(),
         nullptr,
         &CoreBridge::asyncCallbackTrampoline,
-        makeAsyncContext([this](bool ok, const QByteArray &data, const QByteArray &err) {
+        makeAsyncContext([this, generation](bool ok, const QByteArray &data, const QByteArray &err) {
+            if (generation != m_ghCliGeneration) {
+                return;
+            }
             m_ghCliDiscovering = false;
             if (ok) {
                 const auto arr = QJsonDocument::fromJson(data).array();
@@ -1343,6 +1554,7 @@ void CoreBridge::discoverGitHubCliAccounts(const QString &hostname) {
                     out.append(v.toVariant());
                 }
                 m_ghCliAccounts = std::move(out);
+                m_ghCliDiscoveryAttempted = true;
             } else {
                 Q_EMIT accountOperationError(cabi::ParsedError::fromJsonBytes(err).message);
             }
@@ -1381,7 +1593,7 @@ void CoreBridge::addAccountGitHubCli(
                 refreshSnapshotSync();
                 const auto acct = QJsonDocument::fromJson(data).object().toVariantMap();
                 Q_EMIT accountAdded(acct);
-                Q_EMIT toastRequested(QStringLiteral("GitHub CLI account connected"), QStringLiteral("info"));
+                Q_EMIT toastRequested(trStr("toastGhCliConnected", "GitHub CLI account connected"), QStringLiteral("info"));
             } else {
                 Q_EMIT accountOperationError(cabi::ParsedError::fromJsonBytes(err).message);
             }
@@ -1399,13 +1611,32 @@ void CoreBridge::removeAccount(const QString &accountId) {
         id.constData(),
         &CoreBridge::asyncCallbackTrampoline,
         makeAsyncContext([this, accountId](bool ok, const QByteArray &, const QByteArray &err) {
+            bool queryCleared = false;
             if (m_activeAccountId == accountId) {
                 m_activeAccountId.clear();
-                Q_EMIT queryChanged();
+                m_activeRepository.clear();
+                queryCleared = true;
             }
             refreshSnapshotSync();
+            if (!m_activeRepository.isEmpty() && m_activeAccountId.isEmpty()) {
+                bool stillExists = false;
+                for (int i = 0; i < m_containers.rowCount(); ++i) {
+                    if (m_containers.get(i).value(QStringLiteral("fullName")).toString() == m_activeRepository) {
+                        stillExists = true;
+                        break;
+                    }
+                }
+                if (!stillExists) {
+                    m_activeRepository.clear();
+                    requeryNotifications();
+                    queryCleared = true;
+                }
+            }
+            if (queryCleared) {
+                Q_EMIT queryChanged();
+            }
             if (ok) {
-                Q_EMIT toastRequested(QStringLiteral("Account removed"), QStringLiteral("info"));
+                Q_EMIT toastRequested(trStr("toastAccountRemoved", "Account removed"), QStringLiteral("info"));
             } else {
                 Q_EMIT toastRequested(cabi::ParsedError::fromJsonBytes(err).message, QStringLiteral("error"));
             }
@@ -1493,7 +1724,10 @@ void CoreBridge::refreshAccountMetadata(const QString &accountId) {
         makeAsyncContext([this](bool ok, const QByteArray &, const QByteArray &err) {
             refreshSnapshotSync();
             if (ok) {
-                Q_EMIT toastRequested(QStringLiteral("Account metadata refreshed"), QStringLiteral("info"));
+                Q_EMIT toastRequested(
+                    trStr("toastAccountMetadataRefreshed", "Account metadata refreshed"),
+                    QStringLiteral("info")
+                );
             } else {
                 Q_EMIT toastRequested(cabi::ParsedError::fromJsonBytes(err).message, QStringLiteral("error"));
             }
@@ -1559,7 +1793,7 @@ QVariantMap CoreBridge::checkConfigStrict() const {
     QVariantMap out;
     if (m_engine == nullptr) {
         out.insert(QStringLiteral("valid"), false);
-        out.insert(QStringLiteral("error"), QStringLiteral("Engine not initialized"));
+        out.insert(QStringLiteral("error"), trStr("errEngineNotInitialized", "Engine not initialized"));
         return out;
     }
     const auto res = cabi::takeJsonResult(forgecue_engine_config_check(m_engine));
@@ -1575,7 +1809,7 @@ QVariantMap CoreBridge::validateSearchToken(const QString &rawToken) const {
     QVariantMap out;
     if (m_engine == nullptr) {
         out.insert(QStringLiteral("ok"), false);
-        out.insert(QStringLiteral("error"), QStringLiteral("Engine not initialized"));
+        out.insert(QStringLiteral("error"), trStr("errEngineNotInitialized", "Engine not initialized"));
         return out;
     }
     const QByteArray token = rawToken.toUtf8();
@@ -1599,7 +1833,7 @@ QVariantMap CoreBridge::importGitifyConfig(const QString &filePath) {
     QVariantMap out;
     if (m_engine == nullptr) {
         out.insert(QStringLiteral("ok"), false);
-        out.insert(QStringLiteral("error"), QStringLiteral("Engine not initialized"));
+        out.insert(QStringLiteral("error"), trStr("errEngineNotInitialized", "Engine not initialized"));
         return out;
     }
     const QByteArray path = filePath.toUtf8();
@@ -1616,7 +1850,7 @@ QVariantMap CoreBridge::importGitifyConfig(const QString &filePath) {
         out.insert(QStringLiteral("warnings"), warnings);
         loadConfigSync();
         refreshSnapshotSync();
-        Q_EMIT toastRequested(QStringLiteral("Imported Gitify configuration"), QStringLiteral("info"));
+        Q_EMIT toastRequested(trStr("toastImportedGitify", "Imported Gitify configuration"), QStringLiteral("info"));
     } else {
         out.insert(QStringLiteral("error"), res.error.message);
         Q_EMIT toastRequested(res.error.message, QStringLiteral("error"));
@@ -1635,7 +1869,7 @@ bool CoreBridge::resetSettings() {
     }
     loadConfigSync();
     refreshSnapshotSync();
-    Q_EMIT toastRequested(QStringLiteral("Settings reset to defaults"), QStringLiteral("info"));
+    Q_EMIT toastRequested(trStr("toastSettingsReset", "Settings reset to defaults"), QStringLiteral("info"));
     return true;
 }
 
@@ -1650,7 +1884,7 @@ bool CoreBridge::resetConfigFile() {
     }
     loadConfigSync();
     refreshSnapshotSync();
-    Q_EMIT toastRequested(QStringLiteral("Configuration file reset"), QStringLiteral("info"));
+    Q_EMIT toastRequested(trStr("toastConfigFileReset", "Configuration file reset"), QStringLiteral("info"));
     return true;
 }
 
@@ -1666,7 +1900,7 @@ void CoreBridge::fullReset() {
                 clearFilters();
                 loadConfigSync();
                 refreshSnapshotSync();
-                Q_EMIT toastRequested(QStringLiteral("ForgeCue reset completed"), QStringLiteral("info"));
+                Q_EMIT toastRequested(trStr("toastFullResetDone", "ForgeCue reset completed"), QStringLiteral("info"));
             } else {
                 Q_EMIT toastRequested(cabi::ParsedError::fromJsonBytes(err).message, QStringLiteral("error"));
             }

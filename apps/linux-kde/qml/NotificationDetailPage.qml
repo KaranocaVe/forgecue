@@ -162,11 +162,11 @@ Rectangle {
 
     function doneSemanticsDescription(sem) {
         switch (sem) {
-        case "archive_inbox": return "Archive / Mark as Done"
-        case "mark_done": return "Mark as Done"
-        case "local_dismiss": return "Local dismiss (non-destructive)"
-        case "delete_remote": return "Remote delete (confirmation required)"
-        default: return "Read-only / browser open"
+        case "archive_inbox": return I18n.strings.doneSemArchive
+        case "mark_done": return I18n.strings.doneSemMarkDone
+        case "local_dismiss": return I18n.strings.doneSemLocalDismiss
+        case "delete_remote": return I18n.strings.doneSemDeleteRemote
+        default: return I18n.strings.doneSemNone
         }
     }
 
@@ -240,6 +240,7 @@ Rectangle {
                     level: 4
                     type: Kirigami.Heading.Secondary
                     elide: Text.ElideMiddle
+                    textFormat: Text.PlainText
                     text: {
                         if (!detailPage.hasSelection) return I18n.strings.detailEmptyTitle
                         const rawRepo = detailPage.item.repoFullName || ""
@@ -356,6 +357,7 @@ Rectangle {
                         Kirigami.Heading {
                             Layout.fillWidth: true
                             text: detailPage.item.title || ""
+                            textFormat: Text.PlainText
                             level: 2
                             type: Kirigami.Heading.Primary
                             font.weight: Font.Bold
@@ -382,6 +384,7 @@ Rectangle {
 
                                 QQC2.Label {
                                     text: detailPage.item.accountPlatform || detailPage.item.forge || ""
+                                    textFormat: Text.PlainText
                                     font: Kirigami.Theme.smallFont
                                     color: Kirigami.Theme.disabledTextColor
                                     anchors.verticalCenter: parent.verticalCenter
@@ -397,6 +400,7 @@ Rectangle {
                             QQC2.Label {
                                 visible: (detailPage.item.identifier || "").length > 0
                                 text: detailPage.item.identifier || ""
+                                textFormat: Text.PlainText
                                 font.family: Kirigami.Theme.fixedWidthFont.family
                                 font.pointSize: smallProbe.font.pointSize
                                 color: Kirigami.Theme.disabledTextColor
@@ -432,6 +436,7 @@ Rectangle {
 
                                 QQC2.Label {
                                     text: detailPage.stateLabel(detailPage.item.state || "")
+                                    textFormat: Text.PlainText
                                     font.family: smallProbe.font.family
                                     font.pointSize: smallProbe.font.pointSize
                                     font.weight: Font.DemiBold
@@ -493,7 +498,8 @@ Rectangle {
                                 }
 
                                 QQC2.Label {
-                                    text: "Stack " + (detailPage.item.stackPosition || 1) + " / " + (detailPage.item.stackDepth || 1)
+                                    text: I18n.strings.stackLabel + " " + (detailPage.item.stackPosition || 1) + " / " + (detailPage.item.stackDepth || 1)
+                                    textFormat: Text.PlainText
                                     font: Kirigami.Theme.smallFont
                                     color: Kirigami.Theme.disabledTextColor
                                     anchors.verticalCenter: parent.verticalCenter
@@ -519,6 +525,7 @@ Rectangle {
                                 text: (detailPage.item.actorName
                                     || (detailPage.item.actorLogin ? "@" + detailPage.item.actorLogin : (detailPage.item.repoOwnerLogin || detailPage.item.forge)))
                                     || ""
+                                textFormat: Text.PlainText
                                 font.weight: Font.DemiBold
                                 color: Kirigami.Theme.textColor
                                 Layout.alignment: Qt.AlignVCenter
@@ -527,6 +534,7 @@ Rectangle {
                             QQC2.Label {
                                 visible: Boolean(detailPage.item.actorName && detailPage.item.actorLogin)
                                 text: "@" + (detailPage.item.actorLogin || "")
+                                textFormat: Text.PlainText
                                 font: Kirigami.Theme.smallFont
                                 color: Kirigami.Theme.disabledTextColor
                                 Layout.alignment: Qt.AlignVCenter
@@ -534,7 +542,8 @@ Rectangle {
 
                             QQC2.Label {
                                 visible: Boolean(detailPage.item.actorIsBot)
-                                text: "· Bot"
+                                text: "· " + I18n.strings.botLabel
+                                textFormat: Text.PlainText
                                 font: Kirigami.Theme.smallFont
                                 color: Kirigami.Theme.disabledTextColor
                                 Layout.alignment: Qt.AlignVCenter
@@ -543,6 +552,7 @@ Rectangle {
                             QQC2.Label {
                                 visible: (detailPage.item.relativeTime || "").length > 0
                                 text: "· " + (detailPage.item.relativeTime || "")
+                                textFormat: Text.PlainText
                                 font: Kirigami.Theme.smallFont
                                 color: Kirigami.Theme.disabledTextColor
                                 Layout.alignment: Qt.AlignVCenter
@@ -568,7 +578,8 @@ Rectangle {
                                 }
 
                                 QQC2.Label {
-                                    text: (detailPage.item.commentCount || 0) + " comments"
+                                    text: (detailPage.item.commentCount || 0) + " " + I18n.strings.commentsLabel
+                                    textFormat: Text.PlainText
                                     font: Kirigami.Theme.smallFont
                                     color: Kirigami.Theme.disabledTextColor
                                 }
@@ -576,7 +587,8 @@ Rectangle {
 
                             QQC2.Label {
                                 visible: (detailPage.item.linkedIssuesCount || 0) > 0
-                                text: "· " + (detailPage.item.linkedIssuesCount || 0) + " linked issues"
+                                text: "· " + (detailPage.item.linkedIssuesCount || 0) + " " + I18n.strings.linkedIssuesCount
+                                textFormat: Text.PlainText
                                 font: Kirigami.Theme.smallFont
                                 color: Kirigami.Theme.disabledTextColor
                                 elide: Text.ElideRight
@@ -872,6 +884,7 @@ Rectangle {
                                         QQC2.Label {
                                             Layout.fillWidth: true
                                             text: "@" + (modelData.user || "")
+                                            textFormat: Text.PlainText
                                             font.weight: Font.Medium
                                             color: Kirigami.Theme.textColor
                                         }
@@ -1012,6 +1025,7 @@ Rectangle {
 
                                 QQC2.Label {
                                     text: detailPage.item.milestoneTitle || ""
+                                    textFormat: Text.PlainText
                                     font.weight: Font.DemiBold
                                     color: Kirigami.Theme.textColor
                                 }
@@ -1104,6 +1118,7 @@ Rectangle {
                             QQC2.Label {
                                 visible: (detailPage.item.issueStatusName || "").length > 0
                                 text: detailPage.item.issueStatusName || ""
+                                textFormat: Text.PlainText
                                 font.family: smallProbe.font.family
                                 font.pointSize: smallProbe.font.pointSize
                                 font.weight: Font.DemiBold
@@ -1128,6 +1143,7 @@ Rectangle {
                                         Layout.preferredWidth: 108
                                         horizontalAlignment: Text.AlignRight
                                         text: (modelData.name || "") + ":"
+                                        textFormat: Text.PlainText
                                         font: Kirigami.Theme.smallFont
                                         color: Kirigami.Theme.disabledTextColor
                                     }
@@ -1135,6 +1151,7 @@ Rectangle {
                                     Kirigami.SelectableLabel {
                                         Layout.fillWidth: true
                                         text: modelData.value || ""
+                                        textFormat: Text.PlainText
                                         wrapMode: Text.Wrap
                                         color: Kirigami.Theme.textColor
                                     }
@@ -1148,7 +1165,10 @@ Rectangle {
                             spacing: 4
 
                             QQC2.Label {
-                                text: "Sub-issues: " + (detailPage.item.subIssuesCompleted || 0) + " of " + (detailPage.item.subIssuesTotal || 0) + " completed"
+                                text: I18n.strings.subIssuesProgress
+                                    .replace("%1", String(detailPage.item.subIssuesCompleted || 0))
+                                    .replace("%2", String(detailPage.item.subIssuesTotal || 0))
+                                textFormat: Text.PlainText
                                 font: Kirigami.Theme.smallFont
                                 color: Kirigami.Theme.disabledTextColor
                             }
@@ -1200,7 +1220,7 @@ Rectangle {
                             rowSpacing: 7
 
                             QQC2.Label {
-                                text: "Repository:"
+                                text: I18n.strings.repositoryLabel + ":"
                                 font: Kirigami.Theme.smallFont
                                 color: Kirigami.Theme.disabledTextColor
                                 horizontalAlignment: Text.AlignRight
@@ -1209,12 +1229,13 @@ Rectangle {
                             }
                             Kirigami.SelectableLabel {
                                 text: detailPage.item.repoFullName || "—"
+                                textFormat: Text.PlainText
                                 Layout.fillWidth: true
                                 color: Kirigami.Theme.textColor
                             }
 
                             QQC2.Label {
-                                text: "Source:"
+                                text: I18n.strings.sourceLabel + ":"
                                 font: Kirigami.Theme.smallFont
                                 color: Kirigami.Theme.disabledTextColor
                                 horizontalAlignment: Text.AlignRight
@@ -1235,6 +1256,7 @@ Rectangle {
                                 QQC2.Label {
                                     text: (detailPage.item.accountPlatform || detailPage.item.forge || "—")
                                         + (detailPage.item.accountLogin ? (" (@" + detailPage.item.accountLogin + ")") : "")
+                                    textFormat: Text.PlainText
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
                                     color: Kirigami.Theme.textColor
@@ -1242,7 +1264,7 @@ Rectangle {
                             }
 
                             QQC2.Label {
-                                text: "Reason:"
+                                text: I18n.strings.reasonLabel + ":"
                                 font: Kirigami.Theme.smallFont
                                 color: Kirigami.Theme.disabledTextColor
                                 horizontalAlignment: Text.AlignRight
@@ -1251,6 +1273,7 @@ Rectangle {
                             }
                             QQC2.Label {
                                 text: detailPage.reasonText(detailPage.item.reason || "")
+                                textFormat: Text.PlainText
                                 Layout.fillWidth: true
                                 color: Kirigami.Theme.textColor
                             }
@@ -1266,13 +1289,14 @@ Rectangle {
                             }
                             QQC2.Label {
                                 visible: (detailPage.item.linkedIssuesCount || 0) > 0
-                                text: (detailPage.item.linkedIssuesCount || 0) + " linked issue(s)"
+                                text: (detailPage.item.linkedIssuesCount || 0) + " " + I18n.strings.linkedIssuesCount
+                                textFormat: Text.PlainText
                                 Layout.fillWidth: true
                                 color: Kirigami.Theme.textColor
                             }
 
                             QQC2.Label {
-                                text: "Read state:"
+                                text: I18n.strings.readStateLabel + ":"
                                 font: Kirigami.Theme.smallFont
                                 color: Kirigami.Theme.disabledTextColor
                                 horizontalAlignment: Text.AlignRight
@@ -1285,8 +1309,9 @@ Rectangle {
 
                                 QQC2.Label {
                                     text: detailPage.item.readStateOwnership === "local_watermark"
-                                        ? "Local watermark (non-destructive)"
-                                        : "Synchronized with server"
+                                        ? I18n.strings.readStateLocalWatermark
+                                        : I18n.strings.readStateServer
+                                    textFormat: Text.PlainText
                                     color: Kirigami.Theme.textColor
                                 }
 
@@ -1308,7 +1333,8 @@ Rectangle {
                             }
                             QQC2.Label {
                                 text: detailPage.doneSemanticsDescription(detailPage.doneSemantics)
-                                    + (detailPage.item.canResolve ? " · Remote resolve" : "")
+                                    + (detailPage.item.canResolve ? (" · " + I18n.strings.remoteResolveCap) : "")
+                                textFormat: Text.PlainText
                                 wrapMode: Text.Wrap
                                 Layout.fillWidth: true
                                 color: Kirigami.Theme.textColor

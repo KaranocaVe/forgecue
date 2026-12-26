@@ -10,19 +10,23 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 
-#include <atomic>
 #include <functional>
 #include <memory>
+#include <mutex>
 
 namespace forgecue {
 
+class I18nHelper;
+
 struct CallbackGuard {
+    std::mutex mutex;
     QPointer<class CoreBridge> bridge;
-    std::atomic<bool> alive{true};
+    bool alive = true;
 };
 
 class CoreBridge : public QObject {
@@ -84,11 +88,15 @@ class CoreBridge : public QObject {
     Q_PROPERTY(QString deviceFlowVerificationUri READ deviceFlowVerificationUri NOTIFY deviceFlowChanged)
     Q_PROPERTY(QString deviceFlowStatus READ deviceFlowStatus NOTIFY deviceFlowChanged)
     Q_PROPERTY(bool ghCliDiscovering READ ghCliDiscovering NOTIFY ghCliChanged)
+    Q_PROPERTY(bool ghCliDiscoveryAttempted READ ghCliDiscoveryAttempted NOTIFY ghCliChanged)
     Q_PROPERTY(QVariantList ghCliAccounts READ ghCliAccounts NOTIFY ghCliChanged)
 
 public:
     explicit CoreBridge(QObject *parent = nullptr);
     ~CoreBridge() override;
+
+    void setI18nHelper(I18nHelper *i18n);
+    I18nHelper *i18nHelper() const { return m_i18n.data(); }
 
     bool initialize(const QJsonObject &engineConfig = {});
     Q_INVOKABLE void start();
@@ -159,10 +167,12 @@ public:
     QString deviceFlowVerificationUri() const { return m_deviceFlowVerificationUri; }
     QString deviceFlowStatus() const { return m_deviceFlowStatus; }
     bool ghCliDiscovering() const { return m_ghCliDiscovering; }
+    bool ghCliDiscoveryAttempted() const { return m_ghCliDiscoveryAttempted; }
     QVariantList ghCliAccounts() const { return m_ghCliAccounts; }
 
     // Query & selection
     Q_INVOKABLE void selectNotification(const QString &compositeKey);
+    Q_INVOKABLE void selectContainer(const QString &accountId, const QString &fullName);
     Q_INVOKABLE void clearFilters();
     Q_INVOKABLE void requeryNotifications();
     Q_INVOKABLE void refreshSnapshotSync();
@@ -200,6 +210,7 @@ public:
         bool fullScopes
     );
     Q_INVOKABLE void cancelGitHubDeviceFlow();
+    Q_INVOKABLE void clearGitHubCliAccounts();
     Q_INVOKABLE void discoverGitHubCliAccounts(const QString &hostname);
     Q_INVOKABLE void addAccountGitHubCli(
         const QString &hostname,
@@ -251,6 +262,7 @@ Q_SIGNALS:
     void accountAdded(const QVariantMap &account);
     void accountOperationError(const QString &message);
     void newNotificationsArrived(const QVariantList &notifications);
+    void notificationsCleared(const QStringList &compositeKeys);
     void toastRequested(const QString &message, const QString &level);
     void openSettingsRequested();
 
@@ -265,6 +277,7 @@ private:
     struct DeviceFlowStartContext {
         std::shared_ptr<CallbackGuard> guard;
         bool isCustomApp = true;
+        quint64 generation = 0;
     };
 
     static void asyncCallbackTrampoline(
@@ -298,10 +311,13 @@ private:
     void pollDeviceFlowStep();
     void clearDeviceFlowState(const QString &statusMsg = {});
     void setAccountBusy(bool busy);
+    QString trStr(const char *key, const char *fallback) const;
 
     ForgeCueEngine *m_engine = nullptr;
     ForgeCueSubscription *m_subscription = nullptr;
     std::shared_ptr<CallbackGuard> m_guard;
+    QPointer<I18nHelper> m_i18n;
+    cabi::OwnedCancelToken m_refreshCancel;
     QString m_lastInitError;
 
     NotificationListModel m_notifications;
@@ -346,6 +362,7 @@ private:
     QVariantMap m_selectedNotification;
 
     bool m_accountBusy = false;
+    quint64 m_deviceFlowGeneration = 0;
     std::shared_ptr<ForgeCueDeviceFlowSession> m_deviceFlowSession;
     cabi::OwnedCancelToken m_deviceFlowCancel;
     QTimer m_deviceFlowPollTimer;
@@ -354,7 +371,9 @@ private:
     QString m_deviceFlowVerificationUri;
     QString m_deviceFlowStatus;
 
+    quint64 m_ghCliGeneration = 0;
     bool m_ghCliDiscovering = false;
+    bool m_ghCliDiscoveryAttempted = false;
     QVariantList m_ghCliAccounts;
 };
 

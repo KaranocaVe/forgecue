@@ -2,7 +2,10 @@
 
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariantMap>
+
+#include <optional>
 
 namespace forgecue {
 
@@ -19,12 +22,17 @@ public:
 
     QVariantMap strings() const { return m_strings; }
     Q_INVOKABLE QString trKey(const QString &key) const;
+    QString trKeyOr(const QString &key, const QString &fallback) const;
+
+    static std::optional<QString> matchLocaleTag(const QString &raw);
+    static QString resolveLanguage(const QString &preference, const QStringList &systemLocales);
 
 Q_SIGNALS:
     void languageChanged();
 
 private:
     void rebuildStrings();
+    static QStringList systemLocaleTags();
 
     QString m_language = QStringLiteral("en");
     QVariantMap m_strings;

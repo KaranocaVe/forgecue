@@ -15,6 +15,14 @@ Action=Popup|Sound
 Sound=message-new-instant
 Urgency=Normal
 
+[Event/newNotificationSilent]
+Name=New Notification (Silent)
+Name[zh_CN]=新通知（静音）
+Comment=A new notification arrived without alert sound
+Comment[zh_CN]=来自已连接数据源的无提示音新通知
+Action=Popup
+Urgency=Normal
+
 [Event/urgentNotification]
 Name=Urgent Alert
 Name[zh_CN]=紧急告警
@@ -22,6 +30,14 @@ Comment=A high-priority or urgent alert arrived
 Comment[zh_CN]=收到高优先级或紧急告警
 Action=Popup|Sound
 Sound=dialog-warning
+Urgency=Critical
+
+[Event/urgentNotificationSilent]
+Name=Urgent Alert (Silent)
+Name[zh_CN]=紧急告警（静音）
+Comment=A high-priority or urgent alert arrived without alert sound
+Comment[zh_CN]=收到无提示音的高优先级或紧急告警
+Action=Popup
 Urgency=Critical
 
 [Event/syncError]

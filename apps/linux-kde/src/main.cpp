@@ -20,9 +20,17 @@
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#ifndef QT_NO_SESSIONMANAGER
+#include <QSessionManager>
+#endif
 #include <QWindow>
 
 #include <cstdio>
+#include <memory>
+
+#ifndef FORGECUE_KDE_VERSION
+#define FORGECUE_KDE_VERSION "0.5.0"
+#endif
 
 int main(int argc, char *argv[]) {
     // CRITICAL KF6 startup order: initialize KDE icon theme BEFORE constructing QApplication
@@ -38,23 +46,26 @@ int main(int argc, char *argv[]) {
         QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
     }
 
+    const QString appVersion = QStringLiteral(FORGECUE_KDE_VERSION);
+
     KAboutData aboutData(
         QStringLiteral("forgecue-kde"),
         i18n("ForgeCue"),
-        QStringLiteral("0.4.2"),
+        appVersion,
         i18n("Unified native developer notification hub for KDE Plasma"),
         KAboutLicense::MIT,
         i18n("© 2026 ForgeCue Contributors (upstream Gitify attribution)"),
         i18n("Monitors Git forges, issue trackers, observability alerts, push relays, and feeds."),
-        QStringLiteral("https://github.com/forgecue/forgecue")
+        QStringLiteral("https://github.com/KaranocaVe/forgecue")
     );
+    aboutData.setBugAddress(QByteArrayLiteral("https://github.com/KaranocaVe/forgecue/issues"));
     aboutData.setOrganizationDomain(QByteArrayLiteral("forgecue.org"));
     aboutData.setDesktopFileName(QStringLiteral("org.forgecue.kde"));
     KAboutData::setApplicationData(aboutData);
 
     QApplication::setApplicationName(QStringLiteral("forgecue-kde"));
     QApplication::setApplicationDisplayName(QStringLiteral("ForgeCue"));
-    QApplication::setApplicationVersion(QStringLiteral("0.4.2"));
+    QApplication::setApplicationVersion(appVersion);
     QApplication::setOrganizationDomain(QStringLiteral("forgecue.org"));
     QApplication::setDesktopFileName(QStringLiteral("org.forgecue.kde"));
     QApplication::setWindowIcon(QIcon::fromTheme(
@@ -80,6 +91,10 @@ int main(int argc, char *argv[]) {
 
     const bool screenshotDemo = parser.isSet(screenshotOption);
     const bool inMemory = screenshotDemo || parser.isSet(inMemoryOption);
+    const bool trayActive = !screenshotDemo;
+
+    // Keep running in the Plasma system tray when the main window is closed (except in --screenshot-demo)
+    QApplication::setQuitOnLastWindowClosed(!trayActive);
 
     std::unique_ptr<forgecue::DemoMockServer> demoMockServer;
     QJsonObject engineCfg;
@@ -99,7 +114,9 @@ int main(int argc, char *argv[]) {
         );
     }
 
+    forgecue::I18nHelper i18nHelper;
     forgecue::CoreBridge bridge;
+    bridge.setI18nHelper(&i18nHelper);
 
     if (!bridge.initialize(engineCfg)) {
         std::fprintf(stderr, "Failed to initialize ForgeCue core engine: %s\n",
@@ -108,7 +125,6 @@ int main(int argc, char *argv[]) {
     }
 
     forgecue::ThemeController themeController;
-    forgecue::I18nHelper i18nHelper;
 
     // Apply persisted theme & language preferences from core config
     auto syncAppearanceFromConfig = [&]() {
@@ -121,14 +137,14 @@ int main(int argc, char *argv[]) {
     QObject::connect(&bridge, &forgecue::CoreBridge::configChanged, &app, syncAppearanceFromConfig);
     syncAppearanceFromConfig();
 
-    forgecue::NotificationController notifController(&bridge);
+    forgecue::NotificationController notifController(&bridge, &i18nHelper);
     notifController.setEnabled(!screenshotDemo);
 
     forgecue::SystemMonitor systemMonitor(&bridge);
 
     std::unique_ptr<forgecue::TrayController> trayController;
-    if (!screenshotDemo) {
-        trayController = std::make_unique<forgecue::TrayController>(&bridge);
+    if (trayActive) {
+        trayController = std::make_unique<forgecue::TrayController>(&bridge, &i18nHelper);
     }
 
     qmlRegisterUncreatableType<forgecue::CoreBridge>(
@@ -152,6 +168,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("ThemeCtrl"), &themeController);
     engine.rootContext()->setContextProperty(QStringLiteral("I18n"), &i18nHelper);
     engine.rootContext()->setContextProperty(QStringLiteral("DemoMode"), screenshotDemo);
+    engine.rootContext()->setContextProperty(QStringLiteral("TrayActive"), trayActive);
 
     QObject::connect(
         &engine,
@@ -169,21 +186,61 @@ int main(int argc, char *argv[]) {
 
     auto *mainWindow = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
 
-    if (trayController && mainWindow != nullptr) {
-        trayController->attachWindow(mainWindow);
-        QObject::connect(trayController.get(), &forgecue::TrayController::showWindowRequested, mainWindow, [mainWindow, &bridge]() {
+    if (mainWindow != nullptr) {
+        auto focusMainWindow = [mainWindow, &bridge]() {
             mainWindow->show();
             mainWindow->raise();
             mainWindow->requestActivate();
             bridge.notifyWindowFocused();
-        });
-        QObject::connect(trayController.get(), &forgecue::TrayController::settingsRequested, mainWindow, [mainWindow]() {
-            mainWindow->show();
-            mainWindow->raise();
-            mainWindow->requestActivate();
-            QMetaObject::invokeMethod(mainWindow, "openSettings");
-        });
-        QObject::connect(trayController.get(), &forgecue::TrayController::quitRequested, &app, &QCoreApplication::quit);
+        };
+
+        QObject::connect(
+            &notifController,
+            &forgecue::NotificationController::focusWindowRequested,
+            mainWindow,
+            focusMainWindow
+        );
+
+#ifndef QT_NO_SESSIONMANAGER
+        QObject::connect(
+            &app,
+            &QGuiApplication::commitDataRequest,
+            mainWindow,
+            [mainWindow](QSessionManager &) {
+                mainWindow->setProperty("quitting", true);
+            }
+        );
+#endif
+
+        if (trayController) {
+            trayController->attachWindow(mainWindow);
+            QObject::connect(
+                trayController.get(),
+                &forgecue::TrayController::showWindowRequested,
+                mainWindow,
+                focusMainWindow
+            );
+            QObject::connect(
+                trayController.get(),
+                &forgecue::TrayController::settingsRequested,
+                mainWindow,
+                [mainWindow]() {
+                    mainWindow->show();
+                    mainWindow->raise();
+                    mainWindow->requestActivate();
+                    QMetaObject::invokeMethod(mainWindow, "openSettings");
+                }
+            );
+            QObject::connect(
+                trayController.get(),
+                &forgecue::TrayController::quitRequested,
+                &app,
+                [mainWindow]() {
+                    mainWindow->setProperty("quitting", true);
+                    QCoreApplication::quit();
+                }
+            );
+        }
     }
 
     std::unique_ptr<forgecue::ScreenshotRunner> screenshotRunner;

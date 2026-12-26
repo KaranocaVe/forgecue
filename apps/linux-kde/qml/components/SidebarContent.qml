@@ -258,6 +258,7 @@ Rectangle {
                     delegate: Delegates.RoundedItemDelegate {
                         required property var model
                         readonly property bool isCurrent: Core.activeAccountId === model.id
+                            && Core.activeRepository.length === 0
 
                         Layout.fillWidth: true
                         Layout.leftMargin: 6
@@ -268,7 +269,6 @@ Rectangle {
 
                         onClicked: {
                             Core.activeCategory = "all"
-                            Core.activeRepository = ""
                             Core.activeAccountId = isCurrent ? "" : model.id
                             sidebar.navigationSelected()
                         }
@@ -290,6 +290,7 @@ Rectangle {
                                 QQC2.Label {
                                     Layout.fillWidth: true
                                     text: model.login || model.platform
+                                    textFormat: Text.PlainText
                                     elide: Text.ElideRight
                                     font.weight: isCurrent ? Font.DemiBold : Font.Normal
                                     color: Kirigami.Theme.textColor
@@ -298,6 +299,7 @@ Rectangle {
                                 QQC2.Label {
                                     Layout.fillWidth: true
                                     text: model.platform
+                                    textFormat: Text.PlainText
                                     font: Kirigami.Theme.smallFont
                                     elide: Text.ElideRight
                                     color: Kirigami.Theme.disabledTextColor
@@ -341,6 +343,7 @@ Rectangle {
                         required property int index
                         required property var model
                         readonly property bool isCurrent: Core.activeRepository === model.fullName
+                            && (model.accountId.length === 0 || Core.activeAccountId === model.accountId)
 
                         visible: index < 6
                         Layout.fillWidth: true
@@ -351,9 +354,11 @@ Rectangle {
                         highlighted: isCurrent
 
                         onClicked: {
-                            Core.activeCategory = "all"
-                            Core.activeAccountId = ""
-                            Core.activeRepository = isCurrent ? "" : model.fullName
+                            if (isCurrent) {
+                                Core.selectContainer("", "")
+                            } else {
+                                Core.selectContainer(model.accountId, model.fullName)
+                            }
                             sidebar.navigationSelected()
                         }
 
@@ -373,6 +378,7 @@ Rectangle {
                             QQC2.Label {
                                 Layout.fillWidth: true
                                 text: model.displayName || model.fullName
+                                textFormat: Text.PlainText
                                 font.family: smallProbe.font.family
                                 font.pointSize: smallProbe.font.pointSize
                                 font.weight: isCurrent ? Font.DemiBold : Font.Normal

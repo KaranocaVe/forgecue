@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(forgecue-kde
-    VERSION 0.4.2
+    VERSION 0.5.0
     DESCRIPTION "ForgeCue native KDE Plasma 6 developer notification hub"
     LANGUAGES CXX
 )
@@ -50,6 +50,11 @@ find_package(KF6 6.0 REQUIRED COMPONENTS
     StatusNotifierItem
     WindowSystem
 )
+
+ecm_find_qmlmodule(org.kde.kirigamiaddons.components REQUIRED)
+ecm_find_qmlmodule(org.kde.kirigamiaddons.formcard REQUIRED)
+ecm_find_qmlmodule(org.kde.kirigamiaddons.settings REQUIRED)
+ecm_find_qmlmodule(org.kde.kirigamiaddons.delegates REQUIRED)
 
 # Locate ForgeCue Rust C ABI library and header
 set(FORGECUE_CABI_INCLUDE_DIR
@@ -148,9 +153,21 @@ add_executable(forgecue-kde
     src/main.cpp
 )
 
+target_compile_definitions(forgecue-kde
+    PRIVATE
+        FORGECUE_KDE_VERSION="${PROJECT_VERSION}"
+)
+
+set(_forgecue_install_rpath "\$ORIGIN/../lib")
+if(NOT "${KDE_INSTALL_LIBDIR}" STREQUAL "lib")
+    list(APPEND _forgecue_install_rpath "\$ORIGIN/../${KDE_INSTALL_LIBDIR}")
+endif()
+list(APPEND _forgecue_install_rpath "${CMAKE_INSTALL_FULL_LIBDIR}")
+
 set_target_properties(forgecue-kde PROPERTIES
     BUILD_RPATH "${FORGECUE_CABI_RESOLVED_LIB_DIR}"
-    INSTALL_RPATH "${CMAKE_INSTALL_FULL_LIBDIR};${FORGECUE_CABI_RESOLVED_LIB_DIR}"
+    INSTALL_RPATH "${_forgecue_install_rpath}"
+    INSTALL_RPATH_USE_LINK_PATH FALSE
 )
 
 qt_add_qml_module(forgecue-kde
@@ -196,7 +213,22 @@ target_link_libraries(forgecue-kde
 
 # Desktop integration installs
 install(TARGETS forgecue-kde ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+
+get_filename_component(FORGECUE_CABI_REALPATH "${FORGECUE_CABI_LIBRARY}" REALPATH)
+get_filename_component(FORGECUE_CABI_FILENAME "${FORGECUE_CABI_LIBRARY}" NAME)
+if("${FORGECUE_CABI_FILENAME}" MATCHES "\\.so(\\.[0-9]+)*$")
+    install(FILES "${FORGECUE_CABI_REALPATH}"
+        DESTINATION "${KDE_INSTALL_LIBDIR}"
+        RENAME "${FORGECUE_CABI_FILENAME}"
+        PERMISSIONS
+            OWNER_READ OWNER_WRITE OWNER_EXECUTE
+            GROUP_READ GROUP_EXECUTE
+            WORLD_READ WORLD_EXECUTE
+    )
+endif()
+
 install(FILES data/org.forgecue.kde.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES data/org.forgecue.kde.metainfo.xml DESTINATION ${KDE_INSTALL_METAINFODIR})
 install(FILES data/forgecue.notifyrc DESTINATION ${KDE_INSTALL_KNOTIFYRCDIR})
 install(FILES data/icons/hicolor/scalable/apps/org.forgecue.kde.svg
     DESTINATION ${KDE_INSTALL_ICONDIR}/hicolor/scalable/apps
@@ -204,4 +236,11 @@ install(FILES data/icons/hicolor/scalable/apps/org.forgecue.kde.svg
 
 if(BUILD_TESTING)
     add_subdirectory(tests)
+    find_program(FORGECUE_APPSTREAMCLI appstreamcli)
+    if(FORGECUE_APPSTREAMCLI)
+        add_test(
+            NAME validate_metainfo
+            COMMAND "${FORGECUE_APPSTREAMCLI}" validate --no-net "${CMAKE_CURRENT_SOURCE_DIR}/data/org.forgecue.kde.metainfo.xml"
+        )
+    endif()
 endif()

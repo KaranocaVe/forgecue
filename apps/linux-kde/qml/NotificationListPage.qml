@@ -318,6 +318,7 @@ Rectangle {
 
                 Kirigami.Heading {
                     text: page.viewTitle
+                    textFormat: Text.PlainText
                     level: 3
                     type: Kirigami.Heading.Primary
                     elide: Text.ElideRight
@@ -694,7 +695,7 @@ Rectangle {
             Layout.margins: Kirigami.Units.smallSpacing
             visible: !Core.isOnline
             type: Kirigami.MessageType.Warning
-            text: "Offline — showing cached notifications."
+            text: I18n.strings.offlineBanner
             actions: [
                 Kirigami.Action {
                     text: I18n.strings.retry
@@ -710,10 +711,10 @@ Rectangle {
             visible: Core.isOnline && (Core.failedAccountCount > 0 || Core.globalError.length > 0 || Core.hasSsoError)
             type: Core.hasSsoError ? Kirigami.MessageType.Warning : Kirigami.MessageType.Error
             text: Core.hasSsoError
-                ? "SSO authorization required for one or more connected accounts."
+                ? I18n.strings.ssoErrorBanner
                 : (Core.globalError.length > 0
                     ? Core.globalError
-                    : Core.failedAccountCount + " account(s) failed to synchronize.")
+                    : I18n.strings.syncFailedAccountsBanner.replace("%1", String(Core.failedAccountCount)))
             actions: [
                 Kirigami.Action {
                     text: I18n.strings.retry
@@ -735,7 +736,7 @@ Rectangle {
             type: Kirigami.MessageType.Information
             text: Core.configError.length > 0
                 ? Core.configError
-                : "Configuration file is in read-only mode."
+                : I18n.strings.configReadOnlyBanner
             actions: [
                 Kirigami.Action {
                     text: I18n.strings.settings
@@ -771,15 +772,16 @@ Rectangle {
                 reuseItems: false
                 boundsBehavior: Flickable.StopAtBounds
 
-                section.property: "groupTitle"
+                section.property: "groupKey"
                 section.criteria: ViewSection.FullString
                 section.delegate: Kirigami.ListSectionHeader {
                     id: secHeader
                     required property string section
-                    readonly property var groupMeta: Core.notifications.groupInfoForTitle(section)
+                    readonly property var groupMeta: Core.notifications.groupInfoForKey(section)
+                    readonly property string rawTitle: secHeader.groupMeta.title || section
 
                     width: notifListView.width
-                    label: section.replace(/^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\//, "")
+                    label: rawTitle.replace(/^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\//, "")
 
                     HoverHandler { id: secHover }
 
@@ -787,39 +789,44 @@ Rectangle {
                     QQC2.Label {
                         visible: (secHeader.groupMeta.totalCount || 0) > 0
                         text: String(secHeader.groupMeta.totalCount || 0)
+                        textFormat: Text.PlainText
                         font: Kirigami.Theme.smallFont
                         color: Kirigami.Theme.disabledTextColor
                         rightPadding: 2
                     }
 
-                    // Hover-only group batch actions (ZERO permanent 45% ghost icons!)
+                    // Hover-only group batch actions over VISIBLE items in this group
                     QQC2.ToolButton {
                         visible: !DemoMode
                             && secHover.hovered
-                            && secHeader.groupMeta.groupBy === "REPOSITORY"
-                            && (secHeader.groupMeta.accountId || "").length > 0
-                            && (secHeader.groupMeta.repoFullName || "").length > 0
                             && (secHeader.groupMeta.unreadCount || 0) > 0
                         icon.name: "mail-mark-read"
                         display: QQC2.AbstractButton.IconOnly
                         QQC2.ToolTip.visible: hovered
                         QQC2.ToolTip.text: I18n.strings.markGroupRead
-                        onClicked: Core.markRepository(secHeader.groupMeta.accountId, secHeader.groupMeta.repoFullName, false)
+                        onClicked: {
+                            const items = Core.notifications.unreadItemsForGroup(secHeader.section)
+                            if (items.length > 0) {
+                                Core.markBatchAsRead(items)
+                            }
+                        }
                     }
 
                     QQC2.ToolButton {
-                        readonly property string grpDone: secHeader.groupMeta.doneSemantics || "none"
+                        readonly property bool isLocalDismiss: Boolean(secHeader.groupMeta.allSafeDoneLocalDismiss)
                         visible: !DemoMode
                             && secHover.hovered
-                            && secHeader.groupMeta.groupBy === "REPOSITORY"
-                            && (secHeader.groupMeta.accountId || "").length > 0
-                            && (secHeader.groupMeta.repoFullName || "").length > 0
-                            && (grpDone === "archive_inbox" || grpDone === "mark_done" || grpDone === "local_dismiss")
-                        icon.name: grpDone === "local_dismiss" ? "archive-insert-symbolic" : "dialog-ok-apply"
+                            && (secHeader.groupMeta.safeDoneCount || 0) > 0
+                        icon.name: isLocalDismiss ? "archive-insert-symbolic" : "dialog-ok-apply"
                         display: QQC2.AbstractButton.IconOnly
                         QQC2.ToolTip.visible: hovered
-                        QQC2.ToolTip.text: grpDone === "local_dismiss" ? I18n.strings.dismissGroup : I18n.strings.markGroupDone
-                        onClicked: Core.markRepository(secHeader.groupMeta.accountId, secHeader.groupMeta.repoFullName, true)
+                        QQC2.ToolTip.text: isLocalDismiss ? I18n.strings.dismissGroup : I18n.strings.markGroupDone
+                        onClicked: {
+                            const items = Core.notifications.safeDoneItemsForGroup(secHeader.section)
+                            if (items.length > 0) {
+                                Core.markBatchAsDone(items)
+                            }
+                        }
                     }
                 }
 

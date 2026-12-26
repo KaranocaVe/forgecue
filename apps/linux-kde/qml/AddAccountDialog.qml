@@ -16,7 +16,15 @@ Kirigami.Dialog {
     property var selectedProvider: Core.providers.findById(selectedProviderId)
     // "pat" | "public" | "device" | "ghcli"
     property string authMode: "pat"
+    property string _prevAuthMode: "pat"
     property string errorMessage: ""
+
+    onAuthModeChanged: {
+        if (_prevAuthMode === "device" && authMode !== "device") {
+            Core.cancelGitHubDeviceFlow()
+        }
+        _prevAuthMode = authMode
+    }
 
     readonly property bool hasMultipleAuthModes: Boolean(selectedProvider && (
         selectedProvider.credentialRequirement === "optional"
@@ -56,9 +64,16 @@ Kirigami.Dialog {
         return 0
     }
 
+    readonly property bool requiresUsername: Boolean(
+        authMode === "pat"
+        && selectedProvider
+        && selectedProvider.credentialRequirement === "basic_required"
+    )
+
     readonly property bool canSubmitCredentials: !Core.accountBusy
         && hostField.text.trim().length > 0
         && (authMode === "public" || tokenField.text.trim().length > 0)
+        && (!requiresUsername || usernameField.text.trim().length > 0)
 
     readonly property bool canStartDeviceFlow: !Core.accountBusy
         && clientIdField.text.trim().length > 0
@@ -68,6 +83,7 @@ Kirigami.Dialog {
         selectedProvider = Core.providers.findById(providerId)
         errorMessage = ""
         Core.cancelGitHubDeviceFlow()
+        Core.clearGitHubCliAccounts()
 
         if (selectedProvider) {
             hostField.text = selectedProvider.defaultHostname || ""
@@ -82,6 +98,14 @@ Kirigami.Dialog {
     }
 
     function submitPrimaryAction() {
+        if (dialog.authMode === "public" || dialog.authMode === "pat") {
+            if (!dialog.canSubmitCredentials) return
+        } else if (dialog.authMode === "device") {
+            if (Core.deviceFlowActive || !dialog.canStartDeviceFlow) return
+        } else {
+            return
+        }
+
         dialog.errorMessage = ""
         if (dialog.authMode === "public") {
             Core.addAccountPublic(dialog.selectedProviderId, hostField.text)
@@ -105,6 +129,7 @@ Kirigami.Dialog {
         Core.providers.categoryFilter = ""
         Core.providers.searchFilter = ""
         errorMessage = ""
+        Core.clearGitHubCliAccounts()
         selectProvider("github")
     }
 
@@ -128,86 +153,27 @@ Kirigami.Dialog {
         }
     }
 
-    // Complete descriptions for all 15 canonical ForgeKind slugs
+    // Complete localized descriptions for all 15 canonical ForgeKind slugs
     function providerDescription(id, category) {
-        switch (id) {
-        case "github":
-            return "Sync pull request reviews, GraphQL CI check suites, mentions, and discussions from GitHub Cloud or Enterprise Server."
-        case "gitlab":
-            return "Monitor merge request reviews, pipeline failures, and issue to-dos from GitLab.com or self-managed instances."
-        case "gitea":
-            return "Receive pull request, review, and issue activity from self-hosted Gitea or Forgejo servers."
-        case "bitbucket":
-            return "Track Bitbucket Cloud pull request reviews, mentions, and build statuses across your workspaces."
-        case "bitbucket_dc":
-            return "Track Bitbucket Data Center pull request inbox reviews with non-destructive local read-state tracking."
-        case "gitee":
-            return "Sync Gitee pull request reviews, issue assignments, and @mentions in your unified desktop inbox."
-        case "gitcode":
-            return "Monitor GitCode merge requests, issue mentions, and repository notifications from your account."
-        case "huggingface":
-            return "Follow Hugging Face Hub model, dataset, and Space pull requests, discussions, and @mentions."
-        case "gerrit":
-            return "Follow Gerrit Code Review attention set changes, patchset updates, and inline review comments."
-        case "linear":
-            return "Track assigned issues, status updates, and team mentions from Linear workspaces."
-        case "discourse":
-            return "Stay up to date with replies, mentions, and group messages across Discourse forums and communities."
-        case "sentry":
-            return "Triage unresolved production exceptions with one-click remote issue resolution."
-        case "gotify":
-            return "Receive real-time self-hosted push alerts with confirmed remote message deletion."
-        case "ntfy":
-            return "Subscribe to public or authenticated ntfy.sh topics for instant operational alerts."
-        case "feed":
-            return "Follow RSS 2.0 and Atom 1.0 release notes, security advisories, and engineering blogs."
-        default:
-            return "Connect this " + (category || "notification") + " source into your unified ForgeCue inbox."
+        const key = "providerDesc_" + (id || "")
+        if (I18n.strings[key]) {
+            return I18n.strings[key]
         }
+        return I18n.strings.providerDescDefault.replace("%1", category || "")
     }
 
-    // Complete scope & auth guidance for all 15 canonical ForgeKind slugs
+    // Complete localized scope & auth guidance for all 15 canonical ForgeKind slugs
     function scopeGuidance(id, mode) {
-        switch (id) {
-        case "github":
-            if (mode === "device") {
-                return "Create a GitHub OAuth App with Device Flow enabled and paste its Client ID above."
-            }
-            if (mode === "ghcli") {
-                return "Uses authenticated sessions from the local gh CLI without copying tokens manually."
-            }
-            return "Requires notifications and read:user scopes (add repo for private repositories and GraphQL enrichment)."
-        case "gitlab":
-            return "Create a Personal Access Token with api (or read_api + read_user) scope to mark to-dos done remotely."
-        case "gitea":
-            return "Generate a Gitea / Forgejo access token with read:user and write:notification permissions."
-        case "bitbucket":
-            return "Use your Atlassian account email and a Bitbucket Cloud API token with pullrequest:read and account:read."
-        case "bitbucket_dc":
-            return "Uses an HTTP Access Token (Bearer) or username + password. Read state is tracked safely via local watermark."
-        case "gitee":
-            return "Create a Gitee Personal Access Token with user_info, projects, and notifications scopes."
-        case "gitcode":
-            return "Create a GitCode Personal Access Token with read_user and notification access."
-        case "huggingface":
-            return "Paste a Hugging Face User Access Token (read scope) to monitor discussions and pull requests."
-        case "gerrit":
-            return "Provide your Gerrit HTTP username and generated HTTP password from Gerrit Settings → HTTP Credentials."
-        case "linear":
-            return "Generate a Personal API Key in Linear Settings → Security & Access to sync inbox notifications."
-        case "discourse":
-            return "Create a User API Key (or Admin API Key with username) with notifications read/write scope."
-        case "sentry":
-            return "Use an Auth Token with event:read and project:write scopes to enable remote issue resolution."
-        case "gotify":
-            return "Provide a Gotify Client Token (starts with C…), not an Application Token."
-        case "ntfy":
-            return "Enter a topic URL such as https://ntfy.sh/my-alerts. Add an Access Token only for protected topics."
-        case "feed":
-            return "Paste any Atom 1.0 or RSS 2.0 URL. Most feeds work directly with Public URL mode."
-        default:
-            return "Credentials are stored securely in your system keyring and never written to config.json."
+        if (id === "github") {
+            if (mode === "device") return I18n.strings.scopeGuide_github_device
+            if (mode === "ghcli") return I18n.strings.scopeGuide_github_ghcli
+            return I18n.strings.scopeGuide_github
         }
+        const key = "scopeGuide_" + (id || "")
+        if (I18n.strings[key]) {
+            return I18n.strings[key]
+        }
+        return I18n.strings.scopeGuideDefault
     }
 
     // Footer-anchored primary action
@@ -325,6 +291,7 @@ Kirigami.Dialog {
                                         QQC2.Label {
                                             Layout.fillWidth: true
                                             text: model.displayName
+                                            textFormat: Text.PlainText
                                             font.weight: isSelected ? Font.DemiBold : Font.Normal
                                             elide: Text.ElideRight
                                             color: Kirigami.Theme.textColor
@@ -333,6 +300,7 @@ Kirigami.Dialog {
                                         QQC2.Label {
                                             Layout.fillWidth: true
                                             text: model.hostnamePlaceholder
+                                            textFormat: Text.PlainText
                                             font: Kirigami.Theme.smallFont
                                             elide: Text.ElideRight
                                             color: Kirigami.Theme.disabledTextColor
@@ -401,12 +369,14 @@ Kirigami.Dialog {
 
                                     Kirigami.Heading {
                                         text: dialog.selectedProvider ? dialog.selectedProvider.displayName : ""
+                                        textFormat: Text.PlainText
                                         level: 2
                                         font.weight: Font.Bold
                                     }
 
                                     QQC2.Label {
                                         text: dialog.selectedProvider ? dialog.selectedProvider.categoryDisplayName : ""
+                                        textFormat: Text.PlainText
                                         font: Kirigami.Theme.smallFont
                                         color: Kirigami.Theme.disabledTextColor
                                     }
@@ -562,6 +532,7 @@ Kirigami.Dialog {
                                     Layout.fillWidth: true
                                     placeholderText: dialog.selectedProvider ? dialog.selectedProvider.hostnamePlaceholder : ""
                                     enabled: !dialog.selectedProvider || Boolean(dialog.selectedProvider.hostnameEditable)
+                                    onAccepted: dialog.submitPrimaryAction()
                                 }
 
                                 QQC2.Label {
@@ -581,8 +552,9 @@ Kirigami.Dialog {
                                     ))
                                     Layout.fillWidth: true
                                     placeholderText: dialog.selectedProvider && dialog.selectedProvider.credentialRequirement === "basic_required"
-                                        ? "Required username or email"
-                                        : "Optional (for Basic Auth / admin API)"
+                                        ? I18n.strings.usernameRequiredPlaceholder
+                                        : I18n.strings.usernameOptionalPlaceholder
+                                    onAccepted: dialog.submitPrimaryAction()
                                 }
 
                                 QQC2.Label {
@@ -597,7 +569,8 @@ Kirigami.Dialog {
                                     id: tokenField
                                     visible: dialog.authMode === "pat"
                                     Layout.fillWidth: true
-                                    placeholderText: "Paste personal access token or API key"
+                                    placeholderText: I18n.strings.tokenPlaceholder
+                                    onAccepted: dialog.submitPrimaryAction()
                                 }
 
                                 QQC2.Label {
@@ -612,7 +585,8 @@ Kirigami.Dialog {
                                     id: clientIdField
                                     visible: dialog.authMode === "device"
                                     Layout.fillWidth: true
-                                    placeholderText: "GitHub OAuth App Client ID"
+                                    placeholderText: I18n.strings.clientIdPlaceholder
+                                    onAccepted: dialog.submitPrimaryAction()
                                 }
 
                                 Item {
@@ -636,8 +610,39 @@ Kirigami.Dialog {
                                 QQC2.Button {
                                     text: I18n.strings.discoverGhCli
                                     icon.name: "system-search"
-                                    enabled: !Core.ghCliDiscovering
+                                    enabled: !Core.ghCliDiscovering && !Core.accountBusy
                                     onClicked: Core.discoverGitHubCliAccounts(hostField.text)
+                                }
+
+                                RowLayout {
+                                    visible: Core.ghCliDiscovering
+                                    Layout.fillWidth: true
+                                    spacing: Kirigami.Units.smallSpacing
+
+                                    QQC2.BusyIndicator {
+                                        running: Core.ghCliDiscovering
+                                        implicitWidth: 16
+                                        implicitHeight: 16
+                                    }
+
+                                    QQC2.Label {
+                                        text: I18n.strings.ghCliDiscovering
+                                        textFormat: Text.PlainText
+                                        font: Kirigami.Theme.smallFont
+                                        color: Kirigami.Theme.disabledTextColor
+                                    }
+                                }
+
+                                QQC2.Label {
+                                    visible: Core.ghCliDiscoveryAttempted
+                                        && !Core.ghCliDiscovering
+                                        && Core.ghCliAccounts.length === 0
+                                    Layout.fillWidth: true
+                                    text: I18n.strings.ghCliEmptyHint
+                                    textFormat: Text.PlainText
+                                    font: Kirigami.Theme.smallFont
+                                    color: Kirigami.Theme.disabledTextColor
+                                    wrapMode: Text.Wrap
                                 }
 
                                 Repeater {
@@ -646,14 +651,33 @@ Kirigami.Dialog {
                                     delegate: Delegates.RoundedItemDelegate {
                                         required property var modelData
                                         Layout.fillWidth: true
-                                        text: (modelData.login || "GH_TOKEN environment")
-                                            + (modelData.active ? " (active)" : "")
-                                        icon.name: "user-identity"
+                                        enabled: !Core.accountBusy
                                         onClicked: Core.addAccountGitHubCli(
                                             hostField.text || "github.com",
                                             modelData.kind || "account",
                                             modelData.login || ""
                                         )
+
+                                        contentItem: RowLayout {
+                                            spacing: Kirigami.Units.smallSpacing + 2
+
+                                            Kirigami.Icon {
+                                                source: "user-identity"
+                                                implicitWidth: Kirigami.Units.iconSizes.small
+                                                implicitHeight: Kirigami.Units.iconSizes.small
+                                                isMask: true
+                                                color: Kirigami.Theme.textColor
+                                            }
+
+                                            QQC2.Label {
+                                                Layout.fillWidth: true
+                                                text: (modelData.login || I18n.strings.ghTokenEnv)
+                                                    + (modelData.active ? I18n.strings.ghCliActiveSuffix : "")
+                                                textFormat: Text.PlainText
+                                                elide: Text.ElideRight
+                                                color: Kirigami.Theme.textColor
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -677,7 +701,8 @@ Kirigami.Dialog {
                                     spacing: Kirigami.Units.smallSpacing
 
                                     QQC2.Label {
-                                        text: "Enter this code on GitHub:"
+                                        text: I18n.strings.deviceFlowEnterCode
+                                        textFormat: Text.PlainText
                                         font: Kirigami.Theme.smallFont
                                         color: Kirigami.Theme.disabledTextColor
                                     }
@@ -687,6 +712,7 @@ Kirigami.Dialog {
 
                                         Kirigami.Heading {
                                             text: Core.deviceFlowUserCode
+                                            textFormat: Text.PlainText
                                             level: 2
                                             font.family: Kirigami.Theme.fixedWidthFont.family
                                         }
@@ -694,13 +720,13 @@ Kirigami.Dialog {
                                         Item { Layout.fillWidth: true }
 
                                         QQC2.Button {
-                                            text: "Copy Code"
+                                            text: I18n.strings.copyCode
                                             icon.name: "edit-copy"
                                             onClicked: Core.copyToClipboard(Core.deviceFlowUserCode)
                                         }
 
                                         QQC2.Button {
-                                            text: "Open GitHub"
+                                            text: I18n.strings.openGitHub
                                             icon.name: "external-link-symbolic"
                                             onClicked: Core.openExternalUrl(Core.deviceFlowVerificationUri)
                                         }
@@ -708,6 +734,7 @@ Kirigami.Dialog {
 
                                     QQC2.Label {
                                         text: Core.deviceFlowStatus
+                                        textFormat: Text.PlainText
                                         font: Kirigami.Theme.smallFont
                                         color: Kirigami.Theme.disabledTextColor
                                     }
@@ -726,7 +753,8 @@ Kirigami.Dialog {
                                 }
 
                                 QQC2.Label {
-                                    text: "Verifying credentials…"
+                                    text: I18n.strings.verifyingCredentials
+                                    textFormat: Text.PlainText
                                     font: Kirigami.Theme.smallFont
                                     color: Kirigami.Theme.disabledTextColor
                                 }

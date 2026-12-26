@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
@@ -12,6 +13,8 @@
 #include <vector>
 
 namespace forgecue {
+
+class I18nHelper;
 
 struct AccountCapabilityOverlay {
     QString login;
@@ -34,6 +37,8 @@ struct NotificationGroupMeta {
     QString doneSemantics;
     int unreadCount = 0;
     int totalCount = 0;
+    int safeDoneCount = 0;
+    bool allSafeDoneLocalDismiss = false;
 };
 
 class NotificationListModel : public QAbstractListModel {
@@ -118,6 +123,9 @@ public:
 
     explicit NotificationListModel(QObject *parent = nullptr);
 
+    void setI18nHelper(I18nHelper *i18n);
+    void refreshRelativeTimes();
+
     int rowCount(const QModelIndex &parent = QModelIndex()) const override;
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
     QHash<int, QByteArray> roleNames() const override;
@@ -131,16 +139,23 @@ public:
     Q_INVOKABLE QVariantMap get(int index) const;
     Q_INVOKABLE QVariantMap findByCompositeKey(const QString &compositeKey) const;
     Q_INVOKABLE int indexOfCompositeKey(const QString &compositeKey) const;
+    Q_INVOKABLE QVariantMap groupInfoForKey(const QString &groupKey) const;
     Q_INVOKABLE QVariantMap groupInfoForTitle(const QString &groupTitle) const;
+    Q_INVOKABLE QVariantList unreadItemsForGroup(const QString &groupKey) const;
+    Q_INVOKABLE QVariantList safeDoneItemsForGroup(const QString &groupKey) const;
 
-    static QString formatRelativeTime(qint64 epochMs);
+    static QString formatRelativeTime(qint64 epochMs, const I18nHelper *i18n = nullptr);
 
 Q_SIGNALS:
     void countChanged();
 
 private:
+    static QVariantMap groupMetaToMap(const NotificationGroupMeta &meta);
+    static bool isSafeDoneSemantics(const QString &doneSemantics);
+
+    QPointer<I18nHelper> m_i18n;
     std::vector<QVariantMap> m_items;
-    QHash<QString, NotificationGroupMeta> m_groupsByTitle;
+    QHash<QString, NotificationGroupMeta> m_groupsByKey;
 };
 
 } // namespace forgecue

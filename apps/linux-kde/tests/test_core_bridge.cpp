@@ -113,6 +113,16 @@ private Q_SLOTS:
         QVERIFY(bridge.updateConfig(cfg));
         QCOMPARE(bridge.groupBy(), QStringLiteral("URGENCY"));
 
+        // Toolbar groupBy change persists to config and survives reloadConfig()
+        bridge.setGroupBy(QStringLiteral("DATE"));
+        QCOMPARE(bridge.groupBy(), QStringLiteral("DATE"));
+        QCOMPARE(
+            bridge.config().value(QStringLiteral("ui")).toMap().value(QStringLiteral("groupBy")).toString(),
+            QStringLiteral("DATE")
+        );
+        QVERIFY(bridge.reloadConfig());
+        QCOMPARE(bridge.groupBy(), QStringLiteral("DATE"));
+
         // Invalid config rejected strictly (fetchIntervalMs = 500ms < 60,000ms)
         QVariantMap badCfg = bridge.config();
         QVariantMap badSettings = badCfg.value(QStringLiteral("settings")).toMap();
@@ -193,13 +203,18 @@ private Q_SLOTS:
         bool sawRichGitHubPr = false;
         bool sawSentryResolve = false;
         bool sawGotifyDelete = false;
+        QString gotifyGroupKey;
+        QString gotifyAccountId;
+        QString gotifyRepoName;
         QVariantList batchItems;
         for (int i = 0; i < bridge.notifications()->rowCount(); ++i) {
             const auto row = bridge.notifications()->get(i);
+            const QString groupKey = row.value(QStringLiteral("groupKey")).toString();
             QVERIFY(!row.value(QStringLiteral("groupTitle")).toString().isEmpty());
-            QVERIFY(!row.value(QStringLiteral("groupKey")).toString().isEmpty());
-            const auto grp = bridge.notifications()->groupInfoForTitle(row.value(QStringLiteral("groupTitle")).toString());
+            QVERIFY(!groupKey.isEmpty());
+            const auto grp = bridge.notifications()->groupInfoForKey(groupKey);
             QVERIFY(!grp.isEmpty());
+            QCOMPARE(grp.value(QStringLiteral("key")).toString(), groupKey);
 
             const QString forge = row.value(QStringLiteral("forge")).toString();
             if (forge == QStringLiteral("github")
@@ -213,15 +228,23 @@ private Q_SLOTS:
                 QCOMPARE(row.value(QStringLiteral("milestoneTitle")).toString(), QStringLiteral("Plasma 6.6.4"));
                 QCOMPARE(row.value(QStringLiteral("reactions")).toList().size(), 3);
                 QCOMPARE(row.value(QStringLiteral("doneSemantics")).toString(), QStringLiteral("archive_inbox"));
+                QVERIFY(grp.value(QStringLiteral("safeDoneCount")).toInt() > 0);
+                QVERIFY(!bridge.notifications()->safeDoneItemsForGroup(groupKey).isEmpty());
                 sawRichGitHubPr = true;
             }
             if (forge == QStringLiteral("sentry")) {
                 QVERIFY(row.value(QStringLiteral("canResolve")).toBool());
                 QCOMPARE(row.value(QStringLiteral("doneSemantics")).toString(), QStringLiteral("local_dismiss"));
+                QVERIFY(grp.value(QStringLiteral("allSafeDoneLocalDismiss")).toBool());
                 sawSentryResolve = true;
             }
             if (forge == QStringLiteral("gotify")) {
                 QCOMPARE(row.value(QStringLiteral("doneSemantics")).toString(), QStringLiteral("delete_remote"));
+                QCOMPARE(grp.value(QStringLiteral("safeDoneCount")).toInt(), 0);
+                QVERIFY(bridge.notifications()->safeDoneItemsForGroup(groupKey).isEmpty());
+                gotifyGroupKey = groupKey;
+                gotifyAccountId = row.value(QStringLiteral("accountId")).toString();
+                gotifyRepoName = row.value(QStringLiteral("repoFullName")).toString();
                 sawGotifyDelete = true;
             }
             if (row.value(QStringLiteral("unread")).toBool() && batchItems.size() < 2) {
@@ -234,6 +257,7 @@ private Q_SLOTS:
         QVERIFY(sawRichGitHubPr);
         QVERIFY(sawSentryResolve);
         QVERIFY(sawGotifyDelete);
+        QVERIFY(!gotifyGroupKey.isEmpty());
 
         // Verify compactDensity property toggle
         QVERIFY(!bridge.compactDensity());
@@ -270,6 +294,23 @@ private Q_SLOTS:
         bridge.notifySystemWake();
         bridge.refreshSnapshotSync();
         QVERIFY(!bridge.isPaused());
+
+        // Atomic selectContainer scopes both accountId and repository in a single queryChanged
+        {
+            QSignalSpy querySpy(&bridge, &CoreBridge::queryChanged);
+            bridge.selectContainer(gotifyAccountId, gotifyRepoName);
+            QCOMPARE(querySpy.count(), 1);
+            QCOMPARE(bridge.activeAccountId(), gotifyAccountId);
+            QCOMPARE(bridge.activeRepository(), gotifyRepoName);
+            QVERIFY(bridge.notifications()->rowCount() >= 1);
+
+            // Removing the owning account clears both activeAccountId and activeRepository
+            QSignalSpy removeToastSpy(&bridge, &CoreBridge::toastRequested);
+            bridge.removeAccount(gotifyAccountId);
+            QTRY_VERIFY_WITH_TIMEOUT(removeToastSpy.count() >= 1, 5000);
+            QVERIFY(bridge.activeAccountId().isEmpty());
+            QVERIFY(bridge.activeRepository().isEmpty());
+        }
     }
 
     void testI18nLanguageSwitching() {
@@ -279,6 +320,19 @@ private Q_SLOTS:
 
         i18n.setLanguage(QStringLiteral("zh-Hans"));
         QCOMPARE(i18n.trKey(QStringLiteral("settings")), QStringLiteral("设置"));
+
+        // Locale matching parity with forgecue::Language::match_locale_tag
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh-Hans")}), QStringLiteral("zh-Hans"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh_CN.UTF-8")}), QStringLiteral("zh-Hans"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh-SG")}), QStringLiteral("zh-Hans"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh-Hans-US")}), QStringLiteral("zh-Hans"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh-Hant")}), QStringLiteral("en"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh-TW")}), QStringLiteral("en"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh_HK")}), QStringLiteral("en"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("zh-MO")}), QStringLiteral("en"));
+        QCOMPARE(I18nHelper::resolveLanguage(QString(), {QStringLiteral("fr-FR")}), QStringLiteral("en"));
+        QCOMPARE(I18nHelper::resolveLanguage(QStringLiteral("zh-TW"), {QStringLiteral("zh-CN")}), QStringLiteral("en"));
+        QCOMPARE(I18nHelper::resolveLanguage(QStringLiteral("zh-CN"), {QStringLiteral("en-US")}), QStringLiteral("zh-Hans"));
     }
 };
 

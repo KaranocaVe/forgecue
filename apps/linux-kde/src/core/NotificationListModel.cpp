@@ -1,7 +1,10 @@
 #include "NotificationListModel.h"
 
+#include "platform/I18nHelper.h"
+
 #include <QDateTime>
 #include <QJsonValue>
+#include <QLocale>
 
 namespace forgecue {
 
@@ -30,7 +33,8 @@ QStringList jsonArrayToStringList(const QJsonArray &arr) {
 QVariantMap buildRow(
     const QJsonObject &n,
     const NotificationGroupMeta &group,
-    const QHash<QString, AccountCapabilityOverlay> &overlays
+    const QHash<QString, AccountCapabilityOverlay> &overlays,
+    const I18nHelper *i18n
 ) {
     QVariantMap row;
     const QString accountId = n.value(QStringLiteral("accountId")).toString();
@@ -47,7 +51,7 @@ QVariantMap buildRow(
     row.insert(QStringLiteral("unread"), n.value(QStringLiteral("unread")).toBool(false));
     row.insert(QStringLiteral("updatedAtIso"), n.value(QStringLiteral("updatedAtIso")).toString());
     row.insert(QStringLiteral("updatedAtEpochMs"), epochMs);
-    row.insert(QStringLiteral("relativeTime"), NotificationListModel::formatRelativeTime(epochMs));
+    row.insert(QStringLiteral("relativeTime"), NotificationListModel::formatRelativeTime(epochMs, i18n));
     row.insert(QStringLiteral("reason"), n.value(QStringLiteral("reason")).toString());
     row.insert(QStringLiteral("title"), n.value(QStringLiteral("title")).toString());
     row.insert(QStringLiteral("subjectType"), n.value(QStringLiteral("subjectType")).toString());
@@ -128,6 +132,29 @@ QVariantMap buildRow(
 
 NotificationListModel::NotificationListModel(QObject *parent)
     : QAbstractListModel(parent) {}
+
+void NotificationListModel::setI18nHelper(I18nHelper *i18n) {
+    if (m_i18n == i18n) {
+        return;
+    }
+    m_i18n = i18n;
+    refreshRelativeTimes();
+}
+
+void NotificationListModel::refreshRelativeTimes() {
+    if (m_items.empty()) {
+        return;
+    }
+    for (auto &row : m_items) {
+        const qint64 epochMs = row.value(QStringLiteral("updatedAtEpochMs")).toLongLong();
+        row.insert(QStringLiteral("relativeTime"), formatRelativeTime(epochMs, m_i18n.data()));
+    }
+    Q_EMIT dataChanged(
+        index(0),
+        index(static_cast<int>(m_items.size()) - 1),
+        {RelativeTimeRole}
+    );
+}
 
 int NotificationListModel::rowCount(const QModelIndex &parent) const {
     if (parent.isValid()) {
@@ -224,12 +251,18 @@ QHash<int, QByteArray> NotificationListModel::roleNames() const {
     return kRoles;
 }
 
+bool NotificationListModel::isSafeDoneSemantics(const QString &doneSemantics) {
+    return doneSemantics == QStringLiteral("archive_inbox")
+        || doneSemantics == QStringLiteral("mark_done")
+        || doneSemantics == QStringLiteral("local_dismiss");
+}
+
 void NotificationListModel::replaceFromGroups(
     const QJsonArray &groupsJson,
     const QHash<QString, AccountCapabilityOverlay> &accountOverlays
 ) {
     std::vector<QVariantMap> nextItems;
-    QHash<QString, NotificationGroupMeta> nextGroups;
+    QHash<QString, NotificationGroupMeta> nextGroupsByKey;
 
     for (const auto &gVal : groupsJson) {
         if (!gVal.isObject()) {
@@ -245,8 +278,11 @@ void NotificationListModel::replaceFromGroups(
         meta.subtitle = gObj.value(QStringLiteral("subtitle")).toString();
         meta.accountId = gObj.value(QStringLiteral("accountId")).toString();
         meta.htmlUrl = gObj.value(QStringLiteral("htmlUrl")).toString();
-        meta.unreadCount = gObj.value(QStringLiteral("unreadCount")).toInt(0);
-        meta.totalCount = notifs.size();
+        meta.unreadCount = 0;
+        meta.totalCount = 0;
+        meta.safeDoneCount = 0;
+        meta.allSafeDoneLocalDismiss = false;
+
         if (meta.groupBy == QStringLiteral("REPOSITORY") && !notifs.isEmpty()) {
             meta.repoFullName = notifs.first().toObject().value(QStringLiteral("repoFullName")).toString();
             if (meta.accountId.isEmpty()) {
@@ -257,19 +293,42 @@ void NotificationListModel::replaceFromGroups(
                 meta.doneSemantics = ovIt->doneSemantics;
             }
         }
-        nextGroups.insert(meta.title, meta);
+        if (meta.key.isEmpty()) {
+            meta.key = QStringLiteral("%1:%2:%3").arg(meta.groupBy, meta.accountId, meta.title);
+        }
 
+        int localDismissCount = 0;
+        const std::size_t groupStart = nextItems.size();
         for (const auto &nVal : notifs) {
             if (!nVal.isObject()) {
                 continue;
             }
-            nextItems.push_back(buildRow(nVal.toObject(), meta, accountOverlays));
+            QVariantMap row = buildRow(nVal.toObject(), meta, accountOverlays, m_i18n.data());
+            meta.totalCount++;
+            if (row.value(QStringLiteral("unread")).toBool()) {
+                meta.unreadCount++;
+            }
+            const QString sem = row.value(QStringLiteral("doneSemantics")).toString();
+            if (isSafeDoneSemantics(sem)) {
+                meta.safeDoneCount++;
+                if (sem == QStringLiteral("local_dismiss")) {
+                    localDismissCount++;
+                }
+            }
+            nextItems.push_back(std::move(row));
         }
+
+        meta.allSafeDoneLocalDismiss = (meta.safeDoneCount > 0 && localDismissCount == meta.safeDoneCount);
+        for (std::size_t i = groupStart; i < nextItems.size(); ++i) {
+            nextItems[i].insert(QStringLiteral("groupUnreadCount"), meta.unreadCount);
+        }
+
+        nextGroupsByKey.insert(meta.key, meta);
     }
 
     beginResetModel();
     m_items = std::move(nextItems);
-    m_groupsByTitle = std::move(nextGroups);
+    m_groupsByKey = std::move(nextGroupsByKey);
     endResetModel();
     Q_EMIT countChanged();
 }
@@ -280,7 +339,7 @@ void NotificationListModel::clear() {
     }
     beginResetModel();
     m_items.clear();
-    m_groupsByTitle.clear();
+    m_groupsByKey.clear();
     endResetModel();
     Q_EMIT countChanged();
 }
@@ -306,44 +365,99 @@ int NotificationListModel::indexOfCompositeKey(const QString &compositeKey) cons
     return -1;
 }
 
-QVariantMap NotificationListModel::groupInfoForTitle(const QString &groupTitle) const {
-    const auto it = m_groupsByTitle.constFind(groupTitle);
-    if (it == m_groupsByTitle.constEnd()) {
-        return {};
-    }
+QVariantMap NotificationListModel::groupMetaToMap(const NotificationGroupMeta &meta) {
     QVariantMap out;
-    out.insert(QStringLiteral("key"), it->key);
-    out.insert(QStringLiteral("groupBy"), it->groupBy);
-    out.insert(QStringLiteral("title"), it->title);
-    out.insert(QStringLiteral("subtitle"), it->subtitle);
-    out.insert(QStringLiteral("accountId"), it->accountId);
-    out.insert(QStringLiteral("repoFullName"), it->repoFullName);
-    out.insert(QStringLiteral("htmlUrl"), it->htmlUrl);
-    out.insert(QStringLiteral("doneSemantics"), it->doneSemantics);
-    out.insert(QStringLiteral("unreadCount"), it->unreadCount);
-    out.insert(QStringLiteral("totalCount"), it->totalCount);
+    out.insert(QStringLiteral("key"), meta.key);
+    out.insert(QStringLiteral("groupBy"), meta.groupBy);
+    out.insert(QStringLiteral("title"), meta.title);
+    out.insert(QStringLiteral("subtitle"), meta.subtitle);
+    out.insert(QStringLiteral("accountId"), meta.accountId);
+    out.insert(QStringLiteral("repoFullName"), meta.repoFullName);
+    out.insert(QStringLiteral("htmlUrl"), meta.htmlUrl);
+    out.insert(QStringLiteral("doneSemantics"), meta.doneSemantics);
+    out.insert(QStringLiteral("unreadCount"), meta.unreadCount);
+    out.insert(QStringLiteral("totalCount"), meta.totalCount);
+    out.insert(QStringLiteral("safeDoneCount"), meta.safeDoneCount);
+    out.insert(QStringLiteral("allSafeDoneLocalDismiss"), meta.allSafeDoneLocalDismiss);
     return out;
 }
 
-QString NotificationListModel::formatRelativeTime(qint64 epochMs) {
+QVariantMap NotificationListModel::groupInfoForKey(const QString &groupKey) const {
+    const auto it = m_groupsByKey.constFind(groupKey);
+    if (it == m_groupsByKey.constEnd()) {
+        return {};
+    }
+    return groupMetaToMap(it.value());
+}
+
+QVariantMap NotificationListModel::groupInfoForTitle(const QString &groupTitle) const {
+    for (auto it = m_groupsByKey.cbegin(); it != m_groupsByKey.cend(); ++it) {
+        if (it.value().title == groupTitle) {
+            return groupMetaToMap(it.value());
+        }
+    }
+    return {};
+}
+
+QVariantList NotificationListModel::unreadItemsForGroup(const QString &groupKey) const {
+    QVariantList out;
+    for (const auto &row : m_items) {
+        if (row.value(QStringLiteral("groupKey")).toString() == groupKey
+            && row.value(QStringLiteral("unread")).toBool()) {
+            out.append(QVariantMap{
+                {QStringLiteral("accountId"), row.value(QStringLiteral("accountId"))},
+                {QStringLiteral("id"), row.value(QStringLiteral("id"))},
+            });
+        }
+    }
+    return out;
+}
+
+QVariantList NotificationListModel::safeDoneItemsForGroup(const QString &groupKey) const {
+    QVariantList out;
+    for (const auto &row : m_items) {
+        if (row.value(QStringLiteral("groupKey")).toString() == groupKey
+            && isSafeDoneSemantics(row.value(QStringLiteral("doneSemantics")).toString())) {
+            out.append(QVariantMap{
+                {QStringLiteral("accountId"), row.value(QStringLiteral("accountId"))},
+                {QStringLiteral("id"), row.value(QStringLiteral("id"))},
+            });
+        }
+    }
+    return out;
+}
+
+QString NotificationListModel::formatRelativeTime(qint64 epochMs, const I18nHelper *i18n) {
     if (epochMs <= 0) {
         return {};
     }
+    auto tr = [i18n](const char *key, const char *fallback) {
+        if (i18n != nullptr) {
+            return i18n->trKeyOr(QString::fromLatin1(key), QString::fromUtf8(fallback));
+        }
+        return QString::fromUtf8(fallback);
+    };
+
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
-    const qint64 diffSecs = (nowMs - epochMs) / 1000;
+    const qint64 diffSecs = qMax<qint64>(0, (nowMs - epochMs) / 1000);
     if (diffSecs < 60) {
-        return QStringLiteral("now");
+        return tr("relNow", "now");
     }
     if (diffSecs < 3600) {
-        return QStringLiteral("%1m").arg(diffSecs / 60);
+        return tr("relShortMin", "%1m").arg(diffSecs / 60);
     }
     if (diffSecs < 86400) {
-        return QStringLiteral("%1h").arg(diffSecs / 3600);
+        return tr("relShortHour", "%1h").arg(diffSecs / 3600);
     }
     if (diffSecs < 86400 * 30) {
-        return QStringLiteral("%1d").arg(diffSecs / 86400);
+        return tr("relShortDay", "%1d").arg(diffSecs / 86400);
     }
-    return QDateTime::fromMSecsSinceEpoch(epochMs).date().toString(QStringLiteral("MMM d"));
+
+    const QDate date = QDateTime::fromMSecsSinceEpoch(epochMs).date();
+    if (i18n != nullptr && i18n->language() == QStringLiteral("zh-Hans")) {
+        return QLocale(QLocale::Chinese, QLocale::China).toString(date, QStringLiteral("M月d日"));
+    }
+    return QLocale(QLocale::English).toString(date, QStringLiteral("MMM d"));
 }
 
 } // namespace forgecue

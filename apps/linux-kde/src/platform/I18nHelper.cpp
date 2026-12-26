@@ -6,27 +6,90 @@ namespace forgecue {
 
 I18nHelper::I18nHelper(QObject *parent)
     : QObject(parent) {
-    const QString sys = QLocale::system().name();
-    if (sys.startsWith(QStringLiteral("zh_CN"), Qt::CaseInsensitive)
-        || sys.startsWith(QStringLiteral("zh-Hans"), Qt::CaseInsensitive)) {
-        m_language = QStringLiteral("zh-Hans");
-    }
+    m_language = resolveLanguage(QString(), systemLocaleTags());
     rebuildStrings();
 }
 
-void I18nHelper::setLanguage(const QString &lang) {
-    QString resolved;
-    if (lang.isEmpty() || lang.compare(QStringLiteral("system"), Qt::CaseInsensitive) == 0) {
-        const QString sys = QLocale::system().name();
-        resolved = (sys.startsWith(QStringLiteral("zh_CN"), Qt::CaseInsensitive)
-                    || sys.startsWith(QStringLiteral("zh-Hans"), Qt::CaseInsensitive))
-            ? QStringLiteral("zh-Hans")
-            : QStringLiteral("en");
-    } else if (lang.startsWith(QStringLiteral("zh"), Qt::CaseInsensitive)) {
-        resolved = QStringLiteral("zh-Hans");
-    } else {
-        resolved = QStringLiteral("en");
+std::optional<QString> I18nHelper::matchLocaleTag(const QString &raw) {
+    QString normalized = raw.trimmed();
+    if (normalized.isEmpty()) {
+        return std::nullopt;
     }
+
+    // Strip POSIX encoding/modifier suffix like ".UTF-8" or "@euro" if present
+    const int dotIdx = normalized.indexOf(QLatin1Char('.'));
+    if (dotIdx >= 0) {
+        normalized.truncate(dotIdx);
+    }
+    const int atIdx = normalized.indexOf(QLatin1Char('@'));
+    if (atIdx >= 0) {
+        normalized.truncate(atIdx);
+    }
+
+    normalized.replace(QLatin1Char('_'), QLatin1Char('-'));
+    const QStringList parts = normalized.split(QLatin1Char('-'), Qt::SkipEmptyParts);
+    if (parts.isEmpty()) {
+        return std::nullopt;
+    }
+
+    const QString lang = parts.first().toLower();
+    if (lang == QStringLiteral("en")) {
+        return QStringLiteral("en");
+    }
+    if (lang == QStringLiteral("zh")) {
+        // Explicit script takes precedence (Hans vs Hant), matching forgecue::Language::match_locale_tag
+        for (int i = 1; i < parts.size(); ++i) {
+            if (parts[i].compare(QStringLiteral("hans"), Qt::CaseInsensitive) == 0) {
+                return QStringLiteral("zh-Hans");
+            }
+            if (parts[i].compare(QStringLiteral("hant"), Qt::CaseInsensitive) == 0) {
+                return std::nullopt;
+            }
+        }
+        // Without explicit script: TW, HK, MO fall back to English (Traditional Chinese)
+        for (int i = 1; i < parts.size(); ++i) {
+            const QString upper = parts[i].toUpper();
+            if (upper == QStringLiteral("TW")
+                || upper == QStringLiteral("HK")
+                || upper == QStringLiteral("MO")) {
+                return std::nullopt;
+            }
+        }
+        return QStringLiteral("zh-Hans");
+    }
+    return std::nullopt;
+}
+
+QString I18nHelper::resolveLanguage(const QString &preference, const QStringList &systemLocales) {
+    const QString trimmed = preference.trimmed();
+    if (!trimmed.isEmpty() && trimmed.compare(QStringLiteral("system"), Qt::CaseInsensitive) != 0) {
+        return matchLocaleTag(trimmed).value_or(QStringLiteral("en"));
+    }
+
+    for (const QString &tag : systemLocales) {
+        if (const auto matched = matchLocaleTag(tag); matched.has_value()) {
+            return *matched;
+        }
+    }
+    return QStringLiteral("en");
+}
+
+QStringList I18nHelper::systemLocaleTags() {
+    const QLocale sys = QLocale::system();
+    QStringList tags = sys.uiLanguages();
+    const QString bcp = sys.bcp47Name();
+    if (!bcp.isEmpty() && !tags.contains(bcp)) {
+        tags.append(bcp);
+    }
+    const QString name = sys.name();
+    if (!name.isEmpty() && !tags.contains(name)) {
+        tags.append(name);
+    }
+    return tags;
+}
+
+void I18nHelper::setLanguage(const QString &lang) {
+    const QString resolved = resolveLanguage(lang, systemLocaleTags());
 
     if (m_language == resolved && !m_strings.isEmpty()) {
         return;
@@ -40,6 +103,14 @@ QString I18nHelper::trKey(const QString &key) const {
     return m_strings.value(key, key).toString();
 }
 
+QString I18nHelper::trKeyOr(const QString &key, const QString &fallback) const {
+    const auto it = m_strings.constFind(key);
+    if (it != m_strings.constEnd()) {
+        return it.value().toString();
+    }
+    return fallback;
+}
+
 void I18nHelper::rebuildStrings() {
     const bool zh = (m_language == QStringLiteral("zh-Hans"));
     QVariantMap m;
@@ -49,6 +120,8 @@ void I18nHelper::rebuildStrings() {
 
     // Shell & Sidebar
     set("appName", "ForgeCue", "ForgeCue");
+    set("showForgeCue", "Show ForgeCue", "显示 ForgeCue");
+    set("quit", "Quit", "退出");
     set("smartViews", "Smart Views", "智能视图");
     set("viewAll", "All Inbox", "全部收件箱");
     set("viewAllShort", "All", "全部");
@@ -92,6 +165,10 @@ void I18nHelper::rebuildStrings() {
     set("densityComfortable", "Comfortable", "舒适");
     set("densityCompact", "Compact", "紧凑");
     set("densityDesc", "Switch between comfortable 2-line rows and Dolphin-style alternating compact rows.", "在舒适双行条目与 Dolphin 风格交替条纹紧凑行之间切换。");
+    set("offlineBanner", "Offline — showing cached notifications.", "当前离线 — 正在显示本地缓存的通知。");
+    set("ssoErrorBanner", "SSO authorization required for one or more connected accounts.", "一个或多个已连接账户需要重新进行 SSO 授权。");
+    set("syncFailedAccountsBanner", "%1 account(s) failed to synchronize.", "%1 个账户同步失败。");
+    set("configReadOnlyBanner", "Configuration file is in read-only mode.", "配置文件处于只读模式。");
 
     // Semantic Status, Reason & Reviewer Labels
     set("urgent", "Urgent", "紧急");
@@ -129,6 +206,46 @@ void I18nHelper::rebuildStrings() {
     set("primaryAccount", "Primary", "主账户");
     set("accountError", "Error", "错误");
     set("accountSsoRequired", "SSO Required", "需要 SSO");
+
+    // Relative time & Tray & Desktop Notifications
+    set("relJustNow", "just now", "刚刚");
+    set("relMinutesAgo", "%1m ago", "%1 分钟前");
+    set("relHoursAgo", "%1h ago", "%1 小时前");
+    set("relDaysAgo", "%1d ago", "%1 天前");
+    set("relNow", "now", "刚刚");
+    set("relShortMin", "%1m", "%1分钟");
+    set("relShortHour", "%1h", "%1小时");
+    set("relShortDay", "%1d", "%1天");
+    set("trayOffline", "Offline", "离线");
+    set("trayAllCaughtUp", "All caught up", "已全部处理");
+    set("trayOneUnread", "1 unread notification", "1 条未读通知");
+    set("trayManyUnread", "%1 unread notifications", "%1 条未读通知");
+    set("notifBurstText", "%1 new notifications arrived", "收到 %1 条新通知");
+
+    // Toasts & Engine Feedback
+    set("deviceFlowWaiting", "Waiting for browser authorization…", "等待浏览器授权…");
+    set("toastMarkedRead", "Marked as read", "已标为已读");
+    set("toastMarkedDone", "Marked as done", "已标为已完成");
+    set("toastBatchMarkedRead", "Marked %1 notification(s) as read", "已将 %1 条通知标为已读");
+    set("toastBatchMarkedDone", "Completed %1 notification(s)", "已完成 %1 条通知");
+    set("toastResolved", "Resolved remotely", "已在远端解决");
+    set("toastUnsubscribed", "Unsubscribed from thread", "已取消订阅该会话");
+    set("toastLinkCopied", "Link copied to clipboard", "链接已复制到剪贴板");
+    set("toastGroupDone", "Group marked as done", "该分组已标为已完成");
+    set("toastGroupRead", "Group marked as read", "该分组已标为已读");
+    set("toastAllDone", "All eligible items marked as done", "所有可处理项已标为已完成");
+    set("toastAllRead", "All notifications marked as read", "所有通知已标为已读");
+    set("toastAccountConnected", "Account connected", "账户已连接");
+    set("toastPublicSourceConnected", "Public source connected", "公开数据源已连接");
+    set("toastGitHubAuthorized", "GitHub account authorized", "GitHub 账户已授权");
+    set("toastGhCliConnected", "GitHub CLI account connected", "GitHub CLI 账户已连接");
+    set("toastAccountRemoved", "Account removed", "账户已移除");
+    set("toastAccountMetadataRefreshed", "Account metadata refreshed", "账户元数据已刷新");
+    set("toastImportedGitify", "Imported Gitify configuration", "已导入 Gitify 配置");
+    set("toastSettingsReset", "Settings reset to defaults", "设置已重置为默认值");
+    set("toastConfigFileReset", "Configuration file reset", "配置文件已重置");
+    set("toastFullResetDone", "ForgeCue reset completed", "ForgeCue 完全重置已完成");
+    set("errEngineNotInitialized", "Engine not initialized", "引擎尚未初始化");
 
     // Status Bar & Shortcuts
     set("statusSynced", "Synced", "已同步");
@@ -206,6 +323,22 @@ void I18nHelper::rebuildStrings() {
     set("issueFieldsTitle", "Issue Fields & Progress", "问题字段与进度");
     set("reactions", "Reactions", "互动回应");
     set("linkedIssues", "Linked Issues", "关联问题");
+    set("linkedIssuesCount", "linked issues", "个关联问题");
+    set("commentsLabel", "comments", "条评论");
+    set("stackLabel", "Stack", "堆叠 PR");
+    set("botLabel", "Bot", "机器人");
+    set("subIssuesProgress", "Sub-issues: %1 of %2 completed", "子任务：已完成 %1 / %2");
+    set("repositoryLabel", "Repository", "仓库 / 容器");
+    set("sourceLabel", "Source", "数据源");
+    set("reasonLabel", "Reason", "通知原因");
+    set("readStateLabel", "Read state", "已读状态");
+    set("readStateLocalWatermark", "Local watermark (non-destructive)", "本地水位线（不修改远端）");
+    set("readStateServer", "Synchronized with server", "与服务器同步");
+    set("doneSemArchive", "Archive / Mark as Done", "归档 / 标为已完成");
+    set("doneSemMarkDone", "Mark as Done", "标为已完成");
+    set("doneSemLocalDismiss", "Local dismiss (non-destructive)", "本地忽略（不修改远端）");
+    set("doneSemDeleteRemote", "Remote delete (confirmation required)", "远端删除（需确认）");
+    set("doneSemNone", "Read-only / browser open", "只读 / 浏览器打开");
     set("availableActions", "Actions", "可用操作");
     set("localWatermarkShort", "Local watermark · Remote read state is not modified", "本地水位线 · 不会修改远端已读状态");
     set("localWatermarkHint", "This source does not expose a remote read-state API. Marking items read or dismissing them is tracked safely in ForgeCue's local watermark database without altering remote data.", "此数据源未提供远端已读状态 API。标为已读或忽略将安全地记录在本地水位线中，不会更改远端数据。");
@@ -215,6 +348,8 @@ void I18nHelper::rebuildStrings() {
     set("deleteConfirmBody", "This permanently deletes the message from the Gotify server and cannot be undone.", "此操作将从 Gotify 服务器永久删除该消息，且无法撤销。");
     set("batchDeleteConfirmTitle", "Delete Selected Remote Messages?", "永久删除选中的远端消息？");
     set("batchDeleteConfirmBody", "Your selection includes Gotify messages that will be permanently deleted on the server. Other items will be marked done or dismissed normally.", "当前选择包含 Gotify 消息，将在服务器上被永久删除；其余通知将正常标为已完成或忽略。");
+    set("removeAccountConfirmTitle", "Remove Connected Account?", "移除已连接的账户？");
+    set("removeAccountConfirmBody", "This removes the account, its stored credentials, and its cached notifications from ForgeCue.", "此操作将从 ForgeCue 移除该账户、其保存的凭据以及本地缓存的通知。");
     set("fullResetTitle", "Full Reset ForgeCue?", "完全重置 ForgeCue？");
     set("fullResetBody", "This clears all accounts, credentials, cached notifications, and settings.", "这将清除所有账户、凭据、本地通知缓存与设置。");
 
@@ -224,6 +359,11 @@ void I18nHelper::rebuildStrings() {
     set("settingsFilters", "Filters", "筛选器");
     set("settingsAccounts", "Accounts", "账户");
     set("settingsAdvanced", "Data & Storage", "数据与存储");
+    set("aboutForgeCue", "About ForgeCue", "关于 ForgeCue");
+    set("aboutCategory", "About", "关于");
+    set("systemDefault", "System Default", "跟随系统");
+    set("minutesShort", "min", "分钟");
+    set("invalidSearchToken", "Invalid search token", "无效的搜索词条");
     set("appearance", "Appearance & Density", "外观与密度");
     set("theme", "Color Scheme", "配色方案");
     set("themeSystem", "Follow Plasma", "跟随 Plasma");
@@ -257,14 +397,36 @@ void I18nHelper::rebuildStrings() {
     set("excludeTokens", "Exclude Search Tokens", "排除搜索词条");
     set("addTokenPlaceholder", "e.g. org:kde, source:sentry, urgency:high", "例如 org:kde、source:sentry、urgency:high");
     set("addToken", "Add", "添加");
+    set("includeInBadge", "Include in Unread Badge", "计入未读角标");
+    set("deliverDesktopNotifications", "Deliver Plasma Desktop Notifications", "发送 Plasma 桌面通知");
+    set("minNotifyUrgency", "Minimum Notification Urgency", "最低桌面通知级别");
+    set("minNotifyUrgencyDesc", "Only deliver desktop notifications at or above this urgency tier.", "仅发送达到或高于此紧急程度的桌面通知。");
+    set("urgencyAll", "All urgencies", "所有级别");
+    set("urgencyLow", "Low and above", "低及以上");
+    set("urgencyNormal", "Normal and above", "普通及以上");
+    set("urgencyHigh", "High and above", "高及以上");
+    set("urgencyUrgent", "Urgent only", "仅紧急");
+    set("oauthScopeHealth", "OAuth Scope Health", "OAuth 权限范围检查");
+    set("missingScopesPrefix", "Missing scopes:", "缺少权限：");
+    set("runCliRefreshHint", "run: %1", "请运行：%1");
+    set("setPrimaryAccount", "Set as Primary Account", "设为主账户");
+    set("openWebNotifications", "Open Web Notifications", "打开网页通知");
+    set("refreshAccountMetadata", "Refresh Account Metadata", "刷新账户元数据");
     set("configFile", "Configuration & Diagnostics", "配置文件与诊断");
     set("configPathLabel", "Config Path", "配置路径");
+    set("inMemorySession", "(in-memory session)", "（内存会话）");
     set("checkConfig", "Run Strict Config Check", "运行严格配置检查");
+    set("configValidMessage", "Configuration is valid and up to date.", "配置文件有效且为最新格式。");
+    set("configCheckFailed", "Configuration check failed.", "配置检查失败。");
     set("importGitify", "Import Gitify Config", "导入 Gitify 配置");
+    set("importAction", "Import", "导入");
     set("dangerZone", "Reset Options", "重置选项");
     set("resetSettings", "Reset Settings", "重置设置");
+    set("resetSettingsDesc", "Reset preferences to defaults while keeping accounts and filters.", "将偏好设置重置为默认值，保留账户与筛选器。");
     set("resetConfigFile", "Reset Config File", "重置配置文件");
+    set("resetConfigFileDesc", "Rewrite config.json with clean default settings.", "以干净的默认设置重写 config.json。");
     set("fullReset", "Full Factory Reset", "完全恢复出厂设置");
+    set("fullResetDesc", "Remove all enrolled accounts, tokens, local cache, and settings.", "移除所有已连接账户、令牌、本地缓存与设置。");
 
     // Add Account
     set("addAccountTitle", "Add Notification Source", "添加通知数据源");
@@ -273,6 +435,10 @@ void I18nHelper::rebuildStrings() {
     set("hostname", "Host / URL", "主机 / 地址");
     set("token", "Access Token", "访问令牌");
     set("username", "Username", "用户名");
+    set("usernameRequiredPlaceholder", "Required username or email", "必填用户名或邮箱");
+    set("usernameOptionalPlaceholder", "Optional (for Basic Auth / admin API)", "可选（用于 Basic Auth / 管理员 API）");
+    set("tokenPlaceholder", "Paste personal access token or API key", "粘贴个人访问令牌或 API 密钥");
+    set("clientIdPlaceholder", "GitHub OAuth App Client ID", "GitHub OAuth App Client ID");
     set("authMode", "Authentication Method", "认证方式");
     set("authPat", "Access Token", "访问令牌");
     set("authPublic", "Public URL", "公开地址");
@@ -282,6 +448,120 @@ void I18nHelper::rebuildStrings() {
     set("fullScopes", "Request Private Repo Scopes", "请求私有仓库权限");
     set("startDeviceFlow", "Start Device Flow", "开始设备授权");
     set("discoverGhCli", "Discover gh CLI Accounts", "扫描 gh CLI 账户");
+    set("ghTokenEnv", "GH_TOKEN environment", "GH_TOKEN 环境变量");
+    set("ghCliActiveSuffix", " (active)", "（当前活跃）");
+    set("ghCliDiscovering", "Scanning gh CLI sessions…", "正在扫描 gh CLI 会话…");
+    set("ghCliEmptyHint", "No authenticated gh CLI accounts found for this host. Run \"gh auth login\" in your terminal and try again.", "未找到此主机的已登录 gh CLI 账户。请先在终端运行 \"gh auth login\" 后重试。");
+    set("deviceFlowEnterCode", "Enter this code on GitHub:", "请在 GitHub 页面输入此验证码：");
+    set("copyCode", "Copy Code", "复制验证码");
+    set("openGitHub", "Open GitHub", "打开 GitHub");
+    set("verifyingCredentials", "Verifying credentials…", "正在验证凭据…");
+
+    // Provider descriptions (all 15 canonical ForgeKind slugs)
+    set("providerDesc_github",
+        "Sync pull request reviews, GraphQL CI check suites, mentions, and discussions from GitHub Cloud or Enterprise Server.",
+        "从 GitHub Cloud 或 Enterprise Server 同步拉取请求评审、GraphQL CI 检查套件、提及与讨论。");
+    set("providerDesc_gitlab",
+        "Monitor merge request reviews, pipeline failures, and issue to-dos from GitLab.com or self-managed instances.",
+        "监控来自 GitLab.com 或自托管实例的合并请求评审、流水线失败与待办事项。");
+    set("providerDesc_gitea",
+        "Receive pull request, review, and issue activity from self-hosted Gitea or Forgejo servers.",
+        "接收自托管 Gitea 或 Forgejo 服务器的拉取请求、评审与问题动态。");
+    set("providerDesc_bitbucket",
+        "Track Bitbucket Cloud pull request reviews, mentions, and build statuses across your workspaces.",
+        "跨工作区跟踪 Bitbucket Cloud 的拉取请求评审、提及与构建状态。");
+    set("providerDesc_bitbucket_dc",
+        "Track Bitbucket Data Center pull request inbox reviews with non-destructive local read-state tracking.",
+        "跟踪 Bitbucket Data Center 拉取请求评审收件箱，并通过本地水位线安全记录已读状态。");
+    set("providerDesc_gitee",
+        "Sync Gitee pull request reviews, issue assignments, and @mentions in your unified desktop inbox.",
+        "在统一桌面收件箱中同步 Gitee 拉取请求评审、任务指派与 @提及。");
+    set("providerDesc_gitcode",
+        "Monitor GitCode merge requests, issue mentions, and repository notifications from your account.",
+        "监控 GitCode 账户的合并请求、问题提及与仓库通知。");
+    set("providerDesc_huggingface",
+        "Follow Hugging Face Hub model, dataset, and Space pull requests, discussions, and @mentions.",
+        "关注 Hugging Face Hub 的模型、数据集与 Space 拉取请求、讨论及 @提及。");
+    set("providerDesc_gerrit",
+        "Follow Gerrit Code Review attention set changes, patchset updates, and inline review comments.",
+        "跟踪 Gerrit Code Review 的关注集变更、补丁集更新与行内评审意见。");
+    set("providerDesc_linear",
+        "Track assigned issues, status updates, and team mentions from Linear workspaces.",
+        "跟踪 Linear 工作区中的指派问题、状态更新与团队提及。");
+    set("providerDesc_discourse",
+        "Stay up to date with replies, mentions, and group messages across Discourse forums and communities.",
+        "随时掌握 Discourse 论坛与社区的回复、提及与群组消息。");
+    set("providerDesc_sentry",
+        "Triage unresolved production exceptions with one-click remote issue resolution.",
+        "处理未解决的生产环境异常，支持一键远端解决。");
+    set("providerDesc_gotify",
+        "Receive real-time self-hosted push alerts with confirmed remote message deletion.",
+        "接收自托管实时推送告警，并支持确认后远端删除消息。");
+    set("providerDesc_ntfy",
+        "Subscribe to public or authenticated ntfy.sh topics for instant operational alerts.",
+        "订阅公开或需认证的 ntfy.sh 主题以接收实时运维告警。");
+    set("providerDesc_feed",
+        "Follow RSS 2.0 and Atom 1.0 release notes, security advisories, and engineering blogs.",
+        "订阅 RSS 2.0 与 Atom 1.0 发布说明、安全通告与工程博客。");
+    set("providerDescDefault",
+        "Connect this %1 source into your unified ForgeCue inbox.",
+        "将此 %1 数据源连接到 ForgeCue 统一收件箱。");
+
+    // Provider scope & auth guidance
+    set("scopeGuide_github_device",
+        "Create a GitHub OAuth App with Device Flow enabled and paste its Client ID above.",
+        "创建启用了 Device Flow 的 GitHub OAuth App，并将 Client ID 粘贴到上方。");
+    set("scopeGuide_github_ghcli",
+        "Uses authenticated sessions from the local gh CLI without copying tokens manually.",
+        "直接使用本地 gh CLI 已登录的会话，无需手动复制令牌。");
+    set("scopeGuide_github",
+        "Requires notifications and read:user scopes (add repo for private repositories and GraphQL enrichment).",
+        "需要 notifications 与 read:user 权限（如需私有仓库及 GraphQL 详情拉取请添加 repo）。");
+    set("scopeGuide_gitlab",
+        "Create a Personal Access Token with api (or read_api + read_user) scope to mark to-dos done remotely.",
+        "创建包含 api（或 read_api + read_user）权限的个人访问令牌以支持远端完成待办。");
+    set("scopeGuide_gitea",
+        "Generate a Gitea / Forgejo access token with read:user and write:notification permissions.",
+        "生成包含 read:user 与 write:notification 权限的 Gitea / Forgejo 访问令牌。");
+    set("scopeGuide_bitbucket",
+        "Use your Atlassian account email and a Bitbucket Cloud API token with pullrequest:read and account:read.",
+        "请使用你的 Atlassian 账户邮箱以及包含 pullrequest:read 与 account:read 权限的 Bitbucket Cloud API 令牌。");
+    set("scopeGuide_bitbucket_dc",
+        "Uses an HTTP Access Token (Bearer) or username + password. Read state is tracked safely via local watermark.",
+        "使用 HTTP 访问令牌（Bearer）或用户名与密码。已读状态将通过本地水位线安全记录。");
+    set("scopeGuide_gitee",
+        "Create a Gitee Personal Access Token with user_info, projects, and notifications scopes.",
+        "创建包含 user_info、projects 与 notifications 权限的 Gitee 个人访问令牌。");
+    set("scopeGuide_gitcode",
+        "Create a GitCode Personal Access Token with read_user and notification access.",
+        "创建包含 read_user 与通知访问权限的 GitCode 个人访问令牌。");
+    set("scopeGuide_huggingface",
+        "Paste a Hugging Face User Access Token (read scope) to monitor discussions and pull requests.",
+        "粘贴具有 read 权限的 Hugging Face 用户访问令牌以监控讨论与拉取请求。");
+    set("scopeGuide_gerrit",
+        "Provide your Gerrit HTTP username and generated HTTP password from Gerrit Settings → HTTP Credentials.",
+        "请输入在 Gerrit 设置 → HTTP Credentials 中生成的 HTTP 用户名与密码。");
+    set("scopeGuide_linear",
+        "Generate a Personal API Key in Linear Settings → Security & Access to sync inbox notifications.",
+        "在 Linear 设置 → Security & Access 中生成 Personal API Key 以同步收件箱通知。");
+    set("scopeGuide_discourse",
+        "Create a User API Key (or Admin API Key with username) with notifications read/write scope.",
+        "创建具有通知读写权限的 User API Key（或配合用户名使用的 Admin API Key）。");
+    set("scopeGuide_sentry",
+        "Use an Auth Token with event:read and project:write scopes to enable remote issue resolution.",
+        "使用包含 event:read 与 project:write 权限的 Auth Token 以启用远端问题解决。");
+    set("scopeGuide_gotify",
+        "Provide a Gotify Client Token (starts with C…), not an Application Token.",
+        "请提供 Gotify 客户端令牌（以 C… 开头），而非应用令牌。");
+    set("scopeGuide_ntfy",
+        "Enter a topic URL such as https://ntfy.sh/my-alerts. Add an Access Token only for protected topics.",
+        "输入主题地址（如 https://ntfy.sh/my-alerts），仅受保护主题需要填写访问令牌。");
+    set("scopeGuide_feed",
+        "Paste any Atom 1.0 or RSS 2.0 URL. Most feeds work directly with Public URL mode.",
+        "粘贴任意 Atom 1.0 或 RSS 2.0 订阅地址，大多数订阅源可直接使用公开地址模式。");
+    set("scopeGuideDefault",
+        "Credentials are stored securely in your system keyring and never written to config.json.",
+        "凭据将安全存储在系统密钥环中，绝不会写入 config.json。");
 
     m_strings = std::move(m);
 }
