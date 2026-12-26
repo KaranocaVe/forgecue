@@ -294,16 +294,20 @@ pub struct IconThemeGuard {
 /// Create a private (`0700` on Unix) runtime icon theme directory, preferring `XDG_RUNTIME_DIR`
 /// when available and falling back to a secure `tempfile::TempDir`.
 fn create_secure_icon_dir(xdg_runtime_dir: Option<&Path>) -> io::Result<tempfile::TempDir> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("forgecue-gnome-icons-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o700));
+    }
+
     if let Some(base) = xdg_runtime_dir.filter(|p| !p.as_os_str().is_empty() && p.is_dir())
-        && let Ok(dir) = tempfile::Builder::new()
-            .prefix("forgecue-gnome-icons-")
-            .tempdir_in(base)
+        && let Ok(dir) = builder.tempdir_in(base)
     {
         return Ok(dir);
     }
-    tempfile::Builder::new()
-        .prefix("forgecue-gnome-icons-")
-        .tempdir()
+    builder.tempdir()
 }
 
 fn materialize_icon_theme(root: &Path) -> io::Result<()> {
