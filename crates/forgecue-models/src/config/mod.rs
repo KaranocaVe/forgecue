@@ -649,44 +649,33 @@ mod tests {
     fn locale_resolution_covers_all_supported_languages() {
         assert_eq!(Language::ALL.len(), 12);
         assert_eq!(Language::descriptors().len(), 12);
-        assert_eq!(Language::match_locale_tag("en-US"), Some(Language::En));
-        assert_eq!(
-            Language::match_locale_tag("zh_CN.UTF-8"),
-            Some(Language::ZhHans)
-        );
-        assert_eq!(
-            Language::match_locale_tag("zh-Hans-US"),
-            Some(Language::ZhHans)
-        );
-        assert_eq!(Language::match_locale_tag("zh-SG"), Some(Language::ZhHans));
-        assert_eq!(Language::match_locale_tag("zh-TW"), Some(Language::ZhHant));
-        assert_eq!(
-            Language::match_locale_tag("zh_HK.UTF-8"),
-            Some(Language::ZhHant)
-        );
-        assert_eq!(Language::match_locale_tag("zh-MO"), Some(Language::ZhHant));
-        assert_eq!(
-            Language::match_locale_tag("zh-Hant"),
-            Some(Language::ZhHant)
-        );
-        assert_eq!(
-            Language::match_locale_tag("zh-Hant-CN"),
-            Some(Language::ZhHant)
-        );
-        assert_eq!(Language::match_locale_tag("ja-JP"), Some(Language::Ja));
-        assert_eq!(
-            Language::match_locale_tag("ko_KR.UTF-8"),
-            Some(Language::Ko)
-        );
-        assert_eq!(Language::match_locale_tag("de_DE@euro"), Some(Language::De));
-        assert_eq!(Language::match_locale_tag("fr-CA"), Some(Language::Fr));
-        assert_eq!(Language::match_locale_tag("es-419"), Some(Language::Es));
-        assert_eq!(Language::match_locale_tag("pt-BR"), Some(Language::PtBr));
-        assert_eq!(Language::match_locale_tag("pt-PT"), Some(Language::PtBr));
-        assert_eq!(Language::match_locale_tag("ru-RU"), Some(Language::Ru));
-        assert_eq!(Language::match_locale_tag("it-IT"), Some(Language::It));
-        assert_eq!(Language::match_locale_tag("pl-PL"), Some(Language::Pl));
-        assert_eq!(Language::match_locale_tag("sv-SE"), None);
+
+        let tag_cases = [
+            ("en-US", Some(Language::En)),
+            ("zh_CN.UTF-8", Some(Language::ZhHans)),
+            ("zh-Hans-US", Some(Language::ZhHans)),
+            ("zh-SG", Some(Language::ZhHans)),
+            ("zh-TW", Some(Language::ZhHant)),
+            ("zh_HK.UTF-8", Some(Language::ZhHant)),
+            ("zh-MO", Some(Language::ZhHant)),
+            ("zh-Hant", Some(Language::ZhHant)),
+            ("zh-Hant-CN", Some(Language::ZhHant)),
+            ("ja-JP", Some(Language::Ja)),
+            ("ko_KR.UTF-8", Some(Language::Ko)),
+            ("de_DE@euro", Some(Language::De)),
+            ("fr-CA", Some(Language::Fr)),
+            ("es-419", Some(Language::Es)),
+            ("pt-BR", Some(Language::PtBr)),
+            ("pt-PT", Some(Language::PtBr)),
+            ("ru-RU", Some(Language::Ru)),
+            ("it-IT", Some(Language::It)),
+            ("pl-PL", Some(Language::Pl)),
+            ("sv-SE", None),
+        ];
+        for (tag, expected) in tag_cases {
+            assert_eq!(Language::match_locale_tag(tag), expected, "tag={tag}");
+        }
+
         assert_eq!(
             Language::resolve(None, &["zh-TW".to_string(), "en-GB".to_string()]),
             Language::ZhHant
