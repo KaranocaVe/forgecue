@@ -2,7 +2,6 @@
 name = "forgecue"
 description = "Public Rust SDK for ForgeCue — a cross-platform multi-source Git forge & developer notification engine."
 readme = "../../README.md"
-homepage = "https://github.com/KaranocaVe/forgecue"
 documentation = "https://docs.rs/forgecue"
 keywords = ["github", "gitlab", "notifications", "forge", "sdk"]
 categories = ["api-bindings", "development-tools", "asynchronous"]

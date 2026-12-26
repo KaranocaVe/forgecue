@@ -2266,3 +2266,198 @@ async fn consistency_done_semantics_custom_metrics_304_watermarks_and_reauth_pre
     assert_eq!(snap_after.unread_count, 0);
     engine2.shutdown().await.expect("shutdown2");
 }
+
+#[tokio::test]
+async fn mark_as_done_reconciles_remote_deletion_despite_late_cancellation() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use forgecue_adapters::{
+        AccountWebUrls, ActionOutcome, AdapterRegistry, AuthVerifyRequest,
+        AuthenticatedAccountInfo, ForgeAdapter, ListNotificationsOptions, ListNotificationsOutcome,
+        ResolvedAuth, UrlResolveIntent,
+    };
+    use forgecue_models::{
+        Account, AuthenticatedUser, ContainerKind, CoreError, DoneSemantics, Notification,
+        NotificationReason, PlatformKind, ReadStateOwnership, Repository, RepositoryOwner, Subject,
+        SubjectType, UserType,
+    };
+
+    struct LateCancelGotifyStub {
+        t: chrono::DateTime<Utc>,
+        remote_deletes: AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl ForgeAdapter for LateCancelGotifyStub {
+        fn forge_kind(&self) -> ForgeKind {
+            ForgeKind::Gotify
+        }
+        fn validate_hostname(&self, h: &str) -> Result<String, CoreError> {
+            Ok(h.trim().to_string())
+        }
+        fn validate_token(&self, _: &str) -> Result<(), CoreError> {
+            Ok(())
+        }
+        async fn fetch_authenticated_user(
+            &self,
+            _: &AuthVerifyRequest,
+            _: &CancellationToken,
+        ) -> Result<AuthenticatedAccountInfo, CoreError> {
+            Ok(AuthenticatedAccountInfo {
+                user: AuthenticatedUser {
+                    id: "u1".to_string(),
+                    login: "gotify".to_string(),
+                    name: None,
+                    avatar_url: None,
+                },
+                platform: PlatformKind::Gotify,
+                version: None,
+                scopes: Vec::new(),
+                resolved_cli_identity: None,
+            })
+        }
+        async fn list_notifications(
+            &self,
+            account: &Account,
+            _: &ResolvedAuth,
+            _: &ListNotificationsOptions,
+            _: &CancellationToken,
+        ) -> Result<ListNotificationsOutcome, CoreError> {
+            Ok(ListNotificationsOutcome::Fetched {
+                notifications: vec![Notification {
+                    id: "msg-42".to_string(),
+                    account_id: account.id.clone(),
+                    forge: ForgeKind::Gotify,
+                    unread: true,
+                    updated_at: self.t,
+                    reason: NotificationReason::Alert,
+                    subject: Subject::base("Deploy alert", SubjectType::Message, None, None),
+                    repository: Repository {
+                        name: "ci".to_string(),
+                        full_name: "ci".to_string(),
+                        html_url: Url::parse("https://gotify.example.com").expect("url"),
+                        owner: RepositoryOwner {
+                            login: "ci".to_string(),
+                            avatar_url: None,
+                            user_type: UserType::Organization,
+                        },
+                        kind: ContainerKind::Application,
+                    },
+                    order: 0,
+                    forge_metadata: None,
+                }],
+                etag: None,
+                last_modified: None,
+                poll_interval_secs: None,
+                rate_limit_reset_at: None,
+                sso_required: false,
+            })
+        }
+        async fn mark_as_read(
+            &self,
+            _: &Account,
+            _: &ResolvedAuth,
+            ids: &[String],
+            _: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            ActionOutcome::all_ok(ids)
+        }
+        async fn mark_as_done(
+            &self,
+            _: &Account,
+            _: &ResolvedAuth,
+            ids: &[String],
+            cancel: &CancellationToken,
+        ) -> Vec<ActionOutcome> {
+            // Remote deletion succeeds, then cancellation arrives immediately before Core reconciles.
+            self.remote_deletes.fetch_add(ids.len(), Ordering::SeqCst);
+            cancel.cancel();
+            ActionOutcome::all_ok(ids)
+        }
+        async fn unsubscribe(
+            &self,
+            _: &Account,
+            _: &ResolvedAuth,
+            _: &str,
+            _: &CancellationToken,
+        ) -> Result<(), CoreError> {
+            Err(CoreError::unsupported("unsupported"))
+        }
+        async fn resolve_notification_url(
+            &self,
+            _: &Account,
+            _: &ResolvedAuth,
+            n: &Notification,
+            _: UrlResolveIntent,
+            _: &CancellationToken,
+        ) -> Result<Url, CoreError> {
+            Ok(n.default_web_url())
+        }
+        fn account_web_urls(&self, _: &Account) -> AccountWebUrls {
+            AccountWebUrls::default()
+        }
+    }
+
+    let tmp = TempDir::new().expect("tmp");
+    let stub = Arc::new(LateCancelGotifyStub {
+        t: Utc::now(),
+        remote_deletes: AtomicUsize::new(0),
+    });
+    let mut reg = AdapterRegistry::new();
+    reg.register(stub.clone());
+
+    let mut opts = CoreEngineOptions::with_paths(AppPaths::in_directory(tmp.path()));
+    opts.credential_store = Some(Arc::new(InMemoryCredentialStore::new()));
+    opts.enable_background_scheduler = false;
+    opts.registry = Some(reg);
+    let engine = CoreEngine::build(opts).expect("build");
+    engine.start().await.expect("start");
+
+    let acct = engine
+        .add_account_pat(
+            ForgeKind::Gotify,
+            "https://gotify.example.com",
+            SecretString::from("tok".to_string()),
+            None,
+            None,
+        )
+        .await
+        .expect("add");
+    assert_eq!(
+        acct.capabilities().read_state_ownership,
+        ReadStateOwnership::LocalWatermark
+    );
+    assert_eq!(
+        acct.capabilities().done_semantics,
+        DoneSemantics::DeleteRemote
+    );
+    assert_eq!(
+        engine.sync_all(true, None).await.expect("sync").total_count,
+        1
+    );
+
+    let cancel = CancellationToken::new();
+    let err = engine
+        .mark_as_done(&acct.id, &["msg-42".to_string()], Some(&cancel))
+        .await
+        .expect_err("late cancellation reports Cancelled");
+    assert!(err.is_cancelled());
+    assert_eq!(stub.remote_deletes.load(Ordering::SeqCst), 1);
+
+    // Local state AND SQLite watermark MUST both be reconciled despite late cancellation.
+    assert_eq!(
+        engine.snapshot().total_count,
+        0,
+        "remote deletion must reconcile local state even on late cancellation"
+    );
+    assert_eq!(
+        engine
+            .sync_all(true, None)
+            .await
+            .expect("resync")
+            .total_count,
+        0,
+        "persisted local watermark must suppress deleted item on resync"
+    );
+    engine.shutdown().await.expect("shutdown");
+}

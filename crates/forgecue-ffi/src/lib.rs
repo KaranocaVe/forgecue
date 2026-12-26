@@ -222,4 +222,21 @@ mod tests {
             "FFI observer must receive EngineStopped during graceful shutdown"
         );
     }
+
+    #[tokio::test]
+    async fn add_account_github_cli_rejects_unknown_identity_kind() {
+        let engine = FfiEngine::new(ephemeral_cfg()).expect("new");
+        engine.start().await.expect("start");
+        let err = engine
+            .add_account_github_cli(
+                "github.com".to_string(),
+                Some("bogus".to_string()),
+                None,
+                None,
+            )
+            .await
+            .expect_err("unknown identity_kind must fail");
+        assert!(matches!(err, FfiError::InvalidInput { .. }));
+        engine.shutdown().await.expect("shutdown");
+    }
 }

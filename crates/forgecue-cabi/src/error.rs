@@ -107,7 +107,7 @@ impl CabiError {
 
     pub(crate) fn to_json(&self) -> String {
         serde_json::to_string(self).unwrap_or_else(|_| {
-            r#"{"code":"internal_panic","kind":"unknown","message":"serialization error","ssoRequired":false}"#.to_string()
+            r#"{"code":"internal_panic","kind":"UNKNOWN","message":"serialization error","ssoRequired":false}"#.to_string()
         })
     }
 }
@@ -262,4 +262,37 @@ where
     F: FnOnce() -> T,
 {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or(fallback)
+}
+
+/// Catch any panic inside an FFI entrypoint returning an opaque heap handle and an optional
+/// `*out_error_json` out-parameter.
+///
+/// Immediately zeroes `*out_error_json` when non-null before executing `f`, and populates
+/// `CabiError::internal_panic()` if `f` panics.
+///
+/// # Safety
+/// If `out_error_json` is non-null, it must point to valid writable aligned memory.
+pub(crate) unsafe fn guard_out_error_ptr<T, F>(out_error_json: *mut *mut c_char, f: F) -> *mut T
+where
+    F: FnOnce() -> Result<T, CabiError>,
+{
+    if !out_error_json.is_null() {
+        // SAFETY: Caller guarantees `out_error_json` is writable when non-null.
+        unsafe {
+            *out_error_json = ptr::null_mut();
+        }
+    }
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(Ok(val)) => Box::into_raw(Box::new(val)),
+        Ok(Err(err)) => {
+            // SAFETY: Caller guarantees `out_error_json` is writable when non-null.
+            unsafe { write_out_error(out_error_json, &err) };
+            ptr::null_mut()
+        }
+        Err(_) => {
+            // SAFETY: Caller guarantees `out_error_json` is writable when non-null.
+            unsafe { write_out_error(out_error_json, &CabiError::internal_panic()) };
+            ptr::null_mut()
+        }
+    }
 }

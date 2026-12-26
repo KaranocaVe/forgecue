@@ -242,7 +242,10 @@ impl CoreEngine {
 
         if !local_updates.is_empty() {
             // If all items were local-only and cancelled before SQLite write, abort cleanly.
-            if outcomes.iter().all(|o| o.result.is_ok()) && c.token().is_cancelled() {
+            if remote_notifications.is_empty()
+                && remote_unmatched_ids.is_empty()
+                && c.token().is_cancelled()
+            {
                 return Err(CoreError::cancelled());
             }
             let aid = account_id.clone();

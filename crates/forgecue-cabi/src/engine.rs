@@ -16,8 +16,7 @@ use forgecue::{
     SearchToken, SecretToken, SortOrder, SourceCategory, Urgency, UrlResolveIntent,
 };
 use serde::Serialize;
-use tokio::runtime::Runtime;
-use tokio::sync::Mutex;
+use tokio::runtime::{Handle, Runtime};
 use tokio::task::JoinSet;
 use tracing::warn;
 
@@ -97,36 +96,18 @@ impl Drop for ForgeCueSubscription {
     }
 }
 
-/// Opaque GitHub OAuth Device Flow handle keeping `device_code` strictly inside Rust memory.
-pub struct ForgeCueDeviceFlowSession {
+/// Shared interior state for [`ForgeCueDeviceFlowSession`], safely cloneable across `.await`.
+pub(crate) struct DeviceFlowSessionInner {
     hostname: String,
     client_id: String,
     user_code: String,
     verification_uri: String,
     expires_at_iso: String,
     interval_secs: AtomicU64,
-    pub(crate) inner: Mutex<DeviceFlowSession>,
+    pub(crate) session: tokio::sync::Mutex<DeviceFlowSession>,
 }
 
-impl ForgeCueDeviceFlowSession {
-    pub(crate) fn from_core(session: DeviceFlowSession) -> Self {
-        let hostname = session.hostname.clone();
-        let client_id = session.client_id.clone();
-        let user_code = session.user_code.clone();
-        let verification_uri = session.verification_uri.to_string();
-        let expires_at_iso = session.expires_at.to_rfc3339();
-        let interval_secs = AtomicU64::new(session.interval_secs);
-        Self {
-            hostname,
-            client_id,
-            user_code,
-            verification_uri,
-            expires_at_iso,
-            interval_secs,
-            inner: Mutex::new(session),
-        }
-    }
-
+impl DeviceFlowSessionInner {
     pub(crate) fn info(&self) -> CabiDeviceFlowInfo {
         CabiDeviceFlowInfo {
             hostname: self.hostname.clone(),
@@ -143,10 +124,41 @@ impl ForgeCueDeviceFlowSession {
     }
 }
 
+/// Opaque GitHub OAuth Device Flow handle keeping `device_code` strictly inside Rust memory.
+pub struct ForgeCueDeviceFlowSession {
+    pub(crate) inner: Arc<DeviceFlowSessionInner>,
+}
+
+impl ForgeCueDeviceFlowSession {
+    pub(crate) fn from_core(session: DeviceFlowSession) -> Self {
+        let hostname = session.hostname.clone();
+        let client_id = session.client_id.clone();
+        let user_code = session.user_code.clone();
+        let verification_uri = session.verification_uri.to_string();
+        let expires_at_iso = session.expires_at.to_rfc3339();
+        let interval_secs = AtomicU64::new(session.interval_secs);
+        Self {
+            inner: Arc::new(DeviceFlowSessionInner {
+                hostname,
+                client_id,
+                user_code,
+                verification_uri,
+                expires_at_iso,
+                interval_secs,
+                session: tokio::sync::Mutex::new(session),
+            }),
+        }
+    }
+
+    pub(crate) fn info(&self) -> CabiDeviceFlowInfo {
+        self.inner.info()
+    }
+}
+
 /// Shared interior state captured by background async tasks (intentionally excludes `Runtime`).
 pub(crate) struct EngineInner {
     pub(crate) engine: Engine,
-    pub(crate) observer_tasks: Mutex<JoinSet<()>>,
+    pub(crate) observer_tasks: std::sync::Mutex<JoinSet<()>>,
     pub(crate) shutting_down: AtomicBool,
     pub(crate) shutdown_cancel: CancellationToken,
 }
@@ -164,6 +176,9 @@ impl ForgeCueEngine {
             .with_in_memory_storage(config.in_memory_storage)
             .with_in_memory_credentials(config.in_memory_credentials)
             .with_background_scheduler(config.enable_background_scheduler);
+        if github_override.is_some() {
+            sdk_cfg = sdk_cfg.with_in_memory_config(true);
+        }
         if let Some(storage_dir) = config.storage_dir
             && !storage_dir.trim().is_empty()
         {
@@ -201,7 +216,7 @@ impl ForgeCueEngine {
         Ok(Self {
             inner: Arc::new(EngineInner {
                 engine,
-                observer_tasks: Mutex::new(JoinSet::new()),
+                observer_tasks: std::sync::Mutex::new(JoinSet::new()),
                 shutting_down: AtomicBool::new(false),
                 shutdown_cancel: CancellationToken::new(),
             }),
@@ -219,18 +234,34 @@ impl ForgeCueEngine {
         Fut: Future<Output = Result<T, CabiError>> + Send + 'static,
         T: Serialize + Send + 'static,
     {
-        let user_data_bits = user_data as usize;
+        let mut guard = AsyncCallbackGuard::new(cb, user_data as usize);
         let Some(rt) = &self.runtime else {
-            deliver_async_result::<T>(cb, user_data_bits, Err(CabiError::not_running()));
+            guard.deliver::<T>(Err(CabiError::not_running()));
             return;
         };
         let inner = Arc::clone(&self.inner);
         rt.spawn(async move {
             let res = op(inner).await;
-            let _ = tokio::task::spawn_blocking(move || {
-                deliver_async_result(cb, user_data_bits, res);
+            let slot = Arc::new(std::sync::Mutex::new(Some((guard, res))));
+            let slot_bg = Arc::clone(&slot);
+            if tokio::task::spawn_blocking(move || {
+                if let Some((mut guard, res)) = slot_bg
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take()
+                {
+                    guard.deliver(res);
+                }
             })
-            .await;
+            .await
+            .is_err()
+                && let Some((mut guard, res)) = slot
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take()
+            {
+                guard.deliver(res);
+            }
         });
     }
 
@@ -241,9 +272,9 @@ impl ForgeCueEngine {
         cb: ForgeCueDeviceFlowStartCallback,
         user_data: *mut c_void,
     ) {
-        let user_data_bits = user_data as usize;
+        let mut guard = DeviceFlowStartCallbackGuard::new(cb, user_data as usize);
         let Some(rt) = &self.runtime else {
-            deliver_device_flow_start(cb, user_data_bits, Err(CabiError::not_running()));
+            guard.deliver(Err(CabiError::not_running()));
             return;
         };
         let inner = Arc::clone(&self.inner);
@@ -260,10 +291,26 @@ impl ForgeCueEngine {
                 .await
                 .map(ForgeCueDeviceFlowSession::from_core)
                 .map_err(CabiError::from);
-            let _ = tokio::task::spawn_blocking(move || {
-                deliver_device_flow_start(cb, user_data_bits, res);
+            let slot = Arc::new(std::sync::Mutex::new(Some((guard, res))));
+            let slot_bg = Arc::clone(&slot);
+            if tokio::task::spawn_blocking(move || {
+                if let Some((mut guard, res)) = slot_bg
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take()
+                {
+                    guard.deliver(res);
+                }
             })
-            .await;
+            .await
+            .is_err()
+                && let Some((mut guard, res)) = slot
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take()
+            {
+                guard.deliver(res);
+            }
         });
     }
 
@@ -288,6 +335,18 @@ impl ForgeCueEngine {
         let progress_rx = self.inner.engine.events().subscribe_progress();
         let initial_snapshot = self.inner.map_snapshot(&snap);
 
+        let mut tasks = self
+            .inner
+            .observer_tasks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        while tasks.try_join_next().is_some() {}
+        if self.inner.shutting_down.load(Ordering::SeqCst)
+            || self.inner.shutdown_cancel.is_cancelled()
+        {
+            return Err(CabiError::not_running());
+        }
+
         let sub_cancel = CancellationToken::new();
         let child_cancel = sub_cancel.child_token();
         let shutdown = self.inner.shutdown_cancel.clone();
@@ -297,26 +356,14 @@ impl ForgeCueEngine {
             on_resync,
             on_drop,
             user_data: user_data as usize,
+            runtime_handle: rt.handle().clone(),
         });
 
-        let inner = Arc::clone(&self.inner);
-        // Spawn a small registration task on the private runtime so `subscribe()` stays non-blocking
-        // and never panics if called from inside a Tokio worker.
-        rt.spawn(async move {
-            let mut tasks = inner.observer_tasks.lock().await;
-            while tasks.try_join_next().is_some() {}
-            if inner.shutting_down.load(Ordering::SeqCst) || inner.shutdown_cancel.is_cancelled() {
-                drop(callbacks);
-                return;
-            }
-            tasks.spawn(run_observer_loop(
-                sub,
-                progress_rx,
-                callbacks,
-                child_cancel,
-                shutdown,
-            ));
-        });
+        tasks.spawn_on(
+            run_observer_loop(sub, progress_rx, callbacks, child_cancel, shutdown),
+            rt.handle(),
+        );
+        drop(tasks);
 
         Ok(ForgeCueSubscription {
             initial_snapshot,
@@ -330,7 +377,12 @@ impl Drop for ForgeCueEngine {
         self.inner.shutting_down.store(true, Ordering::SeqCst);
         self.inner.shutdown_cancel.cancel();
         self.inner.engine.request_shutdown();
-        if let Ok(mut tasks) = self.inner.observer_tasks.try_lock() {
+        {
+            let mut tasks = self
+                .inner
+                .observer_tasks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             tasks.abort_all();
         }
         if let Some(rt) = self.runtime.take() {
@@ -348,27 +400,31 @@ impl EngineInner {
     pub(crate) async fn shutdown(&self) -> Result<(), CabiError> {
         self.shutting_down.store(true, Ordering::SeqCst);
         let engine_res = self.engine.shutdown().await.map_err(CabiError::from);
-        {
-            let mut tasks = self.observer_tasks.lock().await;
-            let drain = async {
-                while let Some(res) = tasks.join_next().await {
-                    if let Err(err) = res
-                        && !err.is_cancelled()
-                    {
-                        warn!(error = %err, "C ABI observer task exited with join error");
-                    }
+        let mut tasks = {
+            let mut guard = self
+                .observer_tasks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            std::mem::take(&mut *guard)
+        };
+        let drain = async {
+            while let Some(res) = tasks.join_next().await {
+                if let Err(err) = res
+                    && !err.is_cancelled()
+                {
+                    warn!(error = %err, "C ABI observer task exited with join error");
                 }
-            };
-            if tokio::time::timeout(OBSERVER_SHUTDOWN_TIMEOUT, drain)
-                .await
-                .is_err()
-            {
-                warn!(
-                    "timed out waiting for C ABI observers during shutdown; aborting remaining tasks"
-                );
-                self.shutdown_cancel.cancel();
-                tasks.abort_all();
             }
+        };
+        if tokio::time::timeout(OBSERVER_SHUTDOWN_TIMEOUT, drain)
+            .await
+            .is_err()
+        {
+            warn!(
+                "timed out waiting for C ABI observers during shutdown; aborting remaining tasks"
+            );
+            self.shutdown_cancel.cancel();
+            tasks.abort_all();
         }
         self.shutdown_cancel.cancel();
         engine_res
@@ -551,11 +607,11 @@ impl EngineInner {
 
     pub(crate) async fn poll_github_device_flow(
         &self,
-        session: &ForgeCueDeviceFlowSession,
+        session: &DeviceFlowSessionInner,
         is_custom_app: bool,
         cancel: Option<&CancellationToken>,
     ) -> Result<CabiDeviceFlowPollResult, CabiError> {
-        let mut core_session = session.inner.lock().await;
+        let mut core_session = session.session.lock().await;
         let outcome = self
             .engine
             .accounts()
@@ -620,11 +676,21 @@ impl EngineInner {
         req: AddAccountGhCliRequest,
         cancel: Option<&CancellationToken>,
     ) -> Result<CabiAccount, CabiError> {
-        let identity = match req.identity_kind.as_deref() {
-            Some("environment") => Some(GitHubCliIdentity::Environment),
-            _ => req
+        let identity = match req.identity_kind.as_deref().map(str::trim) {
+            None | Some("") => req
                 .cli_login
                 .map(|login| GitHubCliIdentity::Account { login }),
+            Some(k) if k.eq_ignore_ascii_case("environment") => {
+                Some(GitHubCliIdentity::Environment)
+            }
+            Some(k) if k.eq_ignore_ascii_case("account") => req
+                .cli_login
+                .map(|login| GitHubCliIdentity::Account { login }),
+            Some(other) => {
+                return Err(CabiError::invalid_input(format!(
+                    "unknown GitHub CLI identity_kind '{other}' (expected 'account' or 'environment')"
+                )));
+            }
         };
         let acct = self
             .engine
@@ -848,19 +914,127 @@ impl EngineInner {
     }
 }
 
+struct AsyncCallbackGuard {
+    cb: ForgeCueAsyncCallback,
+    user_data_bits: usize,
+    delivered: bool,
+}
+
+impl AsyncCallbackGuard {
+    const fn new(cb: ForgeCueAsyncCallback, user_data_bits: usize) -> Self {
+        Self {
+            cb,
+            user_data_bits,
+            delivered: false,
+        }
+    }
+
+    fn deliver<T: Serialize>(&mut self, res: Result<T, CabiError>) {
+        if !self.delivered {
+            self.delivered = true;
+            deliver_async_result(self.cb, self.user_data_bits, res);
+        }
+    }
+}
+
+impl Drop for AsyncCallbackGuard {
+    fn drop(&mut self) {
+        if !self.delivered {
+            self.delivered = true;
+            let err = if std::thread::panicking() {
+                CabiError::internal_panic()
+            } else {
+                CabiError::not_running()
+            };
+            deliver_async_result::<()>(self.cb, self.user_data_bits, Err(err));
+        }
+    }
+}
+
+struct DeviceFlowStartCallbackGuard {
+    cb: ForgeCueDeviceFlowStartCallback,
+    user_data_bits: usize,
+    delivered: bool,
+}
+
+impl DeviceFlowStartCallbackGuard {
+    const fn new(cb: ForgeCueDeviceFlowStartCallback, user_data_bits: usize) -> Self {
+        Self {
+            cb,
+            user_data_bits,
+            delivered: false,
+        }
+    }
+
+    fn deliver(&mut self, res: Result<ForgeCueDeviceFlowSession, CabiError>) {
+        if !self.delivered {
+            self.delivered = true;
+            deliver_device_flow_start(self.cb, self.user_data_bits, res);
+        }
+    }
+}
+
+impl Drop for DeviceFlowStartCallbackGuard {
+    fn drop(&mut self) {
+        if !self.delivered {
+            self.delivered = true;
+            let err = if std::thread::panicking() {
+                CabiError::internal_panic()
+            } else {
+                CabiError::not_running()
+            };
+            deliver_device_flow_start(self.cb, self.user_data_bits, Err(err));
+        }
+    }
+}
+
+struct DropFinalizerGuard {
+    on_drop: unsafe extern "C" fn(*mut c_void),
+    user_data: usize,
+    called: bool,
+}
+
+impl DropFinalizerGuard {
+    const fn new(on_drop: unsafe extern "C" fn(*mut c_void), user_data: usize) -> Self {
+        Self {
+            on_drop,
+            user_data,
+            called: false,
+        }
+    }
+
+    fn run(&mut self) {
+        if !self.called {
+            self.called = true;
+            // SAFETY: Caller contract guarantees `on_drop` safely releases `user_data` once.
+            unsafe { (self.on_drop)(self.user_data as *mut c_void) };
+        }
+    }
+}
+
+impl Drop for DropFinalizerGuard {
+    fn drop(&mut self) {
+        // Fallback when `spawn_blocking` drops the closure without running it (e.g. runtime shut down).
+        self.run();
+    }
+}
+
 struct ObserverCallbacks {
     on_event: ForgeCueEventCallback,
     on_progress: ForgeCueProgressCallback,
     on_resync: ForgeCueResyncCallback,
     on_drop: ForgeCueUserDataDrop,
     user_data: usize,
+    runtime_handle: Handle,
 }
 
 impl Drop for ObserverCallbacks {
     fn drop(&mut self) {
-        if let Some(drop_fn) = self.on_drop {
-            // SAFETY: Caller contract guarantees `on_drop` safely releases `user_data` once.
-            unsafe { drop_fn(self.user_data as *mut c_void) };
+        if let Some(drop_fn) = self.on_drop.take() {
+            let mut guard = DropFinalizerGuard::new(drop_fn, self.user_data);
+            drop(self.runtime_handle.spawn_blocking(move || {
+                guard.run();
+            }));
         }
     }
 }
@@ -926,6 +1100,18 @@ async fn run_observer_loop(
                 }
             }
         }
+    }
+
+    // Offload `on_drop` to the blocking pool and await completion so graceful `shutdown()`
+    // guarantees `on_drop` finishes before returning while never blocking a Tokio worker.
+    if let Ok(mut cb) = Arc::try_unwrap(callbacks)
+        && let Some(drop_fn) = cb.on_drop.take()
+    {
+        let mut guard = DropFinalizerGuard::new(drop_fn, cb.user_data);
+        let _ = tokio::task::spawn_blocking(move || {
+            guard.run();
+        })
+        .await;
     }
 }
 
@@ -1004,6 +1190,19 @@ fn parse_loopback_github_override(
             "githubApiBaseOverride requires both inMemoryStorage and inMemoryCredentials",
         ));
     }
+    if config
+        .storage_dir
+        .as_deref()
+        .is_some_and(|s| !s.trim().is_empty())
+        || config
+            .config_path
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+    {
+        return Err(CabiError::invalid_input(
+            "githubApiBaseOverride cannot be combined with storageDir or configPath",
+        ));
+    }
     let parsed = url::Url::parse(raw)
         .map_err(|e| CabiError::invalid_input(format!("invalid githubApiBaseOverride URL: {e}")))?;
     if parsed.scheme() != "http" {
@@ -1014,6 +1213,16 @@ fn parse_loopback_github_override(
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return Err(CabiError::invalid_input(
             "githubApiBaseOverride must not contain embedded credentials",
+        ));
+    }
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err(CabiError::invalid_input(
+            "githubApiBaseOverride must not contain query parameters or fragments",
+        ));
+    }
+    if parsed.port().is_none() || parsed.port() == Some(0) {
+        return Err(CabiError::invalid_input(
+            "githubApiBaseOverride must specify an explicit non-zero port",
         ));
     }
     let is_numeric_loopback = matches!(

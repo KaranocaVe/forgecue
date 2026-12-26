@@ -202,9 +202,8 @@ impl SearchToken {
                     || ForgeKind::from_str(&self.value).is_ok_and(|k| k == n.forge)
                     || SourceCategory::from_str(&self.value).is_ok_and(|c| c == effective_cat)
             }
-            SearchQualifier::Urgency => {
-                Urgency::from_str(&self.value).is_ok_and(|u| u == n.effective_urgency())
-            }
+            SearchQualifier::Urgency => Urgency::from_str(&self.value)
+                .is_ok_and(|u| u == n.effective_urgency_with_providers(providers)),
             SearchQualifier::Author => n
                 .effective_actor()
                 .is_some_and(|a| login_matches_token(&a.login, a.user_type, &self.value)),
@@ -717,7 +716,11 @@ pub fn matches_base_filters_with_providers<S: std::hash::BuildHasher>(
         return false;
     }
 
-    if !filters.urgencies.is_empty() && !filters.urgencies.contains(&n.effective_urgency()) {
+    if !filters.urgencies.is_empty()
+        && !filters
+            .urgencies
+            .contains(&n.effective_urgency_with_providers(providers))
+    {
         return false;
     }
 
@@ -968,7 +971,11 @@ fn matches_filter_set_with_terms<S: std::hash::BuildHasher>(
         return false;
     }
 
-    if !filters.urgencies.is_empty() && !filters.urgencies.contains(&n.effective_urgency()) {
+    if !filters.urgencies.is_empty()
+        && !filters
+            .urgencies
+            .contains(&n.effective_urgency_with_providers(providers))
+    {
         return false;
     }
 
@@ -1108,7 +1115,10 @@ pub fn compute_facet_counts_with_providers<S: std::hash::BuildHasher>(
             .source_categories
             .entry(effective_source_category(&n.forge, providers))
             .or_insert(0) += 1;
-        *counts.urgencies.entry(n.effective_urgency()).or_insert(0) += 1;
+        *counts
+            .urgencies
+            .entry(n.effective_urgency_with_providers(providers))
+            .or_insert(0) += 1;
         for &cat in InboxCategory::ALL {
             if cat.matches_with_providers(n, providers) {
                 *counts.categories.entry(cat).or_insert(0) += 1;
@@ -1372,6 +1382,54 @@ mod tests {
         gerrit_cl.subject.subject_type = SubjectType::ChangeList;
         gerrit_cl.subject.number = Some(1756);
         assert!(matches_free_text(&gerrit_cl, r#""CL 1756""#));
+    }
+
+    #[test]
+    fn custom_provider_urgency_search_uses_registered_provider_category() {
+        let custom_kind = ForgeKind::custom("custom-rss").expect("custom kind");
+        let desc = crate::forge::ProviderDescriptor::custom(
+            custom_kind.clone(),
+            "Custom RSS",
+            SourceCategory::Feed,
+        );
+        let mut providers = HashMap::new();
+        providers.insert(custom_kind.clone(), desc);
+
+        let mut n = sample_notification("news", "digest", "Weekly roundup", "editor", false);
+        n.forge = custom_kind;
+        n.reason = NotificationReason::Subscribed;
+        n.subject.subject_type = SubjectType::Other;
+        n.subject.urgency = None;
+
+        // Without provider metadata, unknown custom kind defaults to GitForge -> Normal.
+        assert_eq!(n.effective_urgency(), Urgency::Normal);
+        assert_eq!(
+            n.effective_urgency_with_providers(Some(&providers)),
+            Urgency::Low
+        );
+
+        let low_tok = SearchToken::parse("urgency:low").expect("urgency:low");
+        let normal_tok = SearchToken::parse("urgency:normal").expect("urgency:normal");
+        assert!(low_tok.matches_with_providers(&n, Some(&providers)));
+        assert!(!normal_tok.matches_with_providers(&n, Some(&providers)));
+
+        let filters = FilterSet {
+            search_query: Some("urgency:low".to_string()),
+            urgencies: vec![Urgency::Low],
+            ..FilterSet::default()
+        };
+        let matched = filter_notifications_with_providers(
+            std::slice::from_ref(&n),
+            &filters,
+            true,
+            false,
+            Some(&providers),
+        );
+        assert_eq!(matched.len(), 1);
+
+        let facets = compute_facet_counts_with_providers(&[n], Some(&providers));
+        assert_eq!(facets.urgencies.get(&Urgency::Low), Some(&1));
+        assert_eq!(facets.urgencies.get(&Urgency::Normal), None);
     }
 
     proptest! {

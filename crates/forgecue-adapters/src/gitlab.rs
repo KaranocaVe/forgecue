@@ -490,6 +490,9 @@ impl ForgeAdapter for GitLabAdapter {
         intent: UrlResolveIntent,
         cancel: &CancellationToken,
     ) -> Result<Url, CoreError> {
+        if cancel.is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
         if let Some(html) = &notification.subject.html_url {
             return Ok(html.clone());
         }
@@ -503,26 +506,32 @@ impl ForgeAdapter for GitLabAdapter {
                 .await;
             match resp {
                 Ok(r) if r.status().is_success() => {
-                    if let Ok(val) = read_json_bounded::<serde_json::Value>(
+                    match read_json_bounded::<serde_json::Value>(
                         r,
                         MAX_METADATA_JSON_BYTES,
                         "GitLab resource",
                         cancel,
                     )
                     .await
-                        && let Some(u) = val
-                            .get("web_url")
-                            .or_else(|| val.get("html_url"))
-                            .and_then(serde_json::Value::as_str)
-                            .and_then(parse_safe_web_url)
                     {
-                        return Ok(u);
+                        Ok(val) => {
+                            if let Some(u) = val
+                                .get("web_url")
+                                .or_else(|| val.get("html_url"))
+                                .and_then(serde_json::Value::as_str)
+                                .and_then(parse_safe_web_url)
+                            {
+                                return Ok(u);
+                            }
+                        }
+                        Err(e) if e.is_cancelled() => return Err(e),
+                        Err(_) => {}
                     }
                 }
                 Ok(r) if intent == UrlResolveIntent::Copy => {
                     return Err(classify_http_error("GitLab", r.status(), r.headers(), None));
                 }
-                Err(e) if intent == UrlResolveIntent::Copy => return Err(e),
+                Err(e) if e.is_cancelled() || intent == UrlResolveIntent::Copy => return Err(e),
                 _ => {}
             }
         }
@@ -679,5 +688,104 @@ fn map_gitlab_actor(a: GitLabActorDto) -> NotificationUser {
         avatar_url: a.avatar_url.as_deref().and_then(parse_safe_web_url),
         html_url: a.web_url.as_deref().and_then(parse_safe_web_url),
         user_type,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use forgecue_models::{AccountId, AuthMethod};
+    use secrecy::SecretString;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn resolve_notification_url_open_propagates_cancellation() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/v4/projects/1/issues/42"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_delay(Duration::from_secs(5))
+                    .set_body_json(serde_json::json!({
+                        "web_url": "https://gitlab.example.com/org/repo/-/issues/42"
+                    })),
+            )
+            .mount(&server)
+            .await;
+
+        let base = Url::parse(&format!("{}/api/v4/", server.uri())).expect("base");
+        let http = ForgeHttpClient::new(crate::http::RetryPolicy::default()).expect("http");
+        let adapter = GitLabAdapter::with_base_url_override(http, base.clone());
+        let account = Account {
+            id: AccountId::from_raw("gitlab:test:1:pat"),
+            forge: ForgeKind::GitLab,
+            method: AuthMethod::PersonalAccessToken,
+            platform: PlatformKind::GitLabSelfManaged,
+            hostname: server.uri(),
+            version: None,
+            client_id: None,
+            username: None,
+            cli_identity: None,
+            user: AuthenticatedUser {
+                id: "1".to_string(),
+                login: "alice".to_string(),
+                name: None,
+                avatar_url: None,
+            },
+            scopes: Vec::new(),
+            credential_generation: 1,
+            position: 0,
+            created_at: Utc::now(),
+            last_refreshed_at: None,
+            delivery_policy: None,
+        };
+        let auth = ResolvedAuth::Token(SecretString::from("glpat-test-token".to_string()));
+        let api_url = base.join("projects/1/issues/42").expect("api url");
+        let notif = Notification {
+            id: "10".to_string(),
+            account_id: account.id.clone(),
+            forge: ForgeKind::GitLab,
+            unread: true,
+            updated_at: Utc::now(),
+            reason: NotificationReason::Mention,
+            subject: Subject::base("Slow issue", SubjectType::Issue, Some(api_url), None),
+            repository: Repository {
+                name: "repo".to_string(),
+                full_name: "org/repo".to_string(),
+                html_url: Url::parse("https://gitlab.example.com/org/repo").expect("url"),
+                owner: RepositoryOwner {
+                    login: "org".to_string(),
+                    avatar_url: None,
+                    user_type: UserType::Organization,
+                },
+                kind: ContainerKind::Repository,
+            },
+            order: 0,
+            forge_metadata: None,
+        };
+
+        // 1. Mid-flight cancellation during `Open` propagates `Cancelled` instead of default_web_url.
+        let cancel = CancellationToken::new();
+        let cancel_bg = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            cancel_bg.cancel();
+        });
+        let err = adapter
+            .resolve_notification_url(&account, &auth, &notif, UrlResolveIntent::Open, &cancel)
+            .await
+            .expect_err("mid-flight cancellation must not fall back to default_web_url");
+        assert!(err.is_cancelled(), "expected Cancelled, got {err:?}");
+
+        // 2. Pre-cancelled token immediately returns `Cancelled`.
+        let err2 = adapter
+            .resolve_notification_url(&account, &auth, &notif, UrlResolveIntent::Open, &cancel)
+            .await
+            .expect_err("pre-cancelled token must return Cancelled");
+        assert!(err2.is_cancelled());
     }
 }

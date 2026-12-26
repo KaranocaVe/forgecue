@@ -115,8 +115,42 @@ fn cli_bare_help_does_not_create_db_and_json_errors_and_flag_guards_work() {
         "bare invocation must not initialize SQLite"
     );
 
-    // 2. `--json config path` emits valid JSON object
+    // 2. Read-only config & provider commands must NOT eagerly create `forgecue.sqlite` on disk
     let cfg_path = tmp.path().join("cfg.json");
+    std::fs::write(&cfg_path, "{}").expect("write valid empty config");
+    let db_path = data_dir.join("forgecue.sqlite");
+    let readonly_cases: &[&[&str]] = &[
+        &["--config-path-print"],
+        &["--config-check"],
+        &["config", "show"],
+        &["config", "path"],
+        &["config", "schema"],
+        &["config", "check"],
+        &["accounts", "providers"],
+    ];
+    for extra in readonly_cases {
+        let mut args = vec![
+            "--json",
+            "--memory-credentials",
+            "--config-path",
+            cfg_path.to_str().expect("utf8"),
+            "--data-dir",
+            data_dir.to_str().expect("utf8"),
+        ];
+        args.extend_from_slice(extra);
+        let out = Command::new(cli_bin()).args(&args).output().expect("run");
+        assert!(
+            out.status.success(),
+            "readonly command {extra:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            !db_path.exists(),
+            "readonly command {extra:?} must not create forgecue.sqlite on disk"
+        );
+    }
+
+    // 2b. `--json config path` emits valid JSON object with the exact config path
     let path_out = Command::new(cli_bin())
         .args([
             "--json",
@@ -134,6 +168,25 @@ fn cli_bare_help_does_not_create_db_and_json_errors_and_flag_guards_work() {
     let path_json: serde_json::Value =
         serde_json::from_slice(&path_out.stdout).expect("valid json path");
     assert_eq!(path_json["path"], cfg_path.to_str().expect("utf8"));
+    assert!(!db_path.exists());
+
+    // 2c. `--config-path-print` without `--config-path` still resolves a real OS path (never `:memory:`)
+    let default_path_out = Command::new(cli_bin())
+        .args([
+            "--memory-credentials",
+            "--data-dir",
+            data_dir.to_str().expect("utf8"),
+            "--config-path-print",
+        ])
+        .output()
+        .expect("default config-path-print");
+    assert!(default_path_out.status.success());
+    let printed_path = String::from_utf8_lossy(&default_path_out.stdout);
+    assert!(
+        !printed_path.contains(":memory:"),
+        "default config path must not resolve to :memory:, got {printed_path}"
+    );
+    assert!(!db_path.exists());
 
     // 3. `--json` errors emit structured JSON on stderr
     let err_out = Command::new(cli_bin())

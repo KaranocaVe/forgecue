@@ -31,7 +31,7 @@ use url::Url;
 use crate::http::{
     ForgeHttpClient, MAX_LIST_JSON_BYTES, build_basic_auth_header_value, classify_http_error,
     insert_auth_header, insert_header, normalize_http_resource_url,
-    parse_exhausted_rate_limit_reset, parse_safe_web_url, read_bytes_bounded,
+    parse_exhausted_rate_limit_reset, parse_safe_web_url, read_bytes_bounded, strip_html_tags,
 };
 use crate::traits::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
@@ -524,7 +524,7 @@ fn transform_entry(
         .map(|s| s.content.as_str())
         .or_else(|| entry.content.as_ref().and_then(|c| c.body.as_deref()));
     if let Some(raw_summary) = summary_text {
-        let plain = clean_whitespace(&strip_html_tags(raw_summary));
+        let plain = strip_html_tags(raw_summary);
         if !plain.is_empty() && plain != title {
             let excerpt = truncate_chars(&plain, FEED_MAX_SUMMARY_CHARS);
             subject.excerpt = Some(excerpt.clone());
@@ -716,23 +716,6 @@ fn clean_whitespace(raw: &str) -> String {
     raw.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn strip_html_tags(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    let mut in_tag = false;
-    for ch in raw.chars() {
-        match ch {
-            '<' => in_tag = true,
-            '>' => {
-                in_tag = false;
-                out.push(' ');
-            }
-            _ if !in_tag => out.push(ch),
-            _ => {}
-        }
-    }
-    out
-}
-
 fn truncate_chars(input: &str, max_chars: usize) -> String {
     let mut chars = input.chars();
     let prefix: String = chars.by_ref().take(max_chars).collect();
@@ -773,5 +756,61 @@ mod tests {
         let neg = timestamp_to_chrono(-5, -123_456_789).expect("neg");
         assert_eq!(neg.timestamp(), -6);
         assert_eq!(neg.timestamp_subsec_nanos(), 876_543_211);
+    }
+
+    #[test]
+    fn feed_html_stripping_preserves_angle_math_and_decodes_entities() {
+        assert_eq!(
+            strip_html_tags("latency < 5ms &amp; ok"),
+            "latency < 5ms & ok"
+        );
+        assert_eq!(
+            strip_html_tags("<p>latency &lt; 5ms &amp; <b>ok</b></p>"),
+            "latency < 5ms & ok"
+        );
+
+        let atom = br#"<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>tag:example.org,2026:perf</id>
+  <title>Perf Blog</title>
+  <updated>2026-12-25T10:00:00Z</updated>
+  <entry>
+    <id>tag:example.org,2026:e1</id>
+    <title>Benchmark update</title>
+    <updated>2026-12-25T10:00:00Z</updated>
+    <summary type="html">&lt;p&gt;latency &lt; 5ms &amp;amp; &lt;b&gt;ok&lt;/b&gt;&lt;/p&gt;</summary>
+  </entry>
+</feed>"#;
+        let base = Url::parse("https://example.org/feed.xml").expect("url");
+        let feed = parse_feed_bytes(atom, &base).expect("parse atom");
+        let account = Account {
+            id: forgecue_models::AccountId::from_raw("feed:example"),
+            forge: ForgeKind::Feed,
+            method: forgecue_models::AuthMethod::None,
+            platform: PlatformKind::Feed,
+            hostname: base.to_string(),
+            version: None,
+            client_id: None,
+            username: None,
+            cli_identity: None,
+            user: AuthenticatedUser {
+                id: "feed".to_string(),
+                login: "Perf Blog".to_string(),
+                name: None,
+                avatar_url: None,
+            },
+            scopes: Vec::new(),
+            credential_generation: 1,
+            position: 0,
+            created_at: Utc::now(),
+            last_refreshed_at: None,
+            delivery_policy: None,
+        };
+        let items = transform_feed_entries(&account, &feed, &base);
+        assert_eq!(items.len(), 1);
+        assert_eq!(
+            items[0].subject.excerpt.as_deref(),
+            Some("latency < 5ms & ok")
+        );
     }
 }

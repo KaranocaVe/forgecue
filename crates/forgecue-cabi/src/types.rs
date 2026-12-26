@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::CabiErrorInfo;
 
 /// Startup configuration passed to `forgecue_engine_new`.
-#[derive(Debug, Default, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct CabiEngineConfig {
     pub storage_dir: Option<String>,
@@ -22,8 +22,22 @@ pub(crate) struct CabiEngineConfig {
     pub enable_background_scheduler: bool,
     /// Optional loopback-only (`http://127.0.0.1:<port>/` or `http://[::1]:<port>/`) GitHub API
     /// base URL override for ephemeral real-engine tests and visual QA harnesses.
-    /// Rejected unless both `in_memory_storage` and `in_memory_credentials` are `true`.
+    /// Rejected unless both `in_memory_storage` and `in_memory_credentials` are `true` and
+    /// neither `storage_dir` nor `config_path` is set.
     pub github_api_base_override: Option<String>,
+}
+
+impl Default for CabiEngineConfig {
+    fn default() -> Self {
+        Self {
+            storage_dir: None,
+            config_path: None,
+            in_memory_storage: false,
+            in_memory_credentials: false,
+            enable_background_scheduler: true,
+            github_api_base_override: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -670,7 +684,7 @@ impl From<ActionReport> for CabiBulkActionReport {
     }
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct CabiQueryParams {
     pub search_query: Option<String>,
@@ -684,14 +698,30 @@ pub(crate) struct CabiQueryParams {
     pub category: Option<String>,
     pub group_by: Option<String>,
     pub sort_order: String,
-    #[serde(default = "default_true")]
     pub apply_account_filter: bool,
     pub deduplicate_by_url: bool,
     pub limit: Option<u32>,
 }
 
-const fn default_true() -> bool {
-    true
+impl Default for CabiQueryParams {
+    fn default() -> Self {
+        Self {
+            search_query: None,
+            account_ids: Vec::new(),
+            unread_only: None,
+            reasons: Vec::new(),
+            forges: Vec::new(),
+            source_categories: Vec::new(),
+            urgencies: Vec::new(),
+            repository: None,
+            category: None,
+            group_by: None,
+            sort_order: String::new(),
+            apply_account_filter: true,
+            deduplicate_by_url: false,
+            limit: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]

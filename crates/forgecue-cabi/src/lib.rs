@@ -31,8 +31,8 @@ pub use error::ForgeCueJsonResult;
 
 use engine::{ACTIVE_CABI_ENGINE_INSTANCES, deliver_async_result};
 use error::{
-    CabiError, guard_json, guard_value, guard_void, read_optional_str, read_required_str,
-    write_out_error,
+    CabiError, guard_json, guard_out_error_ptr, guard_value, guard_void, read_optional_str,
+    read_required_str,
 };
 use types::{
     AddAccountGhCliRequest, AddAccountPatRequest, AddAccountPublicRequest, CabiEngineConfig,
@@ -152,26 +152,18 @@ pub unsafe extern "C" fn forgecue_engine_new(
     config_json: *const c_char,
     out_error_json: *mut *mut c_char,
 ) -> *mut ForgeCueEngine {
-    guard_value(ptr::null_mut(), || {
-        let cfg_res = (|| -> Result<CabiEngineConfig, CabiError> {
-            // SAFETY: `config_json` is a valid C string or NULL per header contract.
-            let raw = unsafe { read_optional_str(config_json, "config_json") }?;
-            match raw.map(str::trim) {
-                None | Some("") => Ok(CabiEngineConfig::default()),
-                Some(s) => serde_json::from_str(s)
-                    .map_err(|e| CabiError::invalid_input(format!("invalid engine config: {e}"))),
-            }
-        })();
-
-        match cfg_res.and_then(ForgeCueEngine::new) {
-            Ok(engine) => Box::into_raw(Box::new(engine)),
-            Err(err) => {
-                // SAFETY: `out_error_json` is writable when non-null per header contract.
-                unsafe { write_out_error(out_error_json, &err) };
-                ptr::null_mut()
-            }
-        }
-    })
+    let init = || {
+        // SAFETY: `config_json` is a valid C string or NULL per header contract.
+        let raw = unsafe { read_optional_str(config_json, "config_json") }?;
+        let cfg = match raw.map(str::trim) {
+            None | Some("") => CabiEngineConfig::default(),
+            Some(s) => serde_json::from_str(s)
+                .map_err(|e| CabiError::invalid_input(format!("invalid engine config: {e}")))?,
+        };
+        ForgeCueEngine::new(cfg)
+    };
+    // SAFETY: `out_error_json` is writable when non-null per header contract.
+    unsafe { guard_out_error_ptr(out_error_json, init) }
 }
 
 #[unsafe(no_mangle)]
@@ -239,19 +231,13 @@ pub unsafe extern "C" fn forgecue_engine_subscribe(
     user_data: *mut c_void,
     out_error_json: *mut *mut c_char,
 ) -> *mut ForgeCueSubscription {
-    guard_value(ptr::null_mut(), || {
+    let init = || {
         // SAFETY: Valid engine pointer or NULL.
-        let res = unsafe { engine_ref(engine) }
-            .and_then(|e| e.subscribe(on_event, on_progress, on_resync, on_drop, user_data));
-        match res {
-            Ok(sub) => Box::into_raw(Box::new(sub)),
-            Err(err) => {
-                // SAFETY: `out_error_json` is writable when non-null per header contract.
-                unsafe { write_out_error(out_error_json, &err) };
-                ptr::null_mut()
-            }
-        }
-    })
+        let e = unsafe { engine_ref(engine) }?;
+        e.subscribe(on_event, on_progress, on_resync, on_drop, user_data)
+    };
+    // SAFETY: `out_error_json` is writable when non-null per header contract.
+    unsafe { guard_out_error_ptr(out_error_json, init) }
 }
 
 #[unsafe(no_mangle)]
@@ -794,13 +780,14 @@ pub unsafe extern "C" fn forgecue_engine_poll_github_device_flow(
         };
         // SAFETY: Valid cancel token or NULL.
         let tok = unsafe { clone_cancel_token(cancel) };
-        let session_addr = session as usize;
+        // SAFETY: Caller guarantees `session` is valid for the synchronous call duration;
+        // cloning its interior `Arc` keeps the session alive across `.await` even if the
+        // caller frees `ForgeCueDeviceFlowSession` before polling completes.
+        let session_inner = Arc::clone(&unsafe { &*session }.inner);
         let custom = is_custom_app != 0;
         e.spawn_json(cb, user_data, move |inner| async move {
-            // SAFETY: Caller contract keeps `session` alive until poll callback completes.
-            let sess = unsafe { &*(session_addr as *const ForgeCueDeviceFlowSession) };
             inner
-                .poll_github_device_flow(sess, custom, tok.as_ref())
+                .poll_github_device_flow(&session_inner, custom, tok.as_ref())
                 .await
         });
     });
@@ -1645,14 +1632,29 @@ mod tests {
             r#"{"inMemoryStorage":false,"inMemoryCredentials":true,"githubApiBaseOverride":"http://127.0.0.1:18080/"}"#,
             // Non-ephemeral credentials must fail closed.
             r#"{"inMemoryStorage":true,"inMemoryCredentials":false,"githubApiBaseOverride":"http://127.0.0.1:18080/"}"#,
+            // Persistent storageDir must fail closed.
+            r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"storageDir":"/tmp/fc-test","githubApiBaseOverride":"http://127.0.0.1:18080/"}"#,
+            // Persistent configPath must fail closed.
+            r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"configPath":"/tmp/fc-cfg.json","githubApiBaseOverride":"http://127.0.0.1:18080/"}"#,
             // Remote host must fail closed.
-            r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"https://api.example.com/"}"#,
+            r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"https://api.example.com:8443/"}"#,
             // Private LAN IP must fail closed.
             r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://192.168.1.5:8080/"}"#,
             // DNS hostname must fail closed (strict numeric loopback only).
             r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://localhost:18080/"}"#,
             // Credentials embedded in URL must fail closed.
             r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://user:pass@127.0.0.1:18080/"}"#,
+            // Query parameters must fail closed.
+            r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://127.0.0.1:18080/?foo=bar"}"#,
+            // Fragments must fail closed.
+            r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://127.0.0.1:18080/#frag"}"#,
+            // Missing explicit port (or implicit port 80) must fail closed.
+            r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://127.0.0.1/"}"#,
+            r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://127.0.0.1:80/"}"#,
+            r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://[::1]/"}"#,
+            // Port 0 must fail closed.
+            r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://127.0.0.1:0/"}"#,
+            r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://[::1]:0/"}"#,
         ];
 
         for raw in rejected_cases {
@@ -1674,16 +1676,626 @@ mod tests {
             );
         }
 
-        // Valid ephemeral IPv4 loopback succeeds.
-        let valid = CString::new(
+        // Valid ephemeral IPv4 & IPv6 loopback overrides succeed and stay strictly in-memory.
+        for valid_raw in [
             r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"enableBackgroundScheduler":false,"githubApiBaseOverride":"http://127.0.0.1:18080/"}"#,
+            r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"enableBackgroundScheduler":false,"githubApiBaseOverride":"http://[::1]:18080/"}"#,
+        ] {
+            let valid = CString::new(valid_raw).expect("cstr");
+            let mut err_ptr: *mut c_char = ptr::null_mut();
+            // SAFETY: Valid C string and writable out pointer.
+            let engine = unsafe { forgecue_engine_new(valid.as_ptr(), &raw mut err_ptr) };
+            assert!(!engine.is_null(), "valid loopback override should succeed");
+            assert!(err_ptr.is_null());
+            // SAFETY: Valid engine handle.
+            let (ok, path_json, _) =
+                take_json_result(unsafe { forgecue_engine_config_path(engine) });
+            assert!(ok);
+            assert!(
+                path_json.expect("path").contains(":memory:"),
+                "githubApiBaseOverride must keep config strictly in-memory"
+            );
+            // SAFETY: Releases Rust-owned engine handle.
+            unsafe { forgecue_engine_free(engine) };
+        }
+    }
+
+    #[test]
+    fn cabi_out_error_json_zeroed_on_success_and_populated_on_panic() {
+        #[allow(clippy::panic)]
+        fn trigger_panic() -> Result<u8, CabiError> {
+            panic!("simulated internal panic");
+        }
+
+        let cfg = CString::new(
+            r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"enableBackgroundScheduler":false}"#,
+        )
+        .expect("cstr");
+        // Sentinel non-null pointer simulates uninitialized C stack memory.
+        let mut err_ptr: *mut c_char = ptr::dangling_mut();
+        // SAFETY: Valid C string and writable out pointer (never dereferenced before overwrite).
+        let engine = unsafe { forgecue_engine_new(cfg.as_ptr(), &raw mut err_ptr) };
+        assert!(!engine.is_null());
+        assert!(
+            err_ptr.is_null(),
+            "forgecue_engine_new must zero *out_error_json on success"
+        );
+
+        let mut sub_err: *mut c_char = ptr::dangling_mut();
+        // SAFETY: Valid engine pointer and writable out pointer.
+        let sub = unsafe {
+            forgecue_engine_subscribe(
+                engine,
+                None,
+                None,
+                None,
+                None,
+                ptr::null_mut(),
+                &raw mut sub_err,
+            )
+        };
+        assert!(!sub.is_null());
+        assert!(
+            sub_err.is_null(),
+            "forgecue_engine_subscribe must zero *out_error_json on success"
+        );
+        // SAFETY: Valid handles allocated by this library.
+        unsafe {
+            forgecue_subscription_free(sub);
+            forgecue_engine_free(engine);
+        }
+
+        // Verify panic population via guard_out_error_ptr writes internal_panic JSON.
+        let mut panic_err: *mut c_char = ptr::dangling_mut();
+        // SAFETY: Writable out pointer.
+        let res = unsafe { error::guard_out_error_ptr::<u8, _>(&raw mut panic_err, trigger_panic) };
+        assert!(res.is_null());
+        assert!(!panic_err.is_null());
+        // SAFETY: Rust-owned C string.
+        let json = unsafe { CStr::from_ptr(panic_err) }
+            .to_string_lossy()
+            .into_owned();
+        // SAFETY: Releases Rust-owned error string.
+        unsafe { forgecue_string_free(panic_err) };
+        let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid error json");
+        assert_eq!(parsed["code"], "internal_panic");
+        assert_eq!(parsed["kind"], "UNKNOWN");
+    }
+
+    #[test]
+    fn cabi_null_defaults_respect_account_filter_and_background_scheduler() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        // 1. CabiEngineConfig::default() matches "{}" and EngineConfig::default().
+        let default_cfg = CabiEngineConfig::default();
+        let empty_obj_cfg: CabiEngineConfig = serde_json::from_str("{}").expect("empty obj");
+        assert!(default_cfg.enable_background_scheduler);
+        assert_eq!(
+            default_cfg.enable_background_scheduler,
+            empty_obj_cfg.enable_background_scheduler
+        );
+        assert_eq!(
+            default_cfg.enable_background_scheduler,
+            forgecue::EngineConfig::default().enable_background_scheduler
+        );
+
+        // 2. CabiQueryParams::default() matches "{}" with apply_account_filter = true.
+        let default_q = CabiQueryParams::default();
+        let empty_obj_q: CabiQueryParams = serde_json::from_str("{}").expect("empty obj");
+        assert!(default_q.apply_account_filter);
+        assert_eq!(
+            default_q.apply_account_filter,
+            empty_obj_q.apply_account_filter
+        );
+
+        // 3. End-to-end verification: NULL params_json applies local account filters!
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        listener.set_nonblocking(true).expect("nonblocking");
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop_srv = Arc::clone(&stop);
+
+        let atom_body_1 = r#"<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>tag:example.org,2026:cabi-default-test-1</id>
+  <title>Default Filter Feed 1</title>
+  <updated>2026-12-25T10:00:00Z</updated>
+  <entry>
+    <id>tag:example.org,2026:item-1</id>
+    <title>Item 1</title>
+    <updated>2026-12-25T10:00:00Z</updated>
+    <link href="https://example.org/items/1"/>
+  </entry>
+</feed>"#;
+        let atom_body_2 = r#"<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>tag:example.org,2026:cabi-default-test-2</id>
+  <title>Default Filter Feed 2</title>
+  <updated>2026-12-25T10:00:00Z</updated>
+</feed>"#;
+        let srv = std::thread::spawn(move || {
+            while !stop_srv.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_nonblocking(false);
+                        let mut buf = [0u8; 1024];
+                        let n = stream.read(&mut buf).unwrap_or(0);
+                        let req_txt = String::from_utf8_lossy(&buf[..n]);
+                        let body = if req_txt.contains("/feed2.xml") {
+                            atom_body_2
+                        } else {
+                            atom_body_1
+                        };
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/atom+xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        );
+                        let _ = stream.write_all(resp.as_bytes());
+                        let _ = stream.flush();
+                    }
+                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let cfg = CString::new(
+            r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"enableBackgroundScheduler":false}"#,
         )
         .expect("cstr");
         let mut err_ptr: *mut c_char = ptr::null_mut();
-        // SAFETY: Valid C string and writable out pointer.
-        let engine = unsafe { forgecue_engine_new(valid.as_ptr(), &raw mut err_ptr) };
-        assert!(!engine.is_null(), "valid loopback override should succeed");
-        assert!(err_ptr.is_null());
+        // SAFETY: Valid C string and out pointer.
+        let engine = unsafe { forgecue_engine_new(cfg.as_ptr(), &raw mut err_ptr) };
+        assert!(!engine.is_null());
+
+        let start_latch = CallbackLatch::new();
+        // SAFETY: Valid engine and latch.
+        unsafe {
+            forgecue_engine_start(
+                engine,
+                Some(latch_cb),
+                Arc::into_raw(Arc::clone(&start_latch)).cast_mut().cast(),
+            );
+        }
+        assert!(start_latch.wait().0);
+
+        let add_req_1 = CString::new(format!(
+            r#"{{"forge":"feed","hostname":"http://{addr}/feed1.xml"}}"#
+        ))
+        .expect("cstr");
+        let add_latch_1 = CallbackLatch::new();
+        // SAFETY: Valid engine, request, and latch.
+        unsafe {
+            forgecue_engine_add_account_public(
+                engine,
+                add_req_1.as_ptr(),
+                ptr::null(),
+                Some(latch_cb),
+                Arc::into_raw(Arc::clone(&add_latch_1)).cast_mut().cast(),
+            );
+        }
+        assert!(add_latch_1.wait().0);
+
+        let add_req_2 = CString::new(format!(
+            r#"{{"forge":"feed","hostname":"http://{addr}/feed2.xml"}}"#
+        ))
+        .expect("cstr");
+        let add_latch_2 = CallbackLatch::new();
+        // SAFETY: Valid engine, request, and latch.
+        unsafe {
+            forgecue_engine_add_account_public(
+                engine,
+                add_req_2.as_ptr(),
+                ptr::null(),
+                Some(latch_cb),
+                Arc::into_raw(Arc::clone(&add_latch_2)).cast_mut().cast(),
+            );
+        }
+        let (ok2, acct2_data, err2) = add_latch_2.wait();
+        assert!(ok2, "add feed2 failed: {err2:?}");
+        let acct2: serde_json::Value =
+            serde_json::from_str(&acct2_data.expect("acct2")).expect("json");
+        let acct2_id = acct2["id"].as_str().expect("acct2 id");
+
+        let ref_latch = CallbackLatch::new();
+        // SAFETY: Valid engine and latch.
+        unsafe {
+            forgecue_engine_refresh(
+                engine,
+                1,
+                ptr::null(),
+                Some(latch_cb),
+                Arc::into_raw(Arc::clone(&ref_latch)).cast_mut().cast(),
+            );
+        }
+        assert!(ref_latch.wait().0);
+
+        // Pin local account filters to feed2 (which has 0 entries), excluding feed1's entry.
+        let filter_ids =
+            CString::new(serde_json::to_string(&[acct2_id]).expect("json")).expect("cstr");
+        let filt_latch = CallbackLatch::new();
+        // SAFETY: Valid engine, JSON, and latch.
+        unsafe {
+            forgecue_engine_set_local_account_filters(
+                engine,
+                filter_ids.as_ptr(),
+                Some(latch_cb),
+                Arc::into_raw(Arc::clone(&filt_latch)).cast_mut().cast(),
+            );
+        }
+        let (filt_ok, _, filt_err) = filt_latch.wait();
+        assert!(filt_ok, "set_local_account_filters failed: {filt_err:?}");
+
+        // NULL params_json must enforce apply_account_filter = true (returns 0 items).
+        // SAFETY: Valid engine pointer and NULL params_json.
+        let (ok, null_data, _) =
+            take_json_result(unsafe { forgecue_engine_query_notifications(engine, ptr::null()) });
+        assert!(ok);
+        let null_items: Vec<serde_json::Value> =
+            serde_json::from_str(&null_data.expect("data")).expect("json");
+        assert!(
+            null_items.is_empty(),
+            "NULL params_json must respect apply_account_filter = true"
+        );
+
+        // Explicit applyAccountFilter=false returns the item.
+        let bypass_q = CString::new(r#"{"applyAccountFilter":false}"#).expect("cstr");
+        // SAFETY: Valid engine and query JSON.
+        let (ok, bypass_data, _) = take_json_result(unsafe {
+            forgecue_engine_query_notifications(engine, bypass_q.as_ptr())
+        });
+        assert!(ok);
+        let bypass_items: Vec<serde_json::Value> =
+            serde_json::from_str(&bypass_data.expect("data")).expect("json");
+        assert_eq!(bypass_items.len(), 1);
+
+        // SAFETY: Releases Rust-owned engine handle.
+        unsafe { forgecue_engine_free(engine) };
+        stop.store(true, Ordering::Relaxed);
+        let _ = srv.join();
+    }
+
+    #[test]
+    fn cabi_device_flow_session_freed_immediately_while_poll_in_flight() {
+        let cfg = CString::new(
+            r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"enableBackgroundScheduler":false}"#,
+        )
+        .expect("cstr");
+        let mut err_ptr: *mut c_char = ptr::null_mut();
+        // SAFETY: Valid C string and out pointer.
+        let engine = unsafe { forgecue_engine_new(cfg.as_ptr(), &raw mut err_ptr) };
+        assert!(!engine.is_null());
+
+        let start_latch = CallbackLatch::new();
+        // SAFETY: Valid engine and latch.
+        unsafe {
+            forgecue_engine_start(
+                engine,
+                Some(latch_cb),
+                Arc::into_raw(Arc::clone(&start_latch)).cast_mut().cast(),
+            );
+        }
+        assert!(start_latch.wait().0);
+
+        // Construct an already-expired session (so polling never hits external network once
+        // the mutex unlocks) and hold its interior async mutex so `poll_github_device_flow`
+        // deterministically suspends across `.await` while the C handle is freed.
+        let session_obj = ForgeCueDeviceFlowSession::from_core(forgecue::DeviceFlowSession::new(
+            "github.com",
+            "Ov23liTestClientId1",
+            forgecue::SecretToken::from("dev_secret_123".to_string()),
+            "ABCD-1234",
+            forgecue::Url::parse("https://github.com/login/device").expect("url"),
+            5,
+            forgecue::Utc::now() - forgecue::chrono::Duration::seconds(60),
+        ));
+        let session_inner = Arc::clone(&session_obj.inner);
+        let held_guard = session_inner
+            .session
+            .try_lock()
+            .expect("uncontended session mutex");
+        let session = Box::into_raw(Box::new(session_obj));
+
+        // Start poll and IMMEDIATELY free `session` while the async task is parked on `.await`!
+        let poll_latch = CallbackLatch::new();
+        // SAFETY: Valid engine, live session, and latch.
+        unsafe {
+            forgecue_engine_poll_github_device_flow(
+                engine,
+                session,
+                0,
+                ptr::null(),
+                Some(latch_cb),
+                Arc::into_raw(Arc::clone(&poll_latch)).cast_mut().cast(),
+            );
+            forgecue_device_flow_session_free(session);
+        }
+
+        // Let the spawned task park on `session.session.lock().await` after the C handle is freed.
+        std::thread::sleep(Duration::from_millis(30));
+        drop(held_guard);
+
+        let (poll_ok, _, poll_err) = poll_latch.wait();
+        assert!(!poll_ok, "expired session poll must report error cleanly");
+        let err_val: serde_json::Value =
+            serde_json::from_str(&poll_err.expect("poll err")).expect("json");
+        assert_eq!(err_val["code"], "core");
+
+        // SAFETY: Releases Rust-owned engine handle.
+        unsafe { forgecue_engine_free(engine) };
+    }
+
+    #[test]
+    fn cabi_engine_free_with_in_flight_async_delivers_callback_exactly_once() {
+        use std::io::Read;
+        use std::net::TcpListener;
+        use std::sync::atomic::AtomicUsize;
+
+        struct CountingLatch {
+            calls: AtomicUsize,
+            last: Mutex<Option<(bool, Option<String>)>>,
+            cv: Condvar,
+        }
+
+        unsafe extern "C" fn counting_cb(
+            user_data: *mut c_void,
+            ok: i32,
+            _data_json: *const c_char,
+            error_json: *const c_char,
+        ) {
+            // SAFETY: Raw pointer kept alive by test Arc until after `forgecue_engine_free`.
+            let latch = unsafe { &*user_data.cast::<CountingLatch>() };
+            latch.calls.fetch_add(1, Ordering::SeqCst);
+            let err = if error_json.is_null() {
+                None
+            } else {
+                // SAFETY: Borrowed C string.
+                Some(
+                    unsafe { CStr::from_ptr(error_json) }
+                        .to_string_lossy()
+                        .into_owned(),
+                )
+            };
+            *latch.last.lock().expect("lock") = Some((ok == 1, err));
+            latch.cv.notify_all();
+        }
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let accepted = Arc::new((Mutex::new(false), Condvar::new()));
+        let accepted_srv = Arc::clone(&accepted);
+        let release = Arc::new((Mutex::new(false), Condvar::new()));
+        let release_srv = Arc::clone(&release);
+
+        let srv = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 512];
+                let _ = stream.read(&mut buf);
+                {
+                    let (lock, cv) = &*accepted_srv;
+                    *lock.lock().expect("lock") = true;
+                    cv.notify_all();
+                }
+                // Hold the socket open without writing a response until the test finishes.
+                let (lock, cv) = &*release_srv;
+                let mut done = lock.lock().expect("lock");
+                while !*done {
+                    let (next, res) = cv.wait_timeout(done, Duration::from_secs(5)).expect("wait");
+                    done = next;
+                    if res.timed_out() {
+                        break;
+                    }
+                }
+            }
+        });
+
+        let cfg = CString::new(format!(
+            r#"{{"inMemoryStorage":true,"inMemoryCredentials":true,"enableBackgroundScheduler":false,"githubApiBaseOverride":"http://{addr}/"}}"#
+        ))
+        .expect("cstr");
+        let mut err_ptr: *mut c_char = ptr::null_mut();
+        // SAFETY: Valid C string and out pointer.
+        let engine = unsafe { forgecue_engine_new(cfg.as_ptr(), &raw mut err_ptr) };
+        assert!(!engine.is_null());
+
+        let start_latch = CallbackLatch::new();
+        // SAFETY: Valid engine and latch.
+        unsafe {
+            forgecue_engine_start(
+                engine,
+                Some(latch_cb),
+                Arc::into_raw(Arc::clone(&start_latch)).cast_mut().cast(),
+            );
+        }
+        assert!(start_latch.wait().0);
+
+        let counter = Arc::new(CountingLatch {
+            calls: AtomicUsize::new(0),
+            last: Mutex::new(None),
+            cv: Condvar::new(),
+        });
+        let req = CString::new(
+            r#"{"forge":"github","hostname":"github.com","token":"ghp_1234567890abcdef1234567890abcdef1234"}"#,
+        )
+        .expect("cstr");
+        // SAFETY: Valid engine, request, and pinned Arc pointer living beyond `forgecue_engine_free`.
+        unsafe {
+            forgecue_engine_add_account_pat(
+                engine,
+                req.as_ptr(),
+                ptr::null(),
+                Some(counting_cb),
+                Arc::as_ptr(&counter).cast_mut().cast(),
+            );
+        }
+
+        // Wait until the HTTP request has reached our loopback server (genuinely in-flight).
+        {
+            let (lock, cv) = &*accepted;
+            let mut g = lock.lock().expect("lock");
+            while !*g {
+                let (next, res) = cv.wait_timeout(g, Duration::from_secs(5)).expect("wait");
+                g = next;
+                assert!(!res.timed_out(), "request never reached loopback server");
+            }
+        }
+
+        // Free the engine while the async call is still in-flight!
+        // SAFETY: Releases engine handle and shuts down its private runtime.
+        unsafe { forgecue_engine_free(engine) };
+
+        // Release server thread.
+        {
+            let (lock, cv) = &*release;
+            *lock.lock().expect("lock") = true;
+            cv.notify_all();
+        }
+        let _ = srv.join();
+
+        let (ok, err_json) = {
+            let mut g = counter.last.lock().expect("lock");
+            while g.is_none() {
+                let (next, res) = counter
+                    .cv
+                    .wait_timeout(g, Duration::from_secs(5))
+                    .expect("wait");
+                g = next;
+                assert!(!res.timed_out(), "async callback was never delivered");
+            }
+            g.take().expect("outcome")
+        };
+        assert!(!ok, "in-flight request during engine_free must fail");
+        let err_val: serde_json::Value =
+            serde_json::from_str(&err_json.expect("err json")).expect("json");
+        assert!(
+            matches!(err_val["code"].as_str(), Some("not_running" | "cancelled")),
+            "expected not_running or cancelled, got {err_val}"
+        );
+        assert_eq!(
+            counter.calls.load(Ordering::SeqCst),
+            1,
+            "async callback must be invoked strictly once"
+        );
+    }
+
+    #[test]
+    fn cabi_subscribe_followed_immediately_by_shutdown_delivers_engine_stopped() {
+        let cfg = CString::new(
+            r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"enableBackgroundScheduler":false}"#,
+        )
+        .expect("cstr");
+
+        for iter in 0..15 {
+            let mut err_ptr: *mut c_char = ptr::null_mut();
+            // SAFETY: Valid C string and out pointer.
+            let engine = unsafe { forgecue_engine_new(cfg.as_ptr(), &raw mut err_ptr) };
+            assert!(!engine.is_null(), "iter {iter}: engine_new failed");
+
+            let start_latch = CallbackLatch::new();
+            // SAFETY: Valid engine and latch.
+            unsafe {
+                forgecue_engine_start(
+                    engine,
+                    Some(latch_cb),
+                    Arc::into_raw(Arc::clone(&start_latch)).cast_mut().cast(),
+                );
+            }
+            assert!(start_latch.wait().0, "iter {iter}: start failed");
+
+            let sub_state = Arc::new(SubState {
+                saw_stopped: std::sync::atomic::AtomicBool::new(false),
+                dropped: std::sync::atomic::AtomicUsize::new(0),
+            });
+            let mut sub_err: *mut c_char = ptr::null_mut();
+            // Subscribe and IMMEDIATELY call shutdown with zero delay.
+            let stop_latch = CallbackLatch::new();
+            // SAFETY: Valid engine, callbacks, and owned Arcs.
+            let sub = unsafe {
+                forgecue_engine_subscribe(
+                    engine,
+                    Some(on_ev),
+                    None,
+                    None,
+                    Some(on_drop_fn),
+                    Arc::into_raw(Arc::clone(&sub_state)).cast_mut().cast(),
+                    &raw mut sub_err,
+                )
+            };
+            assert!(!sub.is_null(), "iter {iter}: subscribe failed");
+            assert!(sub_err.is_null());
+
+            // SAFETY: Valid engine and latch.
+            unsafe {
+                forgecue_engine_shutdown(
+                    engine,
+                    Some(latch_cb),
+                    Arc::into_raw(Arc::clone(&stop_latch)).cast_mut().cast(),
+                );
+            }
+            let (ok, _, err) = stop_latch.wait();
+            assert!(ok, "iter {iter}: shutdown failed: {err:?}");
+            assert!(
+                sub_state.saw_stopped.load(Ordering::SeqCst),
+                "iter {iter}: immediate shutdown after subscribe must deliver engineStopped"
+            );
+            assert_eq!(
+                sub_state.dropped.load(Ordering::SeqCst),
+                1,
+                "iter {iter}: on_drop must complete once before shutdown returns"
+            );
+
+            // SAFETY: Valid pointers allocated by this library.
+            unsafe {
+                forgecue_subscription_free(sub);
+                forgecue_engine_free(engine);
+            }
+        }
+    }
+
+    #[test]
+    fn cabi_add_account_github_cli_rejects_unknown_identity_kind() {
+        let cfg = CString::new(
+            r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"enableBackgroundScheduler":false}"#,
+        )
+        .expect("cstr");
+        let mut err_ptr: *mut c_char = ptr::null_mut();
+        // SAFETY: Valid C string and out pointer.
+        let engine = unsafe { forgecue_engine_new(cfg.as_ptr(), &raw mut err_ptr) };
+        assert!(!engine.is_null());
+
+        let start_latch = CallbackLatch::new();
+        // SAFETY: Valid engine and latch.
+        unsafe {
+            forgecue_engine_start(
+                engine,
+                Some(latch_cb),
+                Arc::into_raw(Arc::clone(&start_latch)).cast_mut().cast(),
+            );
+        }
+        assert!(start_latch.wait().0);
+
+        let req =
+            CString::new(r#"{"hostname":"github.com","identityKind":"bogus"}"#).expect("cstr");
+        let latch = CallbackLatch::new();
+        // SAFETY: Valid engine, request, and latch.
+        unsafe {
+            forgecue_engine_add_account_github_cli(
+                engine,
+                req.as_ptr(),
+                ptr::null(),
+                Some(latch_cb),
+                Arc::into_raw(Arc::clone(&latch)).cast_mut().cast(),
+            );
+        }
+        let (ok, _, err) = latch.wait();
+        assert!(!ok);
+        let err_val: serde_json::Value = serde_json::from_str(&err.expect("err")).expect("json");
+        assert_eq!(err_val["code"], "invalid_input");
+
         // SAFETY: Releases Rust-owned engine handle.
         unsafe { forgecue_engine_free(engine) };
     }
