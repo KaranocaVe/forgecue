@@ -5,6 +5,7 @@
 #include "ContainerListModel.h"
 #include "NotificationListModel.h"
 #include "ProviderListModel.h"
+#include "platform/I18nHelper.h"
 
 #include <QJsonObject>
 #include <QObject>

@@ -113,7 +113,8 @@ public sealed partial class TrayFlyoutWindow : Window
     {
         if (_isClosed) return;
 
-        bool hasIconRect = _trayService is not null && _trayService.TryGetTrayIconRect(out RECT iconRect);
+        RECT iconRect = default;
+        bool hasIconRect = _trayService is not null && _trayService.TryGetTrayIconRect(out iconRect);
         DisplayArea display;
         uint dpi = 0;
 

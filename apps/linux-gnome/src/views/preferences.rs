@@ -1825,7 +1825,7 @@ fn save_delivery_policy(
                 .await
         },
         move |res| match res {
-            Ok(()) => controller.notify_listeners(),
+            Ok(_) => controller.notify_listeners(),
             Err(err) => {
                 let restored = controller
                     .engine()
