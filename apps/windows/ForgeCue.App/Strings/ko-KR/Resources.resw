@@ -1,0 +1,466 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+              <xsd:attribute name="type" type="xsd:string" />
+              <xsd:attribute name="mimetype" type="xsd:string" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="resheader">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="AppTitle" xml:space="preserve"><value>ForgeCue</value></data>
+  <data name="SearchPlaceholder" xml:space="preserve"><value>알림, 저장소, 작성자 검색 (Ctrl+K)</value></data>
+  <data name="Nav_All" xml:space="preserve"><value>전체 받은 편지함</value></data>
+  <data name="Nav_Unread" xml:space="preserve"><value>읽지 않음</value></data>
+  <data name="Nav_Reviews" xml:space="preserve"><value>리뷰</value></data>
+  <data name="Nav_Mentions" xml:space="preserve"><value>멘션</value></data>
+  <data name="Nav_Alerts" xml:space="preserve"><value>경고</value></data>
+  <data name="Nav_Tasks" xml:space="preserve"><value>작업</value></data>
+  <data name="Nav_Feeds" xml:space="preserve"><value>피드</value></data>
+  <data name="Nav_AccountsHeader" xml:space="preserve"><value>계정</value></data>
+  <data name="Nav_SourcesHeader" xml:space="preserve"><value>저장소 및 소스</value></data>
+  <data name="Nav_AddAccount" xml:space="preserve"><value>계정 추가</value></data>
+  <data name="Nav_Settings" xml:space="preserve"><value>설정</value></data>
+  <data name="Toggle_On" xml:space="preserve"><value>켬</value></data>
+  <data name="Toggle_Off" xml:space="preserve"><value>끔</value></data>
+  <data name="Action_Refresh" xml:space="preserve"><value>새로 고침</value></data>
+  <data name="Action_RefreshTooltip" xml:space="preserve"><value>지금 새로 고침 (Ctrl+R)</value></data>
+  <data name="Action_GroupBy" xml:space="preserve"><value>그룹</value></data>
+  <data name="Action_SortBy" xml:space="preserve"><value>정렬</value></data>
+  <data name="Action_ShowRead" xml:space="preserve"><value>읽은 항목 표시</value></data>
+  <data name="Action_MarkRead" xml:space="preserve"><value>읽음으로 표시</value></data>
+  <data name="Action_MarkGroupRead" xml:space="preserve"><value>그룹 읽음으로 표시</value></data>
+  <data name="Action_MarkGroupDone" xml:space="preserve"><value>그룹 완료로 표시</value></data>
+  <data name="Action_MarkAllRead" xml:space="preserve"><value>모두 읽음</value></data>
+  <data name="Action_MarkAllDone" xml:space="preserve"><value>모두 완료</value></data>
+  <data name="Action_MarkDone" xml:space="preserve"><value>완료로 표시</value></data>
+  <data name="Action_Dismiss" xml:space="preserve"><value>숨기기</value></data>
+  <data name="Action_DeleteMessage" xml:space="preserve"><value>메시지 삭제</value></data>
+  <data name="Action_Resolve" xml:space="preserve"><value>해결</value></data>
+  <data name="Action_Unsubscribe" xml:space="preserve"><value>구독 취소</value></data>
+  <data name="Action_OpenInBrowser" xml:space="preserve"><value>브라우저에서 열기</value></data>
+  <data name="Action_CopyLink" xml:space="preserve"><value>링크 복사</value></data>
+  <data name="Action_Copied" xml:space="preserve"><value>복사됨</value></data>
+  <data name="Action_Cancel" xml:space="preserve"><value>취소</value></data>
+  <data name="Action_Retry" xml:space="preserve"><value>다시 시도</value></data>
+  <data name="Action_OpenSettings" xml:space="preserve"><value>설정 열기</value></data>
+  <data name="Action_OpenForgeCue" xml:space="preserve"><value>ForgeCue 열기</value></data>
+  <data name="Action_OpenFullWindow" xml:space="preserve"><value>전체 창 열기</value></data>
+  <data name="Action_Exit" xml:space="preserve"><value>종료</value></data>
+  <data name="Action_Add" xml:space="preserve"><value>추가</value></data>
+  <data name="Action_Apply" xml:space="preserve"><value>적용</value></data>
+  <data name="Action_Back" xml:space="preserve"><value>뒤로</value></data>
+  <data name="Action_Connect" xml:space="preserve"><value>연결</value></data>
+  <data name="Action_Remove" xml:space="preserve"><value>제거</value></data>
+  <data name="Action_Reload" xml:space="preserve"><value>다시 불러오기</value></data>
+  <data name="Action_Import" xml:space="preserve"><value>가져오기</value></data>
+  <data name="Action_RunCheck" xml:space="preserve"><value>검사 실행</value></data>
+  <data name="Action_SetPrimary" xml:space="preserve"><value>기본 계정으로 설정</value></data>
+  <data name="Action_RefreshMetadata" xml:space="preserve"><value>메타데이터 새로 고침</value></data>
+  <data name="Action_ResetPolicy" xml:space="preserve"><value>정책 재설정</value></data>
+  <data name="Action_WebInbox" xml:space="preserve"><value>웹 받은 편지함</value></data>
+  <data name="Action_TokenSettings" xml:space="preserve"><value>토큰 설정</value></data>
+  <data name="Action_ResetSettings" xml:space="preserve"><value>설정 재설정</value></data>
+  <data name="Action_ResetConfigFile" xml:space="preserve"><value>설정 파일 재설정</value></data>
+  <data name="Action_FullReset" xml:space="preserve"><value>전체 초기화…</value></data>
+  <data name="Action_FullResetConfirm" xml:space="preserve"><value>전체 초기화</value></data>
+  <data name="Action_CopyCode" xml:space="preserve"><value>코드 복사</value></data>
+  <data name="Action_OpenVerificationUrl" xml:space="preserve"><value>인증 URL 열기</value></data>
+  <data name="Action_StartDeviceFlow" xml:space="preserve"><value>디바이스 플로우 시작</value></data>
+  <data name="Action_CancelFlow" xml:space="preserve"><value>플로우 취소</value></data>
+  <data name="Action_DiscoverGhCli" xml:space="preserve"><value>gh CLI 계정 검색</value></data>
+  <data name="Action_SendTestNotification" xml:space="preserve"><value>테스트 알림 보내기</value></data>
+  <data name="Status_Synced" xml:space="preserve"><value>최신 상태</value></data>
+  <data name="Status_Ready" xml:space="preserve"><value>준비됨</value></data>
+  <data name="Status_Syncing" xml:space="preserve"><value>동기화 중…</value></data>
+  <data name="Status_SyncingProgress" xml:space="preserve"><value>동기화 중 {0}/{1}…</value></data>
+  <data name="Status_Offline" xml:space="preserve"><value>오프라인</value></data>
+  <data name="Status_Paused" xml:space="preserve"><value>일시 중지됨</value></data>
+  <data name="Status_Error" xml:space="preserve"><value>동기화 오류</value></data>
+  <data name="Status_LinkCopied" xml:space="preserve"><value>링크가 클립보드에 복사되었습니다</value></data>
+  <data name="Tray_TooltipWithCount" xml:space="preserve"><value>ForgeCue — 읽지 않음 {0}개 ({1})</value></data>
+  <data name="Tray_TooltipNoCount" xml:space="preserve"><value>ForgeCue — {0}</value></data>
+  <data name="Toast_BatchTitle" xml:space="preserve"><value>ForgeCue — 새 알림 {0}개</value></data>
+  <data name="Toast_TestTitle" xml:space="preserve"><value>ForgeCue — 테스트 알림</value></data>
+  <data name="Toast_TestBody" xml:space="preserve"><value>현재 ForgeCue 설정으로 Windows 알림이 정상 작동하고 있습니다.</value></data>
+  <data name="Badge_Bot" xml:space="preserve"><value>봇</value></data>
+  <data name="Banner_ActionError" xml:space="preserve"><value>작업 오류</value></data>
+  <data name="Banner_OfflineMessage" xml:space="preserve"><value>캐시된 알림을 표시하고 있습니다. 연결이 복구되면 ForgeCue가 자동으로 동기화합니다.</value></data>
+  <data name="Banner_SsoTitle" xml:space="preserve"><value>SSO 인증 필요</value></data>
+  <data name="Banner_SsoMessage" xml:space="preserve"><value>동기화를 재개하려면 @{0} ({1}) 계정의 SAML SSO를 승인하세요.</value></data>
+  <data name="Banner_SyncFailedFallback" xml:space="preserve"><value>마지막 동기화 중 {0}개 계정에서 오류가 발생했습니다.</value></data>
+  <data name="Banner_ConfigWarningTitle" xml:space="preserve"><value>설정 경고</value></data>
+  <data name="Banner_ConfigNewerSchema" xml:space="preserve"><value>설정 파일이 더 최신 스키마 버전을 사용하고 있어 현재 읽기 전용 상태입니다.</value></data>
+  <data name="Empty_NoAccountsTitle" xml:space="preserve"><value>첫 번째 소스 연결</value></data>
+  <data name="Empty_NoAccountsSubtitle" xml:space="preserve"><value>Pull Request, 이슈, Sentry 경고, Gotify 릴레이 및 Atom/RSS 피드를 하나의 네이티브 Windows 받은 편지함에 모아보세요.</value></data>
+  <data name="Empty_AllCaughtUpTitle" xml:space="preserve"><value>모두 확인했습니다</value></data>
+  <data name="Empty_AllCaughtUpSubtitle" xml:space="preserve"><value>활성 필터와 일치하는 알림이 없습니다.</value></data>
+  <data name="Empty_FlyoutSubtitle" xml:space="preserve"><value>이 보기에 알림이 없습니다.</value></data>
+  <data name="Empty_SelectNotification" xml:space="preserve"><value>알림을 선택해 세부 정보, CI 검사 및 작업을 확인하세요.</value></data>
+  <data name="Empty_NoAccountsDetail" xml:space="preserve"><value>계정을 연결하면 알림, CI 검사 및 리뷰 스레드 동기화가 시작됩니다.</value></data>
+  <data name="Confirm_DeleteGotifyTitle" xml:space="preserve"><value>Gotify 서버에서 메시지를 삭제하시겠습니까?</value></data>
+  <data name="Confirm_DeleteGotifyBody" xml:space="preserve"><value>원격 Gotify 서버의 메시지가 영구적으로 삭제되며 되돌릴 수 없습니다.</value></data>
+  <data name="Confirm_RemoveAccountTitle" xml:space="preserve"><value>계정을 제거하시겠습니까?</value></data>
+  <data name="Confirm_RemoveAccountBody" xml:space="preserve"><value>ForgeCue에서 {0} ({1}) 계정을 제거하시겠습니까? 이 계정의 저장된 자격 증명과 로컬 읽음 상태가 삭제됩니다.</value></data>
+  <data name="Confirm_FullResetTitle" xml:space="preserve"><value>모든 계정, 캐시 및 설정을 초기화하시겠습니까?</value></data>
+  <data name="Confirm_FullResetBody" xml:space="preserve"><value>등록된 모든 계정, 로컬 워터마크 및 환경 설정이 영구적으로 삭제됩니다.</value></data>
+  <data name="Group_Repository" xml:space="preserve"><value>저장소 / 컨테이너</value></data>
+  <data name="Group_Date" xml:space="preserve"><value>날짜</value></data>
+  <data name="Group_Account" xml:space="preserve"><value>계정</value></data>
+  <data name="Group_Category" xml:space="preserve"><value>소스 카테고리</value></data>
+  <data name="Group_Urgency" xml:space="preserve"><value>긴급도</value></data>
+  <data name="Sort_Stabilized" xml:space="preserve"><value>안정 정렬</value></data>
+  <data name="Sort_Newest" xml:space="preserve"><value>최신순</value></data>
+  <data name="Sort_Oldest" xml:space="preserve"><value>오래된순</value></data>
+  <data name="Sort_Urgency" xml:space="preserve"><value>긴급도순</value></data>
+  <data name="Reason_AgentSessionFinished" xml:space="preserve"><value>에이전트 세션 완료</value></data>
+  <data name="Reason_Alert" xml:space="preserve"><value>경고</value></data>
+  <data name="Reason_ApprovalRequested" xml:space="preserve"><value>승인 요청</value></data>
+  <data name="Reason_Assigned" xml:space="preserve"><value>담당자 지정</value></data>
+  <data name="Reason_AttentionRequested" xml:space="preserve"><value>확인 요청</value></data>
+  <data name="Reason_Author" xml:space="preserve"><value>작성자</value></data>
+  <data name="Reason_Broadcast" xml:space="preserve"><value>브로드캐스트</value></data>
+  <data name="Reason_CiActivity" xml:space="preserve"><value>CI 활동</value></data>
+  <data name="Reason_Comment" xml:space="preserve"><value>댓글</value></data>
+  <data name="Reason_Invitation" xml:space="preserve"><value>초대</value></data>
+  <data name="Reason_Manual" xml:space="preserve"><value>수동 구독</value></data>
+  <data name="Reason_MemberFeatureRequested" xml:space="preserve"><value>기능 요청</value></data>
+  <data name="Reason_Mention" xml:space="preserve"><value>멘션</value></data>
+  <data name="Reason_Reply" xml:space="preserve"><value>답글</value></data>
+  <data name="Reason_ReviewRequested" xml:space="preserve"><value>리뷰 요청</value></data>
+  <data name="Reason_SecurityAdvisoryCredit" xml:space="preserve"><value>보안 권고 크레딧</value></data>
+  <data name="Reason_SecurityAlert" xml:space="preserve"><value>보안 경고</value></data>
+  <data name="Reason_StateChange" xml:space="preserve"><value>상태 변경</value></data>
+  <data name="Reason_Subscribed" xml:space="preserve"><value>구독 중</value></data>
+  <data name="Reason_TeamMention" xml:space="preserve"><value>팀 멘션</value></data>
+  <data name="Reason_Other" xml:space="preserve"><value>업데이트</value></data>
+  <data name="State_Open" xml:space="preserve"><value>열림</value></data>
+  <data name="State_Reopened" xml:space="preserve"><value>다시 열림</value></data>
+  <data name="State_Merged" xml:space="preserve"><value>병합됨</value></data>
+  <data name="State_Closed" xml:space="preserve"><value>닫힘</value></data>
+  <data name="State_Completed" xml:space="preserve"><value>완료됨</value></data>
+  <data name="State_Duplicate" xml:space="preserve"><value>중복</value></data>
+  <data name="State_NotPlanned" xml:space="preserve"><value>계획 없음</value></data>
+  <data name="State_Draft" xml:space="preserve"><value>초안</value></data>
+  <data name="State_Resolved" xml:space="preserve"><value>해결됨</value></data>
+  <data name="State_Unresolved" xml:space="preserve"><value>미해결</value></data>
+  <data name="State_Answered" xml:space="preserve"><value>답변됨</value></data>
+  <data name="State_Outdated" xml:space="preserve"><value>오래됨</value></data>
+  <data name="State_ActionRequired" xml:space="preserve"><value>조치 필요</value></data>
+  <data name="State_Cancelled" xml:space="preserve"><value>취소됨</value></data>
+  <data name="State_Failed" xml:space="preserve"><value>실패</value></data>
+  <data name="State_Passing" xml:space="preserve"><value>통과</value></data>
+  <data name="State_InProgress" xml:space="preserve"><value>진행 중</value></data>
+  <data name="State_Pending" xml:space="preserve"><value>대기 중</value></data>
+  <data name="State_Queued" xml:space="preserve"><value>대기열</value></data>
+  <data name="State_Requested" xml:space="preserve"><value>요청됨</value></data>
+  <data name="State_Skipped" xml:space="preserve"><value>건너뜀</value></data>
+  <data name="State_Stale" xml:space="preserve"><value>만료됨</value></data>
+  <data name="State_TimedOut" xml:space="preserve"><value>시간 초과</value></data>
+  <data name="State_Waiting" xml:space="preserve"><value>승인 대기</value></data>
+  <data name="State_MergeQueue" xml:space="preserve"><value>병합 대기열</value></data>
+  <data name="State_Unknown" xml:space="preserve"><value>알 수 없음</value></data>
+  <data name="Urgency_Urgent" xml:space="preserve"><value>긴급</value></data>
+  <data name="Urgency_High" xml:space="preserve"><value>높음</value></data>
+  <data name="Urgency_Normal" xml:space="preserve"><value>보통</value></data>
+  <data name="Urgency_Low" xml:space="preserve"><value>낮음</value></data>
+  <data name="Review_Approved" xml:space="preserve"><value>승인됨</value></data>
+  <data name="Review_ChangesRequested" xml:space="preserve"><value>변경 요청됨</value></data>
+  <data name="Review_ReviewRequired" xml:space="preserve"><value>리뷰 필요</value></data>
+  <data name="Review_Pending" xml:space="preserve"><value>리뷰 대기</value></data>
+  <data name="Review_Commented" xml:space="preserve"><value>댓글 작성됨</value></data>
+  <data name="Review_Dismissed" xml:space="preserve"><value>기각됨</value></data>
+  <data name="Review_ThreadsResolved" xml:space="preserve"><value>스레드 {0}/{1}개 해결됨</value></data>
+  <data name="Time_Now" xml:space="preserve"><value>방금</value></data>
+  <data name="Time_MinutesAgo" xml:space="preserve"><value>{0}분</value></data>
+  <data name="Time_HoursAgo" xml:space="preserve"><value>{0}시간</value></data>
+  <data name="Time_DaysAgo" xml:space="preserve"><value>{0}일</value></data>
+  <data name="Time_RelativeAgo" xml:space="preserve"><value>{0} 전</value></data>
+  <data name="Date_ShortFormat" xml:space="preserve"><value>M월 d일</value></data>
+  <data name="Date_FullFormat" xml:space="preserve"><value>yyyy년 M월 d일 HH:mm</value></data>
+  <data name="Comments_Format" xml:space="preserve"><value>댓글 {0}개</value></data>
+  <data name="Comments_Single" xml:space="preserve"><value>댓글 1개</value></data>
+  <data name="Checks_SummaryFormat" xml:space="preserve"><value>{0} 통과 · {1} 실패 · 총 {2}</value></data>
+  <data name="Checks_PassedInline" xml:space="preserve"><value>{0} 통과</value></data>
+  <data name="Checks_FailedInline" xml:space="preserve"><value>{0} 실패</value></data>
+  <data name="Checks_PendingInline" xml:space="preserve"><value>{0} 대기 중</value></data>
+  <data name="Checks_TotalInline" xml:space="preserve"><value>총 {0}</value></data>
+  <data name="Checks_PassedLabel" xml:space="preserve"><value>통과</value></data>
+  <data name="Checks_FailedLabel" xml:space="preserve"><value>실패</value></data>
+  <data name="Checks_PendingLabel" xml:space="preserve"><value>대기 중</value></data>
+  <data name="Checks_TotalLabel" xml:space="preserve"><value>전체</value></data>
+  <data name="Tray_ChecksPassed" xml:space="preserve"><value>검사 {0}/{1} 통과</value></data>
+  <data name="Tray_ChecksFailed" xml:space="preserve"><value>검사 {0}개 실패 ({1}/{2})</value></data>
+  <data name="Tooltip_FilterAndGroup" xml:space="preserve"><value>필터 및 그룹</value></data>
+  <data name="Tooltip_MoreActions" xml:space="preserve"><value>추가 작업</value></data>
+  <data name="SubIssues_Format" xml:space="preserve"><value>하위 이슈 {0}/{1}개 완료</value></data>
+  <data name="StackedPr_Format" xml:space="preserve"><value>스택 PR {0}/{1}</value></data>
+  <data name="Detail_Summary" xml:space="preserve"><value>요약</value></data>
+  <data name="Detail_Checks" xml:space="preserve"><value>CI 검사</value></data>
+  <data name="Detail_Reviewers" xml:space="preserve"><value>리뷰어</value></data>
+  <data name="Detail_Metadata" xml:space="preserve"><value>세부 정보 및 스레드 컨텍스트</value></data>
+  <data name="Detail_ThreadContext" xml:space="preserve"><value>스레드 컨텍스트</value></data>
+  <data name="Detail_Labels" xml:space="preserve"><value>레이블</value></data>
+  <data name="Detail_Reactions" xml:space="preserve"><value>반응</value></data>
+  <data name="Detail_BackToList" xml:space="preserve"><value>목록으로 돌아가기</value></data>
+  <data name="Detail_Field_Status" xml:space="preserve"><value>상태</value></data>
+  <data name="Detail_Field_Milestone" xml:space="preserve"><value>마일스톤</value></data>
+  <data name="Detail_Field_Type" xml:space="preserve"><value>유형</value></data>
+  <data name="Detail_Field_LinkedIssues" xml:space="preserve"><value>연결된 이슈</value></data>
+  <data name="Detail_Ctx_Repository" xml:space="preserve"><value>저장소 / 컨테이너</value></data>
+  <data name="Detail_Ctx_Account" xml:space="preserve"><value>소스 계정</value></data>
+  <data name="Detail_Ctx_Reason" xml:space="preserve"><value>알림 사유</value></data>
+  <data name="Detail_Ctx_ReadState" xml:space="preserve"><value>읽음 상태 동기화</value></data>
+  <data name="Detail_Ctx_Updated" xml:space="preserve"><value>업데이트 시간</value></data>
+  <data name="Detail_Ctx_Url" xml:space="preserve"><value>링크</value></data>
+  <data name="Detail_ReadStateServer" xml:space="preserve"><value>서버 동기화</value></data>
+  <data name="Detail_ReadStateLocal" xml:space="preserve"><value>로컬 워터마크(원격 업데이트 시 다시 표시)</value></data>
+  <data name="LocalWatermark_Tooltip" xml:space="preserve"><value>ForgeCue 로컬 읽음 워터마크로 추적됩니다(새 원격 활동이 있으면 자동으로 다시 표시됩니다).</value></data>
+  <data name="Detail_LinkedIssuesFormat" xml:space="preserve"><value>{0}개 연결됨</value></data>
+  <data name="Flyout_UnreadCountFormat" xml:space="preserve"><value>읽지 않음 {0}개</value></data>
+  <data name="Flyout_SourcesFormat" xml:space="preserve"><value>소스 {0}개</value></data>
+  <data name="Flyout_ShowMoreFormat" xml:space="preserve"><value>ForgeCue에서 {0}개 더 보기</value></data>
+  <data name="Flyout_AllTab" xml:space="preserve"><value>전체</value></data>
+  <data name="Settings_Title" xml:space="preserve"><value>설정</value></data>
+  <data name="Settings_General" xml:space="preserve"><value>일반</value></data>
+  <data name="Settings_Notifications" xml:space="preserve"><value>알림</value></data>
+  <data name="Settings_Filters" xml:space="preserve"><value>필터</value></data>
+  <data name="Settings_Accounts" xml:space="preserve"><value>계정</value></data>
+  <data name="Settings_Advanced" xml:space="preserve"><value>고급</value></data>
+  <data name="Settings_Sec_Appearance" xml:space="preserve"><value>모양 및 시작</value></data>
+  <data name="Settings_Theme_Header" xml:space="preserve"><value>앱 테마</value></data>
+  <data name="Settings_Theme_Desc" xml:space="preserve"><value>ForgeCue에 표시할 Fluent 색상 테마를 선택합니다.</value></data>
+  <data name="Theme_System" xml:space="preserve"><value>시스템 설정 사용</value></data>
+  <data name="Theme_SystemShort" xml:space="preserve"><value>시스템</value></data>
+  <data name="Theme_Light" xml:space="preserve"><value>라이트</value></data>
+  <data name="Theme_Dark" xml:space="preserve"><value>다크</value></data>
+  <data name="Theme_DarkDimmed" xml:space="preserve"><value>다크 딤드</value></data>
+  <data name="Settings_Lang_Header" xml:space="preserve"><value>언어</value></data>
+  <data name="Settings_Lang_Desc" xml:space="preserve"><value>ForgeCue의 표시 언어를 선택합니다.</value></data>
+  <data name="Lang_System" xml:space="preserve"><value>시스템 기본값</value></data>
+  <data name="Settings_Startup_Header" xml:space="preserve"><value>로그인 시 시작</value></data>
+  <data name="Settings_Startup_Desc" xml:space="preserve"><value>Windows에 로그인할 때 ForgeCue를 시스템 트레이로 최소화하여 시작합니다.</value></data>
+  <data name="Settings_Sec_InboxSync" xml:space="preserve"><value>받은 편지함 및 동기화</value></data>
+  <data name="Settings_GroupBy_Header" xml:space="preserve"><value>기본 그룹화</value></data>
+  <data name="Settings_GroupBy_Desc" xml:space="preserve"><value>기본 받은 편지함에서 알림을 그룹화하는 방식을 선택합니다.</value></data>
+  <data name="Settings_Interval_Header" xml:space="preserve"><value>동기화 간격(분)</value></data>
+  <data name="Settings_Interval_Desc" xml:space="preserve"><value>1~60분 간격으로 폴링합니다. 조건부 ETag 헤더를 사용해 API 할당량 사용을 최소화합니다.</value></data>
+  <data name="Settings_OpenLinks_Header" xml:space="preserve"><value>링크 열기</value></data>
+  <data name="Settings_OpenLinks_Desc" xml:space="preserve"><value>알림을 열 때 브라우저 창을 포그라운드로 가져올지 선택합니다.</value></data>
+  <data name="OpenLinks_Foreground" xml:space="preserve"><value>포그라운드</value></data>
+  <data name="OpenLinks_Background" xml:space="preserve"><value>백그라운드</value></data>
+  <data name="Settings_SyncTriage_Header" xml:space="preserve"><value>동기화 및 정리 동작</value></data>
+  <data name="Settings_SyncTriage_Desc" xml:space="preserve"><value>페이지네이션, 상세 보강, 참여 항목 집중 모드 및 자동 읽음/완료 규칙을 구성합니다.</value></data>
+  <data name="Settings_SyncTriage_SummaryOnOff" xml:space="preserve"><value>상세 보강 {0} · 집중 {1}</value></data>
+  <data name="Settings_FetchAll_Header" xml:space="preserve"><value>모든 알림 페이지 가져오기</value></data>
+  <data name="Settings_FetchAll_Desc" xml:space="preserve"><value>등록된 공급자 전반에서 첫 페이지 이후의 알림도 모두 불러옵니다.</value></data>
+  <data name="Settings_Enrich_Header" xml:space="preserve"><value>상세 알림 정보 보강</value></data>
+  <data name="Settings_Enrich_Desc" xml:space="preserve"><value>GraphQL/REST 메타데이터(CI 검사, 리뷰어, 레이블, 이슈 필드)를 함께 가져옵니다.</value></data>
+  <data name="Settings_Participating_Header" xml:space="preserve"><value>참여 중인 항목만(집중 모드)</value></data>
+  <data name="Settings_Participating_Desc" xml:space="preserve"><value>직접 참여하거나 멘션된 스레드만 표시합니다.</value></data>
+  <data name="Settings_FetchRead_Header" xml:space="preserve"><value>읽은 알림 포함</value></data>
+  <data name="Settings_FetchRead_Desc" xml:space="preserve"><value>읽지 않은 항목과 함께 최근 읽은 알림도 가져옵니다.</value></data>
+  <data name="Settings_MarkDoneOpen_Header" xml:space="preserve"><value>열 때 완료로 표시</value></data>
+  <data name="Settings_MarkDoneOpen_Desc" xml:space="preserve"><value>비파괴적 완료 동작을 지원하는 공급자에만 적용됩니다(Gotify에는 적용되지 않음).</value></data>
+  <data name="Settings_MarkDoneUnsub_Header" xml:space="preserve"><value>구독 취소 시 완료로 표시</value></data>
+  <data name="Settings_MarkDoneUnsub_Desc" xml:space="preserve"><value>구독 취소 후 스레드를 로컬 또는 원격에서 보관 처리합니다.</value></data>
+  <data name="Settings_DelayState_Header" xml:space="preserve"><value>처리된 알림 상태 제거 지연</value></data>
+  <data name="Settings_DelayState_Desc" xml:space="preserve"><value>작업한 알림을 다음 동기화 주기까지 읽음 상태로 계속 표시합니다.</value></data>
+  <data name="Settings_WrapTitle_Header" xml:space="preserve"><value>긴 알림 제목 줄 바꿈</value></data>
+  <data name="Settings_WrapTitle_Desc" xml:space="preserve"><value>두 줄로 자르지 않고 전체 제목을 표시합니다.</value></data>
+  <data name="Settings_Sec_About" xml:space="preserve"><value>정보</value></data>
+  <data name="Settings_About_Header" xml:space="preserve"><value>ForgeCue for Windows 11</value></data>
+  <data name="Settings_About_Desc" xml:space="preserve"><value>공유 Rust Core 기반의 통합 개발자 알림 받은 편지함입니다.</value></data>
+  <data name="Settings_About_CoreHeader" xml:space="preserve"><value>Rust Core C-ABI 규격</value></data>
+  <data name="Settings_About_CoreDesc" xml:space="preserve"><value>모든 동기화, 기능 제어 및 쿼리 로직은 forgecue_cabi.dll 내부에서 실행됩니다.</value></data>
+  <data name="Settings_Sec_WinNotif" xml:space="preserve"><value>Windows 알림 및 시스템 트레이</value></data>
+  <data name="Settings_ShowToasts_Header" xml:space="preserve"><value>Windows 알림 표시</value></data>
+  <data name="Settings_ShowToasts_Desc" xml:space="preserve"><value>새 알림이 도착하면 네이티브 대화형 Windows 11 토스트 알림을 표시합니다.</value></data>
+  <data name="Settings_Sound_Header" xml:space="preserve"><value>알림 소리</value></data>
+  <data name="Settings_Sound_Desc" xml:space="preserve"><value>새 알림이 도착하면 알림음을 재생합니다.</value></data>
+  <data name="Settings_Volume_Header" xml:space="preserve"><value>소리 음량</value></data>
+  <data name="Settings_TestNotif_Header" xml:space="preserve"><value>테스트 알림</value></data>
+  <data name="Settings_TestNotif_Desc" xml:space="preserve"><value>현재 소리 설정으로 Windows 11 샘플 알림을 보냅니다.</value></data>
+  <data name="Settings_TrayCount_Header" xml:space="preserve"><value>트레이 도구 설명에 읽지 않은 수 표시</value></data>
+  <data name="Settings_TrayCount_Desc" xml:space="preserve"><value>Windows 알림 영역에 읽지 않은 배지 요약을 표시합니다.</value></data>
+  <data name="Settings_TrayAppearance_Header" xml:space="preserve"><value>트레이 아이콘 모양</value></data>
+  <data name="Settings_TrayAppearance_Desc" xml:space="preserve"><value>Windows 작업 표시줄 테마에 자동으로 맞추거나 라이트/다크 아이콘을 강제 지정합니다.</value></data>
+  <data name="TrayAppearance_Auto" xml:space="preserve"><value>자동(작업 표시줄에 맞춤)</value></data>
+  <data name="Settings_HotKey_Header" xml:space="preserve"><value>전역 단축키</value></data>
+  <data name="Settings_HotKey_Desc" xml:space="preserve"><value>어느 Windows 앱에서나 ForgeCue 창을 전환합니다.</value></data>
+  <data name="Settings_HotKeyAccel_Header" xml:space="preserve"><value>단축키 조합</value></data>
+  <data name="Settings_HotKeyAccel_Desc" xml:space="preserve"><value>예: Ctrl+Shift+G</value></data>
+  <data name="Settings_KeepOnBlur_Header" xml:space="preserve"><value>포커스를 잃어도 트레이 플라이아웃 유지</value></data>
+  <data name="Settings_KeepOnBlur_Desc" xml:space="preserve"><value>바깥쪽을 클릭해도 플라이아웃이 자동으로 닫히지 않게 합니다.</value></data>
+  <data name="Settings_Sec_Filters" xml:space="preserve"><value>이식 가능한 필터</value></data>
+  <data name="Settings_HideBots_Header" xml:space="preserve"><value>봇 알림 숨기기</value></data>
+  <data name="Settings_HideBots_Desc" xml:space="preserve"><value>관측성 경고와 푸시 릴레이는 유지하면서 봇이 작성한 스레드를 제외합니다.</value></data>
+  <data name="Settings_IncludeTokens_Header" xml:space="preserve"><value>포함 검색 토큰</value></data>
+  <data name="Settings_IncludeTokens_Desc" xml:space="preserve"><value>검증된 한정자(org:, repo:, title:, author:, source:, urgency:)와 일치하는 알림만 표시합니다.</value></data>
+  <data name="Settings_AddInclude_Header" xml:space="preserve"><value>포함 토큰 추가</value></data>
+  <data name="Settings_AddInclude_Placeholder" xml:space="preserve"><value>예: org:forgecue 또는 source:sentry</value></data>
+  <data name="Settings_ActiveInclude_Header" xml:space="preserve"><value>활성 포함 토큰</value></data>
+  <data name="Settings_ExcludeTokens_Header" xml:space="preserve"><value>제외 검색 토큰</value></data>
+  <data name="Settings_ExcludeTokens_Desc" xml:space="preserve"><value>다음 검증된 한정자 중 하나라도 일치하는 알림을 숨깁니다.</value></data>
+  <data name="Settings_AddExclude_Header" xml:space="preserve"><value>제외 토큰 추가</value></data>
+  <data name="Settings_AddExclude_Placeholder" xml:space="preserve"><value>예: author:dependabot[bot]</value></data>
+  <data name="Settings_ActiveExclude_Header" xml:space="preserve"><value>활성 제외 토큰</value></data>
+  <data name="Settings_TokensNone" xml:space="preserve"><value>설정되지 않음</value></data>
+  <data name="Settings_RemoveTokenTooltip" xml:space="preserve"><value>{0} 제거</value></data>
+  <data name="Settings_Sec_Accounts" xml:space="preserve"><value>연결된 계정 및 소스</value></data>
+  <data name="Settings_Accounts_Empty" xml:space="preserve"><value>연결된 계정이 아직 없습니다.</value></data>
+  <data name="Settings_Accounts_Summary" xml:space="preserve"><value>{1}개 공급자에 {0}개 소스가 연결되어 있습니다.</value></data>
+  <data name="Settings_Account_PrimaryTag" xml:space="preserve"><value> · 기본</value></data>
+  <data name="Settings_Account_MissingScopes" xml:space="preserve"><value>누락된 권한 범위: {0}</value></data>
+  <data name="Settings_Account_IncludeBadge" xml:space="preserve"><value>읽지 않은 배지 수에 포함</value></data>
+  <data name="Settings_Account_ShowNotif" xml:space="preserve"><value>Windows 알림 표시</value></data>
+  <data name="Settings_Account_MinUrgency" xml:space="preserve"><value>최소 알림 긴급도</value></data>
+  <data name="Settings_Account_Actions" xml:space="preserve"><value>계정 작업 및 바로 가기</value></data>
+  <data name="Urgency_Any" xml:space="preserve"><value>모든 긴급도</value></data>
+  <data name="Urgency_LowPlus" xml:space="preserve"><value>낮음 이상</value></data>
+  <data name="Urgency_NormalPlus" xml:space="preserve"><value>보통 이상</value></data>
+  <data name="Urgency_HighPlus" xml:space="preserve"><value>높음 이상</value></data>
+  <data name="Urgency_UrgentOnly" xml:space="preserve"><value>긴급만</value></data>
+  <data name="Settings_Sec_Maintenance" xml:space="preserve"><value>구성 및 유지 관리</value></data>
+  <data name="Settings_ConfigFile_Header" xml:space="preserve"><value>설정 파일</value></data>
+  <data name="Settings_ConfigFile_Desc" xml:space="preserve"><value>ForgeCue 프런트엔드 간에 공유되는 이식 가능한 JSON 설정 파일입니다.</value></data>
+  <data name="Settings_ConfigInMemory" xml:space="preserve"><value>(메모리 전용)</value></data>
+  <data name="Settings_ConfigCheck_Header" xml:space="preserve"><value>엄격한 설정 검사</value></data>
+  <data name="Settings_ConfigCheck_Desc" xml:space="preserve"><value>Rust Core를 통해 스키마 버전, 값 범위 및 검색 토큰을 검증합니다.</value></data>
+  <data name="Settings_ImportGitify_Header" xml:space="preserve"><value>Gitify config.json 가져오기</value></data>
+  <data name="Settings_ImportGitify_Desc" xml:space="preserve"><value>기존 Gitify 설정 파일에서 민감하지 않은 이식 가능한 설정과 필터를 가져옵니다.</value></data>
+  <data name="Settings_Reset_Header" xml:space="preserve"><value>ForgeCue 초기화</value></data>
+  <data name="Settings_Reset_Desc" xml:space="preserve"><value>환경 설정만 재설정하는 것부터 전체 공장 초기화까지 3단계 옵션을 제공합니다.</value></data>
+  <data name="Settings_ResetSettings_Header" xml:space="preserve"><value>설정 재설정</value></data>
+  <data name="Settings_ResetSettings_Desc" xml:space="preserve"><value>계정, 언어 및 필터는 유지한 채 기본값으로 복원합니다.</value></data>
+  <data name="Settings_ResetConfig_Header" xml:space="preserve"><value>설정 파일 재설정</value></data>
+  <data name="Settings_ResetConfig_Desc" xml:space="preserve"><value>config.json을 깨끗한 공장 기본값으로 다시 씁니다(등록된 계정은 유지됨).</value></data>
+  <data name="Settings_FullReset_Header" xml:space="preserve"><value>전체 초기화</value></data>
+  <data name="Settings_FullReset_Desc" xml:space="preserve"><value>모든 계정, 로컬 워터마크, 캐시 및 설정을 영구적으로 제거합니다.</value></data>
+  <data name="Settings_Msg_MetaRefreshed" xml:space="preserve"><value>계정 메타데이터를 새로 고쳤습니다.</value></data>
+  <data name="Settings_Msg_HotKeyUpdated" xml:space="preserve"><value>전역 단축키가 {0} 조합으로 업데이트되었습니다.</value></data>
+  <data name="Settings_Msg_HotKeyInvalid" xml:space="preserve"><value>잘못된 단축키 조합입니다. 예: Ctrl+Shift+G</value></data>
+  <data name="Settings_Msg_HotKeyRegisterFailed" xml:space="preserve"><value>단축키는 저장되었으나 Windows에서 '{0}' 등록에 실패했습니다(다른 앱에서 사용 중일 수 있음).</value></data>
+  <data name="Settings_Msg_TestNotifSent" xml:space="preserve"><value>테스트 알림을 보냈습니다.</value></data>
+  <data name="Settings_Msg_TestNotifUnavailable" xml:space="preserve"><value>이 세션에서는 Windows 알림을 사용할 수 없습니다.</value></data>
+  <data name="Settings_Msg_StartupFailed" xml:space="preserve"><value>Windows 로그인 시 시작 설정을 업데이트할 수 없습니다.</value></data>
+  <data name="Settings_Msg_TokenAdded" xml:space="preserve"><value>'{0}' 필터 토큰을 추가했습니다.</value></data>
+  <data name="Settings_Msg_ConfigReloaded" xml:space="preserve"><value>디스크에서 설정을 다시 불러왔습니다.</value></data>
+  <data name="Settings_Msg_ConfigValid" xml:space="preserve"><value>{0} 경로의 설정이 유효합니다.</value></data>
+  <data name="Settings_Msg_GitifyImported" xml:space="preserve"><value>Gitify 설정을 정상적으로 가져왔습니다.</value></data>
+  <data name="Settings_Msg_GitifyImportedNotes" xml:space="preserve"><value>참고 사항과 함께 가져왔습니다: {0}</value></data>
+  <data name="Settings_Msg_SettingsReset" xml:space="preserve"><value>설정이 기본값으로 재설정되었습니다(계정 및 필터 유지됨).</value></data>
+  <data name="Settings_Msg_ConfigReset" xml:space="preserve"><value>설정 파일이 공장 기본값으로 재설정되었습니다.</value></data>
+  <data name="Settings_Msg_FullResetDone" xml:space="preserve"><value>모든 계정, 캐시 및 설정이 지워졌습니다.</value></data>
+  <data name="AddAccount_Title" xml:space="preserve"><value>계정 또는 소스 추가</value></data>
+  <data name="AddAccount_Subtitle" xml:space="preserve"><value>내장된 15종의 Git 호스팅, 이슈 트래커, 관측성 큐, 푸시 릴레이 및 피드 중에서 선택하세요.</value></data>
+  <data name="AddAccount_SearchPlaceholder" xml:space="preserve"><value>15개 공급자 검색</value></data>
+  <data name="AddAccount_Step1Breadcrumb" xml:space="preserve"><value>소스 선택</value></data>
+  <data name="AddAccount_Cat_GitForges" xml:space="preserve"><value>Git 호스팅 및 코드 리뷰</value></data>
+  <data name="AddAccount_Cat_IssuesCommunity" xml:space="preserve"><value>이슈 및 개발자 커뮤니티</value></data>
+  <data name="AddAccount_Cat_AlertsFeeds" xml:space="preserve"><value>경고, 푸시 릴레이 및 피드</value></data>
+  <data name="AddAccount_NoSearchResults" xml:space="preserve"><value>검색과 일치하는 공급자가 없습니다.</value></data>
+  <data name="Auth_TokenPat" xml:space="preserve"><value>토큰 / PAT</value></data>
+  <data name="Auth_Basic" xml:space="preserve"><value>기본 인증</value></data>
+  <data name="Auth_Public" xml:space="preserve"><value>공개(인증 없음)</value></data>
+  <data name="Auth_TokenOrBasic" xml:space="preserve"><value>토큰 / 기본 인증</value></data>
+  <data name="Auth_DeviceFlow" xml:space="preserve"><value>OAuth 디바이스 플로우</value></data>
+  <data name="Auth_GhCli" xml:space="preserve"><value>GitHub CLI (gh)</value></data>
+  <data name="Field_Hostname" xml:space="preserve"><value>호스트 이름 또는 URL</value></data>
+  <data name="Field_Username" xml:space="preserve"><value>사용자 이름(선택 사항)</value></data>
+  <data name="Field_UsernameReq" xml:space="preserve"><value>사용자 이름 또는 이메일(필수)</value></data>
+  <data name="Field_UsernamePlaceholder" xml:space="preserve"><value>사용자 이름 또는 이메일</value></data>
+  <data name="Field_Token" xml:space="preserve"><value>개인 액세스 토큰 / API 키</value></data>
+  <data name="Field_TokenPlaceholder" xml:space="preserve"><value>토큰 또는 API 키 붙여넣기</value></data>
+  <data name="Field_DeviceClientId" xml:space="preserve"><value>GitHub OAuth 앱 클라이언트 ID</value></data>
+  <data name="Field_DeviceFullScopes" xml:space="preserve"><value>전체 비공개 저장소 권한 범위 요청(notifications, read:user, repo)</value></data>
+  <data name="AddAccount_PublicInfo" xml:space="preserve"><value>자격 증명이 필요하지 않습니다. ForgeCue가 이 공개 소스를 직접 확인하고 폴링합니다.</value></data>
+  <data name="AddAccount_DeviceEnterCode" xml:space="preserve"><value>GitHub에서 다음 코드를 입력해 ForgeCue를 승인하세요:</value></data>
+  <data name="AddAccount_DeviceWaiting" xml:space="preserve"><value>{0}에서 브라우저 승인을 기다리는 중…</value></data>
+  <data name="AddAccount_DeviceCancelled" xml:space="preserve"><value>디바이스 플로우가 취소되었습니다.</value></data>
+  <data name="AddAccount_DeviceNeedClientId" xml:space="preserve"><value>디바이스 플로우를 시작하려면 GitHub OAuth 앱 클라이언트 ID를 입력하세요.</value></data>
+  <data name="AddAccount_TokenRequired" xml:space="preserve"><value>연결하려면 개인 액세스 토큰 또는 API 키를 입력하세요.</value></data>
+  <data name="AddAccount_GhCliNone" xml:space="preserve"><value>{0}에 대해 인증된 gh CLI 계정을 찾을 수 없습니다.</value></data>
+  <data name="AddAccount_GhCliEnvToken" xml:space="preserve"><value>환경 변수 토큰({0})</value></data>
+  <data name="AddAccount_GhCliActiveSuffix" xml:space="preserve"><value> (활성)</value></data>
+  <data name="Semantics_DeleteRemoteWarn" xml:space="preserve"><value>ForgeCue에서 알림을 삭제하면 Gotify 서버의 메시지도 영구적으로 삭제됩니다.</value></data>
+  <data name="Semantics_LocalWatermarkInfo" xml:space="preserve"><value>읽음 상태는 ForgeCue 로컬 워터마크로 추적되며, 새 원격 활동이 있으면 항목이 자동으로 다시 표시됩니다.</value></data>
+  <data name="Semantics_ArchiveInboxGitHubInfo" xml:space="preserve"><value>읽음 및 완료 상태가 원격 받은 편지함과 직접 동기화됩니다. 권장 권한 범위: notifications, read:user, repo.</value></data>
+  <data name="Semantics_ArchiveInboxInfo" xml:space="preserve"><value>읽음 및 완료 상태가 원격 받은 편지함과 직접 동기화됩니다.</value></data>
+  <data name="Semantics_MarkReadOnlyInfo" xml:space="preserve"><value>읽음 표시는 원격 서비스와 동기화되지만, 이 공급자는 원격 보관을 지원하지 않습니다.</value></data>
+  <data name="ProviderSub_github" xml:space="preserve"><value>PR, 이슈, CI 및 리뷰</value></data>
+  <data name="ProviderSub_gitlab" xml:space="preserve"><value>병합 요청 및 할 일</value></data>
+  <data name="ProviderSub_gitea" xml:space="preserve"><value>자체 호스팅 Git 및 Forgejo</value></data>
+  <data name="ProviderSub_bitbucket" xml:space="preserve"><value>클라우드 PR 및 멘션</value></data>
+  <data name="ProviderSub_bitbucket_dc" xml:space="preserve"><value>Enterprise Server PR 받은 편지함</value></data>
+  <data name="ProviderSub_gitee" xml:space="preserve"><value>중국 Git 호스팅 받은 편지함</value></data>
+  <data name="ProviderSub_gitcode" xml:space="preserve"><value>GitCode PR 및 이슈</value></data>
+  <data name="ProviderSub_huggingface" xml:space="preserve"><value>Hub PR 및 토론</value></data>
+  <data name="ProviderSub_gerrit" xml:space="preserve"><value>어텐션 세트 리뷰</value></data>
+  <data name="ProviderSub_linear" xml:space="preserve"><value>사이클, 이슈 및 멘션</value></data>
+  <data name="ProviderSub_discourse" xml:space="preserve"><value>포럼 토픽 및 답글</value></data>
+  <data name="ProviderSub_sentry" xml:space="preserve"><value>오류 경고 및 해결</value></data>
+  <data name="ProviderSub_gotify" xml:space="preserve"><value>자체 호스팅 푸시 릴레이</value></data>
+  <data name="ProviderSub_ntfy" xml:space="preserve"><value>토픽 Pub-Sub 경고</value></data>
+  <data name="ProviderSub_feed" xml:space="preserve"><value>Atom 및 RSS 릴리스</value></data>
+  <data name="Settings_Sec_Updates" xml:space="preserve"><value>업데이트</value></data>
+  <data name="Settings_Updates_Header" xml:space="preserve"><value>앱 업데이트</value></data>
+  <data name="Settings_Updates_Desc" xml:space="preserve"><value>GitHub에서 새 ForgeCue 릴리스를 확인하고 업데이트 동작을 관리합니다.</value></data>
+  <data name="Settings_UpdateChannel_Header" xml:space="preserve"><value>설치 채널</value></data>
+  <data name="Settings_UpdateChannel_Desc" xml:space="preserve"><value>ForgeCue 설치 방식에 따라 내장 자동 업데이트 사용 가능 여부가 결정됩니다.</value></data>
+  <data name="Settings_UpdatePolicy_Header" xml:space="preserve"><value>자동 업데이트</value></data>
+  <data name="Settings_UpdatePolicy_Desc" xml:space="preserve"><value>ForgeCue가 시작 시 업데이트를 확인하거나, 백그라운드에서 자동으로 다운로드하거나, 자동 확인을 건너뛰도록 선택합니다.</value></data>
+  <data name="UpdatePolicy_Default" xml:space="preserve"><value>확인 후 알림</value></data>
+  <data name="UpdatePolicy_Enabled" xml:space="preserve"><value>자동 다운로드</value></data>
+  <data name="UpdatePolicy_Disabled" xml:space="preserve"><value>사용 안 함</value></data>
+  <data name="Settings_UpdateNotify_Header" xml:space="preserve"><value>업데이트 알림 표시</value></data>
+  <data name="Settings_UpdateNotify_Desc" xml:space="preserve"><value>새 ForgeCue 릴리스가 있거나 재시작할 준비가 되면 Windows 알림을 표시합니다.</value></data>
+  <data name="Action_CheckForUpdates" xml:space="preserve"><value>업데이트 확인</value></data>
+  <data name="Action_DownloadAndInstall" xml:space="preserve"><value>다운로드 및 설치</value></data>
+  <data name="Action_RestartToApply" xml:space="preserve"><value>재시작하여 적용</value></data>
+  <data name="UpdateChannel_Velopack" xml:space="preserve"><value>Windows 설치 프로그램(Velopack)</value></data>
+  <data name="UpdateChannel_Portable" xml:space="preserve"><value>포터블 ZIP</value></data>
+  <data name="UpdateChannel_Scoop" xml:space="preserve"><value>Scoop 패키지</value></data>
+  <data name="UpdateChannel_Development" xml:space="preserve"><value>개발 빌드</value></data>
+  <data name="UpdateBtn_ManagedByScoop" xml:space="preserve"><value>Scoop에서 관리됨</value></data>
+  <data name="UpdateBtn_PortableZip" xml:space="preserve"><value>포터블 ZIP 빌드</value></data>
+  <data name="UpdateBtn_Development" xml:space="preserve"><value>개발 빌드</value></data>
+  <data name="UpdateStatus_Idle" xml:space="preserve"><value>버전 {0}</value></data>
+  <data name="UpdateStatus_Checking" xml:space="preserve"><value>업데이트 확인 중…</value></data>
+  <data name="UpdateStatus_UpToDate" xml:space="preserve"><value>최신 버전입니다(v{0}).</value></data>
+  <data name="UpdateStatus_Available" xml:space="preserve"><value>ForgeCue v{0} 버전을 사용할 수 있습니다.</value></data>
+  <data name="UpdateStatus_Downloading" xml:space="preserve"><value>v{0} 다운로드 중… {1}%</value></data>
+  <data name="UpdateStatus_ReadyToRestart" xml:space="preserve"><value>ForgeCue v{0} 버전이 준비되었습니다. 재시작하여 적용하세요.</value></data>
+  <data name="UpdateStatus_Error" xml:space="preserve"><value>업데이트 확인 실패: {0}</value></data>
+  <data name="UpdateStatus_UnsupportedScoop" xml:space="preserve"><value>업데이트는 Scoop에서 관리됩니다. 업그레이드하려면 'scoop update forgecue'를 실행하세요.</value></data>
+  <data name="UpdateStatus_UnsupportedPortable" xml:space="preserve"><value>포터블 ZIP 빌드에서는 내장 자동 업데이트가 비활성화됩니다. GitHub에서 새 릴리스를 다운로드하세요.</value></data>
+  <data name="UpdateStatus_UnsupportedDev" xml:space="preserve"><value>개발 빌드에서는 내장 자동 업데이트가 비활성화됩니다.</value></data>
+  <data name="Toast_UpdateAvailableTitle" xml:space="preserve"><value>ForgeCue v{0} 사용 가능</value></data>
+  <data name="Toast_UpdateAvailableBody" xml:space="preserve"><value>설정을 열어 최신 릴리스를 다운로드하고 설치하세요.</value></data>
+  <data name="Toast_UpdateReadyTitle" xml:space="preserve"><value>ForgeCue v{0} 설치 준비 완료</value></data>
+  <data name="Toast_UpdateReadyBody" xml:space="preserve"><value>설정을 열고 ForgeCue를 재시작하여 업데이트를 완료하세요.</value></data>
+  <data name="Settings_About_VersionFormat" xml:space="preserve"><value>버전 {0}</value></data>
+</root>

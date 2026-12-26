@@ -16,6 +16,27 @@ public static class ForgeCueJson
     };
 }
 
+public sealed record CabiLanguageDescriptor
+{
+    [JsonPropertyName("code")]
+    public string Code { get; init; } = string.Empty;
+
+    [JsonPropertyName("nativeName")]
+    public string NativeName { get; init; } = string.Empty;
+
+    [JsonPropertyName("englishName")]
+    public string EnglishName { get; init; } = string.Empty;
+
+    [JsonPropertyName("posixLocale")]
+    public string PosixLocale { get; init; } = string.Empty;
+
+    [JsonPropertyName("windowsTag")]
+    public string WindowsTag { get; init; } = string.Empty;
+
+    [JsonPropertyName("isRtl")]
+    public bool IsRtl { get; init; }
+}
+
 public sealed record CabiEngineConfig
 {
     [JsonPropertyName("storageDir")]

@@ -265,10 +265,35 @@ public sealed class ForgeCueClient : IAsyncDisposable, IDisposable
         }
     }
 
+    private static readonly Lazy<IReadOnlyList<CabiLanguageDescriptor>> CachedSupportedLanguages =
+        new(
+            static () => ConsumeJsonResult<List<CabiLanguageDescriptor>>(
+                NativeMethods.forgecue_supported_languages()).AsReadOnly(),
+            LazyThreadSafetyMode.PublicationOnly);
+
     /// <summary>
     /// Number of currently live native <c>ForgeCueEngine</c> instances (useful for leak checks).
     /// </summary>
     public static ulong ActiveEngineCount => NativeMethods.forgecue_cabi_active_engine_count();
+
+    /// <summary>
+    /// Canonical metadata descriptors for every UI language supported by ForgeCue Core.
+    /// </summary>
+    public static IReadOnlyList<CabiLanguageDescriptor> SupportedLanguages => CachedSupportedLanguages.Value;
+
+    /// <summary>
+    /// Resolves an optional UI language preference (<c>null</c>, empty, <c>"system"</c>, or BCP-47/POSIX tag)
+    /// against an ordered sequence of OS system locale tags, returning a canonical BCP-47 code
+    /// (e.g. <c>"en"</c>, <c>"zh-Hans"</c>, <c>"zh-Hant"</c>, <c>"pt-BR"</c>).
+    /// </summary>
+    public static string ResolveLanguage(string? preference, IEnumerable<string>? systemLocales = null)
+    {
+        string? localesJson = systemLocales is null
+            ? null
+            : JsonSerializer.Serialize(systemLocales, ForgeCueJson.WriteOptions);
+        return ConsumeJsonResult<string>(
+            NativeMethods.forgecue_resolve_language(preference, localesJson));
+    }
 
     public ForgeCueClient(CabiEngineConfig? config = null)
     {

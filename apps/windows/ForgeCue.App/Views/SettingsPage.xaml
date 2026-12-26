@@ -387,14 +387,12 @@
                         <controls:SettingsCard
                             x:Name="LanguageSettingsCard"
                             Header="Language"
-                            Description="Choose display language (English or Simplified Chinese).">
+                            Description="Choose display language for ForgeCue.">
                             <controls:SettingsCard.HeaderIcon>
                                 <FontIcon Glyph="&#xF2B7;" />
                             </controls:SettingsCard.HeaderIcon>
-                            <ComboBox x:Name="LanguageComboBox" MinWidth="188" SelectionChanged="GeneralSetting_Changed">
+                            <ComboBox x:Name="LanguageComboBox" MinWidth="224" SelectionChanged="GeneralSetting_Changed">
                                 <ComboBoxItem x:Name="LangSystemItem" Content="System default" Tag="" />
-                                <ComboBoxItem Content="English" Tag="en" />
-                                <ComboBoxItem Content="简体中文" Tag="zh-Hans" />
                             </ComboBox>
                         </controls:SettingsCard>
 
@@ -424,7 +422,7 @@
                             <controls:SettingsCard.HeaderIcon>
                                 <FontIcon Glyph="&#xF168;" />
                             </controls:SettingsCard.HeaderIcon>
-                            <ComboBox x:Name="GroupByComboBox" MinWidth="188" SelectionChanged="GeneralSetting_Changed">
+                            <ComboBox x:Name="GroupByComboBox" MinWidth="224" SelectionChanged="GeneralSetting_Changed">
                                 <ComboBoxItem x:Name="GroupRepoComboItem" Content="Repository / Container" Tag="REPOSITORY" />
                                 <ComboBoxItem x:Name="GroupDateComboItem" Content="Date" Tag="DATE" />
                                 <ComboBoxItem x:Name="GroupAccountComboItem" Content="Account" Tag="ACCOUNT" />
@@ -457,7 +455,7 @@
                             <controls:SettingsCard.HeaderIcon>
                                 <FontIcon Glyph="&#xE8A7;" />
                             </controls:SettingsCard.HeaderIcon>
-                            <ComboBox x:Name="OpenLinksComboBox" MinWidth="188" SelectionChanged="GeneralSetting_Changed">
+                            <ComboBox x:Name="OpenLinksComboBox" MinWidth="224" SelectionChanged="GeneralSetting_Changed">
                                 <ComboBoxItem x:Name="OpenLinksForegroundItem" Content="Foreground" Tag="FOREGROUND" />
                                 <ComboBoxItem x:Name="OpenLinksBackgroundItem" Content="Background" Tag="BACKGROUND" />
                             </ComboBox>
@@ -564,7 +562,7 @@
                                     x:Name="UpdatePolicyCard"
                                     Header="Automatic updates"
                                     Description="Choose whether ForgeCue checks on startup, downloads updates silently, or skips automatic checks.">
-                                    <ComboBox x:Name="UpdatePolicyComboBox" MinWidth="188" SelectionChanged="UpdatePolicyComboBox_SelectionChanged">
+                                    <ComboBox x:Name="UpdatePolicyComboBox" MinWidth="224" SelectionChanged="UpdatePolicyComboBox_SelectionChanged">
                                         <ComboBoxItem x:Name="UpdatePolicyDefaultItem" Content="Check &amp; notify" Tag="default" />
                                         <ComboBoxItem x:Name="UpdatePolicyEnabledItem" Content="Download automatically" Tag="enabled" />
                                         <ComboBoxItem x:Name="UpdatePolicyDisabledItem" Content="Disabled" Tag="disabled" />

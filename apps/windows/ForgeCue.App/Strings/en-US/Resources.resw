@@ -199,6 +199,8 @@
   <data name="Time_HoursAgo" xml:space="preserve"><value>{0}h</value></data>
   <data name="Time_DaysAgo" xml:space="preserve"><value>{0}d</value></data>
   <data name="Time_RelativeAgo" xml:space="preserve"><value>{0} ago</value></data>
+  <data name="Date_ShortFormat" xml:space="preserve"><value>MMM d</value></data>
+  <data name="Date_FullFormat" xml:space="preserve"><value>MMM d, yyyy HH:mm</value></data>
   <data name="Comments_Format" xml:space="preserve"><value>{0} comments</value></data>
   <data name="Comments_Single" xml:space="preserve"><value>1 comment</value></data>
   <data name="Checks_SummaryFormat" xml:space="preserve"><value>{0} passed · {1} failed · {2} total</value></data>
@@ -257,7 +259,7 @@
   <data name="Theme_Dark" xml:space="preserve"><value>Dark</value></data>
   <data name="Theme_DarkDimmed" xml:space="preserve"><value>Dark dimmed</value></data>
   <data name="Settings_Lang_Header" xml:space="preserve"><value>Language</value></data>
-  <data name="Settings_Lang_Desc" xml:space="preserve"><value>Choose display language (English or Simplified Chinese).</value></data>
+  <data name="Settings_Lang_Desc" xml:space="preserve"><value>Choose display language for ForgeCue.</value></data>
   <data name="Lang_System" xml:space="preserve"><value>System default</value></data>
   <data name="Settings_Startup_Header" xml:space="preserve"><value>Launch at sign-in</value></data>
   <data name="Settings_Startup_Desc" xml:space="preserve"><value>Start ForgeCue minimized to the system tray when you sign in to Windows.</value></data>
@@ -292,7 +294,6 @@
   <data name="Settings_Sec_About" xml:space="preserve"><value>About</value></data>
   <data name="Settings_About_Header" xml:space="preserve"><value>ForgeCue for Windows 11</value></data>
   <data name="Settings_About_Desc" xml:space="preserve"><value>Unified developer notification inbox powered by shared Rust Core.</value></data>
-  <data name="Settings_About_Version" xml:space="preserve"><value>Version 0.6.1</value></data> <!-- x-release-please-version -->
   <data name="Settings_About_CoreHeader" xml:space="preserve"><value>Rust Core C-ABI contract</value></data>
   <data name="Settings_About_CoreDesc" xml:space="preserve"><value>All sync, capability enforcement, and query semantics execute inside forgecue_cabi.dll.</value></data>
   <data name="Settings_Sec_WinNotif" xml:space="preserve"><value>Windows notifications &amp; system tray</value></data>

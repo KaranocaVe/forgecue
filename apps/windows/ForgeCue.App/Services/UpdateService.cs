@@ -226,6 +226,11 @@ public sealed class UpdateService : IDisposable
             return velopackVersion;
         }
 
+        return ResolveAssemblyVersion();
+    }
+
+    internal static string ResolveAssemblyVersion()
+    {
         Assembly asm = Assembly.GetExecutingAssembly();
         string? infoVer = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         if (!string.IsNullOrWhiteSpace(infoVer))

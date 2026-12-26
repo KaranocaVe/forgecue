@@ -36,6 +36,16 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(LibraryName)]
     internal static partial void forgecue_json_result_free(ForgeCueJsonResult result);
 
+    /* ---- Localization Metadata & Locale Resolution ---- */
+
+    [LibraryImport(LibraryName)]
+    internal static partial ForgeCueJsonResult forgecue_supported_languages();
+
+    [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial ForgeCueJsonResult forgecue_resolve_language(
+        string? preference,
+        string? systemLocalesJson);
+
     /* ---- Cancellation Tokens ---- */
 
     [LibraryImport(LibraryName)]

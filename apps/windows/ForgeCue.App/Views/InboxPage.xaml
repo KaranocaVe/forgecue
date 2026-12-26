@@ -1151,6 +1151,7 @@
                                                         Text="{x:Bind Name}"
                                                         Style="{StaticResource CaptionTextBlockStyle}"
                                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                        TextWrapping="Wrap"
                                                         VerticalAlignment="Center" />
                                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                                         <Ellipse
@@ -1187,7 +1188,7 @@
                                 <!-- Clean 2-Column Thread Context Spec Grid -->
                                 <Grid RowSpacing="6" ColumnSpacing="16">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition x:Name="DetailCtxLabelColumn" Width="148" />
+                                        <ColumnDefinition x:Name="DetailCtxLabelColumn" Width="168" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
@@ -1199,22 +1200,22 @@
                                         <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
 
-                                    <TextBlock x:Name="DetailCtxRepoLabel" Grid.Row="0" Grid.Column="0" Text="Repository / Container" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="DetailCtxRepoLabel" Grid.Row="0" Grid.Column="0" Text="Repository / Container" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
                                     <TextBlock x:Name="DetailCtxRepoText" Grid.Row="0" Grid.Column="1" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="NoWrap" MaxLines="1" TextTrimming="CharacterEllipsis" />
 
-                                    <TextBlock x:Name="DetailCtxAccountLabel" Grid.Row="1" Grid.Column="0" Text="Source account" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="DetailCtxAccountLabel" Grid.Row="1" Grid.Column="0" Text="Source account" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
                                     <TextBlock x:Name="DetailCtxAccountText" Grid.Row="1" Grid.Column="1" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="NoWrap" MaxLines="1" TextTrimming="CharacterEllipsis" />
 
-                                    <TextBlock x:Name="DetailCtxReasonLabel" Grid.Row="2" Grid.Column="0" Text="Notification reason" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="DetailCtxReasonLabel" Grid.Row="2" Grid.Column="0" Text="Notification reason" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
                                     <TextBlock x:Name="DetailCtxReasonText" Grid.Row="2" Grid.Column="1" Style="{StaticResource BodyTextBlockStyle}" />
 
-                                    <TextBlock x:Name="DetailCtxReadStateLabel" Grid.Row="3" Grid.Column="0" Text="Read-state sync" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="DetailCtxReadStateLabel" Grid.Row="3" Grid.Column="0" Text="Read-state sync" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
                                     <TextBlock x:Name="DetailCtxReadStateText" Grid.Row="3" Grid.Column="1" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" />
 
-                                    <TextBlock x:Name="DetailCtxUpdatedLabel" Grid.Row="4" Grid.Column="0" Text="Updated" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="DetailCtxUpdatedLabel" Grid.Row="4" Grid.Column="0" Text="Updated" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
                                     <TextBlock x:Name="DetailCtxUpdatedText" Grid.Row="4" Grid.Column="1" Style="{StaticResource BodyTextBlockStyle}" />
 
-                                    <TextBlock x:Name="DetailCtxUrlLabel" Grid.Row="5" Grid.Column="0" Text="Link" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="DetailCtxUrlLabel" Grid.Row="5" Grid.Column="0" Text="Link" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
                                     <HyperlinkButton
                                         x:Name="DetailCtxUrlLink"
                                         Grid.Row="5"

@@ -73,7 +73,7 @@ windows-publish-velopack platform rid version="" download_prior="0" vpk_out="":
     Copy-Item -Force LICENSE "$outDir/LICENSE"
     Copy-Item -Force THIRD_PARTY_NOTICES.md "$outDir/THIRD_PARTY_NOTICES.md"
 
-    foreach ($required in @("ForgeCue.exe", "forgecue_cabi.dll", "Assets/ForgeCue.ico", "Assets/ForgeCue-48.png", "LICENSE", "THIRD_PARTY_NOTICES.md")) {
+    foreach ($required in @("ForgeCue.exe", "forgecue_cabi.dll", "resources.pri", "Assets/ForgeCue.ico", "Assets/ForgeCue-48.png", "LICENSE", "THIRD_PARTY_NOTICES.md")) {
       $p = Join-Path $outDir $required
       if (-not (Test-Path $p)) { throw "Published bundle missing required file: $p" }
     }

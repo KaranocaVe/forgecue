@@ -1,0 +1,466 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+              <xsd:attribute name="type" type="xsd:string" />
+              <xsd:attribute name="mimetype" type="xsd:string" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="resheader">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="AppTitle" xml:space="preserve"><value>ForgeCue</value></data>
+  <data name="SearchPlaceholder" xml:space="preserve"><value>通知、リポジトリ、作成者を検索 (Ctrl+K)</value></data>
+  <data name="Nav_All" xml:space="preserve"><value>すべての受信トレイ</value></data>
+  <data name="Nav_Unread" xml:space="preserve"><value>未読</value></data>
+  <data name="Nav_Reviews" xml:space="preserve"><value>レビュー</value></data>
+  <data name="Nav_Mentions" xml:space="preserve"><value>メンション</value></data>
+  <data name="Nav_Alerts" xml:space="preserve"><value>アラート</value></data>
+  <data name="Nav_Tasks" xml:space="preserve"><value>タスク</value></data>
+  <data name="Nav_Feeds" xml:space="preserve"><value>フィード</value></data>
+  <data name="Nav_AccountsHeader" xml:space="preserve"><value>アカウント</value></data>
+  <data name="Nav_SourcesHeader" xml:space="preserve"><value>リポジトリとソース</value></data>
+  <data name="Nav_AddAccount" xml:space="preserve"><value>アカウントを追加</value></data>
+  <data name="Nav_Settings" xml:space="preserve"><value>設定</value></data>
+  <data name="Toggle_On" xml:space="preserve"><value>オン</value></data>
+  <data name="Toggle_Off" xml:space="preserve"><value>オフ</value></data>
+  <data name="Action_Refresh" xml:space="preserve"><value>更新</value></data>
+  <data name="Action_RefreshTooltip" xml:space="preserve"><value>今すぐ更新 (Ctrl+R)</value></data>
+  <data name="Action_GroupBy" xml:space="preserve"><value>グループ化</value></data>
+  <data name="Action_SortBy" xml:space="preserve"><value>並べ替え</value></data>
+  <data name="Action_ShowRead" xml:space="preserve"><value>既読を表示</value></data>
+  <data name="Action_MarkRead" xml:space="preserve"><value>既読にする</value></data>
+  <data name="Action_MarkGroupRead" xml:space="preserve"><value>グループを既読にする</value></data>
+  <data name="Action_MarkGroupDone" xml:space="preserve"><value>グループを完了にする</value></data>
+  <data name="Action_MarkAllRead" xml:space="preserve"><value>すべて既読にする</value></data>
+  <data name="Action_MarkAllDone" xml:space="preserve"><value>すべて完了にする</value></data>
+  <data name="Action_MarkDone" xml:space="preserve"><value>完了にする</value></data>
+  <data name="Action_Dismiss" xml:space="preserve"><value>非表示</value></data>
+  <data name="Action_DeleteMessage" xml:space="preserve"><value>メッセージを削除</value></data>
+  <data name="Action_Resolve" xml:space="preserve"><value>解決</value></data>
+  <data name="Action_Unsubscribe" xml:space="preserve"><value>購読解除</value></data>
+  <data name="Action_OpenInBrowser" xml:space="preserve"><value>ブラウザーで開く</value></data>
+  <data name="Action_CopyLink" xml:space="preserve"><value>リンクをコピー</value></data>
+  <data name="Action_Copied" xml:space="preserve"><value>コピー済み</value></data>
+  <data name="Action_Cancel" xml:space="preserve"><value>キャンセル</value></data>
+  <data name="Action_Retry" xml:space="preserve"><value>再試行</value></data>
+  <data name="Action_OpenSettings" xml:space="preserve"><value>設定を開く</value></data>
+  <data name="Action_OpenForgeCue" xml:space="preserve"><value>ForgeCue を開く</value></data>
+  <data name="Action_OpenFullWindow" xml:space="preserve"><value>メインウィンドウを開く</value></data>
+  <data name="Action_Exit" xml:space="preserve"><value>終了</value></data>
+  <data name="Action_Add" xml:space="preserve"><value>追加</value></data>
+  <data name="Action_Apply" xml:space="preserve"><value>適用</value></data>
+  <data name="Action_Back" xml:space="preserve"><value>戻る</value></data>
+  <data name="Action_Connect" xml:space="preserve"><value>接続</value></data>
+  <data name="Action_Remove" xml:space="preserve"><value>削除</value></data>
+  <data name="Action_Reload" xml:space="preserve"><value>再読み込み</value></data>
+  <data name="Action_Import" xml:space="preserve"><value>インポート</value></data>
+  <data name="Action_RunCheck" xml:space="preserve"><value>チェックを実行</value></data>
+  <data name="Action_SetPrimary" xml:space="preserve"><value>プライマリに設定</value></data>
+  <data name="Action_RefreshMetadata" xml:space="preserve"><value>メタデータを更新</value></data>
+  <data name="Action_ResetPolicy" xml:space="preserve"><value>ポリシーをリセット</value></data>
+  <data name="Action_WebInbox" xml:space="preserve"><value>Web 受信トレイ</value></data>
+  <data name="Action_TokenSettings" xml:space="preserve"><value>トークン設定</value></data>
+  <data name="Action_ResetSettings" xml:space="preserve"><value>設定をリセット</value></data>
+  <data name="Action_ResetConfigFile" xml:space="preserve"><value>設定ファイルをリセット</value></data>
+  <data name="Action_FullReset" xml:space="preserve"><value>完全にリセット…</value></data>
+  <data name="Action_FullResetConfirm" xml:space="preserve"><value>完全にリセット</value></data>
+  <data name="Action_CopyCode" xml:space="preserve"><value>コードをコピー</value></data>
+  <data name="Action_OpenVerificationUrl" xml:space="preserve"><value>認証 URL を開く</value></data>
+  <data name="Action_StartDeviceFlow" xml:space="preserve"><value>デバイスフローを開始</value></data>
+  <data name="Action_CancelFlow" xml:space="preserve"><value>フローをキャンセル</value></data>
+  <data name="Action_DiscoverGhCli" xml:space="preserve"><value>gh CLI アカウントを検出</value></data>
+  <data name="Action_SendTestNotification" xml:space="preserve"><value>テスト通知を送信</value></data>
+  <data name="Status_Synced" xml:space="preserve"><value>最新</value></data>
+  <data name="Status_Ready" xml:space="preserve"><value>準備完了</value></data>
+  <data name="Status_Syncing" xml:space="preserve"><value>同期中…</value></data>
+  <data name="Status_SyncingProgress" xml:space="preserve"><value>同期中 {0}/{1}…</value></data>
+  <data name="Status_Offline" xml:space="preserve"><value>オフライン</value></data>
+  <data name="Status_Paused" xml:space="preserve"><value>一時停止中</value></data>
+  <data name="Status_Error" xml:space="preserve"><value>同期エラー</value></data>
+  <data name="Status_LinkCopied" xml:space="preserve"><value>リンクをクリップボードにコピーしました</value></data>
+  <data name="Tray_TooltipWithCount" xml:space="preserve"><value>ForgeCue — 未読 {0} 件 ({1})</value></data>
+  <data name="Tray_TooltipNoCount" xml:space="preserve"><value>ForgeCue — {0}</value></data>
+  <data name="Toast_BatchTitle" xml:space="preserve"><value>ForgeCue — 新着通知 {0} 件</value></data>
+  <data name="Toast_TestTitle" xml:space="preserve"><value>ForgeCue — テスト通知</value></data>
+  <data name="Toast_TestBody" xml:space="preserve"><value>現在の ForgeCue 設定で Windows 通知が正常に動作しています。</value></data>
+  <data name="Badge_Bot" xml:space="preserve"><value>BOT</value></data>
+  <data name="Banner_ActionError" xml:space="preserve"><value>操作エラー</value></data>
+  <data name="Banner_OfflineMessage" xml:space="preserve"><value>キャッシュされた通知を表示しています。接続が回復すると ForgeCue が自動で同期します。</value></data>
+  <data name="Banner_SsoTitle" xml:space="preserve"><value>SSO 認証が必要です</value></data>
+  <data name="Banner_SsoMessage" xml:space="preserve"><value>同期を再開するには、@{0} ({1}) の SAML SSO を承認してください。</value></data>
+  <data name="Banner_SyncFailedFallback" xml:space="preserve"><value>前回の同期で {0} 件のアカウントが失敗しました。</value></data>
+  <data name="Banner_ConfigWarningTitle" xml:space="preserve"><value>設定の警告</value></data>
+  <data name="Banner_ConfigNewerSchema" xml:space="preserve"><value>設定ファイルは新しいスキーマバージョンを使用しているため、現在読み取り専用です。</value></data>
+  <data name="Empty_NoAccountsTitle" xml:space="preserve"><value>最初のソースを接続</value></data>
+  <data name="Empty_NoAccountsSubtitle" xml:space="preserve"><value>プルリクエスト、イシュー、Sentry アラート、Gotify リレー、Atom/RSS フィードを 1 つのネイティブ Windows 受信トレイに集約します。</value></data>
+  <data name="Empty_AllCaughtUpTitle" xml:space="preserve"><value>すべて確認済み</value></data>
+  <data name="Empty_AllCaughtUpSubtitle" xml:space="preserve"><value>現在のフィルター条件に一致する通知はありません。</value></data>
+  <data name="Empty_FlyoutSubtitle" xml:space="preserve"><value>このビューに通知はありません。</value></data>
+  <data name="Empty_SelectNotification" xml:space="preserve"><value>通知を選択すると、詳細、CI チェック、操作を確認できます。</value></data>
+  <data name="Empty_NoAccountsDetail" xml:space="preserve"><value>アカウントを接続すると、通知、CI チェック、レビュースレッドの同期を開始します。</value></data>
+  <data name="Confirm_DeleteGotifyTitle" xml:space="preserve"><value>Gotify サーバーからメッセージを削除しますか？</value></data>
+  <data name="Confirm_DeleteGotifyBody" xml:space="preserve"><value>リモートの Gotify サーバーからメッセージが完全に削除され、元に戻すことはできません。</value></data>
+  <data name="Confirm_RemoveAccountTitle" xml:space="preserve"><value>アカウントを削除しますか？</value></data>
+  <data name="Confirm_RemoveAccountBody" xml:space="preserve"><value>ForgeCue から {0} ({1}) を削除しますか？このアカウントに保存された資格情報とローカルの既読状態も削除されます。</value></data>
+  <data name="Confirm_FullResetTitle" xml:space="preserve"><value>すべてのアカウント、キャッシュ、設定をリセットしますか？</value></data>
+  <data name="Confirm_FullResetBody" xml:space="preserve"><value>登録済みの全アカウント、ローカルのウォーターマーク、および設定内容が完全に消去されます。</value></data>
+  <data name="Group_Repository" xml:space="preserve"><value>リポジトリ / コンテナー</value></data>
+  <data name="Group_Date" xml:space="preserve"><value>日付</value></data>
+  <data name="Group_Account" xml:space="preserve"><value>アカウント</value></data>
+  <data name="Group_Category" xml:space="preserve"><value>ソースカテゴリ</value></data>
+  <data name="Group_Urgency" xml:space="preserve"><value>緊急度</value></data>
+  <data name="Sort_Stabilized" xml:space="preserve"><value>安定ソート</value></data>
+  <data name="Sort_Newest" xml:space="preserve"><value>新しい順</value></data>
+  <data name="Sort_Oldest" xml:space="preserve"><value>古い順</value></data>
+  <data name="Sort_Urgency" xml:space="preserve"><value>緊急度順</value></data>
+  <data name="Reason_AgentSessionFinished" xml:space="preserve"><value>エージェントセッション完了</value></data>
+  <data name="Reason_Alert" xml:space="preserve"><value>アラート</value></data>
+  <data name="Reason_ApprovalRequested" xml:space="preserve"><value>承認依頼</value></data>
+  <data name="Reason_Assigned" xml:space="preserve"><value>担当者</value></data>
+  <data name="Reason_AttentionRequested" xml:space="preserve"><value>確認依頼</value></data>
+  <data name="Reason_Author" xml:space="preserve"><value>作成者</value></data>
+  <data name="Reason_Broadcast" xml:space="preserve"><value>ブロードキャスト</value></data>
+  <data name="Reason_CiActivity" xml:space="preserve"><value>CI アクティビティ</value></data>
+  <data name="Reason_Comment" xml:space="preserve"><value>コメント</value></data>
+  <data name="Reason_Invitation" xml:space="preserve"><value>招待</value></data>
+  <data name="Reason_Manual" xml:space="preserve"><value>手動購読</value></data>
+  <data name="Reason_MemberFeatureRequested" xml:space="preserve"><value>機能リクエスト</value></data>
+  <data name="Reason_Mention" xml:space="preserve"><value>メンション</value></data>
+  <data name="Reason_Reply" xml:space="preserve"><value>返信</value></data>
+  <data name="Reason_ReviewRequested" xml:space="preserve"><value>レビュー依頼</value></data>
+  <data name="Reason_SecurityAdvisoryCredit" xml:space="preserve"><value>セキュリティ勧告クレジット</value></data>
+  <data name="Reason_SecurityAlert" xml:space="preserve"><value>セキュリティアラート</value></data>
+  <data name="Reason_StateChange" xml:space="preserve"><value>状態変更</value></data>
+  <data name="Reason_Subscribed" xml:space="preserve"><value>購読中</value></data>
+  <data name="Reason_TeamMention" xml:space="preserve"><value>チームメンション</value></data>
+  <data name="Reason_Other" xml:space="preserve"><value>更新</value></data>
+  <data name="State_Open" xml:space="preserve"><value>オープン</value></data>
+  <data name="State_Reopened" xml:space="preserve"><value>再オープン</value></data>
+  <data name="State_Merged" xml:space="preserve"><value>マージ済み</value></data>
+  <data name="State_Closed" xml:space="preserve"><value>クローズ</value></data>
+  <data name="State_Completed" xml:space="preserve"><value>完了</value></data>
+  <data name="State_Duplicate" xml:space="preserve"><value>重複</value></data>
+  <data name="State_NotPlanned" xml:space="preserve"><value>予定なし</value></data>
+  <data name="State_Draft" xml:space="preserve"><value>ドラフト</value></data>
+  <data name="State_Resolved" xml:space="preserve"><value>解決済み</value></data>
+  <data name="State_Unresolved" xml:space="preserve"><value>未解決</value></data>
+  <data name="State_Answered" xml:space="preserve"><value>回答済み</value></data>
+  <data name="State_Outdated" xml:space="preserve"><value>古い</value></data>
+  <data name="State_ActionRequired" xml:space="preserve"><value>要対応</value></data>
+  <data name="State_Cancelled" xml:space="preserve"><value>キャンセル</value></data>
+  <data name="State_Failed" xml:space="preserve"><value>失敗</value></data>
+  <data name="State_Passing" xml:space="preserve"><value>成功</value></data>
+  <data name="State_InProgress" xml:space="preserve"><value>進行中</value></data>
+  <data name="State_Pending" xml:space="preserve"><value>保留中</value></data>
+  <data name="State_Queued" xml:space="preserve"><value>キュー待機中</value></data>
+  <data name="State_Requested" xml:space="preserve"><value>依頼済み</value></data>
+  <data name="State_Skipped" xml:space="preserve"><value>スキップ</value></data>
+  <data name="State_Stale" xml:space="preserve"><value>未更新</value></data>
+  <data name="State_TimedOut" xml:space="preserve"><value>タイムアウト</value></data>
+  <data name="State_Waiting" xml:space="preserve"><value>承認待ち</value></data>
+  <data name="State_MergeQueue" xml:space="preserve"><value>マージキュー</value></data>
+  <data name="State_Unknown" xml:space="preserve"><value>不明</value></data>
+  <data name="Urgency_Urgent" xml:space="preserve"><value>緊急</value></data>
+  <data name="Urgency_High" xml:space="preserve"><value>高</value></data>
+  <data name="Urgency_Normal" xml:space="preserve"><value>通常</value></data>
+  <data name="Urgency_Low" xml:space="preserve"><value>低</value></data>
+  <data name="Review_Approved" xml:space="preserve"><value>承認済み</value></data>
+  <data name="Review_ChangesRequested" xml:space="preserve"><value>変更依頼</value></data>
+  <data name="Review_ReviewRequired" xml:space="preserve"><value>レビュー必須</value></data>
+  <data name="Review_Pending" xml:space="preserve"><value>レビュー待ち</value></data>
+  <data name="Review_Commented" xml:space="preserve"><value>コメント済み</value></data>
+  <data name="Review_Dismissed" xml:space="preserve"><value>却下済み</value></data>
+  <data name="Review_ThreadsResolved" xml:space="preserve"><value>{0}/{1} 件のスレッドが解決済み</value></data>
+  <data name="Time_Now" xml:space="preserve"><value>たった今</value></data>
+  <data name="Time_MinutesAgo" xml:space="preserve"><value>{0}分</value></data>
+  <data name="Time_HoursAgo" xml:space="preserve"><value>{0}時間</value></data>
+  <data name="Time_DaysAgo" xml:space="preserve"><value>{0}日</value></data>
+  <data name="Time_RelativeAgo" xml:space="preserve"><value>{0}前</value></data>
+  <data name="Date_ShortFormat" xml:space="preserve"><value>M月d日</value></data>
+  <data name="Date_FullFormat" xml:space="preserve"><value>yyyy年M月d日 HH:mm</value></data>
+  <data name="Comments_Format" xml:space="preserve"><value>{0} 件のコメント</value></data>
+  <data name="Comments_Single" xml:space="preserve"><value>1 件のコメント</value></data>
+  <data name="Checks_SummaryFormat" xml:space="preserve"><value>{0} 成功 · {1} 失敗 · 計 {2}</value></data>
+  <data name="Checks_PassedInline" xml:space="preserve"><value>{0} 成功</value></data>
+  <data name="Checks_FailedInline" xml:space="preserve"><value>{0} 失敗</value></data>
+  <data name="Checks_PendingInline" xml:space="preserve"><value>{0} 保留中</value></data>
+  <data name="Checks_TotalInline" xml:space="preserve"><value>計 {0}</value></data>
+  <data name="Checks_PassedLabel" xml:space="preserve"><value>成功</value></data>
+  <data name="Checks_FailedLabel" xml:space="preserve"><value>失敗</value></data>
+  <data name="Checks_PendingLabel" xml:space="preserve"><value>保留中</value></data>
+  <data name="Checks_TotalLabel" xml:space="preserve"><value>合計</value></data>
+  <data name="Tray_ChecksPassed" xml:space="preserve"><value>{0}/{1} 件のチェックが成功</value></data>
+  <data name="Tray_ChecksFailed" xml:space="preserve"><value>{0} 件のチェックが失敗 ({1}/{2})</value></data>
+  <data name="Tooltip_FilterAndGroup" xml:space="preserve"><value>フィルターとグループ化</value></data>
+  <data name="Tooltip_MoreActions" xml:space="preserve"><value>その他の操作</value></data>
+  <data name="SubIssues_Format" xml:space="preserve"><value>サブイシュー {0}/{1} 件完了</value></data>
+  <data name="StackedPr_Format" xml:space="preserve"><value>スタック PR {0}/{1}</value></data>
+  <data name="Detail_Summary" xml:space="preserve"><value>概要</value></data>
+  <data name="Detail_Checks" xml:space="preserve"><value>CI チェック</value></data>
+  <data name="Detail_Reviewers" xml:space="preserve"><value>レビュアー</value></data>
+  <data name="Detail_Metadata" xml:space="preserve"><value>詳細とスレッド情報</value></data>
+  <data name="Detail_ThreadContext" xml:space="preserve"><value>スレッド情報</value></data>
+  <data name="Detail_Labels" xml:space="preserve"><value>ラベル</value></data>
+  <data name="Detail_Reactions" xml:space="preserve"><value>リアクション</value></data>
+  <data name="Detail_BackToList" xml:space="preserve"><value>一覧に戻る</value></data>
+  <data name="Detail_Field_Status" xml:space="preserve"><value>ステータス</value></data>
+  <data name="Detail_Field_Milestone" xml:space="preserve"><value>マイルストーン</value></data>
+  <data name="Detail_Field_Type" xml:space="preserve"><value>種類</value></data>
+  <data name="Detail_Field_LinkedIssues" xml:space="preserve"><value>関連イシュー</value></data>
+  <data name="Detail_Ctx_Repository" xml:space="preserve"><value>リポジトリ / コンテナー</value></data>
+  <data name="Detail_Ctx_Account" xml:space="preserve"><value>ソースアカウント</value></data>
+  <data name="Detail_Ctx_Reason" xml:space="preserve"><value>通知理由</value></data>
+  <data name="Detail_Ctx_ReadState" xml:space="preserve"><value>既読状態の同期</value></data>
+  <data name="Detail_Ctx_Updated" xml:space="preserve"><value>更新日時</value></data>
+  <data name="Detail_Ctx_Url" xml:space="preserve"><value>リンク</value></data>
+  <data name="Detail_ReadStateServer" xml:space="preserve"><value>サーバー同期</value></data>
+  <data name="Detail_ReadStateLocal" xml:space="preserve"><value>ローカルウォーターマーク（リモート更新時に再表示）</value></data>
+  <data name="LocalWatermark_Tooltip" xml:space="preserve"><value>ForgeCue のローカル既読ウォーターマークで追跡されます（リモートに新しい動きがあると自動で再表示されます）。</value></data>
+  <data name="Detail_LinkedIssuesFormat" xml:space="preserve"><value>{0} 件の関連付け</value></data>
+  <data name="Flyout_UnreadCountFormat" xml:space="preserve"><value>未読 {0} 件</value></data>
+  <data name="Flyout_SourcesFormat" xml:space="preserve"><value>{0} 件のソース</value></data>
+  <data name="Flyout_ShowMoreFormat" xml:space="preserve"><value>ForgeCue で残り {0} 件を表示</value></data>
+  <data name="Flyout_AllTab" xml:space="preserve"><value>すべて</value></data>
+  <data name="Settings_Title" xml:space="preserve"><value>設定</value></data>
+  <data name="Settings_General" xml:space="preserve"><value>一般</value></data>
+  <data name="Settings_Notifications" xml:space="preserve"><value>通知</value></data>
+  <data name="Settings_Filters" xml:space="preserve"><value>フィルター</value></data>
+  <data name="Settings_Accounts" xml:space="preserve"><value>アカウント</value></data>
+  <data name="Settings_Advanced" xml:space="preserve"><value>詳細設定</value></data>
+  <data name="Settings_Sec_Appearance" xml:space="preserve"><value>外観と起動</value></data>
+  <data name="Settings_Theme_Header" xml:space="preserve"><value>アプリテーマ</value></data>
+  <data name="Settings_Theme_Desc" xml:space="preserve"><value>ForgeCue で使用する Fluent カラーテーマを選択します。</value></data>
+  <data name="Theme_System" xml:space="preserve"><value>システム設定を使用</value></data>
+  <data name="Theme_SystemShort" xml:space="preserve"><value>システム</value></data>
+  <data name="Theme_Light" xml:space="preserve"><value>ライト</value></data>
+  <data name="Theme_Dark" xml:space="preserve"><value>ダーク</value></data>
+  <data name="Theme_DarkDimmed" xml:space="preserve"><value>ダークディム</value></data>
+  <data name="Settings_Lang_Header" xml:space="preserve"><value>言語</value></data>
+  <data name="Settings_Lang_Desc" xml:space="preserve"><value>ForgeCue の表示言語を選択します。</value></data>
+  <data name="Lang_System" xml:space="preserve"><value>システムの既定</value></data>
+  <data name="Settings_Startup_Header" xml:space="preserve"><value>サインイン時に起動</value></data>
+  <data name="Settings_Startup_Desc" xml:space="preserve"><value>Windows へのサインイン時に ForgeCue をシステムトレイに最小化して起動します。</value></data>
+  <data name="Settings_Sec_InboxSync" xml:space="preserve"><value>受信トレイと同期</value></data>
+  <data name="Settings_GroupBy_Header" xml:space="preserve"><value>既定のグループ化</value></data>
+  <data name="Settings_GroupBy_Desc" xml:space="preserve"><value>メインの受信トレイで通知をどのようにグループ化するか選択します。</value></data>
+  <data name="Settings_Interval_Header" xml:space="preserve"><value>同期間隔（分）</value></data>
+  <data name="Settings_Interval_Desc" xml:space="preserve"><value>1〜60 分の間隔でポーリングします。条件付き ETag ヘッダーにより API クォータ消費を最小限に抑えます。</value></data>
+  <data name="Settings_OpenLinks_Header" xml:space="preserve"><value>リンクを開く動作</value></data>
+  <data name="Settings_OpenLinks_Desc" xml:space="preserve"><value>通知を開いたときにブラウザーを前面に表示するかどうかを選択します。</value></data>
+  <data name="OpenLinks_Foreground" xml:space="preserve"><value>前面で開く</value></data>
+  <data name="OpenLinks_Background" xml:space="preserve"><value>背面で開く</value></data>
+  <data name="Settings_SyncTriage_Header" xml:space="preserve"><value>同期とトリアージの動作</value></data>
+  <data name="Settings_SyncTriage_Desc" xml:space="preserve"><value>ページ取得、詳細情報の取得、参加中スレッドのみ表示、自動既読/完了ルールを設定します。</value></data>
+  <data name="Settings_SyncTriage_SummaryOnOff" xml:space="preserve"><value>詳細取得 {0} · フォーカス {1}</value></data>
+  <data name="Settings_FetchAll_Header" xml:space="preserve"><value>すべての通知ページを取得</value></data>
+  <data name="Settings_FetchAll_Desc" xml:space="preserve"><value>登録済みプロバイダー全体で 1 ページ目以降もページネーション取得します。</value></data>
+  <data name="Settings_Enrich_Header" xml:space="preserve"><value>通知の詳細情報を取得</value></data>
+  <data name="Settings_Enrich_Desc" xml:space="preserve"><value>GraphQL/REST でメタデータ（CI チェック、レビュアー、ラベル、イシュー項目）を取得します。</value></data>
+  <data name="Settings_Participating_Header" xml:space="preserve"><value>参加中のみ表示（フォーカスモード）</value></data>
+  <data name="Settings_Participating_Desc" xml:space="preserve"><value>自分が直接参加またはメンションされたスレッドのみに絞り込みます。</value></data>
+  <data name="Settings_FetchRead_Header" xml:space="preserve"><value>既読の通知を含める</value></data>
+  <data name="Settings_FetchRead_Desc" xml:space="preserve"><value>未読項目に加えて、最近既読にした通知も取得します。</value></data>
+  <data name="Settings_MarkDoneOpen_Header" xml:space="preserve"><value>開いたときに完了にする</value></data>
+  <data name="Settings_MarkDoneOpen_Desc" xml:space="preserve"><value>非破壊的な完了操作に対応するプロバイダーにのみ適用されます（Gotify には適用されません）。</value></data>
+  <data name="Settings_MarkDoneUnsub_Header" xml:space="preserve"><value>購読解除時に完了にする</value></data>
+  <data name="Settings_MarkDoneUnsub_Desc" xml:space="preserve"><value>購読解除後、ローカルまたはリモートでスレッドをアーカイブします。</value></data>
+  <data name="Settings_DelayState_Header" xml:space="preserve"><value>処理済み通知の削除を遅延</value></data>
+  <data name="Settings_DelayState_Desc" xml:space="preserve"><value>操作した通知を次の同期サイクルまで既読のまま表示し続けます。</value></data>
+  <data name="Settings_WrapTitle_Header" xml:space="preserve"><value>長い通知タイトルを折り返す</value></data>
+  <data name="Settings_WrapTitle_Desc" xml:space="preserve"><value>2 行で省略せず、タイトル全文を表示します。</value></data>
+  <data name="Settings_Sec_About" xml:space="preserve"><value>バージョン情報</value></data>
+  <data name="Settings_About_Header" xml:space="preserve"><value>ForgeCue for Windows 11</value></data>
+  <data name="Settings_About_Desc" xml:space="preserve"><value>共有 Rust Core で動作する統合開発者向け通知受信トレイ。</value></data>
+  <data name="Settings_About_CoreHeader" xml:space="preserve"><value>Rust Core C-ABI コントラクト</value></data>
+  <data name="Settings_About_CoreDesc" xml:space="preserve"><value>すべての同期、機能制御、クエリ処理は forgecue_cabi.dll 内で実行されます。</value></data>
+  <data name="Settings_Sec_WinNotif" xml:space="preserve"><value>Windows 通知とシステムトレイ</value></data>
+  <data name="Settings_ShowToasts_Header" xml:space="preserve"><value>Windows 通知を表示</value></data>
+  <data name="Settings_ShowToasts_Desc" xml:space="preserve"><value>新しい通知が届いたときにネイティブの Windows 11 トースト通知を表示します。</value></data>
+  <data name="Settings_Sound_Header" xml:space="preserve"><value>通知音</value></data>
+  <data name="Settings_Sound_Desc" xml:space="preserve"><value>新しい通知が届いたときにサウンドを再生します。</value></data>
+  <data name="Settings_Volume_Header" xml:space="preserve"><value>音量</value></data>
+  <data name="Settings_TestNotif_Header" xml:space="preserve"><value>テスト通知</value></data>
+  <data name="Settings_TestNotif_Desc" xml:space="preserve"><value>現在のサウンド設定で Windows 11 のサンプル通知を送信します。</value></data>
+  <data name="Settings_TrayCount_Header" xml:space="preserve"><value>トレイのツールチップに未読数を表示</value></data>
+  <data name="Settings_TrayCount_Desc" xml:space="preserve"><value>Windows の通知領域に未読件数の概要を表示します。</value></data>
+  <data name="Settings_TrayAppearance_Header" xml:space="preserve"><value>トレイアイコンの外観</value></data>
+  <data name="Settings_TrayAppearance_Desc" xml:space="preserve"><value>Windows タスクバーのテーマに自動で合わせるか、ライト/ダークアイコンを固定します。</value></data>
+  <data name="TrayAppearance_Auto" xml:space="preserve"><value>自動（タスクバーに合わせる）</value></data>
+  <data name="Settings_HotKey_Header" xml:space="preserve"><value>グローバルショートカット</value></data>
+  <data name="Settings_HotKey_Desc" xml:space="preserve"><value>どの Windows アプリからでも ForgeCue の表示を切り替えます。</value></data>
+  <data name="Settings_HotKeyAccel_Header" xml:space="preserve"><value>ショートカットキー</value></data>
+  <data name="Settings_HotKeyAccel_Desc" xml:space="preserve"><value>例: Ctrl+Shift+G</value></data>
+  <data name="Settings_KeepOnBlur_Header" xml:space="preserve"><value>フォーカス喪失時もトレイフライアウトを閉じない</value></data>
+  <data name="Settings_KeepOnBlur_Desc" xml:space="preserve"><value>ウィンドウ外をクリックしてもフライアウトが自動で閉じないようにします。</value></data>
+  <data name="Settings_Sec_Filters" xml:space="preserve"><value>ポータブルフィルター</value></data>
+  <data name="Settings_HideBots_Header" xml:space="preserve"><value>ボットの通知を非表示</value></data>
+  <data name="Settings_HideBots_Desc" xml:space="preserve"><value>オブザーバビリティのアラートやプッシュリレーは残しつつ、ボット作成のスレッドを除外します。</value></data>
+  <data name="Settings_IncludeTokens_Header" xml:space="preserve"><value>含める検索トークン</value></data>
+  <data name="Settings_IncludeTokens_Desc" xml:space="preserve"><value>指定した修飾子（org:、repo:、title:、author:、source:、urgency:）に一致する通知のみ表示します。</value></data>
+  <data name="Settings_AddInclude_Header" xml:space="preserve"><value>含めるトークンを追加</value></data>
+  <data name="Settings_AddInclude_Placeholder" xml:space="preserve"><value>例: org:forgecue または source:sentry</value></data>
+  <data name="Settings_ActiveInclude_Header" xml:space="preserve"><value>有効な含めるトークン</value></data>
+  <data name="Settings_ExcludeTokens_Header" xml:space="preserve"><value>除外する検索トークン</value></data>
+  <data name="Settings_ExcludeTokens_Desc" xml:space="preserve"><value>いずれかの修飾子に一致する通知を非表示にします。</value></data>
+  <data name="Settings_AddExclude_Header" xml:space="preserve"><value>除外トークンを追加</value></data>
+  <data name="Settings_AddExclude_Placeholder" xml:space="preserve"><value>例: author:dependabot[bot]</value></data>
+  <data name="Settings_ActiveExclude_Header" xml:space="preserve"><value>有効な除外トークン</value></data>
+  <data name="Settings_TokensNone" xml:space="preserve"><value>未設定</value></data>
+  <data name="Settings_RemoveTokenTooltip" xml:space="preserve"><value>{0} を削除</value></data>
+  <data name="Settings_Sec_Accounts" xml:space="preserve"><value>接続済みのアカウントとソース</value></data>
+  <data name="Settings_Accounts_Empty" xml:space="preserve"><value>接続済みのアカウントはまだありません。</value></data>
+  <data name="Settings_Accounts_Summary" xml:space="preserve"><value>{1} 種類のプロバイダーに {0} 件のソースを接続済み。</value></data>
+  <data name="Settings_Account_PrimaryTag" xml:space="preserve"><value> · プライマリ</value></data>
+  <data name="Settings_Account_MissingScopes" xml:space="preserve"><value>不足しているスコープ: {0}</value></data>
+  <data name="Settings_Account_IncludeBadge" xml:space="preserve"><value>未読バッジ件数に含める</value></data>
+  <data name="Settings_Account_ShowNotif" xml:space="preserve"><value>Windows 通知を表示</value></data>
+  <data name="Settings_Account_MinUrgency" xml:space="preserve"><value>通知する最小緊急度</value></data>
+  <data name="Settings_Account_Actions" xml:space="preserve"><value>アカウント操作とショートカット</value></data>
+  <data name="Urgency_Any" xml:space="preserve"><value>すべての緊急度</value></data>
+  <data name="Urgency_LowPlus" xml:space="preserve"><value>低以上</value></data>
+  <data name="Urgency_NormalPlus" xml:space="preserve"><value>通常以上</value></data>
+  <data name="Urgency_HighPlus" xml:space="preserve"><value>高以上</value></data>
+  <data name="Urgency_UrgentOnly" xml:space="preserve"><value>緊急のみ</value></data>
+  <data name="Settings_Sec_Maintenance" xml:space="preserve"><value>構成とメンテナンス</value></data>
+  <data name="Settings_ConfigFile_Header" xml:space="preserve"><value>設定ファイル</value></data>
+  <data name="Settings_ConfigFile_Desc" xml:space="preserve"><value>ForgeCue の各フロントエンド間で共有されるポータブルな JSON 設定ファイルです。</value></data>
+  <data name="Settings_ConfigInMemory" xml:space="preserve"><value>(メモリ内)</value></data>
+  <data name="Settings_ConfigCheck_Header" xml:space="preserve"><value>厳密な設定チェック</value></data>
+  <data name="Settings_ConfigCheck_Desc" xml:space="preserve"><value>Rust Core を通じてスキーマバージョン、値の範囲、検索トークンを検証します。</value></data>
+  <data name="Settings_ImportGitify_Header" xml:space="preserve"><value>Gitify の config.json をインポート</value></data>
+  <data name="Settings_ImportGitify_Desc" xml:space="preserve"><value>既存の Gitify 設定ファイルから機密情報以外の設定とフィルターを取り込みます。</value></data>
+  <data name="Settings_Reset_Header" xml:space="preserve"><value>ForgeCue をリセット</value></data>
+  <data name="Settings_Reset_Desc" xml:space="preserve"><value>設定のみのリセットから完全な初期化まで、3 段階のリセットを選択できます。</value></data>
+  <data name="Settings_ResetSettings_Header" xml:space="preserve"><value>設定をリセット</value></data>
+  <data name="Settings_ResetSettings_Desc" xml:space="preserve"><value>アカウント、言語、フィルターを保持したまま既定値に戻します。</value></data>
+  <data name="Settings_ResetConfig_Header" xml:space="preserve"><value>設定ファイルをリセット</value></data>
+  <data name="Settings_ResetConfig_Desc" xml:space="preserve"><value>config.json を初期状態に書き換えます（登録済みアカウントは保持されます）。</value></data>
+  <data name="Settings_FullReset_Header" xml:space="preserve"><value>完全にリセット</value></data>
+  <data name="Settings_FullReset_Desc" xml:space="preserve"><value>すべてのアカウント、ローカルウォーターマーク、キャッシュ、設定を完全に削除します。</value></data>
+  <data name="Settings_Msg_MetaRefreshed" xml:space="preserve"><value>アカウントのメタデータを更新しました。</value></data>
+  <data name="Settings_Msg_HotKeyUpdated" xml:space="preserve"><value>グローバルショートカットを {0} に更新しました。</value></data>
+  <data name="Settings_Msg_HotKeyInvalid" xml:space="preserve"><value>ショートカットキーが無効です。例: Ctrl+Shift+G</value></data>
+  <data name="Settings_Msg_HotKeyRegisterFailed" xml:space="preserve"><value>ショートカットは保存されましたが、Windows で '{0}' を登録できませんでした（他のアプリで使用中の可能性があります）。</value></data>
+  <data name="Settings_Msg_TestNotifSent" xml:space="preserve"><value>テスト通知を送信しました。</value></data>
+  <data name="Settings_Msg_TestNotifUnavailable" xml:space="preserve"><value>このセッションでは Windows 通知を利用できません。</value></data>
+  <data name="Settings_Msg_StartupFailed" xml:space="preserve"><value>Windows サインイン時の起動設定を更新できませんでした。</value></data>
+  <data name="Settings_Msg_TokenAdded" xml:space="preserve"><value>フィルタートークン '{0}' を追加しました。</value></data>
+  <data name="Settings_Msg_ConfigReloaded" xml:space="preserve"><value>ディスクから設定を再読み込みしました。</value></data>
+  <data name="Settings_Msg_ConfigValid" xml:space="preserve"><value>{0} の設定は有効です。</value></data>
+  <data name="Settings_Msg_GitifyImported" xml:space="preserve"><value>Gitify の設定を正常にインポートしました。</value></data>
+  <data name="Settings_Msg_GitifyImportedNotes" xml:space="preserve"><value>注意事項付きでインポートしました: {0}</value></data>
+  <data name="Settings_Msg_SettingsReset" xml:space="preserve"><value>設定を既定値にリセットしました（アカウントとフィルターは保持されています）。</value></data>
+  <data name="Settings_Msg_ConfigReset" xml:space="preserve"><value>設定ファイルを初期状態にリセットしました。</value></data>
+  <data name="Settings_Msg_FullResetDone" xml:space="preserve"><value>すべてのアカウント、キャッシュ、設定を消去しました。</value></data>
+  <data name="AddAccount_Title" xml:space="preserve"><value>アカウントまたはソースを追加</value></data>
+  <data name="AddAccount_Subtitle" xml:space="preserve"><value>15 種類の内蔵コードホスティング、イシュートラッカー、オブザーバビリティ、プッシュリレー、フィードから選択します。</value></data>
+  <data name="AddAccount_SearchPlaceholder" xml:space="preserve"><value>15 種類のプロバイダーを検索</value></data>
+  <data name="AddAccount_Step1Breadcrumb" xml:space="preserve"><value>ソースを選択</value></data>
+  <data name="AddAccount_Cat_GitForges" xml:space="preserve"><value>Git ホスティングとコードレビュー</value></data>
+  <data name="AddAccount_Cat_IssuesCommunity" xml:space="preserve"><value>イシューと開発者コミュニティ</value></data>
+  <data name="AddAccount_Cat_AlertsFeeds" xml:space="preserve"><value>アラート、プッシュリレー、フィード</value></data>
+  <data name="AddAccount_NoSearchResults" xml:space="preserve"><value>検索条件に一致するプロバイダーはありません。</value></data>
+  <data name="Auth_TokenPat" xml:space="preserve"><value>トークン / PAT</value></data>
+  <data name="Auth_Basic" xml:space="preserve"><value>Basic 認証</value></data>
+  <data name="Auth_Public" xml:space="preserve"><value>公開（認証なし）</value></data>
+  <data name="Auth_TokenOrBasic" xml:space="preserve"><value>トークン / Basic 認証</value></data>
+  <data name="Auth_DeviceFlow" xml:space="preserve"><value>OAuth デバイスフロー</value></data>
+  <data name="Auth_GhCli" xml:space="preserve"><value>GitHub CLI (gh)</value></data>
+  <data name="Field_Hostname" xml:space="preserve"><value>ホスト名または URL</value></data>
+  <data name="Field_Username" xml:space="preserve"><value>ユーザー名（任意）</value></data>
+  <data name="Field_UsernameReq" xml:space="preserve"><value>ユーザー名またはメールアドレス（必須）</value></data>
+  <data name="Field_UsernamePlaceholder" xml:space="preserve"><value>ユーザー名またはメールアドレス</value></data>
+  <data name="Field_Token" xml:space="preserve"><value>個人用アクセストークン / API キー</value></data>
+  <data name="Field_TokenPlaceholder" xml:space="preserve"><value>トークンまたは API キーを貼り付け</value></data>
+  <data name="Field_DeviceClientId" xml:space="preserve"><value>GitHub OAuth App クライアント ID</value></data>
+  <data name="Field_DeviceFullScopes" xml:space="preserve"><value>プライベートリポジトリの全スコープを要求 (notifications, read:user, repo)</value></data>
+  <data name="AddAccount_PublicInfo" xml:space="preserve"><value>資格情報は不要です。ForgeCue がこの公開ソースを直接検証しポーリングします。</value></data>
+  <data name="AddAccount_DeviceEnterCode" xml:space="preserve"><value>GitHub で次のコードを入力して ForgeCue を承認してください:</value></data>
+  <data name="AddAccount_DeviceWaiting" xml:space="preserve"><value>{0} でブラウザー認証を待機しています…</value></data>
+  <data name="AddAccount_DeviceCancelled" xml:space="preserve"><value>デバイスフローをキャンセルしました。</value></data>
+  <data name="AddAccount_DeviceNeedClientId" xml:space="preserve"><value>デバイスフローを開始するには GitHub OAuth App クライアント ID を入力してください。</value></data>
+  <data name="AddAccount_TokenRequired" xml:space="preserve"><value>接続するには個人用アクセストークンまたは API キーを入力してください。</value></data>
+  <data name="AddAccount_GhCliNone" xml:space="preserve"><value>{0} で認証済みの gh CLI アカウントが見つかりませんでした。</value></data>
+  <data name="AddAccount_GhCliEnvToken" xml:space="preserve"><value>環境変数トークン ({0})</value></data>
+  <data name="AddAccount_GhCliActiveSuffix" xml:space="preserve"><value> (アクティブ)</value></data>
+  <data name="Semantics_DeleteRemoteWarn" xml:space="preserve"><value>ForgeCue で通知を削除すると、Gotify サーバー上のメッセージも完全に削除されます。</value></data>
+  <data name="Semantics_LocalWatermarkInfo" xml:space="preserve"><value>既読状態は ForgeCue のローカルウォーターマークで管理され、リモートに新しい動きがあると自動で再表示されます。</value></data>
+  <data name="Semantics_ArchiveInboxGitHubInfo" xml:space="preserve"><value>既読・完了状態はリモートの受信トレイと直接同期されます。推奨スコープ: notifications, read:user, repo。</value></data>
+  <data name="Semantics_ArchiveInboxInfo" xml:space="preserve"><value>既読・完了状態はリモートの受信トレイと直接同期されます。</value></data>
+  <data name="Semantics_MarkReadOnlyInfo" xml:space="preserve"><value>既読マークはリモートサービスと同期されますが、このプロバイダーはリモートアーカイブに非対応です。</value></data>
+  <data name="ProviderSub_github" xml:space="preserve"><value>PR、イシュー、CI、レビュー</value></data>
+  <data name="ProviderSub_gitlab" xml:space="preserve"><value>マージリクエストと ToDo</value></data>
+  <data name="ProviderSub_gitea" xml:space="preserve"><value>セルフホスト Git と Forgejo</value></data>
+  <data name="ProviderSub_bitbucket" xml:space="preserve"><value>クラウド PR とメンション</value></data>
+  <data name="ProviderSub_bitbucket_dc" xml:space="preserve"><value>Enterprise Server の PR 受信トレイ</value></data>
+  <data name="ProviderSub_gitee" xml:space="preserve"><value>中国 Git ホスティング受信トレイ</value></data>
+  <data name="ProviderSub_gitcode" xml:space="preserve"><value>GitCode の PR とイシュー</value></data>
+  <data name="ProviderSub_huggingface" xml:space="preserve"><value>Hub の PR とディスカッション</value></data>
+  <data name="ProviderSub_gerrit" xml:space="preserve"><value>アテンションセットレビュー</value></data>
+  <data name="ProviderSub_linear" xml:space="preserve"><value>サイクル、イシュー、メンション</value></data>
+  <data name="ProviderSub_discourse" xml:space="preserve"><value>フォーラムトピックと返信</value></data>
+  <data name="ProviderSub_sentry" xml:space="preserve"><value>エラーアラートと解決</value></data>
+  <data name="ProviderSub_gotify" xml:space="preserve"><value>セルフホスト型プッシュリレー</value></data>
+  <data name="ProviderSub_ntfy" xml:space="preserve"><value>トピック Pub/Sub アラート</value></data>
+  <data name="ProviderSub_feed" xml:space="preserve"><value>Atom および RSS リリース</value></data>
+  <data name="Settings_Sec_Updates" xml:space="preserve"><value>アップデート</value></data>
+  <data name="Settings_Updates_Header" xml:space="preserve"><value>アプリのアップデート</value></data>
+  <data name="Settings_Updates_Desc" xml:space="preserve"><value>GitHub から ForgeCue の新しいリリースを確認し、更新動作を管理します。</value></data>
+  <data name="Settings_UpdateChannel_Header" xml:space="preserve"><value>インストールチャネル</value></data>
+  <data name="Settings_UpdateChannel_Desc" xml:space="preserve"><value>ForgeCue のインストール方法によって、内蔵の自動更新が利用できるかが決まります。</value></data>
+  <data name="Settings_UpdatePolicy_Header" xml:space="preserve"><value>自動アップデート</value></data>
+  <data name="Settings_UpdatePolicy_Desc" xml:space="preserve"><value>ForgeCue が起動時に確認するか、バックグラウンドで自動ダウンロードするか、自動確認をスキップするかを選択します。</value></data>
+  <data name="UpdatePolicy_Default" xml:space="preserve"><value>確認して通知</value></data>
+  <data name="UpdatePolicy_Enabled" xml:space="preserve"><value>自動ダウンロード</value></data>
+  <data name="UpdatePolicy_Disabled" xml:space="preserve"><value>無効</value></data>
+  <data name="Settings_UpdateNotify_Header" xml:space="preserve"><value>アップデート通知を表示</value></data>
+  <data name="Settings_UpdateNotify_Desc" xml:space="preserve"><value>ForgeCue の新リリースが利用可能または再起動待ちになったときに Windows 通知を表示します。</value></data>
+  <data name="Action_CheckForUpdates" xml:space="preserve"><value>アップデートを確認</value></data>
+  <data name="Action_DownloadAndInstall" xml:space="preserve"><value>ダウンロードしてインストール</value></data>
+  <data name="Action_RestartToApply" xml:space="preserve"><value>再起動して適用</value></data>
+  <data name="UpdateChannel_Velopack" xml:space="preserve"><value>Windows インストーラー (Velopack)</value></data>
+  <data name="UpdateChannel_Portable" xml:space="preserve"><value>ポータブル ZIP</value></data>
+  <data name="UpdateChannel_Scoop" xml:space="preserve"><value>Scoop パッケージ</value></data>
+  <data name="UpdateChannel_Development" xml:space="preserve"><value>開発ビルド</value></data>
+  <data name="UpdateBtn_ManagedByScoop" xml:space="preserve"><value>Scoop で管理</value></data>
+  <data name="UpdateBtn_PortableZip" xml:space="preserve"><value>ポータブル ZIP ビルド</value></data>
+  <data name="UpdateBtn_Development" xml:space="preserve"><value>開発ビルド</value></data>
+  <data name="UpdateStatus_Idle" xml:space="preserve"><value>バージョン {0}</value></data>
+  <data name="UpdateStatus_Checking" xml:space="preserve"><value>アップデートを確認中…</value></data>
+  <data name="UpdateStatus_UpToDate" xml:space="preserve"><value>最新バージョンです (v{0})。</value></data>
+  <data name="UpdateStatus_Available" xml:space="preserve"><value>ForgeCue v{0} が利用可能です。</value></data>
+  <data name="UpdateStatus_Downloading" xml:space="preserve"><value>v{0} をダウンロード中… {1}%</value></data>
+  <data name="UpdateStatus_ReadyToRestart" xml:space="preserve"><value>ForgeCue v{0} の準備ができました。再起動して適用してください。</value></data>
+  <data name="UpdateStatus_Error" xml:space="preserve"><value>アップデートの確認に失敗しました: {0}</value></data>
+  <data name="UpdateStatus_UnsupportedScoop" xml:space="preserve"><value>アップデートは Scoop によって管理されています。アップグレードするには「scoop update forgecue」を実行してください。</value></data>
+  <data name="UpdateStatus_UnsupportedPortable" xml:space="preserve"><value>ポータブル ZIP ビルドでは内蔵の自動更新は無効です。GitHub から新しいリリースをダウンロードしてください。</value></data>
+  <data name="UpdateStatus_UnsupportedDev" xml:space="preserve"><value>開発ビルドでは内蔵の自動更新は無効です。</value></data>
+  <data name="Toast_UpdateAvailableTitle" xml:space="preserve"><value>ForgeCue v{0} が利用可能です</value></data>
+  <data name="Toast_UpdateAvailableBody" xml:space="preserve"><value>設定を開いて最新リリースをダウンロード・インストールしてください。</value></data>
+  <data name="Toast_UpdateReadyTitle" xml:space="preserve"><value>ForgeCue v{0} のインストール準備完了</value></data>
+  <data name="Toast_UpdateReadyBody" xml:space="preserve"><value>設定を開き、ForgeCue を再起動して更新を完了してください。</value></data>
+  <data name="Settings_About_VersionFormat" xml:space="preserve"><value>バージョン {0}</value></data>
+</root>

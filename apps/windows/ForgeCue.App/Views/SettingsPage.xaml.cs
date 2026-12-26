@@ -21,6 +21,7 @@ public sealed partial class SettingsPage : Page
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _volumeDebounceTimer;
     private byte? _pendingVolume;
     private string? _lastAppliedLanguage;
+    private bool _languageItemsPopulated;
     private string? _lastAccountsSignature;
     private string? _lastIncludeTokensSignature;
     private string? _lastExcludeTokensSignature;
@@ -293,9 +294,9 @@ public sealed partial class SettingsPage : Page
         SecAboutText.Text = loc.Get("Settings_Sec_About");
         AboutExpander.Header = loc.Get("Settings_About_Header");
         AboutExpander.Description = loc.Get("Settings_About_Desc");
-        AboutVersionText.Text = _updateService is not null
-            ? loc.Format("Settings_About_VersionFormat", _updateService.CurrentVersion)
-            : loc.Get("Settings_About_Version");
+        AboutVersionText.Text = loc.Format(
+            "Settings_About_VersionFormat",
+            _updateService?.CurrentVersion ?? UpdateService.ResolveAssemblyVersion());
         AboutCoreCard.Header = loc.Get("Settings_About_CoreHeader");
         AboutCoreCard.Description = loc.Get("Settings_About_CoreDesc");
         try
@@ -404,6 +405,8 @@ public sealed partial class SettingsPage : Page
         _loading = true;
         try
         {
+            EnsureLanguageItemsPopulated();
+
             string currentLang = _controller.Loc.ActiveLanguage;
             bool languageChanged = !string.Equals(_lastAppliedLanguage, currentLang, StringComparison.Ordinal);
             if (forceRebuild || languageChanged)
@@ -531,6 +534,27 @@ public sealed partial class SettingsPage : Page
             "Settings_SyncTriage_SummaryOnOff",
             cfg.Settings.DetailedNotifications ? onText : offText,
             cfg.Settings.Participating ? onText : offText);
+    }
+
+    private void EnsureLanguageItemsPopulated()
+    {
+        if (_languageItemsPopulated) return;
+        _languageItemsPopulated = true;
+
+        // Preserve index 0 (LangSystemItem, Tag = "") and populate all Core-supported languages.
+        while (LanguageComboBox.Items.Count > 1)
+        {
+            LanguageComboBox.Items.RemoveAt(LanguageComboBox.Items.Count - 1);
+        }
+
+        foreach (CabiLanguageDescriptor lang in LocalizationService.SupportedLanguages)
+        {
+            LanguageComboBox.Items.Add(new ComboBoxItem
+            {
+                Content = lang.NativeName,
+                Tag = lang.Code,
+            });
+        }
     }
 
     private static void SelectComboByTag(ComboBox combo, string tag, bool forceRefreshDisplay = false)
