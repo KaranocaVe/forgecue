@@ -1,4 +1,4 @@
-//! Canonical GNOME 48 `adw::PreferencesDialog` (`640×648`, `search-enabled = true`) with 4 short tabs:
+//! Canonical GNOME 48 `adw::PreferencesDialog` (`640×690`, `search-enabled = true`) with 4 short tabs:
 //! 1. `General` (GNOME Settings 48 3-Card Visual Style Picker, Inbox, Desktop Notifications,
 //!    Synchronization)
 //! 2. `Filters` (Visibility, Include/Exclude search tokens in Libadwaita 1.7 `adw::WrapBox`)
@@ -33,7 +33,7 @@ struct BuiltPages {
     _accounts_rebuilder: Rc<dyn Fn()>,
 }
 
-/// Construct a canonical `640×648` `adw::PreferencesDialog` ready to present on the main window.
+/// Construct a canonical `640×690` `adw::PreferencesDialog` ready to present on the main window.
 pub fn build_preferences_dialog(
     controller: AppController,
     on_open_add_account: Rc<dyn Fn()>,
@@ -41,7 +41,7 @@ pub fn build_preferences_dialog(
     let dialog = adw::PreferencesDialog::builder()
         .title(tr("Preferences", "偏好设置"))
         .content_width(640)
-        .content_height(648)
+        .content_height(690)
         .search_enabled(true)
         .build();
 
@@ -117,6 +117,16 @@ pub fn build_preferences_dialog(
 
     rebuild_fn();
     dialog
+}
+
+/// Push an account's detail subpage onto a presented `adw::PreferencesDialog` (used by `--screenshot-demo`).
+pub fn push_account_detail_for_demo(
+    dialog: &adw::PreferencesDialog,
+    controller: AppController,
+    account: &Account,
+) {
+    let subpage = build_account_detail_subpage(account, controller, dialog.clone(), Rc::new(|| {}));
+    dialog.push_subpage(&subpage);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -515,6 +525,7 @@ fn build_style_selector_row(
     active_variant: StyleVariant,
 ) -> adw::PreferencesRow {
     let row = adw::PreferencesRow::builder()
+        .title(tr("Color Scheme", "配色方案"))
         .activatable(false)
         .selectable(false)
         .focusable(false)
@@ -1013,6 +1024,9 @@ fn build_token_group(
     validation_lbl.add_css_class("caption");
     validation_lbl.add_css_class("fc-icon-error");
     validation_lbl.set_xalign(0.0);
+    validation_lbl.set_wrap(true);
+    validation_lbl.set_margin_start(4);
+    validation_lbl.set_margin_top(4);
     validation_lbl.set_visible(false);
 
     // Libadwaita 1.7 AdwWrapBox for natural inline-flowing token chips
@@ -1040,7 +1054,7 @@ fn build_token_group(
 
             for tok in list {
                 let canonical = tok.canonical();
-                let chip = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+                let chip = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
                 chip.add_css_class("fc-filter-chip");
                 chip.add_css_class(if is_include {
                     "fc-filter-chip-accent"
@@ -1048,10 +1062,26 @@ fn build_token_group(
                     "fc-filter-chip-warning"
                 });
                 chip.set_valign(gtk4::Align::Center);
-                chip.append(&gtk4::Label::new(Some(&canonical)));
 
+                let dot = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+                dot.add_css_class("fc-filter-dot");
+                dot.add_css_class(if is_include {
+                    "fc-filter-dot-accent"
+                } else {
+                    "fc-filter-dot-warning"
+                });
+                dot.set_valign(gtk4::Align::Center);
+                chip.append(&dot);
+
+                let tok_lbl = gtk4::Label::new(Some(&canonical));
+                tok_lbl.set_valign(gtk4::Align::Center);
+                chip.append(&tok_lbl);
+
+                let rm_icon = gtk4::Image::from_icon_name("fc-close-symbolic");
+                rm_icon.set_pixel_size(12);
+                rm_icon.add_css_class("dimmed");
                 let rm_btn = gtk4::Button::builder()
-                    .icon_name("fc-ci-fail-symbolic")
+                    .child(&rm_icon)
                     .tooltip_text(tr("Remove token", "移除词条"))
                     .valign(gtk4::Align::Center)
                     .build();
@@ -1233,7 +1263,7 @@ fn build_accounts_page(
                     let subtitle = format!(
                         "{} · {}",
                         account.display_hostname(),
-                        account.method.compact_label()
+                        i18n::auth_method_label(account.method)
                     );
                     let row = adw::ActionRow::builder()
                         .title(account.display_handle())
@@ -1424,6 +1454,10 @@ fn build_account_detail_subpage(
         .model(&urgency_opts)
         .selected(urgency_to_index(policy.borrow().min_notify_urgency))
         .build();
+    os_switch
+        .bind_property("active", &urgency_row, "sensitive")
+        .sync_create()
+        .build();
 
     let policy_controls = DeliveryPolicyControls {
         policy: Rc::clone(&policy),
@@ -1528,7 +1562,7 @@ fn build_account_detail_subpage(
 
     let platform_row = adw::ActionRow::builder()
         .title(tr("Platform", "平台"))
-        .subtitle(account.platform.display_name())
+        .subtitle(i18n::platform_label(&account.platform))
         .subtitle_selectable(true)
         .use_markup(false)
         .build();
@@ -1537,7 +1571,7 @@ fn build_account_detail_subpage(
 
     let method_row = adw::ActionRow::builder()
         .title(tr("Authentication Method", "认证方式"))
-        .subtitle(account.method.compact_label())
+        .subtitle(i18n::auth_method_label(account.method))
         .subtitle_selectable(true)
         .use_markup(false)
         .build();
@@ -1613,7 +1647,7 @@ fn build_account_detail_subpage(
                 .use_markup(false)
                 .build();
             cmd_row.add_css_class("property");
-            cmd_row.add_css_class("monospace");
+            cmd_row.add_css_class("fc-mono-value");
             let copy_btn = gtk4::Button::builder()
                 .icon_name("fc-copy-symbolic")
                 .tooltip_text(tr("Copy Command", "复制命令"))
@@ -1733,17 +1767,14 @@ fn build_account_detail_subpage(
         let dlg = dialog;
         let on_changed = on_accounts_changed;
         remove_row.connect_activated(move |_| {
-            let confirm = adw::AlertDialog::new(
-                Some(tr("Remove Account?", "确认移除账户？")),
-                Some(&format!(
-                    "{} {}",
-                    tr(
-                        "Stored credentials and cached notifications will be removed for",
-                        "将清除以下账户的凭证和本地通知缓存："
-                    ),
-                    handle
-                )),
-            );
+            let body = match i18n::current_language() {
+                Language::ZhHans => format!("将清除以下账户的凭证和本地通知缓存：{handle}。"),
+                _ => format!(
+                    "Stored credentials and cached notifications will be removed for {handle}."
+                ),
+            };
+            let confirm =
+                adw::AlertDialog::new(Some(tr("Remove Account?", "确认移除账户？")), Some(&body));
             confirm.add_responses(&[
                 ("cancel", tr("Cancel", "取消")),
                 ("remove", tr("Remove Account", "移除账户")),
@@ -1866,7 +1897,7 @@ fn build_advanced_page(
         .use_markup(false)
         .build();
     path_row.add_css_class("property");
-    path_row.add_css_class("monospace");
+    path_row.add_css_class("fc-mono-value");
     let copy_path_btn = gtk4::Button::builder()
         .icon_name("fc-copy-symbolic")
         .tooltip_text(tr("Copy Path", "复制路径"))
@@ -2077,24 +2108,51 @@ fn build_advanced_page(
         .use_markup(false)
         .build();
     let l2_btn = gtk4::Button::builder()
-        .label(tr("Reset File", "重置文件"))
+        .label(tr("Reset File…", "重置文件…"))
         .valign(gtk4::Align::Center)
         .build();
     {
         let ctrl = controller.clone();
         let dlg = dialog.clone();
         let rebuild = on_rebuild;
-        l2_btn.connect_clicked(move |_| match ctrl.engine().config().reset_file() {
-            Ok(cfg) => {
-                apply_config_side_effects(&ctrl, &cfg);
-                ctrl.notify_listeners();
-                rebuild();
-                dlg.add_toast(plain_toast(tr(
-                    "Configuration file reset",
-                    "配置文件已重置",
-                )));
-            }
-            Err(e) => dlg.add_toast(plain_toast(e.message())),
+        l2_btn.connect_clicked(move |_| {
+            let alert = adw::AlertDialog::new(
+                Some(tr(
+                    "Reset Filters & Configuration?",
+                    "确认重置筛选器与配置文件？",
+                )),
+                Some(tr(
+                    "This will reset config.json, including your filter tokens, theme, and language preferences. Connected accounts will be kept.",
+                    "此操作将重置 config.json（包含筛选词条、外观与语言偏好），但会保留已连接账户。",
+                )),
+            );
+            alert.add_responses(&[
+                ("cancel", tr("Cancel", "取消")),
+                ("reset", tr("Reset File", "重置文件")),
+            ]);
+            alert.set_response_appearance("reset", adw::ResponseAppearance::Destructive);
+            alert.set_default_response(Some("cancel"));
+            alert.set_close_response("cancel");
+
+            let c2 = ctrl.clone();
+            let d2 = dlg.clone();
+            let rebuild2 = Rc::clone(&rebuild);
+            alert.choose(Some(&dlg), gio::Cancellable::NONE, move |resp| {
+                if resp == "reset" {
+                    match c2.engine().config().reset_file() {
+                        Ok(cfg) => {
+                            apply_config_side_effects(&c2, &cfg);
+                            c2.notify_listeners();
+                            rebuild2();
+                            d2.add_toast(plain_toast(tr(
+                                "Configuration file reset",
+                                "配置文件已重置",
+                            )));
+                        }
+                        Err(e) => d2.add_toast(plain_toast(e.message())),
+                    }
+                }
+            });
         });
     }
     reset_l2.add_suffix(&l2_btn);

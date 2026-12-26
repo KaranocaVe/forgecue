@@ -2,11 +2,11 @@
 
 use std::cell::Cell;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use forgecue::{
-    CheckStatus, DoneSemantics, GroupBy, InboxCategory, Language, NotificationReason,
-    OpenPreference, ReadStateOwnership, ReviewDecision, ReviewState, SortOrder, SourceCategory,
-    SubjectState, SubjectType, Theme, Urgency,
+    AuthMethod, CheckStatus, DoneSemantics, ForgeKind, GroupBy, InboxCategory, Language,
+    NotificationReason, OpenPreference, PlatformKind, ReadStateOwnership, ReviewDecision,
+    ReviewState, SortOrder, SourceCategory, SubjectState, SubjectType, Theme, Urgency,
 };
 
 thread_local! {
@@ -269,7 +269,106 @@ pub fn check_status_label(status: CheckStatus) -> &'static str {
     }
 }
 
-/// Compact human-friendly relative timestamp (e.g., `2m`, `3h`, `2d`, `Dec 24`).
+/// Localized label for an `AuthMethod`.
+pub fn auth_method_label(method: AuthMethod) -> &'static str {
+    match method {
+        AuthMethod::OAuthDeviceFlow => tr("OAuth", "OAuth 授权"),
+        AuthMethod::CustomOAuthApp => tr("Custom OAuth", "自定义 OAuth"),
+        AuthMethod::GitHubCli => tr("gh CLI", "gh CLI"),
+        AuthMethod::PersonalAccessToken => tr("Token", "访问令牌"),
+        AuthMethod::None => tr("Public", "公开"),
+        _ => tr("Token", "访问令牌"),
+    }
+}
+
+/// Localized display label for a `ForgeKind`, translating generic descriptors while preserving
+/// brand names.
+pub fn forge_label<'a>(forge: &'a ForgeKind) -> &'a str {
+    match forge {
+        ForgeKind::Feed => tr("Atom / RSS Feed", "Atom / RSS 订阅源"),
+        _ => forge.display_name(),
+    }
+}
+
+/// Localized display label for a `PlatformKind`, translating generic deployment descriptors.
+pub fn platform_label<'a>(platform: &'a PlatformKind) -> &'a str {
+    match platform {
+        PlatformKind::GitHubEnterpriseCloudDataResidency => tr(
+            "GitHub Enterprise Cloud with Data Residency",
+            "GitHub 企业云（数据驻留）",
+        ),
+        PlatformKind::GitHubEnterpriseServer => {
+            tr("GitHub Enterprise Server", "GitHub Enterprise 自托管")
+        }
+        PlatformKind::GitLabSelfManaged => tr("GitLab Self-Managed", "GitLab 自托管"),
+        PlatformKind::GiteeEnterprise => tr("Gitee Enterprise", "Gitee 企业版"),
+        PlatformKind::Gerrit => tr("Gerrit Code Review", "Gerrit 代码评审"),
+        PlatformKind::SentrySelfHosted => tr("Sentry Self-Hosted", "Sentry 自托管"),
+        PlatformKind::NtfySelfHosted => tr("ntfy Self-Hosted", "ntfy 自托管"),
+        PlatformKind::Feed => tr("Atom / RSS Feed", "Atom / RSS 订阅源"),
+        _ => platform.display_name(),
+    }
+}
+
+/// Localize non-repository group header titles (`Date`, `Urgency`, `SourceCategory`) according to
+/// the active language.
+pub fn group_header_title(
+    group_by: GroupBy,
+    key: &str,
+    raw_title: &str,
+    source_category: Option<SourceCategory>,
+    now: DateTime<Utc>,
+) -> String {
+    match group_by {
+        GroupBy::Date => format_date_group_title(raw_title, now),
+        GroupBy::Urgency => match key {
+            "urgency:urgent" => urgency_label(Urgency::Urgent).to_string(),
+            "urgency:high" => urgency_label(Urgency::High).to_string(),
+            "urgency:normal" => urgency_label(Urgency::Normal).to_string(),
+            "urgency:low" => urgency_label(Urgency::Low).to_string(),
+            _ => raw_title.to_string(),
+        },
+        GroupBy::SourceCategory => {
+            if let Some(cat) = source_category {
+                source_category_label(cat).to_string()
+            } else {
+                raw_title.to_string()
+            }
+        }
+        _ => raw_title.to_string(),
+    }
+}
+
+fn format_date_group_title(raw_day: &str, now: DateTime<Utc>) -> String {
+    let Ok(date) = NaiveDate::parse_from_str(raw_day.trim(), "%Y-%m-%d") else {
+        return raw_day.to_string();
+    };
+    let today = now.date_naive();
+    if date == today {
+        return tr("Today", "今天").to_string();
+    }
+    if today.pred_opt() == Some(date) {
+        return tr("Yesterday", "昨天").to_string();
+    }
+    match current_language() {
+        Language::ZhHans => {
+            if date.year() == today.year() {
+                format!("{}月{}日", date.month(), date.day())
+            } else {
+                format!("{}年{}月{}日", date.year(), date.month(), date.day())
+            }
+        }
+        _ => {
+            if date.year() == today.year() {
+                date.format("%b %d").to_string()
+            } else {
+                date.format("%b %d, %Y").to_string()
+            }
+        }
+    }
+}
+
+/// Human-friendly relative timestamp for detail headers (e.g., `2m`, `3h`, `2d`, `12分钟前`, `12月24日`).
 pub fn format_relative_time(ts: DateTime<Utc>, now: DateTime<Utc>) -> String {
     let secs = (now - ts).num_seconds();
     if secs < 60 {
@@ -296,17 +395,62 @@ pub fn format_relative_time(ts: DateTime<Utc>, now: DateTime<Utc>) -> String {
             _ => format!("{days}d"),
         };
     }
-    ts.format("%b %d").to_string()
+    format_month_day(ts)
+}
+
+/// Compact relative timestamp for narrow inbox rows (e.g., `14分`, `12时`, `2天`, `刚刚` in `zh-Hans`).
+pub fn format_compact_relative_time(ts: DateTime<Utc>, now: DateTime<Utc>) -> String {
+    let secs = (now - ts).num_seconds();
+    if secs < 60 {
+        return tr("just now", "刚刚").to_string();
+    }
+    let mins = secs / 60;
+    if mins < 60 {
+        return match current_language() {
+            Language::ZhHans => format!("{mins}分"),
+            _ => format!("{mins}m"),
+        };
+    }
+    let hours = mins / 60;
+    if hours < 24 {
+        return match current_language() {
+            Language::ZhHans => format!("{hours}时"),
+            _ => format!("{hours}h"),
+        };
+    }
+    let days = hours / 24;
+    if days < 14 {
+        return match current_language() {
+            Language::ZhHans => format!("{days}天"),
+            _ => format!("{days}d"),
+        };
+    }
+    format_month_day(ts)
+}
+
+fn format_month_day(ts: DateTime<Utc>) -> String {
+    match current_language() {
+        Language::ZhHans => format!("{}月{}日", ts.month(), ts.day()),
+        _ => ts.format("%b %d").to_string(),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Duration;
+    use chrono::{Duration, TimeZone};
 
     #[test]
     fn language_switch_and_relative_time_formatting() {
-        let now = Utc::now();
+        let now = Utc
+            .with_ymd_and_hms(2026, 6, 20, 12, 0, 0)
+            .single()
+            .expect("valid timestamp");
+        let older = Utc
+            .with_ymd_and_hms(2026, 5, 4, 8, 0, 0)
+            .single()
+            .expect("valid older timestamp");
+
         set_language(Some(Language::En));
         assert_eq!(smart_view_label(InboxCategory::Reviews), "Reviews");
         assert_eq!(
@@ -314,6 +458,12 @@ mod tests {
             "12m"
         );
         assert_eq!(format_relative_time(now - Duration::hours(3), now), "3h");
+        assert_eq!(format_relative_time(older, now), "May 04");
+        assert_eq!(
+            format_compact_relative_time(now - Duration::minutes(14), now),
+            "14m"
+        );
+        assert_eq!(format_compact_relative_time(older, now), "May 04");
 
         set_language(Some(Language::ZhHans));
         assert_eq!(smart_view_label(InboxCategory::Reviews), "评审");
@@ -321,8 +471,87 @@ mod tests {
             format_relative_time(now - Duration::minutes(12), now),
             "12分钟前"
         );
+        assert_eq!(
+            format_relative_time(now - Duration::hours(3), now),
+            "3小时前"
+        );
+        assert_eq!(format_relative_time(now - Duration::days(2), now), "2天前");
+        assert_eq!(format_relative_time(older, now), "5月4日");
+
+        assert_eq!(
+            format_compact_relative_time(now - Duration::seconds(10), now),
+            "刚刚"
+        );
+        assert_eq!(
+            format_compact_relative_time(now - Duration::minutes(14), now),
+            "14分"
+        );
+        assert_eq!(
+            format_compact_relative_time(now - Duration::hours(12), now),
+            "12时"
+        );
+        assert_eq!(
+            format_compact_relative_time(now - Duration::days(2), now),
+            "2天"
+        );
+        assert_eq!(format_compact_relative_time(older, now), "5月4日");
 
         set_language(Some(Language::En));
+    }
+
+    #[test]
+    fn group_headers_and_descriptors_localize_cleanly() {
+        let now = Utc
+            .with_ymd_and_hms(2026, 6, 20, 12, 0, 0)
+            .single()
+            .expect("valid timestamp");
+
+        set_language(Some(Language::ZhHans));
+        assert_eq!(
+            group_header_title(GroupBy::Date, "date:2026-06-20", "2026-06-20", None, now),
+            "今天"
+        );
+        assert_eq!(
+            group_header_title(GroupBy::Date, "date:2026-06-19", "2026-06-19", None, now),
+            "昨天"
+        );
+        assert_eq!(
+            group_header_title(GroupBy::Date, "date:2026-05-04", "2026-05-04", None, now),
+            "5月4日"
+        );
+        assert_eq!(
+            group_header_title(GroupBy::Urgency, "urgency:urgent", "Urgent", None, now),
+            "紧急"
+        );
+        assert_eq!(
+            group_header_title(
+                GroupBy::SourceCategory,
+                "category:git_forge",
+                "Git Forges",
+                Some(SourceCategory::GitForge),
+                now
+            ),
+            "代码托管平台"
+        );
+        assert_eq!(
+            auth_method_label(AuthMethod::PersonalAccessToken),
+            "访问令牌"
+        );
+        assert_eq!(auth_method_label(AuthMethod::None), "公开");
+        assert_eq!(forge_label(&ForgeKind::Feed), "Atom / RSS 订阅源");
+        assert_eq!(
+            platform_label(&PlatformKind::SentrySelfHosted),
+            "Sentry 自托管"
+        );
+        assert_eq!(platform_label(&PlatformKind::Feed), "Atom / RSS 订阅源");
+
+        set_language(Some(Language::En));
+        assert_eq!(
+            group_header_title(GroupBy::Date, "date:2026-06-20", "2026-06-20", None, now),
+            "Today"
+        );
+        assert_eq!(auth_method_label(AuthMethod::PersonalAccessToken), "Token");
+        assert_eq!(forge_label(&ForgeKind::Feed), "Atom / RSS Feed");
     }
 
     #[test]

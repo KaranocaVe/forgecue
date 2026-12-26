@@ -38,14 +38,21 @@ button.fc-sidebar-add-btn {
 }
 
 .fc-sidebar-child-row {
-    padding: 4px 4px 4px 26px;
+    padding: 4px 4px 4px 38px;
 }
 
-button.fc-sidebar-expander {
+button.fc-sidebar-expander,
+button.flat.image-button.fc-sidebar-expander {
     min-width: 14px;
     min-height: 16px;
     padding: 0;
+    margin: 0;
     border-radius: 4px;
+}
+
+.fc-sidebar-expander-spacer {
+    min-width: 14px;
+    min-height: 16px;
 }
 
 .fc-sidebar-count {
@@ -99,7 +106,7 @@ listview.fc-inbox-list > row:selected:hover {
 
 /* Quiet editorial group header (no heavy dividers, hover-only quick check) */
 .fc-group-header {
-    padding: 14px 8px 4px 8px;
+    padding: 14px 8px 6px 8px;
 }
 
 .fc-group-header-first {
@@ -218,6 +225,20 @@ listview.fc-inbox-list > row:focus-within .fc-notif-row.fc-row-has-quick-action 
     line-height: 1.46;
 }
 
+/* Crisp 28x28 circular badge for non-human actors (provider fallbacks & bots) */
+.fc-actor-badge {
+    min-width: 28px;
+    min-height: 28px;
+    border-radius: 9999px;
+    color: var(--window-fg-color);
+    background-color: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+/* Target monospace strictly to property subtitles, keeping row titles in UI sans-serif */
+.fc-mono-value .subtitle {
+    font-family: monospace;
+}
+
 /* Matching-height HIG .pill + .circular primary actions in detail hero (exact 36px) */
 button.pill.fc-detail-pill {
     padding: 0 20px;
@@ -331,21 +352,36 @@ button.fc-style-preview-btn:checked {
 }
 
 .fc-filter-chip {
-    padding: 2px 4px 2px 10px;
+    padding: 3px 4px 3px 10px;
     border-radius: 9999px;
     font-size: 0.84em;
     font-weight: 500;
+    color: var(--window-fg-color);
     background-color: color-mix(in srgb, currentColor 8%, transparent);
 }
 
 .fc-filter-chip-accent {
-    background-color: color-mix(in srgb, var(--accent-bg-color) 14%, transparent);
-    color: var(--accent-color);
+    background-color: color-mix(in srgb, var(--accent-bg-color) 12%, transparent);
+    color: var(--window-fg-color);
 }
 
 .fc-filter-chip-warning {
-    background-color: color-mix(in srgb, var(--warning-bg-color) 18%, transparent);
-    color: var(--warning-color);
+    background-color: color-mix(in srgb, var(--warning-bg-color) 14%, transparent);
+    color: var(--window-fg-color);
+}
+
+.fc-filter-dot {
+    min-width: 6px;
+    min-height: 6px;
+    border-radius: 9999px;
+}
+
+.fc-filter-dot-accent {
+    background-color: var(--accent-bg-color);
+}
+
+.fc-filter-dot-warning {
+    background-color: var(--warning-bg-color);
 }
 
 button.fc-chip-remove-btn {
@@ -381,6 +417,7 @@ button.fc-chip-remove-btn {
 /* High contrast safeguard (toggled via AdwStyleManager::is_high_contrast) */
 .fc-high-contrast listview.fc-inbox-list > row:selected,
 .fc-high-contrast listview.fc-inbox-list > row.activatable:hover,
+.fc-high-contrast .fc-actor-badge,
 .fc-high-contrast .fc-label-chip,
 .fc-high-contrast .fc-reaction-chip,
 .fc-high-contrast .fc-filter-chip {

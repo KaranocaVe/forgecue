@@ -11,7 +11,7 @@ use gtk4::prelude::*;
 use libadwaita as adw;
 use tracing::{debug, info, warn};
 
-use crate::i18n::tr;
+use crate::i18n::{self, tr};
 use crate::runtime;
 
 /// Monitor `gio::NetworkMonitor` reachability changes and forward them into `Engine`.
@@ -116,7 +116,7 @@ pub fn send_desktop_notifications(app: &adw::Application, items: &[Notification]
         let title = format!(
             "{} · {}",
             item.repository.full_name,
-            item.forge.display_name()
+            i18n::forge_label(&item.forge)
         );
         let notif = gio::Notification::new(&title);
         notif.set_body(Some(&item.subject.title));
