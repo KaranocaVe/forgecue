@@ -1,4 +1,4 @@
-%{!?version:%define version 0.6.0}
+%{!?version:%define version 0.6.1}
 %{!?release_num:%define release_num 1}
 %global debug_package %{nil}
 %global _build_id_links none
@@ -57,5 +57,8 @@ fi
 %{_datadir}/fish/vendor_completions.d/forgecue.fish
 
 %changelog
+* Sat Dec 26 2026 ForgeCue Contributors <forgecue-packages@users.noreply.github.com> - 0.6.1-1
+- Release 0.6.1 (macOS UI polish, distribution cleanup, refreshed showcase docs)
+
 * Sat Dec 26 2026 ForgeCue Contributors <forgecue-packages@users.noreply.github.com> - 0.6.0-1
 - Initial Fedora 44 RPM packaging for forgecue-cli

@@ -292,7 +292,7 @@
   <data name="Settings_Sec_About" xml:space="preserve"><value>About</value></data>
   <data name="Settings_About_Header" xml:space="preserve"><value>ForgeCue for Windows 11</value></data>
   <data name="Settings_About_Desc" xml:space="preserve"><value>Unified developer notification inbox powered by shared Rust Core.</value></data>
-  <data name="Settings_About_Version" xml:space="preserve"><value>Version 0.6.0</value></data>
+  <data name="Settings_About_Version" xml:space="preserve"><value>Version 0.6.1</value></data>
   <data name="Settings_About_CoreHeader" xml:space="preserve"><value>Rust Core C-ABI contract</value></data>
   <data name="Settings_About_CoreDesc" xml:space="preserve"><value>All sync, capability enforcement, and query semantics execute inside forgecue_cabi.dll.</value></data>
   <data name="Settings_Sec_WinNotif" xml:space="preserve"><value>Windows notifications &amp; system tray</value></data>

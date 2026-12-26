@@ -784,7 +784,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "forgecue"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "async-trait",
  "chrono",
@@ -801,7 +801,7 @@ dependencies = [
 
 [[package]]
 name = "forgecue-adapters"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "async-trait",
  "base64",
@@ -821,7 +821,7 @@ dependencies = [
 
 [[package]]
 name = "forgecue-core"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "chrono",
  "forgecue-adapters",
@@ -840,7 +840,7 @@ dependencies = [
 
 [[package]]
 name = "forgecue-gnome"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "async-channel",
  "chrono",
@@ -860,7 +860,7 @@ dependencies = [
 
 [[package]]
 name = "forgecue-models"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "chrono",
  "schemars",
@@ -873,7 +873,7 @@ dependencies = [
 
 [[package]]
 name = "forgecue-platform"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "async-trait",
  "chrono",

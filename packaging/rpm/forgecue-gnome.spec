@@ -1,4 +1,4 @@
-%{!?version:%define version 0.6.0}
+%{!?version:%define version 0.6.1}
 %{!?release_num:%define release_num 1}
 %global debug_package %{nil}
 %global _build_id_links none
@@ -50,5 +50,8 @@ install -Dm644 share/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg \
 %{_datadir}/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg
 
 %changelog
+* Sat Dec 26 2026 ForgeCue Contributors <forgecue-packages@users.noreply.github.com> - 0.6.1-1
+- Release 0.6.1 (2x HiDPI demo captures, distribution cleanup, updated metainfo)
+
 * Sat Dec 26 2026 ForgeCue Contributors <forgecue-packages@users.noreply.github.com> - 0.6.0-1
 - Initial Fedora 44 RPM packaging for forgecue-gnome

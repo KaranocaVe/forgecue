@@ -4,7 +4,18 @@ All notable changes to **ForgeCue** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While in `0.x`, breaking changes to the Rust SDK or FFI/C ABI contracts are documented explicitly before `1.0.0`.
 
-## [Unreleased]
+## [0.6.1] — 2026-12-26
+
+UI polish for macOS, streamlined distribution channels, and refreshed product documentation & showcase visuals. The FFI & C99 ABI contract version remains `0.6.0`.
+
+### Fixed
+
+- **macOS Native UI Polish (`apps/macos/`)**:
+  - Fixed Menu Bar popover scroll content bleeding behind the bottom footer controls (`MenuBarInboxView`).
+  - Replaced disconnected flat category blocks and triple-nested selected-row borders with a unified segmented capsule track and calm tint selection (`ForgeCueSurfaceTheme`, `MenuBarNotificationCardRow`), removed duplicate stacked account/repo disclosure chevrons, and aligned metadata separators.
+  - Replaced noisy multi-color sidebar circle blocks in `Sources & Projects` and `Accounts` with aligned native SF Symbols and tail truncation (`MainInboxView`), refined row urgency pills and metadata separators (`MailNotificationRowView`), and redesigned `NotificationDetailView` into a unified left-aligned editorial reading header without duplicate review banners.
+  - Refined Settings → Accounts sidebar (`AccountsSettingsView`) with native `.sidebar` styling, high-contrast selection icons/stars, smooth circular avatar badge framing, and non-clipped default height.
+- **KDE Demo Display Polish (`apps/linux-kde/`)**: Stripped loopback host prefixes from display-only sidebar container labels and non-repository group headers.
 
 ### Removed
 
@@ -12,7 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
-- Updated README and GitHub Pages distribution hub (`packaging/repos/index.html.tmpl`) to document direct repository-based installation for Arch Linux (`makepkg`) and Flatpak (`flatpak-builder`) without requiring external AUR/Flathub listings.
+- Rewrote `README.md` and `README.zh-CN.md` as product-focused introductions backed by 10 studio-composed Light/Dark adaptive showcase visuals (`assets/showcase-*.png`), updated GitHub Pages (`packaging/repos/index.html.tmpl`) for repo-direct Arch (`makepkg`) and Flatpak (`flatpak-builder`) installs, and refreshed multi-platform 2× HiDPI showcase demo datasets.
 
 ## [0.6.0] — 2026-12-26
 

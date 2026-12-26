@@ -241,7 +241,7 @@ public sealed class UpdateService : IDisposable
             return $"{asmVer.Major}.{asmVer.Minor}.{build}";
         }
 
-        return "0.6.0";
+        return "0.6.1";
     }
 
     public string GetInstallChannelDisplayName()
