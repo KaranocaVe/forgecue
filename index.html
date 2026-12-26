@@ -116,7 +116,7 @@
       <h1>ForgeCue Official Package Repositories</h1>
       <div class="meta">
         <span class="badge">v0.6.0</span>
-        <span>Updated: 2026-12-26 11:26 UTC</span>
+        <span>Updated: 2026-12-26 11:53 UTC</span>
         <span><a href="https://github.com/KaranocaVe/forgecue">GitHub Repository</a></span>
         <span><a href="https://github.com/KaranocaVe/forgecue/releases/tag/v0.6.0">Release Notes &amp; Checksums</a></span>
       </div>
@@ -157,15 +157,26 @@ sudo apt install forgecue-cli    # or forgecue-gnome / forgecue-kde</code></pre>
 sudo dnf install forgecue-cli    # or forgecue-gnome / forgecue-kde</code></pre>
     </div>
 
-    <h2>Arch Linux (AUR)</h2>
+    <h2>Arch Linux (PKGBUILD from Repository)</h2>
     <div class="card">
-      <pre><code>paru -S forgecue-cli-bin         # or forgecue-gnome-bin / forgecue-kde-bin</code></pre>
+      <p style="margin: 0;">
+        Build and install directly from the ForgeCue repository using <code>makepkg</code>:
+      </p>
+      <pre><code>git clone https://github.com/KaranocaVe/forgecue.git &amp;&amp; cd forgecue
+curl -fsSL https://github.com/KaranocaVe/forgecue/releases/download/v0.6.0/SHA256SUMS.txt -o SHA256SUMS.txt
+./scripts/generate-aur.sh --version 0.6.0 --checksums SHA256SUMS.txt --output dist-aur
+cd dist-aur/forgecue-cli-bin &amp;&amp; makepkg -si   # or forgecue-gnome-bin / forgecue-kde-bin</code></pre>
     </div>
 
-    <h2>Flatpak / Flathub</h2>
+    <h2>Flatpak (from Repository Manifests)</h2>
     <div class="card">
-      <pre><code>flatpak install flathub io.github.karanocave.ForgeCue.Gnome
-flatpak install flathub io.github.karanocave.ForgeCue.Kde</code></pre>
+      <p style="margin: 0;">
+        Build and install directly from the in-tree Flatpak manifests:
+      </p>
+      <pre><code>git clone https://github.com/KaranocaVe/forgecue.git &amp;&amp; cd forgecue
+./scripts/generate-flatpak-sources.sh
+flatpak-builder --user --install --force-clean build-flatpak-gnome \
+  packaging/flatpak/io.github.karanocave.ForgeCue.Gnome.yml   # or .Kde.yml</code></pre>
     </div>
 
     <h2>Nix Flakes</h2>
