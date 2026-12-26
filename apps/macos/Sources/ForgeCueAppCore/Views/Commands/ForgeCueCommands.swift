@@ -25,6 +25,14 @@ public struct ForgeCueCommands: Commands {
     public var body: some Commands {
         let lang = store.effectiveLanguage
 
+        // Application menu (ForgeCue > Check for Updates…)
+        CommandGroup(after: .appInfo) {
+            Button(L10n.t("menu.check_for_updates", language: lang)) {
+                store.updater.checkForUpdates()
+            }
+            .disabled(!store.updater.canCheckForUpdates)
+        }
+
         // File menu additions
         CommandGroup(replacing: .newItem) {
             Button(L10n.t("action.open_window", language: lang)) {

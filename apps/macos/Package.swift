@@ -19,12 +19,14 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../../bindings/swift"),
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.1"),
     ],
     targets: [
         .target(
             name: "ForgeCueAppCore",
             dependencies: [
                 .product(name: "ForgeCueFFI", package: "swift"),
+                .product(name: "Sparkle", package: "Sparkle"),
             ],
             path: "Sources/ForgeCueAppCore",
             resources: [

@@ -5,12 +5,16 @@ import Foundation
 
 public extension AppStore {
     func updateConfig(_ mutate: (inout AppConfigModel) -> Void) {
+        let previousAutomaticUpdates = self.config.platform.automaticUpdates
         var next = self.config
         mutate(&next)
         guard next != self.config else { return }
         do {
             let saved = try engine.updateConfigJson(jsonStr: next.encodePretty())
             self.config = AppConfigModel.decode(from: saved)
+            if self.config.platform.automaticUpdates != previousAutomaticUpdates {
+                updater.applyAutomaticUpdatesPolicy(self.config.platform.automaticUpdates)
+            }
             notificationsDelivery.refreshCategories(language: effectiveLanguage)
             syncGlobalShortcutIfChanged()
             refreshSnapshotFromCore()

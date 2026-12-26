@@ -118,6 +118,9 @@ public final class AppStore {
     public var onOpenMainWindow: (() -> Void)?
     public var onOpenSettings: ((SettingsPane?) -> Void)?
 
+    // Software updater (Sparkle 2; safely inert outside Sparkle-configured .app bundles)
+    public let updater = SparkleUpdaterController()
+
     // Internal collaborators accessed by AppStore extensions
     let engine: FfiEngine
     let notificationsDelivery = NativeNotificationDelivery()
@@ -437,6 +440,9 @@ public final class AppStore {
         )
 
         syncGlobalShortcutIfChanged()
+        updater.start { [weak self] in
+            self?.config.platform.showUpdateNotifications ?? true
+        }
         refreshSnapshotFromCore()
     }
 

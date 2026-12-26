@@ -42,14 +42,33 @@ public struct AdvancedSettingsPane: View {
                 LabeledContent(L10n.t("settings.update_channel", language: lang)) {
                     switch updateAvailability {
                     case .sparkleConfigured(let feed):
-                        Text(feed)
-                            .font(.callout.monospaced())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(L10n.t("settings.update_channel.sparkle_adhoc", language: lang))
+                                .foregroundStyle(.secondary)
+                            Text(feed)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.tertiary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .textSelection(.enabled)
+                        }
                     case .unsignedLocalBuild:
                         Text(L10n.t("settings.update_channel.local", language: lang))
                             .foregroundStyle(.secondary)
                     }
+                }
+
+                HStack(spacing: 8) {
+                    if store.updater.hasPendingScheduledUpdate {
+                        Label(L10n.t("settings.update_available_badge", language: lang), systemImage: "arrow.down.circle.fill")
+                            .font(.callout)
+                            .foregroundStyle(Color.accentColor)
+                    }
+                    Spacer()
+                    Button(L10n.t("settings.check_for_updates", language: lang)) {
+                        store.updater.checkForUpdates()
+                    }
+                    .disabled(!store.updater.canCheckForUpdates)
                 }
             }
 
@@ -102,7 +121,7 @@ public struct AdvancedSettingsPane: View {
         }
         .formStyle(.grouped)
         .frame(width: 560)
-        .frame(minHeight: 380, idealHeight: 420)
+        .frame(minHeight: 420, idealHeight: 460)
         .alert(L10n.t("alert.full_reset.title", language: lang), isPresented: $confirmFullReset) {
             Button(L10n.t("action.cancel", language: lang), role: .cancel) {}
             Button(L10n.t("alert.full_reset.confirm", language: lang), role: .destructive) {
