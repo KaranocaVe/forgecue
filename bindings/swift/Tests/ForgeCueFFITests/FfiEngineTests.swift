@@ -246,4 +246,17 @@ struct FfiEngineTests {
         #expect(snap.accounts.isEmpty)
         try await engine.shutdown()
     }
+
+    @Test("Supported language metadata and locale resolution match Rust Core")
+    func supportedLanguagesAndResolution() {
+        let langs = supportedLanguages()
+        #expect(langs.count == 12)
+        #expect(langs.first?.code == "en")
+        #expect(langs.contains { $0.code == "zh-Hant" && $0.nativeName == "繁體中文" })
+        #expect(langs.contains { $0.code == "ja" && $0.nativeName == "日本語" })
+        #expect(langs.contains { $0.code == "pl" && $0.nativeName == "Polski" })
+        #expect(resolveLanguage(preference: nil, systemLocales: ["zh-TW", "en-US"]) == "zh-Hant")
+        #expect(resolveLanguage(preference: "pt-PT", systemLocales: ["en-US"]) == "pt-BR")
+        #expect(resolveLanguage(preference: "system", systemLocales: ["de_DE@euro"]) == "de")
+    }
 }

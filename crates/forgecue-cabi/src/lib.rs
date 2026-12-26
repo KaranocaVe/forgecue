@@ -103,6 +103,42 @@ pub unsafe extern "C" fn forgecue_json_result_free(result: ForgeCueJsonResult) {
     });
 }
 
+/* ---- Localization Metadata & Locale Resolution ---- */
+
+#[unsafe(no_mangle)]
+pub extern "C" fn forgecue_supported_languages() -> ForgeCueJsonResult {
+    guard_json(|| {
+        let langs = forgecue::Language::descriptors();
+        ForgeCueJsonResult::from_result(Ok(langs))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn forgecue_resolve_language(
+    preference: *const c_char,
+    system_locales_json: *const c_char,
+) -> ForgeCueJsonResult {
+    guard_json(|| {
+        let res = (|| -> Result<String, CabiError> {
+            // SAFETY: Valid C string or NULL per header contract.
+            let pref = unsafe { read_optional_str(preference, "preference") }?;
+            // SAFETY: Valid C string or NULL per header contract.
+            let locales_raw =
+                unsafe { read_optional_str(system_locales_json, "system_locales_json") }?;
+            let locales: Vec<String> = match locales_raw.map(str::trim) {
+                None | Some("") => Vec::new(),
+                Some(raw) => serde_json::from_str(raw).map_err(|err| {
+                    CabiError::invalid_input(format!("invalid system_locales_json: {err}"))
+                })?,
+            };
+            Ok(forgecue::Language::resolve_tag(pref, &locales)
+                .code()
+                .to_string())
+        })();
+        ForgeCueJsonResult::from_result(res)
+    })
+}
+
 /* ---- Cancellation Tokens ---- */
 
 #[unsafe(no_mangle)]
@@ -1472,6 +1508,44 @@ mod tests {
         // SAFETY: Releases both strings allocated by Rust.
         unsafe { forgecue_json_result_free(res) };
         (ok, data, err)
+    }
+
+    #[test]
+    fn cabi_supported_languages_and_locale_resolution() {
+        let (ok, data, err) = take_json_result(forgecue_supported_languages());
+        assert!(ok, "err={err:?}");
+        let langs: Vec<serde_json::Value> =
+            serde_json::from_str(&data.expect("langs")).expect("json");
+        assert_eq!(langs.len(), 12);
+        assert_eq!(langs[0]["code"], "en");
+        assert_eq!(langs[1]["code"], "zh-Hans");
+        assert_eq!(langs[2]["code"], "zh-Hant");
+        assert_eq!(langs[2]["posixLocale"], "zh_TW");
+        assert_eq!(langs[2]["windowsTag"], "zh-Hant");
+
+        let locales = CString::new(r#"["sv-SE","zh_HK.UTF-8","en-US"]"#).expect("cstr");
+        // SAFETY: Valid C strings / NULL.
+        let (ok, data, err) =
+            take_json_result(unsafe { forgecue_resolve_language(ptr::null(), locales.as_ptr()) });
+        assert!(ok, "err={err:?}");
+        let code: String = serde_json::from_str(&data.expect("code")).expect("json");
+        assert_eq!(code, "zh-Hant");
+
+        let pref = CString::new("pl-PL").expect("cstr");
+        // SAFETY: Valid C strings / NULL.
+        let (ok, data, err) =
+            take_json_result(unsafe { forgecue_resolve_language(pref.as_ptr(), locales.as_ptr()) });
+        assert!(ok, "err={err:?}");
+        let code: String = serde_json::from_str(&data.expect("code")).expect("json");
+        assert_eq!(code, "pl");
+
+        let bad_locales = CString::new("not-json").expect("cstr");
+        // SAFETY: Valid C strings / NULL.
+        let (ok, _, err) = take_json_result(unsafe {
+            forgecue_resolve_language(ptr::null(), bad_locales.as_ptr())
+        });
+        assert!(!ok);
+        assert!(err.expect("err").contains("invalid_input"));
     }
 
     #[test]

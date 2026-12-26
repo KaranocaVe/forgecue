@@ -16,6 +16,9 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "schema")]
 use serde_json::Value;
 
+use std::fmt;
+use std::str::FromStr;
+
 use crate::error::{CoreError, ErrorKind};
 use crate::filter::PortableFilters;
 use crate::query::GroupBy;
@@ -32,7 +35,7 @@ pub const DEFAULT_FETCH_INTERVAL_MS: u64 = 60_000;
 pub const MAX_FETCH_INTERVAL_MS: u64 = 3_600_000;
 pub const FETCH_INTERVAL_STEP_MS: u64 = 60_000;
 
-/// Supported UI localization languages.
+/// Supported UI localization languages (12 LTR languages shared across all native frontends).
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
@@ -41,10 +44,180 @@ pub enum Language {
     En,
     #[serde(rename = "zh-Hans")]
     ZhHans,
+    #[serde(rename = "zh-Hant")]
+    ZhHant,
+    #[serde(rename = "ja")]
+    Ja,
+    #[serde(rename = "ko")]
+    Ko,
+    #[serde(rename = "de")]
+    De,
+    #[serde(rename = "fr")]
+    Fr,
+    #[serde(rename = "es")]
+    Es,
+    #[serde(rename = "pt-BR")]
+    PtBr,
+    #[serde(rename = "ru")]
+    Ru,
+    #[serde(rename = "it")]
+    It,
+    #[serde(rename = "pl")]
+    Pl,
+}
+
+/// Canonical metadata for a supported UI localization language.
+///
+/// Frontends use this metadata to populate language pickers and map canonical BCP-47 tags to
+/// native platform resource identifiers (Apple `.xcstrings`, Windows MRT Core `.resw`, GNU/KDE
+/// gettext `.po`/`.mo`) without duplicating language lists or locale matching rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LanguageDescriptor {
+    /// Canonical BCP-47 tag stored in `config.json` (e.g. `"en"`, `"zh-Hans"`, `"pt-BR"`).
+    pub code: &'static str,
+    /// Autonym displayed in settings pickers (e.g. `"日本語"`, `"Deutsch"`).
+    pub native_name: &'static str,
+    /// English display name for diagnostics and accessibility.
+    pub english_name: &'static str,
+    /// POSIX / GNU gettext / KDE `KI18n` locale code (e.g. `"zh_CN"`, `"zh_TW"`, `"pt_BR"`).
+    pub posix_locale: &'static str,
+    /// Windows MRT Core BCP-47 resource folder qualifier (e.g. `"en-US"`, `"zh-Hans"`, `"ja-JP"`).
+    pub windows_tag: &'static str,
+    /// Whether the script is right-to-left (all 12 currently supported languages are LTR).
+    pub is_rtl: bool,
 }
 
 impl Language {
-    /// Resolve language preference against system locale tags (exact Gitify matching rules).
+    /// All supported UI languages in canonical display order.
+    pub const ALL: &'static [Self] = &[
+        Self::En,
+        Self::ZhHans,
+        Self::ZhHant,
+        Self::Ja,
+        Self::Ko,
+        Self::De,
+        Self::Fr,
+        Self::Es,
+        Self::PtBr,
+        Self::Ru,
+        Self::It,
+        Self::Pl,
+    ];
+
+    /// Canonical BCP-47 tag serialized in `config.json`.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::ZhHans => "zh-Hans",
+            Self::ZhHant => "zh-Hant",
+            Self::Ja => "ja",
+            Self::Ko => "ko",
+            Self::De => "de",
+            Self::Fr => "fr",
+            Self::Es => "es",
+            Self::PtBr => "pt-BR",
+            Self::Ru => "ru",
+            Self::It => "it",
+            Self::Pl => "pl",
+        }
+    }
+
+    /// Native autonym for UI language selectors.
+    pub const fn native_name(self) -> &'static str {
+        match self {
+            Self::En => "English",
+            Self::ZhHans => "简体中文",
+            Self::ZhHant => "繁體中文",
+            Self::Ja => "日本語",
+            Self::Ko => "한국어",
+            Self::De => "Deutsch",
+            Self::Fr => "Français",
+            Self::Es => "Español",
+            Self::PtBr => "Português (Brasil)",
+            Self::Ru => "Русский",
+            Self::It => "Italiano",
+            Self::Pl => "Polski",
+        }
+    }
+
+    /// English name of this language.
+    pub const fn english_name(self) -> &'static str {
+        match self {
+            Self::En => "English",
+            Self::ZhHans => "Chinese (Simplified)",
+            Self::ZhHant => "Chinese (Traditional)",
+            Self::Ja => "Japanese",
+            Self::Ko => "Korean",
+            Self::De => "German",
+            Self::Fr => "French",
+            Self::Es => "Spanish",
+            Self::PtBr => "Portuguese (Brazil)",
+            Self::Ru => "Russian",
+            Self::It => "Italian",
+            Self::Pl => "Polish",
+        }
+    }
+
+    /// POSIX / GNU gettext / KDE `KI18n` locale identifier.
+    pub const fn posix_locale(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::ZhHans => "zh_CN",
+            Self::ZhHant => "zh_TW",
+            Self::Ja => "ja",
+            Self::Ko => "ko",
+            Self::De => "de",
+            Self::Fr => "fr",
+            Self::Es => "es",
+            Self::PtBr => "pt_BR",
+            Self::Ru => "ru",
+            Self::It => "it",
+            Self::Pl => "pl",
+        }
+    }
+
+    /// Windows MRT Core BCP-47 qualifier tag (`Strings/<windows_tag>/Resources.resw`).
+    pub const fn windows_tag(self) -> &'static str {
+        match self {
+            Self::En => "en-US",
+            Self::ZhHans => "zh-Hans",
+            Self::ZhHant => "zh-Hant",
+            Self::Ja => "ja-JP",
+            Self::Ko => "ko-KR",
+            Self::De => "de-DE",
+            Self::Fr => "fr-FR",
+            Self::Es => "es-ES",
+            Self::PtBr => "pt-BR",
+            Self::Ru => "ru-RU",
+            Self::It => "it-IT",
+            Self::Pl => "pl-PL",
+        }
+    }
+
+    /// Returns `true` if this language uses a right-to-left script.
+    pub const fn is_rtl(self) -> bool {
+        false
+    }
+
+    /// Full metadata descriptor for this language.
+    pub const fn descriptor(self) -> LanguageDescriptor {
+        LanguageDescriptor {
+            code: self.code(),
+            native_name: self.native_name(),
+            english_name: self.english_name(),
+            posix_locale: self.posix_locale(),
+            windows_tag: self.windows_tag(),
+            is_rtl: self.is_rtl(),
+        }
+    }
+
+    /// Metadata descriptors for every supported language in canonical order.
+    pub fn descriptors() -> Vec<LanguageDescriptor> {
+        Self::ALL.iter().copied().map(Self::descriptor).collect()
+    }
+
+    /// Resolve an explicit language preference against ordered OS system locale tags.
     pub fn resolve(preference: Option<Self>, system_locales: &[String]) -> Self {
         if let Some(pref) = preference {
             return pref;
@@ -57,32 +230,79 @@ impl Language {
         Self::En
     }
 
+    /// Resolve a raw string language preference (`None`, `""`, `"system"`, or a BCP-47/POSIX tag)
+    /// against ordered OS system locale tags.
+    pub fn resolve_tag(preference: Option<&str>, system_locales: &[String]) -> Self {
+        if let Some(raw) = preference {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("system") {
+                return Self::match_locale_tag(trimmed).unwrap_or(Self::En);
+            }
+        }
+        Self::resolve(None, system_locales)
+    }
+
+    /// Match a single BCP-47 or POSIX locale tag (e.g. `"zh_TW.UTF-8"`, `"pt-BR"`, `"de_DE@euro"`)
+    /// to a supported [`Language`].
     pub fn match_locale_tag(raw: &str) -> Option<Self> {
-        let normalized = raw.trim().replace('_', "-");
-        let parts: Vec<&str> = normalized.split('-').collect();
+        let mut normalized = raw.trim();
+        if normalized.is_empty() {
+            return None;
+        }
+        if let Some(idx) = normalized.find('.') {
+            normalized = &normalized[..idx];
+        }
+        if let Some(idx) = normalized.find('@') {
+            normalized = &normalized[..idx];
+        }
+        let normalized = normalized.replace('_', "-");
+        let parts: Vec<&str> = normalized.split('-').filter(|s| !s.is_empty()).collect();
         let lang = parts.first()?.to_ascii_lowercase();
         match lang.as_str() {
             "en" => Some(Self::En),
             "zh" => {
-                // Check explicit script first (Hans vs Hant)
+                // Explicit script takes precedence over region (Hans vs Hant).
                 for p in parts.iter().skip(1) {
                     if p.eq_ignore_ascii_case("hans") {
                         return Some(Self::ZhHans);
                     }
                     if p.eq_ignore_ascii_case("hant") {
-                        return None;
+                        return Some(Self::ZhHant);
                     }
                 }
-                // Without explicit script: TW, HK, MO fall back to English (traditional)
+                // Without explicit script: TW, HK, MO map to Traditional Chinese.
                 for p in parts.iter().skip(1) {
                     if matches!(p.to_ascii_uppercase().as_str(), "TW" | "HK" | "MO") {
-                        return None;
+                        return Some(Self::ZhHant);
                     }
                 }
                 Some(Self::ZhHans)
             }
+            "ja" => Some(Self::Ja),
+            "ko" => Some(Self::Ko),
+            "de" => Some(Self::De),
+            "fr" => Some(Self::Fr),
+            "es" => Some(Self::Es),
+            "pt" => Some(Self::PtBr),
+            "ru" => Some(Self::Ru),
+            "it" => Some(Self::It),
+            "pl" => Some(Self::Pl),
             _ => None,
         }
+    }
+}
+
+impl fmt::Display for Language {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.code())
+    }
+}
+
+impl FromStr for Language {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::match_locale_tag(s).ok_or_else(|| format!("unsupported language tag '{s}'"))
     }
 }
 
@@ -426,19 +646,78 @@ mod tests {
     use super::*;
 
     #[test]
-    fn locale_resolution_matches_upstream_rules() {
+    fn locale_resolution_covers_all_supported_languages() {
+        assert_eq!(Language::ALL.len(), 12);
+        assert_eq!(Language::descriptors().len(), 12);
         assert_eq!(Language::match_locale_tag("en-US"), Some(Language::En));
-        assert_eq!(Language::match_locale_tag("zh_CN"), Some(Language::ZhHans));
+        assert_eq!(
+            Language::match_locale_tag("zh_CN.UTF-8"),
+            Some(Language::ZhHans)
+        );
         assert_eq!(
             Language::match_locale_tag("zh-Hans-US"),
             Some(Language::ZhHans)
         );
-        assert_eq!(Language::match_locale_tag("zh-TW"), None);
-        assert_eq!(Language::match_locale_tag("zh-Hant"), None);
+        assert_eq!(Language::match_locale_tag("zh-SG"), Some(Language::ZhHans));
+        assert_eq!(Language::match_locale_tag("zh-TW"), Some(Language::ZhHant));
+        assert_eq!(
+            Language::match_locale_tag("zh_HK.UTF-8"),
+            Some(Language::ZhHant)
+        );
+        assert_eq!(Language::match_locale_tag("zh-MO"), Some(Language::ZhHant));
+        assert_eq!(
+            Language::match_locale_tag("zh-Hant"),
+            Some(Language::ZhHant)
+        );
+        assert_eq!(
+            Language::match_locale_tag("zh-Hant-CN"),
+            Some(Language::ZhHant)
+        );
+        assert_eq!(Language::match_locale_tag("ja-JP"), Some(Language::Ja));
+        assert_eq!(
+            Language::match_locale_tag("ko_KR.UTF-8"),
+            Some(Language::Ko)
+        );
+        assert_eq!(Language::match_locale_tag("de_DE@euro"), Some(Language::De));
+        assert_eq!(Language::match_locale_tag("fr-CA"), Some(Language::Fr));
+        assert_eq!(Language::match_locale_tag("es-419"), Some(Language::Es));
+        assert_eq!(Language::match_locale_tag("pt-BR"), Some(Language::PtBr));
+        assert_eq!(Language::match_locale_tag("pt-PT"), Some(Language::PtBr));
+        assert_eq!(Language::match_locale_tag("ru-RU"), Some(Language::Ru));
+        assert_eq!(Language::match_locale_tag("it-IT"), Some(Language::It));
+        assert_eq!(Language::match_locale_tag("pl-PL"), Some(Language::Pl));
+        assert_eq!(Language::match_locale_tag("sv-SE"), None);
         assert_eq!(
             Language::resolve(None, &["zh-TW".to_string(), "en-GB".to_string()]),
+            Language::ZhHant
+        );
+        assert_eq!(
+            Language::resolve(None, &["sv-SE".to_string(), "ja-JP".to_string()]),
+            Language::Ja
+        );
+        assert_eq!(
+            Language::resolve_tag(Some("system"), &["pl_PL.UTF-8".to_string()]),
+            Language::Pl
+        );
+        assert_eq!(
+            Language::resolve_tag(Some("de"), &["ja-JP".to_string()]),
+            Language::De
+        );
+        assert_eq!(
+            Language::resolve_tag(Some("unknown"), &["ja-JP".to_string()]),
             Language::En
         );
+
+        // Every Language variant must round-trip cleanly via serde JSON & code()
+        for &lang in Language::ALL {
+            let json = serde_json::to_string(&lang).expect("serialize");
+            assert_eq!(json, format!("\"{}\"", lang.code()));
+            let back: Language = serde_json::from_str(&json).expect("deserialize");
+            assert_eq!(back, lang);
+            assert_eq!(Language::match_locale_tag(lang.code()), Some(lang));
+            assert_eq!(Language::match_locale_tag(lang.posix_locale()), Some(lang));
+            assert_eq!(Language::match_locale_tag(lang.windows_tag()), Some(lang));
+        }
     }
 
     #[test]

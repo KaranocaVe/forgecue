@@ -21,9 +21,9 @@ pub use types::{
     FfiAccount, FfiAccountNotifications, FfiAccountWebUrls, FfiActionFailure, FfiBulkActionReport,
     FfiCapabilities, FfiConfigStatus, FfiContainerSummary, FfiDeviceFlowPollResult,
     FfiDeviceFlowSession, FfiEngineConfig, FfiFacetCounts, FfiFacetEntry, FfiGhCliAccount,
-    FfiIssueField, FfiLabel, FfiNotification, FfiNotificationGroup, FfiProviderDescriptor,
-    FfiQueryParams, FfiReaction, FfiRepositoryGroup, FfiReviewer, FfiScopeStatus, FfiStateSnapshot,
-    FfiSyncProgress,
+    FfiIssueField, FfiLabel, FfiLanguageDescriptor, FfiNotification, FfiNotificationGroup,
+    FfiProviderDescriptor, FfiQueryParams, FfiReaction, FfiRepositoryGroup, FfiReviewer,
+    FfiScopeStatus, FfiStateSnapshot, FfiSyncProgress,
 };
 
 uniffi::setup_scaffolding!();
@@ -32,6 +32,24 @@ uniffi::setup_scaffolding!();
 #[uniffi::export]
 pub fn ffi_contract_version() -> String {
     "0.6.0".to_string()
+}
+
+/// Canonical list of all UI localization languages supported across ForgeCue frontends.
+#[uniffi::export]
+pub fn supported_languages() -> Vec<FfiLanguageDescriptor> {
+    forgecue::Language::descriptors()
+        .into_iter()
+        .map(FfiLanguageDescriptor::from)
+        .collect()
+}
+
+/// Resolve an optional UI language preference against ordered OS locale tags.
+#[uniffi::export]
+#[allow(clippy::needless_pass_by_value)]
+pub fn resolve_language(preference: Option<String>, system_locales: Vec<String>) -> String {
+    forgecue::Language::resolve_tag(preference.as_deref(), &system_locales)
+        .code()
+        .to_string()
 }
 
 #[cfg(test)]
@@ -138,6 +156,35 @@ mod tests {
 
         engine.shutdown().await.expect("shutdown");
         assert!(!engine.is_running());
+    }
+
+    #[test]
+    fn ffi_language_metadata_and_locale_resolution() {
+        let langs = supported_languages();
+        assert_eq!(langs.len(), 12);
+        assert_eq!(langs[0].code, "en");
+        assert!(
+            langs
+                .iter()
+                .any(|l| l.code == "zh-Hant" && l.native_name == "繁體中文")
+        );
+        assert!(
+            langs
+                .iter()
+                .any(|l| l.code == "ja" && l.native_name == "日本語")
+        );
+        assert_eq!(
+            resolve_language(None, vec!["zh-TW".to_string(), "en-US".to_string()]),
+            "zh-Hant"
+        );
+        assert_eq!(
+            resolve_language(Some("pt-PT".to_string()), vec!["en-US".to_string()]),
+            "pt-BR"
+        );
+        assert_eq!(
+            resolve_language(Some("system".to_string()), vec!["ru_RU.UTF-8".to_string()]),
+            "ru"
+        );
     }
 
     #[tokio::test]

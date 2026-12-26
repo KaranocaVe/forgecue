@@ -6,13 +6,37 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use forgecue::{
     Account, AccountNotifications, ActionFailure, ActionReport, CheckStatus, ConfigStatus,
     ContainerSummary, DeviceFlowSession, EngineStateSnapshot, FilterFacetCounts, ForgeCapabilities,
-    InboxStatus, IssueStatusKind, Notification, NotificationActionKind, NotificationGroup,
-    OAuthScopeStatus, ProviderDescriptor, ReactionContent, RepositoryGroup, ReviewDecision,
-    ReviewRequestType, ReviewState, SubjectState, SyncProgress, UserType,
+    InboxStatus, IssueStatusKind, LanguageDescriptor, Notification, NotificationActionKind,
+    NotificationGroup, OAuthScopeStatus, ProviderDescriptor, ReactionContent, RepositoryGroup,
+    ReviewDecision, ReviewRequestType, ReviewState, SubjectState, SyncProgress, UserType,
     redact_hostname_for_display,
 };
 
 use crate::error::FfiErrorInfo;
+
+/// Metadata describing a supported UI localization language.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiLanguageDescriptor {
+    pub code: String,
+    pub native_name: String,
+    pub english_name: String,
+    pub posix_locale: String,
+    pub windows_tag: String,
+    pub is_rtl: bool,
+}
+
+impl From<LanguageDescriptor> for FfiLanguageDescriptor {
+    fn from(d: LanguageDescriptor) -> Self {
+        Self {
+            code: d.code.to_string(),
+            native_name: d.native_name.to_string(),
+            english_name: d.english_name.to_string(),
+            posix_locale: d.posix_locale.to_string(),
+            windows_tag: d.windows_tag.to_string(),
+            is_rtl: d.is_rtl,
+        }
+    }
+}
 
 /// Startup configuration passed from native frontends into [`crate::FfiEngine::new`].
 #[derive(Debug, Clone, uniffi::Record)]

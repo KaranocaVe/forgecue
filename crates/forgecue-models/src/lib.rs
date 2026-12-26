@@ -18,9 +18,9 @@ pub use account::{
 };
 pub use config::{
     AutomaticUpdates, CONFIG_SCHEMA_VERSION, CrossPlatformSettings, DEFAULT_FETCH_INTERVAL_MS,
-    DesignLanguage, FETCH_INTERVAL_STEP_MS, ForgeCueConfig, Language, MAX_CONFIG_FILE_BYTES,
-    MAX_FETCH_INTERVAL_MS, MIN_FETCH_INTERVAL_MS, OpenPreference, PlatformSettings, Theme,
-    TrayIconAppearance, UiPreferences,
+    DesignLanguage, FETCH_INTERVAL_STEP_MS, ForgeCueConfig, Language, LanguageDescriptor,
+    MAX_CONFIG_FILE_BYTES, MAX_FETCH_INTERVAL_MS, MIN_FETCH_INTERVAL_MS, OpenPreference,
+    PlatformSettings, Theme, TrayIconAppearance, UiPreferences,
 };
 pub use error::{ActionFailure, CoreError, ErrorInfo, ErrorKind, NotificationActionKind};
 pub use events::{
