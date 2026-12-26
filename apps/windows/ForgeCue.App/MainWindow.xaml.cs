@@ -4,6 +4,7 @@ using ForgeCue.App.ViewModels;
 using ForgeCue.App.Views;
 using ForgeCue.Core;
 using Microsoft.UI;
+using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -25,12 +26,25 @@ public sealed partial class MainWindow : Window
     private SettingsPage? _settingsPage;
     private bool _updatingNav;
     private bool _sourcesExpansionInitialized;
+    private bool _isDarkDimmed;
+    private bool _suppressThemeRefresh;
     private bool _isClosed;
     private DateTimeOffset _lastFocusNotifyUtc = DateTimeOffset.MinValue;
+
+    private static readonly (string Key, Color Color)[] DarkDimmedSurfaceOverrides =
+    [
+        ("CardBackgroundFillColorDefaultBrush", Color.FromArgb(255, 0x2D, 0x33, 0x3B)),
+        ("CardBackgroundFillColorSecondaryBrush", Color.FromArgb(255, 0x26, 0x2C, 0x34)),
+        ("CardStrokeColorDefaultBrush", Color.FromArgb(255, 0x44, 0x4C, 0x56)),
+        ("LayerFillColorDefaultBrush", Color.FromArgb(0xD8, 0x22, 0x27, 0x2E)),
+        ("DividerStrokeColorDefaultBrush", Color.FromArgb(255, 0x37, 0x3E, 0x47)),
+        ("SolidBackgroundFillColorSecondaryBrush", Color.FromArgb(255, 0x2D, 0x33, 0x3B)),
+    ];
 
     public UIElement CaptureRoot => ShellRootGrid;
     public ElementTheme CurrentEffectiveTheme => ShellRootGrid.ActualTheme;
     public ElementTheme CurrentRequestedTheme => ShellRootGrid.RequestedTheme;
+    public bool IsDarkDimmed => _isDarkDimmed;
 
     public event Action<ElementTheme>? EffectiveThemeChanged;
 
@@ -82,18 +96,46 @@ public sealed partial class MainWindow : Window
             (int)Math.Round(heightDips * scale)));
     }
 
-    public void ApplyTheme(ElementTheme theme)
+    public void ApplyTheme(ElementTheme theme, bool isDarkDimmed = false)
     {
         if (_isClosed) return;
 
-        ShellRootGrid.RequestedTheme = theme;
-        AppTitleBar.RequestedTheme = theme;
-        NavView.RequestedTheme = theme;
-        ContentFrame.RequestedTheme = theme;
-        if (ContentFrame.Content is FrameworkElement page)
+        bool targetDimmed = isDarkDimmed && theme == ElementTheme.Dark;
+        bool dimmedChanged = targetDimmed != _isDarkDimmed;
+        _isDarkDimmed = targetDimmed;
+
+        MicaKind desiredKind = _isDarkDimmed ? MicaKind.BaseAlt : MicaKind.Base;
+        if (SystemBackdrop is not MicaBackdrop existingMica || existingMica.Kind != desiredKind)
         {
-            page.RequestedTheme = theme;
+            SystemBackdrop = new MicaBackdrop { Kind = desiredKind };
         }
+
+        ApplyDarkDimmedResourceOverrides(_isDarkDimmed);
+
+        // Force WinUI {ThemeResource} re-evaluation when toggling between DARK and DARK_DIMMED.
+        _suppressThemeRefresh = true;
+        try
+        {
+            if (dimmedChanged && theme == ElementTheme.Dark && ShellRootGrid.RequestedTheme == ElementTheme.Dark)
+            {
+                ShellRootGrid.RequestedTheme = ElementTheme.Light;
+            }
+
+            ShellRootGrid.RequestedTheme = theme;
+            AppTitleBar.RequestedTheme = theme;
+            NavView.RequestedTheme = theme;
+            ContentFrame.RequestedTheme = theme;
+            if (ContentFrame.Content is FrameworkElement page)
+            {
+                page.RequestedTheme = theme;
+            }
+        }
+        finally
+        {
+            _suppressThemeRefresh = false;
+        }
+
+        _inboxPage?.ApplyDarkDimmedSurface(_isDarkDimmed);
 
         bool isDark = theme == ElementTheme.Dark ||
             (theme == ElementTheme.Default && ShellRootGrid.ActualTheme == ElementTheme.Dark);
@@ -106,20 +148,41 @@ public sealed partial class MainWindow : Window
         RefreshActivePage();
     }
 
+    private void ApplyDarkDimmedResourceOverrides(bool enabled)
+    {
+        if (enabled)
+        {
+            ShellRootGrid.Background = new SolidColorBrush(Color.FromArgb(0x66, 0x22, 0x27, 0x2E));
+            foreach ((string key, Color color) in DarkDimmedSurfaceOverrides)
+            {
+                ShellRootGrid.Resources[key] = new SolidColorBrush(color);
+            }
+        }
+        else
+        {
+            ShellRootGrid.Background = new SolidColorBrush(Colors.Transparent);
+            foreach ((string key, _) in DarkDimmedSurfaceOverrides)
+            {
+                ShellRootGrid.Resources.Remove(key);
+            }
+        }
+    }
+
     public void ApplyConfigTheme(string? themeSlug)
     {
-        ElementTheme target = (themeSlug ?? "SYSTEM").ToUpperInvariant() switch
+        string normalized = (themeSlug ?? "SYSTEM").Trim().ToUpperInvariant();
+        ElementTheme target = normalized switch
         {
             "LIGHT" or "LIGHT_COLORBLIND" or "LIGHT_TRITANOPIA" => ElementTheme.Light,
             "DARK" or "DARK_COLORBLIND" or "DARK_TRITANOPIA" or "DARK_DIMMED" => ElementTheme.Dark,
             _ => ElementTheme.Default,
         };
-        ApplyTheme(target);
+        ApplyTheme(target, isDarkDimmed: normalized == "DARK_DIMMED");
     }
 
     private void ShellRootGrid_ActualThemeChanged(FrameworkElement sender, object args)
     {
-        if (_isClosed) return;
+        if (_isClosed || _suppressThemeRefresh) return;
 
         bool isDark = sender.ActualTheme == ElementTheme.Dark;
         _controller.SetEffectiveDarkTheme(isDark);
@@ -198,6 +261,7 @@ public sealed partial class MainWindow : Window
             if (_inboxPage is not null)
             {
                 _inboxPage.RequestedTheme = ShellRootGrid.RequestedTheme;
+                _inboxPage.ApplyDarkDimmedSurface(_isDarkDimmed);
                 _inboxPage.AddAccountRequested -= OnPageAddAccountRequested;
                 _inboxPage.AddAccountRequested += OnPageAddAccountRequested;
                 _inboxPage.OpenSettingsRequested -= OnInboxOpenSettingsRequested;
@@ -207,6 +271,7 @@ public sealed partial class MainWindow : Window
         else if (_inboxPage is not null)
         {
             _inboxPage.RequestedTheme = ShellRootGrid.RequestedTheme;
+            _inboxPage.ApplyDarkDimmedSurface(_isDarkDimmed);
             _inboxPage.RefreshView();
         }
 
@@ -227,6 +292,31 @@ public sealed partial class MainWindow : Window
     public void SelectInboxNotificationByIdentifier(string identifier)
     {
         _inboxPage?.SelectNotificationByIdentifier(identifier);
+    }
+
+    public void SetNavPaneOpen(bool isOpen)
+    {
+        NavView.IsPaneOpen = isOpen;
+    }
+
+    public void SetInboxNarrowDetailVisible(bool showDetail)
+    {
+        _inboxPage?.SetNarrowDetailVisible(showDetail);
+    }
+
+    public void OpenInboxFilterFlyout()
+    {
+        _inboxPage?.OpenFilterFlyout();
+    }
+
+    public void CloseInboxFilterFlyout()
+    {
+        _inboxPage?.CloseFilterFlyout();
+    }
+
+    public void ConfigureSettingsDemoExpansion(string tab)
+    {
+        _settingsPage?.ConfigureDemoExpansion(tab);
     }
 
     public void ShowSettings(string tab = "general")
@@ -484,9 +574,7 @@ public sealed partial class MainWindow : Window
                     };
                 }
 
-                string tooltipHandle = string.Equals(acct.Forge, "feed", StringComparison.OrdinalIgnoreCase)
-                    ? acct.Login
-                    : $"@{acct.Login}";
+                string tooltipHandle = NotificationItemViewModel.FormatAccountHandle(acct);
                 ToolTipService.SetToolTip(item, $"{providerName} · {tooltipHandle} ({cleanHost})");
                 AccountsGroupItem.MenuItems.Add(item);
             }
@@ -610,9 +698,10 @@ public sealed partial class MainWindow : Window
             var countBlock = new TextBlock
             {
                 Text = count > 999 ? "999+" : count.ToString(CultureInfo.InvariantCulture),
+                MinWidth = 16,
+                TextAlignment = TextAlignment.Center,
                 Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 4, 0),
             };
             Grid.SetColumn(countBlock, 1);
             grid.Children.Add(countBlock);

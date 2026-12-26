@@ -398,6 +398,21 @@ public sealed class AppStateController : IAsyncDisposable
         }
     }
 
+    public ContentDialog CreateGotifyDeleteConfirmDialog(XamlRoot xamlRoot, ElementTheme theme)
+    {
+        return new ContentDialog
+        {
+            XamlRoot = xamlRoot,
+            RequestedTheme = theme,
+            CornerRadius = new CornerRadius(8),
+            Title = Loc.Get("Confirm_DeleteGotifyTitle"),
+            Content = Loc.Get("Confirm_DeleteGotifyBody"),
+            PrimaryButtonText = Loc.Get("Action_DeleteMessage"),
+            CloseButtonText = Loc.Get("Action_Cancel"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+    }
+
     public async Task<bool> MarkAsDoneAsync(
         NotificationItemViewModel item,
         XamlRoot? xamlRoot,
@@ -415,17 +430,7 @@ public sealed class AppStateController : IAsyncDisposable
                 return false;
             }
 
-            var dialog = new ContentDialog
-            {
-                XamlRoot = xamlRoot,
-                RequestedTheme = theme,
-                Title = Loc.Get("Confirm_DeleteGotifyTitle"),
-                Content = Loc.Get("Confirm_DeleteGotifyBody"),
-                PrimaryButtonText = Loc.Get("Action_DeleteMessage"),
-                CloseButtonText = Loc.Get("Action_Cancel"),
-                DefaultButton = ContentDialogButton.Close,
-            };
-
+            ContentDialog dialog = CreateGotifyDeleteConfirmDialog(xamlRoot, theme);
             ContentDialogResult? result = await TryShowContentDialogAsync(dialog);
             if (result != ContentDialogResult.Primary)
             {

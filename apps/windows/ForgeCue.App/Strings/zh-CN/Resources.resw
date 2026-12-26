@@ -117,8 +117,11 @@
   <data name="Empty_AllCaughtUpSubtitle" xml:space="preserve"><value>当前筛选条件下没有通知。</value></data>
   <data name="Empty_FlyoutSubtitle" xml:space="preserve"><value>当前视图下暂无通知。</value></data>
   <data name="Empty_SelectNotification" xml:space="preserve"><value>选择一条通知以查看详情、CI 状态与可用操作。</value></data>
+  <data name="Empty_NoAccountsDetail" xml:space="preserve"><value>连接一个账号后即可开始同步通知、CI 检查与代码评审线程。</value></data>
   <data name="Confirm_DeleteGotifyTitle" xml:space="preserve"><value>从 Gotify 服务器永久删除此消息？</value></data>
   <data name="Confirm_DeleteGotifyBody" xml:space="preserve"><value>此操作将从远程 Gotify 服务器永久删除消息，且无法撤销。</value></data>
+  <data name="Confirm_RemoveAccountTitle" xml:space="preserve"><value>移除此账号？</value></data>
+  <data name="Confirm_RemoveAccountBody" xml:space="preserve"><value>确定从 ForgeCue 中移除 {0}（{1}）吗？该账号保存的凭据与本地已读状态将被删除。</value></data>
   <data name="Confirm_FullResetTitle" xml:space="preserve"><value>重置所有账号、缓存与设置？</value></data>
   <data name="Confirm_FullResetBody" xml:space="preserve"><value>所有已连接的账号、本地已读水位与配置项将被永久清除。</value></data>
   <data name="Group_Repository" xml:space="preserve"><value>仓库 / 容器</value></data>
@@ -282,7 +285,7 @@
   <data name="Settings_DelayState_Header" xml:space="preserve"><value>延迟移除已处理条目</value></data>
   <data name="Settings_DelayState_Desc" xml:space="preserve"><value>在下次同步周期前继续以已读态保留刚处理的通知。</value></data>
   <data name="Settings_WrapTitle_Header" xml:space="preserve"><value>长标题自动换行</value></data>
-  <data name="Settings_WrapTitle_Desc" xml:space="preserve"><value>多行完整显示通知标题，而非单行截断。</value></data>
+  <data name="Settings_WrapTitle_Desc" xml:space="preserve"><value>完整显示长通知标题，不限制为两行截断。</value></data>
   <data name="Settings_Sec_About" xml:space="preserve"><value>关于</value></data>
   <data name="Settings_About_Header" xml:space="preserve"><value>ForgeCue for Windows 11</value></data>
   <data name="Settings_About_Desc" xml:space="preserve"><value>由共享 Rust Core 驱动的统一开发者通知收件箱。</value></data>
@@ -303,7 +306,7 @@
   <data name="Settings_HotKey_Header" xml:space="preserve"><value>全局快捷键</value></data>
   <data name="Settings_HotKey_Desc" xml:space="preserve"><value>在任意 Windows 应用中一键呼出 ForgeCue 托盘浮窗。</value></data>
   <data name="Settings_HotKeyAccel_Header" xml:space="preserve"><value>快捷键组合</value></data>
-  <data name="Settings_HotKeyAccel_Desc" xml:space="preserve"><value>示例：CommandOrControl+Shift+G</value></data>
+  <data name="Settings_HotKeyAccel_Desc" xml:space="preserve"><value>示例：Ctrl+Shift+G</value></data>
   <data name="Settings_KeepOnBlur_Header" xml:space="preserve"><value>失去焦点时保持托盘浮窗打开</value></data>
   <data name="Settings_KeepOnBlur_Desc" xml:space="preserve"><value>点击浮窗外部区域时不自动隐藏。</value></data>
   <data name="Settings_Sec_Filters" xml:space="preserve"><value>可移植筛选规则</value></data>
@@ -320,10 +323,12 @@
   <data name="Settings_AddExclude_Placeholder" xml:space="preserve"><value>例如 author:dependabot[bot]</value></data>
   <data name="Settings_ActiveExclude_Header" xml:space="preserve"><value>已启用的排除令牌</value></data>
   <data name="Settings_TokensNone" xml:space="preserve"><value>尚未配置</value></data>
+  <data name="Settings_RemoveTokenTooltip" xml:space="preserve"><value>移除 {0}</value></data>
   <data name="Settings_Sec_Accounts" xml:space="preserve"><value>已连接的账号与订阅源</value></data>
   <data name="Settings_Accounts_Empty" xml:space="preserve"><value>尚未连接任何账号。</value></data>
   <data name="Settings_Accounts_Summary" xml:space="preserve"><value>已连接 {0} 个通知源，涵盖 {1} 种服务提供商。</value></data>
   <data name="Settings_Account_PrimaryTag" xml:space="preserve"><value> · 主要账号</value></data>
+  <data name="Settings_Account_MissingScopes" xml:space="preserve"><value>缺少权限：{0}</value></data>
   <data name="Settings_Account_IncludeBadge" xml:space="preserve"><value>计入未读角标数量</value></data>
   <data name="Settings_Account_ShowNotif" xml:space="preserve"><value>显示 Windows 通知</value></data>
   <data name="Settings_Account_MinUrgency" xml:space="preserve"><value>最低推送紧急程度</value></data>
@@ -351,7 +356,7 @@
   <data name="Settings_FullReset_Desc" xml:space="preserve"><value>永久清除所有账号、本地已读水位、缓存与配置。</value></data>
   <data name="Settings_Msg_MetaRefreshed" xml:space="preserve"><value>账号元数据已刷新。</value></data>
   <data name="Settings_Msg_HotKeyUpdated" xml:space="preserve"><value>全局快捷键已更新为 {0}。</value></data>
-  <data name="Settings_Msg_HotKeyInvalid" xml:space="preserve"><value>快捷键格式无效。示例：CommandOrControl+Shift+G</value></data>
+  <data name="Settings_Msg_HotKeyInvalid" xml:space="preserve"><value>快捷键格式无效。示例：Ctrl+Shift+G</value></data>
   <data name="Settings_Msg_HotKeyRegisterFailed" xml:space="preserve"><value>快捷键已保存，但 Windows 无法注册“{0}”（可能已被其他应用占用）。</value></data>
   <data name="Settings_Msg_StartupFailed" xml:space="preserve"><value>无法更新 Windows 登录时启动设置。</value></data>
   <data name="Settings_Msg_TokenAdded" xml:space="preserve"><value>已添加筛选令牌“{0}”。</value></data>
@@ -398,15 +403,15 @@
   <data name="Semantics_ArchiveInboxGitHubInfo" xml:space="preserve"><value>已读与完成状态直接与远程收件箱同步。建议授予权限：notifications, read:user, repo。</value></data>
   <data name="Semantics_ArchiveInboxInfo" xml:space="preserve"><value>已读与完成状态直接与远程收件箱同步。</value></data>
   <data name="Semantics_MarkReadOnlyInfo" xml:space="preserve"><value>支持与远程同步已读状态；此服务商不支持远程归档。</value></data>
-  <data name="ProviderSub_github" xml:space="preserve"><value>PR、议题、CI 与代码评审</value></data>
+  <data name="ProviderSub_github" xml:space="preserve"><value>PR、议题与评审</value></data>
   <data name="ProviderSub_gitlab" xml:space="preserve"><value>合并请求与待办事项</value></data>
   <data name="ProviderSub_gitea" xml:space="preserve"><value>自托管 Git 与 Forgejo</value></data>
   <data name="ProviderSub_bitbucket" xml:space="preserve"><value>云端 PR 与提及通知</value></data>
-  <data name="ProviderSub_bitbucket_dc" xml:space="preserve"><value>企业版服务器 PR 收件箱</value></data>
+  <data name="ProviderSub_bitbucket_dc" xml:space="preserve"><value>企业版 PR 收件箱</value></data>
   <data name="ProviderSub_gitee" xml:space="preserve"><value>码云代码托管通知</value></data>
   <data name="ProviderSub_gitcode" xml:space="preserve"><value>GitCode PR 与议题</value></data>
   <data name="ProviderSub_huggingface" xml:space="preserve"><value>Hub PR 与社区讨论</value></data>
-  <data name="ProviderSub_gerrit" xml:space="preserve"><value>Attention Set 代码评审</value></data>
+  <data name="ProviderSub_gerrit" xml:space="preserve"><value>代码评审与关注队列</value></data>
   <data name="ProviderSub_linear" xml:space="preserve"><value>迭代、议题与提及</value></data>
   <data name="ProviderSub_discourse" xml:space="preserve"><value>社区主题与回复</value></data>
   <data name="ProviderSub_sentry" xml:space="preserve"><value>异常告警与远程解决</value></data>

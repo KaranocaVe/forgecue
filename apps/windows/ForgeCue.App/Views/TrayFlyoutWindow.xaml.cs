@@ -23,14 +23,15 @@ namespace ForgeCue.App.Views;
 public sealed partial class TrayFlyoutWindow : Window
 {
     private const int FlyoutWidthDips = 384;
-    private const int FlyoutHeightDips = 560;
-    private const int VisibleCardCap = 4;
+    private const int FlyoutHeightDips = 568;
+    private const int VisibleCardCap = 3;
 
     private readonly AppStateController _controller;
     private readonly TrayIconService? _trayService;
     private string _activeTab = "unread";
     private bool _isDarkTheme;
     private bool _isClosed;
+    private int _activeModalDialogCount;
     public bool SuppressAutoHide { get; set; }
 
     public event Action? OpenMainWindowRequested;
@@ -45,6 +46,7 @@ public sealed partial class TrayFlyoutWindow : Window
         ConfigureWindowChrome();
 
         _controller.StateChanged += RefreshItems;
+        _controller.SyncProgressUpdated += OnSyncProgressUpdated;
         FlyoutRootGrid.ActualThemeChanged += FlyoutRootGrid_ActualThemeChanged;
         Activated += TrayFlyoutWindow_Activated;
         Closed += TrayFlyoutWindow_Closed;
@@ -348,12 +350,19 @@ public sealed partial class TrayFlyoutWindow : Window
         return false;
     }
 
+    private void OnSyncProgressUpdated(CabiSyncProgress progress)
+    {
+        if (_isClosed) return;
+        RefreshItems();
+    }
+
     private void TrayFlyoutWindow_Activated(object sender, WindowActivatedEventArgs args)
     {
         if (_isClosed) return;
 
         if (args.WindowActivationState == WindowActivationState.Deactivated &&
             !SuppressAutoHide &&
+            _activeModalDialogCount == 0 &&
             !_controller.Config.Platform.KeepWindowOnBlur)
         {
             AppWindow.Hide();
@@ -364,6 +373,7 @@ public sealed partial class TrayFlyoutWindow : Window
     {
         _isClosed = true;
         _controller.StateChanged -= RefreshItems;
+        _controller.SyncProgressUpdated -= OnSyncProgressUpdated;
         FlyoutRootGrid.ActualThemeChanged -= FlyoutRootGrid_ActualThemeChanged;
         Activated -= TrayFlyoutWindow_Activated;
     }
@@ -413,16 +423,23 @@ public sealed partial class TrayFlyoutWindow : Window
 
     private async void RowMarkDone_Click(object sender, RoutedEventArgs e)
     {
+        if (sender is not FrameworkElement { Tag: NotificationItemViewModel item })
+        {
+            return;
+        }
+
+        _activeModalDialogCount++;
         try
         {
-            if (sender is FrameworkElement { Tag: NotificationItemViewModel item })
-            {
-                await _controller.MarkAsDoneAsync(item, FlyoutRootGrid.XamlRoot, FlyoutRootGrid.RequestedTheme);
-            }
+            await _controller.MarkAsDoneAsync(item, FlyoutRootGrid.XamlRoot, FlyoutRootGrid.RequestedTheme);
         }
         catch (Exception ex)
         {
             _controller.ReportError(ex.Message);
+        }
+        finally
+        {
+            _activeModalDialogCount = Math.Max(0, _activeModalDialogCount - 1);
         }
     }
 

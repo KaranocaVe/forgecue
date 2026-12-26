@@ -30,8 +30,44 @@ public sealed partial class AddAccountDialog : ContentDialog
             : controller.Client.ListProviders();
 
         InitializeComponent();
+        ActualThemeChanged += AddAccountDialog_ActualThemeChanged;
         ApplyLocalization();
         ShowStep1();
+    }
+
+    private bool ResolveIsDarkTheme()
+    {
+        if (ActualTheme == ElementTheme.Dark) return true;
+        if (ActualTheme == ElementTheme.Light) return false;
+        return _controller.IsDarkTheme;
+    }
+
+    private void AddAccountDialog_ActualThemeChanged(FrameworkElement sender, object args)
+    {
+        if (!_isOnStep2)
+        {
+            BuildProviderGrid(ProviderSearchBox.Text);
+        }
+        else if (_selectedProvider is not null)
+        {
+            UpdateStep2ProviderVisual(_selectedProvider);
+        }
+    }
+
+    private void SetDialogInfoBar(bool isOpen, InfoBarSeverity severity = InfoBarSeverity.Error, string message = "")
+    {
+        if (isOpen)
+        {
+            DialogInfoBar.Severity = severity;
+            DialogInfoBar.Message = message;
+            DialogInfoBar.Visibility = Visibility.Visible;
+            DialogInfoBar.IsOpen = true;
+        }
+        else
+        {
+            DialogInfoBar.IsOpen = false;
+            DialogInfoBar.Visibility = Visibility.Collapsed;
+        }
     }
 
     public void ApplyLocalization()
@@ -52,7 +88,7 @@ public sealed partial class AddAccountDialog : ContentDialog
         PublicInfoText.Text = loc.Get("AddAccount_PublicInfo");
 
         DeviceClientIdBox.Header = loc.Get("Field_DeviceClientId");
-        DeviceFullScopesCheck.Content = loc.Get("Field_DeviceFullScopes");
+        DeviceFullScopesText.Text = loc.Get("Field_DeviceFullScopes");
         StartDeviceFlowButton.Content = loc.Get("Action_StartDeviceFlow");
         CancelDeviceFlowButton.Content = loc.Get("Action_CancelFlow");
         DeviceEnterCodeLabel.Text = loc.Get("AddAccount_DeviceEnterCode");
@@ -67,7 +103,7 @@ public sealed partial class AddAccountDialog : ContentDialog
         ResetDeviceFlowUi();
         ClearDiscoveredGhAccounts();
         _isOnStep2 = false;
-        DialogInfoBar.IsOpen = false;
+        SetDialogInfoBar(false);
         Step1Panel.Visibility = Visibility.Visible;
         Step2ScrollViewer.Visibility = Visibility.Collapsed;
         PrimaryButtonText = string.Empty;
@@ -91,7 +127,7 @@ public sealed partial class AddAccountDialog : ContentDialog
     {
         ProviderCategoriesPanel.Children.Clear();
         LocalizationService loc = _controller.Loc;
-        bool isDark = _controller.IsDarkTheme;
+        bool isDark = ResolveIsDarkTheme();
         string filter = (searchFilter ?? string.Empty).Trim();
 
         // 3 balanced developer categories (eliminates sparse single-provider rows)
@@ -243,10 +279,9 @@ public sealed partial class AddAccountDialog : ContentDialog
         ClearDiscoveredGhAccounts();
         _selectedProvider = provider;
         _isOnStep2 = true;
-        DialogInfoBar.IsOpen = false;
+        SetDialogInfoBar(false);
 
         LocalizationService loc = _controller.Loc;
-        bool isDark = _controller.IsDarkTheme;
 
         Step1Panel.Visibility = Visibility.Collapsed;
         Step2ScrollViewer.Visibility = Visibility.Visible;
@@ -257,13 +292,7 @@ public sealed partial class AddAccountDialog : ContentDialog
             provider.DisplayName,
         };
 
-        // 36x36 provider icon squircle
-        var (fg, bg) = FluentIconHelper.ResolveProviderTint(provider.Id, provider.Category, isDark);
-        Step2ProviderSquircle.Background = bg;
-        Step2ProviderIconHost.Children.Clear();
-        IconElement icon = FluentIconHelper.CreateProviderIconElement(provider.Id, provider.Category);
-        icon.Foreground = fg;
-        Step2ProviderIconHost.Children.Add(icon);
+        UpdateStep2ProviderVisual(provider);
 
         SelectedProviderTitle.Text = provider.DisplayName;
         string subKey = $"ProviderSub_{provider.Id}";
@@ -348,6 +377,17 @@ public sealed partial class AddAccountDialog : ContentDialog
         UpdateAuthFormVisibility();
     }
 
+    private void UpdateStep2ProviderVisual(CabiProviderDescriptor provider)
+    {
+        bool isDark = ResolveIsDarkTheme();
+        var (fg, bg) = FluentIconHelper.ResolveProviderTint(provider.Id, provider.Category, isDark);
+        Step2ProviderSquircle.Background = bg;
+        Step2ProviderIconHost.Children.Clear();
+        IconElement icon = FluentIconHelper.CreateProviderIconElement(provider.Id, provider.Category);
+        icon.Foreground = fg;
+        Step2ProviderIconHost.Children.Add(icon);
+    }
+
     private void ProviderSearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
         BuildProviderGrid(sender.Text);
@@ -406,7 +446,7 @@ public sealed partial class AddAccountDialog : ContentDialog
     {
         if (_selectedProvider is null) return;
         LocalizationService loc = _controller.Loc;
-        DialogInfoBar.IsOpen = false;
+        SetDialogInfoBar(false);
 
         TokenAuthPanel.Visibility = _activeAuthMode == "pat" ? Visibility.Visible : Visibility.Collapsed;
         PublicInfoText.Visibility = _activeAuthMode == "public" ? Visibility.Visible : Visibility.Collapsed;
@@ -431,7 +471,7 @@ public sealed partial class AddAccountDialog : ContentDialog
         }
 
         ContentDialogButtonClickDeferral deferral = args.GetDeferral();
-        DialogInfoBar.IsOpen = false;
+        SetDialogInfoBar(false);
         IsPrimaryButtonEnabled = false;
 
         try
@@ -467,9 +507,7 @@ public sealed partial class AddAccountDialog : ContentDialog
                 if (string.IsNullOrWhiteSpace(TokenPasswordBox.Password))
                 {
                     args.Cancel = true;
-                    DialogInfoBar.Severity = InfoBarSeverity.Warning;
-                    DialogInfoBar.Message = _controller.Loc.Get("AddAccount_TokenRequired");
-                    DialogInfoBar.IsOpen = true;
+                    SetDialogInfoBar(true, InfoBarSeverity.Warning, _controller.Loc.Get("AddAccount_TokenRequired"));
                     return;
                 }
 
@@ -494,9 +532,7 @@ public sealed partial class AddAccountDialog : ContentDialog
         catch (Exception ex)
         {
             args.Cancel = true;
-            DialogInfoBar.Severity = InfoBarSeverity.Error;
-            DialogInfoBar.Message = ex.Message;
-            DialogInfoBar.IsOpen = true;
+            SetDialogInfoBar(true, InfoBarSeverity.Error, ex.Message);
         }
         finally
         {
@@ -508,14 +544,12 @@ public sealed partial class AddAccountDialog : ContentDialog
     private async void StartDeviceFlow_Click(object sender, RoutedEventArgs e)
     {
         LocalizationService loc = _controller.Loc;
-        DialogInfoBar.IsOpen = false;
+        SetDialogInfoBar(false);
         string host = HostnameTextBox.Text.Trim();
         string clientId = DeviceClientIdBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(clientId))
         {
-            DialogInfoBar.Severity = InfoBarSeverity.Warning;
-            DialogInfoBar.Message = loc.Get("AddAccount_DeviceNeedClientId");
-            DialogInfoBar.IsOpen = true;
+            SetDialogInfoBar(true, InfoBarSeverity.Warning, loc.Get("AddAccount_DeviceNeedClientId"));
             return;
         }
 
@@ -578,9 +612,7 @@ public sealed partial class AddAccountDialog : ContentDialog
         }
         catch (Exception ex)
         {
-            DialogInfoBar.Severity = InfoBarSeverity.Error;
-            DialogInfoBar.Message = ex.Message;
-            DialogInfoBar.IsOpen = true;
+            SetDialogInfoBar(true, InfoBarSeverity.Error, ex.Message);
         }
         finally
         {
@@ -625,7 +657,7 @@ public sealed partial class AddAccountDialog : ContentDialog
     private async void DiscoverGhCli_Click(object sender, RoutedEventArgs e)
     {
         LocalizationService loc = _controller.Loc;
-        DialogInfoBar.IsOpen = false;
+        SetDialogInfoBar(false);
         DiscoverGhCliButton.IsEnabled = false;
         GhCliProgressRing.IsActive = true;
         try
@@ -651,9 +683,7 @@ public sealed partial class AddAccountDialog : ContentDialog
             }
             else
             {
-                DialogInfoBar.Severity = InfoBarSeverity.Informational;
-                DialogInfoBar.Message = loc.Format("AddAccount_GhCliNone", host);
-                DialogInfoBar.IsOpen = true;
+                SetDialogInfoBar(true, InfoBarSeverity.Informational, loc.Format("AddAccount_GhCliNone", host));
             }
         }
         catch (OperationCanceledException)
@@ -662,9 +692,7 @@ public sealed partial class AddAccountDialog : ContentDialog
         }
         catch (Exception ex)
         {
-            DialogInfoBar.Severity = InfoBarSeverity.Error;
-            DialogInfoBar.Message = ex.Message;
-            DialogInfoBar.IsOpen = true;
+            SetDialogInfoBar(true, InfoBarSeverity.Error, ex.Message);
         }
         finally
         {
@@ -675,6 +703,7 @@ public sealed partial class AddAccountDialog : ContentDialog
 
     private void ContentDialog_Closing(ContentDialog sender, ContentDialogClosingEventArgs args)
     {
+        ActualThemeChanged -= AddAccountDialog_ActualThemeChanged;
         CancelActiveOperation();
     }
 

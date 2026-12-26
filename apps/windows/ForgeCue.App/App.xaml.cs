@@ -376,6 +376,10 @@ public partial class App : Application
     private async Task RunScreenshotDemoAsync(string outDir)
     {
         int exitCode = 0;
+        string demoConfigPath = Path.Combine(
+            Path.GetTempPath(),
+            $"forgecue-win11-demo-{Environment.ProcessId}.json");
+
         try
         {
             Directory.CreateDirectory(outDir);
@@ -389,6 +393,7 @@ public partial class App : Application
             {
                 InMemoryStorage = true,
                 InMemoryCredentials = true,
+                ConfigPath = demoConfigPath,
                 EnableBackgroundScheduler = false,
                 GithubApiBaseOverride = $"{_demoServer.BaseUrl}/",
             });
@@ -409,77 +414,189 @@ public partial class App : Application
             _mainWindow.SelectInboxNotificationByIdentifier("#1186");
             await Task.Delay(500);
 
-            // 1. win-inbox-light.png (1280x820, 100% en-US, rich GitHub PR #1186 selected)
-            await ScreenshotCaptureService.CaptureWindowToPngAsync(
-                _mainWindow,
-                _mainWindow.CaptureRoot,
-                Path.Combine(outDir, "win-inbox-light.png"),
-                isDarkTheme: false,
-                isAcrylic: false,
-                includeCaptionButtons: true,
-                preferLiveDwm: false);
+            async Task CaptureMainAsync(string fileName, bool isDark)
+            {
+                await ScreenshotCaptureService.CaptureWindowToPngAsync(
+                    _mainWindow!,
+                    _mainWindow!.CaptureRoot,
+                    Path.Combine(outDir, fileName),
+                    isDarkTheme: isDark,
+                    isAcrylic: false,
+                    includeCaptionButtons: true,
+                    preferLiveDwm: false);
+            }
 
-            // 2. win-inbox-dark.png (1280x820, 100% en-US, Dark Mica, rich GitHub PR #1186 selected)
-            _mainWindow.ApplyTheme(ElementTheme.Dark);
+            void SetDemoConfigTheme(string themeSlug, ElementTheme visualTheme)
+            {
+                ForgeCueConfigDocument cfg = _controller!.Client.GetConfig();
+                cfg.Ui.Theme = themeSlug;
+                _controller.SaveConfig(cfg);
+                _mainWindow!.ApplyTheme(visualTheme);
+            }
+
+            // 1. win-inbox-light.png (1280x820, en-US, rich GitHub PR #1186 selected)
+            SetDemoConfigTheme("LIGHT", ElementTheme.Light);
+            _mainWindow.ShowInbox();
+            _mainWindow.RefreshShellState();
+            _mainWindow.SelectInboxNotificationByIdentifier("#1186");
+            await Task.Delay(400);
+            await CaptureMainAsync("win-inbox-light.png", isDark: false);
+
+            // 2. win-inbox-issue-fields-light.png (1280x820, en-US, GitHub Issue #1140 with IssueFields + Sub-issues)
+            _mainWindow.SelectInboxNotificationByIdentifier("#1140");
+            await Task.Delay(350);
+            await CaptureMainAsync("win-inbox-issue-fields-light.png", isDark: false);
+
+            // 3. win-inbox-banner-error-light.png (1280x820, en-US, non-blocking StatusInfoBar error banner)
+            _mainWindow.SelectInboxNotificationByIdentifier("#1186");
+            _controller.ReportError("Rate limit exceeded on github.com — next sync retry scheduled in 60s.");
+            await Task.Delay(350);
+            await CaptureMainAsync("win-inbox-banner-error-light.png", isDark: false);
+            _controller.ClearBannerError();
+            await Task.Delay(250);
+
+            // 4. win-inbox-filter-flyout-light.png (1280x820, en-US, FilterActiveDot + open MenuFlyout)
+            _controller.SetShowRead(true);
+            _mainWindow.SelectInboxNotificationByIdentifier("#1186");
+            await Task.Delay(250);
+            _mainWindow.OpenInboxFilterFlyout();
+            await Task.Delay(350);
+            await CaptureMainAsync("win-inbox-filter-flyout-light.png", isDark: false);
+            _mainWindow.CloseInboxFilterFlyout();
+            _controller.SetShowRead(false);
+            await Task.Delay(250);
+
+            // 5. win-inbox-dark.png (1280x820, en-US, Dark Mica, rich GitHub PR #1186 selected)
+            SetDemoConfigTheme("DARK", ElementTheme.Dark);
             _mainWindow.RefreshShellState();
             _mainWindow.SelectInboxNotificationByIdentifier("#1186");
             await Task.Delay(450);
-            await ScreenshotCaptureService.CaptureWindowToPngAsync(
-                _mainWindow,
-                _mainWindow.CaptureRoot,
-                Path.Combine(outDir, "win-inbox-dark.png"),
-                isDarkTheme: true,
-                isAcrylic: false,
-                includeCaptionButtons: true,
-                preferLiveDwm: false);
+            await CaptureMainAsync("win-inbox-dark.png", isDark: true);
 
-            // 3. win-settings-light.png (1280x820, 100% en-US, including On/Off toggles)
-            _mainWindow.ApplyTheme(ElementTheme.Light);
+            // 6. win-inbox-gotify-confirm-dark.png (1280x820, en-US, Dark Mica, Gotify delete confirmation dialog)
+            _mainWindow.SelectInboxNotificationByForge("gotify");
+            await Task.Delay(300);
+            Microsoft.UI.Xaml.Controls.ContentDialog gotifyConfirm = _controller.CreateGotifyDeleteConfirmDialog(
+                _mainWindow.CaptureRoot.XamlRoot,
+                ElementTheme.Dark);
+            var gotifyDialogTask = gotifyConfirm.ShowAsync();
+            await Task.Delay(450);
+            await CaptureMainAsync("win-inbox-gotify-confirm-dark.png", isDark: true);
+            gotifyConfirm.Hide();
+            try { await gotifyDialogTask; } catch { }
+            await Task.Delay(200);
+
+            // 7 & 8. Narrow responsive inbox states (680x820, Dark Mica — list view & reading pane)
+            _mainWindow.ResizeToDips(680, 820);
+            _mainWindow.SetNavPaneOpen(false);
+            _mainWindow.SelectInboxNotificationByIdentifier("#1186");
+            _mainWindow.SetInboxNarrowDetailVisible(false);
+            await Task.Delay(450);
+            await CaptureMainAsync("win-inbox-narrow-list-dark.png", isDark: true);
+
+            _mainWindow.SetInboxNarrowDetailVisible(true);
+            await Task.Delay(400);
+            await CaptureMainAsync("win-inbox-narrow-detail-dark.png", isDark: true);
+
+            // Restore wide 1280x820 layout
+            _mainWindow.SetInboxNarrowDetailVisible(false);
+            _mainWindow.ResizeToDips(1280, 820);
+            _mainWindow.SetNavPaneOpen(true);
+            await Task.Delay(350);
+
+            // 9. win-settings-light.png (1280x820, en-US, General tab)
+            SetDemoConfigTheme("LIGHT", ElementTheme.Light);
             _mainWindow.ShowSettings("general");
+            _mainWindow.ConfigureSettingsDemoExpansion("general");
             _mainWindow.RefreshShellState();
             await Task.Delay(450);
-            await ScreenshotCaptureService.CaptureWindowToPngAsync(
-                _mainWindow,
-                _mainWindow.CaptureRoot,
-                Path.Combine(outDir, "win-settings-light.png"),
-                isDarkTheme: false,
-                isAcrylic: false,
-                includeCaptionButtons: true,
-                preferLiveDwm: false);
+            await CaptureMainAsync("win-settings-light.png", isDark: false);
 
-            // 4 & 5. Add Account 2-Step Wizard (Step 1 tile grid & Step 2 BreadcrumbBar + unclipped form)
+            // 10. win-settings-filters-light.png (1280x820, en-US, Filters tab with active include/exclude tokens)
+            {
+                ForgeCueConfigDocument filterCfg = _controller.Client.GetConfig();
+                filterCfg.Filters.IncludeSearchTokens = ["org:forgecue"];
+                filterCfg.Filters.ExcludeSearchTokens = ["author:dependabot[bot]"];
+                _controller.SaveConfig(filterCfg);
+                _mainWindow.ApplyTheme(ElementTheme.Light);
+            }
+            _mainWindow.ShowSettings("filters");
+            await Task.Delay(400);
+            await CaptureMainAsync("win-settings-filters-light.png", isDark: false);
+            {
+                ForgeCueConfigDocument cleanCfg = _controller.Client.GetConfig();
+                cleanCfg.Filters.IncludeSearchTokens = [];
+                cleanCfg.Filters.ExcludeSearchTokens = [];
+                _controller.SaveConfig(cleanCfg);
+            }
+
+            // 11. win-settings-dark.png (1280x820, en-US, Dark Mica, General tab)
+            SetDemoConfigTheme("DARK", ElementTheme.Dark);
+            _mainWindow.ShowSettings("general");
+            _mainWindow.ConfigureSettingsDemoExpansion("general");
+            _mainWindow.RefreshShellState();
+            await Task.Delay(450);
+            await CaptureMainAsync("win-settings-dark.png", isDark: true);
+
+            // 12. win-settings-notifications-dark.png (1280x820, en-US, Dark Mica, Notifications tab expanded)
+            _mainWindow.ShowSettings("notifications");
+            _mainWindow.ConfigureSettingsDemoExpansion("notifications");
+            await Task.Delay(400);
+            await CaptureMainAsync("win-settings-notifications-dark.png", isDark: true);
+
+            // 13. win-settings-accounts-dark.png (1280x820, en-US, Dark Mica, Accounts tab with first card expanded)
+            _mainWindow.ShowSettings("accounts");
+            _mainWindow.ConfigureSettingsDemoExpansion("accounts");
+            await Task.Delay(400);
+            await CaptureMainAsync("win-settings-accounts-dark.png", isDark: true);
+
+            // 14. win-settings-advanced-dark.png (1280x820, en-US, Dark Mica, Advanced tab with reset expander open)
+            _mainWindow.ShowSettings("advanced");
+            _mainWindow.ConfigureSettingsDemoExpansion("advanced");
+            await Task.Delay(400);
+            await CaptureMainAsync("win-settings-advanced-dark.png", isDark: true);
+
+            // 15 & 16. Add Account 2-Step Wizard (Light, en-US)
+            SetDemoConfigTheme("LIGHT", ElementTheme.Light);
             _mainWindow.ShowInbox();
             _mainWindow.SelectInboxNotificationByIdentifier("#1186");
             await Task.Delay(300);
 
-            AddAccountDialog dialog = _mainWindow.CreateAddAccountDialog();
-            dialog.ShowStep1();
-            var showDialogTask = dialog.ShowAsync();
+            AddAccountDialog dialogLight = _mainWindow.CreateAddAccountDialog();
+            dialogLight.ShowStep1();
+            var showLightTask = dialogLight.ShowAsync();
             await Task.Delay(450);
-            await ScreenshotCaptureService.CaptureWindowToPngAsync(
-                _mainWindow,
-                _mainWindow.CaptureRoot,
-                Path.Combine(outDir, "win-add-account-step1-light.png"),
-                isDarkTheme: false,
-                isAcrylic: false,
-                includeCaptionButtons: true,
-                preferLiveDwm: false);
+            await CaptureMainAsync("win-add-account-step1-light.png", isDark: false);
 
-            dialog.ShowStep2("github");
+            dialogLight.ShowStep2("github");
             await Task.Delay(350);
-            await ScreenshotCaptureService.CaptureWindowToPngAsync(
-                _mainWindow,
-                _mainWindow.CaptureRoot,
-                Path.Combine(outDir, "win-add-account-step2-light.png"),
-                isDarkTheme: false,
-                isAcrylic: false,
-                includeCaptionButtons: true,
-                preferLiveDwm: false);
+            await CaptureMainAsync("win-add-account-step2-light.png", isDark: false);
 
-            dialog.Hide();
-            try { await showDialogTask; } catch { }
+            dialogLight.Hide();
+            try { await showLightTask; } catch { }
+            await Task.Delay(200);
 
-            // 6. win-tray-flyout-light.png (384x560, 100% en-US, Light DesktopAcrylic)
+            // 17 & 18. Add Account 2-Step Wizard (Dark, en-US)
+            SetDemoConfigTheme("DARK", ElementTheme.Dark);
+            _mainWindow.ShowInbox();
+            _mainWindow.SelectInboxNotificationByIdentifier("#1186");
+            await Task.Delay(300);
+
+            AddAccountDialog dialogDark = _mainWindow.CreateAddAccountDialog();
+            dialogDark.ShowStep1();
+            var showDarkTask = dialogDark.ShowAsync();
+            await Task.Delay(450);
+            await CaptureMainAsync("win-add-account-step1-dark.png", isDark: true);
+
+            dialogDark.ShowStep2("github");
+            await Task.Delay(350);
+            await CaptureMainAsync("win-add-account-step2-dark.png", isDark: true);
+
+            dialogDark.Hide();
+            try { await showDarkTask; } catch { }
+            await Task.Delay(200);
+
+            // 19 & 20. Tray Flyout (en-US, Light & Dark DesktopAcrylic)
             _trayFlyout = new TrayFlyoutWindow(_controller, trayService: null)
             {
                 SuppressAutoHide = true,
@@ -496,7 +613,6 @@ public partial class App : Application
                 includeCaptionButtons: false,
                 preferLiveDwm: false);
 
-            // 7. win-tray-flyout-dark.png (384x560, 100% en-US, Dark DesktopAcrylic)
             _trayFlyout.ApplyTheme(ElementTheme.Dark);
             await Task.Delay(450);
             await ScreenshotCaptureService.CaptureWindowToPngAsync(
@@ -508,38 +624,86 @@ public partial class App : Application
                 includeCaptionButtons: false,
                 preferLiveDwm: false);
 
+            // 21 & 22. Tray Flyout (zh-CN, Light & Dark DesktopAcrylic)
+            loc.SetLockedLanguage("zh-Hans");
+            _controller.ReloadFromEngine();
+            _trayFlyout.ApplyTheme(ElementTheme.Light);
+            await Task.Delay(450);
+            await ScreenshotCaptureService.CaptureWindowToPngAsync(
+                _trayFlyout,
+                _trayFlyout.Content,
+                Path.Combine(outDir, "win-tray-flyout-zh-cn-light.png"),
+                isDarkTheme: false,
+                isAcrylic: true,
+                includeCaptionButtons: false,
+                preferLiveDwm: false);
+
+            _trayFlyout.ApplyTheme(ElementTheme.Dark);
+            await Task.Delay(450);
+            await ScreenshotCaptureService.CaptureWindowToPngAsync(
+                _trayFlyout,
+                _trayFlyout.Content,
+                Path.Combine(outDir, "win-tray-flyout-zh-cn-dark.png"),
+                isDarkTheme: true,
+                isAcrylic: true,
+                includeCaptionButtons: false,
+                preferLiveDwm: false);
+
             _trayFlyout.Close();
             _trayFlyout = null;
 
-            // 8. win-inbox-zh-cn.png (1280x820, 100% zh-CN, ZERO English UI chrome leaks!)
-            loc.SetLockedLanguage("zh-Hans");
-            _controller.ReloadFromEngine();
-            _mainWindow.ApplyTheme(ElementTheme.Light);
+            // 23. win-inbox-zh-cn.png (1280x820, zh-CN, Light Mica)
+            SetDemoConfigTheme("LIGHT", ElementTheme.Light);
             _mainWindow.RefreshShellState();
             _mainWindow.ShowInbox();
             _mainWindow.SelectInboxNotificationByIdentifier("#1186");
             await Task.Delay(450);
-            await ScreenshotCaptureService.CaptureWindowToPngAsync(
-                _mainWindow,
-                _mainWindow.CaptureRoot,
-                Path.Combine(outDir, "win-inbox-zh-cn.png"),
-                isDarkTheme: false,
-                isAcrylic: false,
-                includeCaptionButtons: true,
-                preferLiveDwm: false);
+            await CaptureMainAsync("win-inbox-zh-cn.png", isDark: false);
 
-            // 9. win-settings-zh-cn.png (1280x820, 100% zh-CN, ZERO English Settings leaks!)
+            // 24. win-settings-zh-cn.png (1280x820, zh-CN, Light Mica, General tab)
             _mainWindow.ShowSettings("general");
+            _mainWindow.ConfigureSettingsDemoExpansion("general");
             _mainWindow.RefreshShellState();
             await Task.Delay(450);
-            await ScreenshotCaptureService.CaptureWindowToPngAsync(
-                _mainWindow,
-                _mainWindow.CaptureRoot,
-                Path.Combine(outDir, "win-settings-zh-cn.png"),
-                isDarkTheme: false,
-                isAcrylic: false,
-                includeCaptionButtons: true,
-                preferLiveDwm: false);
+            await CaptureMainAsync("win-settings-zh-cn.png", isDark: false);
+
+            // 25. win-settings-accounts-zh-cn.png (1280x820, zh-CN, Light Mica, Accounts tab expanded)
+            _mainWindow.ShowSettings("accounts");
+            _mainWindow.ConfigureSettingsDemoExpansion("accounts");
+            await Task.Delay(400);
+            await CaptureMainAsync("win-settings-accounts-zh-cn.png", isDark: false);
+
+            // 26 & 27. Add Account 2-Step Wizard (zh-CN, Step 1 tiles & Step 2 Gotify warning)
+            _mainWindow.ShowInbox();
+            _mainWindow.SelectInboxNotificationByIdentifier("#1186");
+            await Task.Delay(300);
+
+            AddAccountDialog dialogZh = _mainWindow.CreateAddAccountDialog();
+            dialogZh.ShowStep1();
+            var showZhTask = dialogZh.ShowAsync();
+            await Task.Delay(450);
+            await CaptureMainAsync("win-add-account-step1-zh-cn.png", isDark: false);
+
+            dialogZh.ShowStep2("gotify");
+            await Task.Delay(350);
+            await CaptureMainAsync("win-add-account-step2-gotify-zh-cn.png", isDark: false);
+
+            dialogZh.Hide();
+            try { await showZhTask; } catch { }
+            await Task.Delay(200);
+
+            // 28. win-inbox-empty-light.png (1280x820, en-US, Light Mica, zero-account onboarding empty state)
+            loc.SetLockedLanguage("en");
+            foreach (CabiAccount acct in _controller.Snapshot.Accounts.ToList())
+            {
+                await _controller.Client.RemoveAccountAsync(acct.Id);
+            }
+            _controller.ReloadFromEngine();
+            SetDemoConfigTheme("LIGHT", ElementTheme.Light);
+            _mainWindow.ShowInbox();
+            _mainWindow.RefreshShellState();
+            await Task.Delay(450);
+            await CaptureMainAsync("win-inbox-empty-light.png", isDark: false);
         }
         catch (Exception ex)
         {
@@ -556,6 +720,17 @@ public partial class App : Application
         finally
         {
             await CleanupResourcesAsync();
+            try
+            {
+                if (File.Exists(demoConfigPath))
+                {
+                    File.Delete(demoConfigPath);
+                }
+            }
+            catch
+            {
+                // Ignore temp file cleanup errors.
+            }
             Environment.Exit(exitCode);
         }
     }

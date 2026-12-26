@@ -5,8 +5,11 @@ using ForgeCue.App.ViewModels;
 using ForgeCue.Core;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Navigation;
+using Windows.System;
 
 namespace ForgeCue.App.Views;
 
@@ -87,6 +90,37 @@ public sealed partial class SettingsPage : Page
         if (item is not null)
         {
             SettingsSelectorBar.SelectedItem = item;
+        }
+    }
+
+    public void ConfigureDemoExpansion(string tab)
+    {
+        SoundExpander.IsExpanded = false;
+        HotKeyExpander.IsExpanded = false;
+        ResetForgeCueExpander.IsExpanded = false;
+        SyncTriageExpander.IsExpanded = false;
+        AboutExpander.IsExpanded = false;
+
+        switch (tab.ToLowerInvariant())
+        {
+            case "notifications":
+                SoundExpander.IsExpanded = true;
+                HotKeyExpander.IsExpanded = true;
+                break;
+            case "accounts":
+                bool firstExpanded = false;
+                foreach (UIElement child in AccountsCardsPanel.Children)
+                {
+                    if (child is SettingsExpander exp)
+                    {
+                        exp.IsExpanded = !firstExpanded;
+                        firstExpanded = true;
+                    }
+                }
+                break;
+            case "advanced":
+                ResetForgeCueExpander.IsExpanded = true;
+                break;
         }
     }
 
@@ -187,11 +221,6 @@ public sealed partial class SettingsPage : Page
         VolumeCard.Header = loc.Get("Settings_Volume_Header");
         TrayCountCard.Header = loc.Get("Settings_TrayCount_Header");
         TrayCountCard.Description = loc.Get("Settings_TrayCount_Desc");
-        TrayAppearanceCard.Header = loc.Get("Settings_TrayAppearance_Header");
-        TrayAppearanceCard.Description = loc.Get("Settings_TrayAppearance_Desc");
-        TrayAutoItem.Content = loc.Get("TrayAppearance_Auto");
-        TrayLightItem.Content = loc.Get("Theme_Light");
-        TrayDarkItem.Content = loc.Get("Theme_Dark");
         HotKeyExpander.Header = loc.Get("Settings_HotKey_Header");
         HotKeyExpander.Description = loc.Get("Settings_HotKey_Desc");
         HotKeyAccelCard.Header = loc.Get("Settings_HotKeyAccel_Header");
@@ -290,7 +319,6 @@ public sealed partial class SettingsPage : Page
             SelectComboByTag(LanguageComboBox, cfg.Ui.Language ?? string.Empty, languageChanged);
             SelectComboByTag(GroupByComboBox, cfg.Ui.GroupBy, languageChanged);
             SelectComboByTag(OpenLinksComboBox, cfg.Platform.OpenLinks, languageChanged);
-            SelectComboByTag(TrayAppearanceComboBox, cfg.Platform.TrayIconAppearance, languageChanged);
 
             LaunchAtLoginToggle.IsOn = StartupService.IsLaunchAtLoginEnabled();
             if (FetchIntervalBox.FocusState == FocusState.Unfocused)
@@ -311,16 +339,20 @@ public sealed partial class SettingsPage : Page
 
             ShowToastsToggle.IsOn = cfg.Platform.ShowNotifications;
             PlaySoundToggle.IsOn = cfg.Platform.PlaySound;
+            VolumeSlider.IsEnabled = cfg.Platform.PlaySound;
             if (_pendingVolume is null)
             {
                 VolumeSlider.Value = cfg.Platform.NotificationVolume;
             }
+            VolumeValueText.Text = $"{(int)Math.Round(VolumeSlider.Value)}%";
             TrayCountToggle.IsOn = cfg.Platform.ShowNotificationsCountInTray;
             HotKeyEnabledToggle.IsOn = cfg.Platform.KeyboardShortcut;
+            string displayShortcut = (cfg.Platform.OpenShortcut ?? string.Empty)
+                .Replace("CommandOrControl+", "Ctrl+", StringComparison.OrdinalIgnoreCase);
             if (HotKeyTextBox.FocusState == FocusState.Unfocused &&
-                !string.Equals(HotKeyTextBox.Text, cfg.Platform.OpenShortcut, StringComparison.Ordinal))
+                !string.Equals(HotKeyTextBox.Text, displayShortcut, StringComparison.Ordinal))
             {
-                HotKeyTextBox.Text = cfg.Platform.OpenShortcut;
+                HotKeyTextBox.Text = displayShortcut;
             }
             KeepOnBlurToggle.IsOn = cfg.Platform.KeepWindowOnBlur;
 
@@ -440,8 +472,7 @@ public sealed partial class SettingsPage : Page
             panel.Children.Add(new TextBlock
             {
                 Text = _controller.Loc.Get("Settings_TokensNone"),
-                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-                Opacity = 0.65,
+                Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
             });
             return;
         }
@@ -449,6 +480,7 @@ public sealed partial class SettingsPage : Page
         foreach (string token in tokens)
         {
             string captured = token;
+            string removeTooltip = _controller.Loc.Format("Settings_RemoveTokenTooltip", captured);
             var btn = new Button
             {
                 Padding = new Thickness(10, 3, 8, 3),
@@ -464,6 +496,8 @@ public sealed partial class SettingsPage : Page
                     },
                 },
             };
+            ToolTipService.SetToolTip(btn, removeTooltip);
+            AutomationProperties.SetName(btn, removeTooltip);
             btn.Click += (_, _) => RemoveToken(captured, isInclude);
             panel.Children.Add(btn);
         }
@@ -487,21 +521,23 @@ public sealed partial class SettingsPage : Page
         {
             CabiAccount captured = acct;
             string providerName = NotificationItemViewModel.FormatProviderName(acct.Forge);
+            string accountHandle = NotificationItemViewModel.FormatAccountHandle(acct);
             string primaryTag = acct.IsPrimary ? loc.Get("Settings_Account_PrimaryTag") : string.Empty;
             string cleanHost = FluentIconHelper.SanitizeHostnameForDisplay(acct.Hostname, acct.Forge);
             string scopeHint = string.Empty;
             if (acct.ScopeStatus.Applicable && (!acct.ScopeStatus.HasRequired || !acct.ScopeStatus.HasRecommended))
             {
                 var missing = acct.ScopeStatus.MissingRequired.Concat(acct.ScopeStatus.MissingRecommended).ToList();
+                string missingLabel = loc.Format("Settings_Account_MissingScopes", string.Join(", ", missing));
                 string cliHint = acct.ScopeStatus.ExternallyManagedCli
                     ? $" — gh auth refresh -h {cleanHost} -s {string.Join(',', missing)}"
                     : string.Empty;
-                scopeHint = $" · {string.Join(", ", missing)}{cliHint}";
+                scopeHint = $" · {missingLabel}{cliHint}";
             }
 
             var expander = new SettingsExpander
             {
-                Header = $"{providerName} — @{acct.Login}{primaryTag}",
+                Header = $"{providerName} — {accountHandle}{primaryTag}",
                 Description = $"{cleanHost} · {acct.MethodCompact}{scopeHint}",
                 HeaderIcon = FluentIconHelper.CreateProviderIconElement(acct.Forge, string.Empty),
                 IsExpanded = accounts.Count <= 2,
@@ -580,8 +616,13 @@ public sealed partial class SettingsPage : Page
                 Content = urgencyCombo,
             });
 
-            // Actions & Web Shortcuts row
-            var actionPanel = new WrapPanel { HorizontalSpacing = 8, VerticalSpacing = 6 };
+            // Actions & Web Shortcuts row (full-width vertical layout below header so buttons never clip)
+            var actionPanel = new WrapPanel
+            {
+                HorizontalSpacing = 8,
+                VerticalSpacing = 6,
+                Margin = new Thickness(0, 6, 0, 0),
+            };
 
             if (!acct.IsPrimary)
             {
@@ -656,14 +697,34 @@ public sealed partial class SettingsPage : Page
                 // Ignore if web URLs unavailable.
             }
 
-            var removeBtn = new Button { Content = loc.Get("Action_Remove") };
+            var removeBtn = new Button
+            {
+                Content = loc.Get("Action_Remove"),
+                Style = (Style)Application.Current.Resources["DestructiveButtonStyle"],
+            };
             removeBtn.Click += async (_, _) =>
             {
                 try
                 {
-                    if (_controller is null) return;
-                    await _controller.Client.RemoveAccountAsync(captured.Id);
-                    _controller.ReloadFromEngine();
+                    if (_controller is null || XamlRoot is null) return;
+                    var confirmDialog = new ContentDialog
+                    {
+                        XamlRoot = XamlRoot,
+                        RequestedTheme = ActualTheme,
+                        CornerRadius = new CornerRadius(8),
+                        Title = _controller.Loc.Get("Confirm_RemoveAccountTitle"),
+                        Content = _controller.Loc.Format("Confirm_RemoveAccountBody", $"{providerName} · {accountHandle}", cleanHost),
+                        PrimaryButtonText = _controller.Loc.Get("Action_Remove"),
+                        CloseButtonText = _controller.Loc.Get("Action_Cancel"),
+                        DefaultButton = ContentDialogButton.Close,
+                    };
+
+                    ContentDialogResult? res = await _controller.TryShowContentDialogAsync(confirmDialog);
+                    if (res == ContentDialogResult.Primary)
+                    {
+                        await _controller.Client.RemoveAccountAsync(captured.Id);
+                        _controller.ReloadFromEngine();
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -675,6 +736,8 @@ public sealed partial class SettingsPage : Page
             expander.Items.Add(new SettingsCard
             {
                 Header = loc.Get("Settings_Account_Actions"),
+                ContentAlignment = ContentAlignment.Vertical,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Content = actionPanel,
             });
 
@@ -745,7 +808,13 @@ public sealed partial class SettingsPage : Page
     {
         SettingsInfoBar.Severity = severity;
         SettingsInfoBar.Message = message;
+        SettingsInfoBar.Visibility = Visibility.Visible;
         SettingsInfoBar.IsOpen = true;
+    }
+
+    private void SettingsInfoBar_Closed(InfoBar sender, InfoBarClosedEventArgs args)
+    {
+        SettingsInfoBar.Visibility = Visibility.Collapsed;
     }
 
     /* ---- Event Handlers ---- */
@@ -770,15 +839,16 @@ public sealed partial class SettingsPage : Page
             _ => "SYSTEM",
         };
 
-        SetThemeCardActive(ThemeActiveRingSystem, ThemeCardLabelSystem, normalized == "SYSTEM");
-        SetThemeCardActive(ThemeActiveRingLight, ThemeCardLabelLight, normalized == "LIGHT");
-        SetThemeCardActive(ThemeActiveRingDark, ThemeCardLabelDark, normalized == "DARK");
-        SetThemeCardActive(ThemeActiveRingDarkDimmed, ThemeCardLabelDarkDimmed, normalized == "DARK_DIMMED");
+        SetThemeCardActive(ThemeActiveRingSystem, ThemePreviewBorderSystem, ThemeCardLabelSystem, normalized == "SYSTEM");
+        SetThemeCardActive(ThemeActiveRingLight, ThemePreviewBorderLight, ThemeCardLabelLight, normalized == "LIGHT");
+        SetThemeCardActive(ThemeActiveRingDark, ThemePreviewBorderDark, ThemeCardLabelDark, normalized == "DARK");
+        SetThemeCardActive(ThemeActiveRingDarkDimmed, ThemePreviewBorderDarkDimmed, ThemeCardLabelDarkDimmed, normalized == "DARK_DIMMED");
     }
 
-    private static void SetThemeCardActive(Border ring, TextBlock label, bool isActive)
+    private static void SetThemeCardActive(Border ring, Border previewBorder, TextBlock label, bool isActive)
     {
         ring.Visibility = isActive ? Visibility.Visible : Visibility.Collapsed;
+        previewBorder.BorderThickness = isActive ? new Thickness(0) : new Thickness(1);
         label.FontWeight = isActive
             ? Microsoft.UI.Text.FontWeights.SemiBold
             : Microsoft.UI.Text.FontWeights.Normal;
@@ -859,6 +929,7 @@ public sealed partial class SettingsPage : Page
     private void PlatformToggle_Toggled(object sender, RoutedEventArgs e)
     {
         if (_loading || _controller is null) return;
+        VolumeSlider.IsEnabled = PlaySoundToggle.IsOn;
         bool saved = SaveCurrentConfig(cfg =>
         {
             cfg.Platform.ShowNotifications = ShowToastsToggle.IsOn;
@@ -876,20 +947,13 @@ public sealed partial class SettingsPage : Page
         }
     }
 
-    private void PlatformSetting_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (_loading) return;
-        SaveCurrentConfig(cfg =>
-        {
-            if ((TrayAppearanceComboBox.SelectedItem as ComboBoxItem)?.Tag is string appearance)
-            {
-                cfg.Platform.TrayIconAppearance = appearance;
-            }
-        });
-    }
-
     private void VolumeSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
     {
+        if (VolumeValueText is not null)
+        {
+            VolumeValueText.Text = $"{(int)Math.Round(e.NewValue)}%";
+        }
+
         if (_loading || _controller is null) return;
         _pendingVolume = (byte)Math.Clamp((int)Math.Round(e.NewValue), 0, 100);
 
@@ -943,6 +1007,24 @@ public sealed partial class SettingsPage : Page
     private void AddExcludeToken_Click(object sender, RoutedEventArgs e)
     {
         AddValidatedToken(ExcludeTokenInput, isInclude: false);
+    }
+
+    private void IncludeTokenInput_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter)
+        {
+            e.Handled = true;
+            AddValidatedToken(IncludeTokenInput, isInclude: true);
+        }
+    }
+
+    private void ExcludeTokenInput_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter)
+        {
+            e.Handled = true;
+            AddValidatedToken(ExcludeTokenInput, isInclude: false);
+        }
     }
 
     private void AddValidatedToken(TextBox input, bool isInclude)
@@ -1097,6 +1179,7 @@ public sealed partial class SettingsPage : Page
             {
                 XamlRoot = XamlRoot,
                 RequestedTheme = ActualTheme,
+                CornerRadius = new CornerRadius(8),
                 Title = _controller.Loc.Get("Confirm_FullResetTitle"),
                 Content = _controller.Loc.Get("Confirm_FullResetBody"),
                 PrimaryButtonText = _controller.Loc.Get("Action_FullResetConfirm"),
