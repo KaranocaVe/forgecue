@@ -26,10 +26,10 @@ jobs:
       - uses: actions/checkout@v7
       - uses: extractions/setup-just@v4
 
-      - name: Install PyYAML & SHA256-verified actionlint
+      - name: Install PyYAML, gettext & SHA256-verified actionlint
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3-yaml shellcheck
+          sudo apt-get install -y --no-install-recommends python3-yaml shellcheck gettext
           TMP="$(mktemp -d)"
           trap 'rm -rf "$TMP"' EXIT
           TARBALL="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"

@@ -126,16 +126,15 @@ check-repo:
         json.loads((root / jp).read_text(encoding="utf-8"))
 
     # 4. Validate Windows XML/XAML/RESW/CSPROJ files
-    for xp in [
-        "apps/windows/ForgeCue.App/ForgeCue.App.csproj",
-        "apps/windows/ForgeCue.App/app.manifest",
-        "apps/windows/ForgeCue.App/Strings/en-US/Resources.resw",
-        "apps/windows/ForgeCue.App/Strings/zh-CN/Resources.resw",
-        "apps/windows/ForgeCue.App/Views/SettingsPage.xaml",
-        "apps/windows/ForgeCue.Core/ForgeCue.Core.csproj",
-        "apps/windows/ForgeCue.Core.Tests/ForgeCue.Core.Tests.csproj",
-    ]:
-        ET.parse(root / xp)
+    win_xml_files = [
+        root / "apps/windows/ForgeCue.App/ForgeCue.App.csproj",
+        root / "apps/windows/ForgeCue.App/app.manifest",
+        root / "apps/windows/ForgeCue.App/Views/SettingsPage.xaml",
+        root / "apps/windows/ForgeCue.Core/ForgeCue.Core.csproj",
+        root / "apps/windows/ForgeCue.Core.Tests/ForgeCue.Core.Tests.csproj",
+    ] + sorted((root / "apps/windows/ForgeCue.App/Strings").rglob("Resources.resw"))
+    for xp in win_xml_files:
+        ET.parse(xp)
 
     # 5. Validate YAML files when PyYAML is available
     try:
@@ -193,11 +192,340 @@ check-repo:
     # 8. Verify every just module parses cleanly
     "{{just_executable()}}" --list >/dev/null
 
-    # 9. Run actionlint on GitHub workflows when installed
+    # 9. Verify 12-language localization parity across macOS, Windows, GNOME, and KDE
+    "{{just_executable()}}" check-l10n
+
+    # 10. Run actionlint on GitHub workflows when installed
     if command -v actionlint >/dev/null 2>&1; then
       echo "==> Running actionlint on .github/workflows..."
       actionlint
     fi
+
+# Validate native localization parity across macOS (.xcstrings), Windows (.resw), GNOME (.po), and KDE (.po) against Rust Core Language::ALL
+[group('governance')]
+check-l10n:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    PYTHON=""
+    for cand in python3 python; do
+      if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import sys; assert sys.version_info >= (3, 10)' >/dev/null 2>&1; then
+        PYTHON="$cand"
+        break
+      fi
+    done
+    [[ -n "$PYTHON" ]] || { echo "error: Python 3.10+ is required" >&2; exit 1; }
+
+    "$PYTHON" - <<'PY'
+    from __future__ import annotations
+
+    import json
+    import pathlib
+    import re
+    import shutil
+    import subprocess
+    import tempfile
+    import xml.etree.ElementTree as ET
+
+    root = pathlib.Path(".")
+
+    # 1. Extract canonical language metadata from Rust Core (`crates/forgecue-models/src/config/mod.rs`)
+    cfg_src = (root / "crates/forgecue-models/src/config/mod.rs").read_text(encoding="utf-8")
+
+    def extract_match_map(fn_name: str) -> dict[str, str]:
+        pattern = (
+            r"pub const fn "
+            + re.escape(fn_name)
+            + r"\(self\) -> &'static str \{(.*?)\n    \}"
+        )
+        m = re.search(pattern, cfg_src, re.S)
+        if not m:
+            raise SystemExit(f"error: could not parse Language::{fn_name} in config/mod.rs")
+        return dict(re.findall(r"Self::(\w+)\s*=>\s*\"([^\"]+)\"", m.group(1)))
+
+    all_m = re.search(r"pub const ALL:\s*&'static \[Self\]\s*=\s*&\[(.*?)\];", cfg_src, re.S)
+    if not all_m:
+        raise SystemExit("error: could not parse Language::ALL in config/mod.rs")
+    variants = re.findall(r"Self::(\w+)", all_m.group(1))
+    code_map = extract_match_map("code")
+    posix_map = extract_match_map("posix_locale")
+    win_map = extract_match_map("windows_tag")
+
+    expected_codes = [code_map[v] for v in variants]
+    expected_posix_non_en = [posix_map[v] for v in variants if code_map[v] != "en"]
+    expected_win_tags = [win_map[v] for v in variants]
+
+    if len(expected_codes) != 12:
+        raise SystemExit(f"error: expected 12 canonical languages in Language::ALL, found {len(expected_codes)}")
+
+    # 2. macOS Xcode String Catalog (`Localizable.xcstrings`) + `just/macos.just` CFBundleLocalizations
+    xcstrings_path = root / "apps/macos/Sources/ForgeCueAppCore/Resources/Localizable.xcstrings"
+    xc = json.loads(xcstrings_path.read_text(encoding="utf-8"))
+    xc_strings = xc.get("strings", {})
+    if not xc_strings:
+        raise SystemExit("error: macOS Localizable.xcstrings has no strings")
+
+    printf_re = re.compile(r"%(?:(\d+)\$)?(?:ll|l)?([@dufx])|%%")
+
+    def printf_signature(text: str) -> list[str]:
+        tokens = []
+        for m in printf_re.finditer(text):
+            if m.group(0) == "%%":
+                continue
+            tokens.append(m.group(2))
+        return sorted(tokens)
+
+    def collect_xc_texts(loc_obj: dict) -> list[str]:
+        texts: list[str] = []
+        su = loc_obj.get("stringUnit")
+        if isinstance(su, dict) and "value" in su:
+            texts.append(su["value"])
+        pl = (loc_obj.get("variations") or {}).get("plural")
+        if isinstance(pl, dict):
+            for form_obj in pl.values():
+                fsu = form_obj.get("stringUnit")
+                if isinstance(fsu, dict) and "value" in fsu:
+                    texts.append(fsu["value"])
+        subs = loc_obj.get("substitutions")
+        if isinstance(subs, dict):
+            for sub_obj in subs.values():
+                spl = (sub_obj.get("variations") or {}).get("plural")
+                if isinstance(spl, dict):
+                    for form_obj in spl.values():
+                        fsu = form_obj.get("stringUnit")
+                        if isinstance(fsu, dict) and "value" in fsu:
+                            texts.append(fsu["value"])
+        return texts
+
+    for key, entry in xc_strings.items():
+        locs = entry.get("localizations") or {}
+        en_loc = locs.get("en")
+        if not en_loc:
+            raise SystemExit(f"error: macOS key {key!r} missing 'en'")
+        en_has_subs = isinstance(en_loc.get("substitutions"), dict)
+        en_su = (en_loc.get("stringUnit") or {}).get("value")
+        en_sig = printf_signature(en_su) if isinstance(en_su, str) and not en_has_subs else None
+        for code in expected_codes:
+            loc = locs.get(code)
+            if not loc:
+                raise SystemExit(f"error: macOS key {key!r} missing language {code!r}")
+            texts = collect_xc_texts(loc)
+            if not texts or any(not t.strip() for t in texts):
+                raise SystemExit(f"error: macOS key {key!r} has empty translation in {code!r}")
+            if en_sig is not None and not isinstance(loc.get("substitutions"), dict):
+                for t in texts:
+                    if printf_signature(t) != en_sig:
+                        raise SystemExit(
+                            f"error: macOS printf specifier mismatch on {key!r} ({code}): {t!r} vs en {en_su!r}"
+                        )
+            pl = (loc.get("variations") or {}).get("plural")
+            if isinstance(pl, dict) and code in ("ru", "pl"):
+                missing_forms = {"one", "few", "many", "other"} - set(pl.keys())
+                if missing_forms:
+                    raise SystemExit(f"error: macOS Slavic plural {key!r} ({code}) missing forms {sorted(missing_forms)}")
+
+    macos_just = (root / "just/macos.just").read_text(encoding="utf-8")
+    for code in expected_codes:
+        if f"<string>{code}</string>" not in macos_just:
+            raise SystemExit(f"error: just/macos.just CFBundleLocalizations missing {code!r}")
+
+    # 3. Windows 11 MRT Core (`apps/windows/ForgeCue.App/Strings/<tag>/Resources.resw`)
+    win_strings_dir = root / "apps/windows/ForgeCue.App/Strings"
+    actual_win_dirs = sorted(p.name for p in win_strings_dir.iterdir() if p.is_dir())
+    if sorted(expected_win_tags) != actual_win_dirs:
+        raise SystemExit(
+            f"error: Windows Strings/ folders {actual_win_dirs} != expected Core windows_tag set {sorted(expected_win_tags)}"
+        )
+
+    def load_resw(path: pathlib.Path) -> dict[str, str]:
+        tree = ET.parse(path)
+        out: dict[str, str] = {}
+        for el in tree.getroot().findall("data"):
+            name = el.attrib.get("name")
+            val_el = el.find("value")
+            if not name or val_el is None or val_el.text is None or not val_el.text.strip():
+                raise SystemExit(f"error: empty or malformed <data> entry {name!r} in {path}")
+            if name in out:
+                raise SystemExit(f"error: duplicate key {name!r} in {path}")
+            out[name] = val_el.text
+        return out
+
+    win_fmt_re = re.compile(r"\{(\d+)(?::[^}]*)?\}")
+    en_resw = load_resw(win_strings_dir / "en-US/Resources.resw")
+    for tag in expected_win_tags:
+        cur = load_resw(win_strings_dir / tag / "Resources.resw")
+        if set(cur.keys()) != set(en_resw.keys()):
+            missing = sorted(set(en_resw) - set(cur))
+            extra = sorted(set(cur) - set(en_resw))
+            raise SystemExit(f"error: Windows {tag} key mismatch (missing={missing[:5]}, extra={extra[:5]})")
+        for k, en_v in en_resw.items():
+            if sorted(win_fmt_re.findall(cur[k])) != sorted(win_fmt_re.findall(en_v)):
+                raise SystemExit(f"error: Windows placeholder mismatch in {tag} key {k!r}: {cur[k]!r} vs {en_v!r}")
+
+    # 4. Shared GNU gettext PO parser + validator for GNOME and KDE
+    def unescape_po(s: str) -> str:
+        return (
+            s.replace(r"\\", "\x00")
+            .replace(r'\"', '"')
+            .replace(r"\n", "\n")
+            .replace(r"\t", "\t")
+            .replace(r"\r", "\r")
+            .replace("\x00", "\\")
+        )
+
+    def parse_po(path: pathlib.Path) -> dict[tuple[str | None, str, str | None], tuple[dict[int, str], bool]]:
+        entries: dict[tuple[str | None, str, str | None], tuple[dict[int, str], bool]] = {}
+        msgctxt: str | None = None
+        msgid: str | None = None
+        msgid_plural: str | None = None
+        msgstrs: dict[int, str] = {}
+        fuzzy = False
+        active: tuple[str, int | None] | None = None
+
+        def flush() -> None:
+            nonlocal msgctxt, msgid, msgid_plural, msgstrs, fuzzy, active
+            if msgid is not None:
+                entries[(msgctxt, msgid, msgid_plural)] = (dict(msgstrs), fuzzy)
+            msgctxt = None
+            msgid = None
+            msgid_plural = None
+            msgstrs = {}
+            fuzzy = False
+            active = None
+
+        for raw in path.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line:
+                flush()
+                continue
+            if line.startswith("#,") and "fuzzy" in line:
+                fuzzy = True
+                continue
+            if line.startswith("#"):
+                continue
+            m = re.match(r'^msgctxt\s+"(.*)"$', line)
+            if m:
+                msgctxt = unescape_po(m.group(1))
+                active = ("msgctxt", None)
+                continue
+            m = re.match(r'^msgid\s+"(.*)"$', line)
+            if m:
+                msgid = unescape_po(m.group(1))
+                active = ("msgid", None)
+                continue
+            m = re.match(r'^msgid_plural\s+"(.*)"$', line)
+            if m:
+                msgid_plural = unescape_po(m.group(1))
+                active = ("msgid_plural", None)
+                continue
+            m = re.match(r'^msgstr\[(\d+)\]\s+"(.*)"$', line)
+            if m:
+                idx = int(m.group(1))
+                msgstrs[idx] = unescape_po(m.group(2))
+                active = ("msgstr", idx)
+                continue
+            m = re.match(r'^msgstr\s+"(.*)"$', line)
+            if m:
+                msgstrs[0] = unescape_po(m.group(1))
+                active = ("msgstr", 0)
+                continue
+            m = re.match(r'^"(.*)"$', line)
+            if m and active is not None:
+                chunk = unescape_po(m.group(1))
+                kind, idx = active
+                if kind == "msgctxt":
+                    msgctxt = (msgctxt or "") + chunk
+                elif kind == "msgid":
+                    msgid = (msgid or "") + chunk
+                elif kind == "msgid_plural":
+                    msgid_plural = (msgid_plural or "") + chunk
+                elif kind == "msgstr" and idx is not None:
+                    msgstrs[idx] = msgstrs.get(idx, "") + chunk
+        flush()
+        return entries
+
+    msgfmt_bin = shutil.which("msgfmt")
+
+    def verify_po_suite(
+        label: str,
+        pot_path: pathlib.Path,
+        po_map: dict[str, pathlib.Path],
+        placeholder_re: re.Pattern[str],
+    ) -> int:
+        pot = parse_po(pot_path)
+        pot_keys = {k for k in pot if k != (None, "", None)}
+        if not pot_keys:
+            raise SystemExit(f"error: {label} POT template is empty: {pot_path}")
+        if sorted(po_map.keys()) != sorted(expected_posix_non_en):
+            raise SystemExit(
+                f"error: {label} locales {sorted(po_map.keys())} != expected Core posix_locale set {sorted(expected_posix_non_en)}"
+            )
+        for locale, po_path in sorted(po_map.items()):
+            if not po_path.is_file():
+                raise SystemExit(f"error: {label} missing PO file: {po_path}")
+            po = parse_po(po_path)
+            po_keys = {k for k in po if k != (None, "", None)}
+            if po_keys != pot_keys:
+                missing = sorted(pot_keys - po_keys)[:3]
+                extra = sorted(po_keys - pot_keys)[:3]
+                raise SystemExit(f"error: {label} {locale} PO key mismatch (missing={missing}, extra={extra})")
+            for key in pot_keys:
+                msgstrs, is_fuzzy = po[key]
+                if is_fuzzy:
+                    raise SystemExit(f"error: {label} {locale} has fuzzy entry {key!r}")
+                if not msgstrs or any(not v.strip() for v in msgstrs.values()):
+                    raise SystemExit(f"error: {label} {locale} has empty translation for {key!r}")
+                ref = key[2] if key[2] is not None else key[1]
+                expected_ph = sorted(set(placeholder_re.findall(ref)))
+                for idx, val in msgstrs.items():
+                    actual_ph = sorted(set(placeholder_re.findall(val)))
+                    if actual_ph != expected_ph:
+                        raise SystemExit(
+                            f"error: {label} {locale} placeholder mismatch on {key!r} form[{idx}]: {val!r} vs {ref!r}"
+                        )
+            if msgfmt_bin:
+                with tempfile.TemporaryDirectory(prefix="forgecue-msgfmt-") as tmpd:
+                    out_mo = str(pathlib.Path(tmpd) / "check.mo")
+                    res = subprocess.run(
+                        [msgfmt_bin, "--check", "--strict", "-o", out_mo, str(po_path)],
+                        capture_output=True,
+                        text=True,
+                    )
+                    if res.returncode != 0:
+                        raise SystemExit(f"error: msgfmt failed on {po_path}:\n{res.stderr}{res.stdout}")
+        return len(pot_keys)
+
+    # 5. Linux GNOME (`apps/linux-gnome/po/`)
+    gnome_po_dir = root / "apps/linux-gnome/po"
+    linguas = [
+        line.split("#", 1)[0].strip()
+        for line in (gnome_po_dir / "LINGUAS").read_text(encoding="utf-8").splitlines()
+        if line.split("#", 1)[0].strip()
+    ]
+    if linguas != expected_posix_non_en:
+        raise SystemExit(f"error: GNOME po/LINGUAS {linguas} != expected {expected_posix_non_en}")
+    gnome_count = verify_po_suite(
+        "GNOME",
+        gnome_po_dir / "forgecue-gnome.pot",
+        {loc: gnome_po_dir / f"{loc}.po" for loc in linguas},
+        re.compile(r"\{[a-zA-Z0-9_]+\}"),
+    )
+
+    # 6. Linux KDE (`apps/linux-kde/po/`)
+    kde_po_dir = root / "apps/linux-kde/po"
+    kde_locales = sorted(p.name for p in kde_po_dir.iterdir() if p.is_dir())
+    kde_count = verify_po_suite(
+        "KDE",
+        kde_po_dir / "forgecue-kde.pot",
+        {loc: kde_po_dir / loc / "forgecue-kde.po" for loc in kde_locales},
+        re.compile(r"%[1-9]"),
+    )
+
+    msgfmt_note = "msgfmt --check --strict verified" if msgfmt_bin else "msgfmt not installed (skipped binary check)"
+    print(
+        f"==> Localization governance passed (12 languages: {', '.join(expected_codes)}; "
+        f"macOS={len(xc_strings)}, Windows={len(en_resw)}, GNOME={gnome_count}, KDE={kde_count}; {msgfmt_note})"
+    )
+    PY
 
 # Restore project-scoped agent skills from skills-lock.json (gitignored locally)
 [group('governance')]

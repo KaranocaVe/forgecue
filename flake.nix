@@ -188,6 +188,7 @@
 
             nativeBuildInputs = [
               pkgs.cmake
+              pkgs.gettext
               pkgs.pkg-config
               pkgs.wrapGAppsHook4
               pkgs.desktop-file-utils
@@ -209,6 +210,14 @@
                 "$out/share/metainfo/io.forgecue.Gnome.metainfo.xml"
               install -Dm644 apps/linux-gnome/data/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg \
                 "$out/share/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg"
+              while IFS= read -r lang; do
+                lang="''${lang%%#*}"
+                lang="$(printf '%s' "$lang" | tr -d '[:space:]')"
+                [ -z "$lang" ] && continue
+                mkdir -p "$out/share/locale/$lang/LC_MESSAGES"
+                msgfmt --check -o "$out/share/locale/$lang/LC_MESSAGES/forgecue-gnome.mo" \
+                  "apps/linux-gnome/po/$lang.po"
+              done < apps/linux-gnome/po/LINGUAS
               install -Dm644 LICENSE "$out/share/licenses/forgecue-gnome/LICENSE"
               install -Dm644 THIRD_PARTY_NOTICES.md "$out/share/licenses/forgecue-gnome/THIRD_PARTY_NOTICES.md"
             '';
@@ -226,6 +235,7 @@
 
             nativeBuildInputs = [
               pkgs.cmake
+              pkgs.gettext
               pkgs.ninja
               pkgs.kdePackages.extra-cmake-modules
               pkgs.kdePackages.wrapQtAppsHook
@@ -335,6 +345,7 @@
 
           gnome = pkgs.mkShell {
             packages = rustTools ++ [
+              pkgs.gettext
               pkgs.desktop-file-utils
               pkgs.appstream
               pkgs.glib
@@ -347,6 +358,7 @@
 
           kde = pkgs.mkShell {
             packages = rustTools ++ [
+              pkgs.gettext
               pkgs.ninja
               pkgs.patchelf
               pkgs.desktop-file-utils

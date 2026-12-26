@@ -32,6 +32,14 @@ gnome-stage version stage_root="stage-gnome":
     install -Dm644 apps/linux-gnome/data/io.forgecue.Gnome.desktop "$STAGE/share/applications/io.forgecue.Gnome.desktop"
     install -Dm644 apps/linux-gnome/data/io.forgecue.Gnome.metainfo.xml "$STAGE/share/metainfo/io.forgecue.Gnome.metainfo.xml"
     install -Dm644 apps/linux-gnome/data/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg "$STAGE/share/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg"
+    while IFS= read -r lang; do
+      lang="${lang%%#*}"
+      lang="$(printf '%s' "$lang" | tr -d '[:space:]')"
+      [[ -z "$lang" ]] && continue
+      mkdir -p "$STAGE/share/locale/$lang/LC_MESSAGES"
+      msgfmt --check -o "$STAGE/share/locale/$lang/LC_MESSAGES/forgecue-gnome.mo" \
+        "apps/linux-gnome/po/$lang.po"
+    done < apps/linux-gnome/po/LINGUAS
     install -Dm644 LICENSE "$STAGE/LICENSE"
     install -Dm644 THIRD_PARTY_NOTICES.md "$STAGE/THIRD_PARTY_NOTICES.md"
     echo "==> Staged GNOME release tree at $STAGE"
@@ -101,6 +109,8 @@ kde-build mode="distro" build_dir="build-kde" stage_dir="stage-kde" run_tests="1
       DESTDIR="$PWD/{{stage_dir}}" cmake --install "{{build_dir}}"
       readelf -d "{{stage_dir}}/usr/bin/forgecue-kde" | grep -E 'RUNPATH|RPATH'
       test -f "{{stage_dir}}/usr/lib/libforgecue_cabi.so"
+      test -f "{{stage_dir}}/usr/share/locale/zh_CN/LC_MESSAGES/forgecue-kde.mo"
+      test -f "{{stage_dir}}/usr/share/locale/ja/LC_MESSAGES/forgecue-kde.mo"
       if [[ "{{mode}}" == "velopack" ]]; then
         test -f "{{stage_dir}}/usr/lib/velopack_libc_linux_x64_gnu.so"
       fi

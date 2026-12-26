@@ -51,7 +51,7 @@ jobs:
       - name: Install GTK 4, Libadwaita, just & Rust toolchain
         run: |
           dnf -y install --setopt=install_weak_deps=False \
-            git curl ca-certificates pkgconf-pkg-config gcc mold just \
+            git curl ca-certificates pkgconf-pkg-config gcc mold just gettext \
             desktop-file-utils appstream \
             gtk4-devel libadwaita-devel adwaita-icon-theme gsettings-desktop-schemas \
             xorg-x11-server-Xvfb dbus-daemon mesa-dri-drivers mesa-libGL
@@ -74,8 +74,8 @@ jobs:
       - name: Install Qt 6, KF6 Kirigami, Breeze, just & Rust toolchain
         run: |
           dnf -y install --setopt=install_weak_deps=False \
-            git curl unzip ca-certificates pkgconf-pkg-config gcc gcc-c++ cmake ninja-build mold just \
-            desktop-file-utils appstream binutils \
+            git curl unzip ca-certificates pkgconf-pkg-config gcc gcc-c++ cmake ninja-build mold just gettext \
+            glibc-langpack-en desktop-file-utils appstream binutils \
             qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qttools-devel qt6-qtsvg-devel \
             extra-cmake-modules \
             kf6-kirigami-devel kf6-kirigami-addons-devel \

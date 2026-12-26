@@ -98,6 +98,7 @@ Connect as many personal, work, and self-hosted accounts as you need across **15
 - **Keep signal, mute noise** — Hide bot chatter, filter by repository, organization, author, source, or urgency, group your inbox by repository, account, category, or date, and customize badge and desktop alert rules per account.
 - **Fast offline, gentle on API quotas** — Notifications and details are cached locally so the app opens instantly even offline, uses conditional requests to save rate limits, and recovers cleanly after sleep or network drops.
 - **Private by design** — ForgeCue talks directly to your services with no intermediary server. Tokens stay in your OS credential store (macOS Keychain, Windows Credential Manager, Linux Secret Service). Sign in via Personal Access Token, GitHub OAuth Device Flow, or an existing `gh` CLI login.
+- **Native localization in 12 languages** — Available in English, 简体中文, 繁體中文, 日本語, 한국어, Deutsch, Français, Español, Português (Brasil), Русский, Italiano, and Polski, built with each operating system's native localization system (Xcode String Catalog, WinUI MRT Core, GNU gettext, and KDE `KI18n`) for authentic platform idioms and instant language switching.
 - **Smooth switch from Gitify** — Covers Gitify's full workflow across accounts, filters, and actions, with built-in import for non-sensitive Gitify settings.
 
 ## Light Enough to Forget It's Running

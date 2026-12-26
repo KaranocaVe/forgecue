@@ -219,6 +219,23 @@ package-deb package version arch input output:
         install_file 0644 "$METAINFO_SRC" "$STAGE/usr/share/metainfo/io.forgecue.Gnome.metainfo.xml"
         install_file 0644 "$ICON_SRC" "$STAGE/usr/share/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg"
 
+        if [[ -d "$INPUT/usr/share/locale" ]]; then
+          mkdir -p "$STAGE/usr/share/locale"
+          cp -a "$INPUT/usr/share/locale/." "$STAGE/usr/share/locale/"
+        elif [[ -d "$INPUT/share/locale" ]]; then
+          mkdir -p "$STAGE/usr/share/locale"
+          cp -a "$INPUT/share/locale/." "$STAGE/usr/share/locale/"
+        else
+          while IFS= read -r lang; do
+            lang="${lang%%#*}"
+            lang="$(printf '%s' "$lang" | tr -d '[:space:]')"
+            [[ -z "$lang" ]] && continue
+            mkdir -p "$STAGE/usr/share/locale/$lang/LC_MESSAGES"
+            msgfmt --check -o "$STAGE/usr/share/locale/$lang/LC_MESSAGES/forgecue-gnome.mo" \
+              "$ROOT_DIR/apps/linux-gnome/po/$lang.po"
+          done < "$ROOT_DIR/apps/linux-gnome/po/LINGUAS"
+        fi
+
         ELF_TARGETS+=("$STAGE/usr/bin/forgecue-gnome")
         SECTION="gnome"
         EXPLICIT_DEPENDS="libadwaita-1-0 (>= 1.7), libgtk-4-1 (>= 4.16), adwaita-icon-theme, gsettings-desktop-schemas, hicolor-icon-theme"
@@ -282,6 +299,21 @@ package-deb package version arch input output:
         install_file 0644 "$METAINFO_SRC" "$STAGE/usr/share/metainfo/org.forgecue.kde.metainfo.xml"
         install_file 0644 "$NOTIFYRC_SRC" "$STAGE/usr/share/knotifications6/forgecue.notifyrc"
         install_file 0644 "$ICON_SRC" "$STAGE/usr/share/icons/hicolor/scalable/apps/org.forgecue.kde.svg"
+
+        if [[ -d "$INPUT/usr/share/locale" ]]; then
+          mkdir -p "$STAGE/usr/share/locale"
+          cp -a "$INPUT/usr/share/locale/." "$STAGE/usr/share/locale/"
+        elif [[ -d "$INPUT/share/locale" ]]; then
+          mkdir -p "$STAGE/usr/share/locale"
+          cp -a "$INPUT/share/locale/." "$STAGE/usr/share/locale/"
+        else
+          for po_file in "$ROOT_DIR"/apps/linux-kde/po/*/forgecue-kde.po; do
+            [[ -f "$po_file" ]] || continue
+            lang="$(basename "$(dirname "$po_file")")"
+            mkdir -p "$STAGE/usr/share/locale/$lang/LC_MESSAGES"
+            msgfmt --check -o "$STAGE/usr/share/locale/$lang/LC_MESSAGES/forgecue-kde.mo" "$po_file"
+          done
+        fi
 
         SECTION="kde"
         EXPLICIT_DEPENDS="qml6-module-org-kde-kirigami, qml6-module-org-kde-kirigamiaddons-components, qml6-module-org-kde-kirigamiaddons-formcard, qml6-module-org-kde-kirigamiaddons-settings, qml6-module-org-kde-kirigamiaddons-delegates, qml6-module-org-kde-desktop, qml6-module-org-kde-breeze, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window, kf6-breeze-icon-theme | breeze-icon-theme, hicolor-icon-theme"
@@ -502,6 +534,22 @@ package-rpm package version arch input output release_num="1":
         install_file 0644 "$DESKTOP_SRC" "$STAGE/share/applications/io.forgecue.Gnome.desktop"
         install_file 0644 "$METAINFO_SRC" "$STAGE/share/metainfo/io.forgecue.Gnome.metainfo.xml"
         install_file 0644 "$ICON_SRC" "$STAGE/share/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg"
+        if [[ -d "$SRC_IN/usr/share/locale" ]]; then
+          mkdir -p "$STAGE/share/locale"
+          cp -a "$SRC_IN/usr/share/locale/." "$STAGE/share/locale/"
+        elif [[ -d "$SRC_IN/share/locale" ]]; then
+          mkdir -p "$STAGE/share/locale"
+          cp -a "$SRC_IN/share/locale/." "$STAGE/share/locale/"
+        else
+          while IFS= read -r lang; do
+            lang="${lang%%#*}"
+            lang="$(printf '%s' "$lang" | tr -d '[:space:]')"
+            [[ -z "$lang" ]] && continue
+            mkdir -p "$STAGE/share/locale/$lang/LC_MESSAGES"
+            msgfmt --check -o "$STAGE/share/locale/$lang/LC_MESSAGES/forgecue-gnome.mo" \
+              "$ROOT_DIR/apps/linux-gnome/po/$lang.po"
+          done < "$ROOT_DIR/apps/linux-gnome/po/LINGUAS"
+        fi
         ;;
 
       kde)
@@ -532,6 +580,20 @@ package-rpm package version arch input output release_num="1":
         install_file 0644 "$METAINFO_SRC" "$STAGE/share/metainfo/org.forgecue.kde.metainfo.xml"
         install_file 0644 "$NOTIFYRC_SRC" "$STAGE/share/knotifications6/forgecue.notifyrc"
         install_file 0644 "$ICON_SRC" "$STAGE/share/icons/hicolor/scalable/apps/org.forgecue.kde.svg"
+        if [[ -d "$SRC_IN/usr/share/locale" ]]; then
+          mkdir -p "$STAGE/share/locale"
+          cp -a "$SRC_IN/usr/share/locale/." "$STAGE/share/locale/"
+        elif [[ -d "$SRC_IN/share/locale" ]]; then
+          mkdir -p "$STAGE/share/locale"
+          cp -a "$SRC_IN/share/locale/." "$STAGE/share/locale/"
+        else
+          for po_file in "$ROOT_DIR"/apps/linux-kde/po/*/forgecue-kde.po; do
+            [[ -f "$po_file" ]] || continue
+            lang="$(basename "$(dirname "$po_file")")"
+            mkdir -p "$STAGE/share/locale/$lang/LC_MESSAGES"
+            msgfmt --check -o "$STAGE/share/locale/$lang/LC_MESSAGES/forgecue-kde.mo" "$po_file"
+          done
+        fi
         ;;
     esac
 
@@ -636,6 +698,22 @@ package-appimage-gnome version input output arch="x64" dry_run="0" keep_appdir="
     install_file 0644 "$DESKTOP_SRC" "$APPDIR/usr/share/applications/io.forgecue.Gnome.desktop"
     install_file 0644 "$METAINFO_SRC" "$APPDIR/usr/share/metainfo/io.forgecue.Gnome.metainfo.xml"
     install_file 0644 "$ICON_SVG_SRC" "$APPDIR/usr/share/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg"
+    if [[ -d "$INPUT/usr/share/locale" ]]; then
+      mkdir -p "$APPDIR/usr/share/locale"
+      cp -a "$INPUT/usr/share/locale/." "$APPDIR/usr/share/locale/"
+    elif [[ -d "$INPUT/share/locale" ]]; then
+      mkdir -p "$APPDIR/usr/share/locale"
+      cp -a "$INPUT/share/locale/." "$APPDIR/usr/share/locale/"
+    else
+      while IFS= read -r lang; do
+        lang="${lang%%#*}"
+        lang="$(printf '%s' "$lang" | tr -d '[:space:]')"
+        [[ -z "$lang" ]] && continue
+        mkdir -p "$APPDIR/usr/share/locale/$lang/LC_MESSAGES"
+        msgfmt --check -o "$APPDIR/usr/share/locale/$lang/LC_MESSAGES/forgecue-gnome.mo" \
+          "$ROOT_DIR/apps/linux-gnome/po/$lang.po"
+      done < "$ROOT_DIR/apps/linux-gnome/po/LINGUAS"
+    fi
     [[ -n "$LICENSE_SRC" ]] && install_file 0644 "$LICENSE_SRC" "$APPDIR/usr/share/licenses/forgecue-gnome/LICENSE"
     [[ -n "$NOTICES_SRC" ]] && install_file 0644 "$NOTICES_SRC" "$APPDIR/usr/share/licenses/forgecue-gnome/THIRD_PARTY_NOTICES.md"
 
@@ -934,6 +1012,20 @@ package-appimage-kde version input output arch="x64" dry_run="0" keep_appdir="0"
     install_file 0644 "$METAINFO_SRC" "$APPDIR/usr/share/metainfo/org.forgecue.kde.metainfo.xml"
     install_file 0644 "$NOTIFYRC_SRC" "$APPDIR/usr/share/knotifications6/forgecue.notifyrc"
     install_file 0644 "$ICON_SVG_SRC" "$APPDIR/usr/share/icons/hicolor/scalable/apps/org.forgecue.kde.svg"
+    if [[ -d "$INPUT/usr/share/locale" ]]; then
+      mkdir -p "$APPDIR/usr/share/locale"
+      cp -a "$INPUT/usr/share/locale/." "$APPDIR/usr/share/locale/"
+    elif [[ -d "$INPUT/share/locale" ]]; then
+      mkdir -p "$APPDIR/usr/share/locale"
+      cp -a "$INPUT/share/locale/." "$APPDIR/usr/share/locale/"
+    else
+      for po_file in "$ROOT_DIR"/apps/linux-kde/po/*/forgecue-kde.po; do
+        [[ -f "$po_file" ]] || continue
+        lang="$(basename "$(dirname "$po_file")")"
+        mkdir -p "$APPDIR/usr/share/locale/$lang/LC_MESSAGES"
+        msgfmt --check -o "$APPDIR/usr/share/locale/$lang/LC_MESSAGES/forgecue-kde.mo" "$po_file"
+      done
+    fi
     [[ -n "$LICENSE_SRC" ]] && install_file 0644 "$LICENSE_SRC" "$APPDIR/usr/share/licenses/forgecue-kde/LICENSE"
     [[ -n "$NOTICES_SRC" ]] && install_file 0644 "$NOTICES_SRC" "$APPDIR/usr/share/licenses/forgecue-kde/THIRD_PARTY_NOTICES.md"
 
@@ -1683,6 +1775,10 @@ generate-aur version checksums output pkgrel="1":
         "${pkgdir}/usr/share/metainfo/io.forgecue.Gnome.metainfo.xml"
       install -Dm644 share/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg \
         "${pkgdir}/usr/share/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg"
+      if [[ -d share/locale ]]; then
+        install -dm755 "${pkgdir}/usr/share/locale"
+        cp -a share/locale/. "${pkgdir}/usr/share/locale/"
+      fi
       install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
       install -Dm644 THIRD_PARTY_NOTICES.md "${pkgdir}/usr/share/licenses/${pkgname}/THIRD_PARTY_NOTICES.md"
     }
@@ -1779,6 +1875,10 @@ generate-aur version checksums output pkgrel="1":
         "${pkgdir}/usr/share/knotifications6/forgecue.notifyrc"
       install -Dm644 share/icons/hicolor/scalable/apps/org.forgecue.kde.svg \
         "${pkgdir}/usr/share/icons/hicolor/scalable/apps/org.forgecue.kde.svg"
+      if [[ -d share/locale ]]; then
+        install -dm755 "${pkgdir}/usr/share/locale"
+        cp -a share/locale/. "${pkgdir}/usr/share/locale/"
+      fi
       install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
       install -Dm644 THIRD_PARTY_NOTICES.md "${pkgdir}/usr/share/licenses/${pkgname}/THIRD_PARTY_NOTICES.md"
     }
@@ -1906,6 +2006,8 @@ ci-deb-apt-verify:
     test -f /usr/share/fish/vendor_completions.d/forgecue.fish
     ! ldd /usr/bin/forgecue-gnome | grep -q 'not found'
     ! ldd /usr/bin/forgecue-kde | grep -q 'not found'
+    test -f /usr/share/locale/ja/LC_MESSAGES/forgecue-gnome.mo
+    test -f /usr/share/locale/ja/LC_MESSAGES/forgecue-kde.mo
 
 # CI end-to-end verification: Fedora 44 .rpm + signed DNF repo + dnf install
 [group('packaging')]
@@ -1942,6 +2044,8 @@ ci-rpm-dnf-verify:
     forgecue --version
     ! ldd /usr/bin/forgecue-gnome | grep -q 'not found'
     ! ldd /usr/bin/forgecue-kde | grep -q 'not found'
+    test -f /usr/share/locale/ja/LC_MESSAGES/forgecue-gnome.mo
+    test -f /usr/share/locale/ja/LC_MESSAGES/forgecue-kde.mo
 
 # CI end-to-end verification: Debian 13 Velopack Linux AppImages (GNOME & KDE)
 [group('packaging')]
@@ -1971,6 +2075,7 @@ ci-appimage-verify:
     test -x /tmp/extract-gnome/squashfs-root/usr/bin/forgecue-gnome
     test -x /tmp/extract-gnome/squashfs-root/usr/bin/UpdateNix
     test -f /tmp/extract-gnome/squashfs-root/usr/bin/sq.version
+    test -f /tmp/extract-gnome/squashfs-root/usr/share/locale/ja/LC_MESSAGES/forgecue-gnome.mo
 
     (cd /tmp/extract-kde && /tmp/appimage-kde/ForgeCueKde-linux-kde-x64.AppImage --appimage-extract >/dev/null)
     test -x /tmp/extract-kde/squashfs-root/AppRun
@@ -1979,6 +2084,7 @@ ci-appimage-verify:
     test -f /tmp/extract-kde/squashfs-root/usr/bin/sq.version
     test -f /tmp/extract-kde/squashfs-root/usr/lib/libforgecue_cabi.so
     test -f /tmp/extract-kde/squashfs-root/usr/lib/velopack_libc_linux_x64_gnu.so
+    test -f /tmp/extract-kde/squashfs-root/usr/share/locale/ja/LC_MESSAGES/forgecue-kde.mo
 
 # CI end-to-end verification: Arch Linux AUR PKGBUILD + .SRCINFO parity + makepkg + namcap
 [group('packaging')]

@@ -98,6 +98,7 @@ ForgeCue 严格遵循各操作系统的设计语言、材质、系统通知与�
 - **留住重点，屏蔽噪音** — 一键隐藏机器人通知，按仓库、组织、作者、来源或紧急度筛选；按仓库、账号、类别或日期分组，并为每个账号单独设定未读角标与弹窗提醒规则。
 - **离线可用，节省 API 配额** — 通知与详情本地持久化缓存，冷启动或断网时都能秒开；联网后自动增量同步，休眠唤醒或网络切换后无缝恢复。
 - **直连服务，默认保护隐私** — 不经由任何第三方中转服务器，凭据严格保存在操作系统钥匙串中（macOS Keychain、Windows Credential Manager、Linux Secret Service）。支持个人访问令牌、GitHub OAuth 设备流或直接复用本机 `gh` CLI 登录态。
+- **12 种语言原生本地化** — 完整支持 English、简体中文、繁體中文、日本語、한국어、Deutsch、Français、Español、Português (Brasil)、Русский、Italiano 与 Polski，各平台分别采用原生本地化方案（Xcode String Catalog、WinUI MRT Core、GNU gettext 与 KDE `KI18n`），保留系统术语习惯并支持即时切换语言。
 - **从 Gitify 平滑迁移** — 完整覆盖 Gitify 的日常工作流，并内置非敏感配置的直接导入。
 
 ## 轻到几乎感觉不到它在后台运行

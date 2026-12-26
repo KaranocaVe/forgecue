@@ -48,6 +48,14 @@ modules:
           /app/share/metainfo/io.github.karanocave.ForgeCue.Gnome.metainfo.xml
         rm -f /tmp/io.github.karanocave.ForgeCue.Gnome.metainfo.xml
       - install -Dm644 apps/linux-gnome/data/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg /app/share/icons/hicolor/scalable/apps/io.github.karanocave.ForgeCue.Gnome.svg
+      - |
+        while IFS= read -r lang; do
+          lang="${lang%%#*}"
+          lang="$(printf '%s' "$lang" | tr -d '[:space:]')"
+          [ -z "$lang" ] && continue
+          mkdir -p "/app/share/locale/$lang/LC_MESSAGES"
+          msgfmt --check -o "/app/share/locale/$lang/LC_MESSAGES/forgecue-gnome.mo" "apps/linux-gnome/po/$lang.po"
+        done < apps/linux-gnome/po/LINGUAS
       - install -Dm644 LICENSE /app/share/licenses/io.github.karanocave.ForgeCue.Gnome/LICENSE
       - install -Dm644 THIRD_PARTY_NOTICES.md /app/share/licenses/io.github.karanocave.ForgeCue.Gnome/THIRD_PARTY_NOTICES.md
       - desktop-file-validate /app/share/applications/io.github.karanocave.ForgeCue.Gnome.desktop

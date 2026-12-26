@@ -72,7 +72,7 @@ jobs:
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates curl git pkg-config build-essential cmake ninja-build patchelf just \
+            ca-certificates curl git pkg-config build-essential cmake ninja-build patchelf just gettext \
             dpkg-dev apt-utils gnupg python3 lintian xz-utils gzip \
             desktop-file-utils appstream \
             libgtk-4-dev libadwaita-1-dev adwaita-icon-theme gsettings-desktop-schemas hicolor-icon-theme \
@@ -105,7 +105,7 @@ jobs:
       - name: Install build, GTK 4, Libadwaita, Qt 6, KF6, just & RPM repo tooling
         run: |
           dnf -y install --setopt=install_weak_deps=False \
-            git curl ca-certificates pkgconf-pkg-config gcc gcc-c++ cmake ninja-build patchelf just \
+            git curl ca-certificates pkgconf-pkg-config gcc gcc-c++ cmake ninja-build patchelf just gettext \
             rpm-build rpm-sign createrepo_c gnupg2 python3 rpmlint tar gzip \
             desktop-file-utils appstream \
             gtk4-devel libadwaita-devel adwaita-icon-theme gsettings-desktop-schemas hicolor-icon-theme \
@@ -138,7 +138,7 @@ jobs:
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates curl unzip git pkg-config build-essential cmake ninja-build patchelf just \
+            ca-certificates curl unzip git pkg-config build-essential cmake ninja-build patchelf just gettext \
             librsvg2-bin squashfs-tools zstd file libicu-dev \
             desktop-file-utils appstream \
             libgtk-4-dev libadwaita-1-dev adwaita-icon-theme gsettings-desktop-schemas hicolor-icon-theme \
