@@ -139,13 +139,10 @@ fn resolve_local_dirs(project: &ProjectDirs) -> (PathBuf, PathBuf) {
                 },
             );
 
-        let data_dir = match env_data_override {
-            Some(override_dir) => override_dir,
-            None => {
-                migrate_legacy_sqlite(project.data_local_dir(), &default_data);
-                default_data
-            }
-        };
+        let data_dir = env_data_override.unwrap_or_else(|| {
+            migrate_legacy_sqlite(project.data_local_dir(), &default_data);
+            default_data
+        });
         (data_dir, default_cache)
     }
 
