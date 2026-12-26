@@ -113,7 +113,6 @@ public sealed partial class InboxPage : Page
         ApplyLocalizedChrome();
         SyncMenuFlyoutCheckmarks();
         UpdateHeaderTitle();
-        ShowReadToggleButton.IsChecked = _controller.ShowRead;
         UpdateStatusInfoBar();
 
         bool isDark = _controller.IsDarkTheme;
@@ -171,12 +170,26 @@ public sealed partial class InboxPage : Page
         if (_controller is null) return;
         LocalizationService loc = _controller.Loc;
 
-        GroupByBarButton.Label = loc.Get("Action_GroupBy");
-        SortByBarButton.Label = loc.Get("Action_SortBy");
-        ShowReadToggleButton.Label = loc.Get("Action_ShowRead");
-        MarkAllReadBarButton.Label = loc.Get("Action_MarkAllRead");
-        MarkAllDoneBarButton.Label = loc.Get("Action_MarkAllDone");
-        RefreshBarButton.Label = loc.Get("Action_Refresh");
+        string filterTooltip = loc.Get("Tooltip_FilterAndGroup");
+        ToolTipService.SetToolTip(FilterGroupButton, filterTooltip);
+        AutomationProperties.SetName(FilterGroupButton, filterTooltip);
+
+        string sortTooltip = loc.Get("Action_SortBy");
+        ToolTipService.SetToolTip(SortByButton, sortTooltip);
+        AutomationProperties.SetName(SortByButton, sortTooltip);
+
+        string markAllReadLabel = loc.Get("Action_MarkAllRead");
+        ToolTipService.SetToolTip(MarkAllReadHeaderButton, markAllReadLabel);
+        AutomationProperties.SetName(MarkAllReadHeaderButton, markAllReadLabel);
+
+        string moreTooltip = loc.Get("Tooltip_MoreActions");
+        ToolTipService.SetToolTip(ListOverflowButton, moreTooltip);
+        AutomationProperties.SetName(ListOverflowButton, moreTooltip);
+
+        ShowReadMenuItem.Text = loc.Get("Action_ShowRead");
+        GroupBySubMenu.Text = loc.Get("Action_GroupBy");
+        MarkAllDoneMenuItem.Text = loc.Get("Action_MarkAllDone");
+        RefreshMenuItem.Text = loc.Get("Action_Refresh");
 
         GroupRepoMenuItem.Text = loc.Get("Group_Repository");
         GroupDateMenuItem.Text = loc.Get("Group_Date");
@@ -204,8 +217,6 @@ public sealed partial class InboxPage : Page
 
         DetailExcerptHeading.Text = loc.Get("Detail_Summary");
         DetailChecksHeading.Text = loc.Get("Detail_Checks");
-        DetailChecksPassedLabel.Text = loc.Get("Checks_PassedLabel");
-        DetailChecksFailedLabel.Text = loc.Get("Checks_FailedLabel");
         DetailReviewersHeading.Text = loc.Get("Detail_Reviewers");
         DetailMetadataHeading.Text = loc.Get("Detail_Metadata");
         DetailLabelsHeading.Text = loc.Get("Detail_Labels");
@@ -224,12 +235,18 @@ public sealed partial class InboxPage : Page
     private void SyncMenuFlyoutCheckmarks()
     {
         if (_controller is null) return;
+
+        ShowReadMenuItem.IsChecked = _controller.ShowRead;
+
         string gb = _controller.GroupBy;
         GroupRepoMenuItem.IsChecked = string.Equals(gb, "REPOSITORY", StringComparison.OrdinalIgnoreCase);
         GroupDateMenuItem.IsChecked = string.Equals(gb, "DATE", StringComparison.OrdinalIgnoreCase);
         GroupAccountMenuItem.IsChecked = string.Equals(gb, "ACCOUNT", StringComparison.OrdinalIgnoreCase);
         GroupCategoryMenuItem.IsChecked = string.Equals(gb, "SOURCE_CATEGORY", StringComparison.OrdinalIgnoreCase);
         GroupUrgencyMenuItem.IsChecked = string.Equals(gb, "URGENCY", StringComparison.OrdinalIgnoreCase);
+
+        bool filterModified = _controller.ShowRead || !string.Equals(gb, "REPOSITORY", StringComparison.OrdinalIgnoreCase);
+        FilterActiveDot.Visibility = filterModified ? Visibility.Visible : Visibility.Collapsed;
 
         string sort = _controller.SortOrder;
         SortStabilizedMenuItem.IsChecked = string.Equals(sort, "stabilized", StringComparison.OrdinalIgnoreCase);
@@ -282,6 +299,7 @@ public sealed partial class InboxPage : Page
             StatusInfoBar.Message = _controller.LastBannerError;
             InfoBarActionButton.Content = loc.Get("Action_Retry");
             _pendingInfoBarAction = "retry";
+            StatusInfoBar.Visibility = Visibility.Visible;
             StatusInfoBar.IsOpen = true;
             return;
         }
@@ -293,6 +311,7 @@ public sealed partial class InboxPage : Page
             StatusInfoBar.Message = loc.Get("Banner_OfflineMessage");
             InfoBarActionButton.Content = loc.Get("Action_Retry");
             _pendingInfoBarAction = "retry";
+            StatusInfoBar.Visibility = Visibility.Visible;
             StatusInfoBar.IsOpen = true;
             return;
         }
@@ -305,6 +324,7 @@ public sealed partial class InboxPage : Page
             StatusInfoBar.Message = loc.Format("Banner_SsoMessage", ssoBucket.AccountLogin, ssoBucket.Hostname);
             InfoBarActionButton.Content = loc.Get("Action_OpenSettings");
             _pendingInfoBarAction = "settings";
+            StatusInfoBar.Visibility = Visibility.Visible;
             StatusInfoBar.IsOpen = true;
             return;
         }
@@ -319,6 +339,7 @@ public sealed partial class InboxPage : Page
             StatusInfoBar.Message = msg;
             InfoBarActionButton.Content = loc.Get("Action_Retry");
             _pendingInfoBarAction = "retry";
+            StatusInfoBar.Visibility = Visibility.Visible;
             StatusInfoBar.IsOpen = true;
             return;
         }
@@ -330,11 +351,13 @@ public sealed partial class InboxPage : Page
             StatusInfoBar.Message = snap.ConfigStatus.Error ?? loc.Get("Banner_ConfigNewerSchema");
             InfoBarActionButton.Content = loc.Get("Action_OpenSettings");
             _pendingInfoBarAction = "settings";
+            StatusInfoBar.Visibility = Visibility.Visible;
             StatusInfoBar.IsOpen = true;
             return;
         }
 
         StatusInfoBar.IsOpen = false;
+        StatusInfoBar.Visibility = Visibility.Collapsed;
     }
 
     private void RenderDetail(NotificationItemViewModel? item)
@@ -353,8 +376,7 @@ public sealed partial class InboxPage : Page
         DetailEmptyPanel.Visibility = Visibility.Collapsed;
         DetailScrollViewer.Visibility = Visibility.Visible;
 
-        // Top Semantic Subject Squircle
-        DetailSubjectSquircle.Background = item.SubjectSquircleBackground;
+        // 1. Naked 16x16 Semantic Subject Icon (Zero Squircle!)
         if (!string.IsNullOrEmpty(item.SubjectPathData))
         {
             DetailSubjectPathIcon.Data = FluentIconHelper.CreateGeometry(item.SubjectPathData);
@@ -370,28 +392,26 @@ public sealed partial class InboxPage : Page
             DetailSubjectPathIcon.Visibility = Visibility.Collapsed;
         }
 
-        // Semantic State Pill
+        // THE ONE semantic filled pill (Open / Merged / Failed / etc.)
         DetailStatePill.Visibility = item.HasStateBadge ? Visibility.Visible : Visibility.Collapsed;
         DetailStatePill.Background = item.StateBackgroundBrush;
         DetailStateText.Text = item.StateBadge;
         DetailStateText.Foreground = item.StateForegroundBrush;
 
-        // Identifier & Provider Pills
-        DetailIdentifierPill.Visibility = item.HasIdentifier ? Visibility.Visible : Visibility.Collapsed;
+        // Quiet typographic inline metadata: #1186 · GitHub · High · Stacked PR 2/4
+        DetailIdentifierText.Visibility = item.HasIdentifier ? Visibility.Visible : Visibility.Collapsed;
         DetailIdentifierText.Text = item.Identifier;
+        DetailProviderSep.Visibility = item.HasIdentifier ? Visibility.Visible : Visibility.Collapsed;
         DetailProviderText.Text = item.ProviderBadge;
 
-        // Urgency Pill
-        DetailUrgencyPill.Visibility = item.IsUrgentOrHigh ? Visibility.Visible : Visibility.Collapsed;
-        DetailUrgencyPill.Background = item.UrgencyBackgroundBrush;
+        DetailUrgencyPanel.Visibility = item.IsUrgentOrHigh ? Visibility.Visible : Visibility.Collapsed;
         DetailUrgencyText.Text = item.UrgencyBadge;
         DetailUrgencyText.Foreground = item.UrgencyForegroundBrush;
 
-        // Stack Pill
-        DetailStackPill.Visibility = item.HasStackInfo ? Visibility.Visible : Visibility.Collapsed;
+        DetailStackPanel.Visibility = item.HasStackInfo ? Visibility.Visible : Visibility.Collapsed;
         DetailStackText.Text = item.StackSummary;
 
-        // Title & Author Identity Strip (Outlook Reading Pane style)
+        // 2 & 3. Title & Outlook Author Identity Strip
         DetailTitleText.Text = item.Title;
         DetailAuthorPicture.DisplayName = item.PersonPictureDisplayName;
         DetailAuthorNameText.Text = item.ActorNameDisplay;
@@ -411,7 +431,7 @@ public sealed partial class InboxPage : Page
             DetailCommentsPanel.Visibility = Visibility.Collapsed;
         }
 
-        // Capability-driven action buttons
+        // 4. Capability-driven Action Strip
         DetailMarkReadButton.IsEnabled = item.Unread;
         ToolTipService.SetToolTip(
             DetailMarkReadButton,
@@ -444,23 +464,34 @@ public sealed partial class InboxPage : Page
         DetailResolveButton.Visibility = item.ResolveVisibility;
         DetailUnsubscribeButton.Visibility = item.UnsubscribeVisibility;
 
-        // Card 1: Summary / Excerpt
-        DetailExcerptCard.Visibility = item.HasExcerpt ? Visibility.Visible : Visibility.Collapsed;
+        // 5. Summary / Excerpt Prose Band
+        DetailExcerptSection.Visibility = item.HasExcerpt ? Visibility.Visible : Visibility.Collapsed;
         DetailExcerptText.Text = item.Excerpt;
 
-        // Card 2: CI Checks with 2-Tone Fluent Segmented Bar + 3-Column Breakdown
-        DetailChecksCard.Visibility = item.HasChecks ? Visibility.Visible : Visibility.Collapsed;
+        // 6. Compact 50px CI Checks Telemetry Strip (Zero Nested Boxes, Zero Red Pill!)
+        DetailChecksSection.Visibility = item.HasChecks ? Visibility.Visible : Visibility.Collapsed;
         if (item.HasChecks)
         {
             DetailChecksStatusIcon.Glyph = item.ChecksMicroGlyph;
             DetailChecksStatusIcon.Foreground = item.ChecksForegroundBrush;
-            DetailChecksSummaryPill.Background = item.ChecksBackgroundBrush;
-            DetailChecksSummaryText.Text = item.ChecksSummary;
-            DetailChecksSummaryText.Foreground = item.ChecksForegroundBrush;
 
             uint passed = item.ChecksPassed;
             uint failed = item.ChecksFailed;
             uint pending = item.ChecksPending;
+
+            DetailChecksPassedInlinePanel.Visibility = item.ChecksTotal > 0 ? Visibility.Visible : Visibility.Collapsed;
+            DetailChecksPassedInline.Text = item.ChecksPassedInlineText;
+
+            DetailChecksFailedInlinePanel.Visibility = failed > 0 ? Visibility.Visible : Visibility.Collapsed;
+            DetailChecksFailedInline.Text = item.ChecksFailedInlineText;
+
+            DetailChecksPendingInlinePanel.Visibility = pending > 0 ? Visibility.Visible : Visibility.Collapsed;
+            DetailChecksPendingInline.Text = item.ChecksPendingInlineText;
+
+            DetailChecksTotalInline.Text = item.ChecksTotal > 0
+                ? item.ChecksTotalInlineText
+                : item.ChecksSummary;
+
             if (passed == 0 && failed == 0 && pending == 0)
             {
                 string st = (item.Model.ChecksStatus ?? string.Empty).ToLowerInvariant();
@@ -479,34 +510,22 @@ public sealed partial class InboxPage : Page
 
             int visibleSegments = (passed > 0 ? 1 : 0) + (failed > 0 ? 1 : 0) + (pending > 0 ? 1 : 0);
             DetailChecksSegmentedGrid.ColumnSpacing = visibleSegments > 1 ? 2 : 0;
-
-            DetailChecksPassedValue.Text = item.ChecksPassed.ToString(CultureInfo.InvariantCulture);
-            DetailChecksFailedValue.Text = item.ChecksFailed.ToString(CultureInfo.InvariantCulture);
-            if (item.ChecksPending > 0)
-            {
-                DetailChecksThirdLabel.Text = loc.Get("Checks_PendingLabel");
-                DetailChecksThirdValue.Text = item.ChecksPending.ToString(CultureInfo.InvariantCulture);
-            }
-            else
-            {
-                DetailChecksThirdLabel.Text = loc.Get("Checks_TotalLabel");
-                DetailChecksThirdValue.Text = item.ChecksTotal.ToString(CultureInfo.InvariantCulture);
-            }
         }
 
-        // Card 3: Reviewers & Approvals
-        DetailReviewersCard.Visibility = item.HasReviewers ? Visibility.Visible : Visibility.Collapsed;
+        // 7. Calm Reviewers Section (Icon + Semantic Text — ZERO Rainbow Pills!)
+        DetailReviewersSection.Visibility = item.HasReviewers ? Visibility.Visible : Visibility.Collapsed;
         if (item.HasReviewers)
         {
             bool hasDecision = !string.IsNullOrEmpty(item.ReviewDecisionLabel);
-            DetailReviewDecisionPill.Visibility = hasDecision ? Visibility.Visible : Visibility.Collapsed;
-            DetailReviewDecisionPill.Background = item.ReviewDecisionBackgroundBrush;
+            DetailReviewDecisionPanel.Visibility = hasDecision ? Visibility.Visible : Visibility.Collapsed;
+            DetailReviewDecisionIcon.Glyph = item.ReviewDecisionGlyph;
+            DetailReviewDecisionIcon.Foreground = item.ReviewDecisionForegroundBrush;
             DetailReviewDecisionText.Text = item.ReviewDecisionLabel;
             DetailReviewDecisionText.Foreground = item.ReviewDecisionForegroundBrush;
             DetailReviewersList.ItemsSource = item.Reviewers;
         }
 
-        // Card 4: Always-On Details, Metadata & Thread Context
+        // 8. Always-On Details & Thread Context Specification Table
         var fields = new List<IssueFieldViewModel>(item.IssueFields);
         if (!string.IsNullOrWhiteSpace(item.Model.IssueStatusName))
         {
@@ -548,7 +567,6 @@ public sealed partial class InboxPage : Page
         DetailSubIssuesText.Text = item.SubIssueSummary;
         DetailSubIssuesProgress.Value = item.SubIssueProgressValue;
 
-        // Always-on Thread Context Table
         DetailCtxRepoText.Text = item.CleanRepoFullName;
         DetailCtxAccountText.Text = item.SourceAccountDisplay;
         DetailCtxReasonText.Text = item.ReasonBadge;
@@ -557,8 +575,8 @@ public sealed partial class InboxPage : Page
         DetailCtxUrlText.Text = item.Model.HtmlUrl;
         ToolTipService.SetToolTip(DetailCtxUrlLink, item.Model.HtmlUrl);
 
-        // Card 5: Labels & Reactions
-        DetailLabelsReactionsCard.Visibility = item.HasLabelsOrReactions ? Visibility.Visible : Visibility.Collapsed;
+        // 9. Labels & Reactions Section
+        DetailLabelsReactionsSection.Visibility = item.HasLabelsOrReactions ? Visibility.Visible : Visibility.Collapsed;
         DetailLabelsSection.Visibility = item.HasLabels ? Visibility.Visible : Visibility.Collapsed;
         DetailLabelsList.ItemsSource = item.Labels;
         DetailReactionsSection.Visibility = item.HasReactions ? Visibility.Visible : Visibility.Collapsed;
@@ -576,8 +594,11 @@ public sealed partial class InboxPage : Page
         if (!isNarrow)
         {
             _narrowShowingDetail = false;
-            MasterColumn.Width = new GridLength(390);
+            MasterColumn.Width = new GridLength(364);
+            GutterColumn.Width = new GridLength(8);
             DetailColumn.Width = new GridLength(1, GridUnitType.Star);
+            MasterPane.Visibility = Visibility.Visible;
+            DetailPane.Visibility = Visibility.Visible;
             NarrowBackButton.Visibility = Visibility.Collapsed;
             return;
         }
@@ -585,13 +606,19 @@ public sealed partial class InboxPage : Page
         if (_narrowShowingDetail && _selectedItem is not null)
         {
             MasterColumn.Width = new GridLength(0);
+            GutterColumn.Width = new GridLength(0);
             DetailColumn.Width = new GridLength(1, GridUnitType.Star);
+            MasterPane.Visibility = Visibility.Collapsed;
+            DetailPane.Visibility = Visibility.Visible;
             NarrowBackButton.Visibility = Visibility.Visible;
         }
         else
         {
             MasterColumn.Width = new GridLength(1, GridUnitType.Star);
+            GutterColumn.Width = new GridLength(0);
             DetailColumn.Width = new GridLength(0);
+            MasterPane.Visibility = Visibility.Visible;
+            DetailPane.Visibility = Visibility.Collapsed;
             NarrowBackButton.Visibility = Visibility.Collapsed;
         }
     }
@@ -698,11 +725,11 @@ public sealed partial class InboxPage : Page
         }
     }
 
-    private void ShowReadToggle_Click(object sender, RoutedEventArgs e)
+    private void ShowReadMenuItem_Click(object sender, RoutedEventArgs e)
     {
         if (_controller is not null)
         {
-            _controller.SetShowRead(ShowReadToggleButton.IsChecked == true);
+            _controller.SetShowRead(ShowReadMenuItem.IsChecked);
         }
     }
 
@@ -896,6 +923,7 @@ public sealed partial class InboxPage : Page
 
     private void StatusInfoBar_Closed(InfoBar sender, InfoBarClosedEventArgs args)
     {
+        StatusInfoBar.Visibility = Visibility.Collapsed;
         _controller?.ClearBannerError();
     }
 

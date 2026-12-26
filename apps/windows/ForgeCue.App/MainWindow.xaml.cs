@@ -244,7 +244,9 @@ public sealed partial class MainWindow : Window
             _settingsPage.RefreshLocalizedView();
         }
 
-        AppTitleBar.IsBackButtonVisible = true;
+        // Top-level Settings destination stays highlighted in NavigationView footer;
+        // never show Back arrow next to the Pane toggle button (eliminates <- / hamburger collision).
+        AppTitleBar.IsBackButtonVisible = false;
         _settingsPage?.SelectTab(tab);
 
         _updatingNav = true;
@@ -414,13 +416,18 @@ public sealed partial class MainWindow : Window
 
             AccountsGroupItem.Visibility = snap.Accounts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
+            Dictionary<string, int> forgeCounts = snap.Accounts
+                .GroupBy(a => a.Forge, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+
             foreach (CabiAccount acct in snap.Accounts)
             {
                 string providerName = NotificationItemViewModel.FormatProviderName(acct.Forge);
                 ulong unread = _controller.GetAccountUnreadCount(acct.Id);
                 bool hasErr = _controller.AccountHasError(acct.Id);
                 string cleanHost = FluentIconHelper.SanitizeHostnameForDisplay(acct.Hostname, acct.Forge);
-                string compactLabel = FormatSidebarAccountLabel(acct, providerName);
+                int sameForgeCount = forgeCounts.TryGetValue(acct.Forge, out int count) ? count : 1;
+                string compactLabel = FormatSidebarAccountLabel(acct, providerName, sameForgeCount);
 
                 var item = new NavigationViewItem
                 {
@@ -489,6 +496,8 @@ public sealed partial class MainWindow : Window
         var labelBlock = new TextBlock
         {
             Text = label,
+            TextWrapping = TextWrapping.NoWrap,
+            MaxLines = 1,
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -549,7 +558,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private static string FormatSidebarAccountLabel(CabiAccount acct, string providerName)
+    private static string FormatSidebarAccountLabel(CabiAccount acct, string providerName, int sameForgeCount)
     {
         if (string.Equals(acct.Forge, "feed", StringComparison.OrdinalIgnoreCase))
         {
@@ -560,9 +569,13 @@ public sealed partial class MainWindow : Window
         {
             "bitbucket_dc" or "bitbucket_data_center" => "Bitbucket DC",
             "gitea" => "Gitea",
+            "huggingface" => "Hugging Face",
             _ => providerName,
         };
-        return $"@{acct.Login} · {shortProvider}";
+
+        return sameForgeCount > 1
+            ? $"{shortProvider} · {acct.Login}"
+            : shortProvider;
     }
 
     private void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)

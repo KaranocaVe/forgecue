@@ -243,9 +243,10 @@ public sealed class AppStateController : IAsyncDisposable
         bool? isDarkOverride = null)
     {
         bool dark = isDarkOverride ?? IsDarkTheme;
+        bool isAllTab = string.Equals(categorySlug, "all", StringComparison.OrdinalIgnoreCase);
         var query = new CabiQueryParams
         {
-            Category = string.Equals(categorySlug, "all", StringComparison.OrdinalIgnoreCase) ? null : categorySlug,
+            Category = isAllTab ? null : categorySlug,
             UnreadOnly = string.Equals(categorySlug, "unread", StringComparison.OrdinalIgnoreCase) ? true : null,
             SortOrder = "updated_desc",
             ApplyAccountFilter = true,
@@ -258,7 +259,9 @@ public sealed class AppStateController : IAsyncDisposable
             n,
             accounts.TryGetValue(n.AccountId, out CabiAccount? a) ? a : null,
             Loc,
-            dark)).ToList();
+            dark,
+            activeGroupBy: null,
+            showTrayUnreadDot: isAllTab)).ToList();
     }
 
     public ulong GetCategoryCount(string categorySlug)

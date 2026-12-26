@@ -12,56 +12,32 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Windows 11 24H2 Settings Header & Section SelectorBar -->
-        <Border
-            Grid.Row="0"
-            BorderThickness="0,0,0,1"
-            BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
-            <Grid Margin="36,24,36,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" MaxWidth="1000" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+        <!-- Clean Borderless Windows 11 24H2 Settings Header & Text-Only SelectorBar -->
+        <Grid Grid.Row="0" Margin="36,24,36,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="1000" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="0" Spacing="10">
-                    <TextBlock
-                        x:Name="SettingsHeaderText"
-                        Text="Settings"
-                        Style="{StaticResource TitleTextBlockStyle}"
-                        AutomationProperties.HeadingLevel="Level1" />
+            <StackPanel Grid.Column="0" Spacing="8">
+                <TextBlock
+                    x:Name="SettingsHeaderText"
+                    Text="Settings"
+                    Style="{StaticResource TitleTextBlockStyle}"
+                    AutomationProperties.HeadingLevel="Level1" />
 
-                    <SelectorBar
-                        x:Name="SettingsSelectorBar"
-                        SelectionChanged="SettingsSelectorBar_SelectionChanged">
-                        <SelectorBarItem x:Name="GeneralTabItem" Text="General" Tag="general" IsSelected="True">
-                            <SelectorBarItem.Icon>
-                                <FontIcon Glyph="&#xE713;" />
-                            </SelectorBarItem.Icon>
-                        </SelectorBarItem>
-                        <SelectorBarItem x:Name="NotificationsTabItem" Text="Notifications" Tag="notifications">
-                            <SelectorBarItem.Icon>
-                                <FontIcon Glyph="&#xEA8F;" />
-                            </SelectorBarItem.Icon>
-                        </SelectorBarItem>
-                        <SelectorBarItem x:Name="FiltersTabItem" Text="Filters" Tag="filters">
-                            <SelectorBarItem.Icon>
-                                <FontIcon Glyph="&#xE71C;" />
-                            </SelectorBarItem.Icon>
-                        </SelectorBarItem>
-                        <SelectorBarItem x:Name="AccountsTabItem" Text="Accounts" Tag="accounts">
-                            <SelectorBarItem.Icon>
-                                <FontIcon Glyph="&#xE716;" />
-                            </SelectorBarItem.Icon>
-                        </SelectorBarItem>
-                        <SelectorBarItem x:Name="AdvancedTabItem" Text="Advanced" Tag="advanced">
-                            <SelectorBarItem.Icon>
-                                <FontIcon Glyph="&#xEC7A;" />
-                            </SelectorBarItem.Icon>
-                        </SelectorBarItem>
-                    </SelectorBar>
-                </StackPanel>
-            </Grid>
-        </Border>
+                <SelectorBar
+                    x:Name="SettingsSelectorBar"
+                    Margin="-12,0,0,0"
+                    SelectionChanged="SettingsSelectorBar_SelectionChanged">
+                    <SelectorBarItem x:Name="GeneralTabItem" Text="General" Tag="general" IsSelected="True" />
+                    <SelectorBarItem x:Name="NotificationsTabItem" Text="Notifications" Tag="notifications" />
+                    <SelectorBarItem x:Name="FiltersTabItem" Text="Filters" Tag="filters" />
+                    <SelectorBarItem x:Name="AccountsTabItem" Text="Accounts" Tag="accounts" />
+                    <SelectorBarItem x:Name="AdvancedTabItem" Text="Advanced" Tag="advanced" />
+                </SelectorBar>
+            </StackPanel>
+        </Grid>
 
         <InfoBar
             x:Name="SettingsInfoBar"
@@ -92,20 +68,308 @@
                             Style="{StaticResource BodyStrongTextBlockStyle}"
                             Margin="1,8,0,8" />
 
-                        <controls:SettingsCard
-                            x:Name="ThemeSettingsCard"
-                            Header="App theme"
-                            Description="Select which Fluent color theme ForgeCue displays.">
-                            <controls:SettingsCard.HeaderIcon>
-                                <FontIcon Glyph="&#xE790;" />
-                            </controls:SettingsCard.HeaderIcon>
-                            <ComboBox x:Name="ThemeComboBox" MinWidth="188" SelectionChanged="GeneralSetting_Changed">
-                                <ComboBoxItem x:Name="ThemeSystemItem" Content="Use system setting" Tag="SYSTEM" />
-                                <ComboBoxItem x:Name="ThemeLightItem" Content="Light" Tag="LIGHT" />
-                                <ComboBoxItem x:Name="ThemeDarkItem" Content="Dark" Tag="DARK" />
-                                <ComboBoxItem x:Name="ThemeDarkDimmedItem" Content="Dark dimmed" Tag="DARK_DIMMED" />
-                            </ComboBox>
-                        </controls:SettingsCard>
+                        <!-- Windows 11 24H2 4-Card Visual Theme Preview Selector -->
+                        <Border
+                            Padding="16,14,16,16"
+                            CornerRadius="4"
+                            BorderThickness="1"
+                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                            <StackPanel Spacing="14">
+                                <Grid ColumnSpacing="16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="20" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon
+                                        Grid.Column="0"
+                                        Glyph="&#xE790;"
+                                        FontSize="16"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Spacing="1">
+                                        <TextBlock
+                                            x:Name="ThemeCardHeaderText"
+                                            Text="App theme"
+                                            Style="{StaticResource BodyTextBlockStyle}" />
+                                        <TextBlock
+                                            x:Name="ThemeCardDescriptionText"
+                                            Text="Select which Fluent color theme ForgeCue displays."
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- 4 Uniform Visual Window Preview Cards (System / Light / Dark / Dark dimmed) -->
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- 1. System (Split Light / Dark Mica Window) -->
+                                    <Button
+                                        x:Name="ThemeButtonSystem"
+                                        Grid.Column="0"
+                                        Tag="SYSTEM"
+                                        Padding="0"
+                                        CornerRadius="6"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Stretch"
+                                        Click="ThemeCardButton_Click">
+                                        <StackPanel Spacing="6">
+                                            <Grid Height="72">
+                                                <Border
+                                                    CornerRadius="6"
+                                                    BorderThickness="1"
+                                                    BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                                                    Background="Transparent">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <!-- Light Left Half -->
+                                                        <Border Grid.Column="0" CornerRadius="5,0,0,5" Background="#FFEFF4F9" Padding="6,8,0,6">
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="20" />
+                                                                    <ColumnDefinition Width="*" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <StackPanel Grid.Column="0" Spacing="4" Margin="0,4,5,0">
+                                                                    <Border Height="4" CornerRadius="2" Background="#FF005FB8" />
+                                                                    <Border Height="3" CornerRadius="1.5" Background="#FFCBD5E1" />
+                                                                    <Border Height="3" CornerRadius="1.5" Background="#FFD8E0EA" />
+                                                                </StackPanel>
+                                                                <Border Grid.Column="1" Background="#FFFFFFFF" CornerRadius="4,0,0,4" BorderThickness="1,1,0,1" BorderBrush="#FFE2E8F0" Padding="6,6,0,6">
+                                                                    <StackPanel Spacing="4">
+                                                                        <Border Height="4" Width="26" HorizontalAlignment="Left" CornerRadius="2" Background="#FF005FB8" />
+                                                                        <Border Height="3" HorizontalAlignment="Stretch" CornerRadius="1.5" Background="#FFCBD5E1" />
+                                                                        <Border Height="3" Width="32" HorizontalAlignment="Left" CornerRadius="1.5" Background="#FFE2E8F0" />
+                                                                    </StackPanel>
+                                                                </Border>
+                                                            </Grid>
+                                                        </Border>
+                                                        <!-- Dark Right Half -->
+                                                        <Border Grid.Column="1" CornerRadius="0,5,5,0" Background="#FF202020" Padding="0,8,6,6">
+                                                            <Border Background="#FF2B2B2B" CornerRadius="0,4,4,0" BorderThickness="0,1,1,1" BorderBrush="#FF3A3A3A" Padding="6,6,6,6">
+                                                                <StackPanel Spacing="4">
+                                                                    <Border Height="4" Width="28" HorizontalAlignment="Left" CornerRadius="2" Background="#FF60CDFF" />
+                                                                    <Border Height="3" HorizontalAlignment="Stretch" CornerRadius="1.5" Background="#FF52525B" />
+                                                                    <Border Height="3" Width="24" HorizontalAlignment="Left" CornerRadius="1.5" Background="#FF3F3F46" />
+                                                                </StackPanel>
+                                                            </Border>
+                                                        </Border>
+                                                        <!-- Crisp Center Seam -->
+                                                        <Border Grid.Column="1" Width="1" HorizontalAlignment="Left" Background="#40000000" />
+                                                    </Grid>
+                                                </Border>
+                                                <!-- Active 2px Fluent Accent Ring -->
+                                                <Border
+                                                    x:Name="ThemeActiveRingSystem"
+                                                    CornerRadius="6"
+                                                    BorderThickness="2"
+                                                    BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+                                                    IsHitTestVisible="False"
+                                                    Visibility="Collapsed" />
+                                            </Grid>
+                                            <TextBlock
+                                                x:Name="ThemeCardLabelSystem"
+                                                Text="System"
+                                                Style="{StaticResource CaptionTextBlockStyle}"
+                                                HorizontalAlignment="Center"
+                                                TextWrapping="NoWrap"
+                                                MaxLines="1"
+                                                TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <!-- 2. Light (Bloom Mica Light Window) -->
+                                    <Button
+                                        x:Name="ThemeButtonLight"
+                                        Grid.Column="1"
+                                        Tag="LIGHT"
+                                        Padding="0"
+                                        CornerRadius="6"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Stretch"
+                                        Click="ThemeCardButton_Click">
+                                        <StackPanel Spacing="6">
+                                            <Grid Height="72">
+                                                <Border
+                                                    CornerRadius="6"
+                                                    BorderThickness="1"
+                                                    BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                                                    Background="#FFEFF4F9"
+                                                    Padding="6,8,6,6">
+                                                    <Grid ColumnSpacing="5">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="22" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel Grid.Column="0" Spacing="4" Margin="0,4,0,0">
+                                                            <Border Height="4" CornerRadius="2" Background="#FF005FB8" />
+                                                            <Border Height="3" CornerRadius="1.5" Background="#FFCBD5E1" />
+                                                            <Border Height="3" CornerRadius="1.5" Background="#FFD8E0EA" />
+                                                            <Border Height="3" CornerRadius="1.5" Background="#FFD8E0EA" />
+                                                        </StackPanel>
+                                                        <Border Grid.Column="1" Background="#FFFFFFFF" CornerRadius="4" BorderThickness="1" BorderBrush="#FFE2E8F0" Padding="7,6">
+                                                            <StackPanel Spacing="5">
+                                                                <Border Height="5" Width="38" HorizontalAlignment="Left" CornerRadius="2" Background="#FF005FB8" />
+                                                                <Border Height="3" HorizontalAlignment="Stretch" CornerRadius="1.5" Background="#FFCBD5E1" />
+                                                                <Border Height="3" Width="54" HorizontalAlignment="Left" CornerRadius="1.5" Background="#FFE2E8F0" />
+                                                                <Border Height="3" Width="40" HorizontalAlignment="Left" CornerRadius="1.5" Background="#FFE2E8F0" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </Grid>
+                                                </Border>
+                                                <Border
+                                                    x:Name="ThemeActiveRingLight"
+                                                    CornerRadius="6"
+                                                    BorderThickness="2"
+                                                    BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+                                                    IsHitTestVisible="False"
+                                                    Visibility="Collapsed" />
+                                            </Grid>
+                                            <TextBlock
+                                                x:Name="ThemeCardLabelLight"
+                                                Text="Light"
+                                                Style="{StaticResource CaptionTextBlockStyle}"
+                                                HorizontalAlignment="Center"
+                                                TextWrapping="NoWrap"
+                                                MaxLines="1"
+                                                TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <!-- 3. Dark (Mica Dark Window) -->
+                                    <Button
+                                        x:Name="ThemeButtonDark"
+                                        Grid.Column="2"
+                                        Tag="DARK"
+                                        Padding="0"
+                                        CornerRadius="6"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Stretch"
+                                        Click="ThemeCardButton_Click">
+                                        <StackPanel Spacing="6">
+                                            <Grid Height="72">
+                                                <Border
+                                                    CornerRadius="6"
+                                                    BorderThickness="1"
+                                                    BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                                                    Background="#FF202020"
+                                                    Padding="6,8,6,6">
+                                                    <Grid ColumnSpacing="5">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="22" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel Grid.Column="0" Spacing="4" Margin="0,4,0,0">
+                                                            <Border Height="4" CornerRadius="2" Background="#FF60CDFF" />
+                                                            <Border Height="3" CornerRadius="1.5" Background="#FF444444" />
+                                                            <Border Height="3" CornerRadius="1.5" Background="#FF383838" />
+                                                            <Border Height="3" CornerRadius="1.5" Background="#FF383838" />
+                                                        </StackPanel>
+                                                        <Border Grid.Column="1" Background="#FF2B2B2B" CornerRadius="4" BorderThickness="1" BorderBrush="#FF3A3A3A" Padding="7,6">
+                                                            <StackPanel Spacing="5">
+                                                                <Border Height="5" Width="38" HorizontalAlignment="Left" CornerRadius="2" Background="#FF60CDFF" />
+                                                                <Border Height="3" HorizontalAlignment="Stretch" CornerRadius="1.5" Background="#FF52525B" />
+                                                                <Border Height="3" Width="54" HorizontalAlignment="Left" CornerRadius="1.5" Background="#FF3F3F46" />
+                                                                <Border Height="3" Width="40" HorizontalAlignment="Left" CornerRadius="1.5" Background="#FF3F3F46" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </Grid>
+                                                </Border>
+                                                <Border
+                                                    x:Name="ThemeActiveRingDark"
+                                                    CornerRadius="6"
+                                                    BorderThickness="2"
+                                                    BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+                                                    IsHitTestVisible="False"
+                                                    Visibility="Collapsed" />
+                                            </Grid>
+                                            <TextBlock
+                                                x:Name="ThemeCardLabelDark"
+                                                Text="Dark"
+                                                Style="{StaticResource CaptionTextBlockStyle}"
+                                                HorizontalAlignment="Center"
+                                                TextWrapping="NoWrap"
+                                                MaxLines="1"
+                                                TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <!-- 4. Dark Dimmed (Slate Dark Mica Window) -->
+                                    <Button
+                                        x:Name="ThemeButtonDarkDimmed"
+                                        Grid.Column="3"
+                                        Tag="DARK_DIMMED"
+                                        Padding="0"
+                                        CornerRadius="6"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Stretch"
+                                        Click="ThemeCardButton_Click">
+                                        <StackPanel Spacing="6">
+                                            <Grid Height="72">
+                                                <Border
+                                                    CornerRadius="6"
+                                                    BorderThickness="1"
+                                                    BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                                                    Background="#FF22272E"
+                                                    Padding="6,8,6,6">
+                                                    <Grid ColumnSpacing="5">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="22" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel Grid.Column="0" Spacing="4" Margin="0,4,0,0">
+                                                            <Border Height="4" CornerRadius="2" Background="#FF539BF5" />
+                                                            <Border Height="3" CornerRadius="1.5" Background="#FF373E47" />
+                                                            <Border Height="3" CornerRadius="1.5" Background="#FF30363D" />
+                                                            <Border Height="3" CornerRadius="1.5" Background="#FF30363D" />
+                                                        </StackPanel>
+                                                        <Border Grid.Column="1" Background="#FF2D333B" CornerRadius="4" BorderThickness="1" BorderBrush="#FF444C56" Padding="7,6">
+                                                            <StackPanel Spacing="5">
+                                                                <Border Height="5" Width="38" HorizontalAlignment="Left" CornerRadius="2" Background="#FF539BF5" />
+                                                                <Border Height="3" HorizontalAlignment="Stretch" CornerRadius="1.5" Background="#FF545D68" />
+                                                                <Border Height="3" Width="54" HorizontalAlignment="Left" CornerRadius="1.5" Background="#FF444C56" />
+                                                                <Border Height="3" Width="40" HorizontalAlignment="Left" CornerRadius="1.5" Background="#FF444C56" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </Grid>
+                                                </Border>
+                                                <Border
+                                                    x:Name="ThemeActiveRingDarkDimmed"
+                                                    CornerRadius="6"
+                                                    BorderThickness="2"
+                                                    BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+                                                    IsHitTestVisible="False"
+                                                    Visibility="Collapsed" />
+                                            </Grid>
+                                            <TextBlock
+                                                x:Name="ThemeCardLabelDarkDimmed"
+                                                Text="Dark dimmed"
+                                                Style="{StaticResource CaptionTextBlockStyle}"
+                                                HorizontalAlignment="Center"
+                                                TextWrapping="NoWrap"
+                                                MaxLines="1"
+                                                TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
 
                         <controls:SettingsCard
                             x:Name="LanguageSettingsCard"

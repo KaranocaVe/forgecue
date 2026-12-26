@@ -366,4 +366,14 @@
   <data name="ProviderSub_gotify" xml:space="preserve"><value>Self-hosted push relay</value></data>
   <data name="ProviderSub_ntfy" xml:space="preserve"><value>Topic pub-sub alerts</value></data>
   <data name="ProviderSub_feed" xml:space="preserve"><value>Atom &amp; RSS releases</value></data>
+  <data name="Flyout_UnreadCountFormat" xml:space="preserve"><value>{0} unread</value></data>
+  <data name="Tooltip_FilterAndGroup" xml:space="preserve"><value>Filter &amp; group</value></data>
+  <data name="Tooltip_MoreActions" xml:space="preserve"><value>More actions</value></data>
+  <data name="Theme_SystemShort" xml:space="preserve"><value>System</value></data>
+  <data name="Checks_PassedInline" xml:space="preserve"><value>{0} passed</value></data>
+  <data name="Checks_FailedInline" xml:space="preserve"><value>{0} failed</value></data>
+  <data name="Checks_PendingInline" xml:space="preserve"><value>{0} pending</value></data>
+  <data name="Checks_TotalInline" xml:space="preserve"><value>{0} total</value></data>
+  <data name="Tray_ChecksPassed" xml:space="preserve"><value>{0}/{1} checks passed</value></data>
+  <data name="Tray_ChecksFailed" xml:space="preserve"><value>{0} check failed ({1}/{2})</value></data>
 </root>

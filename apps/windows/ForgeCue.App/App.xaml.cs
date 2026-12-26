@@ -262,7 +262,7 @@ public partial class App : Application
             dialog.Hide();
             try { await showDialogTask; } catch { }
 
-            // 6. win-tray-flyout-light.png (400x580, 100% en-US, Light DesktopAcrylic)
+            // 6. win-tray-flyout-light.png (384x560, 100% en-US, Light DesktopAcrylic)
             _trayFlyout = new TrayFlyoutWindow(_controller, trayService: null)
             {
                 SuppressAutoHide = true,
@@ -279,7 +279,7 @@ public partial class App : Application
                 includeCaptionButtons: false,
                 preferLiveDwm: false);
 
-            // 7. win-tray-flyout-dark.png (400x580, 100% en-US, Dark DesktopAcrylic)
+            // 7. win-tray-flyout-dark.png (384x560, 100% en-US, Dark DesktopAcrylic)
             _trayFlyout.ApplyTheme(ElementTheme.Dark);
             await Task.Delay(450);
             await ScreenshotCaptureService.CaptureWindowToPngAsync(

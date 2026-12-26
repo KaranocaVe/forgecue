@@ -366,4 +366,14 @@
   <data name="ProviderSub_gotify" xml:space="preserve"><value>自托管实时推送中继</value></data>
   <data name="ProviderSub_ntfy" xml:space="preserve"><value>主题订阅实时推送</value></data>
   <data name="ProviderSub_feed" xml:space="preserve"><value>Atom 与 RSS 发布源</value></data>
+  <data name="Flyout_UnreadCountFormat" xml:space="preserve"><value>{0} 条未读</value></data>
+  <data name="Tooltip_FilterAndGroup" xml:space="preserve"><value>筛选与分组</value></data>
+  <data name="Tooltip_MoreActions" xml:space="preserve"><value>更多操作</value></data>
+  <data name="Theme_SystemShort" xml:space="preserve"><value>跟随系统</value></data>
+  <data name="Checks_PassedInline" xml:space="preserve"><value>{0} 通过</value></data>
+  <data name="Checks_FailedInline" xml:space="preserve"><value>{0} 失败</value></data>
+  <data name="Checks_PendingInline" xml:space="preserve"><value>{0} 等待中</value></data>
+  <data name="Checks_TotalInline" xml:space="preserve"><value>共 {0} 项</value></data>
+  <data name="Tray_ChecksPassed" xml:space="preserve"><value>{0}/{1} 项检查通过</value></data>
+  <data name="Tray_ChecksFailed" xml:space="preserve"><value>{0} 项检查失败 ({1}/{2})</value></data>
 </root>

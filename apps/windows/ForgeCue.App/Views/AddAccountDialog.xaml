@@ -9,11 +9,11 @@
     Closing="ContentDialog_Closing">
 
     <ContentDialog.Resources>
-        <x:Double x:Key="ContentDialogMinWidth">600</x:Double>
-        <x:Double x:Key="ContentDialogMaxWidth">640</x:Double>
+        <x:Double x:Key="ContentDialogMinWidth">648</x:Double>
+        <x:Double x:Key="ContentDialogMaxWidth">680</x:Double>
     </ContentDialog.Resources>
 
-    <Grid MinWidth="552">
+    <Grid MinWidth="600">
         <!-- STEP 1: Searchable 3-Column Fluent 2 Provider Tile Grid -->
         <StackPanel x:Name="Step1Panel" Spacing="12">
             <TextBlock

@@ -176,8 +176,8 @@ public sealed partial class AddAccountDialog : ContentDialog
 
         var squircle = new Border
         {
-            Width = 30,
-            Height = 30,
+            Width = 32,
+            Height = 32,
             CornerRadius = new CornerRadius(6),
             Background = bg,
             VerticalAlignment = VerticalAlignment.Center,
@@ -193,19 +193,24 @@ public sealed partial class AddAccountDialog : ContentDialog
 
         var textStack = new StackPanel
         {
-            Spacing = 1,
+            Spacing = 2,
             VerticalAlignment = VerticalAlignment.Center,
         };
         textStack.Children.Add(new TextBlock
         {
             Text = provider.DisplayName,
-            Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
+            FontSize = 13,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            TextWrapping = TextWrapping.NoWrap,
+            MaxLines = 1,
             TextTrimming = TextTrimming.CharacterEllipsis,
         });
         textStack.Children.Add(new TextBlock
         {
             Text = subtitle,
-            Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
+            Style = (Style)Application.Current.Resources["SingleLineSecondaryCaptionTextBlockStyle"],
+            TextWrapping = TextWrapping.NoWrap,
+            MaxLines = 1,
             TextTrimming = TextTrimming.CharacterEllipsis,
         });
 
@@ -223,6 +228,7 @@ public sealed partial class AddAccountDialog : ContentDialog
             Style = (Style)Application.Current.Resources["ProviderTileButtonStyle"],
             Tag = provider.Id,
         };
+        ToolTipService.SetToolTip(tile, $"{provider.DisplayName} — {subtitle}");
         tile.Click += (_, _) => EnterStep2(captured);
         return tile;
     }

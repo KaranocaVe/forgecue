@@ -12,7 +12,8 @@
             IsSourceGrouped="True" />
     </Page.Resources>
 
-    <Grid x:Name="RootGrid">
+    <!-- Outlook Dual-Sheet Workspace Canvas (zero redundant 48px full-width top bar!) -->
+    <Grid x:Name="RootGrid" Padding="10,4,10,10">
         <VisualStateManager.VisualStateGroups>
             <VisualStateGroup x:Name="LayoutStates">
                 <VisualState x:Name="WideState">
@@ -20,10 +21,11 @@
                         <AdaptiveTrigger MinWindowWidth="840" />
                     </VisualState.StateTriggers>
                     <VisualState.Setters>
-                        <Setter Target="MasterColumn.Width" Value="390" />
-                        <Setter Target="DividerColumn.Width" Value="1" />
+                        <Setter Target="MasterColumn.Width" Value="364" />
+                        <Setter Target="GutterColumn.Width" Value="8" />
                         <Setter Target="DetailColumn.Width" Value="*" />
-                        <Setter Target="PaneDivider.Visibility" Value="Visible" />
+                        <Setter Target="MasterPane.Visibility" Value="Visible" />
+                        <Setter Target="DetailPane.Visibility" Value="Visible" />
                         <Setter Target="NarrowBackButton.Visibility" Value="Collapsed" />
                     </VisualState.Setters>
                 </VisualState>
@@ -33,9 +35,9 @@
                     </VisualState.StateTriggers>
                     <VisualState.Setters>
                         <Setter Target="MasterColumn.Width" Value="*" />
-                        <Setter Target="DividerColumn.Width" Value="0" />
+                        <Setter Target="GutterColumn.Width" Value="0" />
                         <Setter Target="DetailColumn.Width" Value="0" />
-                        <Setter Target="PaneDivider.Visibility" Value="Collapsed" />
+                        <Setter Target="DetailPane.Visibility" Value="Collapsed" />
                     </VisualState.Setters>
                 </VisualState>
             </VisualStateGroup>
@@ -43,135 +45,15 @@
 
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Row 0: Fluent 2 View Header & Decluttered CommandBar -->
-        <Grid
-            Grid.Row="0"
-            Height="48"
-            Padding="20,0,12,0"
-            BorderThickness="0,0,0,1"
-            BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-
-            <StackPanel
-                Grid.Column="0"
-                Orientation="Horizontal"
-                Spacing="10"
-                VerticalAlignment="Center">
-                <TextBlock
-                    x:Name="ViewHeaderTitle"
-                    Text="All inbox"
-                    Style="{StaticResource SubtitleTextBlockStyle}"
-                    TextTrimming="CharacterEllipsis"
-                    VerticalAlignment="Center" />
-                <Border
-                    x:Name="ViewHeaderCountPill"
-                    Padding="8,2"
-                    CornerRadius="10"
-                    Background="{ThemeResource SystemFillColorNeutralBackgroundBrush}"
-                    VerticalAlignment="Center">
-                    <TextBlock
-                        x:Name="ViewHeaderCountText"
-                        Text="0"
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </Border>
-            </StackPanel>
-
-            <CommandBar
-                Grid.Column="1"
-                HorizontalAlignment="Right"
-                VerticalAlignment="Center"
-                Background="Transparent"
-                DefaultLabelPosition="Right"
-                OverflowButtonVisibility="Auto"
-                IsDynamicOverflowEnabled="True"
-                IsOpen="False">
-                <AppBarButton x:Name="GroupByBarButton" Label="Group">
-                    <AppBarButton.Icon>
-                        <FontIcon Glyph="&#xF168;" />
-                    </AppBarButton.Icon>
-                    <AppBarButton.Flyout>
-                        <MenuFlyout>
-                            <ToggleMenuFlyoutItem x:Name="GroupRepoMenuItem" Text="Repository / Container" Tag="REPOSITORY" Click="GroupByMenuItem_Click" />
-                            <ToggleMenuFlyoutItem x:Name="GroupDateMenuItem" Text="Date" Tag="DATE" Click="GroupByMenuItem_Click" />
-                            <ToggleMenuFlyoutItem x:Name="GroupAccountMenuItem" Text="Account" Tag="ACCOUNT" Click="GroupByMenuItem_Click" />
-                            <ToggleMenuFlyoutItem x:Name="GroupCategoryMenuItem" Text="Source category" Tag="SOURCE_CATEGORY" Click="GroupByMenuItem_Click" />
-                            <ToggleMenuFlyoutItem x:Name="GroupUrgencyMenuItem" Text="Urgency" Tag="URGENCY" Click="GroupByMenuItem_Click" />
-                        </MenuFlyout>
-                    </AppBarButton.Flyout>
-                </AppBarButton>
-
-                <AppBarButton x:Name="SortByBarButton" Label="Sort">
-                    <AppBarButton.Icon>
-                        <FontIcon Glyph="&#xE8CB;" />
-                    </AppBarButton.Icon>
-                    <AppBarButton.Flyout>
-                        <MenuFlyout>
-                            <ToggleMenuFlyoutItem x:Name="SortStabilizedMenuItem" Text="Stabilized" Tag="stabilized" Click="SortByMenuItem_Click" />
-                            <ToggleMenuFlyoutItem x:Name="SortNewestMenuItem" Text="Newest first" Tag="updated_desc" Click="SortByMenuItem_Click" />
-                            <ToggleMenuFlyoutItem x:Name="SortOldestMenuItem" Text="Oldest first" Tag="updated_asc" Click="SortByMenuItem_Click" />
-                            <ToggleMenuFlyoutItem x:Name="SortUrgencyMenuItem" Text="Urgency first" Tag="urgency_desc" Click="SortByMenuItem_Click" />
-                        </MenuFlyout>
-                    </AppBarButton.Flyout>
-                </AppBarButton>
-
-                <AppBarToggleButton
-                    x:Name="ShowReadToggleButton"
-                    Label="Show read"
-                    Click="ShowReadToggle_Click">
-                    <AppBarToggleButton.Icon>
-                        <FontIcon Glyph="&#xE890;" />
-                    </AppBarToggleButton.Icon>
-                </AppBarToggleButton>
-
-                <AppBarSeparator />
-
-                <AppBarButton
-                    x:Name="MarkAllReadBarButton"
-                    Label="Mark all read"
-                    Click="MarkAllRead_Click">
-                    <AppBarButton.Icon>
-                        <FontIcon Glyph="&#xE8C3;" />
-                    </AppBarButton.Icon>
-                </AppBarButton>
-
-                <CommandBar.SecondaryCommands>
-                    <AppBarButton
-                        x:Name="MarkAllDoneBarButton"
-                        Label="Mark all done"
-                        Click="MarkAllDone_Click">
-                        <AppBarButton.Icon>
-                            <PathIcon Data="M6.5 8C6.22386 8 6 8.22386 6 8.5C6 8.77614 6.22386 9 6.5 9H9.5C9.77614 9 10 8.77614 10 8.5C10 8.22386 9.77614 8 9.5 8H6.5ZM1 3.5C1 2.67157 1.67157 2 2.5 2H13.5C14.3284 2 15 2.67157 15 3.5V4.5C15 5.15311 14.5826 5.70873 14 5.91465V11.5C14 12.8807 12.8807 14 11.5 14H4.5C3.11929 14 2 12.8807 2 11.5V5.91465C1.4174 5.70873 1 5.15311 1 4.5V3.5ZM2.5 3C2.22386 3 2 3.22386 2 3.5V4.5C2 4.77614 2.22386 5 2.5 5H13.5C13.7761 5 14 4.77614 14 4.5V3.5C14 3.22386 13.7761 3 13.5 3H2.5ZM3 6V11.5C3 12.3284 3.67157 13 4.5 13H11.5C12.3284 13 13 12.3284 13 11.5V6H3Z" />
-                        </AppBarButton.Icon>
-                    </AppBarButton>
-
-                    <AppBarButton
-                        x:Name="RefreshBarButton"
-                        Label="Refresh"
-                        Click="RefreshButton_Click">
-                        <AppBarButton.Icon>
-                            <FontIcon Glyph="&#xE72C;" />
-                        </AppBarButton.Icon>
-                        <AppBarButton.KeyboardAccelerators>
-                            <KeyboardAccelerator Key="R" Modifiers="Control" />
-                        </AppBarButton.KeyboardAccelerators>
-                    </AppBarButton>
-                </CommandBar.SecondaryCommands>
-            </CommandBar>
-        </Grid>
-
-        <!-- Row 1: Inline Non-Blocking Status InfoBar -->
+        <!-- Row 0: Inline Non-Blocking Status InfoBar (0px height when closed) -->
         <InfoBar
             x:Name="StatusInfoBar"
-            Grid.Row="1"
-            Margin="16,8,16,0"
+            Grid.Row="0"
+            Margin="0,0,0,8"
+            Visibility="Collapsed"
             IsOpen="False"
             IsClosable="True"
             Severity="Warning"
@@ -184,739 +66,888 @@
             </InfoBar.ActionButton>
         </InfoBar>
 
-        <!-- Row 2: Adaptive Outlook-Grade Master-Detail Workspace -->
-        <Grid Grid.Row="2">
+        <!-- Row 1: Two Elevated Fluent Sheets (364px List Sheet | 8px Gutter | * Reading Document Sheet) -->
+        <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition x:Name="MasterColumn" Width="390" />
-                <ColumnDefinition x:Name="DividerColumn" Width="1" />
+                <ColumnDefinition x:Name="MasterColumn" Width="364" />
+                <ColumnDefinition x:Name="GutterColumn" Width="8" />
                 <ColumnDefinition x:Name="DetailColumn" Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- Master Pane: Grouped ListView -->
-            <Grid x:Name="MasterPane" Grid.Column="0">
-                <ListView
-                    x:Name="NotificationListView"
-                    ItemsSource="{Binding Source={StaticResource GroupedNotificationsSource}}"
-                    SelectionMode="Single"
-                    IsItemClickEnabled="True"
-                    ShowsScrollingPlaceholders="False"
-                    Padding="6,4,6,16"
-                    SelectionChanged="NotificationListView_SelectionChanged"
-                    DoubleTapped="NotificationListView_DoubleTapped">
+            <!-- LEFT SHEET: Notification List Surface -->
+            <Border
+                x:Name="MasterPane"
+                Grid.Column="0"
+                CornerRadius="8"
+                BorderThickness="1"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="42" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
 
-                    <ListView.GroupStyle>
-                        <GroupStyle HidesIfEmpty="True">
-                            <GroupStyle.HeaderContainerStyle>
-                                <Style TargetType="ListViewHeaderItem">
-                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                    <Setter Property="Padding" Value="0" />
-                                    <Setter Property="Margin" Value="0,6,0,2" />
-                                    <Setter Property="MinHeight" Value="32" />
-                                </Style>
-                            </GroupStyle.HeaderContainerStyle>
-                            <GroupStyle.HeaderTemplate>
-                                <DataTemplate>
-                                    <Grid
-                                        Padding="10,8,6,6"
-                                        Background="{ThemeResource LayerFillColorDefaultBrush}"
-                                        BorderThickness="0,0,0,1"
-                                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
-                                        PointerEntered="GroupHeader_PointerEntered"
-                                        PointerExited="GroupHeader_PointerExited">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
+                    <!-- Integrated 42px Outlook-Style List Header -->
+                    <Grid
+                        Grid.Row="0"
+                        Padding="14,0,8,0"
+                        BorderThickness="0,0,0,1"
+                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
 
-                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                            <TextBlock
-                                                Text="{Binding Title}"
-                                                Style="{StaticResource CaptionTextBlockStyle}"
-                                                FontWeight="SemiBold"
-                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                TextTrimming="CharacterEllipsis"
-                                                VerticalAlignment="Center" />
-                                            <TextBlock
-                                                Text="{Binding UnreadCountText}"
-                                                Style="{StaticResource CaptionTextBlockStyle}"
-                                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                                VerticalAlignment="Center" />
-                                        </StackPanel>
+                        <!-- Scope Title + Quiet Tertiary Count (Zero Pill!) -->
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <TextBlock
+                                x:Name="ViewHeaderTitle"
+                                Text="All inbox"
+                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                TextWrapping="NoWrap"
+                                MaxLines="1"
+                                TextTrimming="CharacterEllipsis"
+                                VerticalAlignment="Center" />
+                            <TextBlock
+                                x:Name="ViewHeaderCountText"
+                                Text="0"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                VerticalAlignment="Center" />
+                        </StackPanel>
 
-                                        <!-- Hover-revealed group bulk actions (calm at rest) -->
-                                        <StackPanel
-                                            Grid.Column="1"
-                                            Tag="GroupHoverActions"
-                                            Orientation="Horizontal"
-                                            Spacing="2"
-                                            Opacity="0"
-                                            IsHitTestVisible="False"
-                                            Visibility="{Binding BulkActionsVisibility}">
-                                            <Button
-                                                Width="26"
-                                                Height="26"
-                                                Padding="0"
-                                                CornerRadius="4"
-                                                Background="Transparent"
-                                                BorderThickness="0"
-                                                Tag="{Binding}"
-                                                Click="GroupMarkRead_Click"
-                                                ToolTipService.ToolTip="{Binding MarkGroupReadTooltip}">
-                                                <FontIcon Glyph="&#xE8C3;" FontSize="12" />
-                                            </Button>
-                                            <Button
-                                                Width="26"
-                                                Height="26"
-                                                Padding="0"
-                                                CornerRadius="4"
-                                                Background="Transparent"
-                                                BorderThickness="0"
-                                                Visibility="{Binding BulkDoneVisibility}"
-                                                Tag="{Binding}"
-                                                Click="GroupMarkDone_Click"
-                                                ToolTipService.ToolTip="{Binding MarkGroupDoneTooltip}">
-                                                <Viewbox Width="13" Height="13">
-                                                    <PathIcon
-                                                        Width="16"
-                                                        Height="16"
-                                                        Data="M6.5 8C6.22386 8 6 8.22386 6 8.5C6 8.77614 6.22386 9 6.5 9H9.5C9.77614 9 10 8.77614 10 8.5C10 8.22386 9.77614 8 9.5 8H6.5ZM1 3.5C1 2.67157 1.67157 2 2.5 2H13.5C14.3284 2 15 2.67157 15 3.5V4.5C15 5.15311 14.5826 5.70873 14 5.91465V11.5C14 12.8807 12.8807 14 11.5 14H4.5C3.11929 14 2 12.8807 2 11.5V5.91465C1.4174 5.70873 1 5.15311 1 4.5V3.5ZM2.5 3C2.22386 3 2 3.22386 2 3.5V4.5C2 4.77614 2.22386 5 2.5 5H13.5C13.7761 5 14 4.77614 14 4.5V3.5C14 3.22386 13.7761 3 13.5 3H2.5ZM3 6V11.5C3 12.3284 3.67157 13 4.5 13H11.5C12.3284 13 13 12.3284 13 11.5V6H3Z" />
-                                                </Viewbox>
-                                            </Button>
-                                        </StackPanel>
-                                    </Grid>
-                                </DataTemplate>
-                            </GroupStyle.HeaderTemplate>
-                        </GroupStyle>
-                    </ListView.GroupStyle>
-
-                    <ListView.ItemContainerStyle>
-                        <Style TargetType="ListViewItem">
-                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                            <Setter Property="Padding" Value="0" />
-                            <Setter Property="Margin" Value="0,1" />
-                            <Setter Property="MinHeight" Value="0" />
-                        </Style>
-                    </ListView.ItemContainerStyle>
-
-                    <ListView.ItemTemplate>
-                        <DataTemplate x:DataType="vm:NotificationItemViewModel">
-                            <SwipeControl>
-                                <SwipeControl.LeftItems>
-                                    <SwipeItems Mode="Execute">
-                                        <SwipeItem
-                                            Text="{x:Bind MarkReadLabel}"
-                                            Invoked="SwipeMarkRead_Invoked">
-                                            <SwipeItem.IconSource>
-                                                <FontIconSource Glyph="&#xE8C3;" />
-                                            </SwipeItem.IconSource>
-                                        </SwipeItem>
-                                    </SwipeItems>
-                                </SwipeControl.LeftItems>
-                                <SwipeControl.RightItems>
-                                    <SwipeItems Mode="Execute">
-                                        <SwipeItem
-                                            Text="{x:Bind DoneActionLabel}"
-                                            IconSource="{x:Bind DoneIconSource}"
-                                            Invoked="SwipeMarkDone_Invoked" />
-                                    </SwipeItems>
-                                </SwipeControl.RightItems>
-
-                                <Grid
-                                    Padding="10,10,12,10"
-                                    ColumnSpacing="10"
-                                    Background="Transparent"
-                                    Opacity="{x:Bind RowOpacity}"
-                                    PointerEntered="ListRow_PointerEntered"
-                                    PointerExited="ListRow_PointerExited">
-                                    <Grid.ContextFlyout>
-                                        <MenuFlyout>
-                                            <MenuFlyoutItem Text="{x:Bind OpenInBrowserLabel}" Click="ContextOpen_Click">
-                                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8A7;" /></MenuFlyoutItem.Icon>
-                                            </MenuFlyoutItem>
-                                            <MenuFlyoutItem Text="{x:Bind CopyLinkLabel}" Click="ContextCopyLink_Click">
-                                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8C8;" /></MenuFlyoutItem.Icon>
-                                            </MenuFlyoutItem>
-                                            <MenuFlyoutSeparator />
-                                            <MenuFlyoutItem Text="{x:Bind MarkReadLabel}" Click="ContextMarkRead_Click">
-                                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8C3;" /></MenuFlyoutItem.Icon>
-                                            </MenuFlyoutItem>
-                                            <MenuFlyoutItem
-                                                Text="{x:Bind DoneActionLabel}"
-                                                Icon="{x:Bind DoneMenuIcon}"
-                                                Visibility="{x:Bind DoneVisibility}"
-                                                Click="ContextMarkDone_Click" />
-                                            <MenuFlyoutItem
-                                                Text="{x:Bind ResolveLabel}"
-                                                Visibility="{x:Bind ResolveVisibility}"
-                                                Click="ContextResolve_Click">
-                                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE930;" /></MenuFlyoutItem.Icon>
-                                            </MenuFlyoutItem>
-                                            <MenuFlyoutItem
-                                                Text="{x:Bind UnsubscribeLabel}"
-                                                Visibility="{x:Bind UnsubscribeVisibility}"
-                                                Click="ContextUnsubscribe_Click">
-                                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE7ED;" /></MenuFlyoutItem.Icon>
-                                            </MenuFlyoutItem>
-                                        </MenuFlyout>
-                                    </Grid.ContextFlyout>
-
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="3" />
-                                        <ColumnDefinition Width="28" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-
-                                    <!-- Outlook-style 3px Unread Left Accent Bar -->
-                                    <Border
-                                        Grid.Column="0"
-                                        Width="3"
-                                        Margin="0,4"
-                                        CornerRadius="1.5"
-                                        Background="{ThemeResource AccentFillColorDefaultBrush}"
-                                        Visibility="{x:Bind UnreadVisibility}" />
-
-                                    <!-- 28x28 Semantic Icon Squircle -->
-                                    <Border
-                                        Grid.Column="1"
-                                        Width="28"
-                                        Height="28"
-                                        CornerRadius="6"
-                                        Background="{x:Bind SubjectSquircleBackground}"
-                                        VerticalAlignment="Top"
-                                        Margin="0,2,0,0">
-                                        <Grid>
-                                            <PathIcon
-                                                Data="{x:Bind SubjectPathGeometry}"
-                                                Visibility="{x:Bind UsePathIconVisibility}"
-                                                Foreground="{x:Bind SubjectIconForeground}"
-                                                Width="16"
-                                                Height="16"
-                                                HorizontalAlignment="Center"
-                                                VerticalAlignment="Center" />
-                                            <FontIcon
-                                                Glyph="{x:Bind SubjectGlyph}"
-                                                Visibility="{x:Bind UseFontIconVisibility}"
-                                                Foreground="{x:Bind SubjectIconForeground}"
-                                                FontSize="14"
-                                                HorizontalAlignment="Center"
-                                                VerticalAlignment="Center" />
-                                        </Grid>
-                                    </Border>
-
-                                    <!-- Row Content -->
-                                    <StackPanel Grid.Column="2" Spacing="3">
-                                        <!-- Row 0: Title + Right-aligned Timestamp -->
-                                        <Grid ColumnSpacing="8">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock
-                                                Grid.Column="0"
-                                                Text="{x:Bind Title}"
-                                                FontWeight="{x:Bind TitleFontWeight}"
-                                                FontSize="14"
-                                                LineHeight="19"
-                                                MaxLines="2"
-                                                TextTrimming="CharacterEllipsis"
-                                                TextWrapping="Wrap" />
-                                            <TextBlock
-                                                Grid.Column="1"
-                                                Text="{x:Bind RelativeTime}"
-                                                Style="{StaticResource CaptionTextBlockStyle}"
-                                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                                VerticalAlignment="Top"
-                                                Margin="0,2,0,0" />
-                                        </Grid>
-
-                                        <!-- Row 1: Repo & Actor -->
-                                        <TextBlock
-                                            Text="{x:Bind RepoAndActorLine}"
-                                            Style="{StaticResource CaptionTextBlockStyle}"
-                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                            TextTrimming="CharacterEllipsis" />
-
-                                        <!-- Row 2: Localized Metadata Chips -->
-                                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2,0,0">
-                                            <Border
-                                                Padding="6,1"
-                                                CornerRadius="4"
-                                                Background="{ThemeResource SystemFillColorNeutralBackgroundBrush}">
-                                                <TextBlock
-                                                    Text="{x:Bind ReasonBadge}"
-                                                    Style="{StaticResource CaptionTextBlockStyle}"
-                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                            </Border>
-
-                                            <Border
-                                                Padding="6,1"
-                                                CornerRadius="4"
-                                                Background="{x:Bind UrgencyBackgroundBrush}"
-                                                Visibility="{x:Bind UrgentBadgeVisibility}">
-                                                <TextBlock
-                                                    Text="{x:Bind UrgencyBadge}"
-                                                    Style="{StaticResource CaptionTextBlockStyle}"
-                                                    FontWeight="SemiBold"
-                                                    Foreground="{x:Bind UrgencyForegroundBrush}" />
-                                            </Border>
-
-                                            <StackPanel
-                                                Orientation="Horizontal"
-                                                Spacing="3"
-                                                VerticalAlignment="Center"
-                                                Visibility="{x:Bind ChecksMicroVisibility}">
-                                                <FontIcon
-                                                    Glyph="{x:Bind ChecksMicroGlyph}"
-                                                    FontSize="12"
-                                                    Foreground="{x:Bind ChecksForegroundBrush}"
-                                                    VerticalAlignment="Center" />
-                                                <TextBlock
-                                                    Text="{x:Bind ChecksMicroText}"
-                                                    Style="{StaticResource CaptionTextBlockStyle}"
-                                                    Foreground="{x:Bind ChecksForegroundBrush}"
-                                                    VerticalAlignment="Center" />
-                                            </StackPanel>
-
-                                            <TextBlock
-                                                Text="{x:Bind ProviderBadge}"
-                                                Style="{StaticResource CaptionTextBlockStyle}"
-                                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                                VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </StackPanel>
-
-                                    <!-- Floating Top-Right Hover Quick-Action Overlay (Calm at Rest) -->
-                                    <Border
-                                        Grid.ColumnSpan="3"
-                                        Tag="RowHoverActions"
+                        <!-- Quiet Outlook-Style Compact List Controls -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                            <Button
+                                x:Name="FilterGroupButton"
+                                Width="30"
+                                Height="30"
+                                Padding="0"
+                                CornerRadius="4"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                ToolTipService.ToolTip="Filter &amp; group">
+                                <Grid>
+                                    <FontIcon Glyph="&#xE71C;" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <Ellipse
+                                        x:Name="FilterActiveDot"
+                                        Width="5"
+                                        Height="5"
                                         HorizontalAlignment="Right"
                                         VerticalAlignment="Top"
-                                        Margin="0,-4,-4,0"
-                                        Padding="2"
-                                        CornerRadius="4"
-                                        BorderThickness="1"
-                                        Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"
-                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                        Opacity="0"
-                                        IsHitTestVisible="False">
-                                        <StackPanel Orientation="Horizontal" Spacing="2">
-                                            <Button
-                                                Width="28"
-                                                Height="28"
-                                                Padding="0"
-                                                CornerRadius="4"
-                                                Background="Transparent"
-                                                BorderThickness="0"
-                                                IsEnabled="{x:Bind Unread}"
-                                                Tag="{x:Bind}"
-                                                Click="RowQuickMarkRead_Click"
-                                                ToolTipService.ToolTip="{x:Bind MarkReadLabel}">
-                                                <FontIcon Glyph="&#xE8C3;" FontSize="13" />
-                                            </Button>
-                                            <Button
-                                                Width="28"
-                                                Height="28"
-                                                Padding="0"
-                                                CornerRadius="4"
-                                                Background="Transparent"
-                                                BorderThickness="0"
-                                                Visibility="{x:Bind DoneVisibility}"
-                                                Tag="{x:Bind}"
-                                                Click="RowQuickMarkDone_Click"
-                                                ToolTipService.ToolTip="{x:Bind DoneActionLabel}">
-                                                <Grid>
-                                                    <Viewbox Width="13" Height="13" Visibility="{x:Bind UseDonePathIconVisibility}">
-                                                        <PathIcon Data="{x:Bind DonePathGeometry}" Width="16" Height="16" />
-                                                    </Viewbox>
-                                                    <FontIcon
-                                                        Glyph="{x:Bind DoneActionGlyph}"
-                                                        Visibility="{x:Bind UseDoneFontIconVisibility}"
-                                                        FontSize="13" />
-                                                </Grid>
-                                            </Button>
-                                            <Button
-                                                Width="28"
-                                                Height="28"
-                                                Padding="0"
-                                                CornerRadius="4"
-                                                Background="Transparent"
-                                                BorderThickness="0"
-                                                Tag="{x:Bind}"
-                                                Click="RowQuickOpen_Click"
-                                                ToolTipService.ToolTip="{x:Bind OpenInBrowserLabel}">
-                                                <FontIcon Glyph="&#xE8A7;" FontSize="13" />
-                                            </Button>
-                                        </StackPanel>
-                                    </Border>
+                                        Margin="0,5,5,0"
+                                        Fill="{ThemeResource AccentFillColorDefaultBrush}"
+                                        Visibility="Collapsed" />
                                 </Grid>
-                            </SwipeControl>
-                        </DataTemplate>
-                    </ListView.ItemTemplate>
-                </ListView>
+                                <Button.Flyout>
+                                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                        <ToggleMenuFlyoutItem
+                                            x:Name="ShowReadMenuItem"
+                                            Text="Show read"
+                                            Click="ShowReadMenuItem_Click" />
+                                        <MenuFlyoutSeparator />
+                                        <MenuFlyoutSubItem x:Name="GroupBySubMenu" Text="Group">
+                                            <MenuFlyoutSubItem.Icon>
+                                                <FontIcon Glyph="&#xF168;" />
+                                            </MenuFlyoutSubItem.Icon>
+                                            <RadioMenuFlyoutItem x:Name="GroupRepoMenuItem" GroupName="GroupBy" Text="Repository / Container" Tag="REPOSITORY" Click="GroupByMenuItem_Click" />
+                                            <RadioMenuFlyoutItem x:Name="GroupDateMenuItem" GroupName="GroupBy" Text="Date" Tag="DATE" Click="GroupByMenuItem_Click" />
+                                            <RadioMenuFlyoutItem x:Name="GroupAccountMenuItem" GroupName="GroupBy" Text="Account" Tag="ACCOUNT" Click="GroupByMenuItem_Click" />
+                                            <RadioMenuFlyoutItem x:Name="GroupCategoryMenuItem" GroupName="GroupBy" Text="Source category" Tag="SOURCE_CATEGORY" Click="GroupByMenuItem_Click" />
+                                            <RadioMenuFlyoutItem x:Name="GroupUrgencyMenuItem" GroupName="GroupBy" Text="Urgency" Tag="URGENCY" Click="GroupByMenuItem_Click" />
+                                        </MenuFlyoutSubItem>
+                                    </MenuFlyout>
+                                </Button.Flyout>
+                            </Button>
 
-                <!-- Empty Inbox / Onboarding State -->
-                <StackPanel
-                    x:Name="EmptyStatePanel"
-                    Visibility="Collapsed"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    Spacing="10"
-                    MaxWidth="320"
-                    Padding="24">
-                    <FontIcon
-                        x:Name="EmptyStateIcon"
-                        Glyph="&#xF13E;"
-                        FontSize="36"
-                        Foreground="{ThemeResource AccentFillColorDefaultBrush}"
-                        HorizontalAlignment="Center" />
-                    <TextBlock
-                        x:Name="EmptyStateTitle"
-                        Text="All caught up"
-                        Style="{StaticResource SubtitleTextBlockStyle}"
-                        TextAlignment="Center" />
-                    <TextBlock
-                        x:Name="EmptyStateSubtitle"
-                        Text="No notifications match your active filters."
-                        Style="{StaticResource BodyTextBlockStyle}"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        TextAlignment="Center"
-                        TextWrapping="Wrap" />
-                    <Button
-                        x:Name="EmptyStateCtaButton"
-                        Content="Add account"
-                        Style="{StaticResource AccentButtonStyle}"
-                        HorizontalAlignment="Center"
-                        Margin="0,6,0,0"
-                        Visibility="Collapsed"
-                        Click="EmptyStateAddAccount_Click" />
-                </StackPanel>
-            </Grid>
+                            <Button
+                                x:Name="SortByButton"
+                                Width="30"
+                                Height="30"
+                                Padding="0"
+                                CornerRadius="4"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                ToolTipService.ToolTip="Sort">
+                                <FontIcon Glyph="&#xE8CB;" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <Button.Flyout>
+                                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                        <RadioMenuFlyoutItem x:Name="SortStabilizedMenuItem" GroupName="SortBy" Text="Stabilized" Tag="stabilized" Click="SortByMenuItem_Click" />
+                                        <RadioMenuFlyoutItem x:Name="SortNewestMenuItem" GroupName="SortBy" Text="Newest first" Tag="updated_desc" Click="SortByMenuItem_Click" />
+                                        <RadioMenuFlyoutItem x:Name="SortOldestMenuItem" GroupName="SortBy" Text="Oldest first" Tag="updated_asc" Click="SortByMenuItem_Click" />
+                                        <RadioMenuFlyoutItem x:Name="SortUrgencyMenuItem" GroupName="SortBy" Text="Urgency first" Tag="urgency_desc" Click="SortByMenuItem_Click" />
+                                    </MenuFlyout>
+                                </Button.Flyout>
+                            </Button>
 
-            <!-- 1px Semantic Fluent Divider -->
-            <Border
-                x:Name="PaneDivider"
-                Grid.Column="1"
-                Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            <Button
+                                x:Name="MarkAllReadHeaderButton"
+                                Width="30"
+                                Height="30"
+                                Padding="0"
+                                CornerRadius="4"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Click="MarkAllRead_Click"
+                                ToolTipService.ToolTip="Mark all read">
+                                <FontIcon Glyph="&#xE8C3;" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </Button>
 
-            <!-- Detail Reading Pane (Outlook + Dev Home Craft) -->
-            <Grid x:Name="DetailPane" Grid.Column="2">
-                <!-- Placeholder when nothing selected -->
-                <StackPanel
-                    x:Name="DetailEmptyPanel"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    Spacing="10"
-                    MaxWidth="340">
-                    <FontIcon
-                        Glyph="&#xE715;"
-                        FontSize="32"
-                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                        HorizontalAlignment="Center" />
-                    <TextBlock
-                        x:Name="DetailEmptyText"
-                        Text="Select a notification to inspect details, CI checks, and actions."
-                        Style="{StaticResource BodyTextBlockStyle}"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        TextAlignment="Center"
-                        TextWrapping="Wrap" />
-                </StackPanel>
+                            <Button
+                                x:Name="ListOverflowButton"
+                                Width="30"
+                                Height="30"
+                                Padding="0"
+                                CornerRadius="4"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                ToolTipService.ToolTip="More actions">
+                                <FontIcon Glyph="&#xE712;" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <Button.Flyout>
+                                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                        <MenuFlyoutItem x:Name="MarkAllDoneMenuItem" Text="Mark all done" Click="MarkAllDone_Click">
+                                            <MenuFlyoutItem.Icon>
+                                                <PathIcon Data="M6.5 8C6.22386 8 6 8.22386 6 8.5C6 8.77614 6.22386 9 6.5 9H9.5C9.77614 9 10 8.77614 10 8.5C10 8.22386 9.77614 8 9.5 8H6.5ZM1 3.5C1 2.67157 1.67157 2 2.5 2H13.5C14.3284 2 15 2.67157 15 3.5V4.5C15 5.15311 14.5826 5.70873 14 5.91465V11.5C14 12.8807 12.8807 14 11.5 14H4.5C3.11929 14 2 12.8807 2 11.5V5.91465C1.4174 5.70873 1 5.15311 1 4.5V3.5ZM2.5 3C2.22386 3 2 3.22386 2 3.5V4.5C2 4.77614 2.22386 5 2.5 5H13.5C13.7761 5 14 4.77614 14 4.5V3.5C14 3.22386 13.7761 3 13.5 3H2.5ZM3 6V11.5C3 12.3284 3.67157 13 4.5 13H11.5C12.3284 13 13 12.3284 13 11.5V6H3Z" />
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutItem x:Name="RefreshMenuItem" Text="Refresh" Click="RefreshButton_Click">
+                                            <MenuFlyoutItem.Icon>
+                                                <FontIcon Glyph="&#xE72C;" />
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                    </MenuFlyout>
+                                </Button.Flyout>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
 
-                <!-- Rich Fluent 2 Detail Cards -->
-                <ScrollViewer
-                    x:Name="DetailScrollViewer"
-                    Visibility="Collapsed"
-                    VerticalScrollBarVisibility="Auto">
-                    <StackPanel Padding="28,22,28,32" Spacing="12" MaxWidth="860" HorizontalAlignment="Stretch">
-                        <Button
-                            x:Name="NarrowBackButton"
-                            Visibility="Collapsed"
-                            HorizontalAlignment="Left"
-                            Click="NarrowBackButton_Click">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <FontIcon Glyph="&#xE72B;" FontSize="12" />
-                                <TextBlock x:Name="NarrowBackButtonText" Text="Back to list" />
-                            </StackPanel>
-                        </Button>
+                    <!-- Grouped Notification ListView -->
+                    <Grid Grid.Row="1">
+                        <ListView
+                            x:Name="NotificationListView"
+                            ItemsSource="{Binding Source={StaticResource GroupedNotificationsSource}}"
+                            SelectionMode="Single"
+                            IsItemClickEnabled="True"
+                            ShowsScrollingPlaceholders="False"
+                            Padding="0,2,0,12"
+                            SelectionChanged="NotificationListView_SelectionChanged"
+                            DoubleTapped="NotificationListView_DoubleTapped">
 
-                        <!-- Card 0: Reading Hero Card -->
-                        <Border
-                            Padding="22,20"
-                            CornerRadius="8"
-                            BorderThickness="1"
-                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
-                            <StackPanel Spacing="10">
-                                <!-- Top Semantic Status Rail -->
-                                <controls:WrapPanel HorizontalSpacing="6" VerticalSpacing="6">
-                                    <Border
-                                        x:Name="DetailSubjectSquircle"
-                                        Width="28"
-                                        Height="28"
-                                        CornerRadius="6"
-                                        Background="{ThemeResource SystemFillColorNeutralBackgroundBrush}">
-                                        <Grid>
-                                            <PathIcon
-                                                x:Name="DetailSubjectPathIcon"
-                                                Width="16"
-                                                Height="16"
-                                                HorizontalAlignment="Center"
-                                                VerticalAlignment="Center"
-                                                Visibility="Collapsed" />
-                                            <FontIcon
-                                                x:Name="DetailSubjectFontIcon"
-                                                FontSize="14"
-                                                HorizontalAlignment="Center"
-                                                VerticalAlignment="Center"
-                                                Visibility="Collapsed" />
-                                        </Grid>
-                                    </Border>
+                            <ListView.GroupStyle>
+                                <GroupStyle HidesIfEmpty="True">
+                                    <GroupStyle.HeaderContainerStyle>
+                                        <Style TargetType="ListViewHeaderItem">
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                            <Setter Property="Padding" Value="0" />
+                                            <Setter Property="Margin" Value="0,6,0,0" />
+                                            <Setter Property="MinHeight" Value="28" />
+                                        </Style>
+                                    </GroupStyle.HeaderContainerStyle>
+                                    <GroupStyle.HeaderTemplate>
+                                        <DataTemplate>
+                                            <!-- Borderless group header matching sheet fill (eliminates double-divider seam!) -->
+                                            <Grid
+                                                Padding="14,6,8,4"
+                                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                                BorderThickness="0"
+                                                PointerEntered="GroupHeader_PointerEntered"
+                                                PointerExited="GroupHeader_PointerExited">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
 
-                                    <Border
-                                        x:Name="DetailStatePill"
-                                        Padding="9,3"
-                                        CornerRadius="4"
-                                        Background="{ThemeResource SystemFillColorSuccessBackgroundBrush}"
-                                        VerticalAlignment="Center">
-                                        <TextBlock
-                                            x:Name="DetailStateText"
-                                            Style="{StaticResource CaptionTextBlockStyle}"
-                                            FontWeight="SemiBold"
-                                            Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
-                                    </Border>
+                                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                    <TextBlock
+                                                        Text="{Binding Title}"
+                                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                                        FontWeight="SemiBold"
+                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                        TextWrapping="NoWrap"
+                                                        MaxLines="1"
+                                                        TextTrimming="CharacterEllipsis"
+                                                        VerticalAlignment="Center" />
+                                                    <TextBlock
+                                                        Text="{Binding UnreadCountText}"
+                                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                        VerticalAlignment="Center" />
+                                                </StackPanel>
 
-                                    <Border
-                                        x:Name="DetailIdentifierPill"
-                                        Padding="8,3"
-                                        CornerRadius="4"
-                                        Background="{ThemeResource SystemFillColorNeutralBackgroundBrush}"
-                                        VerticalAlignment="Center">
-                                        <TextBlock
-                                            x:Name="DetailIdentifierText"
-                                            FontFamily="Cascadia Mono, Consolas"
-                                            Style="{StaticResource CaptionTextBlockStyle}"
-                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    </Border>
+                                                <!-- Hover-revealed group bulk actions (calm at rest) -->
+                                                <StackPanel
+                                                    Grid.Column="1"
+                                                    Tag="GroupHoverActions"
+                                                    Orientation="Horizontal"
+                                                    Spacing="2"
+                                                    Opacity="0"
+                                                    IsHitTestVisible="False"
+                                                    Visibility="{Binding BulkActionsVisibility}">
+                                                    <Button
+                                                        Width="24"
+                                                        Height="24"
+                                                        Padding="0"
+                                                        CornerRadius="4"
+                                                        Background="Transparent"
+                                                        BorderThickness="0"
+                                                        Tag="{Binding}"
+                                                        Click="GroupMarkRead_Click"
+                                                        ToolTipService.ToolTip="{Binding MarkGroupReadTooltip}">
+                                                        <FontIcon Glyph="&#xE8C3;" FontSize="12" />
+                                                    </Button>
+                                                    <Button
+                                                        Width="24"
+                                                        Height="24"
+                                                        Padding="0"
+                                                        CornerRadius="4"
+                                                        Background="Transparent"
+                                                        BorderThickness="0"
+                                                        Visibility="{Binding BulkDoneVisibility}"
+                                                        Tag="{Binding}"
+                                                        Click="GroupMarkDone_Click"
+                                                        ToolTipService.ToolTip="{Binding MarkGroupDoneTooltip}">
+                                                        <Viewbox Width="13" Height="13">
+                                                            <PathIcon
+                                                                Width="16"
+                                                                Height="16"
+                                                                Data="M6.5 8C6.22386 8 6 8.22386 6 8.5C6 8.77614 6.22386 9 6.5 9H9.5C9.77614 9 10 8.77614 10 8.5C10 8.22386 9.77614 8 9.5 8H6.5ZM1 3.5C1 2.67157 1.67157 2 2.5 2H13.5C14.3284 2 15 2.67157 15 3.5V4.5C15 5.15311 14.5826 5.70873 14 5.91465V11.5C14 12.8807 12.8807 14 11.5 14H4.5C3.11929 14 2 12.8807 2 11.5V5.91465C1.4174 5.70873 1 5.15311 1 4.5V3.5ZM2.5 3C2.22386 3 2 3.22386 2 3.5V4.5C2 4.77614 2.22386 5 2.5 5H13.5C13.7761 5 14 4.77614 14 4.5V3.5C14 3.22386 13.7761 3 13.5 3H2.5ZM3 6V11.5C3 12.3284 3.67157 13 4.5 13H11.5C12.3284 13 13 12.3284 13 11.5V6H3Z" />
+                                                        </Viewbox>
+                                                    </Button>
+                                                </StackPanel>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </GroupStyle.HeaderTemplate>
+                                </GroupStyle>
+                            </ListView.GroupStyle>
 
-                                    <Border
-                                        Padding="8,3"
-                                        CornerRadius="4"
-                                        Background="{ThemeResource SystemFillColorNeutralBackgroundBrush}"
-                                        VerticalAlignment="Center">
-                                        <TextBlock
-                                            x:Name="DetailProviderText"
-                                            Style="{StaticResource CaptionTextBlockStyle}"
-                                            FontWeight="SemiBold"
-                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    </Border>
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="Padding" Value="0" />
+                                    <Setter Property="Margin" Value="0" />
+                                    <Setter Property="MinHeight" Value="0" />
+                                </Style>
+                            </ListView.ItemContainerStyle>
 
-                                    <Border
-                                        x:Name="DetailUrgencyPill"
-                                        Padding="8,3"
-                                        CornerRadius="4"
-                                        Background="{ThemeResource SystemFillColorCriticalBackgroundBrush}"
-                                        VerticalAlignment="Center"
-                                        Visibility="Collapsed">
-                                        <TextBlock
-                                            x:Name="DetailUrgencyText"
-                                            Style="{StaticResource CaptionTextBlockStyle}"
-                                            FontWeight="SemiBold"
-                                            Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
-                                    </Border>
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="vm:NotificationItemViewModel">
+                                    <SwipeControl>
+                                        <SwipeControl.LeftItems>
+                                            <SwipeItems Mode="Execute">
+                                                <SwipeItem
+                                                    Text="{x:Bind MarkReadLabel}"
+                                                    Invoked="SwipeMarkRead_Invoked">
+                                                    <SwipeItem.IconSource>
+                                                        <FontIconSource Glyph="&#xE8C3;" />
+                                                    </SwipeItem.IconSource>
+                                                </SwipeItem>
+                                            </SwipeItems>
+                                        </SwipeControl.LeftItems>
+                                        <SwipeControl.RightItems>
+                                            <SwipeItems Mode="Execute">
+                                                <SwipeItem
+                                                    Text="{x:Bind DoneActionLabel}"
+                                                    IconSource="{x:Bind DoneIconSource}"
+                                                    Invoked="SwipeMarkDone_Invoked" />
+                                            </SwipeItems>
+                                        </SwipeControl.RightItems>
 
-                                    <Border
-                                        x:Name="DetailStackPill"
-                                        Padding="8,3"
-                                        CornerRadius="4"
-                                        Background="{ThemeResource SystemFillColorNeutralBackgroundBrush}"
-                                        VerticalAlignment="Center"
-                                        Visibility="Collapsed">
-                                        <TextBlock
-                                            x:Name="DetailStackText"
-                                            Style="{StaticResource CaptionTextBlockStyle}"
-                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    </Border>
-                                </controls:WrapPanel>
+                                        <Grid
+                                            Background="Transparent"
+                                            Opacity="{x:Bind RowOpacity}"
+                                            PointerEntered="ListRow_PointerEntered"
+                                            PointerExited="ListRow_PointerExited">
+                                            <Grid.ContextFlyout>
+                                                <MenuFlyout>
+                                                    <MenuFlyoutItem Text="{x:Bind OpenInBrowserLabel}" Click="ContextOpen_Click">
+                                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8A7;" /></MenuFlyoutItem.Icon>
+                                                    </MenuFlyoutItem>
+                                                    <MenuFlyoutItem Text="{x:Bind CopyLinkLabel}" Click="ContextCopyLink_Click">
+                                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8C8;" /></MenuFlyoutItem.Icon>
+                                                    </MenuFlyoutItem>
+                                                    <MenuFlyoutSeparator />
+                                                    <MenuFlyoutItem Text="{x:Bind MarkReadLabel}" Click="ContextMarkRead_Click">
+                                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8C3;" /></MenuFlyoutItem.Icon>
+                                                    </MenuFlyoutItem>
+                                                    <MenuFlyoutItem
+                                                        Text="{x:Bind DoneActionLabel}"
+                                                        Icon="{x:Bind DoneMenuIcon}"
+                                                        Visibility="{x:Bind DoneVisibility}"
+                                                        Click="ContextMarkDone_Click" />
+                                                    <MenuFlyoutItem
+                                                        Text="{x:Bind ResolveLabel}"
+                                                        Visibility="{x:Bind ResolveVisibility}"
+                                                        Click="ContextResolve_Click">
+                                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE930;" /></MenuFlyoutItem.Icon>
+                                                    </MenuFlyoutItem>
+                                                    <MenuFlyoutItem
+                                                        Text="{x:Bind UnsubscribeLabel}"
+                                                        Visibility="{x:Bind UnsubscribeVisibility}"
+                                                        Click="ContextUnsubscribe_Click">
+                                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE7ED;" /></MenuFlyoutItem.Icon>
+                                                    </MenuFlyoutItem>
+                                                </MenuFlyout>
+                                            </Grid.ContextFlyout>
 
-                                <!-- Title -->
-                                <TextBlock
-                                    x:Name="DetailTitleText"
-                                    Style="{StaticResource SubtitleTextBlockStyle}"
-                                    TextWrapping="Wrap"
-                                    IsTextSelectionEnabled="True"
-                                    Margin="0,4,0,0" />
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="*" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
 
-                                <!-- Outlook-style Author Identity Strip with PersonPicture -->
-                                <Grid ColumnSpacing="10" Margin="0,2,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
+                                            <!-- Dev Home + Outlook Calm Row Body (Naked 16x16 Vector Icon, Zero Squircles, Zero Pill Walls) -->
+                                            <Grid Grid.Row="0" Padding="8,9,12,9" ColumnSpacing="10">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="3" />
+                                                    <ColumnDefinition Width="18" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
 
-                                    <PersonPicture
-                                        x:Name="DetailAuthorPicture"
-                                        Grid.Column="0"
-                                        Width="32"
-                                        Height="32"
-                                        VerticalAlignment="Center" />
+                                                <!-- 3px Outlook Unread Left Accent Bar -->
+                                                <Border
+                                                    Grid.Column="0"
+                                                    Width="3"
+                                                    Margin="0,3"
+                                                    CornerRadius="1.5"
+                                                    Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                                    Visibility="{x:Bind UnreadVisibility}" />
 
-                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                            <TextBlock
-                                                x:Name="DetailAuthorNameText"
-                                                Style="{StaticResource BodyStrongTextBlockStyle}"
-                                                VerticalAlignment="Center" />
-                                            <TextBlock
-                                                x:Name="DetailAuthorHandleText"
-                                                Style="{StaticResource CaptionTextBlockStyle}"
-                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                VerticalAlignment="Center" />
+                                                <!-- Naked 16x16 Semantic Vector Icon (Dev Home Pattern) -->
+                                                <Grid Grid.Column="1" VerticalAlignment="Top" Margin="0,2,0,0">
+                                                    <PathIcon
+                                                        Data="{x:Bind SubjectPathGeometry}"
+                                                        Visibility="{x:Bind UsePathIconVisibility}"
+                                                        Foreground="{x:Bind SubjectIconForeground}"
+                                                        Width="16"
+                                                        Height="16"
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center" />
+                                                    <FontIcon
+                                                        Glyph="{x:Bind SubjectGlyph}"
+                                                        Visibility="{x:Bind UseFontIconVisibility}"
+                                                        Foreground="{x:Bind SubjectIconForeground}"
+                                                        FontSize="14"
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center" />
+                                                </Grid>
+
+                                                <!-- Row Text Stack: 2-line Title + 1 Calm Typographic Metadata Line -->
+                                                <StackPanel Grid.Column="2" Spacing="3">
+                                                    <!-- Line 1: Title + Right-aligned Quiet Timestamp -->
+                                                    <Grid ColumnSpacing="8">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock
+                                                            Grid.Column="0"
+                                                            Text="{x:Bind Title}"
+                                                            FontWeight="{x:Bind TitleFontWeight}"
+                                                            FontSize="13.5"
+                                                            LineHeight="18.5"
+                                                            MaxLines="2"
+                                                            TextTrimming="CharacterEllipsis"
+                                                            TextWrapping="Wrap" />
+                                                        <TextBlock
+                                                            Grid.Column="1"
+                                                            Text="{x:Bind RelativeTime}"
+                                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                            VerticalAlignment="Top"
+                                                            Margin="0,2,0,0" />
+                                                    </Grid>
+
+                                                    <!-- Line 2: Calm Typographic Metadata + Inline Semantic Urgency / CI Micro-Status -->
+                                                    <Grid ColumnSpacing="5">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+
+                                                        <TextBlock
+                                                            Grid.Column="0"
+                                                            Text="{x:Bind CompactListMetaLine}"
+                                                            Style="{StaticResource SingleLineSecondaryCaptionTextBlockStyle}"
+                                                            VerticalAlignment="Center" />
+
+                                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                            <!-- Inline Semantic Urgency Word (High / Urgent — ZERO yellow pill!) -->
+                                                            <StackPanel
+                                                                Orientation="Horizontal"
+                                                                Spacing="4"
+                                                                VerticalAlignment="Center"
+                                                                Visibility="{x:Bind UrgentBadgeVisibility}">
+                                                                <TextBlock
+                                                                    Text="·"
+                                                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                                    VerticalAlignment="Center" />
+                                                                <TextBlock
+                                                                    Text="{x:Bind UrgencyBadge}"
+                                                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                                                    FontWeight="SemiBold"
+                                                                    Foreground="{x:Bind UrgencyForegroundBrush}"
+                                                                    VerticalAlignment="Center" />
+                                                            </StackPanel>
+
+                                                            <!-- Inline CI Checks Micro-Status -->
+                                                            <StackPanel
+                                                                Orientation="Horizontal"
+                                                                Spacing="3"
+                                                                VerticalAlignment="Center"
+                                                                Visibility="{x:Bind ChecksMicroVisibility}">
+                                                                <TextBlock
+                                                                    Text="·"
+                                                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                                    VerticalAlignment="Center"
+                                                                    Margin="0,0,1,0" />
+                                                                <FontIcon
+                                                                    Glyph="{x:Bind ChecksMicroGlyph}"
+                                                                    FontSize="12"
+                                                                    Foreground="{x:Bind ChecksForegroundBrush}"
+                                                                    VerticalAlignment="Center" />
+                                                                <TextBlock
+                                                                    Text="{x:Bind ChecksMicroText}"
+                                                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                                                    Foreground="{x:Bind ChecksForegroundBrush}"
+                                                                    VerticalAlignment="Center" />
+                                                            </StackPanel>
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </StackPanel>
+
+                                                <!-- Floating Top-Right Hover Quick-Action Overlay (Calm at Rest) -->
+                                                <Border
+                                                    Grid.ColumnSpan="3"
+                                                    Tag="RowHoverActions"
+                                                    HorizontalAlignment="Right"
+                                                    VerticalAlignment="Top"
+                                                    Margin="0,-3,-4,0"
+                                                    Padding="2"
+                                                    CornerRadius="4"
+                                                    BorderThickness="1"
+                                                    Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"
+                                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                                    Opacity="0"
+                                                    IsHitTestVisible="False">
+                                                    <StackPanel Orientation="Horizontal" Spacing="2">
+                                                        <Button
+                                                            Width="26"
+                                                            Height="26"
+                                                            Padding="0"
+                                                            CornerRadius="4"
+                                                            Background="Transparent"
+                                                            BorderThickness="0"
+                                                            IsEnabled="{x:Bind Unread}"
+                                                            Tag="{x:Bind}"
+                                                            Click="RowQuickMarkRead_Click"
+                                                            ToolTipService.ToolTip="{x:Bind MarkReadLabel}">
+                                                            <FontIcon Glyph="&#xE8C3;" FontSize="12" />
+                                                        </Button>
+                                                        <Button
+                                                            Width="26"
+                                                            Height="26"
+                                                            Padding="0"
+                                                            CornerRadius="4"
+                                                            Background="Transparent"
+                                                            BorderThickness="0"
+                                                            Visibility="{x:Bind DoneVisibility}"
+                                                            Tag="{x:Bind}"
+                                                            Click="RowQuickMarkDone_Click"
+                                                            ToolTipService.ToolTip="{x:Bind DoneActionLabel}">
+                                                            <Grid>
+                                                                <Viewbox Width="13" Height="13" Visibility="{x:Bind UseDonePathIconVisibility}">
+                                                                    <PathIcon Data="{x:Bind DonePathGeometry}" Width="16" Height="16" />
+                                                                </Viewbox>
+                                                                <FontIcon
+                                                                    Glyph="{x:Bind DoneActionGlyph}"
+                                                                    Visibility="{x:Bind UseDoneFontIconVisibility}"
+                                                                    FontSize="12" />
+                                                            </Grid>
+                                                        </Button>
+                                                        <Button
+                                                            Width="26"
+                                                            Height="26"
+                                                            Padding="0"
+                                                            CornerRadius="4"
+                                                            Background="Transparent"
+                                                            BorderThickness="0"
+                                                            Tag="{x:Bind}"
+                                                            Click="RowQuickOpen_Click"
+                                                            ToolTipService.ToolTip="{x:Bind OpenInBrowserLabel}">
+                                                            <FontIcon Glyph="&#xE8A7;" FontSize="12" />
+                                                        </Button>
+                                                    </StackPanel>
+                                                </Border>
+                                            </Grid>
+
+                                            <!-- Subtle Inset Row Hairline (New Outlook Message List Rhythm) -->
                                             <Border
-                                                x:Name="DetailBotBadge"
-                                                Padding="6,1"
-                                                CornerRadius="4"
-                                                Background="{ThemeResource SystemFillColorNeutralBackgroundBrush}"
-                                                VerticalAlignment="Center"
-                                                Visibility="Collapsed">
-                                                <TextBlock
-                                                    Text="BOT"
-                                                    Style="{StaticResource CaptionTextBlockStyle}"
-                                                    FontWeight="SemiBold"
-                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                            </Border>
-                                        </StackPanel>
+                                                Grid.Row="1"
+                                                Margin="34,0,12,0"
+                                                Height="1"
+                                                Background="{ThemeResource DividerStrokeColorDefaultBrush}"
+                                                Opacity="0.55" />
+                                        </Grid>
+                                    </SwipeControl>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
 
-                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <!-- Empty Inbox / Onboarding State -->
+                        <StackPanel
+                            x:Name="EmptyStatePanel"
+                            Visibility="Collapsed"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Spacing="10"
+                            MaxWidth="300"
+                            Padding="24">
+                            <FontIcon
+                                x:Name="EmptyStateIcon"
+                                Glyph="&#xF13E;"
+                                FontSize="36"
+                                Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                                HorizontalAlignment="Center" />
+                            <TextBlock
+                                x:Name="EmptyStateTitle"
+                                Text="All caught up"
+                                Style="{StaticResource SubtitleTextBlockStyle}"
+                                TextAlignment="Center" />
+                            <TextBlock
+                                x:Name="EmptyStateSubtitle"
+                                Text="No notifications match your active filters."
+                                Style="{StaticResource BodyTextBlockStyle}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                TextAlignment="Center"
+                                TextWrapping="Wrap" />
+                            <Button
+                                x:Name="EmptyStateCtaButton"
+                                Content="Add account"
+                                Style="{StaticResource AccentButtonStyle}"
+                                HorizontalAlignment="Center"
+                                Margin="0,6,0,0"
+                                Visibility="Collapsed"
+                                Click="EmptyStateAddAccount_Click" />
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- RIGHT SHEET: Single Cohesive Unified Reading Document (Zero Stacked Cards!) -->
+            <Border
+                x:Name="DetailPane"
+                Grid.Column="2"
+                CornerRadius="8"
+                BorderThickness="1"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                <Grid>
+                    <!-- Placeholder when nothing selected -->
+                    <StackPanel
+                        x:Name="DetailEmptyPanel"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Spacing="10"
+                        MaxWidth="340">
+                        <FontIcon
+                            Glyph="&#xE715;"
+                            FontSize="32"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            HorizontalAlignment="Center" />
+                        <TextBlock
+                            x:Name="DetailEmptyText"
+                            Text="Select a notification to inspect details, CI checks, and actions."
+                            Style="{StaticResource BodyTextBlockStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextAlignment="Center"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <!-- Single Unified Continuous Reading Document separated purely by 1px hairlines -->
+                    <ScrollViewer
+                        x:Name="DetailScrollViewer"
+                        Visibility="Collapsed"
+                        VerticalScrollBarVisibility="Auto">
+                        <StackPanel Padding="28,20,28,24" MaxWidth="820" HorizontalAlignment="Stretch" Spacing="0">
+                            <Button
+                                x:Name="NarrowBackButton"
+                                Visibility="Collapsed"
+                                HorizontalAlignment="Left"
+                                Margin="0,0,0,10"
+                                Style="{StaticResource SubtleActionButtonStyle}"
+                                Click="NarrowBackButton_Click">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE72B;" FontSize="12" />
+                                    <TextBlock x:Name="NarrowBackButtonText" Text="Back to list" />
+                                </StackPanel>
+                            </Button>
+
+                            <!-- 1. Document Top Meta Rail: Naked 16x16 Icon + AT MOST ONE Filled State Pill + Quiet Inline Metadata -->
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,0,6">
+                                <Grid VerticalAlignment="Center">
+                                    <PathIcon
+                                        x:Name="DetailSubjectPathIcon"
+                                        Width="16"
+                                        Height="16"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Visibility="Collapsed" />
+                                    <FontIcon
+                                        x:Name="DetailSubjectFontIcon"
+                                        FontSize="15"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Visibility="Collapsed" />
+                                </Grid>
+
+                                <!-- THE ONE semantic filled pill in the Reading Document -->
+                                <Border
+                                    x:Name="DetailStatePill"
+                                    Padding="8,2"
+                                    CornerRadius="4"
+                                    Background="{ThemeResource SystemFillColorSuccessBackgroundBrush}"
+                                    VerticalAlignment="Center">
+                                    <TextBlock
+                                        x:Name="DetailStateText"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        FontWeight="SemiBold"
+                                        Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
+                                </Border>
+
+                                <TextBlock
+                                    x:Name="DetailIdentifierText"
+                                    FontFamily="Cascadia Mono, Consolas"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    VerticalAlignment="Center" />
+
+                                <TextBlock
+                                    x:Name="DetailProviderSep"
+                                    Text="·"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                    VerticalAlignment="Center" />
+
+                                <TextBlock
+                                    x:Name="DetailProviderText"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    VerticalAlignment="Center" />
+
+                                <!-- Quiet Semantic Urgency Text (NO yellow box!) -->
+                                <StackPanel
+                                    x:Name="DetailUrgencyPanel"
+                                    Orientation="Horizontal"
+                                    Spacing="6"
+                                    VerticalAlignment="Center"
+                                    Visibility="Collapsed">
+                                    <TextBlock
+                                        Text="·"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                        VerticalAlignment="Center" />
+                                    <TextBlock
+                                        x:Name="DetailUrgencyText"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        FontWeight="SemiBold"
+                                        VerticalAlignment="Center" />
+                                </StackPanel>
+
+                                <!-- Optional Stacked PR Indicator -->
+                                <StackPanel
+                                    x:Name="DetailStackPanel"
+                                    Orientation="Horizontal"
+                                    Spacing="6"
+                                    VerticalAlignment="Center"
+                                    Visibility="Collapsed">
+                                    <TextBlock
+                                        Text="·"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                        VerticalAlignment="Center" />
+                                    <TextBlock
+                                        x:Name="DetailStackText"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        VerticalAlignment="Center" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <!-- 2. Document Title -->
+                            <TextBlock
+                                x:Name="DetailTitleText"
+                                Style="{StaticResource SubtitleTextBlockStyle}"
+                                LineHeight="26"
+                                TextWrapping="Wrap"
+                                IsTextSelectionEnabled="True"
+                                Margin="0,0,0,12" />
+
+                            <!-- 3. Outlook Author Identity Strip -->
+                            <Grid ColumnSpacing="10" Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <PersonPicture
+                                    x:Name="DetailAuthorPicture"
+                                    Grid.Column="0"
+                                    Width="32"
+                                    Height="32"
+                                    VerticalAlignment="Center" />
+
+                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <TextBlock
+                                            x:Name="DetailAuthorNameText"
+                                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                                            VerticalAlignment="Center" />
+                                        <TextBlock
+                                            x:Name="DetailAuthorHandleText"
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            VerticalAlignment="Center" />
+                                        <Border
+                                            x:Name="DetailBotBadge"
+                                            Padding="6,1"
+                                            CornerRadius="4"
+                                            Background="{ThemeResource SystemFillColorNeutralBackgroundBrush}"
+                                            VerticalAlignment="Center"
+                                            Visibility="Collapsed">
                                             <TextBlock
-                                                x:Name="DetailRepoText"
+                                                Text="BOT"
                                                 Style="{StaticResource CaptionTextBlockStyle}"
                                                 FontWeight="SemiBold"
                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </Border>
+                                    </StackPanel>
+
+                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <TextBlock
+                                            x:Name="DetailRepoText"
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            FontWeight="SemiBold"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Text="·" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                        <TextBlock
+                                            x:Name="DetailTimeText"
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <StackPanel
+                                            x:Name="DetailCommentsPanel"
+                                            Orientation="Horizontal"
+                                            Spacing="4"
+                                            Visibility="Collapsed">
                                             <TextBlock Text="·" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                            <FontIcon
+                                                Glyph="&#xE90A;"
+                                                FontSize="12"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                VerticalAlignment="Center" />
                                             <TextBlock
-                                                x:Name="DetailTimeText"
+                                                x:Name="DetailCommentsText"
                                                 Style="{StaticResource CaptionTextBlockStyle}"
-                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                            <StackPanel
-                                                x:Name="DetailCommentsPanel"
-                                                Orientation="Horizontal"
-                                                Spacing="4"
-                                                Visibility="Collapsed">
-                                                <TextBlock Text="·" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                                                <FontIcon
-                                                    Glyph="&#xE90A;"
-                                                    FontSize="12"
-                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                    VerticalAlignment="Center" />
-                                                <TextBlock
-                                                    x:Name="DetailCommentsText"
-                                                    Style="{StaticResource CaptionTextBlockStyle}"
-                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                    VerticalAlignment="Center" />
-                                            </StackPanel>
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                VerticalAlignment="Center" />
                                         </StackPanel>
                                     </StackPanel>
-                                </Grid>
-
-                                <!-- Hairline Divider -->
-                                <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,6,0,6" />
-
-                                <!-- Capability-Driven Action Strip -->
-                                <Grid ColumnSpacing="8">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-
-                                    <controls:WrapPanel Grid.Column="0" HorizontalSpacing="8" VerticalSpacing="8">
-                                        <Button
-                                            x:Name="DetailOpenButton"
-                                            Style="{StaticResource AccentButtonStyle}"
-                                            Click="DetailOpen_Click">
-                                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <FontIcon Glyph="&#xE8A7;" FontSize="14" />
-                                                <TextBlock x:Name="DetailOpenButtonText" Text="Open in browser" />
-                                            </StackPanel>
-                                        </Button>
-
-                                        <Button
-                                            x:Name="DetailMarkReadButton"
-                                            Click="DetailMarkRead_Click">
-                                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <FontIcon Glyph="&#xE8C3;" FontSize="14" />
-                                                <TextBlock x:Name="DetailMarkReadButtonText" Text="Mark as read" />
-                                            </StackPanel>
-                                        </Button>
-
-                                        <Button
-                                            x:Name="DetailDoneButton"
-                                            Click="DetailMarkDone_Click">
-                                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <Viewbox x:Name="DetailDonePathBox" Width="14" Height="14" Visibility="Collapsed">
-                                                    <PathIcon x:Name="DetailDonePathIcon" Width="16" Height="16" />
-                                                </Viewbox>
-                                                <FontIcon x:Name="DetailDoneFontIcon" FontSize="14" Visibility="Collapsed" />
-                                                <TextBlock x:Name="DetailDoneButtonText" Text="Mark as done" />
-                                            </StackPanel>
-                                        </Button>
-
-                                        <Button
-                                            x:Name="DetailResolveButton"
-                                            Visibility="Collapsed"
-                                            Click="DetailResolve_Click">
-                                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <FontIcon Glyph="&#xE930;" FontSize="14" />
-                                                <TextBlock x:Name="DetailResolveButtonText" Text="Resolve" />
-                                            </StackPanel>
-                                        </Button>
-                                    </controls:WrapPanel>
-
-                                    <!-- Right Quiet Icon-Only Utility Group (frees horizontal space so primary actions stay on 1 balanced row) -->
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                        <Button
-                                            x:Name="DetailUnsubscribeButton"
-                                            Width="32"
-                                            Height="32"
-                                            Padding="0"
-                                            CornerRadius="4"
-                                            Background="Transparent"
-                                            BorderThickness="0"
-                                            Visibility="Collapsed"
-                                            ToolTipService.ToolTip="Unsubscribe"
-                                            Click="DetailUnsubscribe_Click">
-                                            <FontIcon Glyph="&#xE7ED;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                        </Button>
-
-                                        <Button
-                                            x:Name="DetailCopyLinkButton"
-                                            Width="32"
-                                            Height="32"
-                                            Padding="0"
-                                            CornerRadius="4"
-                                            Background="Transparent"
-                                            BorderThickness="0"
-                                            ToolTipService.ToolTip="Copy link"
-                                            Click="DetailCopyLink_Click">
-                                            <FontIcon x:Name="DetailCopyLinkIcon" Glyph="&#xE8C8;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                        </Button>
-                                    </StackPanel>
-                                </Grid>
-                            </StackPanel>
-                        </Border>
-
-                        <!-- Card 1: Summary / Excerpt Card -->
-                        <Border
-                            x:Name="DetailExcerptCard"
-                            Visibility="Collapsed"
-                            Padding="20,16"
-                            CornerRadius="8"
-                            BorderThickness="1"
-                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
-                            <StackPanel Spacing="8">
-                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                    <FontIcon Glyph="&#xE90A;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    <TextBlock x:Name="DetailExcerptHeading" Text="Summary" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                 </StackPanel>
+                            </Grid>
+
+                            <!-- 4. Calm Single-Row Capability Action Strip -->
+                            <Grid ColumnSpacing="8" Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <controls:WrapPanel Grid.Column="0" HorizontalSpacing="6" VerticalSpacing="6">
+                                    <Button
+                                        x:Name="DetailOpenButton"
+                                        Style="{StaticResource AccentButtonStyle}"
+                                        Padding="12,5"
+                                        Click="DetailOpen_Click">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon Glyph="&#xE8A7;" FontSize="13" />
+                                            <TextBlock x:Name="DetailOpenButtonText" Text="Open in browser" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button
+                                        x:Name="DetailMarkReadButton"
+                                        Style="{StaticResource SubtleActionButtonStyle}"
+                                        Click="DetailMarkRead_Click">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon Glyph="&#xE8C3;" FontSize="13" />
+                                            <TextBlock x:Name="DetailMarkReadButtonText" Text="Mark as read" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button
+                                        x:Name="DetailDoneButton"
+                                        Style="{StaticResource SubtleActionButtonStyle}"
+                                        Click="DetailMarkDone_Click">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <Viewbox x:Name="DetailDonePathBox" Width="13" Height="13" Visibility="Collapsed">
+                                                <PathIcon x:Name="DetailDonePathIcon" Width="16" Height="16" />
+                                            </Viewbox>
+                                            <FontIcon x:Name="DetailDoneFontIcon" FontSize="13" Visibility="Collapsed" />
+                                            <TextBlock x:Name="DetailDoneButtonText" Text="Mark as done" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button
+                                        x:Name="DetailResolveButton"
+                                        Style="{StaticResource SubtleActionButtonStyle}"
+                                        Visibility="Collapsed"
+                                        Click="DetailResolve_Click">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon Glyph="&#xE930;" FontSize="13" />
+                                            <TextBlock x:Name="DetailResolveButtonText" Text="Resolve" />
+                                        </StackPanel>
+                                    </Button>
+                                </controls:WrapPanel>
+
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                                    <Button
+                                        x:Name="DetailUnsubscribeButton"
+                                        Width="32"
+                                        Height="32"
+                                        Padding="0"
+                                        CornerRadius="4"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Visibility="Collapsed"
+                                        ToolTipService.ToolTip="Unsubscribe"
+                                        Click="DetailUnsubscribe_Click">
+                                        <FontIcon Glyph="&#xE7ED;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </Button>
+
+                                    <Button
+                                        x:Name="DetailCopyLinkButton"
+                                        Width="32"
+                                        Height="32"
+                                        Padding="0"
+                                        CornerRadius="4"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        ToolTipService.ToolTip="Copy link"
+                                        Click="DetailCopyLink_Click">
+                                        <FontIcon x:Name="DetailCopyLinkIcon" Glyph="&#xE8C8;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+
+                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,0,0,14" />
+
+                            <!-- 5. Summary / Excerpt Prose Band -->
+                            <StackPanel x:Name="DetailExcerptSection" Visibility="Collapsed" Spacing="6" Margin="0,0,0,14">
+                                <TextBlock
+                                    x:Name="DetailExcerptHeading"
+                                    Text="Summary"
+                                    Style="{StaticResource BodyStrongTextBlockStyle}" />
                                 <TextBlock
                                     x:Name="DetailExcerptText"
                                     Style="{StaticResource BodyTextBlockStyle}"
@@ -924,42 +955,58 @@
                                     Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                     TextWrapping="Wrap"
                                     IsTextSelectionEnabled="True" />
+                                <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,8,0,0" />
                             </StackPanel>
-                        </Border>
 
-                        <!-- Card 2: CI Checks & Pipeline Card (Dev Home Style 3-Column Breakdown) -->
-                        <Border
-                            x:Name="DetailChecksCard"
-                            Visibility="Collapsed"
-                            Padding="20,16"
-                            CornerRadius="8"
-                            BorderThickness="1"
-                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
-                            <StackPanel Spacing="10">
-                                <Grid>
-                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <FontIcon x:Name="DetailChecksStatusIcon" Glyph="&#xF13E;" FontSize="14" />
-                                        <TextBlock x:Name="DetailChecksHeading" Text="CI checks" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <!-- 6. Compact 50px CI Checks Telemetry Strip (Zero Nested Metric Boxes, Zero Red Pill!) -->
+                            <StackPanel x:Name="DetailChecksSection" Visibility="Collapsed" Spacing="8" Margin="0,0,0,14">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                        <FontIcon x:Name="DetailChecksStatusIcon" Glyph="&#xF13E;" FontSize="13" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="DetailChecksHeading" Text="CI checks" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
                                     </StackPanel>
-                                    <Border
-                                        x:Name="DetailChecksSummaryPill"
-                                        HorizontalAlignment="Right"
-                                        Padding="8,3"
-                                        CornerRadius="4"
-                                        Background="{ThemeResource SystemFillColorNeutralBackgroundBrush}">
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <StackPanel x:Name="DetailChecksPassedInlinePanel" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                            <Ellipse Width="6" Height="6" Fill="{ThemeResource SystemFillColorSuccessBrush}" VerticalAlignment="Center" />
+                                            <TextBlock
+                                                x:Name="DetailChecksPassedInline"
+                                                Style="{StaticResource CaptionTextBlockStyle}"
+                                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <StackPanel x:Name="DetailChecksFailedInlinePanel" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                            <Ellipse Width="6" Height="6" Fill="{ThemeResource SystemFillColorCriticalBrush}" VerticalAlignment="Center" />
+                                            <TextBlock
+                                                x:Name="DetailChecksFailedInline"
+                                                Style="{StaticResource CaptionTextBlockStyle}"
+                                                FontWeight="SemiBold"
+                                                Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                                VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <StackPanel x:Name="DetailChecksPendingInlinePanel" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" Visibility="Collapsed">
+                                            <Ellipse Width="6" Height="6" Fill="{ThemeResource AccentFillColorDefaultBrush}" VerticalAlignment="Center" />
+                                            <TextBlock
+                                                x:Name="DetailChecksPendingInline"
+                                                Style="{StaticResource CaptionTextBlockStyle}"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                VerticalAlignment="Center" />
+                                        </StackPanel>
                                         <TextBlock
-                                            x:Name="DetailChecksSummaryText"
+                                            x:Name="DetailChecksTotalInline"
                                             Style="{StaticResource CaptionTextBlockStyle}"
-                                            FontWeight="SemiBold" />
-                                    </Border>
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            VerticalAlignment="Center" />
+                                    </StackPanel>
                                 </Grid>
 
-                                <!-- Proportional 2-Tone Fluent Segmented CI Checks Bar -->
-                                <Border
-                                    Height="6"
-                                    CornerRadius="3"
-                                    Background="{ThemeResource SystemFillColorNeutralBackgroundBrush}">
+                                <!-- Sleek 4px Proportional Segmented Progress Track -->
+                                <Border Height="4" CornerRadius="2" Background="{ThemeResource SystemFillColorNeutralBackgroundBrush}">
                                     <Grid x:Name="DetailChecksSegmentedGrid" ColumnSpacing="2">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition x:Name="DetailChecksPassedCol" Width="0" />
@@ -969,193 +1016,123 @@
                                         <Border
                                             x:Name="DetailChecksPassedSegment"
                                             Grid.Column="0"
-                                            CornerRadius="3"
+                                            CornerRadius="2"
                                             Background="{ThemeResource SystemFillColorSuccessBrush}"
                                             Visibility="Collapsed" />
                                         <Border
                                             x:Name="DetailChecksFailedSegment"
                                             Grid.Column="1"
-                                            CornerRadius="3"
+                                            CornerRadius="2"
                                             Background="{ThemeResource SystemFillColorCriticalBrush}"
                                             Visibility="Collapsed" />
                                         <Border
                                             x:Name="DetailChecksPendingSegment"
                                             Grid.Column="2"
-                                            CornerRadius="3"
+                                            CornerRadius="2"
                                             Background="{ThemeResource AccentFillColorDefaultBrush}"
                                             Opacity="0.45"
                                             Visibility="Collapsed" />
                                     </Grid>
                                 </Border>
 
-                                <Grid ColumnSpacing="8" Margin="0,2,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-
-                                    <Border
-                                        Grid.Column="0"
-                                        Padding="12,8"
-                                        CornerRadius="4"
-                                        BorderThickness="1"
-                                        Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
-                                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
-                                        <StackPanel Spacing="2">
-                                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                                <Ellipse Width="6" Height="6" Fill="{ThemeResource SystemFillColorSuccessBrush}" />
-                                                <TextBlock x:Name="DetailChecksPassedLabel" Text="Passed" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                            </StackPanel>
-                                            <TextBlock x:Name="DetailChecksPassedValue" Text="0" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                        </StackPanel>
-                                    </Border>
-
-                                    <Border
-                                        Grid.Column="1"
-                                        Padding="12,8"
-                                        CornerRadius="4"
-                                        BorderThickness="1"
-                                        Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
-                                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
-                                        <StackPanel Spacing="2">
-                                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                                <Ellipse Width="6" Height="6" Fill="{ThemeResource SystemFillColorCriticalBrush}" />
-                                                <TextBlock x:Name="DetailChecksFailedLabel" Text="Failed" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                            </StackPanel>
-                                            <TextBlock x:Name="DetailChecksFailedValue" Text="0" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                        </StackPanel>
-                                    </Border>
-
-                                    <Border
-                                        Grid.Column="2"
-                                        Padding="12,8"
-                                        CornerRadius="4"
-                                        BorderThickness="1"
-                                        Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
-                                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
-                                        <StackPanel Spacing="2">
-                                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                                <Ellipse Width="6" Height="6" Fill="{ThemeResource AccentFillColorDefaultBrush}" />
-                                                <TextBlock x:Name="DetailChecksThirdLabel" Text="Total" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                            </StackPanel>
-                                            <TextBlock x:Name="DetailChecksThirdValue" Text="0" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                        </StackPanel>
-                                    </Border>
-                                </Grid>
+                                <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,6,0,0" />
                             </StackPanel>
-                        </Border>
 
-                        <!-- Card 3: Reviewers & Approvals Card (PersonPicture + Semantic Verdict Pills) -->
-                        <Border
-                            x:Name="DetailReviewersCard"
-                            Visibility="Collapsed"
-                            Padding="20,16"
-                            CornerRadius="8"
-                            BorderThickness="1"
-                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
-                            <StackPanel Spacing="10">
-                                <Grid>
-                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <FontIcon Glyph="&#xE716;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                        <TextBlock x:Name="DetailReviewersHeading" Text="Reviewers" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                    </StackPanel>
-                                    <Border
-                                        x:Name="DetailReviewDecisionPill"
+                            <!-- 7. Calm Reviewers Section (Icon + Semantic Text Verdicts — ZERO Rainbow Pills!) -->
+                            <StackPanel x:Name="DetailReviewersSection" Visibility="Collapsed" Spacing="6" Margin="0,0,0,14">
+                                <Grid Margin="0,0,0,2">
+                                    <TextBlock
+                                        x:Name="DetailReviewersHeading"
+                                        Text="Reviewers"
+                                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                                        VerticalAlignment="Center" />
+
+                                    <StackPanel
+                                        x:Name="DetailReviewDecisionPanel"
+                                        Orientation="Horizontal"
+                                        Spacing="5"
                                         HorizontalAlignment="Right"
-                                        Padding="8,3"
-                                        CornerRadius="4"
+                                        VerticalAlignment="Center"
                                         Visibility="Collapsed">
+                                        <FontIcon
+                                            x:Name="DetailReviewDecisionIcon"
+                                            FontSize="12"
+                                            VerticalAlignment="Center" />
                                         <TextBlock
                                             x:Name="DetailReviewDecisionText"
                                             Style="{StaticResource CaptionTextBlockStyle}"
-                                            FontWeight="SemiBold" />
-                                    </Border>
+                                            FontWeight="SemiBold"
+                                            VerticalAlignment="Center" />
+                                    </StackPanel>
                                 </Grid>
 
                                 <ItemsControl x:Name="DetailReviewersList">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="vm:ReviewerViewModel">
-                                            <Border
-                                                Padding="0,8"
-                                                BorderThickness="0,1,0,0"
-                                                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
-                                                <Grid ColumnSpacing="10">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="Auto" />
-                                                    </Grid.ColumnDefinitions>
+                                            <Grid Padding="0,5" ColumnSpacing="10">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
 
-                                                    <PersonPicture
-                                                        Grid.Column="0"
-                                                        Width="28"
-                                                        Height="28"
-                                                        DisplayName="{x:Bind DisplayName}"
+                                                <PersonPicture
+                                                    Grid.Column="0"
+                                                    Width="26"
+                                                    Height="26"
+                                                    DisplayName="{x:Bind DisplayName}"
+                                                    VerticalAlignment="Center" />
+
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                    <TextBlock
+                                                        Text="{x:Bind User}"
+                                                        Style="{StaticResource BodyTextBlockStyle}"
+                                                        FontWeight="SemiBold"
                                                         VerticalAlignment="Center" />
+                                                    <TextBlock
+                                                        Text="{x:Bind ThreadSummary}"
+                                                        Style="{StaticResource SingleLineSecondaryCaptionTextBlockStyle}"
+                                                        Visibility="{x:Bind HasThreadsVisibility}"
+                                                        VerticalAlignment="Center" />
+                                                </StackPanel>
 
-                                                    <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-                                                        <TextBlock
-                                                            Text="{x:Bind User}"
-                                                            Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                                        <TextBlock
-                                                            Text="{x:Bind ThreadSummary}"
-                                                            Style="{StaticResource CaptionTextBlockStyle}"
-                                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                            Visibility="{x:Bind HasThreadsVisibility}" />
-                                                    </StackPanel>
-
-                                                    <Border
-                                                        Grid.Column="2"
-                                                        Padding="8,3"
-                                                        CornerRadius="4"
-                                                        Background="{x:Bind VerdictBackgroundBrush}"
-                                                        VerticalAlignment="Center">
-                                                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                                                            <FontIcon
-                                                                Glyph="{x:Bind Glyph}"
-                                                                FontSize="12"
-                                                                Foreground="{x:Bind VerdictForegroundBrush}"
-                                                                VerticalAlignment="Center" />
-                                                            <TextBlock
-                                                                Text="{x:Bind StateLabel}"
-                                                                Style="{StaticResource CaptionTextBlockStyle}"
-                                                                FontWeight="SemiBold"
-                                                                Foreground="{x:Bind VerdictForegroundBrush}"
-                                                                VerticalAlignment="Center" />
-                                                        </StackPanel>
-                                                    </Border>
-                                                </Grid>
-                                            </Border>
+                                                <!-- Naked 12px Semantic Glyph + Semantic Text Verdict (ZERO Filled Pill!) -->
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                    <FontIcon
+                                                        Glyph="{x:Bind Glyph}"
+                                                        FontSize="12"
+                                                        Foreground="{x:Bind VerdictForegroundBrush}"
+                                                        VerticalAlignment="Center" />
+                                                    <TextBlock
+                                                        Text="{x:Bind StateLabel}"
+                                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                                        FontWeight="SemiBold"
+                                                        Foreground="{x:Bind VerdictForegroundBrush}"
+                                                        VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </Grid>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
-                            </StackPanel>
-                        </Border>
 
-                        <!-- Card 4: Always-On Details, Metadata & Thread Context Card (Zero 65% Empty Void!) -->
-                        <Border
-                            x:Name="DetailContextCard"
-                            Padding="20,16"
-                            CornerRadius="8"
-                            BorderThickness="1"
-                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
-                            <StackPanel Spacing="10">
-                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                    <FontIcon Glyph="&#xE8A5;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    <TextBlock x:Name="DetailMetadataHeading" Text="Details &amp; thread context" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                </StackPanel>
+                                <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,6,0,0" />
+                            </StackPanel>
+
+                            <!-- 8. Details & Thread Context Specification Table (Directly on Document Sheet!) -->
+                            <StackPanel x:Name="DetailContextSection" Spacing="8" Margin="0,0,0,14">
+                                <TextBlock
+                                    x:Name="DetailMetadataHeading"
+                                    Text="Details &amp; thread context"
+                                    Style="{StaticResource BodyStrongTextBlockStyle}" />
 
                                 <!-- Optional Issue Fields, Milestone, Linked Issues & Sub-Issues -->
-                                <StackPanel x:Name="DetailIssueFieldsSection" Visibility="Collapsed" Spacing="8">
+                                <StackPanel x:Name="DetailIssueFieldsSection" Visibility="Collapsed" Spacing="6">
                                     <ItemsControl x:Name="DetailIssueFieldsList">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate x:DataType="vm:IssueFieldViewModel">
-                                                <Grid Padding="0,3" ColumnSpacing="16">
+                                                <Grid Padding="0,2" ColumnSpacing="16">
                                                     <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="156" />
+                                                        <ColumnDefinition Width="148" />
                                                         <ColumnDefinition Width="*" />
                                                     </Grid.ColumnDefinitions>
                                                     <TextBlock
@@ -1166,8 +1143,8 @@
                                                         VerticalAlignment="Center" />
                                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                                         <Ellipse
-                                                            Width="8"
-                                                            Height="8"
+                                                            Width="7"
+                                                            Height="7"
                                                             Fill="{x:Bind DotBrush}"
                                                             Visibility="{x:Bind HasDotVisibility}"
                                                             VerticalAlignment="Center" />
@@ -1188,20 +1165,18 @@
                                             Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                         <ProgressBar
                                             x:Name="DetailSubIssuesProgress"
-                                            Height="6"
-                                            CornerRadius="3"
+                                            Height="4"
+                                            CornerRadius="2"
                                             Minimum="0"
                                             Maximum="100"
                                             Value="0" />
                                     </StackPanel>
-
-                                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,4,0,2" />
                                 </StackPanel>
 
-                                <!-- Always-On 2-Column Thread Context Specification Table -->
-                                <Grid RowSpacing="8" ColumnSpacing="16">
+                                <!-- Clean 2-Column Thread Context Spec Grid -->
+                                <Grid RowSpacing="6" ColumnSpacing="16">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="156" />
+                                        <ColumnDefinition Width="148" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
@@ -1214,13 +1189,10 @@
                                     </Grid.RowDefinitions>
 
                                     <TextBlock x:Name="DetailCtxRepoLabel" Grid.Row="0" Grid.Column="0" Text="Repository / Container" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
-                                    <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                        <FontIcon Glyph="&#xE8B7;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="DetailCtxRepoText" Style="{StaticResource BodyTextBlockStyle}" TextTrimming="CharacterEllipsis" />
-                                    </StackPanel>
+                                    <TextBlock x:Name="DetailCtxRepoText" Grid.Row="0" Grid.Column="1" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="NoWrap" MaxLines="1" TextTrimming="CharacterEllipsis" />
 
                                     <TextBlock x:Name="DetailCtxAccountLabel" Grid.Row="1" Grid.Column="0" Text="Source account" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
-                                    <TextBlock x:Name="DetailCtxAccountText" Grid.Row="1" Grid.Column="1" Style="{StaticResource BodyTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock x:Name="DetailCtxAccountText" Grid.Row="1" Grid.Column="1" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="NoWrap" MaxLines="1" TextTrimming="CharacterEllipsis" />
 
                                     <TextBlock x:Name="DetailCtxReasonLabel" Grid.Row="2" Grid.Column="0" Text="Notification reason" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                                     <TextBlock x:Name="DetailCtxReasonText" Grid.Row="2" Grid.Column="1" Style="{StaticResource BodyTextBlockStyle}" />
@@ -1243,27 +1215,19 @@
                                         <TextBlock
                                             x:Name="DetailCtxUrlText"
                                             Style="{StaticResource CaptionTextBlockStyle}"
+                                            TextWrapping="NoWrap"
+                                            MaxLines="1"
                                             TextTrimming="CharacterEllipsis" />
                                     </HyperlinkButton>
                                 </Grid>
                             </StackPanel>
-                        </Border>
 
-                        <!-- Card 5: WCAG Contrast-Adapted Labels & Reactions Card -->
-                        <Border
-                            x:Name="DetailLabelsReactionsCard"
-                            Visibility="Collapsed"
-                            Padding="20,16"
-                            CornerRadius="8"
-                            BorderThickness="1"
-                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
-                            <StackPanel Spacing="12">
-                                <StackPanel x:Name="DetailLabelsSection" Visibility="Collapsed" Spacing="8">
-                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <FontIcon Glyph="&#xE8EC;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                        <TextBlock x:Name="DetailLabelsHeading" Text="Labels" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                    </StackPanel>
+                            <!-- 9. Labels & Reactions Section (Directly on Document Sheet below 1px hairline) -->
+                            <StackPanel x:Name="DetailLabelsReactionsSection" Visibility="Collapsed" Spacing="10">
+                                <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,0,0,4" />
+
+                                <StackPanel x:Name="DetailLabelsSection" Visibility="Collapsed" Spacing="6">
+                                    <TextBlock x:Name="DetailLabelsHeading" Text="Labels" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                     <ItemsControl x:Name="DetailLabelsList">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>
@@ -1273,8 +1237,8 @@
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate x:DataType="vm:LabelBadgeViewModel">
                                                 <Border
-                                                    Padding="10,3"
-                                                    CornerRadius="12"
+                                                    Padding="9,2"
+                                                    CornerRadius="11"
                                                     BorderThickness="1"
                                                     Background="{x:Bind BackgroundBrush}"
                                                     BorderBrush="{x:Bind BorderBrush}">
@@ -1289,7 +1253,7 @@
                                     </ItemsControl>
                                 </StackPanel>
 
-                                <StackPanel x:Name="DetailReactionsSection" Visibility="Collapsed" Spacing="8">
+                                <StackPanel x:Name="DetailReactionsSection" Visibility="Collapsed" Spacing="6">
                                     <TextBlock x:Name="DetailReactionsHeading" Text="Reactions" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                     <ItemsControl x:Name="DetailReactionsList">
                                         <ItemsControl.ItemsPanel>
@@ -1300,8 +1264,8 @@
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate x:DataType="vm:ReactionViewModel">
                                                 <Border
-                                                    Padding="10,3"
-                                                    CornerRadius="12"
+                                                    Padding="9,2"
+                                                    CornerRadius="11"
                                                     BorderThickness="1"
                                                     Background="{ThemeResource ControlFillColorSecondaryBrush}"
                                                     BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}">
@@ -1314,10 +1278,10 @@
                                     </ItemsControl>
                                 </StackPanel>
                             </StackPanel>
-                        </Border>
-                    </StackPanel>
-                </ScrollViewer>
-            </Grid>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
         </Grid>
     </Grid>
 </Page>

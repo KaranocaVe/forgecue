@@ -89,12 +89,16 @@ public sealed partial class SettingsPage : Page
 
         // General section
         SecAppearanceText.Text = loc.Get("Settings_Sec_Appearance");
-        ThemeSettingsCard.Header = loc.Get("Settings_Theme_Header");
-        ThemeSettingsCard.Description = loc.Get("Settings_Theme_Desc");
-        ThemeSystemItem.Content = loc.Get("Theme_System");
-        ThemeLightItem.Content = loc.Get("Theme_Light");
-        ThemeDarkItem.Content = loc.Get("Theme_Dark");
-        ThemeDarkDimmedItem.Content = loc.Get("Theme_DarkDimmed");
+        ThemeCardHeaderText.Text = loc.Get("Settings_Theme_Header");
+        ThemeCardDescriptionText.Text = loc.Get("Settings_Theme_Desc");
+        ThemeCardLabelSystem.Text = loc.Get("Theme_SystemShort");
+        ThemeCardLabelLight.Text = loc.Get("Theme_Light");
+        ThemeCardLabelDark.Text = loc.Get("Theme_Dark");
+        ThemeCardLabelDarkDimmed.Text = loc.Get("Theme_DarkDimmed");
+        ToolTipService.SetToolTip(ThemeButtonSystem, loc.Get("Theme_System"));
+        ToolTipService.SetToolTip(ThemeButtonLight, loc.Get("Theme_Light"));
+        ToolTipService.SetToolTip(ThemeButtonDark, loc.Get("Theme_Dark"));
+        ToolTipService.SetToolTip(ThemeButtonDarkDimmed, loc.Get("Theme_DarkDimmed"));
 
         LanguageSettingsCard.Header = loc.Get("Settings_Lang_Header");
         LanguageSettingsCard.Description = loc.Get("Settings_Lang_Desc");
@@ -256,7 +260,7 @@ public sealed partial class SettingsPage : Page
             ApplyLocalization();
             ForgeCueConfigDocument cfg = _controller.Config;
 
-            SelectComboByTag(ThemeComboBox, cfg.Ui.Theme);
+            UpdateThemeCardsSelection(cfg.Ui.Theme);
             SelectComboByTag(LanguageComboBox, cfg.Ui.Language ?? string.Empty);
             SelectComboByTag(GroupByComboBox, cfg.Ui.GroupBy);
             SelectComboByTag(OpenLinksComboBox, cfg.Platform.OpenLinks);
@@ -602,15 +606,45 @@ public sealed partial class SettingsPage : Page
         AdvancedSection.Visibility = tag == "advanced" ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private void UpdateThemeCardsSelection(string? themeSlug)
+    {
+        string normalized = (themeSlug ?? "SYSTEM").Trim().ToUpperInvariant() switch
+        {
+            "LIGHT" or "LIGHT_COLORBLIND" or "LIGHT_TRITANOPIA" => "LIGHT",
+            "DARK" or "DARK_COLORBLIND" or "DARK_TRITANOPIA" => "DARK",
+            "DARK_DIMMED" => "DARK_DIMMED",
+            _ => "SYSTEM",
+        };
+
+        SetThemeCardActive(ThemeActiveRingSystem, ThemeCardLabelSystem, normalized == "SYSTEM");
+        SetThemeCardActive(ThemeActiveRingLight, ThemeCardLabelLight, normalized == "LIGHT");
+        SetThemeCardActive(ThemeActiveRingDark, ThemeCardLabelDark, normalized == "DARK");
+        SetThemeCardActive(ThemeActiveRingDarkDimmed, ThemeCardLabelDarkDimmed, normalized == "DARK_DIMMED");
+    }
+
+    private static void SetThemeCardActive(Border ring, TextBlock label, bool isActive)
+    {
+        ring.Visibility = isActive ? Visibility.Visible : Visibility.Collapsed;
+        label.FontWeight = isActive
+            ? Microsoft.UI.Text.FontWeights.SemiBold
+            : Microsoft.UI.Text.FontWeights.Normal;
+    }
+
+    private void ThemeCardButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        if (sender is FrameworkElement { Tag: string themeSlug })
+        {
+            UpdateThemeCardsSelection(themeSlug);
+            SaveCurrentConfig(cfg => cfg.Ui.Theme = themeSlug);
+        }
+    }
+
     private void GeneralSetting_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_loading) return;
         SaveCurrentConfig(cfg =>
         {
-            if ((ThemeComboBox.SelectedItem as ComboBoxItem)?.Tag is string theme)
-            {
-                cfg.Ui.Theme = theme;
-            }
             if ((LanguageComboBox.SelectedItem as ComboBoxItem)?.Tag is string lang)
             {
                 cfg.Ui.Language = string.IsNullOrWhiteSpace(lang) ? null : lang;

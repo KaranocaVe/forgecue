@@ -39,7 +39,7 @@
             <TitleBar.Content>
                 <AutoSuggestBox
                     x:Name="TitleSearchBox"
-                    MaxWidth="480"
+                    MaxWidth="440"
                     MinWidth="260"
                     HorizontalAlignment="Stretch"
                     VerticalAlignment="Center"
@@ -101,7 +101,7 @@
             Grid.Row="1"
             Background="Transparent"
             PaneDisplayMode="Auto"
-            OpenPaneLength="268"
+            OpenPaneLength="276"
             CompactPaneLength="48"
             ExpandedModeThresholdWidth="1008"
             CompactModeThresholdWidth="641"

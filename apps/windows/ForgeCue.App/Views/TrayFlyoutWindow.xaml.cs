@@ -12,15 +12,15 @@ using Windows.Win32.Foundation;
 namespace ForgeCue.App.Views;
 
 /// <summary>
-/// Transient Windows 11 DesktopAcrylic system tray flyout anchored above the notification area
-/// via <c>Shell_NotifyIconGetRect</c>. Preserves Win11 8px rounded corners and shadow through
-/// <see cref="OverlappedPresenter.SetBorderAndTitleBar(bool, bool)"/>.
+/// Transient Windows 11 DesktopAcrylic Notification Center (<c>Win+N</c>) tray flyout anchored
+/// above the notification area via <c>Shell_NotifyIconGetRect</c>. Preserves Win11 8px rounded
+/// corners and shadow through <see cref="OverlappedPresenter.SetBorderAndTitleBar(bool, bool)"/>.
 /// </summary>
 public sealed partial class TrayFlyoutWindow : Window
 {
-    private const int FlyoutWidthDips = 400;
-    private const int FlyoutHeightDips = 580;
-    private const int VisibleCardCap = 5;
+    private const int FlyoutWidthDips = 384;
+    private const int FlyoutHeightDips = 560;
+    private const int VisibleCardCap = 4;
 
     private readonly AppStateController _controller;
     private readonly TrayIconService? _trayService;
@@ -61,7 +61,7 @@ public sealed partial class TrayFlyoutWindow : Window
     {
         FlyoutRootGrid.RequestedTheme = theme;
         FlyoutSelectorBar.RequestedTheme = theme;
-        FlyoutListView.RequestedTheme = theme;
+        FlyoutGroupsControl.RequestedTheme = theme;
         _isDarkTheme = theme == ElementTheme.Dark ||
             (theme == ElementTheme.Default && FlyoutRootGrid.ActualTheme == ElementTheme.Dark);
         RefreshItems();
@@ -121,22 +121,25 @@ public sealed partial class TrayFlyoutWindow : Window
         FlyoutUnreadTab.Text = loc.Get("Nav_Unread");
         FlyoutReviewsTab.Text = loc.Get("Nav_Reviews");
         FlyoutAllTab.Text = loc.Get("Flyout_AllTab");
+        FlyoutMarkAllReadButton.Content = loc.Get("Action_MarkAllRead");
         FlyoutOpenLink.Content = loc.Get("Action_OpenForgeCue");
         FlyoutEmptyTitle.Text = loc.Get("Empty_AllCaughtUpTitle");
         FlyoutEmptySubtitle.Text = loc.Get("Empty_FlyoutSubtitle");
         ToolTipService.SetToolTip(FlyoutRefreshButton, loc.Get("Action_Refresh"));
-        ToolTipService.SetToolTip(FlyoutOpenFullButton, loc.Get("Action_OpenFullWindow"));
         ToolTipService.SetToolTip(FlyoutSettingsButton, loc.Get("Nav_Settings"));
 
         ulong unread = _controller.Snapshot.UnreadCount;
         if (unread > 0)
         {
-            FlyoutUnreadBadge.Value = (int)Math.Min(unread, 999UL);
-            FlyoutUnreadBadge.Visibility = Visibility.Visible;
+            FlyoutUnreadCountText.Text = loc.Format("Flyout_UnreadCountFormat", unread);
+            FlyoutUnreadCountText.Visibility = Visibility.Visible;
+            FlyoutMarkAllReadButton.IsEnabled = true;
         }
         else
         {
-            FlyoutUnreadBadge.Visibility = Visibility.Collapsed;
+            FlyoutUnreadCountText.Text = string.Empty;
+            FlyoutUnreadCountText.Visibility = Visibility.Collapsed;
+            FlyoutMarkAllReadButton.IsEnabled = false;
         }
 
         string sourcesLabel = loc.Format("Flyout_SourcesFormat", _controller.Snapshot.Accounts.Count);
@@ -169,7 +172,34 @@ public sealed partial class TrayFlyoutWindow : Window
         List<NotificationItemViewModel> visibleItems = allTabItems.Take(VisibleCardCap).ToList();
         int remaining = Math.Max(0, allTabItems.Count - visibleItems.Count);
 
-        FlyoutListView.ItemsSource = visibleItems;
+        // Group visible cards by provider while preserving recency order of each provider's newest item
+        var groupsByForge = new Dictionary<string, List<NotificationItemViewModel>>(StringComparer.OrdinalIgnoreCase);
+        var forgeOrder = new List<string>();
+        foreach (NotificationItemViewModel item in visibleItems)
+        {
+            string key = string.IsNullOrWhiteSpace(item.Model.Forge) ? item.ProviderBadge : item.Model.Forge;
+            if (!groupsByForge.TryGetValue(key, out List<NotificationItemViewModel>? bucket))
+            {
+                bucket = [];
+                groupsByForge[key] = bucket;
+                forgeOrder.Add(key);
+            }
+            bucket.Add(item);
+        }
+
+        var providerGroups = new List<TrayProviderGroupViewModel>(forgeOrder.Count);
+        foreach (string forgeKey in forgeOrder)
+        {
+            List<NotificationItemViewModel> bucket = groupsByForge[forgeKey];
+            NotificationItemViewModel first = bucket[0];
+            providerGroups.Add(new TrayProviderGroupViewModel(
+                first.Model.Forge,
+                first.ProviderBadge,
+                first.ProviderIconPathData,
+                bucket));
+        }
+
+        FlyoutGroupsControl.ItemsSource = providerGroups;
         FlyoutEmptyPanel.Visibility = visibleItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         FlyoutListContainer.Visibility = visibleItems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
@@ -221,6 +251,20 @@ public sealed partial class TrayFlyoutWindow : Window
         return null;
     }
 
+    private static bool IsOriginatedInsideButton(DependencyObject? source, DependencyObject? stopAt)
+    {
+        DependencyObject? cur = source;
+        while (cur is not null && !ReferenceEquals(cur, stopAt))
+        {
+            if (cur is Button)
+            {
+                return true;
+            }
+            cur = VisualTreeHelper.GetParent(cur);
+        }
+        return false;
+    }
+
     private void TrayFlyoutWindow_Activated(object sender, WindowActivatedEventArgs args)
     {
         if (args.WindowActivationState == WindowActivationState.Deactivated &&
@@ -240,9 +284,13 @@ public sealed partial class TrayFlyoutWindow : Window
         }
     }
 
-    private async void FlyoutListView_ItemClick(object sender, ItemClickEventArgs e)
+    private async void TrayCard_Tapped(object sender, TappedRoutedEventArgs e)
     {
-        if (e.ClickedItem is NotificationItemViewModel item)
+        if (IsOriginatedInsideButton(e.OriginalSource as DependencyObject, sender as DependencyObject))
+        {
+            return;
+        }
+        if (sender is FrameworkElement { Tag: NotificationItemViewModel item })
         {
             await _controller.OpenNotificationAsync(item);
         }
@@ -270,6 +318,11 @@ public sealed partial class TrayFlyoutWindow : Window
         {
             await _controller.OpenNotificationAsync(item);
         }
+    }
+
+    private async void MarkAllRead_Click(object sender, RoutedEventArgs e)
+    {
+        await _controller.MarkAllAsync(asDone: false);
     }
 
     private async void Refresh_Click(object sender, RoutedEventArgs e)

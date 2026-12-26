@@ -21,282 +21,265 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Row 0: Compact Windows 11 Notification Center Header -->
-        <Grid Grid.Row="0" Padding="16,12,10,8">
+        <!-- Row 0: Quiet Native Windows 11 Notification Center (Win+N) Header -->
+        <Grid Grid.Row="0" Padding="16,14,14,6">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <Image
-                    Source="ms-appx:///Assets/ForgeCue-48.png"
-                    Width="20"
-                    Height="20"
-                    VerticalAlignment="Center" />
                 <TextBlock
                     Text="ForgeCue"
                     Style="{StaticResource BodyStrongTextBlockStyle}"
                     VerticalAlignment="Center" />
-                <InfoBadge
-                    x:Name="FlyoutUnreadBadge"
-                    Style="{ThemeResource AttentionValueInfoBadgeStyle}"
+                <TextBlock
+                    x:Name="FlyoutUnreadCountText"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                     VerticalAlignment="Center"
                     Visibility="Collapsed" />
             </StackPanel>
 
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                 <Button
                     x:Name="FlyoutRefreshButton"
-                    Width="32"
-                    Height="32"
+                    Width="28"
+                    Height="28"
                     Padding="0"
                     CornerRadius="4"
                     Background="Transparent"
                     BorderThickness="0"
                     Click="Refresh_Click"
                     ToolTipService.ToolTip="Refresh">
-                    <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                    <FontIcon Glyph="&#xE72C;" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </Button>
                 <Button
-                    x:Name="FlyoutOpenFullButton"
-                    Width="32"
-                    Height="32"
-                    Padding="0"
+                    x:Name="FlyoutMarkAllReadButton"
+                    Content="Mark all read"
+                    FontSize="12"
+                    Padding="10,4"
                     CornerRadius="4"
-                    Background="Transparent"
-                    BorderThickness="0"
-                    Click="OpenMainWindow_Click"
-                    ToolTipService.ToolTip="Open full window">
-                    <FontIcon Glyph="&#xE8A7;" FontSize="14" />
-                </Button>
-                <Button
-                    x:Name="FlyoutSettingsButton"
-                    Width="32"
-                    Height="32"
-                    Padding="0"
-                    CornerRadius="4"
-                    Background="Transparent"
-                    BorderThickness="0"
-                    Click="OpenSettings_Click"
-                    ToolTipService.ToolTip="Settings">
-                    <FontIcon Glyph="&#xE713;" FontSize="14" />
-                </Button>
+                    Style="{StaticResource DefaultButtonStyle}"
+                    Click="MarkAllRead_Click" />
             </StackPanel>
         </Grid>
 
-        <!-- Row 1: Compact Proportional SelectorBar -->
-        <Border
+        <!-- Row 1: Compact Borderless SelectorBar -->
+        <SelectorBar
+            x:Name="FlyoutSelectorBar"
             Grid.Row="1"
-            Margin="12,0,12,4"
-            BorderThickness="0,0,0,1"
-            BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
-            <SelectorBar
-                x:Name="FlyoutSelectorBar"
-                SelectionChanged="FlyoutSelectorBar_SelectionChanged">
-                <SelectorBarItem
-                    x:Name="FlyoutUnreadTab"
-                    Text="Unread"
-                    Tag="unread"
-                    MinHeight="34"
-                    FontSize="13"
-                    Padding="10,5,10,6"
-                    IsSelected="True" />
-                <SelectorBarItem
-                    x:Name="FlyoutReviewsTab"
-                    Text="Reviews"
-                    Tag="reviews"
-                    MinHeight="34"
-                    FontSize="13"
-                    Padding="10,5,10,6" />
-                <SelectorBarItem
-                    x:Name="FlyoutAllTab"
-                    Text="All"
-                    Tag="all"
-                    MinHeight="34"
-                    FontSize="13"
-                    Padding="10,5,10,6" />
-            </SelectorBar>
-        </Border>
+            Margin="12,0,12,2"
+            SelectionChanged="FlyoutSelectorBar_SelectionChanged">
+            <SelectorBarItem
+                x:Name="FlyoutUnreadTab"
+                Text="Unread"
+                Tag="unread"
+                MinHeight="32"
+                FontSize="13"
+                Padding="10,4,10,5"
+                IsSelected="True" />
+            <SelectorBarItem
+                x:Name="FlyoutReviewsTab"
+                Text="Reviews"
+                Tag="reviews"
+                MinHeight="32"
+                FontSize="13"
+                Padding="10,4,10,5" />
+            <SelectorBarItem
+                x:Name="FlyoutAllTab"
+                Text="All"
+                Tag="all"
+                MinHeight="32"
+                FontSize="13"
+                Padding="10,4,10,5" />
+        </SelectorBar>
 
-        <!-- Row 2: Calm Notification Cards (Hover-Revealed Actions, Zero Bottom Clipping) -->
+        <!-- Row 2: Provider-Grouped Translucent Cards on Frosted Acrylic Canvas -->
         <Grid Grid.Row="2">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel x:Name="FlyoutListContainer" Padding="10,4,10,8" Spacing="6">
-                    <ListView
-                        x:Name="FlyoutListView"
-                        SelectionMode="None"
-                        IsItemClickEnabled="True"
-                        ShowsScrollingPlaceholders="False"
-                        ScrollViewer.VerticalScrollMode="Disabled"
-                        ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                        ItemClick="FlyoutListView_ItemClick">
-                        <ListView.ItemContainerStyle>
-                            <Style TargetType="ListViewItem">
-                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                <Setter Property="Padding" Value="0" />
-                                <Setter Property="Margin" Value="0,3" />
-                                <Setter Property="MinHeight" Value="0" />
-                            </Style>
-                        </ListView.ItemContainerStyle>
-                        <ListView.ItemTemplate>
-                            <DataTemplate x:DataType="vm:NotificationItemViewModel">
-                                <Border
-                                    CornerRadius="8"
-                                    BorderThickness="1"
-                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                    PointerEntered="TrayRow_PointerEntered"
-                                    PointerExited="TrayRow_PointerExited">
-                                    <Grid Padding="10,9,12,9" ColumnSpacing="10">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="3" />
-                                            <ColumnDefinition Width="24" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
+                <StackPanel x:Name="FlyoutListContainer" Padding="12,2,12,8" Spacing="4">
+                    <ItemsControl x:Name="FlyoutGroupsControl">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:TrayProviderGroupViewModel">
+                                <StackPanel Spacing="0" Margin="0,0,0,4">
+                                    <!-- Quiet Source Group Header Directly on Frosted DesktopAcrylicBackdrop -->
+                                    <StackPanel
+                                        Orientation="Horizontal"
+                                        Spacing="6"
+                                        Padding="4,6,4,5"
+                                        VerticalAlignment="Center">
+                                        <Viewbox Width="14" Height="14" VerticalAlignment="Center">
+                                            <PathIcon
+                                                Width="16"
+                                                Height="16"
+                                                Data="{x:Bind ProviderIconGeometry}"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </Viewbox>
+                                        <TextBlock
+                                            Text="{x:Bind ProviderName}"
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            FontWeight="SemiBold"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            TextWrapping="NoWrap"
+                                            MaxLines="1"
+                                            TextTrimming="CharacterEllipsis"
+                                            VerticalAlignment="Center" />
+                                    </StackPanel>
 
-                                        <!-- Unread Accent Bar -->
-                                        <Border
-                                            Grid.Column="0"
-                                            Width="3"
-                                            Margin="0,2"
-                                            CornerRadius="1.5"
-                                            Background="{ThemeResource AccentFillColorDefaultBrush}"
-                                            Visibility="{x:Bind UnreadVisibility}" />
-
-                                        <!-- 24x24 Semantic Icon Squircle -->
-                                        <Border
-                                            Grid.Column="1"
-                                            Width="24"
-                                            Height="24"
-                                            CornerRadius="6"
-                                            Background="{x:Bind SubjectSquircleBackground}"
-                                            VerticalAlignment="Top"
-                                            Margin="0,2,0,0">
-                                            <Grid>
-                                                <PathIcon
-                                                    Data="{x:Bind SubjectPathGeometry}"
-                                                    Visibility="{x:Bind UsePathIconVisibility}"
-                                                    Foreground="{x:Bind SubjectIconForeground}"
-                                                    Width="16"
-                                                    Height="16"
-                                                    HorizontalAlignment="Center"
-                                                    VerticalAlignment="Center" />
-                                                <FontIcon
-                                                    Glyph="{x:Bind SubjectGlyph}"
-                                                    Visibility="{x:Bind UseFontIconVisibility}"
-                                                    Foreground="{x:Bind SubjectIconForeground}"
-                                                    FontSize="13"
-                                                    HorizontalAlignment="Center"
-                                                    VerticalAlignment="Center" />
-                                            </Grid>
-                                        </Border>
-
-                                        <!-- Calm Title + Right-Aligned Time + Clean Container Subtitle -->
-                                        <StackPanel Grid.Column="2" Spacing="3">
-                                            <Grid ColumnSpacing="8">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock
-                                                    Grid.Column="0"
-                                                    Text="{x:Bind Title}"
-                                                    FontSize="14"
-                                                    LineHeight="18"
-                                                    FontWeight="{x:Bind TitleFontWeight}"
-                                                    MaxLines="2"
-                                                    TextTrimming="CharacterEllipsis"
-                                                    TextWrapping="Wrap" />
-                                                <TextBlock
-                                                    Grid.Column="1"
-                                                    Text="{x:Bind RelativeTime}"
-                                                    Style="{StaticResource CaptionTextBlockStyle}"
-                                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                                    VerticalAlignment="Top"
-                                                    Margin="0,2,0,0" />
-                                            </Grid>
-
-                                            <TextBlock
-                                                Text="{x:Bind CleanContainerAndProvider}"
-                                                Style="{StaticResource CaptionTextBlockStyle}"
-                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                TextTrimming="CharacterEllipsis" />
-                                        </StackPanel>
-
-                                        <!-- Hover-Revealed Quick Actions Overlay (Calm at Rest) -->
-                                        <Border
-                                            Grid.ColumnSpan="3"
-                                            Tag="TrayRowHoverActions"
-                                            HorizontalAlignment="Right"
-                                            VerticalAlignment="Top"
-                                            Margin="0,-3,-4,0"
-                                            Padding="2"
-                                            CornerRadius="4"
-                                            BorderThickness="1"
-                                            Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"
-                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                            Opacity="0"
-                                            IsHitTestVisible="False">
-                                            <StackPanel Orientation="Horizontal" Spacing="2">
-                                                <Button
-                                                    Width="26"
-                                                    Height="26"
-                                                    Padding="0"
-                                                    CornerRadius="4"
-                                                    Background="Transparent"
-                                                    BorderThickness="0"
+                                    <!-- Grouped Translucent Notification Cards (Zero Blue Bars, Zero Squircles!) -->
+                                    <ItemsControl ItemsSource="{x:Bind Items}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:NotificationItemViewModel">
+                                                <Border
+                                                    Margin="0,0,0,5"
+                                                    Padding="12,8"
+                                                    CornerRadius="8"
+                                                    BorderThickness="1"
+                                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                                     Tag="{x:Bind}"
-                                                    Click="RowMarkRead_Click"
-                                                    ToolTipService.ToolTip="{x:Bind MarkReadLabel}">
-                                                    <FontIcon Glyph="&#xE8C3;" FontSize="12" />
-                                                </Button>
-                                                <Button
-                                                    Width="26"
-                                                    Height="26"
-                                                    Padding="0"
-                                                    CornerRadius="4"
-                                                    Background="Transparent"
-                                                    BorderThickness="0"
-                                                    Visibility="{x:Bind DoneVisibility}"
-                                                    Tag="{x:Bind}"
-                                                    Click="RowMarkDone_Click"
-                                                    ToolTipService.ToolTip="{x:Bind DoneActionLabel}">
+                                                    Tapped="TrayCard_Tapped"
+                                                    PointerEntered="TrayRow_PointerEntered"
+                                                    PointerExited="TrayRow_PointerExited">
                                                     <Grid>
-                                                        <Viewbox Width="13" Height="13" Visibility="{x:Bind UseDonePathIconVisibility}">
-                                                            <PathIcon Data="{x:Bind DonePathGeometry}" Width="16" Height="16" />
-                                                        </Viewbox>
-                                                        <FontIcon
-                                                            Glyph="{x:Bind DoneActionGlyph}"
-                                                            Visibility="{x:Bind UseDoneFontIconVisibility}"
-                                                            FontSize="12" />
-                                                    </Grid>
-                                                </Button>
-                                                <Button
-                                                    Width="26"
-                                                    Height="26"
-                                                    Padding="0"
-                                                    CornerRadius="4"
-                                                    Background="Transparent"
-                                                    BorderThickness="0"
-                                                    Tag="{x:Bind}"
-                                                    Click="RowOpen_Click"
-                                                    ToolTipService.ToolTip="{x:Bind OpenInBrowserLabel}">
-                                                    <FontIcon Glyph="&#xE8A7;" FontSize="12" />
-                                                </Button>
-                                            </StackPanel>
-                                        </Border>
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ListView.ItemTemplate>
-                    </ListView>
+                                                        <StackPanel Spacing="3">
+                                                            <!-- Top Micro-Line: Naked 13px Subject Icon + Repo | Timestamp + Optional All-Tab Dot -->
+                                                            <Grid ColumnSpacing="8">
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                </Grid.ColumnDefinitions>
 
-                    <!-- Clean overflow indicator when >5 items exist (prevents mid-title bottom card clipping) -->
+                                                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                                    <Grid VerticalAlignment="Center">
+                                                                        <Viewbox Width="13" Height="13" Visibility="{x:Bind UsePathIconVisibility}">
+                                                                            <PathIcon
+                                                                                Width="16"
+                                                                                Height="16"
+                                                                                Data="{x:Bind SubjectPathGeometry}"
+                                                                                Foreground="{x:Bind SubjectIconForeground}" />
+                                                                        </Viewbox>
+                                                                        <FontIcon
+                                                                            Glyph="{x:Bind SubjectGlyph}"
+                                                                            Visibility="{x:Bind UseFontIconVisibility}"
+                                                                            Foreground="{x:Bind SubjectIconForeground}"
+                                                                            FontSize="12" />
+                                                                    </Grid>
+                                                                    <TextBlock
+                                                                        Text="{x:Bind CleanRepoFullName}"
+                                                                        Style="{StaticResource SingleLineSecondaryCaptionTextBlockStyle}"
+                                                                        VerticalAlignment="Center" />
+                                                                </StackPanel>
+
+                                                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                                    <TextBlock
+                                                                        Text="{x:Bind RelativeTime}"
+                                                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                                        VerticalAlignment="Center" />
+                                                                    <Ellipse
+                                                                        Width="5"
+                                                                        Height="5"
+                                                                        Fill="{ThemeResource AccentFillColorDefaultBrush}"
+                                                                        Visibility="{x:Bind TrayUnreadDotVisibility}"
+                                                                        VerticalAlignment="Center" />
+                                                                </StackPanel>
+                                                            </Grid>
+
+                                                            <!-- Main Notification Title -->
+                                                            <TextBlock
+                                                                Text="{x:Bind Title}"
+                                                                FontSize="13.5"
+                                                                LineHeight="18"
+                                                                FontWeight="{x:Bind TitleFontWeight}"
+                                                                MaxLines="2"
+                                                                TextWrapping="Wrap"
+                                                                TextTrimming="CharacterEllipsis" />
+
+                                                            <!-- Concise 1-Line Context Caption -->
+                                                            <TextBlock
+                                                                Text="{x:Bind TrayContextLine}"
+                                                                Style="{StaticResource SingleLineSecondaryCaptionTextBlockStyle}"
+                                                                Visibility="{x:Bind HasTrayContextVisibility}" />
+                                                        </StackPanel>
+
+                                                        <!-- Hover-Revealed Quick Actions Overlay over Top-Right -->
+                                                        <Border
+                                                            Tag="TrayRowHoverActions"
+                                                            HorizontalAlignment="Right"
+                                                            VerticalAlignment="Top"
+                                                            Margin="0,-3,-4,0"
+                                                            Padding="2"
+                                                            CornerRadius="4"
+                                                            BorderThickness="1"
+                                                            Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"
+                                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                                            Opacity="0"
+                                                            IsHitTestVisible="False">
+                                                            <StackPanel Orientation="Horizontal" Spacing="2">
+                                                                <Button
+                                                                    Width="24"
+                                                                    Height="24"
+                                                                    Padding="0"
+                                                                    CornerRadius="4"
+                                                                    Background="Transparent"
+                                                                    BorderThickness="0"
+                                                                    Tag="{x:Bind}"
+                                                                    Click="RowMarkRead_Click"
+                                                                    ToolTipService.ToolTip="{x:Bind MarkReadLabel}">
+                                                                    <FontIcon Glyph="&#xE8C3;" FontSize="12" />
+                                                                </Button>
+                                                                <Button
+                                                                    Width="24"
+                                                                    Height="24"
+                                                                    Padding="0"
+                                                                    CornerRadius="4"
+                                                                    Background="Transparent"
+                                                                    BorderThickness="0"
+                                                                    Visibility="{x:Bind DoneVisibility}"
+                                                                    Tag="{x:Bind}"
+                                                                    Click="RowMarkDone_Click"
+                                                                    ToolTipService.ToolTip="{x:Bind DoneActionLabel}">
+                                                                    <Grid>
+                                                                        <Viewbox Width="12" Height="12" Visibility="{x:Bind UseDonePathIconVisibility}">
+                                                                            <PathIcon Data="{x:Bind DonePathGeometry}" Width="16" Height="16" />
+                                                                        </Viewbox>
+                                                                        <FontIcon
+                                                                            Glyph="{x:Bind DoneActionGlyph}"
+                                                                            Visibility="{x:Bind UseDoneFontIconVisibility}"
+                                                                            FontSize="12" />
+                                                                    </Grid>
+                                                                </Button>
+                                                                <Button
+                                                                    Width="24"
+                                                                    Height="24"
+                                                                    Padding="0"
+                                                                    CornerRadius="4"
+                                                                    Background="Transparent"
+                                                                    BorderThickness="0"
+                                                                    Tag="{x:Bind}"
+                                                                    Click="RowOpen_Click"
+                                                                    ToolTipService.ToolTip="{x:Bind OpenInBrowserLabel}">
+                                                                    <FontIcon Glyph="&#xE8A7;" FontSize="12" />
+                                                                </Button>
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <!-- Clean Overflow Link -->
                     <Button
                         x:Name="FlyoutShowMoreButton"
                         HorizontalAlignment="Stretch"
-                        Padding="10,6"
+                        Padding="10,5"
                         CornerRadius="6"
                         Background="Transparent"
                         BorderThickness="0"
@@ -324,11 +307,11 @@
             </StackPanel>
         </Grid>
 
-        <!-- Row 3: Windows 11 Quick Settings Style Tinted Footer Tray -->
+        <!-- Row 3: Windows 11 Quick Settings Style Acrylic Footer Tray -->
         <Grid
             Grid.Row="3"
-            Padding="16,10,12,10"
-            Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+            Padding="16,9,10,9"
+            Background="{ThemeResource LayerOnAcrylicFillColorDefaultBrush}"
             BorderThickness="0,1,0,0"
             BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -345,13 +328,27 @@
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     VerticalAlignment="Center" />
             </StackPanel>
-            <HyperlinkButton
-                x:Name="FlyoutOpenLink"
-                Content="Open ForgeCue"
-                FontSize="12"
-                HorizontalAlignment="Right"
-                Padding="6,3"
-                Click="OpenMainWindow_Click" />
+
+            <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Button
+                    x:Name="FlyoutSettingsButton"
+                    Width="28"
+                    Height="28"
+                    Padding="0"
+                    CornerRadius="4"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Click="OpenSettings_Click"
+                    ToolTipService.ToolTip="Settings">
+                    <FontIcon Glyph="&#xE713;" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </Button>
+                <HyperlinkButton
+                    x:Name="FlyoutOpenLink"
+                    Content="Open ForgeCue"
+                    FontSize="12"
+                    Padding="6,2"
+                    Click="OpenMainWindow_Click" />
+            </StackPanel>
         </Grid>
     </Grid>
 </Window>

@@ -147,6 +147,7 @@ public sealed class NotificationItemViewModel
 {
     private readonly string? _subjectPathData;
     private readonly string? _donePathData;
+    private readonly string _providerPathData;
 
     public CabiNotification Model { get; }
     public CabiAccount? Account { get; }
@@ -165,10 +166,12 @@ public sealed class NotificationItemViewModel
     public bool Unread => Model.Unread;
 
     public Visibility UnreadVisibility => Model.Unread ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility TrayUnreadDotVisibility { get; }
     public FontWeight TitleFontWeight => Model.Unread ? FontWeights.SemiBold : FontWeights.Normal;
     public double RowOpacity => Model.Unread ? 1.0 : 0.78;
 
     // Semantic subject icon (PathIcon OR verified Segoe Fluent Icons FontIcon)
+    // Always creates a fresh unshared Geometry instance for list virtualization safety.
     public string? SubjectPathData => _subjectPathData;
     public Geometry? SubjectPathGeometry =>
         string.IsNullOrEmpty(_subjectPathData) ? null : FluentIconHelper.CreateGeometry(_subjectPathData);
@@ -180,12 +183,20 @@ public sealed class NotificationItemViewModel
     public SolidColorBrush SubjectIconForeground { get; }
     public SolidColorBrush SubjectSquircleBackground { get; }
 
+    // Distinct 16x16 provider geometry (for grouped Tray Flyout headers)
+    public string ProviderIconPathData => _providerPathData;
+    public Geometry ProviderIconGeometry => FluentIconHelper.CreateGeometry(_providerPathData);
+
     // Provider, timestamps, and subtitles
     public string ProviderBadge { get; }
     public string RelativeTime { get; }
     public string RelativeTimeWithAgo { get; }
     public string FullUpdatedTimeDisplay { get; }
     public string RepoAndActorLine { get; }
+    public string CompactListMetaLine { get; }
+    public string TrayContextLine { get; }
+    public Visibility HasTrayContextVisibility =>
+        string.IsNullOrWhiteSpace(TrayContextLine) ? Visibility.Collapsed : Visibility.Visible;
     public string CleanContainerAndProvider => $"{CleanRepoFullName} · {ProviderBadge}";
     public string ReasonBadge { get; }
     public string StateBadge { get; }
@@ -260,6 +271,10 @@ public sealed class NotificationItemViewModel
     public double ChecksProgressValue =>
         Model.ChecksTotal > 0 ? (double)Model.ChecksPassed / Model.ChecksTotal * 100.0 : 0.0;
     public string ChecksSummary { get; }
+    public string ChecksPassedInlineText { get; }
+    public string ChecksFailedInlineText { get; }
+    public string ChecksPendingInlineText { get; }
+    public string ChecksTotalInlineText { get; }
     public uint ChecksPassed => Model.ChecksPassed;
     public uint ChecksFailed => Model.ChecksFailed;
     public uint ChecksPending => Model.ChecksTotal >= Model.ChecksPassed + Model.ChecksFailed
@@ -269,6 +284,7 @@ public sealed class NotificationItemViewModel
 
     public bool HasReviewers => Model.Reviewers.Count > 0 || !string.IsNullOrEmpty(Model.ReviewDecision);
     public string ReviewDecisionLabel { get; }
+    public string ReviewDecisionGlyph { get; }
     public SolidColorBrush ReviewDecisionForegroundBrush { get; }
     public SolidColorBrush ReviewDecisionBackgroundBrush { get; }
 
@@ -294,11 +310,14 @@ public sealed class NotificationItemViewModel
         CabiNotification model,
         CabiAccount? account,
         LocalizationService loc,
-        bool isDark = false)
+        bool isDark = false,
+        string? activeGroupBy = null,
+        bool showTrayUnreadDot = false)
     {
         Model = model;
         Account = account;
         Capabilities = account?.Capabilities ?? new CabiCapabilities();
+        TrayUnreadDotVisibility = showTrayUnreadDot && model.Unread ? Visibility.Visible : Visibility.Collapsed;
 
         CleanRepoFullName = FluentIconHelper.SanitizeContainerDisplayName(model.RepoFullName);
         if (string.IsNullOrWhiteSpace(CleanRepoFullName))
@@ -308,6 +327,8 @@ public sealed class NotificationItemViewModel
 
         (_subjectPathData, SubjectGlyph, SubjectIconForeground, SubjectSquircleBackground) =
             FluentIconHelper.ResolveSubjectVisual(model.SubjectType, model.State, model.SourceCategory, isDark);
+
+        _providerPathData = FluentIconHelper.ResolveProviderPathData(model.Forge, model.SourceCategory);
 
         ProviderBadge = FormatProviderName(model.Forge);
         RelativeTime = FormatRelativeTime(model.UpdatedAtEpochMs, loc);
@@ -324,6 +345,45 @@ public sealed class NotificationItemViewModel
 
         UrgencyBadge = FormatUrgency(model.Urgency, loc);
         (UrgencyForegroundBrush, UrgencyBackgroundBrush) = FluentIconHelper.ResolveUrgencyVisual(model.Urgency, isDark);
+
+        // Build calm pill-free typographic row metadata line (omits redundant repo when grouped by REPOSITORY)
+        bool groupedByRepo = string.Equals(activeGroupBy, "REPOSITORY", StringComparison.OrdinalIgnoreCase);
+        var metaParts = new List<string>(4);
+        if (groupedByRepo)
+        {
+            if (!string.IsNullOrWhiteSpace(model.Identifier))
+            {
+                metaParts.Add(model.Identifier.Trim());
+            }
+            if (!string.IsNullOrWhiteSpace(model.ActorLogin))
+            {
+                metaParts.Add($"@{model.ActorLogin.Trim()}");
+            }
+            if (metaParts.Count == 0 && !string.IsNullOrWhiteSpace(ProviderBadge))
+            {
+                metaParts.Add(ProviderBadge);
+            }
+            if (!string.IsNullOrWhiteSpace(ReasonBadge))
+            {
+                metaParts.Add(ReasonBadge);
+            }
+        }
+        else
+        {
+            if (!string.IsNullOrWhiteSpace(CleanRepoFullName))
+            {
+                metaParts.Add(CleanRepoFullName);
+            }
+            if (!string.IsNullOrWhiteSpace(model.ActorLogin))
+            {
+                metaParts.Add($"@{model.ActorLogin.Trim()}");
+            }
+            if (!string.IsNullOrWhiteSpace(ReasonBadge))
+            {
+                metaParts.Add(ReasonBadge);
+            }
+        }
+        CompactListMetaLine = string.Join(" · ", metaParts);
 
         if (!string.IsNullOrWhiteSpace(model.ActorName))
         {
@@ -378,6 +438,34 @@ public sealed class NotificationItemViewModel
             ? loc.Format("Checks_SummaryFormat", Model.ChecksPassed, Model.ChecksFailed, Model.ChecksTotal)
             : FormatState(Model.ChecksStatus, loc);
 
+        ChecksPassedInlineText = loc.Format("Checks_PassedInline", ChecksPassed);
+        ChecksFailedInlineText = loc.Format("Checks_FailedInline", ChecksFailed);
+        ChecksPendingInlineText = loc.Format("Checks_PendingInline", ChecksPending);
+        ChecksTotalInlineText = loc.Format("Checks_TotalInline", ChecksTotal);
+
+        // Concise 1-line Tray Flyout context
+        if (Model.ChecksTotal > 0)
+        {
+            string checkSnippet = Model.ChecksFailed > 0
+                ? loc.Format("Tray_ChecksFailed", Model.ChecksFailed, Model.ChecksPassed, Model.ChecksTotal)
+                : loc.Format("Tray_ChecksPassed", Model.ChecksPassed, Model.ChecksTotal);
+            TrayContextLine = string.IsNullOrWhiteSpace(ReasonBadge)
+                ? checkSnippet
+                : $"{ReasonBadge} · {checkSnippet}";
+        }
+        else if (!string.IsNullOrWhiteSpace(model.Excerpt))
+        {
+            TrayContextLine = model.Excerpt.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        }
+        else if (!string.IsNullOrWhiteSpace(model.ActorLogin))
+        {
+            TrayContextLine = $"{ReasonBadge} · @{model.ActorLogin}";
+        }
+        else
+        {
+            TrayContextLine = ReasonBadge;
+        }
+
         ReviewDecisionLabel = (Model.ReviewDecision ?? string.Empty).ToLowerInvariant() switch
         {
             "approved" => loc.Get("Review_Approved"),
@@ -385,7 +473,7 @@ public sealed class NotificationItemViewModel
             "review_required" => loc.Get("Review_ReviewRequired"),
             _ => string.Empty,
         };
-        (_, ReviewDecisionForegroundBrush, ReviewDecisionBackgroundBrush) =
+        (ReviewDecisionGlyph, ReviewDecisionForegroundBrush, ReviewDecisionBackgroundBrush) =
             FluentIconHelper.ResolveReviewerVerdictVisual(Model.ReviewDecision, isDark);
 
         SubIssueSummary = Model.SubIssuesTotal is > 0
@@ -553,7 +641,8 @@ public sealed class NotificationGroupViewModel : ObservableCollection<Notificati
                 n,
                 accountsById.TryGetValue(n.AccountId, out CabiAccount? a) ? a : null,
                 loc,
-                isDark)))
+                isDark,
+                activeGroupBy: group.GroupBy)))
     {
         Key = group.Key;
         GroupBy = group.GroupBy;
@@ -578,5 +667,30 @@ public sealed class NotificationGroupViewModel : ObservableCollection<Notificati
             && !string.Equals(owner.Capabilities.DoneSemantics, "none", StringComparison.OrdinalIgnoreCase)
             && !string.Equals(owner.Capabilities.DoneSemantics, "unsupported", StringComparison.OrdinalIgnoreCase);
         BulkDoneVisibility = CanBulkAct && supportsNonDestructiveDone ? Visibility.Visible : Visibility.Collapsed;
+    }
+}
+
+/// <summary>
+/// Provider-grouped notification cluster rendered on Windows 11 <c>Win+N</c> frosted Acrylic tray canvas.
+/// </summary>
+public sealed class TrayProviderGroupViewModel
+{
+    private readonly string _iconPathData;
+
+    public string Forge { get; }
+    public string ProviderName { get; }
+    public Geometry ProviderIconGeometry => FluentIconHelper.CreateGeometry(_iconPathData);
+    public List<NotificationItemViewModel> Items { get; }
+
+    public TrayProviderGroupViewModel(
+        string forge,
+        string providerName,
+        string iconPathData,
+        List<NotificationItemViewModel> items)
+    {
+        Forge = forge;
+        ProviderName = providerName;
+        _iconPathData = iconPathData;
+        Items = items;
     }
 }

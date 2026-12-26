@@ -443,37 +443,74 @@ public static class ScreenshotCaptureService
         for (int y = 0; y < height; y++)
         {
             double ty = height > 1 ? (double)y / (height - 1) : 0.0;
-            double baseR, baseG, baseB;
-            if (isAcrylic)
-            {
-                baseR = isDarkTheme ? 0x28 : 0xF6;
-                baseG = isDarkTheme ? 0x2A : 0xF8;
-                baseB = isDarkTheme ? 0x2E : 0xFB;
-            }
-            else if (isDarkTheme)
-            {
-                // Mica Base Dark: subtle Windows 11 Bloom tint #1E2025 -> #202020
-                baseR = 0x1E + 2.0 * ty;
-                baseG = 0x20;
-                baseB = 0x25 - 5.0 * ty;
-            }
-            else
-            {
-                // Mica Base Light: subtle Windows 11 Bloom tint #EFF4F9 -> #F3F3F3
-                baseR = 0xEF + 4.0 * ty;
-                baseG = 0xF4 - 1.0 * ty;
-                baseB = 0xF9 - 6.0 * ty;
-            }
 
             for (int x = 0; x < width; x++)
             {
+                double tx = width > 1 ? (double)x / (width - 1) : 0.0;
+                double baseR, baseG, baseB;
+
+                if (isAcrylic)
+                {
+                    // Softly blurred Windows 11 Bloom desktop gradient blended under authentic
+                    // DesktopAcrylic luminosity tint (~74% tint + subtle ~1.5% acrylic grain)
+                    double dx1 = (tx - 0.28) / 0.58;
+                    double dy1 = (ty - 0.32) / 0.48;
+                    double lobe1 = Math.Exp(-(dx1 * dx1 + dy1 * dy1) * 1.45);
+
+                    double dx2 = (tx - 0.78) / 0.52;
+                    double dy2 = (ty - 0.74) / 0.45;
+                    double lobe2 = Math.Exp(-(dx2 * dx2 + dy2 * dy2) * 1.65);
+
+                    if (isDarkTheme)
+                    {
+                        // Blurred Dark Bloom wallpaper (deep midnight navy + royal sapphire/violet petals)
+                        double wallR = 0x0A + 16.0 * lobe1 + 36.0 * lobe2 + 8.0 * ty;
+                        double wallG = 0x13 + 46.0 * lobe1 + 26.0 * lobe2 + 6.0 * tx;
+                        double wallB = 0x26 + 98.0 * lobe1 + 84.0 * lobe2;
+
+                        // ~72% DesktopAcrylic dark tint (#24262C) over blurred Bloom wallpaper
+                        const double tintAlpha = 0.72;
+                        baseR = 0x24 * tintAlpha + wallR * (1.0 - tintAlpha);
+                        baseG = 0x26 * tintAlpha + wallG * (1.0 - tintAlpha);
+                        baseB = 0x2C * tintAlpha + wallB * (1.0 - tintAlpha);
+                    }
+                    else
+                    {
+                        // Blurred Light Bloom wallpaper (luminous sky blue + soft periwinkle petals)
+                        double wallR = 0xD8 - 44.0 * lobe1 - 14.0 * lobe2 + 12.0 * ty;
+                        double wallG = 0xE6 - 24.0 * lobe1 - 22.0 * lobe2 + 8.0 * ty;
+                        double wallB = 0xF8 + 4.0 * lobe1 - 6.0 * lobe2;
+
+                        // ~70% DesktopAcrylic light tint (#F7F9FC) over blurred Bloom wallpaper
+                        const double tintAlpha = 0.70;
+                        baseR = 0xF7 * tintAlpha + wallR * (1.0 - tintAlpha);
+                        baseG = 0xF9 * tintAlpha + wallG * (1.0 - tintAlpha);
+                        baseB = 0xFC * tintAlpha + wallB * (1.0 - tintAlpha);
+                    }
+                }
+                else if (isDarkTheme)
+                {
+                    // Mica Base Dark: subtle Windows 11 Bloom tint #1E2025 -> #202020
+                    baseR = 0x1E + 2.0 * ty;
+                    baseG = 0x20;
+                    baseB = 0x25 - 5.0 * ty;
+                }
+                else
+                {
+                    // Mica Base Light: subtle Windows 11 Bloom tint #EFF4F9 -> #F3F3F3
+                    baseR = 0xEF + 4.0 * ty;
+                    baseG = 0xF4 - 1.0 * ty;
+                    baseB = 0xF9 - 6.0 * ty;
+                }
+
                 int i = (y * width + x) * 4;
                 int grain = 0;
                 if (isAcrylic)
                 {
                     uint hash = (uint)(x * 374761393 + y * 668265263);
                     hash = (hash ^ (hash >> 13)) * 1274126177u;
-                    grain = (int)((hash >> 29) & 7u) - 3; // subtle ~1.2% acrylic grain
+                    grain = (int)((hash >> 28) & 15u) - 7; // subtle ~1.5% acrylic luminance noise
+                    grain /= 2;
                 }
 
                 int bgR = Math.Clamp((int)Math.Round(baseR) + grain, 0, 255);
