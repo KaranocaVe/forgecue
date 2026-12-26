@@ -25,15 +25,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: DeterminateSystems/nix-installer-action@main
+        with:
+          extra-conf: |
+            eval-cache = false
       - name: Evaluate flake outputs & build metadata + CLI + GNOME + KDE
         run: |
-          nix flake check --no-build --print-build-logs
-          nix build .#checks.x86_64-linux.metadata-validation --print-build-logs
-          nix build .#forgecue-cli --print-build-logs
+          nix flake check --no-build --no-eval-cache --print-build-logs
+          nix build --no-eval-cache .#checks.x86_64-linux.metadata-validation --print-build-logs
+          nix build --no-eval-cache .#forgecue-cli --print-build-logs
           ./result/bin/forgecue --version
-          nix build .#forgecue-gnome --print-build-logs
+          nix build --no-eval-cache .#forgecue-gnome --print-build-logs
           test -x ./result/bin/forgecue-gnome
-          nix build .#forgecue-kde --print-build-logs
+          nix build --no-eval-cache .#forgecue-kde --print-build-logs
           test -x ./result/bin/forgecue-kde
 
   deb-and-apt-repo:

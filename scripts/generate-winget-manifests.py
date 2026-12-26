@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate WinGet (schema 1.28.0) multi-file manifests for ForgeCue and ForgeCue CLI.
+"""Generate WinGet (schema 1.12.0) multi-file manifests for ForgeCue and ForgeCue CLI.
 
 Generates:
   - manifests/k/KaranocaVe/ForgeCue/<ver>/
@@ -22,7 +22,7 @@ import re
 import sys
 from pathlib import Path
 
-MANIFEST_VERSION = "1.28.0"
+MANIFEST_VERSION = "1.12.0"
 DEFAULT_REPO = "KaranocaVe/forgecue"
 SHA256_RE = re.compile(r"^[0-9A-Fa-f]{64}$")
 VERSION_RE = re.compile(r"^[0-9]+(\.[0-9]+){1,3}(-[0-9A-Za-z.-]+)?$")
@@ -72,7 +72,6 @@ def require_checksum(checksums: dict[str, str], filename: str, use_sample: bool)
 def render_version_manifest(package_id: str, version: str) -> str:
     return (
         f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.{MANIFEST_VERSION}.schema.json\n"
-        "\n"
         f"PackageIdentifier: {package_id}\n"
         f"PackageVersion: {version}\n"
         "DefaultLocale: en-US\n"
@@ -92,7 +91,6 @@ def render_app_installer_manifest(
     release_date_line = f"ReleaseDate: {release_date}\n" if release_date else ""
     return (
         f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.{MANIFEST_VERSION}.schema.json\n"
-        "\n"
         "PackageIdentifier: KaranocaVe.ForgeCue\n"
         f"PackageVersion: {version}\n"
         "Platform:\n"
@@ -130,7 +128,6 @@ def render_app_locale_en(version: str, repo: str) -> str:
     publisher_url = f"https://github.com/{repo.split('/', 1)[0]}"
     return (
         f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.{MANIFEST_VERSION}.schema.json\n"
-        "\n"
         "PackageIdentifier: KaranocaVe.ForgeCue\n"
         f"PackageVersion: {version}\n"
         "PackageLocale: en-US\n"
@@ -174,7 +171,6 @@ def render_app_locale_zh(version: str, repo: str) -> str:
     publisher_url = f"https://github.com/{repo.split('/', 1)[0]}"
     return (
         f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.{MANIFEST_VERSION}.schema.json\n"
-        "\n"
         "PackageIdentifier: KaranocaVe.ForgeCue\n"
         f"PackageVersion: {version}\n"
         "PackageLocale: zh-CN\n"
@@ -216,7 +212,6 @@ def render_cli_installer_manifest(
     release_date_line = f"ReleaseDate: {release_date}\n" if release_date else ""
     return (
         f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.{MANIFEST_VERSION}.schema.json\n"
-        "\n"
         "PackageIdentifier: KaranocaVe.ForgeCue.CLI\n"
         f"PackageVersion: {version}\n"
         "InstallerType: zip\n"
@@ -246,7 +241,6 @@ def render_cli_locale_en(version: str, repo: str) -> str:
     publisher_url = f"https://github.com/{repo.split('/', 1)[0]}"
     return (
         f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.{MANIFEST_VERSION}.schema.json\n"
-        "\n"
         "PackageIdentifier: KaranocaVe.ForgeCue.CLI\n"
         f"PackageVersion: {version}\n"
         "PackageLocale: en-US\n"
@@ -285,7 +279,6 @@ def render_cli_locale_zh(version: str, repo: str) -> str:
     publisher_url = f"https://github.com/{repo.split('/', 1)[0]}"
     return (
         f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.{MANIFEST_VERSION}.schema.json\n"
-        "\n"
         "PackageIdentifier: KaranocaVe.ForgeCue.CLI\n"
         f"PackageVersion: {version}\n"
         "PackageLocale: zh-CN\n"
@@ -347,7 +340,7 @@ def build_manifests(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Generate WinGet 1.28.0 multi-file manifests for KaranocaVe.ForgeCue and KaranocaVe.ForgeCue.CLI."
+        description="Generate WinGet 1.12.0 multi-file manifests for KaranocaVe.ForgeCue and KaranocaVe.ForgeCue.CLI."
     )
     parser.add_argument("--version", required=True, help="Release version (e.g. 0.6.0 or v0.6.0)")
     parser.add_argument("--checksums", type=Path, help="Path to SHA256SUMS.txt")

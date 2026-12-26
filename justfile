@@ -120,7 +120,7 @@ generate-appcast version dmg output *args:
       --output "{{output}}" \
       {{args}}
 
-# Generate WinGet 1.28.0 manifests (pass e.g. --checksums SHA256SUMS.txt --output dist/winget, or --dry-run)
+# Generate WinGet 1.12.0 manifests (pass e.g. --checksums SHA256SUMS.txt --output dist/winget, or --dry-run)
 generate-winget version *args:
     python3 scripts/generate-winget-manifests.py --version "{{version}}" {{args}}
 

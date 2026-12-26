@@ -127,7 +127,7 @@ just generate-appcast 0.6.0 dist/ForgeCue-0.6.0-macos.dmg dist/appcast.xml --exi
 ### 3. Windows Package Managers (WinGet, Scoop, Chocolatey)
 All three generators consume release `SHA256SUMS.txt` (or support `--sample --dry-run` for local schema validation):
 ```bash
-# WinGet 1.28.0 multi-file manifests for KaranocaVe.ForgeCue & KaranocaVe.ForgeCue.CLI
+# WinGet 1.12.0 multi-file manifests for KaranocaVe.ForgeCue & KaranocaVe.ForgeCue.CLI
 just generate-winget 0.6.0 --checksums release-artifacts/SHA256SUMS.txt --output dist/winget
 # On Windows: winget validate --manifest dist\winget\manifests\k\KaranocaVe\ForgeCue\0.6.0
 

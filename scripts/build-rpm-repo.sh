@@ -139,13 +139,13 @@ done < <(find "$RPMS_DIR" -type f -name '*.rpm' | sort)
 
 echo "==> Staged ${#INCOMING_RPMS[@]} incoming RPM package(s)"
 
-# Build non-interactive rpmsign macro for modern Ed25519 / SHA-256 signing
+# Build non-interactive rpmsign options compatible with both RPM 6.x (Fedora 44+, %{1}/%{2} +
+# _gpg_sign_cmd_extra_args) and RPM 4.x (%{__plaintext_filename}/%{__signature_filename}).
 GPG_BIN="$(command -v gpg)"
 PASS_OPT=""
 if [[ -n "$PASS_FILE" ]]; then
   PASS_OPT="--passphrase-file ${PASS_FILE}"
 fi
-GPG_SIGN_CMD="${GPG_BIN} --batch --yes --no-verbose --no-armor --pinentry-mode loopback ${PASS_OPT} --digest-algo SHA256 --no-secmem-warning -u \"%{_gpg_name}\" -sbo %{__signature_filename} %{__plaintext_filename}"
 
 # Sign all incoming RPMs (and any unsigned preserved RPMs)
 ALL_RPMS=()
@@ -157,13 +157,20 @@ done
 
 if (( ${#ALL_RPMS[@]} > 0 )); then
   echo "==> Signing ${#ALL_RPMS[@]} RPM package(s) via rpmsign..."
-  rpmsign \
-    --define "_gpg_path ${GPG_HOME_RESOLVED}" \
-    --define "_gpg_name ${KEY_ID}" \
-    --define "_gpg_digest_algo sha256" \
-    --define "__gpg ${GPG_BIN}" \
-    --define "__gpg_sign_cmd ${GPG_SIGN_CMD}" \
-    --addsign "${ALL_RPMS[@]}"
+  RPMSIGN_DEFINES=(
+    --define "_gpg_path ${GPG_HOME_RESOLVED}"
+    --define "_gpg_name ${KEY_ID}"
+    --define "_gpg_digest_algo sha256"
+    --define "__gpg ${GPG_BIN}"
+  )
+  if rpm --showrc 2>/dev/null | awk '/_gpg_sign_cmd_extra_args/ { found=1 } END { exit !found }'; then
+    EXTRA_GPG_ARGS="--batch --yes --pinentry-mode loopback ${PASS_OPT}"
+    RPMSIGN_DEFINES+=(--define "_gpg_sign_cmd_extra_args ${EXTRA_GPG_ARGS}")
+  else
+    GPG_SIGN_CMD="${GPG_BIN} --batch --yes --no-verbose --no-armor --pinentry-mode loopback ${PASS_OPT} --digest-algo SHA256 --no-secmem-warning -u \"%{_gpg_name}\" -sbo %{__signature_filename} %{__plaintext_filename}"
+    RPMSIGN_DEFINES+=(--define "__gpg_sign_cmd ${GPG_SIGN_CMD}")
+  fi
+  rpmsign "${RPMSIGN_DEFINES[@]}" --addsign "${ALL_RPMS[@]}"
 fi
 
 # Prune old versions per (package name, arch), keeping the newest KEEP_VERSIONS

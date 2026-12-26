@@ -1,6 +1,6 @@
 # WinGet Packaging (`microsoft/winget-pkgs`)
 
-ForgeCue publishes two official Windows Package Manager (`winget`) packages using **WinGet manifest schema `1.28.0`** with bilingual (`en-US` and `zh-CN`) metadata:
+ForgeCue publishes two official Windows Package Manager (`winget`) packages using **WinGet manifest schema `1.12.0`** with bilingual (`en-US` and `zh-CN`) metadata:
 
 | Package Identifier | Artifact | Architectures | Scope | Installer Type |
 | --- | --- | --- | --- | --- |

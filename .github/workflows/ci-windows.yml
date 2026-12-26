@@ -207,7 +207,7 @@ jobs:
           $sumsFile = Join-Path $staging "SHA256SUMS.txt"
           Set-Content -Path $sumsFile -Value $sums -Encoding utf8
 
-          # 1. WinGet 1.28.0 manifests + winget validate (when winget CLI is present)
+          # 1. WinGet 1.12.0 manifests + winget validate (when winget CLI is present)
           python scripts/generate-winget-manifests.py `
             --version $ver `
             --checksums $sumsFile `
