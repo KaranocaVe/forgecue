@@ -90,6 +90,7 @@
             preBuild = "unset AWS_LC_SYS_USE_SYSTEM";
             preCheck = ''
               unset AWS_LC_SYS_USE_SYSTEM
+              export SSL_CERT_FILE="${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
               export HOME="$TMPDIR"
               export XDG_CONFIG_HOME="$TMPDIR/.config"
               export XDG_DATA_HOME="$TMPDIR/.local/share"
@@ -142,6 +143,7 @@
             preBuild = "unset AWS_LC_SYS_USE_SYSTEM";
             preCheck = ''
               unset AWS_LC_SYS_USE_SYSTEM
+              export SSL_CERT_FILE="${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
               export HOME="$TMPDIR"
               export XDG_CONFIG_HOME="$TMPDIR/.config"
               export XDG_DATA_HOME="$TMPDIR/.local/share"
@@ -177,6 +179,7 @@
             preBuild = "unset AWS_LC_SYS_USE_SYSTEM";
             preCheck = ''
               unset AWS_LC_SYS_USE_SYSTEM
+              export SSL_CERT_FILE="${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
               export HOME="$TMPDIR"
               export XDG_CONFIG_HOME="$TMPDIR/.config"
               export XDG_DATA_HOME="$TMPDIR/.local/share"

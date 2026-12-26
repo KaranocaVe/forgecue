@@ -778,7 +778,12 @@ struct ForgeCueAppTests {
         // Not synchronously set before Settings NSWindow materializes
         #expect(store.presentingAddAccountForge == nil)
 
-        try await Task.sleep(for: .milliseconds(100))
+        for _ in 0..<80 {
+            if store.presentingAddAccountForge != nil {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(25))
+        }
         #expect(store.presentingAddAccountForge == "sentry")
         #expect(store.presentingAddAccountHostname == "https://sentry.io")
         #expect(store.addAccountSheetHost == .settings)
