@@ -23,7 +23,11 @@
 <br />
 
 <p align="center">
-  <img src="assets/screenshot-macos-window.png" width="96%" alt="ForgeCue macOS 原生桌面收件箱" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/showcase-hero-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/showcase-hero-light.png" />
+    <img src="assets/showcase-hero-light.png" width="100%" alt="ForgeCue macOS 原生桌面收件箱与菜单栏浮窗" />
+  </picture>
 </p>
 
 ---
@@ -40,8 +44,11 @@ ForgeCue 严格遵循各操作系统的设计语言、材质、系统通知与�
 常驻菜单栏的快速处理浮窗与完整的三栏收件箱，在 macOS 26+ 原生适配液态玻璃材质（兼容 macOS 15+），支持应用内自动更新。
 
 <p align="center">
-  <img src="assets/screenshot-macos-inbox.png" width="38%" alt="ForgeCue macOS 菜单栏浮窗" />
-  <img src="assets/screenshot-macos-settings.png" width="54%" alt="ForgeCue macOS 原生设置" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/showcase-macos-settings-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/showcase-macos-settings-light.png" />
+    <img src="assets/showcase-macos-settings-light.png" width="96%" alt="ForgeCue macOS 菜单栏浮窗与原生设置" />
+  </picture>
 </p>
 
 ### Windows 11
@@ -49,26 +56,31 @@ ForgeCue 严格遵循各操作系统的设计语言、材质、系统通知与�
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshot-windows-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/screenshot-windows-light.png" />
-    <img src="assets/screenshot-windows-light.png" width="66%" alt="ForgeCue Windows 11 界面" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/showcase-windows-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/showcase-windows-light.png" />
+    <img src="assets/showcase-windows-light.png" width="100%" alt="ForgeCue Windows 11 主界面与系统托盘浮窗" />
   </picture>
-  <img src="assets/screenshot-windows-flyout.png" width="29%" alt="ForgeCue Windows 11 托盘浮窗" />
 </p>
 
-### Linux — GNOME 与 KDE Plasma 6
-为两大主流 Linux 桌面分别提供原生客户端：**GNOME** 使用 GTK 4 + Libadwaita，**KDE Plasma 6** 使用 Qt 6 + Kirigami 6 + Breeze，自然融入你的桌面主题、托盘与系统通知。
+### Linux — GNOME
+基于 **GTK 4 + Libadwaita** 原生构建，自然融入 Adwaita 深浅色主题、自适应分栏与系统通知。
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshot-gnome-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/screenshot-gnome-light.png" />
-    <img src="assets/screenshot-gnome-light.png" width="48%" alt="ForgeCue Linux GNOME 界面" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/showcase-gnome-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/showcase-gnome-light.png" />
+    <img src="assets/showcase-gnome-light.png" width="94%" alt="ForgeCue Linux GNOME 界面" />
   </picture>
+</p>
+
+### Linux — KDE Plasma 6
+基于 **Qt 6 + Kirigami 6 + Breeze** 原生构建，支持自由拖拽分栏、键盘优先处理、Plasma 托盘与 Breeze 视觉主题。
+
+<p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshot-kde-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/screenshot-kde-light.png" />
-    <img src="assets/screenshot-kde-light.png" width="48%" alt="ForgeCue Linux KDE Plasma 6 界面" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/showcase-kde-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/showcase-kde-light.png" />
+    <img src="assets/showcase-kde-light.png" width="94%" alt="ForgeCue Linux KDE Plasma 6 界面" />
   </picture>
 </p>
 

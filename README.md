@@ -23,7 +23,11 @@
 <br />
 
 <p align="center">
-  <img src="assets/screenshot-macos-window.png" width="96%" alt="ForgeCue desktop inbox on macOS" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/showcase-hero-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/showcase-hero-light.png" />
+    <img src="assets/showcase-hero-light.png" width="100%" alt="ForgeCue desktop inbox and menu bar popover on macOS" />
+  </picture>
 </p>
 
 ---
@@ -40,8 +44,11 @@ Every ForgeCue client is built with the platform's own design language, system m
 Lives in your menu bar with a quick-triage popover and a full three-column inbox window, adapting natively to Liquid Glass on macOS 26+ (with macOS 15 support) and automatic in-app updates.
 
 <p align="center">
-  <img src="assets/screenshot-macos-inbox.png" width="38%" alt="ForgeCue macOS menu bar popover" />
-  <img src="assets/screenshot-macos-settings.png" width="54%" alt="ForgeCue macOS Settings" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/showcase-macos-settings-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/showcase-macos-settings-light.png" />
+    <img src="assets/showcase-macos-settings-light.png" width="96%" alt="ForgeCue macOS menu bar popover and Settings" />
+  </picture>
 </p>
 
 ### Windows 11
@@ -49,26 +56,31 @@ Crafted with Fluent 2 and WinUI 3, featuring an Outlook-style reading pane, a tr
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshot-windows-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/screenshot-windows-light.png" />
-    <img src="assets/screenshot-windows-light.png" width="66%" alt="ForgeCue on Windows 11" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/showcase-windows-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/showcase-windows-light.png" />
+    <img src="assets/showcase-windows-light.png" width="100%" alt="ForgeCue on Windows 11 with system tray flyout" />
   </picture>
-  <img src="assets/screenshot-windows-flyout.png" width="29%" alt="ForgeCue Windows 11 tray flyout" />
 </p>
 
-### Linux — GNOME & KDE Plasma 6
-First-class native apps for both major Linux desktops: **GTK 4 + Libadwaita** for GNOME and **Qt 6 + Kirigami 6 + Breeze** for KDE Plasma 6, each respecting your desktop theme, tray, and notifications.
+### Linux — GNOME
+Built natively with **GTK 4 + Libadwaita**, integrating cleanly with Adwaita light and dark styles, adaptive panes, and desktop notifications.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshot-gnome-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/screenshot-gnome-light.png" />
-    <img src="assets/screenshot-gnome-light.png" width="48%" alt="ForgeCue on Linux GNOME" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/showcase-gnome-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/showcase-gnome-light.png" />
+    <img src="assets/showcase-gnome-light.png" width="94%" alt="ForgeCue on Linux GNOME" />
   </picture>
+</p>
+
+### Linux — KDE Plasma 6
+Built natively with **Qt 6 + Kirigami 6 + Breeze**, with resizable split views, keyboard-first triage, Plasma tray integration, and Breeze theming.
+
+<p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshot-kde-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/screenshot-kde-light.png" />
-    <img src="assets/screenshot-kde-light.png" width="48%" alt="ForgeCue on Linux KDE Plasma 6" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/showcase-kde-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/showcase-kde-light.png" />
+    <img src="assets/showcase-kde-light.png" width="94%" alt="ForgeCue on Linux KDE Plasma 6" />
   </picture>
 </p>
 
