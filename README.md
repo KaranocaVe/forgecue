@@ -15,74 +15,122 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCue-0.6.1-macos.dmg"><img src="https://img.shields.io/badge/Download-macOS%20(DMG)-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download ForgeCue for macOS" /></a> <!-- x-release-please-version -->
+  <a href="https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCue-win-x64-Setup.exe"><img src="https://img.shields.io/badge/Download-Windows%2011%20(x64)-0078D4?style=for-the-badge&logo=windows11&logoColor=white" alt="Download ForgeCue for Windows 11 x64" /></a>
+  <a href="https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCueGnome-linux-gnome-x64.AppImage"><img src="https://img.shields.io/badge/Download-Linux%20GNOME-4A86CF?style=for-the-badge&logo=gnome&logoColor=white" alt="Download ForgeCue for Linux GNOME" /></a>
+  <a href="https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCueKde-linux-kde-x64.AppImage"><img src="https://img.shields.io/badge/Download-Linux%20KDE-1D99F3?style=for-the-badge&logo=kde&logoColor=white" alt="Download ForgeCue for Linux KDE Plasma 6" /></a>
+</p>
+
+<p align="center">
+  <sub>
+    Direct links:
+    <a href="https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCue-win-arm64-Setup.exe">Windows ARM64</a> ·
+    <a href="https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-gnome_0.6.1_amd64.deb">Ubuntu/Debian (.deb)</a> · <!-- x-release-please-version -->
+    <a href="https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-gnome-0.6.1-1.fc44.x86_64.rpm">Fedora (.rpm)</a> · <!-- x-release-please-version -->
+    <a href="#download">Homebrew · Scoop · WinGet · APT · DNF · Nix · CLI ↓</a>
+  </sub>
+</p>
+
+<p align="center">
   <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
   &nbsp;&nbsp;|&nbsp;&nbsp;
-  <a href="#download">Download</a> · <a href="#everything-in-one-inbox">Integrations</a> · <a href="#command-line--rust-sdk">CLI &amp; SDK</a> · <a href="docs/ARCHITECTURE.md">Docs</a>
+  <a href="#built-for-real-workflows">Workflows</a> · <a href="#native-on-every-desktop">Platforms</a> · <a href="#everything-in-one-inbox">Integrations</a> · <a href="#command-line--rust-sdk">CLI &amp; SDK</a> · <a href="docs/ARCHITECTURE.md">Docs</a>
 </p>
 
 <br />
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/showcase-hero-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/showcase-hero-light.png" />
-    <img src="assets/showcase-hero-light.png" width="100%" alt="ForgeCue desktop inbox and menu bar popover on macOS" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/scenario-hero-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/scenario-hero-light.png" />
+    <img src="assets/scenario-hero-light.png" width="100%" alt="ForgeCue Liquid Glass menu bar popover dropping down over a Rust code editor on macOS" />
   </picture>
+</p>
+
+<p align="center">
+  <sub><strong>Stay in your editor.</strong> ForgeCue sits quietly in your menu bar or system tray and drops down on demand—triage incoming reviews, failing CI, and alerts without leaving your code.</sub>
 </p>
 
 ---
 
 Pull requests on GitHub, self-hosted GitLab reviews, Linear tasks, Sentry alerts, Gotify pings, and release feeds—most developers scatter these across browser tabs, email filters, and memory-hungry web wrappers.
 
-**ForgeCue** brings all of them into a single desktop inbox that stays out of your way until something needs your attention. Instead of wrapping a browser inside Electron, ForgeCue pairs one fast, local-first Rust engine with truly native apps for **macOS**, **Windows 11**, **Linux GNOME**, and **Linux KDE Plasma 6**.
+**ForgeCue** brings all of them into a single desktop inbox powered by one fast, local-first Rust engine and four truly native desktop clients for **macOS**, **Windows 11**, **Linux GNOME**, and **Linux KDE Plasma 6**.
 
-## Native on Every Desktop
+## Built for Real Workflows
 
-Every ForgeCue client is built with the platform's own design language, system materials, notifications, and keyboard habits—never a one-size-fits-all web view.
-
-### macOS
-Lives in your menu bar with a quick-triage popover and a full three-column inbox window, adapting natively to Liquid Glass on macOS 26+ (with macOS 15 support) and automatic in-app updates.
+### Review PRs & inspect CI checks without 15 browser tabs
+Switch to **Reviews** to focus strictly on code waiting on you. Inspect CI pass/fail status, reviewer approvals and change requests, thread counts, labels, and thread context—then open, mark read, or archive in one keystroke.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/showcase-macos-settings-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/showcase-macos-settings-light.png" />
-    <img src="assets/showcase-macos-settings-light.png" width="96%" alt="ForgeCue macOS menu bar popover and Settings" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/scenario-reviews-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/scenario-reviews-light.png" />
+    <img src="assets/scenario-reviews-light.png" width="98%" alt="ForgeCue Reviews view showing Pull Request CI check bar, reviewers, and change requests" />
   </picture>
 </p>
 
-### Windows 11
-Crafted with Fluent 2 and WinUI 3, featuring an Outlook-style reading pane, a translucent system tray flyout, native Windows notifications, and automatic updates.
+### Beyond Git: production alerts, homelab pushes & release feeds
+When something breaks in production or your homelab rack overheats, the **Alerts** view pulls **Sentry** exceptions, **Gotify** / **ntfy** pushes, **Linear** tasks, and **Atom/RSS** feeds into the same inbox—with native remote actions like **Resolve in Sentry** and **Delete Message**.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/scenario-alerts-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/scenario-alerts-light.png" />
+    <img src="assets/scenario-alerts-light.png" width="98%" alt="ForgeCue Alerts view showing urgent Sentry production crashes and Gotify homelab notifications with remote Resolve action" />
+  </picture>
+</p>
+
+### Silence bot noise & control interruptions per account
+Keep high-signal notifications without getting paged by dependency bots or noisy RSS feeds. Toggle **Hide Bots**, combine include/exclude filter tokens (`source:sentry`, `urgency:high`, `author:dependabot[bot]`), and tune badge counts, desktop alerts, and urgency thresholds independently for every connected account.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/scenario-noise-control-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/scenario-noise-control-light.png" />
+    <img src="assets/scenario-noise-control-light.png" width="98%" alt="ForgeCue Filters pane with Hide Bots and search tokens alongside per-account delivery policy" />
+  </picture>
+</p>
+
+## Native on Every Desktop
+
+Every client is built with its operating system's own UI toolkit, materials, notifications, localization stack, and keyboard conventions—never an Electron or WebView shell.
+
+### Windows 11 — WinUI 3, Fluent 2 & System Tray Flyout
+Outlook-style reading pane, translucent system tray flyout, native Windows notifications, and automatic updates ([Download x64](https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCue-win-x64-Setup.exe) · [ARM64](https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCue-win-arm64-Setup.exe)).
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/showcase-windows-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="assets/showcase-windows-light.png" />
-    <img src="assets/showcase-windows-light.png" width="100%" alt="ForgeCue on Windows 11 with system tray flyout" />
+    <img src="assets/showcase-windows-light.png" width="98%" alt="ForgeCue on Windows 11 with WinUI 3 Fluent 2 inbox and system tray flyout" />
   </picture>
 </p>
 
-### Linux — GNOME
-Built natively with **GTK 4 + Libadwaita**, integrating cleanly with Adwaita light and dark styles, adaptive panes, and desktop notifications.
+### Linux — GNOME (GTK 4 / Libadwaita) & KDE Plasma 6 (Qt 6 / Kirigami 6)
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/showcase-gnome-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/showcase-gnome-light.png" />
-    <img src="assets/showcase-gnome-light.png" width="94%" alt="ForgeCue on Linux GNOME" />
-  </picture>
-</p>
-
-### Linux — KDE Plasma 6
-Built natively with **Qt 6 + Kirigami 6 + Breeze**, with resizable split views, keyboard-first triage, Plasma tray integration, and Breeze theming.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/showcase-kde-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/showcase-kde-light.png" />
-    <img src="assets/showcase-kde-light.png" width="94%" alt="ForgeCue on Linux KDE Plasma 6" />
-  </picture>
-</p>
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/showcase-gnome-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="assets/showcase-gnome-light.png" />
+        <img src="assets/showcase-gnome-light.png" width="100%" alt="ForgeCue on Linux GNOME with GTK 4 and Libadwaita" />
+      </picture>
+      <br />
+      <strong>GNOME</strong> — GTK 4 + Libadwaita (<a href="https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCueGnome-linux-gnome-x64.AppImage">AppImage</a> · <a href="#linux-gnome-kde-plasma-6--cli">APT / DNF / Nix</a>)
+    </td>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/showcase-kde-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="assets/showcase-kde-light.png" />
+        <img src="assets/showcase-kde-light.png" width="100%" alt="ForgeCue on Linux KDE Plasma 6 with Qt 6 and Kirigami 6" />
+      </picture>
+      <br />
+      <strong>KDE Plasma 6</strong> — Qt 6 + Kirigami 6 + Breeze (<a href="https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCueKde-linux-kde-x64.AppImage">AppImage</a> · <a href="#linux-gnome-kde-plasma-6--cli">APT / DNF / Nix</a>)
+    </td>
+  </tr>
+</table>
 
 ## Everything in One Inbox
 
@@ -94,31 +142,38 @@ Connect as many personal, work, and self-hosted accounts as you need across **15
 | **Issues & Community** | Linear, Discourse |
 | **Alerts, Push & Feeds** | Sentry, Gotify, ntfy, Atom / RSS / JSON Feeds |
 
-- **Triage without context-switching** — Inspect CI checks, review approvals, labels, reactions, and thread context directly inside ForgeCue. Mark as read, mark done, resolve Sentry issues, or unsubscribe from noisy threads with keyboard shortcuts or batch actions.
-- **Keep signal, mute noise** — Hide bot chatter, filter by repository, organization, author, source, or urgency, group your inbox by repository, account, category, or date, and customize badge and desktop alert rules per account.
-- **Fast offline, gentle on API quotas** — Notifications and details are cached locally so the app opens instantly even offline, uses conditional requests to save rate limits, and recovers cleanly after sleep or network drops.
-- **Private by design** — ForgeCue talks directly to your services with no intermediary server. Tokens stay in your OS credential store (macOS Keychain, Windows Credential Manager, Linux Secret Service). Sign in via Personal Access Token, GitHub OAuth Device Flow, or an existing `gh` CLI login.
-- **Native localization in 12 languages** — Available in English, 简体中文, 繁體中文, 日本語, 한국어, Deutsch, Français, Español, Português (Brasil), Русский, Italiano, and Polski, built with each operating system's native localization system (Xcode String Catalog, WinUI MRT Core, GNU gettext, and KDE `KI18n`) for authentic platform idioms and instant language switching.
+- **Fast offline, gentle on API quotas** — Notifications and details are cached locally in SQLite so the app opens instantly even offline, uses conditional `ETag` requests to preserve rate limits, and recovers cleanly after sleep or network drops.
+- **Private by design** — ForgeCue talks directly to your services with no intermediary server. Tokens stay in your OS credential vault (macOS Keychain, Windows Credential Manager, Linux Secret Service). Sign in via Personal Access Token, GitHub OAuth Device Flow, or an existing `gh` CLI login.
+- **Native localization in 12 languages** — English, 简体中文, 繁體中文, 日本語, 한국어, Deutsch, Français, Español, Português (Brasil), Русский, Italiano, and Polski, built with each OS's native localization system (Xcode String Catalog, WinUI MRT Core, GNU gettext, and KDE `KI18n`).
 - **Smooth switch from Gitify** — Covers Gitify's full workflow across accounts, filters, and actions, with built-in import for non-sensitive Gitify settings.
 
 ## Download
 
-All releases, checksums, and build provenance attestations are published on [GitHub Releases](https://github.com/KaranocaVe/forgecue/releases) and the [ForgeCue Distribution Hub](https://karanocave.github.io/forgecue/).
+### One-Click Direct Downloads
 
-### macOS (macOS 15+, Apple Silicon & Intel)
+| Platform | Direct Installer (Auto-Update) | Portable / Package |
+| --- | --- | --- |
+| **macOS 15+** *(Apple Silicon & Intel)* | [Download `ForgeCue-0.6.1-macos.dmg`](https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCue-0.6.1-macos.dmg) <!-- x-release-please-version --> | `brew install --cask karanocave/forgecue/forgecue` |
+| **Windows 11 (`x64`)** | [Download `ForgeCue-win-x64-Setup.exe`](https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCue-win-x64-Setup.exe) | [Portable `.zip`](https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCue-win-x64-Portable.zip) · Scoop · WinGet |
+| **Windows 11 (`ARM64`)** | [Download `ForgeCue-win-arm64-Setup.exe`](https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCue-win-arm64-Setup.exe) | [Portable `.zip`](https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCue-win-arm64-Portable.zip) · Scoop · WinGet |
+| **Linux GNOME (`x86_64`)** | [Download `ForgeCueGnome.AppImage`](https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCueGnome-linux-gnome-x64.AppImage) | [`.deb`](https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-gnome_0.6.1_amd64.deb) · [`.rpm`](https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-gnome-0.6.1-1.fc44.x86_64.rpm) · [`.tar.gz`](https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-gnome-0.6.1-linux-x86_64.tar.gz) <!-- x-release-please-version --> |
+| **Linux KDE Plasma 6 (`x86_64`)** | [Download `ForgeCueKde.AppImage`](https://github.com/KaranocaVe/forgecue/releases/latest/download/ForgeCueKde-linux-kde-x64.AppImage) | [`.deb`](https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-kde_0.6.1_amd64.deb) · [`.rpm`](https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-kde-0.6.1-1.fc44.x86_64.rpm) · [`.tar.gz`](https://github.com/KaranocaVe/forgecue/releases/latest/download/forgecue-kde-0.6.1-linux-x86_64.tar.gz) <!-- x-release-please-version --> |
+
+All checksums ([`SHA256SUMS.txt`](https://github.com/KaranocaVe/forgecue/releases/latest/download/SHA256SUMS.txt)), CLI archives, and build provenance attestations live on [GitHub Releases](https://github.com/KaranocaVe/forgecue/releases/latest) and the [ForgeCue Distribution Hub](https://karanocave.github.io/forgecue/).
+
+### macOS (Homebrew & DMG)
 
 ```bash
 brew tap karanocave/forgecue
 brew install --cask forgecue
 ```
 
-Or download **`ForgeCue-<version>-macos.dmg`** from [GitHub Releases](https://github.com/KaranocaVe/forgecue/releases). Includes automatic updates via Sparkle.
+Includes automatic in-app updates via Sparkle 2.
 
 > **First-launch note:** ForgeCue is currently ad-hoc signed. If macOS Gatekeeper warns on first launch, drag `ForgeCue.app` to `/Applications` and run `xattr -dr com.apple.quarantine /Applications/ForgeCue.app` (or right-click → Open).
 
-### Windows 11 (`x64` & `arm64`)
+### Windows 11 (Scoop & WinGet)
 
-- **Installer with automatic updates (Recommended):** Download `ForgeCue-win-x64-Setup.exe` or `ForgeCue-win-arm64-Setup.exe` from [GitHub Releases](https://github.com/KaranocaVe/forgecue/releases).
 - **Scoop:**
   ```powershell
   scoop bucket add forgecue https://github.com/KaranocaVe/scoop-forgecue
@@ -130,7 +185,7 @@ Or download **`ForgeCue-<version>-macos.dmg`** from [GitHub Releases](https://gi
   ```
   *(Submitted to `microsoft/winget-pkgs` with `v0.6.0`; availability depends on Microsoft's review queue.)*
 
-> **First-launch note:** Windows binaries are currently unsigned. If SmartScreen appears, choose *More info → Run anyway*. Portable ZIP archives are also available on Releases.
+> **First-launch note:** Windows binaries are currently unsigned. If SmartScreen appears, choose *More info → Run anyway*.
 
 ### Linux (GNOME, KDE Plasma 6 & CLI)
 
@@ -147,26 +202,23 @@ sudo curl -fsSL https://karanocave.github.io/forgecue/rpm/forgecue.repo -o /etc/
 sudo dnf install forgecue-gnome                      # or forgecue-kde / forgecue-cli
 ```
 
-**Self-Updating AppImage (`x86_64`):** Download `ForgeCueGnome-linux-gnome-x64.AppImage` or `ForgeCueKde-linux-kde-x64.AppImage` from [GitHub Releases](https://github.com/KaranocaVe/forgecue/releases).
-
 **Nix Flake:**
 ```bash
 nix run github:KaranocaVe/forgecue#forgecue-gnome    # or #forgecue-kde / #forgecue-cli
 ```
 
 <details>
-<summary>More Linux install options (Arch Linux, Flatpak, standalone packages &amp; Homebrew CLI)</summary>
+<summary>More Linux install options (Arch Linux AUR, Flatpak &amp; Homebrew CLI)</summary>
 
 - **Arch Linux (`PKGBUILD` from this repo):** Run `just generate-aur <ver> SHA256SUMS.txt dist-aur` with release `SHA256SUMS.txt` and build with `makepkg -si` ([guide](packaging/aur/README.md)).
 - **Flatpak (from this repo):** Generate offline sources with `just generate-flatpak-sources` and install via `flatpak-builder --user --install` using `packaging/flatpak/io.github.karanocave.ForgeCue.{Gnome,Kde}.yml` ([guide](packaging/flatpak/README.md)).
-- **Direct downloads:** Standalone `.deb`, `.rpm`, and portable `.tar.gz` archives are attached to every [GitHub Release](https://github.com/KaranocaVe/forgecue/releases).
 - **Homebrew (Linux CLI):** `brew tap karanocave/forgecue && brew install forgecue-cli`.
 
 </details>
 
 ## Command Line & Rust SDK
 
-Prefer the terminal or want to script notifications into your own workflow? **ForgeCue CLI** ships standalone binaries for macOS, Windows, and Linux (available via Homebrew `forgecue-cli`, Scoop `forgecue/forgecue-cli`, WinGet `KaranocaVe.ForgeCue.CLI`, APT, DNF, and Nix):
+Prefer the terminal or want to script notifications into your own workflow? **ForgeCue CLI** ships standalone binaries for macOS, Windows, and Linux (via Homebrew `forgecue-cli`, Scoop `forgecue/forgecue-cli`, WinGet `KaranocaVe.ForgeCue.CLI`, APT, DNF, Nix, or direct archives on [GitHub Releases](https://github.com/KaranocaVe/forgecue/releases/latest)):
 
 ```bash
 forgecue accounts add --forge github --hostname github.com
@@ -186,14 +238,14 @@ Technical architecture, build instructions, and API references live in [`docs/`]
 - [Public Rust SDK API](docs/CORE_API.md) & [Adding a Custom Source Adapter](docs/ADDING_A_FORGE.md)
 - [Adding a Native Frontend](docs/ADDING_A_FRONTEND.md) · [Security Model](docs/SECURITY_MODEL.md) · [Feature Parity Matrix](docs/FEATURE_PARITY.md) · [Roadmap](docs/ROADMAP.md)
 
-Contributions—new source adapters, platform polish, and bug reports—are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
+Contributions—new source adapters, platform polish, translations, and bug reports—are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Star History
 
 <a href="https://www.star-history.com/#KaranocaVe/forgecue&Date">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=karanocave/forgecue&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=karanocave/forgecue&type=Date" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=karanocave/forgecue&type=Date&theme=light" />
     <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=karanocave/forgecue&type=Date" width="100%" />
   </picture>
 </a>
