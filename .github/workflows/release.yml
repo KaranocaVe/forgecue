@@ -605,7 +605,7 @@ jobs:
             qml6-module-org-kde-kirigamiaddons-formcard qml6-module-org-kde-kirigamiaddons-settings \
             qml6-module-org-kde-kirigamiaddons-delegates qml6-module-org-kde-desktop \
             qml6-module-org-kde-breeze breeze-icon-theme \
-            xvfb dbus libgl1
+            xvfb xauth dbus libgl1
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
             | sh -s -- -y --default-toolchain stable --profile minimal
           curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
