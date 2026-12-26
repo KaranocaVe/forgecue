@@ -214,8 +214,26 @@ jobs:
             --sample `
             --output dist/winget-out
           if (Get-Command winget -ErrorAction SilentlyContinue) {
-            winget validate --manifest "dist/winget-out/manifests/k/KaranocaVe/ForgeCue/$ver"
-            winget validate --manifest "dist/winget-out/manifests/k/KaranocaVe/ForgeCue/CLI/$ver"
+            Write-Host "Runner winget version: $(winget --version)"
+            foreach ($manifestDir in @(
+              "dist/winget-out/manifests/k/KaranocaVe/ForgeCue/$ver",
+              "dist/winget-out/manifests/k/KaranocaVe/ForgeCue/CLI/$ver"
+            )) {
+              $PSNativeCommandUseErrorActionPreference = $false
+              $valOut = & winget validate --manifest $manifestDir 2>&1
+              $valCode = $LASTEXITCODE
+              $PSNativeCommandUseErrorActionPreference = $true
+              $valOut | ForEach-Object { Write-Host $_ }
+              # 0 = clean pass; -1978335192 (0x8A150028) = APPINSTALLER_CLI_ERROR_MANIFEST_VALIDATION_WARNING
+              # (older runner winget.exe warns when comparing its bundled schema $id against newer 1.12.0 headers).
+              if ($valCode -eq 0) {
+                continue
+              } elseif ($valCode -eq -1978335192 -and (($valOut -join "`n") -match 'Manifest validation succeeded with warnings') -and (($valOut -join "`n") -notmatch 'Manifest Error:')) {
+                Write-Host "Accepted winget validate warning-only exit (0x8A150028) for $manifestDir"
+              } else {
+                throw "winget validate failed for $manifestDir with exit code $valCode"
+              }
+            }
           } else {
             Write-Host "winget CLI not preinstalled on runner; schema & structure verified via generator"
           }

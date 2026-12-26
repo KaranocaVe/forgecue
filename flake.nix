@@ -82,6 +82,10 @@
               pkgs.installShellFiles
             ];
 
+            buildInputs = [
+              pkgs.sqlite
+            ];
+
             dontUseCmakeConfigure = true;
             preBuild = "unset AWS_LC_SYS_USE_SYSTEM";
             preCheck = ''
@@ -128,6 +132,10 @@
             nativeBuildInputs = [
               pkgs.cmake
               pkgs.pkg-config
+            ];
+
+            buildInputs = [
+              pkgs.sqlite
             ];
 
             dontUseCmakeConfigure = true;
@@ -183,6 +191,7 @@
             ];
 
             buildInputs = [
+              pkgs.sqlite
               pkgs.glib
               pkgs.gtk4
               pkgs.libadwaita
