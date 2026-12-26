@@ -73,9 +73,33 @@ windows-publish-velopack platform rid version="" download_prior="0" vpk_out="":
     Copy-Item -Force LICENSE "$outDir/LICENSE"
     Copy-Item -Force THIRD_PARTY_NOTICES.md "$outDir/THIRD_PARTY_NOTICES.md"
 
-    foreach ($required in @("ForgeCue.exe", "forgecue_cabi.dll", "resources.pri", "Assets/ForgeCue.ico", "Assets/ForgeCue-48.png", "LICENSE", "THIRD_PARTY_NOTICES.md")) {
+    foreach ($required in @("ForgeCue.exe", "forgecue_cabi.dll", "ForgeCue.pri", "Assets/ForgeCue.ico", "Assets/ForgeCue-48.png", "LICENSE", "THIRD_PARTY_NOTICES.md")) {
       $p = Join-Path $outDir $required
       if (-not (Test-Path $p)) { throw "Published bundle missing required file: $p" }
+    }
+
+    # Verify all 12 MRT Core Resources.resw languages are compiled inside ForgeCue.pri
+    $makePri = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter "makepri.exe" -Recurse -ErrorAction SilentlyContinue |
+      Where-Object { $_.FullName -match '\\(arm64|x64)\\makepri\.exe$' } |
+      Sort-Object FullName -Descending |
+      Select-Object -First 1
+    if ($makePri) {
+      $priDump = Join-Path ([System.IO.Path]::GetTempPath()) "forgecue-pri-dump-{{rid}}.xml"
+      try {
+        & $makePri.FullName dump /if (Join-Path $outDir "ForgeCue.pri") /of $priDump /dt basic /o | Out-Null
+        $dumpXml = Get-Content -Raw -Encoding utf8 $priDump
+        foreach ($langTag in @("EN-US", "ZH-HANS", "ZH-HANT", "JA-JP", "KO-KR", "DE-DE", "FR-FR", "ES-ES", "PT-BR", "RU-RU", "IT-IT", "PL-PL")) {
+          if ($dumpXml -notmatch [regex]::Escape("Language-$langTag")) {
+            throw "ForgeCue.pri missing compiled MRT language qualifier Language-$langTag"
+          }
+        }
+        if ($dumpXml -notmatch 'name="Settings_Title"') {
+          throw "ForgeCue.pri missing compiled Resources.resw string table (Settings_Title)"
+        }
+        Write-Host "==> Verified all 12 MRT Core languages inside $outDir/ForgeCue.pri"
+      } finally {
+        Remove-Item -Force -ErrorAction SilentlyContinue $priDump
+      }
     }
 
     $vpkDir = if ("{{vpk_out}}") { "{{vpk_out}}" } else { "dist/vpk-{{rid}}" }
@@ -150,7 +174,7 @@ windows-smoke-velopack rid setup_dir="":
     $proc = Start-Process -FilePath $setup -ArgumentList "--silent" -Wait -PassThru
     if ($proc.ExitCode -ne 0) { throw "Velopack Setup.exe --silent exited with code $($proc.ExitCode)" }
 
-    foreach ($installed in @("Update.exe", "current/ForgeCue.exe", "current/forgecue_cabi.dll", "current/sq.version")) {
+    foreach ($installed in @("Update.exe", "current/ForgeCue.exe", "current/ForgeCue.pri", "current/forgecue_cabi.dll", "current/sq.version")) {
       $p = Join-Path $installRoot $installed
       if (-not (Test-Path $p)) { throw "Installed Velopack layout missing expected file: $p" }
     }
