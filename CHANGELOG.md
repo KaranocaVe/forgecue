@@ -25,7 +25,7 @@ Multi-channel release, deployment, and built-in auto-updater overhaul across **m
     - Direct **`.deb`** (`scripts/package-deb.sh`) and **`.rpm`** (`scripts/package-rpm.sh`, `packaging/rpm/*.spec`) builders for `forgecue-cli`, `forgecue-gnome`, and `forgecue-kde`.
     - **Nix Flake** (`flake.nix`) building `forgecue-cli`, `forgecue-cabi`, `forgecue-gnome`, and `forgecue-kde` with overlay and devShells.
     - **Arch AUR** generator (`scripts/generate-aur.sh`) for `forgecue-{cli,gnome,kde}-bin` (`PKGBUILD` + `.SRCINFO`).
-    - **Flathub** manifests (`io.github.karanocave.ForgeCueGnome.yml`, `io.github.karanocave.ForgeCueKde.yml`) and offline Cargo source generator (`scripts/generate-flatpak-sources.sh`).
+    - **Flathub** manifests (`io.github.karanocave.ForgeCue.Gnome.yml`, `io.github.karanocave.ForgeCue.Kde.yml`) and offline Cargo source generator (`scripts/generate-flatpak-sources.sh`).
     - **Velopack AppImages** (`scripts/package-appimage-{gnome,kde}.sh`) and portable **`.tar.gz`** archives.
 - **End-to-End Packaging CI & GitHub Pages Distribution Hub (`.github/workflows/ci-packaging.yml`, `release.yml`, `scripts/build-pages-site.sh`)**:
   - Added `ci-packaging.yml` verifying Nix flake builds, real `apt-get install` on Debian 13 (Sequoia `sqv`), real `dnf install` on Fedora 44, Velopack AppImage assembly & extraction, Arch `makepkg` + `namcap` + `.SRCINFO` parity, and Flathub `flatpak-builder-lint` on every PR.

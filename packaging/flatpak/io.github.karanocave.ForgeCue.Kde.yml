@@ -1,4 +1,4 @@
-id: io.github.karanocave.ForgeCueKde
+id: io.github.karanocave.ForgeCue.Kde
 runtime: org.kde.Platform
 runtime-version: '6.10'
 sdk: org.kde.Sdk
@@ -71,37 +71,37 @@ modules:
       - -DBUILD_TESTING=OFF
     post-install:
       - |
-        sed -e 's/^Icon=org\.forgecue\.kde$/Icon=io.github.karanocave.ForgeCueKde/' \
+        sed -e 's/^Icon=org\.forgecue\.kde$/Icon=io.github.karanocave.ForgeCue.Kde/' \
           /app/share/applications/org.forgecue.kde.desktop \
-          > /app/share/applications/io.github.karanocave.ForgeCueKde.desktop
-        if ! grep -q '^StartupWMClass=' /app/share/applications/io.github.karanocave.ForgeCueKde.desktop; then
-          printf 'StartupWMClass=org.forgecue.kde\n' >> /app/share/applications/io.github.karanocave.ForgeCueKde.desktop
+          > /app/share/applications/io.github.karanocave.ForgeCue.Kde.desktop
+        if ! grep -q '^StartupWMClass=' /app/share/applications/io.github.karanocave.ForgeCue.Kde.desktop; then
+          printf 'StartupWMClass=org.forgecue.kde\n' >> /app/share/applications/io.github.karanocave.ForgeCue.Kde.desktop
         fi
         rm -f /app/share/applications/org.forgecue.kde.desktop
       - |
-        sed -e 's|<id>org\.forgecue\.kde</id>|<id>io.github.karanocave.ForgeCueKde</id>|' \
-            -e 's|<launchable type="desktop-id">org\.forgecue\.kde\.desktop</launchable>|<launchable type="desktop-id">io.github.karanocave.ForgeCueKde.desktop</launchable>|' \
+        sed -e 's|<id>org\.forgecue\.kde</id>|<id>io.github.karanocave.ForgeCue.Kde</id>|' \
+            -e 's|<launchable type="desktop-id">org\.forgecue\.kde\.desktop</launchable>|<launchable type="desktop-id">io.github.karanocave.ForgeCue.Kde.desktop</launchable>|' \
           /app/share/metainfo/org.forgecue.kde.metainfo.xml \
-          > /app/share/metainfo/io.github.karanocave.ForgeCueKde.metainfo.xml
+          > /app/share/metainfo/io.github.karanocave.ForgeCue.Kde.metainfo.xml
         rm -f /app/share/metainfo/org.forgecue.kde.metainfo.xml
-      - mv /app/share/icons/hicolor/scalable/apps/org.forgecue.kde.svg /app/share/icons/hicolor/scalable/apps/io.github.karanocave.ForgeCueKde.svg
+      - mv /app/share/icons/hicolor/scalable/apps/org.forgecue.kde.svg /app/share/icons/hicolor/scalable/apps/io.github.karanocave.ForgeCue.Kde.svg
       - |
         if [ -f /app/share/knotifications6/forgecue.notifyrc ]; then
           sed -i \
-            -e 's/^IconName=org\.forgecue\.kde$/IconName=io.github.karanocave.ForgeCueKde/' \
-            -e 's/^DesktopEntry=org\.forgecue\.kde$/DesktopEntry=io.github.karanocave.ForgeCueKde/' \
+            -e 's/^IconName=org\.forgecue\.kde$/IconName=io.github.karanocave.ForgeCue.Kde/' \
+            -e 's/^DesktopEntry=org\.forgecue\.kde$/DesktopEntry=io.github.karanocave.ForgeCue.Kde/' \
             /app/share/knotifications6/forgecue.notifyrc
         fi
       - |
         for root in . .. ../..; do
           if [ -f "$root/LICENSE" ]; then
-            install -Dm644 "$root/LICENSE" /app/share/licenses/io.github.karanocave.ForgeCueKde/LICENSE
-            install -Dm644 "$root/THIRD_PARTY_NOTICES.md" /app/share/licenses/io.github.karanocave.ForgeCueKde/THIRD_PARTY_NOTICES.md
+            install -Dm644 "$root/LICENSE" /app/share/licenses/io.github.karanocave.ForgeCue.Kde/LICENSE
+            install -Dm644 "$root/THIRD_PARTY_NOTICES.md" /app/share/licenses/io.github.karanocave.ForgeCue.Kde/THIRD_PARTY_NOTICES.md
             break
           fi
         done
-      - desktop-file-validate /app/share/applications/io.github.karanocave.ForgeCueKde.desktop
-      - appstreamcli validate --no-net /app/share/metainfo/io.github.karanocave.ForgeCueKde.metainfo.xml
+      - desktop-file-validate /app/share/applications/io.github.karanocave.ForgeCue.Kde.desktop
+      - appstreamcli validate --no-net /app/share/metainfo/io.github.karanocave.ForgeCue.Kde.metainfo.xml
     sources:
       - type: dir
         path: ../..

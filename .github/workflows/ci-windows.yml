@@ -2,7 +2,7 @@ name: "CI: Windows 11 WinUI 3, Velopack & Package Managers"
 
 on:
   push:
-    branches: ["main", "feat/**"]
+    branches: ["main"]
   pull_request:
   workflow_dispatch:
 
@@ -60,7 +60,7 @@ jobs:
         shell: pwsh
         run: |
           dotnet tool install -g vpk --version ${{ env.VELOPACK_VERSION }}
-          vpk --version
+          vpk --help | Select-Object -First 5
 
       - name: Build forgecue_cabi.dll (${{ matrix.rust_target }})
         shell: pwsh

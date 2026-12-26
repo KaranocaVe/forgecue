@@ -177,7 +177,7 @@ just generate-aur 0.6.0 release-artifacts/SHA256SUMS.txt dist/aur
 
 # Generate offline Cargo source JSON manifests for Flatpak manifests
 just generate-flatpak-sources
-# Build & lint with flatpak-builder against packaging/flatpak/io.github.karanocave.ForgeCue{Gnome,Kde}.yml
+# Build & lint with flatpak-builder against packaging/flatpak/io.github.karanocave.ForgeCue.{Gnome,Kde}.yml
 ```
 See [packaging/aur/README.md](../packaging/aur/README.md) and [packaging/flatpak/README.md](../packaging/flatpak/README.md).
 

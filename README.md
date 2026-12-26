@@ -172,7 +172,7 @@ The official APT and RPM repositories are signed with ForgeCue's Ed25519 GPG key
   *(Also exports `overlays.default` and `devShells.{default,gnome,kde}`.)*
 - **Homebrew (Linux CLI, `x86_64` / `arm64`):** `brew tap karanocave/forgecue && brew install forgecue-cli`.
 - **Arch Linux (AUR):** `scripts/generate-aur.sh` generates `PKGBUILD` + `.SRCINFO` for `forgecue-cli-bin`, `forgecue-gnome-bin`, and `forgecue-kde-bin` (built and linted in Arch CI). Automated publishing to `aur.archlinux.org` requires maintainer `AUR_SSH_PRIVATE_KEY`; packages can also be built locally with `makepkg`.
-- **Flatpak / Flathub:** Flathub-ready manifests (`packaging/flatpak/io.github.karanocave.ForgeCueGnome.yml`, `io.github.karanocave.ForgeCueKde.yml`) and offline Cargo source generation (`scripts/generate-flatpak-sources.sh`) are in-tree for local `flatpak-builder` builds; Flathub listing is pending maintainer PR submission and `.well-known/org.flathub.VerifiedApps.txt` verification.
+- **Flatpak / Flathub:** Flathub-ready manifests (`packaging/flatpak/io.github.karanocave.ForgeCue.Gnome.yml`, `io.github.karanocave.ForgeCue.Kde.yml`) and offline Cargo source generation (`scripts/generate-flatpak-sources.sh`) are in-tree for local `flatpak-builder` builds; Flathub listing is pending maintainer PR submission and `.well-known/org.flathub.VerifiedApps.txt` verification.
 - **Direct packages & portable archives:** Individual `.deb` / `.rpm` packages and portable `.tar.gz` archives (`forgecue-v<ver>-<triple>.tar.gz`, `forgecue-gnome-<ver>-linux-x86_64.tar.gz`, `forgecue-kde-<ver>-linux-x86_64.tar.gz`) are attached to every GitHub Release.
 
 ## Quick Start (Build from Source)

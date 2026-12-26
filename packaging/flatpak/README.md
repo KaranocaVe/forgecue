@@ -4,8 +4,8 @@ ForgeCue ships two Flathub-ready Flatpak manifests with GitHub Pages domain-veri
 
 | Manifest | Flatpak App-ID | Runtime & SDK | Rust Extension |
 | --- | --- | --- | --- |
-| `io.github.karanocave.ForgeCueGnome.yml` | `io.github.karanocave.ForgeCueGnome` | `org.gnome.Platform//49` / `org.gnome.Sdk//49` | `org.freedesktop.Sdk.Extension.rust-stable//25.08` |
-| `io.github.karanocave.ForgeCueKde.yml` | `io.github.karanocave.ForgeCueKde` | `org.kde.Platform//6.10` / `org.kde.Sdk//6.10` | `org.freedesktop.Sdk.Extension.rust-stable//25.08` |
+| `io.github.karanocave.ForgeCue.Gnome.yml` | `io.github.karanocave.ForgeCue.Gnome` | `org.gnome.Platform//51` / `org.gnome.Sdk//51` | `org.freedesktop.Sdk.Extension.rust-stable//25.08` |
+| `io.github.karanocave.ForgeCue.Kde.yml` | `io.github.karanocave.ForgeCue.Kde` | `org.kde.Platform//6.10` / `org.kde.Sdk//6.10` | `org.freedesktop.Sdk.Extension.rust-stable//25.08` |
 
 ## 1. Generate Offline Cargo Sources
 
@@ -25,7 +25,7 @@ Install the required runtimes and SDKs first:
 
 ```bash
 flatpak install -y flathub \
-  org.gnome.Platform//49 org.gnome.Sdk//49 \
+  org.gnome.Platform//51 org.gnome.Sdk//51 \
   org.kde.Platform//6.10 org.kde.Sdk//6.10 \
   org.freedesktop.Sdk.Extension.rust-stable//25.08 \
   org.flatpak.Builder
@@ -35,7 +35,7 @@ Build and lint GNOME:
 
 ```bash
 flatpak-builder --force-clean --repo=flatpak-repo build-flatpak-gnome \
-  packaging/flatpak/io.github.karanocave.ForgeCueGnome.yml
+  packaging/flatpak/io.github.karanocave.ForgeCue.Gnome.yml
 flatpak run --command=flatpak-builder-lint org.flatpak.Builder builddir build-flatpak-gnome
 flatpak run --command=flatpak-builder-lint org.flatpak.Builder repo flatpak-repo
 ```
@@ -44,7 +44,7 @@ Build and lint KDE:
 
 ```bash
 flatpak-builder --force-clean --repo=flatpak-repo build-flatpak-kde \
-  packaging/flatpak/io.github.karanocave.ForgeCueKde.yml
+  packaging/flatpak/io.github.karanocave.ForgeCue.Kde.yml
 flatpak run --command=flatpak-builder-lint org.flatpak.Builder builddir build-flatpak-kde
 flatpak run --command=flatpak-builder-lint org.flatpak.Builder repo flatpak-repo
 ```

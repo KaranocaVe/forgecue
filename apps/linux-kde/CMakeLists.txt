@@ -205,6 +205,12 @@ target_compile_definitions(forgecue_kde_core
 )
 
 if(FORGECUE_VELOPACK_ENABLED)
+    # Velopack.hpp throws std::runtime_error on FFI failures; KDECompilerSettings disables
+    # exceptions by default, so re-enable them for targets consuming Velopack.hpp.
+    target_compile_options(forgecue_kde_core
+        PUBLIC
+            -fexceptions
+    )
     target_include_directories(forgecue_kde_core
         SYSTEM PUBLIC
             "${VELOPACK_LIBC_INCLUDE_DIR}"

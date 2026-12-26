@@ -147,7 +147,7 @@ brew install forgecue-cli      # 独立 CLI 与 Shell 补全（支持 macOS 与 
   *（同时提供 `overlays.default` 与 `devShells.{default,gnome,kde}`。）*
 - **Homebrew（Linux CLI，`x86_64` / `arm64`）**：`brew tap karanocave/forgecue && brew install forgecue-cli`。
 - **Arch Linux（AUR）**：`scripts/generate-aur.sh` 可生成 `forgecue-cli-bin`、`forgecue-gnome-bin`、`forgecue-kde-bin` 的 `PKGBUILD` 与 `.SRCINFO`（已在 Arch CI 中构建与检查）。自动推送至 `aur.archlinux.org` 需配置维护者凭据 `AUR_SSH_PRIVATE_KEY`，亦可本地 `makepkg` 构建安装。
-- **Flatpak / Flathub**：仓库内置 Flathub 清单（`packaging/flatpak/io.github.karanocave.ForgeCueGnome.yml`、`io.github.karanocave.ForgeCueKde.yml`）与离线 Cargo 源生成脚本（`scripts/generate-flatpak-sources.sh`），支持本地 `flatpak-builder` 构建；上架 Flathub 尚待维护者提交 PR 及配置 `.well-known/org.flathub.VerifiedApps.txt` 域名验证令牌。
+- **Flatpak / Flathub**：仓库内置 Flathub 清单（`packaging/flatpak/io.github.karanocave.ForgeCue.Gnome.yml`、`io.github.karanocave.ForgeCue.Kde.yml`）与离线 Cargo 源生成脚本（`scripts/generate-flatpak-sources.sh`），支持本地 `flatpak-builder` 构建；上架 Flathub 尚待维护者提交 PR 及配置 `.well-known/org.flathub.VerifiedApps.txt` 域名验证令牌。
 - **直接下载单包与便携归档**：每个 GitHub Release 均附带独立 `.deb` / `.rpm` 包及便携 `.tar.gz`（`forgecue-v<ver>-<triple>.tar.gz`、`forgecue-gnome-<ver>-linux-x86_64.tar.gz`、`forgecue-kde-<ver>-linux-x86_64.tar.gz`）。
 
 ## 快速开始（从源码构建）

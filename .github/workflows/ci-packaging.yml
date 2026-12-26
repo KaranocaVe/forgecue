@@ -2,7 +2,7 @@ name: "CI: Linux Packaging & Repositories"
 
 on:
   push:
-    branches: ["main", "feat/**"]
+    branches: ["main"]
   pull_request:
   workflow_dispatch:
 
@@ -57,7 +57,7 @@ jobs:
             libgtk-4-dev libadwaita-1-dev adwaita-icon-theme gsettings-desktop-schemas hicolor-icon-theme \
             qt6-base-dev qt6-declarative-dev qt6-tools-dev qt6-svg-dev \
             extra-cmake-modules \
-            libkf6kirigami-dev libkf6kirigamiaddons-dev \
+            libkirigami-dev kirigami-addons-dev \
             libkf6statusnotifieritem-dev libkf6notifications-dev \
             libkf6windowsystem-dev libkf6iconthemes-dev libkf6colorscheme-dev \
             libkf6i18n-dev libkf6coreaddons-dev libkf6config-dev \
@@ -225,7 +225,7 @@ jobs:
             libgtk-4-dev libadwaita-1-dev adwaita-icon-theme gsettings-desktop-schemas hicolor-icon-theme \
             qt6-base-dev qt6-declarative-dev qt6-tools-dev qt6-svg-dev \
             extra-cmake-modules \
-            libkf6kirigami-dev libkf6kirigamiaddons-dev \
+            libkirigami-dev kirigami-addons-dev \
             libkf6statusnotifieritem-dev libkf6notifications-dev \
             libkf6windowsystem-dev libkf6iconthemes-dev libkf6colorscheme-dev \
             libkf6i18n-dev libkf6coreaddons-dev libkf6config-dev \
@@ -374,11 +374,11 @@ jobs:
           python3 -c '
           import yaml
           for p in [
-              "packaging/flatpak/io.github.karanocave.ForgeCueGnome.yml",
-              "packaging/flatpak/io.github.karanocave.ForgeCueKde.yml",
+              "packaging/flatpak/io.github.karanocave.ForgeCue.Gnome.yml",
+              "packaging/flatpak/io.github.karanocave.ForgeCue.Kde.yml",
           ]:
               doc = yaml.safe_load(open(p))
-              assert doc["id"].startswith("io.github.karanocave.ForgeCue")
+              assert doc["id"].startswith("io.github.karanocave.ForgeCue.")
               assert doc["modules"]
               print("YAML OK:", p, doc["id"], doc["runtime"], doc["runtime-version"])
           '
@@ -392,9 +392,9 @@ jobs:
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user -y flathub org.flatpak.Builder
           flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest \
-            packaging/flatpak/io.github.karanocave.ForgeCueGnome.yml
+            packaging/flatpak/io.github.karanocave.ForgeCue.Gnome.yml
           flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest \
-            packaging/flatpak/io.github.karanocave.ForgeCueKde.yml
+            packaging/flatpak/io.github.karanocave.ForgeCue.Kde.yml
           flatpak run --command=flatpak-builder-lint org.flatpak.Builder appstream \
             apps/linux-gnome/data/io.forgecue.Gnome.metainfo.xml
           flatpak run --command=flatpak-builder-lint org.flatpak.Builder appstream \

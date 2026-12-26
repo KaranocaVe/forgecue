@@ -83,6 +83,8 @@
             ];
 
             dontUseCmakeConfigure = true;
+            preBuild = "unset AWS_LC_SYS_USE_SYSTEM";
+            preCheck = "unset AWS_LC_SYS_USE_SYSTEM";
 
             postInstall =
               lib.optionalString (stdenv.buildPlatform.canExecute stdenv.hostPlatform) ''
@@ -123,6 +125,8 @@
             ];
 
             dontUseCmakeConfigure = true;
+            preBuild = "unset AWS_LC_SYS_USE_SYSTEM";
+            preCheck = "unset AWS_LC_SYS_USE_SYSTEM";
 
             postInstall = ''
               if [ ! -f "$out/lib/libforgecue_cabi.so" ]; then
@@ -150,6 +154,8 @@
             cargoLock.lockFile = ./apps/linux-gnome/Cargo.lock;
 
             dontUseCmakeConfigure = true;
+            preBuild = "unset AWS_LC_SYS_USE_SYSTEM";
+            preCheck = "unset AWS_LC_SYS_USE_SYSTEM";
 
             nativeBuildInputs = [
               pkgs.cmake
