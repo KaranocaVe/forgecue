@@ -1,14 +1,17 @@
 //! Editorial notification detail reader pane (`adw::NavigationPage` + `adw::ToolbarView`).
 //!
-//! GNOME 48 editorial design:
+//! GNOME 48 Circle Award standard (Newsflash / Manuals / Geary / GNOME HIG 48):
 //! - Serene `adw::HeaderBar` with at most 3 flat monochrome icon buttons (`Mark Read`,
-//!   `Done`/`Dismiss`, `⋮` overflow — zero `.suggested-action`, zero raised gray boxes).
-//! - Open editorial header directly on `--window-bg-color` (no box-in-box `.card` wrapper):
-//!   bespoke provider kicker, `.title-2`, `adw::Avatar` (28px), concise single-line context,
-//!   and capability-driven inline `adw::ButtonContent` action strip (`Open in Browser`,
-//!   conditional Sentry `Resolve`, conditional Gotify destructive `Delete Message…`, `Copy Link`).
-//! - Crisp excerpt `.card`, CI checks progress bar, `adw::Avatar` reviewer rows, colored label
-//!   chips, `.property` + `subtitle-selectable` Metadata rows, and inline reactions.
+//!   `Done`/`Dismiss`, `⋮` overflow).
+//! - Open editorial hero directly on `--window-bg-color`: typographic kicker (`● Open` /
+//!   `● Urgent` + muted `· Stack 2/3`, zero pill capsules), `.title-2`, `adw::Avatar(28px)`,
+//!   open selectable prose excerpt (ZERO `.card` box wrapper!), and HIG-compliant text-only
+//!   `.pill` primary CTAs paired with a matching-height icon-only `.circular` `Copy Link` button.
+//! - Native `adw::PreferencesGroup` with `set_header_suffix` for `CI Checks` (`8/8`, compact
+//!   72px × 4px progress bar) and `Reviews` (`✓ Approved`, eliminating the redundant `Review
+//!   Decision` row; plain semantic reviewer status text).
+//! - Unboxed `Labels` and `Reactions` flowing natively on `--window-bg-color` via Libadwaita 1.7
+//!   `adw::WrapBox`, keeping `Metadata` (`Milestone`, `Sub-Issues`) cleanly visible above the fold.
 
 use std::rc::Rc;
 
@@ -25,8 +28,8 @@ use crate::i18n::{self, tr};
 use crate::icons;
 use crate::state::AppController;
 use crate::views::{
-    clean_container_label, confirm_destructive_delete, make_colored_label_chip, make_tag,
-    state_tag_class,
+    clean_container_label, confirm_destructive_delete, make_colored_label_chip,
+    make_status_indicator, state_semantic_classes,
 };
 
 /// Detail reader page handle returned to the main window shell.
@@ -63,15 +66,15 @@ impl DetailView {
             .build();
         stack.add_named(&empty_status, Some("empty"));
 
-        let content_vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 20);
-        content_vbox.set_margin_top(24);
-        content_vbox.set_margin_bottom(36);
+        let content_vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 15);
+        content_vbox.set_margin_top(16);
+        content_vbox.set_margin_bottom(32);
         content_vbox.set_margin_start(24);
         content_vbox.set_margin_end(24);
 
         let clamp = adw::Clamp::builder()
-            .maximum_size(680)
-            .tightening_threshold(500)
+            .maximum_size(640)
+            .tightening_threshold(480)
             .child(&content_vbox)
             .build();
 
@@ -115,7 +118,10 @@ impl DetailView {
 
                 let caps = ctrl.capabilities_for(&notif.account_id);
                 let title_short = notif.subject.identifier(&notif.forge).map_or_else(
-                    || notif.repository.name.clone(),
+                    || {
+                        clean_container_label(&notif.repository.name, Some(notif.repository.kind))
+                            .to_string()
+                    },
                     |id| format!("{} {id}", notif.repository.name),
                 );
                 hdr_title.set_title(&title_short);
@@ -125,55 +131,40 @@ impl DetailView {
                 // ---- Max 3 calm flat monochrome HeaderBar icons ----
                 populate_header_actions(&act_box, &notif, &caps, ctrl.clone());
 
-                // ---- 1. Open Editorial Header (directly on --window-bg-color, zero card wrapper) ----
-                vbox.append(&build_editorial_header(&notif, &caps, ctrl.clone()));
+                // ---- 1. Open Editorial Hero (unboxed prose + HIG .pill/.circular actions) ----
+                vbox.append(&build_editorial_hero(&notif, &caps, ctrl.clone()));
 
-                // ---- 2. Excerpt Surface (.card) ----
-                if let Some(excerpt) = notif
-                    .subject
-                    .excerpt
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                {
-                    vbox.append(&build_excerpt_card(excerpt));
+                // ---- 2. CI Checks (Native adw::PreferencesGroup + header_suffix) ----
+                if let Some(checks) = notif.subject.checks {
+                    vbox.append(&build_checks_group(checks));
                 }
 
-                // ---- 3. CI Checks (.boxed-list) ----
-                if let Some(checks) = notif.subject.checks {
-                    vbox.append(&build_section_group(
-                        tr("CI Checks", "CI 检查"),
-                        vec![build_checks_row(checks)],
+                // ---- 3. Reviews (Native adw::PreferencesGroup + decision in header_suffix) ----
+                if notif.subject.review_decision.is_some() || !notif.subject.reviewers.is_empty() {
+                    vbox.append(&build_reviews_group(
+                        notif.subject.review_decision,
+                        &notif.subject.reviewers,
                     ));
                 }
 
-                // ---- 4. Reviews (.boxed-list with AdwAvatar circles) ----
-                if notif.subject.review_decision.is_some() || !notif.subject.reviewers.is_empty() {
-                    let mut rows = Vec::new();
-                    if let Some(decision) = notif.subject.review_decision {
-                        rows.push(build_review_decision_row(decision));
-                    }
-                    for reviewer in &notif.subject.reviewers {
-                        rows.push(build_reviewer_row(reviewer));
-                    }
-                    vbox.append(&build_section_group(tr("Reviews", "代码评审"), rows));
-                }
-
-                // ---- 5. Labels ----
+                // ---- 4. Labels (Unboxed AdwWrapBox directly on --window-bg-color) ----
                 if !notif.subject.labels.is_empty() {
                     vbox.append(&build_labels_section(&notif.subject.labels));
                 }
 
-                // ---- 6. Metadata (.boxed-list with .property + subtitle-selectable rows) ----
+                // ---- 5. Metadata (Native adw::PreferencesGroup — visible above the fold) ----
                 let details_rows = build_extra_detail_rows(&notif);
                 if !details_rows.is_empty() {
-                    vbox.append(&build_section_group(
-                        tr("Metadata", "详细属性"),
-                        details_rows,
-                    ));
+                    let meta_group = adw::PreferencesGroup::builder()
+                        .title(tr("Metadata", "详细属性"))
+                        .build();
+                    for row in details_rows {
+                        meta_group.add(&row);
+                    }
+                    vbox.append(&meta_group);
                 }
 
-                // ---- 7. Reactions ----
+                // ---- 6. Reactions (Unboxed AdwWrapBox directly on --window-bg-color) ----
                 if !notif.subject.reaction_groups.is_empty() {
                     vbox.append(&build_reactions_section(&notif.subject.reaction_groups));
                 }
@@ -212,8 +203,7 @@ fn populate_header_actions(
     }
 
     // 2. Non-destructive Done / Dismiss (flat icon-only; destructive Gotify delete lives
-    // explicitly as a labeled red CTA in the editorial strip & overflow menu so it can never be
-    // triggered accidentally from a monochrome toolbar icon).
+    // explicitly as a labeled red `.pill.destructive-action` in the editorial strip & overflow menu).
     if matches!(
         caps.done_semantics,
         DoneSemantics::ArchiveInbox | DoneSemantics::LocalDismiss
@@ -332,18 +322,18 @@ fn populate_header_actions(
     act_box.append(&overflow_btn);
 }
 
-/// Open editorial header rendered directly on `--window-bg-color` (zero card wrapper).
-fn build_editorial_header(
+/// Open editorial hero rendered directly on `--window-bg-color` (zero `.card` wrapper).
+fn build_editorial_hero(
     notif: &Notification,
     caps: &ForgeCapabilities,
     controller: AppController,
 ) -> gtk4::Box {
-    let header = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    header.add_css_class("fc-detail-header");
+    let hero = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    hero.add_css_class("fc-detail-header");
 
     let urgency = notif.effective_urgency();
 
-    // 1. Kicker row: bespoke provider icon + repository + · identifier + concise state chip
+    // 1. Typographic kicker line (zero pill boxes!)
     let kicker = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     kicker.set_valign(gtk4::Align::Center);
 
@@ -379,55 +369,74 @@ fn build_editorial_header(
     spacer.set_hexpand(true);
     kicker.append(&spacer);
 
-    // At most one primary state/urgency tag + optional compact Stacked PR indicator
+    // Semantic status dot + plain text (`● Open` / `● Urgent`), zero pill box
+    let mut has_status = false;
     if urgency == Urgency::Urgent {
-        kicker.append(&make_tag(
+        kicker.append(&make_status_indicator(
             i18n::urgency_label(Urgency::Urgent),
-            Some("fc-tag-error"),
+            "fc-status-dot-error",
+            "fc-icon-error",
         ));
+        has_status = true;
     } else if let Some(state) = notif.subject.state {
-        kicker.append(&make_tag(
+        let (dot_cls, txt_cls) = state_semantic_classes(state);
+        kicker.append(&make_status_indicator(
             i18n::subject_state_label(state),
-            state_tag_class(state),
+            dot_cls,
+            txt_cls,
         ));
+        has_status = true;
     } else if urgency == Urgency::High {
-        kicker.append(&make_tag(
+        kicker.append(&make_status_indicator(
             i18n::urgency_label(Urgency::High),
-            Some("fc-tag-warning"),
+            "fc-status-dot-warning",
+            "fc-icon-warning",
         ));
+        has_status = true;
     }
 
+    // Optional muted Stack indicator (`· [stack-icon] Stack 2/3`), zero pill box
     if notif.subject.is_stacked {
-        let stack_chip = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
-        stack_chip.add_css_class("fc-tag");
-        stack_chip.add_css_class("fc-tag-accent");
-        stack_chip.set_valign(gtk4::Align::Center);
+        if has_status {
+            let dot_sep = gtk4::Label::new(Some("·"));
+            dot_sep.add_css_class("caption");
+            dot_sep.add_css_class("dimmed");
+            kicker.append(&dot_sep);
+        }
+        let stack_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+        stack_box.set_valign(gtk4::Align::Center);
         let s_icon = gtk4::Image::from_icon_name("fc-stack-symbolic");
         s_icon.set_pixel_size(12);
-        stack_chip.append(&s_icon);
-        let text = match (notif.subject.stack_position, notif.subject.stack_depth) {
-            (Some(pos), Some(depth)) => format!("{} {pos}/{depth}", tr("Stacked", "堆叠")),
-            _ => tr("Stacked", "堆叠").to_string(),
+        s_icon.add_css_class("dimmed");
+        stack_box.append(&s_icon);
+
+        let stack_text = match (notif.subject.stack_position, notif.subject.stack_depth) {
+            (Some(pos), Some(depth)) => format!("{} {pos}/{depth}", tr("Stack", "堆叠")),
+            _ => tr("Stack", "堆叠").to_string(),
         };
-        stack_chip.append(&gtk4::Label::new(Some(&text)));
-        kicker.append(&stack_chip);
+        let s_lbl = gtk4::Label::new(Some(&stack_text));
+        s_lbl.add_css_class("caption");
+        s_lbl.add_css_class("numeric");
+        s_lbl.add_css_class("dimmed");
+        stack_box.append(&s_lbl);
+        kicker.append(&stack_box);
     }
 
-    header.append(&kicker);
+    hero.append(&kicker);
 
     // 2. Editorial title (.title-2)
     let title_lbl = gtk4::Label::new(Some(&notif.subject.title));
     title_lbl.add_css_class("title-2");
     title_lbl.set_xalign(0.0);
-    title_lbl.set_margin_top(8);
+    title_lbl.set_margin_top(6);
     title_lbl.set_wrap(true);
     title_lbl.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
     title_lbl.set_selectable(true);
-    header.append(&title_lbl);
+    hero.append(&title_lbl);
 
     // 3. Author AdwAvatar (28px) + single editorial metadata line
     let author_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
-    author_row.set_margin_top(12);
+    author_row.set_margin_top(10);
     author_row.set_valign(gtk4::Align::Center);
 
     let (avatar, author_primary, is_bot) = if let Some(actor) = notif.effective_actor() {
@@ -472,7 +481,11 @@ fn build_editorial_header(
     name_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     name_line.append(&name_lbl);
     if is_bot {
-        name_line.append(&make_tag("Bot", None));
+        let bot_lbl = gtk4::Label::new(Some(tr("Bot", "机器人")));
+        bot_lbl.add_css_class("caption");
+        bot_lbl.add_css_class("dimmed");
+        bot_lbl.set_valign(gtk4::Align::Center);
+        name_line.append(&bot_lbl);
     }
     meta_col.append(&name_line);
 
@@ -499,18 +512,37 @@ fn build_editorial_header(
     meta_col.append(&context_lbl);
 
     author_row.append(&meta_col);
-    header.append(&author_row);
+    hero.append(&author_row);
 
-    // 4. Capability-driven inline AdwButtonContent action strip
+    // 4. Open Editorial Prose Excerpt directly on `--window-bg-color` (ZERO `.card` box wrapper!)
+    if let Some(excerpt) = notif
+        .subject
+        .excerpt
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let prose = gtk4::Label::new(Some(excerpt));
+        prose.add_css_class("body");
+        prose.add_css_class("fc-editorial-body");
+        prose.set_xalign(0.0);
+        prose.set_margin_top(12);
+        prose.set_wrap(true);
+        prose.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
+        prose.set_selectable(true);
+        hero.append(&prose);
+    }
+
+    // 5. HIG-compliant Primary Action Row: text-only `.pill` buttons + matching-height `.circular` icon button
     let action_strip = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-    action_strip.set_margin_top(16);
+    action_strip.set_margin_top(12);
     action_strip.set_valign(gtk4::Align::Center);
 
-    let open_content = adw::ButtonContent::builder()
-        .icon_name("fc-external-symbolic")
+    let open_btn = gtk4::Button::builder()
         .label(tr("Open in Browser", "在浏览器中打开"))
         .build();
-    let open_btn = gtk4::Button::builder().child(&open_content).build();
+    open_btn.add_css_class("pill");
+    open_btn.add_css_class("fc-detail-pill");
     {
         let ctrl = controller.clone();
         let aid = notif.account_id.clone();
@@ -522,17 +554,15 @@ fn build_editorial_header(
     action_strip.append(&open_btn);
 
     if caps.remote_resolve {
-        let resolve_content = adw::ButtonContent::builder()
-            .icon_name("fc-resolve-symbolic")
-            .label(tr("Resolve", "解决"))
-            .build();
         let resolve_btn = gtk4::Button::builder()
-            .child(&resolve_content)
+            .label(tr("Resolve", "解决"))
             .tooltip_text(tr(
                 "Resolve issue on remote server",
                 "在远端服务器中标记此问题为已解决",
             ))
             .build();
+        resolve_btn.add_css_class("pill");
+        resolve_btn.add_css_class("fc-detail-pill");
         let ctrl = controller.clone();
         let aid = notif.account_id.clone();
         let nid = notif.id.clone();
@@ -543,18 +573,16 @@ fn build_editorial_header(
     }
 
     if caps.done_semantics == DoneSemantics::DeleteRemote {
-        let del_content = adw::ButtonContent::builder()
-            .icon_name("fc-trash-symbolic")
-            .label(tr("Delete Message…", "删除消息…"))
-            .build();
         let del_btn = gtk4::Button::builder()
-            .child(&del_content)
+            .label(tr("Delete Message…", "删除消息…"))
             .tooltip_text(tr(
                 "Permanently delete message on Gotify server",
                 "从 Gotify 服务器永久删除此消息",
             ))
             .build();
+        del_btn.add_css_class("pill");
         del_btn.add_css_class("destructive-action");
+        del_btn.add_css_class("fc-detail-pill");
         let ctrl = controller.clone();
         let aid = notif.account_id.clone();
         let nid = notif.id.clone();
@@ -565,12 +593,13 @@ fn build_editorial_header(
         action_strip.append(&del_btn);
     }
 
-    let copy_content = adw::ButtonContent::builder()
+    let copy_btn = gtk4::Button::builder()
         .icon_name("fc-copy-symbolic")
-        .label(tr("Copy Link", "复制链接"))
+        .tooltip_text(tr("Copy Link", "复制链接"))
+        .valign(gtk4::Align::Center)
         .build();
-    let copy_btn = gtk4::Button::builder().child(&copy_content).build();
-    copy_btn.add_css_class("flat");
+    copy_btn.add_css_class("circular");
+    copy_btn.add_css_class("fc-detail-circular");
     {
         let ctrl = controller;
         let aid = notif.account_id.clone();
@@ -581,43 +610,26 @@ fn build_editorial_header(
     }
     action_strip.append(&copy_btn);
 
-    header.append(&action_strip);
-    header
+    hero.append(&action_strip);
+    hero
 }
 
-fn build_excerpt_card(excerpt: &str) -> gtk4::Box {
-    let card = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
-    card.add_css_class("card");
-    card.add_css_class("fc-excerpt-card");
+fn build_checks_group(checks: forgecue::CheckSummary) -> adw::PreferencesGroup {
+    let group = adw::PreferencesGroup::builder()
+        .title(tr("CI Checks", "CI 检查"))
+        .build();
 
-    let lbl = gtk4::Label::new(Some(excerpt));
-    lbl.add_css_class("body");
-    lbl.set_xalign(0.0);
-    lbl.set_wrap(true);
-    lbl.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
-    lbl.set_selectable(true);
-    card.append(&lbl);
-    card
-}
-
-fn build_section_group(heading: &str, rows: Vec<adw::ActionRow>) -> gtk4::Box {
-    let section = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
-    let title = gtk4::Label::new(Some(heading));
-    title.add_css_class("heading");
-    title.set_xalign(0.0);
-    section.append(&title);
-
-    let list = gtk4::ListBox::new();
-    list.add_css_class("boxed-list");
-    list.set_selection_mode(gtk4::SelectionMode::None);
-    for row in rows {
-        list.append(&row);
+    let suffix_lbl = gtk4::Label::new(Some(&format!("{}/{}", checks.passed, checks.total)));
+    suffix_lbl.add_css_class("caption-heading");
+    suffix_lbl.add_css_class("numeric");
+    if checks.failed > 0 {
+        suffix_lbl.add_css_class("fc-icon-error");
+    } else {
+        suffix_lbl.add_css_class("dimmed");
     }
-    section.append(&list);
-    section
-}
+    suffix_lbl.set_valign(gtk4::Align::Center);
+    group.set_header_suffix(Some(&suffix_lbl));
 
-fn build_checks_row(checks: forgecue::CheckSummary) -> adw::ActionRow {
     let (icon_name, icon_cls, bar_cls) = match checks.status {
         CheckStatus::Success => (
             "fc-ci-pass-symbolic",
@@ -656,46 +668,68 @@ fn build_checks_row(checks: forgecue::CheckSummary) -> adw::ActionRow {
     icon.add_css_class(icon_cls);
     row.add_prefix(&icon);
 
-    let suffix_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-    suffix_box.set_valign(gtk4::Align::Center);
     let bar = gtk4::ProgressBar::new();
     bar.set_fraction(if checks.total > 0 {
         f64::from(checks.passed) / f64::from(checks.total)
     } else {
         0.0
     });
-    bar.set_width_request(96);
+    bar.set_width_request(72);
+    bar.set_hexpand(false);
     bar.set_valign(gtk4::Align::Center);
     bar.add_css_class("fc-ci-progress");
     bar.add_css_class(bar_cls);
+    row.add_suffix(&bar);
 
-    let frac = gtk4::Label::new(Some(&format!("{}/{}", checks.passed, checks.total)));
-    frac.add_css_class("numeric");
-    frac.add_css_class("caption");
-    frac.add_css_class("dimmed");
-    suffix_box.append(&bar);
-    suffix_box.append(&frac);
-    row.add_suffix(&suffix_box);
-
-    row
+    group.add(&row);
+    group
 }
 
-fn build_review_decision_row(decision: ReviewDecision) -> adw::ActionRow {
-    let tag_cls = match decision {
-        ReviewDecision::Approved => Some("fc-tag-success"),
-        ReviewDecision::ChangesRequested => Some("fc-tag-error"),
-        ReviewDecision::ReviewRequired => Some("fc-tag-warning"),
-        _ => None,
-    };
-    let row = adw::ActionRow::builder()
-        .title(tr("Review Decision", "评审结论"))
+fn build_reviews_group(
+    review_decision: Option<ReviewDecision>,
+    reviewers: &[forgecue::PullRequestReviewer],
+) -> adw::PreferencesGroup {
+    let group = adw::PreferencesGroup::builder()
+        .title(tr("Reviews", "代码评审"))
         .build();
-    let icon = gtk4::Image::from_icon_name("fc-review-symbolic");
-    icon.set_pixel_size(16);
-    icon.add_css_class("dimmed");
-    row.add_prefix(&icon);
-    row.add_suffix(&make_tag(i18n::review_decision_label(decision), tag_cls));
-    row
+
+    if let Some(decision) = review_decision {
+        let (icon_name, sem_cls) = match decision {
+            ReviewDecision::Approved => ("fc-check-symbolic", "fc-icon-success"),
+            ReviewDecision::ChangesRequested => ("fc-ci-fail-symbolic", "fc-icon-error"),
+            ReviewDecision::ReviewRequired => ("fc-ci-pending-symbolic", "fc-icon-warning"),
+            _ => ("fc-review-symbolic", "dimmed"),
+        };
+
+        let decision_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 5);
+        decision_box.set_valign(gtk4::Align::Center);
+
+        let icon = gtk4::Image::from_icon_name(icon_name);
+        icon.set_pixel_size(13);
+        icon.add_css_class(sem_cls);
+        decision_box.append(&icon);
+
+        let lbl = gtk4::Label::new(Some(i18n::review_decision_label(decision)));
+        lbl.add_css_class("caption-heading");
+        lbl.add_css_class(sem_cls);
+        decision_box.append(&lbl);
+
+        group.set_header_suffix(Some(&decision_box));
+    }
+
+    if reviewers.is_empty() {
+        let empty_row = adw::ActionRow::builder()
+            .title(tr("No individual reviews yet", "暂无评审人记录"))
+            .build();
+        empty_row.add_css_class("dimmed");
+        group.add(&empty_row);
+    } else {
+        for reviewer in reviewers {
+            group.add(&build_reviewer_row(reviewer));
+        }
+    }
+
+    group
 }
 
 fn build_reviewer_row(reviewer: &forgecue::PullRequestReviewer) -> adw::ActionRow {
@@ -718,43 +752,48 @@ fn build_reviewer_row(reviewer: &forgecue::PullRequestReviewer) -> adw::ActionRo
     row.add_prefix(&avatar);
 
     if let Some(state) = reviewer.state {
-        let cls = match state {
-            ReviewState::Approved => Some("fc-tag-success"),
-            ReviewState::ChangesRequested => Some("fc-tag-error"),
-            ReviewState::Pending => Some("fc-tag-warning"),
-            _ => None,
-        };
-        row.add_suffix(&make_tag(i18n::review_state_label(state), cls));
+        let status_lbl = gtk4::Label::new(Some(i18n::review_state_label(state)));
+        status_lbl.set_valign(gtk4::Align::Center);
+        match state {
+            ReviewState::Approved => {
+                status_lbl.add_css_class("caption-heading");
+                status_lbl.add_css_class("fc-icon-success");
+            }
+            ReviewState::ChangesRequested => {
+                status_lbl.add_css_class("caption-heading");
+                status_lbl.add_css_class("fc-icon-error");
+            }
+            ReviewState::Pending => {
+                status_lbl.add_css_class("caption-heading");
+                status_lbl.add_css_class("fc-icon-warning");
+            }
+            _ => {
+                status_lbl.add_css_class("caption");
+                status_lbl.add_css_class("dimmed");
+            }
+        }
+        row.add_suffix(&status_lbl);
     }
     row
 }
 
 fn build_labels_section(labels: &[forgecue::Label]) -> gtk4::Box {
-    let section = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+    let section = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
     let title = gtk4::Label::new(Some(tr("Labels", "标签")));
     title.add_css_class("heading");
     title.set_xalign(0.0);
     section.append(&title);
 
-    let card = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    card.add_css_class("card");
-
-    let flow = gtk4::FlowBox::new();
-    flow.set_selection_mode(gtk4::SelectionMode::None);
-    flow.set_column_spacing(6);
-    flow.set_row_spacing(6);
-    flow.set_margin_top(10);
-    flow.set_margin_bottom(10);
-    flow.set_margin_start(12);
-    flow.set_margin_end(12);
-    flow.set_max_children_per_line(8);
+    let wrap = adw::WrapBox::builder()
+        .child_spacing(6)
+        .line_spacing(6)
+        .build();
 
     for label in labels {
-        flow.insert(&make_colored_label_chip(&label.name, &label.color), -1);
+        wrap.append(&make_colored_label_chip(&label.name, &label.color));
     }
 
-    card.append(&flow);
-    section.append(&card);
+    section.append(&wrap);
     section
 }
 
@@ -769,18 +808,20 @@ fn build_extra_detail_rows(notif: &Notification) -> Vec<adw::ActionRow> {
             .use_markup(false)
             .build();
         row.add_css_class("property");
-        row.add_suffix(&make_tag(
-            if milestone.open {
-                tr("Open", "进行中")
-            } else {
-                tr("Closed", "已关闭")
-            },
-            if milestone.open {
-                Some("fc-tag-success")
-            } else {
-                None
-            },
-        ));
+
+        let state_lbl = gtk4::Label::new(Some(if milestone.open {
+            tr("Open", "进行中")
+        } else {
+            tr("Closed", "已关闭")
+        }));
+        state_lbl.add_css_class("caption");
+        state_lbl.add_css_class(if milestone.open {
+            "fc-icon-success"
+        } else {
+            "dimmed"
+        });
+        state_lbl.set_valign(gtk4::Align::Center);
+        row.add_suffix(&state_lbl);
         rows.push(row);
     }
 
@@ -828,16 +869,14 @@ fn build_extra_detail_rows(notif: &Notification) -> Vec<adw::ActionRow> {
                 sub.percent_completed
             ))
             .build();
-        let icon = gtk4::Image::from_icon_name("fc-task-symbolic");
-        icon.set_pixel_size(16);
-        icon.add_css_class("dimmed");
-        row.add_prefix(&icon);
+        row.add_css_class("property");
 
         let suffix = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         suffix.set_valign(gtk4::Align::Center);
         let bar = gtk4::ProgressBar::new();
         bar.set_fraction(f64::from(sub.percent_completed) / 100.0);
-        bar.set_width_request(96);
+        bar.set_width_request(72);
+        bar.set_hexpand(false);
         bar.set_valign(gtk4::Align::Center);
         bar.add_css_class("fc-ci-progress");
         bar.add_css_class("fc-ci-progress-success");
@@ -894,11 +933,10 @@ fn build_reactions_section(reactions: &[forgecue::ReactionGroup]) -> gtk4::Box {
     title.set_xalign(0.0);
     section.append(&title);
 
-    let flow = gtk4::FlowBox::new();
-    flow.set_selection_mode(gtk4::SelectionMode::None);
-    flow.set_column_spacing(8);
-    flow.set_row_spacing(6);
-    flow.set_max_children_per_line(10);
+    let wrap = adw::WrapBox::builder()
+        .child_spacing(8)
+        .line_spacing(6)
+        .build();
 
     for r in reactions {
         let emoji = match r.content {
@@ -915,10 +953,10 @@ fn build_reactions_section(reactions: &[forgecue::ReactionGroup]) -> gtk4::Box {
         let chip = gtk4::Label::new(Some(&format!("{emoji} {}", r.count)));
         chip.add_css_class("fc-reaction-chip");
         chip.add_css_class("numeric");
-        flow.insert(&chip, -1);
+        wrap.append(&chip);
     }
 
-    section.append(&flow);
+    section.append(&wrap);
     section
 }
 

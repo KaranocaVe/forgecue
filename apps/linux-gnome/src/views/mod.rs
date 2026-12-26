@@ -55,19 +55,53 @@ pub fn confirm_destructive_delete(
     });
 }
 
-/// Build a restrained semantic tag label widget (`.fc-tag` + optional soft tint).
-pub fn make_tag(text: &str, extra_class: Option<&str>) -> gtk4::Label {
+/// Build a pill-free typographic semantic status indicator (`● Open`, `● Urgent`).
+pub fn make_status_indicator(text: &str, dot_class: &str, text_class: &str) -> gtk4::Box {
+    let hbox = gtk4::Box::new(gtk4::Orientation::Horizontal, 5);
+    hbox.set_valign(gtk4::Align::Center);
+
+    let dot = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    dot.add_css_class("fc-status-dot");
+    dot.add_css_class(dot_class);
+    dot.set_valign(gtk4::Align::Center);
+    hbox.append(&dot);
+
     let label = gtk4::Label::new(Some(text));
-    label.add_css_class("fc-tag");
-    if let Some(cls) = extra_class {
-        label.add_css_class(cls);
+    label.add_css_class("caption-heading");
+    if !text_class.is_empty() {
+        label.add_css_class(text_class);
     }
     label.set_valign(gtk4::Align::Center);
-    label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-    label
+    hbox.append(&label);
+
+    hbox
 }
 
-/// Build a forge label chip with an 8×8 color dot drawn from the upstream label hex color,
+/// Semantic `(dot_css_class, text_css_class)` pair for a `SubjectState` (zero pill box).
+pub fn state_semantic_classes(state: SubjectState) -> (&'static str, &'static str) {
+    match state {
+        SubjectState::Open | SubjectState::Reopened | SubjectState::Success => {
+            ("fc-status-dot-success", "fc-icon-success")
+        }
+        SubjectState::Merged
+        | SubjectState::Completed
+        | SubjectState::Resolved
+        | SubjectState::Answered
+        | SubjectState::MergeQueue => ("fc-status-dot-accent", "fc-icon-accent"),
+        SubjectState::Failure
+        | SubjectState::TimedOut
+        | SubjectState::ActionRequired
+        | SubjectState::Closed => ("fc-status-dot-error", "fc-icon-error"),
+        SubjectState::Draft
+        | SubjectState::Pending
+        | SubjectState::InProgress
+        | SubjectState::Queued
+        | SubjectState::Waiting => ("fc-status-dot-warning", "fc-icon-warning"),
+        _ => ("fc-status-dot-muted", "dimmed"),
+    }
+}
+
+/// Build a forge label chip with a crisp 7×7 color dot drawn from the upstream label hex color,
 /// keeping foreground/background text strictly Adwaita-semantic in both Light and Dark themes.
 pub fn make_colored_label_chip(name: &str, hex_color: &str) -> gtk4::Box {
     let chip = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
@@ -76,8 +110,8 @@ pub fn make_colored_label_chip(name: &str, hex_color: &str) -> gtk4::Box {
 
     let (r, g, b) = style::parse_label_hex_rgb(hex_color);
     let dot = gtk4::DrawingArea::new();
-    dot.set_content_width(8);
-    dot.set_content_height(8);
+    dot.set_content_width(7);
+    dot.set_content_height(7);
     dot.set_valign(gtk4::Align::Center);
     dot.set_draw_func(move |_area, cr, width, height| {
         let cx = f64::from(width) / 2.0;
@@ -93,30 +127,6 @@ pub fn make_colored_label_chip(name: &str, hex_color: &str) -> gtk4::Box {
     chip.append(&dot);
     chip.append(&lbl);
     chip
-}
-
-/// Semantic CSS tag class for a `SubjectState`.
-pub fn state_tag_class(state: SubjectState) -> Option<&'static str> {
-    match state {
-        SubjectState::Open | SubjectState::Reopened | SubjectState::Success => {
-            Some("fc-tag-success")
-        }
-        SubjectState::Merged
-        | SubjectState::Completed
-        | SubjectState::Resolved
-        | SubjectState::Answered
-        | SubjectState::MergeQueue => Some("fc-tag-accent"),
-        SubjectState::Failure
-        | SubjectState::TimedOut
-        | SubjectState::ActionRequired
-        | SubjectState::Closed => Some("fc-tag-error"),
-        SubjectState::Draft
-        | SubjectState::Pending
-        | SubjectState::InProgress
-        | SubjectState::Queued
-        | SubjectState::Waiting => Some("fc-tag-warning"),
-        _ => None,
-    }
 }
 
 /// Restrained semantic CSS icon class: keeps routine items monochrome while tinting

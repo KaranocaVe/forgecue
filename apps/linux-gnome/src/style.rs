@@ -8,22 +8,23 @@ use gtk4::gdk;
 use libadwaita as adw;
 
 const APP_CSS: &str = r#"
-/* ---- Sidebar: Calm navigation & collapsible section headers ---- */
+/* ---- Sidebar: Unified Manuals/Newsflash navigation tree ---- */
 list.navigation-sidebar > row.fc-sidebar-section-row {
     min-height: 26px;
-    margin: 12px 6px 2px 6px;
+    margin: 10px 6px 2px 6px;
     padding: 0 2px;
     background-color: transparent;
 }
 
-.fc-sidebar-section-header {
-    padding: 0 2px;
+list.navigation-sidebar > row.fc-sidebar-sep-row {
+    min-height: 0;
+    padding: 4px 10px;
+    margin: 2px 0;
+    background-color: transparent;
 }
 
-button.fc-sidebar-section-toggle {
-    min-height: 24px;
-    padding: 2px 6px;
-    border-radius: 6px;
+.fc-sidebar-section-header {
+    padding: 0 2px 0 6px;
 }
 
 button.fc-sidebar-add-btn {
@@ -34,6 +35,17 @@ button.fc-sidebar-add-btn {
 
 .fc-sidebar-row {
     padding: 5px 4px;
+}
+
+.fc-sidebar-child-row {
+    padding: 4px 4px 4px 26px;
+}
+
+button.fc-sidebar-expander {
+    min-width: 14px;
+    min-height: 16px;
+    padding: 0;
+    border-radius: 4px;
 }
 
 .fc-sidebar-count {
@@ -50,18 +62,14 @@ button.fc-sidebar-add-btn {
     padding-left: 4px;
 }
 
-.fc-sidebar-count-urgent {
-    min-width: 20px;
-    min-height: 18px;
-    padding: 1px 6px;
-    border-radius: 9999px;
-    font-size: 0.78em;
+.fc-sidebar-count-urgent-text {
+    font-size: 0.85em;
     font-weight: 700;
-    background-color: color-mix(in srgb, var(--error-color) 16%, transparent);
     color: var(--error-color);
+    padding-left: 4px;
 }
 
-/* ---- Middle Inbox List: Native secondary-sidebar transparency & rounded selection ---- */
+/* ---- Middle Inbox List: Newsflash / Geary typographic calm (zero row pills) ---- */
 listview.fc-inbox-list {
     background-color: transparent;
     color: inherit;
@@ -95,7 +103,7 @@ listview.fc-inbox-list > row:selected:hover {
 }
 
 .fc-group-header-first {
-    padding-top: 6px;
+    padding-top: 10px;
 }
 
 .fc-group-count {
@@ -148,15 +156,15 @@ listview.fc-inbox-list > row:focus-within .fc-notif-row.fc-row-has-quick-action 
 }
 
 .fc-unread-dot {
-    min-width: 7px;
-    min-height: 7px;
+    min-width: 6px;
+    min-height: 6px;
     border-radius: 9999px;
     background-color: var(--accent-bg-color);
 }
 
 .fc-unread-dot-spacer {
-    min-width: 7px;
-    min-height: 7px;
+    min-width: 6px;
+    min-height: 6px;
     opacity: 0;
 }
 
@@ -166,38 +174,21 @@ listview.fc-inbox-list > row:focus-within .fc-notif-row.fc-row-has-quick-action 
 
 .fc-title-read {
     font-weight: 400;
-    opacity: 0.78;
+    opacity: 0.72;
 }
 
-/* Restrained single semantic tags (soft tint, never screaming solid fill) */
-.fc-tag {
-    padding: 1px 7px;
-    border-radius: 9999px;
-    font-size: 0.76em;
+/* Plain typographic critical signals on inbox rows (zero pill background) */
+.fc-signal-error {
     font-weight: 600;
-    background-color: color-mix(in srgb, currentColor 8%, transparent);
-}
-
-.fc-tag-accent {
-    background-color: color-mix(in srgb, var(--accent-bg-color) 14%, transparent);
-    color: var(--accent-color);
-}
-
-.fc-tag-success {
-    background-color: color-mix(in srgb, var(--success-bg-color) 15%, transparent);
-    color: var(--success-color);
-}
-
-.fc-tag-warning {
-    background-color: color-mix(in srgb, var(--warning-bg-color) 18%, transparent);
-    color: var(--warning-color);
-}
-
-.fc-tag-error {
-    background-color: color-mix(in srgb, var(--error-bg-color) 15%, transparent);
     color: var(--error-color);
 }
 
+.fc-signal-warning {
+    font-weight: 600;
+    color: var(--warning-color);
+}
+
+/* Semantic foreground accents */
 .fc-icon-accent {
     color: var(--accent-color);
 }
@@ -214,25 +205,65 @@ listview.fc-inbox-list > row:focus-within .fc-notif-row.fc-row-has-quick-action 
     color: var(--error-color);
 }
 
-/* Detail reader pane (open canvas, restrained cards) */
+/* ---- Detail Reader Pane: Open GNOME 48 editorial canvas ---- */
 .fc-detail-scroll {
     background-color: var(--window-bg-color);
 }
 
 .fc-detail-header {
-    padding-bottom: 4px;
+    padding-bottom: 0;
 }
 
-.fc-excerpt-card {
-    padding: 16px 18px;
+.fc-editorial-body {
+    line-height: 1.46;
 }
 
+/* Matching-height HIG .pill + .circular primary actions in detail hero (exact 36px) */
+button.pill.fc-detail-pill {
+    padding: 0 20px;
+    min-height: 36px;
+}
+
+button.circular.fc-detail-circular {
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0;
+}
+
+/* Semantic status dot + plain text kicker indicator (zero pill box) */
+.fc-status-dot {
+    min-width: 7px;
+    min-height: 7px;
+    border-radius: 9999px;
+}
+
+.fc-status-dot-success {
+    background-color: var(--success-bg-color);
+}
+
+.fc-status-dot-error {
+    background-color: var(--error-bg-color);
+}
+
+.fc-status-dot-warning {
+    background-color: var(--warning-bg-color);
+}
+
+.fc-status-dot-accent {
+    background-color: var(--accent-bg-color);
+}
+
+.fc-status-dot-muted {
+    background-color: color-mix(in srgb, currentColor 42%, transparent);
+}
+
+/* Unboxed labels & reactions flowing natively in AdwWrapBox on --window-bg-color */
 .fc-label-chip {
     padding: 3px 9px;
     border-radius: 9999px;
     font-size: 0.82em;
     font-weight: 500;
-    background-color: color-mix(in srgb, currentColor 7%, transparent);
+    background-color: color-mix(in srgb, currentColor 6%, transparent);
 }
 
 .fc-reaction-chip {
@@ -242,29 +273,15 @@ listview.fc-inbox-list > row:focus-within .fc-notif-row.fc-row-has-quick-action 
     background-color: color-mix(in srgb, currentColor 6%, transparent);
 }
 
-.fc-keycap {
-    padding: 3px 8px;
-    border-radius: 6px;
-    font-size: 0.84em;
-    font-weight: 600;
-    background-color: color-mix(in srgb, currentColor 8%, transparent);
-    border: 1px solid var(--border-color);
+/* Compact 72×4px progress bar for CI checks & sub-issues */
+.fc-ci-progress trough {
+    min-width: 72px;
+    min-height: 4px;
+    border-radius: 9999px;
 }
 
-.fc-device-code {
-    font-size: 1.55em;
-    font-weight: 800;
-    letter-spacing: 0.14em;
-    padding: 12px 18px;
-    border-radius: 10px;
-    background-color: color-mix(in srgb, var(--accent-bg-color) 12%, transparent);
-    color: var(--accent-color);
-}
-
-/* Progress bar semantic color overrides */
-.fc-ci-progress trough,
 .fc-ci-progress progress {
-    min-height: 6px;
+    min-height: 4px;
     border-radius: 9999px;
 }
 
@@ -280,12 +297,98 @@ listview.fc-inbox-list > row:focus-within .fc-notif-row.fc-row-has-quick-action 
     background-color: var(--warning-bg-color);
 }
 
+/* ---- Preferences: GNOME 48 3-Card Visual Style Picker & Filter Tokens ---- */
+.fc-style-picker-box {
+    padding: 12px 14px 10px 14px;
+}
+
+button.fc-style-preview-btn {
+    padding: 0;
+    border-radius: 10px;
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+    border: 1px solid var(--border-color);
+    transition: outline-color 150ms ease, border-color 150ms ease;
+}
+
+button.fc-style-preview-btn:hover {
+    background-color: transparent;
+    border-color: color-mix(in srgb, currentColor 28%, transparent);
+}
+
+button.fc-style-preview-btn:active,
+button.fc-style-preview-btn:checked {
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+}
+
+button.fc-style-preview-btn:checked {
+    border-color: var(--accent-bg-color);
+    outline: 3px solid var(--accent-bg-color);
+    outline-offset: 2px;
+}
+
+.fc-filter-chip {
+    padding: 2px 4px 2px 10px;
+    border-radius: 9999px;
+    font-size: 0.84em;
+    font-weight: 500;
+    background-color: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.fc-filter-chip-accent {
+    background-color: color-mix(in srgb, var(--accent-bg-color) 14%, transparent);
+    color: var(--accent-color);
+}
+
+.fc-filter-chip-warning {
+    background-color: color-mix(in srgb, var(--warning-bg-color) 18%, transparent);
+    color: var(--warning-color);
+}
+
+button.fc-chip-remove-btn {
+    min-width: 20px;
+    min-height: 20px;
+    padding: 0;
+}
+
+/* ---- Auxiliary surfaces (shortcuts keycaps & OAuth device verification card) ---- */
+.fc-keycap {
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 0.84em;
+    font-weight: 600;
+    background-color: color-mix(in srgb, currentColor 8%, transparent);
+    border: 1px solid var(--border-color);
+}
+
+.fc-device-card {
+    padding: 16px 18px;
+}
+
+.fc-device-code {
+    font-size: 1.55em;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    padding: 12px 18px;
+    border-radius: 10px;
+    background-color: color-mix(in srgb, var(--accent-bg-color) 12%, transparent);
+    color: var(--accent-color);
+}
+
 /* High contrast safeguard (toggled via AdwStyleManager::is_high_contrast) */
 .fc-high-contrast listview.fc-inbox-list > row:selected,
 .fc-high-contrast listview.fc-inbox-list > row.activatable:hover,
-.fc-high-contrast .fc-tag,
-.fc-high-contrast .fc-sidebar-count-urgent {
+.fc-high-contrast .fc-label-chip,
+.fc-high-contrast .fc-reaction-chip,
+.fc-high-contrast .fc-filter-chip {
     box-shadow: inset 0 0 0 1px var(--border-color);
+}
+
+.fc-high-contrast button.fc-style-preview-btn:checked {
+    outline-width: 3px;
 }
 "#;
 

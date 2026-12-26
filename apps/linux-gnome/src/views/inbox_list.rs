@@ -1,15 +1,15 @@
 //! Inbox list pane (`adw::NavigationPage` + `adw::ToolbarView` + virtualized `gtk4::ListView`).
 //!
-//! GNOME 48 editorial design:
+//! GNOME 48 Circle Award standard (Newsflash / Geary typographic calm):
 //! - Transparent `.navigation-sidebar` `gtk4::ListView` natively inheriting Libadwaita's
 //!   `--secondary-sidebar-bg-color` for silky 3-tone gradation.
 //! - Concise headerbar subtitle (`"6 unread"`), `.inline` `gtk4::SearchBar`, `adw::Spinner`
 //!   during active sync, and flat View Options popover.
 //! - Quiet group headers (provider icon + title + dim count, hover-reveal quick check, right-click
-//!   context menu) with zero truncation at `420px` narrow width.
-//! - Editorial 2-line notification rows with zero permanent `...` kebab buttons, deduplicated
-//!   metadata in Repository grouping, at most 1 high-signal `.fc-tag` (zero tags on routine rows),
-//!   hover-reveal quick action, and full capability-aware right-click context popover.
+//!   context menu) with balanced top padding and zero truncation at `420px` narrow width.
+//! - Pill-free editorial 2-line notification rows: routine reasons fold cleanly into dimmed
+//!   Line-2 metadata (`#412 · @maya-chen · Review requested`), while genuine emergencies
+//!   (`Urgent`, `CI 5/6`) stand out in crisp plain `--error-color` text (zero pill capsules).
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -28,9 +28,7 @@ use crate::i18n::{self, tr};
 use crate::icons;
 use crate::model::{GroupHeaderData, InboxRow, flatten_groups};
 use crate::state::AppController;
-use crate::views::{
-    clean_container_label, confirm_destructive_delete, make_tag, subject_icon_class,
-};
+use crate::views::{clean_container_label, confirm_destructive_delete, subject_icon_class};
 
 /// Inbox list view handle returned to the main window shell.
 pub struct InboxListView {
@@ -825,8 +823,8 @@ fn build_group_header_widget(hdr: GroupHeaderData, controller: AppController) ->
     header_box
 }
 
-/// Editorial 2-line notification row with zero permanent `...` button, deduplicated metadata,
-/// at most 1 high-signal `.fc-tag`, hover-reveal quick check, and right-click context popover.
+/// Pill-free editorial 2-line notification row with deduplicated metadata, plain typographic
+/// emergency signals (`Urgent`, `CI 5/6`), hover-reveal quick check, and right-click context popover.
 fn build_notification_row_widget(
     notif: &Notification,
     group_by: GroupBy,
@@ -844,8 +842,8 @@ fn build_notification_row_widget(
     }
     row_box.set_valign(gtk4::Align::Center);
 
-    // Leading gutter: 7px unread dot (or invisible spacer) + 16px restrained subject icon
-    let left_col = gtk4::Box::new(gtk4::Orientation::Horizontal, 7);
+    // Leading gutter: 6px unread dot (or invisible spacer) + 16px restrained subject icon
+    let left_col = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     left_col.set_valign(gtk4::Align::Start);
     left_col.set_margin_top(3);
 
@@ -876,7 +874,7 @@ fn build_notification_row_widget(
     left_col.append(&subj_icon);
     row_box.append(&left_col);
 
-    // Main content column: Line 1 (title + time/hover-check) + Line 2 (quiet metadata + max 1 tag)
+    // Main content column: Line 1 (title + time/hover-check) + Line 2 (quiet metadata + plain signal)
     let center_col = gtk4::Box::new(gtk4::Orientation::Vertical, 3);
     center_col.set_hexpand(true);
 
@@ -951,8 +949,8 @@ fn build_notification_row_widget(
     top_row.append(&time_overlay);
     center_col.append(&top_row);
 
-    // Line 2: deduplicated metadata + AT MOST ONE high-signal `.fc-tag` (zero on routine rows!)
-    let meta_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    // Line 2: deduplicated metadata + plain typographic critical signal ONLY for Urgent or CI failure
+    let meta_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     meta_row.set_valign(gtk4::Align::Center);
 
     let meta_text = format_row_metadata(notif, group_by);
@@ -964,8 +962,13 @@ fn build_notification_row_widget(
     meta_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     meta_row.append(&meta_lbl);
 
-    if let Some((tag_text, tag_class)) = pick_single_high_signal_tag(notif, urgency) {
-        meta_row.append(&make_tag(&tag_text, tag_class));
+    if let Some(signal_text) = pick_critical_signal(notif, urgency) {
+        let sig_lbl = gtk4::Label::new(Some(&signal_text));
+        sig_lbl.add_css_class("caption");
+        sig_lbl.add_css_class("numeric");
+        sig_lbl.add_css_class("fc-signal-error");
+        sig_lbl.set_valign(gtk4::Align::Center);
+        meta_row.append(&sig_lbl);
     }
 
     center_col.append(&meta_row);
@@ -991,12 +994,22 @@ fn build_notification_row_widget(
     row_box
 }
 
-/// Format line-2 subtitle metadata, deduplicating the repository name when already shown
-/// directly above in the Repository group header.
+/// Format Line-2 subtitle metadata, folding routine notification reasons (`Review requested`,
+/// `Mentioned`, `Assigned`) directly into calm dimmed text while avoiding repository duplication.
 fn format_row_metadata(notif: &Notification, group_by: GroupBy) -> String {
     let ident = notif.subject.identifier(&notif.forge);
+    let routine_reason = match notif.reason {
+        NotificationReason::ReviewRequested
+        | NotificationReason::ApprovalRequested
+        | NotificationReason::AttentionRequested
+        | NotificationReason::Mention
+        | NotificationReason::TeamMention
+        | NotificationReason::Assign => Some(i18n::reason_label(notif.reason)),
+        _ => None,
+    };
+
     if group_by == GroupBy::Repository {
-        let mut parts: Vec<String> = Vec::with_capacity(2);
+        let mut parts: Vec<String> = Vec::with_capacity(3);
         if let Some(id) = ident {
             parts.push(id);
         }
@@ -1006,6 +1019,9 @@ fn format_row_metadata(notif: &Notification, group_by: GroupBy) -> String {
                 parts.push(formatted);
             }
         }
+        if let Some(reason) = routine_reason {
+            parts.push(reason.to_string());
+        }
         if !parts.is_empty() {
             return parts.join(" · ");
         }
@@ -1013,10 +1029,15 @@ fn format_row_metadata(notif: &Notification, group_by: GroupBy) -> String {
     }
 
     let container = clean_container_label(&notif.repository.full_name, Some(notif.repository.kind));
-    match ident {
-        Some(id) => format!("{container} · {id}"),
-        None => container.to_string(),
+    let mut parts: Vec<String> = Vec::with_capacity(3);
+    parts.push(container.to_string());
+    if let Some(id) = ident {
+        parts.push(id);
     }
+    if let Some(reason) = routine_reason {
+        parts.push(reason.to_string());
+    }
+    parts.join(" · ")
 }
 
 fn format_actor_handle(login: &str) -> String {
@@ -1031,42 +1052,16 @@ fn format_actor_handle(login: &str) -> String {
     }
 }
 
-/// Choose at most ONE high-signal tag for a notification row (returning `None` for routine items).
-fn pick_single_high_signal_tag(
-    notif: &Notification,
-    urgency: Urgency,
-) -> Option<(String, Option<&'static str>)> {
+/// Emit a plain `--error-color` trailing text signal ONLY for genuine emergencies (`Urgent` or
+/// failing CI checks). Zero pill capsules on inbox rows.
+fn pick_critical_signal(notif: &Notification, urgency: Urgency) -> Option<String> {
     if urgency == Urgency::Urgent {
-        return Some((
-            i18n::urgency_label(Urgency::Urgent).to_string(),
-            Some("fc-tag-error"),
-        ));
+        return Some(i18n::urgency_label(Urgency::Urgent).to_string());
     }
     if let Some(checks) = notif.subject.checks
         && checks.failed > 0
     {
-        return Some((
-            format!("CI {}/{}", checks.passed, checks.total),
-            Some("fc-tag-error"),
-        ));
-    }
-    if matches!(
-        notif.reason,
-        NotificationReason::ReviewRequested | NotificationReason::ApprovalRequested
-    ) {
-        return Some((tr("Review", "评审").to_string(), Some("fc-tag-accent")));
-    }
-    if urgency == Urgency::High {
-        return Some((
-            i18n::urgency_label(Urgency::High).to_string(),
-            Some("fc-tag-warning"),
-        ));
-    }
-    if matches!(
-        notif.reason,
-        NotificationReason::Mention | NotificationReason::TeamMention
-    ) {
-        return Some((tr("Mention", "提及").to_string(), None));
+        return Some(format!("CI {}/{}", checks.passed, checks.total));
     }
     None
 }

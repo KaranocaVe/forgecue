@@ -1,17 +1,20 @@
-//! Canonical GNOME 48 `adw::PreferencesDialog` (`640×620`, `search-enabled = true`) with 4 short tabs:
-//! 1. `General` (Appearance, Inbox, Desktop Notifications, Synchronization)
-//! 2. `Filters` (Visibility, Include/Exclude search tokens validated via `SearchToken::parse`)
+//! Canonical GNOME 48 `adw::PreferencesDialog` (`640×648`, `search-enabled = true`) with 4 short tabs:
+//! 1. `General` (GNOME Settings 48 3-Card Visual Style Picker, Inbox, Desktop Notifications with
+//!    native `GtkScale` volume slider, Synchronization)
+//! 2. `Filters` (Visibility, Include/Exclude search tokens in Libadwaita 1.7 `adw::WrapBox`)
 //! 3. `Accounts` (Activatable rows with bespoke provider icons pushing native `AdwNavigationPage`
 //!    subpages via `dialog.push_subpage(...)` + bottom `AdwButtonRow("Add Account…")`)
 //! 4. `Advanced` (`.property` config diagnostics, Gitify import, 3-level reset with destructive
 //!    `AdwButtonRow("Reset Everything…")` & `AdwAlertDialog`)
 
+use std::f64::consts::FRAC_PI_2;
 use std::rc::Rc;
 
 use forgecue::{
     Account, AccountDeliveryPolicy, AuthMethod, ForgeCueConfig, GroupBy, Language, OpenPreference,
     SearchToken, SortOrder, Theme, Urgency,
 };
+use gtk4::cairo;
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -23,7 +26,6 @@ use crate::icons;
 use crate::runtime;
 use crate::state::AppController;
 use crate::style;
-use crate::views::make_tag;
 
 /// Construct a canonical `640×648` `adw::PreferencesDialog` ready to present on the main window.
 pub fn build_preferences_dialog(
@@ -49,6 +51,37 @@ pub fn build_preferences_dialog(
     dialog
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StyleVariant {
+    System,
+    Light,
+    Dark,
+}
+
+impl StyleVariant {
+    fn from_theme(theme: Theme) -> Self {
+        match theme {
+            Theme::Light | Theme::LightColorblind | Theme::LightTritanopia => Self::Light,
+            Theme::Dark | Theme::DarkColorblind | Theme::DarkTritanopia | Theme::DarkDimmed => {
+                Self::Dark
+            }
+            _ => Self::System,
+        }
+    }
+
+    fn to_theme(self) -> Theme {
+        match self {
+            Self::System => Theme::System,
+            Self::Light => Theme::Light,
+            Self::Dark => Theme::Dark,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        i18n::theme_label(self.to_theme())
+    }
+}
+
 fn build_general_page(controller: AppController) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::builder()
         .title(tr("General", "常规"))
@@ -57,53 +90,20 @@ fn build_general_page(controller: AppController) -> adw::PreferencesPage {
 
     let cfg = controller.engine().config().get();
 
-    // ---- Appearance group ----
+    // ---- Appearance group (GNOME Settings 48 3-Card Visual Style Picker + Language) ----
     let appearance = adw::PreferencesGroup::builder()
         .title(tr("Appearance", "外观"))
         .build();
 
-    let theme_items = gtk4::StringList::new(&[
-        i18n::theme_label(Theme::System),
-        i18n::theme_label(Theme::Light),
-        i18n::theme_label(Theme::Dark),
-    ]);
-    let theme_row = adw::ComboRow::builder()
-        .title(tr("Theme", "主题"))
-        .subtitle(tr(
-            "Choose Light, Dark, or follow GNOME system preference",
-            "选择浅色、深色或跟随 GNOME 系统主题",
-        ))
-        .model(&theme_items)
-        .selected(match cfg.ui.theme {
-            Theme::Light | Theme::LightColorblind | Theme::LightTritanopia => 1,
-            Theme::Dark | Theme::DarkColorblind | Theme::DarkTritanopia | Theme::DarkDimmed => 2,
-            _ => 0,
-        })
-        .build();
-    {
-        let ctrl = controller.clone();
-        theme_row.connect_selected_notify(move |row| {
-            let next = match row.selected() {
-                1 => Theme::Light,
-                2 => Theme::Dark,
-                _ => Theme::System,
-            };
-            if ctrl.engine().config().modify(|c| c.ui.theme = next).is_ok() {
-                style::apply_theme(next);
-                ctrl.notify_listeners();
-            }
-        });
-    }
-    appearance.add(&theme_row);
+    appearance.add(&build_style_selector_row(
+        controller.clone(),
+        StyleVariant::from_theme(cfg.ui.theme),
+    ));
 
     let lang_items =
         gtk4::StringList::new(&[tr("System Default", "跟随系统语言"), "English", "简体中文"]);
     let lang_row = adw::ComboRow::builder()
         .title(tr("Language", "语言"))
-        .subtitle(tr(
-            "Interface localization for labels and dialogs",
-            "界面与对话框的显示语言",
-        ))
         .model(&lang_items)
         .selected(match cfg.ui.language {
             None => 0,
@@ -134,7 +134,7 @@ fn build_general_page(controller: AppController) -> adw::PreferencesPage {
     appearance.add(&lang_row);
     page.add(&appearance);
 
-    // ---- Inbox group ----
+    // ---- Inbox group (concise GNOME Settings 48 rhythm — zero filler subtitles) ----
     let inbox_group = adw::PreferencesGroup::builder()
         .title(tr("Inbox", "收件箱"))
         .build();
@@ -156,7 +156,7 @@ fn build_general_page(controller: AppController) -> adw::PreferencesPage {
         .position(|g| *g == cfg.ui.group_by)
         .unwrap_or(0) as u32;
     let group_row = adw::ComboRow::builder()
-        .title(tr("Group Notifications By", "通知分组方式"))
+        .title(tr("Group By", "分组方式"))
         .model(&group_model)
         .selected(group_selected)
         .build();
@@ -202,10 +202,6 @@ fn build_general_page(controller: AppController) -> adw::PreferencesPage {
 
     let done_on_open = adw::SwitchRow::builder()
         .title(tr("Mark as Done on Open", "打开时标为完成"))
-        .subtitle(tr(
-            "Archives non-destructive notifications automatically when opened",
-            "在浏览器打开支持归档的通知时自动标为完成",
-        ))
         .active(cfg.settings.mark_as_done_on_open)
         .build();
     {
@@ -223,8 +219,8 @@ fn build_general_page(controller: AppController) -> adw::PreferencesPage {
     let detailed_row = adw::SwitchRow::builder()
         .title(tr("Detailed Enrichment", "富信息详情抓取"))
         .subtitle(tr(
-            "Fetch CI checks, reviewers, labels, and reactions via GraphQL",
-            "通过 GraphQL 获取 CI 检查、评审人、标签与表态信息",
+            "Fetch CI checks, reviews, and labels",
+            "获取 CI 检查、评审与标签详情",
         ))
         .active(cfg.settings.detailed_notifications)
         .build();
@@ -242,10 +238,6 @@ fn build_general_page(controller: AppController) -> adw::PreferencesPage {
 
     let participating_row = adw::SwitchRow::builder()
         .title(tr("Participating Only", "仅同步参与的会话"))
-        .subtitle(tr(
-            "Focus on threads you directly participate in where supported",
-            "在支持的平台上仅显示你直接参与的通知",
-        ))
         .active(cfg.settings.participating)
         .build();
     {
@@ -272,10 +264,6 @@ fn build_general_page(controller: AppController) -> adw::PreferencesPage {
 
     let os_alerts = adw::SwitchRow::builder()
         .title(tr("Show Desktop Notifications", "显示系统通知"))
-        .subtitle(tr(
-            "Alert when new unread items arrive matching active filters",
-            "收到符合筛选条件的新未读通知时弹出系统提醒",
-        ))
         .active(cfg.platform.show_notifications)
         .build();
     {
@@ -306,6 +294,13 @@ fn build_general_page(controller: AppController) -> adw::PreferencesPage {
     }
     alerts_group.add(&play_sound);
 
+    // Native GNOME Settings–style GtkScale volume slider + muted `%` readout
+    let vol_row = adw::ActionRow::builder()
+        .title(tr("Alert Volume", "提示音音量"))
+        .build();
+    let vol_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+    vol_box.set_valign(gtk4::Align::Center);
+
     let vol_adj = gtk4::Adjustment::new(
         f64::from(cfg.platform.notification_volume),
         0.0,
@@ -314,21 +309,35 @@ fn build_general_page(controller: AppController) -> adw::PreferencesPage {
         10.0,
         0.0,
     );
-    let vol_row = adw::SpinRow::builder()
-        .title(tr("Alert Volume (%)", "提示音音量 (%)"))
-        .adjustment(&vol_adj)
-        .numeric(true)
-        .build();
+    let vol_scale = gtk4::Scale::new(gtk4::Orientation::Horizontal, Some(&vol_adj));
+    vol_scale.set_draw_value(false);
+    vol_scale.set_width_request(180);
+    vol_scale.set_valign(gtk4::Align::Center);
+    vol_scale.set_round_digits(0);
+
+    let vol_pct_lbl = gtk4::Label::new(Some(&format!("{}%", cfg.platform.notification_volume)));
+    vol_pct_lbl.add_css_class("caption");
+    vol_pct_lbl.add_css_class("numeric");
+    vol_pct_lbl.add_css_class("dimmed");
+    vol_pct_lbl.set_width_chars(4);
+    vol_pct_lbl.set_xalign(1.0);
+    vol_pct_lbl.set_valign(gtk4::Align::Center);
+
     {
         let ctrl = controller.clone();
-        vol_row.connect_value_notify(move |row| {
-            let v = row.value().round().clamp(0.0, 100.0) as u8;
+        let pct_lbl = vol_pct_lbl.clone();
+        vol_scale.connect_value_changed(move |scale| {
+            let v = scale.value().round().clamp(0.0, 100.0) as u8;
+            pct_lbl.set_text(&format!("{v}%"));
             let _ = ctrl
                 .engine()
                 .config()
                 .modify(|c| c.platform.notification_volume = v);
         });
     }
+    vol_box.append(&vol_scale);
+    vol_box.append(&vol_pct_lbl);
+    vol_row.add_suffix(&vol_box);
     alerts_group.add(&vol_row);
 
     let show_badge = adw::SwitchRow::builder()
@@ -422,6 +431,358 @@ fn build_general_page(controller: AppController) -> adw::PreferencesPage {
 
     page.add(&sync_group);
     page
+}
+
+/// Build GNOME Settings 48–style 3-Card Visual Style Picker (`Follow System` / `Light` / `Dark`).
+fn build_style_selector_row(
+    controller: AppController,
+    active_variant: StyleVariant,
+) -> adw::PreferencesRow {
+    let row = adw::PreferencesRow::builder()
+        .activatable(false)
+        .selectable(false)
+        .focusable(false)
+        .build();
+
+    let hbox = gtk4::Box::new(gtk4::Orientation::Horizontal, 16);
+    hbox.set_homogeneous(true);
+    hbox.add_css_class("fc-style-picker-box");
+
+    let variants = [
+        StyleVariant::System,
+        StyleVariant::Light,
+        StyleVariant::Dark,
+    ];
+    let mut first_btn: Option<gtk4::ToggleButton> = None;
+
+    for variant in variants {
+        let is_selected = variant == active_variant;
+        let card_col = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+        card_col.set_halign(gtk4::Align::Center);
+
+        let area = gtk4::DrawingArea::new();
+        area.set_content_width(144);
+        area.set_content_height(84);
+        area.set_draw_func(move |_area, cr, width, height| {
+            draw_style_preview(cr, f64::from(width), f64::from(height), variant);
+        });
+
+        let btn = gtk4::ToggleButton::new();
+        btn.add_css_class("fc-style-preview-btn");
+        btn.set_overflow(gtk4::Overflow::Hidden);
+        btn.set_halign(gtk4::Align::Center);
+        btn.set_child(Some(&area));
+        btn.set_tooltip_text(Some(variant.label()));
+        if let Some(ref leader) = first_btn {
+            btn.set_group(Some(leader));
+        } else {
+            first_btn = Some(btn.clone());
+        }
+        btn.set_active(is_selected);
+
+        let caption = gtk4::Label::new(Some(variant.label()));
+        caption.set_halign(gtk4::Align::Center);
+        if is_selected {
+            caption.add_css_class("caption-heading");
+        } else {
+            caption.add_css_class("caption");
+        }
+
+        let ctrl = controller.clone();
+        let cap_lbl = caption.clone();
+        btn.connect_toggled(move |toggle| {
+            let active = toggle.is_active();
+            if active {
+                cap_lbl.remove_css_class("caption");
+                cap_lbl.add_css_class("caption-heading");
+                let next = variant.to_theme();
+                if ctrl.engine().config().modify(|c| c.ui.theme = next).is_ok() {
+                    style::apply_theme(next);
+                    ctrl.notify_listeners();
+                }
+            } else {
+                cap_lbl.remove_css_class("caption-heading");
+                cap_lbl.add_css_class("caption");
+            }
+        });
+
+        card_col.append(&btn);
+        card_col.append(&caption);
+        hbox.append(&card_col);
+    }
+
+    row.set_child(Some(&hbox));
+    row
+}
+
+fn draw_style_preview(cr: &cairo::Context, w: f64, h: f64, variant: StyleVariant) {
+    // Clip cleanly to the button's inner rounded frame so corners stay razor-crisp inside the ring.
+    let _ = cr.save();
+    rounded_rect(cr, 0.0, 0.0, w, h, 9.0);
+    cr.clip();
+
+    match variant {
+        StyleVariant::Light => draw_gnome_desktop_preview(cr, w, h, false),
+        StyleVariant::Dark => draw_gnome_desktop_preview(cr, w, h, true),
+        StyleVariant::System => {
+            let mid = (w * 0.5).round();
+
+            let _ = cr.save();
+            cr.rectangle(0.0, 0.0, mid, h);
+            cr.clip();
+            draw_gnome_desktop_preview(cr, w, h, false);
+            let _ = cr.restore();
+
+            let _ = cr.save();
+            cr.rectangle(mid, 0.0, w - mid, h);
+            cr.clip();
+            draw_gnome_desktop_preview(cr, w, h, true);
+            let _ = cr.restore();
+
+            // Crisp seam separating the Light and Dark halves
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.24);
+            cr.set_line_width(1.0);
+            cr.move_to(mid + 0.5, 0.0);
+            cr.line_to(mid + 0.5, h);
+            let _ = cr.stroke();
+        }
+    }
+
+    let _ = cr.restore();
+}
+
+fn draw_gnome_desktop_preview(cr: &cairo::Context, w: f64, h: f64, dark: bool) {
+    // 1. Authentic GNOME 48 Adwaita wallpaper backdrop
+    let bg_grad = cairo::LinearGradient::new(0.0, 0.0, w, h);
+    if dark {
+        bg_grad.add_color_stop_rgb(0.0, 0.145, 0.245, 0.395);
+        bg_grad.add_color_stop_rgb(1.0, 0.075, 0.125, 0.220);
+    } else {
+        bg_grad.add_color_stop_rgb(0.0, 0.545, 0.765, 0.965);
+        bg_grad.add_color_stop_rgb(1.0, 0.235, 0.530, 0.885);
+    }
+    let _ = cr.set_source(&bg_grad);
+    cr.rectangle(0.0, 0.0, w, h);
+    let _ = cr.fill();
+
+    // Soft abstract Adwaita geometric ribbon across wallpaper
+    let _ = cr.save();
+    cr.arc(w * 0.85, h * 0.12, w * 0.52, 0.0, std::f64::consts::TAU);
+    if dark {
+        cr.set_source_rgba(0.32, 0.56, 0.86, 0.16);
+    } else {
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.18);
+    }
+    let _ = cr.fill();
+    let _ = cr.restore();
+
+    // 2. Miniature GNOME Shell top bar
+    cr.set_source_rgba(0.07, 0.08, 0.10, if dark { 0.82 } else { 0.68 });
+    cr.rectangle(0.0, 0.0, w, 9.0);
+    let _ = cr.fill();
+
+    // Center clock pill + workspace pill in top bar
+    cr.set_source_rgba(1.0, 1.0, 1.0, 0.78);
+    rounded_rect(cr, (w - 18.0) * 0.5, 3.0, 18.0, 3.0, 1.5);
+    let _ = cr.fill();
+    cr.set_source_rgba(1.0, 1.0, 1.0, 0.55);
+    rounded_rect(cr, 6.0, 3.0, 8.0, 3.0, 1.5);
+    let _ = cr.fill();
+
+    // 3. Miniature 3-pane ForgeCue window centered on the wallpaper
+    let wx = 12.0;
+    let wy = 15.0;
+    let ww = w - 24.0;
+    let wh = h - 23.0;
+    let radius = 5.5;
+
+    // Soft window drop shadow
+    cr.set_source_rgba(0.0, 0.0, 0.0, if dark { 0.42 } else { 0.22 });
+    rounded_rect(cr, wx, wy + 2.0, ww, wh, radius);
+    let _ = cr.fill();
+
+    // Clip to miniature window rounded frame
+    let _ = cr.save();
+    rounded_rect(cr, wx, wy, ww, wh, radius);
+    cr.clip();
+
+    let pane1_w = (ww * 0.24).round();
+    let pane2_w = (ww * 0.31).round();
+    let pane3_x = wx + pane1_w + pane2_w;
+    let pane3_w = ww - pane1_w - pane2_w;
+
+    // 3-tone Adwaita surface gradation: --sidebar -> --secondary-sidebar -> --window
+    let (p1, p2, p3) = if dark {
+        (
+            (0.180, 0.180, 0.196),
+            (0.157, 0.157, 0.173),
+            (0.133, 0.133, 0.149),
+        )
+    } else {
+        (
+            (0.922, 0.922, 0.929),
+            (0.953, 0.953, 0.961),
+            (0.980, 0.980, 0.984),
+        )
+    };
+    let (ink_hi, ink_mid, ink_lo, accent, card_bg, sep_rgba) = if dark {
+        (
+            (0.92, 0.92, 0.94, 0.85),
+            (0.84, 0.84, 0.88, 0.42),
+            (0.78, 0.78, 0.84, 0.22),
+            (0.471, 0.682, 0.929, 0.95),
+            (0.205, 0.205, 0.224, 1.0),
+            (1.0, 1.0, 1.0, 0.08),
+        )
+    } else {
+        (
+            (0.14, 0.14, 0.18, 0.72),
+            (0.20, 0.20, 0.24, 0.34),
+            (0.24, 0.24, 0.28, 0.18),
+            (0.208, 0.518, 0.894, 0.95),
+            (1.0, 1.0, 1.0, 1.0),
+            (0.0, 0.0, 0.0, 0.08),
+        )
+    };
+
+    // Pane 1: Sidebar
+    cr.set_source_rgb(p1.0, p1.1, p1.2);
+    cr.rectangle(wx, wy, pane1_w, wh);
+    let _ = cr.fill();
+
+    // Active nav row highlight in sidebar
+    cr.set_source_rgba(ink_lo.0, ink_lo.1, ink_lo.2, if dark { 0.22 } else { 0.14 });
+    rounded_rect(cr, wx + 3.0, wy + 13.0, pane1_w - 6.0, 8.0, 2.5);
+    let _ = cr.fill();
+
+    for i in 0..4 {
+        let ry = wy + 13.5 + f64::from(i) * 9.5;
+        let bar_w = if i == 0 {
+            pane1_w - 11.0
+        } else {
+            pane1_w - 13.0
+        };
+        if i == 0 {
+            cr.set_source_rgba(ink_hi.0, ink_hi.1, ink_hi.2, ink_hi.3 * 0.7);
+        } else {
+            cr.set_source_rgba(ink_mid.0, ink_mid.1, ink_mid.2, ink_mid.3);
+        }
+        rounded_rect(cr, wx + 5.5, ry, bar_w.max(6.0), 2.8, 1.4);
+        let _ = cr.fill();
+    }
+
+    // Pane 2: Inbox List
+    cr.set_source_rgb(p2.0, p2.1, p2.2);
+    cr.rectangle(wx + pane1_w, wy, pane2_w, wh);
+    let _ = cr.fill();
+
+    // Selected notification row highlight
+    cr.set_source_rgba(ink_lo.0, ink_lo.1, ink_lo.2, if dark { 0.24 } else { 0.14 });
+    rounded_rect(cr, wx + pane1_w + 3.0, wy + 11.0, pane2_w - 6.0, 13.5, 3.0);
+    let _ = cr.fill();
+
+    for i in 0..3 {
+        let ry = wy + 14.0 + f64::from(i) * 14.5;
+        // Accent unread dot
+        cr.set_source_rgba(accent.0, accent.1, accent.2, accent.3);
+        cr.arc(
+            wx + pane1_w + 6.5,
+            ry + 1.5,
+            1.5,
+            0.0,
+            std::f64::consts::TAU,
+        );
+        let _ = cr.fill();
+
+        // Title & metadata miniature bars
+        cr.set_source_rgba(ink_hi.0, ink_hi.1, ink_hi.2, ink_hi.3 * 0.72);
+        rounded_rect(cr, wx + pane1_w + 10.0, ry, pane2_w - 15.0, 2.6, 1.2);
+        let _ = cr.fill();
+
+        cr.set_source_rgba(ink_mid.0, ink_mid.1, ink_mid.2, ink_mid.3);
+        rounded_rect(
+            cr,
+            wx + pane1_w + 10.0,
+            ry + 4.8,
+            (pane2_w - 20.0).max(8.0),
+            2.0,
+            1.0,
+        );
+        let _ = cr.fill();
+    }
+
+    // Pane 3: Open Editorial Detail Reader
+    cr.set_source_rgb(p3.0, p3.1, p3.2);
+    cr.rectangle(pane3_x, wy, pane3_w, wh);
+    let _ = cr.fill();
+
+    // Subtle close circle button top-right
+    cr.set_source_rgba(ink_mid.0, ink_mid.1, ink_mid.2, ink_mid.3);
+    cr.arc(wx + ww - 6.5, wy + 5.5, 2.0, 0.0, std::f64::consts::TAU);
+    let _ = cr.fill();
+
+    // Open title bar + 2 prose lines directly on canvas
+    let tx = pane3_x + 7.0;
+    let tw = pane3_w - 14.0;
+    cr.set_source_rgba(ink_hi.0, ink_hi.1, ink_hi.2, ink_hi.3);
+    rounded_rect(cr, tx, wy + 12.5, tw * 0.82, 3.4, 1.5);
+    let _ = cr.fill();
+
+    cr.set_source_rgba(ink_mid.0, ink_mid.1, ink_mid.2, ink_mid.3);
+    rounded_rect(cr, tx, wy + 19.5, tw, 2.1, 1.0);
+    let _ = cr.fill();
+    rounded_rect(cr, tx, wy + 23.8, tw * 0.74, 2.1, 1.0);
+    let _ = cr.fill();
+
+    // Miniature .pill CTA + circular copy icon
+    cr.set_source_rgba(accent.0, accent.1, accent.2, accent.3);
+    rounded_rect(cr, tx, wy + 29.8, 17.0, 5.2, 2.6);
+    let _ = cr.fill();
+    cr.set_source_rgba(ink_lo.0, ink_lo.1, ink_lo.2, ink_lo.3 * 1.4);
+    cr.arc(tx + 22.5, wy + 32.4, 2.6, 0.0, std::f64::consts::TAU);
+    let _ = cr.fill();
+
+    // Miniature boxed-list card at bottom of detail reader
+    cr.set_source_rgba(card_bg.0, card_bg.1, card_bg.2, card_bg.3);
+    rounded_rect(cr, tx, wy + 39.5, tw, 16.5, 3.2);
+    let _ = cr.fill();
+    cr.set_source_rgba(ink_mid.0, ink_mid.1, ink_mid.2, ink_mid.3);
+    rounded_rect(cr, tx + 4.0, wy + 44.0, tw * 0.56, 2.2, 1.0);
+    let _ = cr.fill();
+    rounded_rect(cr, tx + 4.0, wy + 49.5, tw * 0.42, 2.0, 1.0);
+    let _ = cr.fill();
+
+    // Vertical hairline dividers between the 3 panes
+    cr.set_source_rgba(sep_rgba.0, sep_rgba.1, sep_rgba.2, sep_rgba.3);
+    cr.set_line_width(1.0);
+    cr.move_to(wx + pane1_w + 0.5, wy);
+    cr.line_to(wx + pane1_w + 0.5, wy + wh);
+    cr.move_to(pane3_x + 0.5, wy);
+    cr.line_to(pane3_x + 0.5, wy + wh);
+    let _ = cr.stroke();
+
+    let _ = cr.restore();
+
+    // Outer subtle miniature window frame border
+    cr.set_source_rgba(
+        if dark { 1.0 } else { 0.0 },
+        if dark { 1.0 } else { 0.0 },
+        if dark { 1.0 } else { 0.0 },
+        if dark { 0.14 } else { 0.12 },
+    );
+    cr.set_line_width(0.8);
+    rounded_rect(cr, wx + 0.4, wy + 0.4, ww - 0.8, wh - 0.8, radius);
+    let _ = cr.stroke();
+}
+
+fn rounded_rect(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
+    let r = r.min(w * 0.5).min(h * 0.5);
+    cr.new_sub_path();
+    cr.arc(x + w - r, y + r, r, -FRAC_PI_2, 0.0);
+    cr.arc(x + w - r, y + h - r, r, 0.0, FRAC_PI_2);
+    cr.arc(x + r, y + h - r, r, FRAC_PI_2, std::f64::consts::PI);
+    cr.arc(x + r, y + r, r, std::f64::consts::PI, 3.0 * FRAC_PI_2);
+    cr.close_path();
 }
 
 fn build_filters_page(
@@ -536,18 +897,19 @@ fn build_token_group(
     validation_lbl.set_xalign(0.0);
     validation_lbl.set_visible(false);
 
-    let tokens_box = gtk4::FlowBox::new();
-    tokens_box.set_selection_mode(gtk4::SelectionMode::None);
-    tokens_box.set_column_spacing(6);
-    tokens_box.set_row_spacing(6);
-    tokens_box.set_margin_top(6);
+    // Libadwaita 1.7 AdwWrapBox for natural inline-flowing token chips
+    let tokens_box = adw::WrapBox::builder()
+        .child_spacing(6)
+        .line_spacing(6)
+        .margin_top(8)
+        .build();
 
     let rebuild_tokens: Rc<dyn Fn()> = {
         let ctrl = controller.clone();
-        let flow = tokens_box.clone();
+        let wrap = tokens_box.clone();
         Rc::new(move || {
-            while let Some(child) = flow.first_child() {
-                flow.remove(&child);
+            while let Some(child) = wrap.first_child() {
+                wrap.remove(&child);
             }
             let cfg = ctrl.engine().config().get();
             let list = if is_include {
@@ -555,27 +917,34 @@ fn build_token_group(
             } else {
                 cfg.filters.exclude_search_tokens
             };
+            wrap.set_visible(!list.is_empty());
+
             for tok in list {
                 let canonical = tok.canonical();
                 let chip = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
-                chip.add_css_class("fc-tag");
+                chip.add_css_class("fc-filter-chip");
                 chip.add_css_class(if is_include {
-                    "fc-tag-accent"
+                    "fc-filter-chip-accent"
                 } else {
-                    "fc-tag-warning"
+                    "fc-filter-chip-warning"
                 });
+                chip.set_valign(gtk4::Align::Center);
                 chip.append(&gtk4::Label::new(Some(&canonical)));
 
                 let rm_btn = gtk4::Button::builder()
                     .icon_name("fc-ci-fail-symbolic")
                     .tooltip_text(tr("Remove token", "移除词条"))
+                    .valign(gtk4::Align::Center)
                     .build();
                 rm_btn.add_css_class("flat");
                 rm_btn.add_css_class("circular");
+                rm_btn.add_css_class("fc-chip-remove-btn");
+
                 let c2 = ctrl.clone();
-                let flow_ref = flow.clone();
+                let wrap_ref = wrap.clone();
+                let chip_ref = chip.clone();
                 let target_tok = tok.clone();
-                rm_btn.connect_clicked(move |btn| {
+                rm_btn.connect_clicked(move |_| {
                     let _ = c2.engine().config().modify(|c| {
                         let vec = if is_include {
                             &mut c.filters.include_search_tokens
@@ -585,12 +954,13 @@ fn build_token_group(
                         vec.retain(|t| t != &target_tok);
                     });
                     c2.notify_listeners();
-                    if let Some(parent) = btn.parent().and_then(|p| p.parent()) {
-                        flow_ref.remove(&parent);
+                    wrap_ref.remove(&chip_ref);
+                    if wrap_ref.first_child().is_none() {
+                        wrap_ref.set_visible(false);
                     }
                 });
                 chip.append(&rm_btn);
-                flow.insert(&chip, -1);
+                wrap.append(&chip);
             }
         })
     };
@@ -722,7 +1092,11 @@ fn build_accounts_page(
             row.add_prefix(&icon);
 
             if account.position == 0 {
-                row.add_suffix(&make_tag(tr("Primary", "主账户"), Some("fc-tag-accent")));
+                let primary_lbl = gtk4::Label::new(Some(tr("Primary", "主账户")));
+                primary_lbl.add_css_class("caption-heading");
+                primary_lbl.add_css_class("fc-icon-accent");
+                primary_lbl.set_valign(gtk4::Align::Center);
+                row.add_suffix(&primary_lbl);
             }
             if has_error {
                 let err_icon = gtk4::Image::from_icon_name("fc-error-symbolic");
@@ -934,7 +1308,7 @@ fn build_account_detail_subpage(
     if let Ok(scope_status) = controller.engine().capabilities().scope_status(&account.id)
         && scope_status.applicable
     {
-        let (status_sub, tag_txt, tag_cls, cli_cmd) = if !scope_status.has_required {
+        let (status_sub, status_txt, sem_cls, cli_cmd) = if !scope_status.has_required {
             let cmd =
                 if scope_status.externally_managed_cli || account.method == AuthMethod::GitHubCli {
                     Some("gh auth refresh -s notifications,read:user,repo")
@@ -948,7 +1322,7 @@ fn build_account_detail_subpage(
                     scope_status.missing_required.join(", ")
                 ),
                 tr("Missing Required", "缺少必要权限"),
-                Some("fc-tag-error"),
+                "fc-icon-error",
                 cmd,
             )
         } else if !scope_status.has_recommended {
@@ -965,7 +1339,7 @@ fn build_account_detail_subpage(
                     scope_status.missing_recommended.join(", ")
                 ),
                 tr("Partial Scopes", "部分权限"),
-                Some("fc-tag-warning"),
+                "fc-icon-warning",
                 cmd,
             )
         } else {
@@ -974,7 +1348,7 @@ fn build_account_detail_subpage(
             } else {
                 scope_status.granted.join(", ")
             };
-            (sub, tr("Healthy", "正常"), Some("fc-tag-success"), None)
+            (sub, tr("Healthy", "正常"), "fc-icon-success", None)
         };
 
         let scope_row = adw::ActionRow::builder()
@@ -983,7 +1357,12 @@ fn build_account_detail_subpage(
             .subtitle_selectable(true)
             .build();
         scope_row.add_css_class("property");
-        scope_row.add_suffix(&make_tag(tag_txt, tag_cls));
+
+        let scope_lbl = gtk4::Label::new(Some(status_txt));
+        scope_lbl.add_css_class("caption-heading");
+        scope_lbl.add_css_class(sem_cls);
+        scope_lbl.set_valign(gtk4::Align::Center);
+        scope_row.add_suffix(&scope_lbl);
         auth_group.add(&scope_row);
 
         if let Some(cmd) = cli_cmd {
@@ -1240,19 +1619,20 @@ fn build_advanced_page(
         .subtitle_selectable(true)
         .build();
     health_row.add_css_class("property");
-    let status_tag = make_tag(
-        if check.valid {
-            tr("Valid", "正常")
-        } else {
-            tr("Invalid", "异常")
-        },
-        if check.valid {
-            Some("fc-tag-success")
-        } else {
-            Some("fc-tag-error")
-        },
-    );
-    health_row.add_suffix(&status_tag);
+
+    let status_lbl = gtk4::Label::new(Some(if check.valid {
+        tr("Valid", "正常")
+    } else {
+        tr("Invalid", "异常")
+    }));
+    status_lbl.add_css_class("caption-heading");
+    status_lbl.add_css_class(if check.valid {
+        "fc-icon-success"
+    } else {
+        "fc-icon-error"
+    });
+    status_lbl.set_valign(gtk4::Align::Center);
+    health_row.add_suffix(&status_lbl);
 
     let recheck_btn = gtk4::Button::builder()
         .icon_name("fc-refresh-symbolic")
@@ -1263,7 +1643,7 @@ fn build_advanced_page(
     {
         let ctrl = controller.clone();
         let hrow = health_row.clone();
-        let tag = status_tag;
+        let lbl = status_lbl;
         recheck_btn.connect_clicked(move |_| {
             let report = ctrl.engine().config().check_strict();
             hrow.set_subtitle(
@@ -1276,17 +1656,17 @@ fn build_advanced_page(
                         "配置结构与字段全部校验通过",
                     )),
             );
-            tag.set_text(if report.valid {
+            lbl.set_text(if report.valid {
                 tr("Valid", "正常")
             } else {
                 tr("Invalid", "异常")
             });
-            tag.remove_css_class("fc-tag-success");
-            tag.remove_css_class("fc-tag-error");
-            tag.add_css_class(if report.valid {
-                "fc-tag-success"
+            lbl.remove_css_class("fc-icon-success");
+            lbl.remove_css_class("fc-icon-error");
+            lbl.add_css_class(if report.valid {
+                "fc-icon-success"
             } else {
-                "fc-tag-error"
+                "fc-icon-error"
             });
         });
     }

@@ -1,12 +1,13 @@
 //! Native `adw::Dialog` (`480×600`) + `adw::NavigationView` for enrolling any of ForgeCue's
 //! 15 built-in notification sources.
 //!
-//! GNOME 48 craft:
-//! - Page 1: Clean single-line header (`Add Notification Source`), instant search filter entry,
+//! GNOME 48 Circle Award craft:
+//! - Page 1: Clean single-line header (`Add Notification Source`), pinned non-scrolling search
+//!   strip in `ToolbarView` top bar (without an intrusive auto-focus ring on initial open), and
 //!   categorized `adw::PreferencesGroup`s with all 15 bespoke per-provider 16×16 GNOME symbolic
-//!   SVGs (`icons::forge_icon(&desc.forge)`), and restrained neutral `.fc-tag` hints.
-//! - Page 2: Dynamic auth form using Libadwaita 1.7 `adw::ToggleGroup` (`.round`) for multi-mode
-//!   providers (Access Token / OAuth Device Flow / GitHub CLI) and `adw::Spinner` during verification.
+//!   SVGs (`icons::forge_icon(&desc.forge)`) and zero redundant pill badges.
+//! - Page 2: Dynamic auth form using Libadwaita 1.7 `adw::ToggleGroup` (`.round`), centered
+//!   standalone `.pill.suggested-action` primary CTAs, and `adw::Spinner` during verification.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -25,7 +26,6 @@ use crate::i18n::{self, tr};
 use crate::icons;
 use crate::runtime;
 use crate::state::AppController;
-use crate::views::make_tag;
 
 /// Construct an `adw::Dialog` (`480×600`) hosting the two-step Add Account `adw::NavigationView`.
 pub fn build_add_account_dialog(controller: AppController) -> adw::Dialog {
@@ -54,18 +54,26 @@ fn build_provider_picker_page(
     header.set_title_widget(Some(&title));
     toolbar.add_top_bar(&header);
 
-    let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 16);
-    vbox.set_margin_top(12);
-    vbox.set_margin_bottom(24);
-    vbox.set_margin_start(16);
-    vbox.set_margin_end(16);
-
-    // Search filter entry for instant discovery across all 15 providers.
+    // Pinned non-scrolling search strip in ToolbarView top bar (GNOME Contacts pattern).
     let search_entry = gtk4::SearchEntry::builder()
         .placeholder_text(tr("Filter sources", "筛选通知来源"))
         .hexpand(true)
         .build();
-    vbox.append(&search_entry);
+    let search_clamp = adw::Clamp::builder()
+        .maximum_size(480)
+        .margin_top(2)
+        .margin_bottom(10)
+        .margin_start(16)
+        .margin_end(16)
+        .child(&search_entry)
+        .build();
+    toolbar.add_top_bar(&search_clamp);
+
+    let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 18);
+    vbox.set_margin_top(8);
+    vbox.set_margin_bottom(24);
+    vbox.set_margin_start(16);
+    vbox.set_margin_end(16);
 
     let empty_search_lbl = gtk4::Label::new(Some(tr(
         "No notification sources match your search",
@@ -104,12 +112,6 @@ fn build_provider_picker_page(
             let icon = gtk4::Image::from_icon_name(icons::forge_icon(&desc.forge));
             icon.set_pixel_size(18);
             row.add_prefix(&icon);
-
-            if desc.supports_device_flow || desc.supports_cli_auth {
-                row.add_suffix(&make_tag("OAuth / CLI", None));
-            } else if desc.credential_requirement == CredentialRequirement::Optional {
-                row.add_suffix(&make_tag(tr("Public", "公开"), None));
-            }
 
             let chevron = gtk4::Image::from_icon_name("fc-arrow-right-symbolic");
             chevron.add_css_class("dimmed");
@@ -169,6 +171,19 @@ fn build_provider_picker_page(
         .child(&clamp)
         .build();
     toolbar.set_content(Some(&scrolled));
+
+    // Avoid a glaring auto-focus ring on the pinned search entry on initial dialog open.
+    {
+        let dlg_ref = dialog;
+        toolbar.connect_map(move |_| {
+            let dlg_idle = dlg_ref.clone();
+            glib::idle_add_local_once(move || {
+                if let Some(win) = dlg_idle.root().and_downcast::<gtk4::Window>() {
+                    gtk4::prelude::GtkWindowExt::set_focus(&win, gtk4::Widget::NONE);
+                }
+            });
+        });
+    }
 
     adw::NavigationPage::builder()
         .title(tr("Add Notification Source", "添加通知来源"))
@@ -417,8 +432,9 @@ fn build_token_or_public_form(
     vbox.append(&group);
 
     let submit_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
-    submit_row.set_halign(gtk4::Align::End);
+    submit_row.set_halign(gtk4::Align::Center);
     submit_row.set_valign(gtk4::Align::Center);
+    submit_row.set_margin_top(6);
 
     let spinner = adw::Spinner::new();
     spinner.set_visible(false);
@@ -594,7 +610,7 @@ fn build_device_flow_form(
 
     let code_card = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
     code_card.add_css_class("card");
-    code_card.add_css_class("fc-excerpt-card");
+    code_card.add_css_class("fc-device-card");
     code_card.set_visible(false);
 
     let code_hint = gtk4::Label::new(Some(tr(
@@ -618,11 +634,15 @@ fn build_device_flow_form(
     let copy_code_btn = gtk4::Button::builder()
         .label(tr("Copy Code", "复制设备码"))
         .build();
+    copy_code_btn.add_css_class("pill");
     let open_uri_btn = gtk4::Button::builder()
         .label(tr("Open Verification Page", "打开验证页面"))
         .build();
+    open_uri_btn.add_css_class("pill");
     open_uri_btn.add_css_class("suggested-action");
     let cancel_btn = gtk4::Button::builder().label(tr("Cancel", "取消")).build();
+    cancel_btn.add_css_class("pill");
+    cancel_btn.add_css_class("flat");
     code_actions.append(&copy_code_btn);
     code_actions.append(&open_uri_btn);
     code_actions.append(&cancel_btn);
@@ -666,7 +686,8 @@ fn build_device_flow_form(
 
     let start_btn = gtk4::Button::builder()
         .label(tr("Start Device Flow", "开始设备码登录"))
-        .halign(gtk4::Align::End)
+        .halign(gtk4::Align::Center)
+        .margin_top(6)
         .build();
     start_btn.add_css_class("pill");
     start_btn.add_css_class("suggested-action");
@@ -842,7 +863,8 @@ fn build_gh_cli_form(
 
     let discover_btn = gtk4::Button::builder()
         .label(tr("Discover gh Accounts", "扫描 gh 已登录账户"))
-        .halign(gtk4::Align::End)
+        .halign(gtk4::Align::Center)
+        .margin_top(6)
         .build();
     discover_btn.add_css_class("pill");
     discover_btn.add_css_class("suggested-action");
