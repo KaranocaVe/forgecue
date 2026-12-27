@@ -387,7 +387,8 @@ build-macos profile=env("FORGECUE_BUILD_PROFILE", "release") universal=env("FORG
 
     echo "==> Step 4: Verify Info.plist, rpath, and code signatures..."
     plutil -lint "$APP_BUNDLE/Contents/Info.plist"
-    if ! otool -l "$APP_BUNDLE/Contents/MacOS/ForgeCue" | grep -q '@executable_path/../Frameworks'; then
+    OTOOL_LOAD_CMDS="$(otool -l "$APP_BUNDLE/Contents/MacOS/ForgeCue")"
+    if ! grep -Fq '@executable_path/../Frameworks' <<< "$OTOOL_LOAD_CMDS"; then
       echo "error: missing @executable_path/../Frameworks rpath in $APP_BUNDLE/Contents/MacOS/ForgeCue" >&2
       exit 1
     fi
@@ -425,8 +426,10 @@ verify-macos app="dist/ForgeCue.app" verify_dmg="0":
     test "$(plutil -extract SUFeedURL raw "$PLIST")" = "https://karanocave.github.io/forgecue/macos/appcast.xml"
     test "$(plutil -extract SUPublicEDKey raw "$PLIST")" = "uSVkv0tNnoaLzkfnQNAXbPAayMHpwTnIYNMFhzpEhA0="
     test -d "$APP/Contents/Frameworks/Sparkle.framework"
-    otool -L "$APP/Contents/MacOS/ForgeCue" | grep -Fq '@rpath/Sparkle.framework/Versions/B/Sparkle'
-    otool -l "$APP/Contents/MacOS/ForgeCue" | grep -Fq '@executable_path/../Frameworks'
+    OTOOL_LIBS="$(otool -L "$APP/Contents/MacOS/ForgeCue")"
+    OTOOL_CMDS="$(otool -l "$APP/Contents/MacOS/ForgeCue")"
+    grep -Fq '@rpath/Sparkle.framework/Versions/B/Sparkle' <<< "$OTOOL_LIBS"
+    grep -Fq '@executable_path/../Frameworks' <<< "$OTOOL_CMDS"
     codesign --verify --deep --strict "$APP"
     test -f "$APP/Contents/Resources/LICENSE"
     test -f "$APP/Contents/Resources/THIRD_PARTY_NOTICES.md"
@@ -438,7 +441,7 @@ verify-macos app="dist/ForgeCue.app" verify_dmg="0":
       test -d "$APP/Contents/Resources/${lang}.lproj"
     done
 
-    if strings "$APP/Contents/MacOS/ForgeCue" | grep -Fq 'could not load resource bundle'; then
+    if strings "$APP/Contents/MacOS/ForgeCue" | grep -F 'could not load resource bundle' >/dev/null; then
       echo "error: binary embeds SwiftPM resource_bundle_accessor (crashes outside build dir)" >&2
       exit 1
     fi

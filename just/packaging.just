@@ -2022,8 +2022,8 @@ ci-deb-apt-verify:
     test -f /usr/share/bash-completion/completions/forgecue
     test -f /usr/share/zsh/vendor-completions/_forgecue
     test -f /usr/share/fish/vendor_completions.d/forgecue.fish
-    ! ldd /usr/bin/forgecue-gnome | grep -q 'not found'
-    ! ldd /usr/bin/forgecue-kde | grep -q 'not found'
+    ! grep -Fq 'not found' <<< "$(ldd /usr/bin/forgecue-gnome)"
+    ! grep -Fq 'not found' <<< "$(ldd /usr/bin/forgecue-kde)"
     test -f /usr/share/locale/ja/LC_MESSAGES/forgecue-gnome.mo
     test -f /usr/share/locale/ja/LC_MESSAGES/forgecue-kde.mo
 
@@ -2060,8 +2060,8 @@ ci-rpm-dnf-verify:
     dnf -y makecache --repo=forgecue
     dnf -y install --repo=forgecue forgecue-cli forgecue-gnome forgecue-kde
     forgecue --version
-    ! ldd /usr/bin/forgecue-gnome | grep -q 'not found'
-    ! ldd /usr/bin/forgecue-kde | grep -q 'not found'
+    ! grep -Fq 'not found' <<< "$(ldd /usr/bin/forgecue-gnome)"
+    ! grep -Fq 'not found' <<< "$(ldd /usr/bin/forgecue-kde)"
     test -f /usr/share/locale/ja/LC_MESSAGES/forgecue-gnome.mo
     test -f /usr/share/locale/ja/LC_MESSAGES/forgecue-kde.mo
 

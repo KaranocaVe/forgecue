@@ -557,7 +557,7 @@ release-package-linux-kde tag: kde-check-metadata build-cabi
     install -Dm644 THIRD_PARTY_NOTICES.md "$STAGE/THIRD_PARTY_NOTICES.md"
     strip --strip-unneeded "$STAGE/bin/forgecue-kde" "$STAGE/lib/libforgecue_cabi.so"
     patchelf --set-rpath '$ORIGIN/../lib' "$STAGE/bin/forgecue-kde"
-    ! ldd "$STAGE/bin/forgecue-kde" | grep -q 'not found'
+    ! grep -Fq 'not found' <<< "$(ldd "$STAGE/bin/forgecue-kde")"
 
     mkdir -p dist-kde dist-deb dist-vpk
     tar -czf "dist-kde/forgecue-kde-${VER}-linux-x86_64.tar.gz" \

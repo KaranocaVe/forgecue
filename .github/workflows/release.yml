@@ -4,6 +4,17 @@ on:
   push:
     tags:
       - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and publish (e.g. v0.6.3)"
+        required: true
+        type: string
+      ref:
+        description: "Git ref or SHA to check out (defaults to current branch ref)"
+        required: false
+        type: string
+        default: ""
   workflow_call:
     inputs:
       tag:
@@ -494,7 +505,7 @@ jobs:
           name: ForgeCue ${{ env.RELEASE_TAG }}
           draft: true
           prerelease: false
-          generate_release_notes: ${{ github.event_name != 'workflow_call' }}
+          generate_release_notes: ${{ github.event_name == 'push' }}
           body: ${{ steps.notes.outputs.body }}
           files: release-artifacts/*
 
