@@ -1,26 +1,5 @@
 Package: forgecue-cli
 Architecture: arm64
-Version: 0.6.0
-Priority: optional
-Section: devel
-Maintainer: ForgeCue Contributors <forgecue-packages@users.noreply.github.com>
-Installed-Size: 16008
-Depends: libc6 (>= 2.39), libgcc-s1 (>= 4.2)
-Recommends: ca-certificates
-Filename: pool/main/f/forgecue-cli/forgecue-cli_0.6.0_arm64.deb
-Size: 5975212
-MD5sum: 36e162830358ee6be974d37934a77f0c
-SHA1: 3f84d01479b9dd7ed4a087ae3bcd9e356a70fb4a
-SHA256: 3136a6a5584cb527257215cddfd7fe2fb75a2e23c25b58e18bb329ab463d2860
-SHA512: 2fdde3c9fc40b3a56eab200e78e4558b90f71f914151db3dbe78ccb8d4ad54c9ebf7e1fcabe12363ea59f58259f2a61531b97fe2ba7569c8e36a3f47cc00258a
-Homepage: https://github.com/KaranocaVe/forgecue
-Description: Unified multi-source developer notification CLI
- ForgeCue CLI aggregates pull request reviews, CI failures, issue mentions,
- observability alerts, push relays, and Atom/RSS feeds across 15+ sources
- into a fast scriptable command-line client with JSON output.
-
-Package: forgecue-cli
-Architecture: arm64
 Version: 0.6.1
 Priority: optional
 Section: devel
@@ -54,6 +33,26 @@ MD5sum: 4014e89ef763c3472a4b9702f34ad0fb
 SHA1: 3d6b6e2350efcae397cc68353e060d60cb52d036
 SHA256: bbb0d89e3a2de32769b2f33c25a93050ad4742fae2d07b0c8bd97fe8efa2142b
 SHA512: ea422655219f9ecf14e733d83856e3a87e962b9737a28b72d7ed304ca70f0de26d652138a73e38c964de0290740e5c2e60d7a3ad237983c1f427b669ef2cf186
+Homepage: https://github.com/KaranocaVe/forgecue
+Description: Unified multi-source developer notification CLI
+ ForgeCue CLI aggregates pull request reviews, CI failures, issue mentions,
+ observability alerts, push relays, and Atom/RSS feeds across 15+ sources
+ into a fast scriptable command-line client with JSON output.
+
+Package: forgecue-cli
+Architecture: arm64
+Version: 0.6.3
+Priority: optional
+Section: devel
+Maintainer: ForgeCue Contributors <forgecue-packages@users.noreply.github.com>
+Installed-Size: 16004
+Depends: libc6 (>= 2.39), libgcc-s1 (>= 4.2), ca-certificates
+Filename: pool/main/f/forgecue-cli/forgecue-cli_0.6.3_arm64.deb
+Size: 5978572
+MD5sum: 6d38598bdd38aca1a160fdc0f43d9745
+SHA1: 99af9eed5a8a8caa812b20ced829696105a55139
+SHA256: b49e23e59344e40afdf00e7859fe31981ab6922c700724bd8217a82959473af1
+SHA512: 4bda0c44cdb27938ba528961eb3dfbb56553ff0767faefe4f852e218ff50ff1414adc626224e0dcd20c988c0ab5e65e648b258033c6b8202cfd4cb3ebb841684
 Homepage: https://github.com/KaranocaVe/forgecue
 Description: Unified multi-source developer notification CLI
  ForgeCue CLI aggregates pull request reviews, CI failures, issue mentions,
