@@ -40,3 +40,23 @@ Description: Unified multi-source developer notification CLI
  observability alerts, push relays, and Atom/RSS feeds across 15+ sources
  into a fast scriptable command-line client with JSON output.
 
+Package: forgecue-cli
+Architecture: arm64
+Version: 0.6.2
+Priority: optional
+Section: devel
+Maintainer: ForgeCue Contributors <forgecue-packages@users.noreply.github.com>
+Installed-Size: 16004
+Depends: libc6 (>= 2.39), libgcc-s1 (>= 4.2), ca-certificates
+Filename: pool/main/f/forgecue-cli/forgecue-cli_0.6.2_arm64.deb
+Size: 5970920
+MD5sum: 4014e89ef763c3472a4b9702f34ad0fb
+SHA1: 3d6b6e2350efcae397cc68353e060d60cb52d036
+SHA256: bbb0d89e3a2de32769b2f33c25a93050ad4742fae2d07b0c8bd97fe8efa2142b
+SHA512: ea422655219f9ecf14e733d83856e3a87e962b9737a28b72d7ed304ca70f0de26d652138a73e38c964de0290740e5c2e60d7a3ad237983c1f427b669ef2cf186
+Homepage: https://github.com/KaranocaVe/forgecue
+Description: Unified multi-source developer notification CLI
+ ForgeCue CLI aggregates pull request reviews, CI failures, issue mentions,
+ observability alerts, push relays, and Atom/RSS feeds across 15+ sources
+ into a fast scriptable command-line client with JSON output.
+
