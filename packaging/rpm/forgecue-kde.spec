@@ -1,5 +1,5 @@
 # x-release-please-start-version
-%{!?version:%define version 0.6.1}
+%{!?version:%define version 0.6.2}
 # x-release-please-end
 %{!?release_num:%define release_num 1}
 %global debug_package %{nil}
