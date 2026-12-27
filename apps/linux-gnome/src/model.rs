@@ -10,6 +10,8 @@ pub struct GroupHeaderData {
     pub key: String,
     pub group_by: GroupBy,
     pub title: String,
+    pub account_id: Option<AccountId>,
+    pub has_duplicate_title: bool,
     pub forge: Option<ForgeKind>,
     pub source_category: Option<SourceCategory>,
     pub container_kind: Option<ContainerKind>,
@@ -47,6 +49,16 @@ pub enum InboxRow {
 
 /// Flatten `forgecue::NotificationGroup`s into alternating header and notification rows.
 pub fn flatten_groups(groups: Vec<NotificationGroup>) -> Vec<InboxRow> {
+    let mut account_title_counts: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::new();
+    for g in &groups {
+        if g.group_by == GroupBy::Account {
+            *account_title_counts
+                .entry(g.title.trim().to_ascii_lowercase())
+                .or_insert(0) += 1;
+        }
+    }
+
     let mut rows = Vec::new();
     for (idx, group) in groups.into_iter().enumerate() {
         let mut unread_map: std::collections::BTreeMap<AccountId, Vec<String>> =
@@ -69,10 +81,18 @@ pub fn flatten_groups(groups: Vec<NotificationGroup>) -> Vec<InboxRow> {
 
         let total_count = group.notifications.len();
         let container_kind = group.notifications.first().map(|n| n.repository.kind);
+        let has_duplicate_title = group.group_by == GroupBy::Account
+            && account_title_counts
+                .get(&group.title.trim().to_ascii_lowercase())
+                .copied()
+                .unwrap_or(0)
+                > 1;
         rows.push(InboxRow::GroupHeader(Box::new(GroupHeaderData {
             key: group.key,
             group_by: group.group_by,
             title: group.title,
+            account_id: group.account_id,
+            has_duplicate_title,
             forge: group.forge,
             source_category: group.source_category,
             container_kind,

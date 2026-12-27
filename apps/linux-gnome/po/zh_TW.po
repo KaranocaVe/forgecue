@@ -1836,3 +1836,39 @@ msgstr "應用程式"
 #: src/window.rs:466
 msgid "Quit ForgeCue"
 msgstr "結束 ForgeCue"
+
+#: src/i18n.rs
+msgid "Priority"
+msgstr "優先順序"
+
+#: src/i18n.rs
+msgid "Level"
+msgstr "層級"
+
+#: src/i18n.rs
+msgid "Events"
+msgstr "事件數"
+
+#: src/i18n.rs
+msgid "Users"
+msgstr "影響使用者"
+
+#: src/i18n.rs
+msgid "Summary"
+msgstr "摘要"
+
+#: src/i18n.rs
+msgid "Culprit"
+msgstr "錯誤來源"
+
+#: src/i18n.rs
+msgid "Channel"
+msgstr "頻道"
+
+#: src/i18n.rs
+msgid "Category"
+msgstr "分類"
+
+#: src/i18n.rs
+msgid "Message"
+msgstr "訊息"

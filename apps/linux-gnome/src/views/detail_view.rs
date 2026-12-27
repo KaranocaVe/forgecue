@@ -13,12 +13,14 @@
 //! - Unboxed `Labels` and `Reactions` flowing natively on `--window-bg-color` via Libadwaita 1.7
 //!   `adw::WrapBox`, keeping `Metadata` (`Milestone`, `Sub-Issues`) cleanly visible above the fold.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
-use chrono::Utc;
+use chrono::{Local, Utc};
 use forgecue::{
-    CheckStatus, DoneSemantics, ForgeCapabilities, Notification, ReactionContent,
+    CheckStatus, DoneSemantics, ForgeCapabilities, Language, Notification, ReactionContent,
     ReadStateOwnership, ReviewDecision, ReviewState, Urgency, UserType,
 };
 use gtk4::prelude::*;
@@ -32,6 +34,103 @@ use crate::views::{
     clean_container_label, confirm_destructive_delete, make_colored_label_chip,
     make_status_indicator, state_semantic_classes,
 };
+
+#[derive(Clone, PartialEq, Eq)]
+enum DetailFingerprint {
+    Blank {
+        lang: Language,
+    },
+    Empty {
+        lang: Language,
+    },
+    Item {
+        composite_key: String,
+        updated_at_secs: i64,
+        updated_at_nanos: u32,
+        unread: bool,
+        enriched: bool,
+        content_hash: u64,
+        lang: Language,
+        done_semantics: DoneSemantics,
+        read_state_ownership: ReadStateOwnership,
+        remote_resolve: bool,
+        unsubscribe_thread: bool,
+    },
+}
+
+fn compute_detail_content_hash(notif: &Notification) -> u64 {
+    let mut h = DefaultHasher::new();
+    notif.subject.title.hash(&mut h);
+    notif.subject.number.hash(&mut h);
+    format!("{:?}", notif.subject.state).hash(&mut h);
+    format!("{:?}", notif.subject.subject_type).hash(&mut h);
+    format!("{:?}", notif.reason).hash(&mut h);
+    format!("{:?}", notif.effective_urgency()).hash(&mut h);
+    notif.repository.name.hash(&mut h);
+    notif.repository.full_name.hash(&mut h);
+    format!("{:?}", notif.repository.kind).hash(&mut h);
+    notif.subject.is_stacked.hash(&mut h);
+    notif.subject.stack_position.hash(&mut h);
+    notif.subject.stack_depth.hash(&mut h);
+    if let Some(actor) = notif.effective_actor() {
+        actor.login.hash(&mut h);
+        actor.name.hash(&mut h);
+        format!("{:?}", actor.user_type).hash(&mut h);
+    }
+    notif.subject.comment_count.hash(&mut h);
+    notif.subject.excerpt.hash(&mut h);
+    if let Some(checks) = notif.subject.checks {
+        format!("{:?}", checks.status).hash(&mut h);
+        checks.passed.hash(&mut h);
+        checks.failed.hash(&mut h);
+        checks.pending.hash(&mut h);
+        checks.total.hash(&mut h);
+    }
+    format!("{:?}", notif.subject.review_decision).hash(&mut h);
+    for rev in &notif.subject.reviewers {
+        rev.user.hash(&mut h);
+        format!("{:?}", rev.state).hash(&mut h);
+        rev.resolved_threads.hash(&mut h);
+        rev.total_threads.hash(&mut h);
+    }
+    for lbl in &notif.subject.labels {
+        lbl.name.hash(&mut h);
+        lbl.color.hash(&mut h);
+    }
+    if let Some(ms) = &notif.subject.milestone {
+        ms.title.hash(&mut h);
+        ms.open.hash(&mut h);
+    }
+    if let Some(it) = &notif.subject.issue_type {
+        it.name.hash(&mut h);
+    }
+    if let Some(st) = &notif.subject.issue_status {
+        st.name.hash(&mut h);
+    }
+    if let Some(parent) = &notif.subject.parent_issue {
+        parent.number.hash(&mut h);
+        parent.title.hash(&mut h);
+    }
+    if let Some(sub) = notif.subject.sub_issue_progress {
+        sub.completed.hash(&mut h);
+        sub.total.hash(&mut h);
+        sub.percent_completed.hash(&mut h);
+    }
+    for li in &notif.subject.linked_issues {
+        li.number.hash(&mut h);
+        li.url.as_str().hash(&mut h);
+    }
+    for field in &notif.subject.issue_fields {
+        field.name.hash(&mut h);
+        field.value.hash(&mut h);
+        field.fill_color.hash(&mut h);
+    }
+    for r in &notif.subject.reaction_groups {
+        format!("{:?}", r.content).hash(&mut h);
+        r.count.hash(&mut h);
+    }
+    h.finish()
+}
 
 /// Detail reader page handle returned to the main window shell.
 pub struct DetailView {
@@ -53,9 +152,14 @@ impl DetailView {
         header.pack_end(&actions_box);
         toolbar.add_top_bar(&header);
 
-        // Stack: empty placeholder vs scrollable editorial reader canvas.
+        // Stack: blank calm canvas (0 accounts / 0 visible items), empty selection prompt,
+        // and scrollable editorial reader canvas.
         let stack = gtk4::Stack::new();
         stack.set_vexpand(true);
+
+        let blank_canvas = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        blank_canvas.add_css_class("fc-detail-scroll");
+        stack.add_named(&blank_canvas, Some("blank"));
 
         let empty_status = adw::StatusPage::builder()
             .icon_name("fc-inbox-symbolic")
@@ -93,6 +197,7 @@ impl DetailView {
             .build();
 
         let last_lang = Rc::new(Cell::new(i18n::current_language()));
+        let last_fingerprint: Rc<RefCell<Option<DetailFingerprint>>> = Rc::new(RefCell::new(None));
 
         let refresh_fn: Rc<dyn Fn()> = {
             let ctrl = controller;
@@ -101,8 +206,10 @@ impl DetailView {
             let stk = stack;
             let empty_st = empty_status;
             let vbox = content_vbox;
+            let scroll_win = scrolled;
             let nav_page = page.clone();
             let lang_cell = last_lang;
+            let fp_slot = last_fingerprint;
 
             Rc::new(move || {
                 let cur_lang = i18n::current_language();
@@ -112,20 +219,63 @@ impl DetailView {
                     empty_st.set_description(Some(tr("Pick a notification from the list to inspect checks, reviews, metadata, and actions")));
                 }
 
-                clear_box(&act_box);
-                clear_box(&vbox);
-
                 let Some(notif) = ctrl.selected_notification() else {
+                    let next_fp = if ctrl.has_visible_notifications() {
+                        DetailFingerprint::Empty { lang: cur_lang }
+                    } else {
+                        DetailFingerprint::Blank { lang: cur_lang }
+                    };
+                    if fp_slot.borrow().as_ref() == Some(&next_fp) {
+                        return;
+                    }
+                    *fp_slot.borrow_mut() = Some(next_fp.clone());
+
+                    clear_box(&act_box);
+                    clear_box(&vbox);
                     hdr_title.set_title("");
                     hdr_title.set_subtitle("");
                     nav_page.set_title(tr("Details"));
-                    stk.set_visible_child_name("empty");
+                    stk.set_visible_child_name(match next_fp {
+                        DetailFingerprint::Blank { .. } => "blank",
+                        _ => "empty",
+                    });
                     return;
                 };
 
-                stk.set_visible_child_name("detail");
-
                 let caps = ctrl.capabilities_for(&notif.account_id);
+                let composite_key = notif.composite_key();
+                let next_fp = DetailFingerprint::Item {
+                    composite_key: composite_key.clone(),
+                    updated_at_secs: notif.updated_at.timestamp(),
+                    updated_at_nanos: notif.updated_at.timestamp_subsec_nanos(),
+                    unread: notif.unread,
+                    enriched: notif.subject.enriched,
+                    content_hash: compute_detail_content_hash(&notif),
+                    lang: cur_lang,
+                    done_semantics: caps.done_semantics,
+                    read_state_ownership: caps.read_state_ownership,
+                    remote_resolve: caps.remote_resolve,
+                    unsubscribe_thread: caps.unsubscribe_thread,
+                };
+                if fp_slot.borrow().as_ref() == Some(&next_fp) {
+                    return;
+                }
+                let switched_item = !matches!(
+                    fp_slot.borrow().as_ref(),
+                    Some(DetailFingerprint::Item {
+                        composite_key: prev_key,
+                        ..
+                    }) if prev_key == &composite_key
+                );
+                *fp_slot.borrow_mut() = Some(next_fp);
+
+                clear_box(&act_box);
+                clear_box(&vbox);
+                if switched_item {
+                    scroll_win.vadjustment().set_value(0.0);
+                }
+
+                stk.set_visible_child_name("detail");
                 let title_short = notif.subject.identifier(&notif.forge).map_or_else(
                     || {
                         clean_container_label(&notif.repository.name, Some(notif.repository.kind))
@@ -512,9 +662,8 @@ fn build_editorial_hero(
     context_lbl.add_css_class("numeric");
     context_lbl.set_xalign(0.0);
     context_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-    context_lbl.set_tooltip_text(Some(
-        &notif.updated_at.format("%Y-%m-%d %H:%M UTC").to_string(),
-    ));
+    let local_ts = notif.updated_at.with_timezone(&Local);
+    context_lbl.set_tooltip_text(Some(&local_ts.format("%Y-%m-%d %H:%M %Z").to_string()));
     meta_col.append(&context_lbl);
 
     author_row.append(&meta_col);
@@ -931,7 +1080,7 @@ fn build_extra_detail_rows(notif: &Notification) -> Vec<adw::ActionRow> {
             continue;
         }
         let row = adw::ActionRow::builder()
-            .title(&field.name)
+            .title(i18n::issue_field_label(&field.name))
             .subtitle(&field.value)
             .subtitle_selectable(true)
             .use_markup(false)
@@ -1002,6 +1151,7 @@ fn make_menu_button(icon_name: &str, label: &str) -> gtk4::Button {
 fn make_menu_button_styled(icon_name: &str, label: &str, destructive: bool) -> gtk4::Button {
     let btn = gtk4::Button::new();
     btn.add_css_class("flat");
+    btn.add_css_class("fc-popover-action");
     let hbox = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     hbox.set_halign(gtk4::Align::Start);
     let icon = gtk4::Image::from_icon_name(icon_name);

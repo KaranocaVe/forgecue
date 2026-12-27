@@ -1836,3 +1836,39 @@ msgstr "애플리케이션"
 #: src/window.rs:466
 msgid "Quit ForgeCue"
 msgstr "ForgeCue 끝내기"
+
+#: src/i18n.rs
+msgid "Priority"
+msgstr "우선순위"
+
+#: src/i18n.rs
+msgid "Level"
+msgstr "수준"
+
+#: src/i18n.rs
+msgid "Events"
+msgstr "이벤트"
+
+#: src/i18n.rs
+msgid "Users"
+msgstr "영향받은 사용자"
+
+#: src/i18n.rs
+msgid "Summary"
+msgstr "요약"
+
+#: src/i18n.rs
+msgid "Culprit"
+msgstr "발생 위치"
+
+#: src/i18n.rs
+msgid "Channel"
+msgstr "채널"
+
+#: src/i18n.rs
+msgid "Category"
+msgstr "카테고리"
+
+#: src/i18n.rs
+msgid "Message"
+msgstr "메시지"

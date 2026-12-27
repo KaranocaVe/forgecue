@@ -12,12 +12,14 @@
 //!   (`Urgent`, `CI 5/6`) stand out in crisp plain `--error-color` text (zero pill capsules).
 
 use std::cell::{Cell, RefCell};
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use chrono::Utc;
 use forgecue::{
-    AccountId, DoneSemantics, GroupBy, InboxStatus, Notification, NotificationReason, SortOrder,
-    Urgency,
+    Account, AccountId, DoneSemantics, EngineStateSnapshot, ForgeKind, GroupBy, InboxStatus,
+    Language, Notification, NotificationReason, SortOrder, SyncProgress, Urgency,
 };
 use gtk4::gdk;
 use gtk4::prelude::*;
@@ -37,7 +39,9 @@ pub struct InboxListView {
     pub search_entry: gtk4::SearchEntry,
     pub options_btn: gtk4::MenuButton,
     pub options_popover: gtk4::Popover,
+    search_btn: gtk4::ToggleButton,
     refresh_fn: Rc<dyn Fn()>,
+    refresh_progress_fn: Rc<dyn Fn()>,
 }
 
 impl InboxListView {
@@ -304,6 +308,35 @@ impl InboxListView {
             .build();
 
         let last_lang = Rc::new(Cell::new(i18n::current_language()));
+        let last_visible_counts: Rc<Cell<(usize, usize)>> = Rc::new(Cell::new((0, 0)));
+        let last_row_fingerprints: Rc<RefCell<Vec<u64>>> = Rc::new(RefCell::new(Vec::new()));
+
+        let refresh_progress_fn: Rc<dyn Fn()> = {
+            let ctrl = controller.clone();
+            let wtitle = window_title.clone();
+            let ref_btn = refresh_btn.clone();
+            let ref_stk = refresh_stack.clone();
+            let stk = stack.clone();
+            let vis_counts = Rc::clone(&last_visible_counts);
+            Rc::new(move || {
+                let snap = ctrl.snapshot();
+                let prog = ctrl.progress();
+                let has_accounts = !snap.accounts.is_empty();
+                let (visible_total, visible_unread) = vis_counts.get();
+
+                wtitle.set_subtitle(&format_inbox_subtitle(&snap, &prog, visible_unread));
+                ref_btn.set_sensitive(has_accounts && !prog.in_progress);
+                ref_stk.set_visible_child_name(if prog.in_progress { "syncing" } else { "idle" });
+
+                if has_accounts && visible_total == 0 {
+                    if snap.status == InboxStatus::Loading || prog.in_progress {
+                        stk.set_visible_child_name("loading");
+                    } else {
+                        stk.set_visible_child_name("empty");
+                    }
+                }
+            })
+        };
 
         let refresh_fn: Rc<dyn Fn()> = {
             let ctrl = controller;
@@ -321,13 +354,16 @@ impl InboxListView {
             let ref_stk = refresh_stack;
             let nav_page = page.clone();
             let sb_btn = sidebar_btn;
-            let srch_btn = search_btn;
+            let srch_btn = search_btn.clone();
+            let srch_bar = search_bar.clone();
             let opt_btn = options_btn.clone();
             let srch_entry = search_entry.clone();
             let load_lbl = loading_lbl;
             let onboard_p = onboarding;
             let onboard_b = onboard_btn;
             let lang_cell = last_lang;
+            let vis_counts = last_visible_counts;
+            let fps_ref = last_row_fingerprints;
 
             Rc::new(move || {
                 let cur_lang = i18n::current_language();
@@ -350,9 +386,19 @@ impl InboxListView {
                 let snap = ctrl.snapshot();
                 let prog = ctrl.progress();
                 let ui = ctrl.ui_state();
+                let has_accounts = !snap.accounts.is_empty();
                 if ui.search_query.is_empty() && !srch_entry.text().is_empty() {
                     srch_entry.set_text("");
                 }
+
+                srch_btn.set_sensitive(has_accounts);
+                opt_btn.set_sensitive(has_accounts);
+                ref_btn.set_sensitive(has_accounts && !prog.in_progress);
+                ref_stk.set_visible_child_name(if prog.in_progress { "syncing" } else { "idle" });
+                if !has_accounts && srch_bar.is_search_mode() {
+                    srch_bar.set_search_mode(false);
+                }
+
                 let groups = ctrl.query_groups();
                 let rows = flatten_groups(groups);
 
@@ -366,32 +412,13 @@ impl InboxListView {
                         }
                     }
                 }
+                vis_counts.set((visible_total, visible_unread));
 
                 // Concise HeaderBar title & subtitle (no redundant total suffix).
                 let view_title = ctrl.active_view_title();
                 wtitle.set_title(&view_title);
                 nav_page.set_title(&view_title);
-
-                let subtitle = if prog.in_progress && prog.total_accounts > 0 {
-                    let completed = prog.completed_accounts.to_string();
-                    let total = prog.total_accounts.to_string();
-                    tr_fmt(
-                        tr("Syncing {completed}/{total}…"),
-                        &[("completed", &completed), ("total", &total)],
-                    )
-                } else if !snap.is_online || snap.status == InboxStatus::Offline {
-                    tr("Offline").to_string()
-                } else if visible_unread > 0 {
-                    let count = visible_unread as u64;
-                    let count_str = count.to_string();
-                    tr_fmt(trn("{n} unread", "{n} unread", count), &[("n", &count_str)])
-                } else {
-                    String::new()
-                };
-                wtitle.set_subtitle(&subtitle);
-
-                ref_btn.set_sensitive(!prog.in_progress);
-                ref_stk.set_visible_child_name(if prog.in_progress { "syncing" } else { "idle" });
+                wtitle.set_subtitle(&format_inbox_subtitle(&snap, &prog, visible_unread));
 
                 // Update AdwBanner state (concise copy suited for 320-420px panes).
                 let any_sso = snap.account_notifications.iter().any(|b| b.sso_required);
@@ -434,13 +461,16 @@ impl InboxListView {
                     bnr.set_revealed(false);
                 }
 
-                if snap.accounts.is_empty() {
+                if !has_accounts {
                     stk.set_visible_child_name("onboarding");
-                    sync_flag.set(true);
-                    rows_ref.borrow_mut().clear();
-                    str_model.splice(0, str_model.n_items(), &[]);
-                    sel.set_selected(gtk4::INVALID_LIST_POSITION);
-                    sync_flag.set(false);
+                    if str_model.n_items() > 0 || !rows_ref.borrow().is_empty() {
+                        sync_flag.set(true);
+                        rows_ref.borrow_mut().clear();
+                        fps_ref.borrow_mut().clear();
+                        str_model.splice(0, str_model.n_items(), &[]);
+                        sel.set_selected(gtk4::INVALID_LIST_POSITION);
+                        sync_flag.set(false);
+                    }
                     return;
                 }
 
@@ -463,41 +493,62 @@ impl InboxListView {
                         clear_btn.set_visible(has_search);
                         stk.set_visible_child_name("empty");
                     }
-                    sync_flag.set(true);
-                    rows_ref.borrow_mut().clear();
-                    str_model.splice(0, str_model.n_items(), &[]);
-                    sel.set_selected(gtk4::INVALID_LIST_POSITION);
-                    sync_flag.set(false);
+                    if str_model.n_items() > 0 || !rows_ref.borrow().is_empty() {
+                        sync_flag.set(true);
+                        rows_ref.borrow_mut().clear();
+                        fps_ref.borrow_mut().clear();
+                        str_model.splice(0, str_model.n_items(), &[]);
+                        sel.set_selected(gtk4::INVALID_LIST_POSITION);
+                        sync_flag.set(false);
+                    }
                     return;
                 }
 
                 stk.set_visible_child_name("list");
 
-                sync_flag.set(true);
+                let group_by = ctrl.engine().config().get().ui.group_by;
+                let now = Utc::now();
                 let mut selected_idx: Option<u32> = None;
-                let tokens: Vec<String> = rows
-                    .iter()
-                    .enumerate()
-                    .map(|(i, row)| match row {
-                        InboxRow::GroupHeader(hdr) => format!("{i}:hdr:{}", hdr.key),
-                        InboxRow::Item(n) => {
-                            let ck = n.composite_key();
-                            if ui.selected_key.as_deref() == Some(ck.as_str()) {
-                                selected_idx = Some(i as u32);
-                            }
-                            format!("{i}:item:{ck}")
-                        }
-                    })
-                    .collect();
-                *rows_ref.borrow_mut() = rows;
+                let mut next_fps: Vec<u64> = Vec::with_capacity(rows.len());
+                for (i, row) in rows.iter().enumerate() {
+                    if let InboxRow::Item(n) = row
+                        && ui.selected_key.as_deref() == Some(n.composite_key().as_str())
+                    {
+                        selected_idx = Some(i as u32);
+                    }
+                    next_fps.push(compute_row_fingerprint(
+                        row,
+                        group_by,
+                        cur_lang,
+                        now,
+                        &snap.accounts,
+                        &ctrl,
+                    ));
+                }
 
-                let str_refs: Vec<&str> = tokens.iter().map(String::as_str).collect();
-                str_model.splice(0, str_model.n_items(), &str_refs);
+                let rows_changed =
+                    *fps_ref.borrow() != next_fps || str_model.n_items() as usize != rows.len();
 
-                if let Some(pos) = selected_idx {
-                    sel.set_selected(pos);
-                } else {
-                    sel.set_selected(gtk4::INVALID_LIST_POSITION);
+                sync_flag.set(true);
+                if rows_changed {
+                    let tokens: Vec<String> = rows
+                        .iter()
+                        .enumerate()
+                        .map(|(i, row)| match row {
+                            InboxRow::GroupHeader(hdr) => format!("{i}:hdr:{}", hdr.key),
+                            InboxRow::Item(n) => format!("{i}:item:{}", n.composite_key()),
+                        })
+                        .collect();
+                    *fps_ref.borrow_mut() = next_fps;
+                    *rows_ref.borrow_mut() = rows;
+
+                    let str_refs: Vec<&str> = tokens.iter().map(String::as_str).collect();
+                    str_model.splice(0, str_model.n_items(), &str_refs);
+                }
+
+                let target_pos = selected_idx.unwrap_or(gtk4::INVALID_LIST_POSITION);
+                if sel.selected() != target_pos {
+                    sel.set_selected(target_pos);
                 }
                 sync_flag.set(false);
             })
@@ -509,7 +560,9 @@ impl InboxListView {
             search_entry,
             options_btn,
             options_popover,
+            search_btn,
             refresh_fn,
+            refresh_progress_fn,
         }
     }
 
@@ -517,10 +570,129 @@ impl InboxListView {
         (self.refresh_fn)();
     }
 
+    pub fn refresh_progress(&self) {
+        (self.refresh_progress_fn)();
+    }
+
     pub fn activate_search(&self) {
+        if !self.search_btn.is_sensitive() {
+            return;
+        }
         self.search_bar.set_search_mode(true);
         self.search_entry.grab_focus();
     }
+}
+
+fn format_inbox_subtitle(
+    snap: &EngineStateSnapshot,
+    prog: &SyncProgress,
+    visible_unread: usize,
+) -> String {
+    if prog.in_progress && prog.total_accounts > 0 {
+        let completed = prog.completed_accounts.to_string();
+        let total = prog.total_accounts.to_string();
+        tr_fmt(
+            tr("Syncing {completed}/{total}…"),
+            &[("completed", &completed), ("total", &total)],
+        )
+    } else if !snap.is_online || snap.status == InboxStatus::Offline {
+        tr("Offline").to_string()
+    } else if visible_unread > 0 {
+        let count = visible_unread as u64;
+        let count_str = count.to_string();
+        tr_fmt(trn("{n} unread", "{n} unread", count), &[("n", &count_str)])
+    } else {
+        String::new()
+    }
+}
+
+fn compute_row_fingerprint(
+    row: &InboxRow,
+    group_by: GroupBy,
+    lang: Language,
+    now: chrono::DateTime<Utc>,
+    accounts: &[Account],
+    controller: &AppController,
+) -> u64 {
+    let mut h = DefaultHasher::new();
+    format!("{lang:?}").hash(&mut h);
+    format!("{group_by:?}").hash(&mut h);
+    match row {
+        InboxRow::GroupHeader(hdr) => {
+            0u8.hash(&mut h);
+            hdr.key.hash(&mut h);
+            hdr.title.hash(&mut h);
+            hdr.has_duplicate_title.hash(&mut h);
+            if hdr.group_by == GroupBy::Account {
+                format_account_group_title_from_accounts(
+                    &hdr.title,
+                    hdr.has_duplicate_title,
+                    hdr.account_id.as_ref(),
+                    hdr.forge.as_ref(),
+                    accounts,
+                )
+                .hash(&mut h);
+            } else if matches!(
+                hdr.group_by,
+                GroupBy::Date | GroupBy::Urgency | GroupBy::SourceCategory
+            ) {
+                i18n::group_header_title(
+                    hdr.group_by,
+                    &hdr.key,
+                    &hdr.title,
+                    hdr.source_category,
+                    now,
+                )
+                .hash(&mut h);
+            }
+            format!("{:?}", hdr.forge).hash(&mut h);
+            format!("{:?}", hdr.source_category).hash(&mut h);
+            format!("{:?}", hdr.container_kind).hash(&mut h);
+            hdr.unread_count.hash(&mut h);
+            hdr.total_count.hash(&mut h);
+            hdr.is_first.hash(&mut h);
+            for (aid, ids) in &hdr.unread_by_account {
+                aid.as_str().hash(&mut h);
+                ids.hash(&mut h);
+            }
+            for (aid, ids) in &hdr.all_by_account {
+                aid.as_str().hash(&mut h);
+                ids.hash(&mut h);
+                controller
+                    .capabilities_for(aid)
+                    .done_semantics
+                    .is_safe_for_auto_done()
+                    .hash(&mut h);
+            }
+        }
+        InboxRow::Item(notif) => {
+            1u8.hash(&mut h);
+            notif.composite_key().hash(&mut h);
+            notif.unread.hash(&mut h);
+            notif.subject.title.hash(&mut h);
+            notif.subject.number.hash(&mut h);
+            format!("{:?}", notif.subject.subject_type).hash(&mut h);
+            format!("{:?}", notif.subject.state).hash(&mut h);
+            format!("{:?}", notif.effective_urgency()).hash(&mut h);
+            format!("{:?}", notif.reason).hash(&mut h);
+            if let Some(actor) = notif.effective_actor() {
+                actor.login.hash(&mut h);
+            }
+            if let Some(checks) = notif.subject.checks {
+                format!("{:?}", checks.status).hash(&mut h);
+                checks.passed.hash(&mut h);
+                checks.failed.hash(&mut h);
+                checks.total.hash(&mut h);
+            }
+            notif.repository.full_name.hash(&mut h);
+            format!("{:?}", notif.repository.kind).hash(&mut h);
+            i18n::format_compact_relative_time(notif.updated_at, now).hash(&mut h);
+            let caps = controller.capabilities_for(&notif.account_id);
+            format!("{:?}", caps.done_semantics).hash(&mut h);
+            format!("{:?}", caps.read_state_ownership).hash(&mut h);
+        }
+    }
+    h.finish()
 }
 
 fn build_view_options_popover(
@@ -754,12 +926,14 @@ fn build_row_factory(
             InboxRow::GroupHeader(hdr) => {
                 list_item.set_selectable(false);
                 list_item.set_activatable(false);
+                list_item.set_focusable(false);
                 let widget = build_group_header_widget(*hdr, controller.clone());
                 root_bin.set_child(Some(&widget));
             }
             InboxRow::Item(notif) => {
                 list_item.set_selectable(true);
                 list_item.set_activatable(true);
+                list_item.set_focusable(true);
                 let group_by = controller.engine().config().get().ui.group_by;
                 let widget = build_notification_row_widget(&notif, group_by, controller.clone());
                 root_bin.set_child(Some(&widget));
@@ -785,6 +959,8 @@ fn build_group_header_widget(hdr: GroupHeaderData, controller: AppController) ->
         key,
         group_by,
         title,
+        account_id,
+        has_duplicate_title,
         forge,
         source_category,
         container_kind,
@@ -833,6 +1009,16 @@ fn build_group_header_widget(hdr: GroupHeaderData, controller: AppController) ->
     let display_title = match group_by {
         GroupBy::Date | GroupBy::Urgency | GroupBy::SourceCategory => {
             i18n::group_header_title(group_by, &key, &title, source_category, Utc::now())
+        }
+        GroupBy::Account => {
+            let accounts = controller.snapshot().accounts;
+            format_account_group_title_from_accounts(
+                &title,
+                has_duplicate_title,
+                account_id.as_ref(),
+                forge.as_ref(),
+                &accounts,
+            )
         }
         _ => clean_container_label(&title, container_kind).to_string(),
     };
@@ -883,6 +1069,7 @@ fn build_group_header_widget(hdr: GroupHeaderData, controller: AppController) ->
         let quick_btn = gtk4::Button::builder()
             .icon_name(icon_name)
             .tooltip_text(tooltip)
+            .focusable(false)
             .halign(gtk4::Align::End)
             .valign(gtk4::Align::Center)
             .build();
@@ -1019,6 +1206,7 @@ fn build_notification_row_widget(
             } else {
                 i18n::done_action_label(caps.done_semantics).unwrap_or(tr("Mark as Done"))
             })
+            .focusable(false)
             .halign(gtk4::Align::End)
             .valign(gtk4::Align::Center)
             .build();
@@ -1374,6 +1562,7 @@ fn make_popover_action_button_parts(
 ) -> (gtk4::Button, gtk4::Label, gtk4::Image) {
     let btn = gtk4::Button::new();
     btn.add_css_class("flat");
+    btn.add_css_class("fc-popover-action");
     let hbox = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     hbox.set_halign(gtk4::Align::Start);
     let icon = gtk4::Image::from_icon_name(icon_name);
@@ -1384,4 +1573,130 @@ fn make_popover_action_button_parts(
     hbox.append(&lbl);
     btn.set_child(Some(&hbox));
     (btn, lbl, icon)
+}
+
+fn format_account_group_title_from_accounts(
+    title: &str,
+    has_duplicate_title: bool,
+    account_id: Option<&AccountId>,
+    forge: Option<&ForgeKind>,
+    accounts: &[Account],
+) -> String {
+    if !has_duplicate_title {
+        return title.to_string();
+    }
+    let target_acct = account_id.and_then(|aid| accounts.iter().find(|a| &a.id == aid));
+    let Some(acct) = target_acct else {
+        return forge.map_or_else(
+            || title.to_string(),
+            |f| format!("{title} · {}", i18n::forge_label(f)),
+        );
+    };
+
+    let same_forge_duplicate = accounts.iter().any(|other| {
+        other.id != acct.id
+            && other.forge == acct.forge
+            && other
+                .display_handle()
+                .trim()
+                .eq_ignore_ascii_case(title.trim())
+    });
+    if same_forge_duplicate {
+        format!(
+            "{title} · {} ({})",
+            i18n::forge_label(&acct.forge),
+            acct.display_hostname()
+        )
+    } else {
+        format!("{title} · {}", i18n::forge_label(&acct.forge))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forgecue::{AuthMethod, AuthenticatedUser, PlatformKind};
+
+    fn make_acct(forge: ForgeKind, host: &str, login: &str, user_id: &str) -> Account {
+        let id = AccountId::generate(&forge, host, user_id, AuthMethod::PersonalAccessToken);
+        Account {
+            id,
+            forge,
+            method: AuthMethod::PersonalAccessToken,
+            platform: PlatformKind::GitHubCloud,
+            hostname: host.to_string(),
+            version: None,
+            client_id: None,
+            username: None,
+            cli_identity: None,
+            user: AuthenticatedUser {
+                id: user_id.to_string(),
+                login: login.to_string(),
+                name: None,
+                avatar_url: None,
+            },
+            scopes: Vec::new(),
+            credential_generation: 1,
+            position: 0,
+            created_at: Utc::now(),
+            last_refreshed_at: None,
+            delivery_policy: None,
+        }
+    }
+
+    #[test]
+    fn account_group_titles_disambiguate_duplicates_without_stripping_handles() {
+        let gh_cloud = make_acct(ForgeKind::GitHub, "github.com", "alice-dev", "1");
+        let sentry = make_acct(ForgeKind::Sentry, "sentry.io", "alice-dev", "2");
+        let gh_ghe = make_acct(ForgeKind::GitHub, "ghe.corp.com", "alice-dev", "3");
+        let unique = make_acct(ForgeKind::Gotify, "gotify.local", "localhost/ops", "4");
+
+        // Unique handles keep raw text verbatim (not stripped through clean_container_label).
+        assert_eq!(
+            format_account_group_title_from_accounts(
+                "localhost/ops",
+                false,
+                Some(&unique.id),
+                Some(&ForgeKind::Gotify),
+                std::slice::from_ref(&unique)
+            ),
+            "localhost/ops"
+        );
+
+        // Duplicate across different providers disambiguates with provider name.
+        let cross_forge = [gh_cloud.clone(), sentry.clone()];
+        assert_eq!(
+            format_account_group_title_from_accounts(
+                "@alice-dev",
+                true,
+                Some(&gh_cloud.id),
+                Some(&ForgeKind::GitHub),
+                &cross_forge
+            ),
+            "@alice-dev · GitHub"
+        );
+        assert_eq!(
+            format_account_group_title_from_accounts(
+                "@alice-dev",
+                true,
+                Some(&sentry.id),
+                Some(&ForgeKind::Sentry),
+                &cross_forge
+            ),
+            "@alice-dev · Sentry"
+        );
+
+        // Duplicate within the same provider includes hostname as well.
+        let same_forge = [gh_cloud.clone(), gh_ghe.clone()];
+        assert_eq!(
+            format_account_group_title_from_accounts(
+                "@alice-dev",
+                true,
+                Some(&gh_ghe.id),
+                Some(&ForgeKind::GitHub),
+                &same_forge
+            ),
+            "@alice-dev · GitHub (ghe.corp.com)"
+        );
+    }
 }

@@ -132,11 +132,11 @@ pub fn send_desktop_notifications(app: &adw::Application, items: &[Notification]
     }
 
     for item in items {
-        let title = format!(
-            "{} · {}",
-            item.repository.full_name,
-            i18n::forge_label(&item.forge)
+        let container = crate::views::clean_container_label(
+            &item.repository.full_name,
+            Some(item.repository.kind),
         );
+        let title = format!("{} · {}", container, i18n::forge_label(&item.forge));
         let notif = gio::Notification::new(&title);
         notif.set_body(Some(&item.subject.title));
         let key = item.composite_key();

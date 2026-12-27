@@ -432,20 +432,71 @@ pub const fn plural_count(lang: Language) -> usize {
     }
 }
 
-/// Resolve system locale tags from environment variables using `forgecue::Language::resolve`.
-pub fn detect_system_language() -> Language {
+fn clean_locale_tag(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    let without_codeset = trimmed.split('.').next().unwrap_or(trimmed);
+    let without_modifier = without_codeset.split('@').next().unwrap_or(without_codeset);
+    without_modifier.trim()
+}
+
+/// Resolve system UI language following GNU gettext / POSIX locale precedence:
+/// 1. Effective POSIX locale is the first non-empty of `LC_ALL`, `LC_MESSAGES`, `LANG`.
+/// 2. If that effective locale is `C` or `POSIX`, `LANGUAGE` is ignored and English is returned.
+/// 3. Otherwise colon-separated entries from `LANGUAGE` take precedence ahead of
+///    `[LC_ALL, LC_MESSAGES, LANG]`.
+fn resolve_system_language_from_env(
+    lc_all: Option<&str>,
+    lc_messages: Option<&str>,
+    lang: Option<&str>,
+    language: Option<&str>,
+) -> Language {
+    let effective_posix = [lc_all, lc_messages, lang]
+        .into_iter()
+        .flatten()
+        .map(clean_locale_tag)
+        .find(|s| !s.is_empty());
+
+    if matches!(effective_posix, Some("C" | "POSIX")) {
+        return Language::En;
+    }
+
     let mut locales = Vec::new();
-    for var in ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"] {
-        if let Ok(val) = std::env::var(var) {
-            for part in val.split(':') {
-                let cleaned = part.split('.').next().unwrap_or(part).trim();
-                if !cleaned.is_empty() && cleaned != "C" && cleaned != "POSIX" {
-                    locales.push(cleaned.to_string());
-                }
+    if let Some(lang_list) = language {
+        for part in lang_list.split(':') {
+            let cleaned = clean_locale_tag(part);
+            if cleaned.is_empty() {
+                continue;
             }
+            if cleaned == "C" || cleaned == "POSIX" {
+                locales.push("en".to_string());
+                break;
+            }
+            locales.push(cleaned.to_string());
         }
     }
+
+    for val in [lc_all, lc_messages, lang].into_iter().flatten() {
+        let cleaned = clean_locale_tag(val);
+        if !cleaned.is_empty() && cleaned != "C" && cleaned != "POSIX" {
+            locales.push(cleaned.to_string());
+        }
+    }
+
     Language::resolve(None, &locales)
+}
+
+/// Resolve system locale tags from environment variables using `forgecue::Language::resolve`.
+pub fn detect_system_language() -> Language {
+    let lc_all = std::env::var("LC_ALL").ok();
+    let lc_messages = std::env::var("LC_MESSAGES").ok();
+    let lang = std::env::var("LANG").ok();
+    let language = std::env::var("LANGUAGE").ok();
+    resolve_system_language_from_env(
+        lc_all.as_deref(),
+        lc_messages.as_deref(),
+        lang.as_deref(),
+        language.as_deref(),
+    )
 }
 
 /// Apply the user's configured language (or fall back to system locale when `None`).
@@ -807,6 +858,23 @@ pub fn forge_label(forge: &ForgeKind) -> &str {
     match forge {
         ForgeKind::Feed => tr("Atom / RSS Feed"),
         _ => forge.display_name(),
+    }
+}
+
+/// Localized display label for known adapter `issue_fields` keys, preserving custom forge field
+/// names verbatim.
+pub fn issue_field_label(name: &str) -> &str {
+    match name.trim() {
+        "Priority" => tr("Priority"),
+        "Level" => tr("Level"),
+        "Events" => tr("Events"),
+        "Users" => tr("Users"),
+        "Summary" => tr("Summary"),
+        "Culprit" => tr("Culprit"),
+        "Channel" => tr("Channel"),
+        "Category" => tr("Category"),
+        "Message" => tr("Message"),
+        other => other,
     }
 }
 
@@ -1477,6 +1545,79 @@ mod tests {
         );
         assert_eq!(auth_method_label(AuthMethod::PersonalAccessToken), "Token");
         assert_eq!(forge_label(&ForgeKind::Feed), "Atom / RSS Feed");
+    }
+
+    #[test]
+    fn posix_and_gnu_gettext_locale_precedence_is_exact() {
+        // GNU gettext: LANGUAGE overrides LANG when effective POSIX locale is not C/POSIX.
+        assert_eq!(
+            resolve_system_language_from_env(None, None, Some("en_US.UTF-8"), Some("de:en")),
+            Language::De
+        );
+        // Unknown first LANGUAGE tag falls through to the next supported tag in LANGUAGE.
+        assert_eq!(
+            resolve_system_language_from_env(None, None, Some("en_US.UTF-8"), Some("xx_YY:ja:en")),
+            Language::Ja
+        );
+        // POSIX C / POSIX locale disables LANGUAGE and forces English.
+        assert_eq!(
+            resolve_system_language_from_env(Some("C"), None, Some("zh_CN.UTF-8"), None),
+            Language::En
+        );
+        assert_eq!(
+            resolve_system_language_from_env(
+                Some("C.UTF-8"),
+                None,
+                Some("zh_CN.UTF-8"),
+                Some("de")
+            ),
+            Language::En
+        );
+        assert_eq!(
+            resolve_system_language_from_env(None, Some("POSIX"), Some("de_DE.UTF-8"), Some("fr")),
+            Language::En
+        );
+        // Empty LC_ALL falls through to LC_MESSAGES ahead of LANG.
+        assert_eq!(
+            resolve_system_language_from_env(
+                Some(""),
+                Some("zh_CN.UTF-8"),
+                Some("en_US.UTF-8"),
+                None
+            ),
+            Language::ZhHans
+        );
+        // C inside LANGUAGE stops fallback to subsequent entries.
+        assert_eq!(
+            resolve_system_language_from_env(None, None, Some("de_DE.UTF-8"), Some("C:fr")),
+            Language::En
+        );
+    }
+
+    #[test]
+    fn issue_field_labels_localize_known_keys_and_preserve_custom_names() {
+        let _guard = LANG_TEST_LOCK.lock().expect("lock test language mutex");
+        set_language(Some(Language::ZhHans));
+        assert_eq!(issue_field_label("Priority"), "优先级");
+        assert_eq!(issue_field_label("Level"), "级别");
+        assert_eq!(issue_field_label("Events"), "事件数");
+        assert_eq!(issue_field_label("Users"), "影响用户");
+        assert_eq!(issue_field_label("Summary"), "摘要");
+        assert_eq!(issue_field_label("Culprit"), "故障位置");
+        assert_eq!(issue_field_label("Channel"), "频道");
+        assert_eq!(issue_field_label("Category"), "分类");
+        assert_eq!(issue_field_label("Message"), "消息");
+        assert_eq!(
+            issue_field_label("Custom Squad Field"),
+            "Custom Squad Field"
+        );
+
+        set_language(Some(Language::De));
+        assert_eq!(issue_field_label("Priority"), "Priorität");
+        assert_eq!(issue_field_label("Culprit"), "Auslöser");
+
+        set_language(Some(Language::En));
+        assert_eq!(issue_field_label("Priority"), "Priority");
     }
 
     #[test]

@@ -116,6 +116,7 @@ struct Inner {
     snapshot: RefCell<EngineStateSnapshot>,
     progress: RefCell<SyncProgress>,
     listeners: RefCell<Vec<Listener>>,
+    progress_listeners: RefCell<Vec<Listener>>,
 }
 
 /// Cheaply cloneable main-thread handle to ForgeCue's UI state and Engine bridge.
@@ -146,6 +147,7 @@ impl AppController {
                 snapshot: RefCell::new(snapshot),
                 progress: RefCell::new(SyncProgress::default()),
                 listeners: RefCell::new(Vec::new()),
+                progress_listeners: RefCell::new(Vec::new()),
             }),
         }
     }
@@ -180,10 +182,19 @@ impl AppController {
         self.inner.listeners.borrow_mut().push(Rc::new(callback));
     }
 
+    /// Subscribe a lightweight UI callback executed only when `SyncProgress` ticks.
+    pub fn on_progress_change<F: Fn() + 'static>(&self, callback: F) {
+        self.inner
+            .progress_listeners
+            .borrow_mut()
+            .push(Rc::new(callback));
+    }
+
     /// Drop all subscribed window listeners (used before re-creating the window on re-activation
     /// or during application shutdown).
     pub fn clear_listeners(&self) {
         self.inner.listeners.borrow_mut().clear();
+        self.inner.progress_listeners.borrow_mut().clear();
     }
 
     /// Reconcile `ui.nav` and `ui.selected_key` against the latest snapshot and visible items.
@@ -222,6 +233,14 @@ impl AppController {
         *self.inner.snapshot.borrow_mut() = snapshot;
         self.reconcile_ui_state();
         let listeners: Vec<Listener> = self.inner.listeners.borrow().clone();
+        for cb in listeners {
+            cb();
+        }
+    }
+
+    /// Notify lightweight sync-progress listeners without triggering full snapshot/view rebuilds.
+    pub fn notify_progress_listeners(&self) {
+        let listeners: Vec<Listener> = self.inner.progress_listeners.borrow().clone();
         for cb in listeners {
             cb();
         }
@@ -398,6 +417,16 @@ impl AppController {
         self.inner.engine.notifications().query_groups(&query)
     }
 
+    /// Return `true` if at least one notification is visible under the active view & filters.
+    pub fn has_visible_notifications(&self) -> bool {
+        if self.inner.snapshot.borrow().accounts.is_empty() {
+            return false;
+        }
+        self.query_groups()
+            .iter()
+            .any(|g| !g.notifications.is_empty())
+    }
+
     /// Query authoritative facet counts directly from `forgecue::Engine`.
     pub fn facet_counts(&self) -> FilterFacetCounts {
         self.inner.engine.notifications().facet_counts()
@@ -544,7 +573,7 @@ impl AppController {
         glib::spawn_future_local(async move {
             while let Ok(progress) = prog_rx.recv().await {
                 *ctrl_prog.inner.progress.borrow_mut() = progress;
-                ctrl_prog.notify_listeners();
+                ctrl_prog.notify_progress_listeners();
             }
         });
     }

@@ -509,6 +509,31 @@ fn build_token_or_public_form(
     connect_btn.add_css_class("pill");
     connect_btn.add_css_class("suggested-action");
 
+    if let Some(ref hrow) = host_row {
+        let btn = connect_btn.clone();
+        hrow.connect_entry_activated(move |_| {
+            if btn.is_sensitive() {
+                btn.emit_clicked();
+            }
+        });
+    }
+    if let Some(ref urow) = user_row {
+        let btn = connect_btn.clone();
+        urow.connect_entry_activated(move |_| {
+            if btn.is_sensitive() {
+                btn.emit_clicked();
+            }
+        });
+    }
+    {
+        let btn = connect_btn.clone();
+        token_row.connect_entry_activated(move |_| {
+            if btn.is_sensitive() {
+                btn.emit_clicked();
+            }
+        });
+    }
+
     {
         let ctrl = controller;
         let dlg = dialog;
@@ -645,15 +670,24 @@ fn build_device_flow_form(
         .build();
     group.add(&client_id_row);
 
-    let scope_items = gtk4::StringList::new(&[
+    let scope_labels = [
         tr("Full (notifications, read:user, repo)"),
         tr("Public Only (notifications, read:user, public_repo)"),
-    ]);
+    ];
+    let scope_items = gtk4::StringList::new(&scope_labels);
     let scope_row = adw::ComboRow::builder()
         .title(tr("OAuth Scope Preset"))
+        .subtitle(scope_labels[0])
+        .use_markup(false)
         .model(&scope_items)
         .selected(0)
+        .use_subtitle(true)
         .build();
+    scope_row.connect_selected_notify(move |row| {
+        if let Some(label) = scope_labels.get(row.selected() as usize) {
+            row.set_subtitle(label);
+        }
+    });
     group.add(&scope_row);
     vbox.append(&group);
 
@@ -667,33 +701,47 @@ fn build_device_flow_form(
     code_hint.set_wrap(true);
     code_card.append(&code_hint);
 
+    let code_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    code_row.set_halign(gtk4::Align::Center);
+    code_row.set_valign(gtk4::Align::Center);
+
     let code_lbl = gtk4::Label::new(None);
     code_lbl.add_css_class("fc-device-code");
     code_lbl.add_css_class("numeric");
     code_lbl.set_halign(gtk4::Align::Center);
     code_lbl.set_selectable(true);
-    code_card.append(&code_lbl);
+    code_row.append(&code_lbl);
+
+    let copy_code_btn = gtk4::Button::builder()
+        .icon_name("fc-copy-symbolic")
+        .tooltip_text(tr("Copy Code"))
+        .valign(gtk4::Align::Center)
+        .build();
+    copy_code_btn.add_css_class("circular");
+    copy_code_btn.add_css_class("fc-detail-circular");
+    copy_code_btn.update_property(&[gtk4::accessible::Property::Label(tr("Copy Code"))]);
+    code_row.append(&copy_code_btn);
+    code_card.append(&code_row);
 
     let code_actions = adw::WrapBox::builder()
         .child_spacing(8)
         .line_spacing(8)
         .align(0.5)
-        .halign(gtk4::Align::Center)
+        .halign(gtk4::Align::Fill)
         .build();
 
-    let copy_code_btn = gtk4::Button::builder().label(tr("Copy Code")).build();
-    copy_code_btn.add_css_class("pill");
+    let cancel_btn = gtk4::Button::builder().label(tr("Cancel")).build();
+    cancel_btn.add_css_class("pill");
+    cancel_btn.add_css_class("flat");
+    cancel_btn.add_css_class("fc-device-pill");
     let open_uri_btn = gtk4::Button::builder()
         .label(tr("Open Verification Page"))
         .build();
     open_uri_btn.add_css_class("pill");
     open_uri_btn.add_css_class("suggested-action");
-    let cancel_btn = gtk4::Button::builder().label(tr("Cancel")).build();
-    cancel_btn.add_css_class("pill");
-    cancel_btn.add_css_class("flat");
-    code_actions.append(&copy_code_btn);
-    code_actions.append(&open_uri_btn);
+    open_uri_btn.add_css_class("fc-device-pill");
     code_actions.append(&cancel_btn);
+    code_actions.append(&open_uri_btn);
     code_card.append(&code_actions);
 
     let poll_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
@@ -726,6 +774,25 @@ fn build_device_flow_form(
     start_btn.add_css_class("pill");
     start_btn.add_css_class("suggested-action");
     start_row.append(&start_btn);
+
+    {
+        let btn = start_btn.clone();
+        let srow = start_row.clone();
+        host_row.connect_entry_activated(move |_| {
+            if srow.is_visible() && btn.is_sensitive() {
+                btn.emit_clicked();
+            }
+        });
+    }
+    {
+        let btn = start_btn.clone();
+        let srow = start_row.clone();
+        client_id_row.connect_entry_activated(move |_| {
+            if srow.is_visible() && btn.is_sensitive() {
+                btn.emit_clicked();
+            }
+        });
+    }
 
     if let Some(demo_code) = preview_device_code {
         client_id_row.set_text("Iv1.forgecue_demo");
@@ -970,6 +1037,15 @@ fn build_gh_cli_form(
     discover_btn.add_css_class("suggested-action");
     discover_row.append(&discover_btn);
     vbox.append(&discover_row);
+
+    {
+        let btn = discover_btn.clone();
+        host_row.connect_entry_activated(move |_| {
+            if btn.is_sensitive() {
+                btn.emit_clicked();
+            }
+        });
+    }
 
     let results_list = gtk4::ListBox::new();
     results_list.add_css_class("boxed-list");

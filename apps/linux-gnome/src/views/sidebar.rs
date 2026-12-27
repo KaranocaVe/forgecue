@@ -15,7 +15,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::{Rc, Weak};
 
-use forgecue::{AccountId, ContainerKind, ContainerSummary, InboxCategory};
+use forgecue::{AccountId, ContainerKind, ContainerSummary, InboxCategory, Language};
 use gtk4::gio;
 use gtk4::prelude::*;
 use libadwaita as adw;
@@ -33,6 +33,14 @@ const SECONDARY_SMART_VIEWS: &[InboxCategory] = &[
     InboxCategory::Tasks,
     InboxCategory::Feeds,
 ];
+
+#[derive(Clone, PartialEq, Eq)]
+struct SidebarFingerprint {
+    revision: u64,
+    nav: NavSelection,
+    lang: Language,
+    expanded_accounts: Vec<AccountId>,
+}
 
 /// Sidebar view handle returned to the main window shell.
 pub struct SidebarView {
@@ -113,6 +121,7 @@ impl SidebarView {
         }
 
         let last_lang = Rc::new(Cell::new(i18n::current_language()));
+        let last_fingerprint: Rc<RefCell<Option<SidebarFingerprint>>> = Rc::new(RefCell::new(None));
         let expander_size_group_slot: Rc<RefCell<Option<gtk4::SizeGroup>>> =
             Rc::new(RefCell::new(None));
 
@@ -127,6 +136,7 @@ impl SidebarView {
             let self_ref = Rc::clone(&self_refresh);
             let m_btn = menu_btn;
             let lang_cell = last_lang;
+            let fp_slot = last_fingerprint;
             let sg_slot = expander_size_group_slot;
 
             Rc::new(move || {
@@ -137,16 +147,7 @@ impl SidebarView {
                     m_btn.set_tooltip_text(Some(tr("Main Menu")));
                 }
 
-                updating_flag.set(true);
-
-                while let Some(child) = lb.first_child() {
-                    lb.remove(&child);
-                }
-                targets.borrow_mut().clear();
-
                 let snap = ctrl.snapshot();
-                let facets = ctrl.facet_counts();
-                let containers = ctrl.container_summaries();
                 let active_nav = ctrl.ui_state().nav;
 
                 // Auto-expand the primary account (position == 0) once accounts are available.
@@ -166,6 +167,30 @@ impl SidebarView {
                 if let NavSelection::Container { ref account_id, .. } = active_nav {
                     exp_accounts.borrow_mut().insert(account_id.clone());
                 }
+
+                let mut expanded_sorted: Vec<AccountId> =
+                    exp_accounts.borrow().iter().cloned().collect();
+                expanded_sorted.sort();
+                let next_fp = SidebarFingerprint {
+                    revision: snap.revision,
+                    nav: active_nav.clone(),
+                    lang: cur_lang,
+                    expanded_accounts: expanded_sorted,
+                };
+                if fp_slot.borrow().as_ref() == Some(&next_fp) {
+                    return;
+                }
+                *fp_slot.borrow_mut() = Some(next_fp);
+
+                updating_flag.set(true);
+
+                while let Some(child) = lb.first_child() {
+                    lb.remove(&child);
+                }
+                targets.borrow_mut().clear();
+
+                let facets = ctrl.facet_counts();
+                let containers = ctrl.container_summaries();
 
                 let mut row_to_select: Option<gtk4::ListBoxRow> = None;
 

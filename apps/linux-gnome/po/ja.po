@@ -1836,3 +1836,39 @@ msgstr "アプリケーション"
 #: src/window.rs:466
 msgid "Quit ForgeCue"
 msgstr "ForgeCue を終了"
+
+#: src/i18n.rs
+msgid "Priority"
+msgstr "優先度"
+
+#: src/i18n.rs
+msgid "Level"
+msgstr "レベル"
+
+#: src/i18n.rs
+msgid "Events"
+msgstr "イベント数"
+
+#: src/i18n.rs
+msgid "Users"
+msgstr "影響ユーザ数"
+
+#: src/i18n.rs
+msgid "Summary"
+msgstr "概要"
+
+#: src/i18n.rs
+msgid "Culprit"
+msgstr "発生箇所"
+
+#: src/i18n.rs
+msgid "Channel"
+msgstr "チャンネル"
+
+#: src/i18n.rs
+msgid "Category"
+msgstr "カテゴリ"
+
+#: src/i18n.rs
+msgid "Message"
+msgstr "メッセージ"

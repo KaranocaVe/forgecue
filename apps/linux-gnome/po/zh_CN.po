@@ -866,7 +866,7 @@ msgstr "GitHub 主机名"
 
 #: src/views/add_account.rs:644
 msgid "OAuth App Client ID"
-msgstr "OAuth App Client ID"
+msgstr "OAuth 应用 Client ID"
 
 #: src/views/add_account.rs:649
 msgid "Full (notifications, read:user, repo)"
@@ -1836,3 +1836,39 @@ msgstr "应用"
 #: src/window.rs:466
 msgid "Quit ForgeCue"
 msgstr "退出 ForgeCue"
+
+#: src/i18n.rs
+msgid "Priority"
+msgstr "优先级"
+
+#: src/i18n.rs
+msgid "Level"
+msgstr "级别"
+
+#: src/i18n.rs
+msgid "Events"
+msgstr "事件数"
+
+#: src/i18n.rs
+msgid "Users"
+msgstr "影响用户"
+
+#: src/i18n.rs
+msgid "Summary"
+msgstr "摘要"
+
+#: src/i18n.rs
+msgid "Culprit"
+msgstr "故障位置"
+
+#: src/i18n.rs
+msgid "Channel"
+msgstr "频道"
+
+#: src/i18n.rs
+msgid "Category"
+msgstr "分类"
+
+#: src/i18n.rs
+msgid "Message"
+msgstr "消息"

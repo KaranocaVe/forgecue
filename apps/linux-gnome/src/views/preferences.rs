@@ -518,9 +518,13 @@ fn build_style_selector_row(
         .focusable(false)
         .build();
 
-    let hbox = gtk4::Box::new(gtk4::Orientation::Horizontal, 16);
-    hbox.set_homogeneous(true);
-    hbox.add_css_class("fc-style-picker-box");
+    let wrap = adw::WrapBox::builder()
+        .child_spacing(12)
+        .line_spacing(12)
+        .align(0.5)
+        .halign(gtk4::Align::Fill)
+        .build();
+    wrap.add_css_class("fc-style-picker-box");
 
     let variants = [
         StyleVariant::System,
@@ -539,8 +543,8 @@ fn build_style_selector_row(
         card_col.set_halign(gtk4::Align::Center);
 
         let area = gtk4::DrawingArea::new();
-        area.set_content_width(144);
-        area.set_content_height(84);
+        area.set_content_width(116);
+        area.set_content_height(68);
         area.set_draw_func(move |_area, cr, width, height| {
             draw_style_preview(cr, f64::from(width), f64::from(height), variant);
         });
@@ -560,6 +564,9 @@ fn build_style_selector_row(
 
         let caption = gtk4::Label::new(Some(variant.label()));
         caption.set_halign(gtk4::Align::Center);
+        caption.set_justify(gtk4::Justification::Center);
+        caption.set_wrap(true);
+        caption.set_max_width_chars(16);
         if is_selected {
             caption.add_css_class("caption-heading");
         } else {
@@ -624,42 +631,46 @@ fn build_style_selector_row(
 
         card_col.append(&btn);
         card_col.append(&caption);
-        hbox.append(&card_col);
+        wrap.append(&card_col);
     }
 
-    row.set_child(Some(&hbox));
+    row.set_child(Some(&wrap));
     row
 }
 
 fn draw_style_preview(cr: &cairo::Context, w: f64, h: f64, variant: StyleVariant) {
-    // Clip cleanly to the button's inner rounded frame so corners stay razor-crisp inside the ring.
+    // Scale uniformly from canonical 144×84 preview geometry so narrow cards stay proportional
+    // and never clip the miniature desktop window or bottom card.
+    const CANON_W: f64 = 144.0;
+    const CANON_H: f64 = 84.0;
     let _ = cr.save();
-    rounded_rect(cr, 0.0, 0.0, w, h, 9.0);
+    cr.scale(w / CANON_W, h / CANON_H);
+    rounded_rect(cr, 0.0, 0.0, CANON_W, CANON_H, 9.0);
     cr.clip();
 
     match variant {
-        StyleVariant::Light => draw_gnome_desktop_preview(cr, w, h, false),
-        StyleVariant::Dark => draw_gnome_desktop_preview(cr, w, h, true),
+        StyleVariant::Light => draw_gnome_desktop_preview(cr, CANON_W, CANON_H, false),
+        StyleVariant::Dark => draw_gnome_desktop_preview(cr, CANON_W, CANON_H, true),
         StyleVariant::System => {
-            let mid = (w * 0.5).round();
+            let mid = (CANON_W * 0.5).round();
 
             let _ = cr.save();
-            cr.rectangle(0.0, 0.0, mid, h);
+            cr.rectangle(0.0, 0.0, mid, CANON_H);
             cr.clip();
-            draw_gnome_desktop_preview(cr, w, h, false);
+            draw_gnome_desktop_preview(cr, CANON_W, CANON_H, false);
             let _ = cr.restore();
 
             let _ = cr.save();
-            cr.rectangle(mid, 0.0, w - mid, h);
+            cr.rectangle(mid, 0.0, CANON_W - mid, CANON_H);
             cr.clip();
-            draw_gnome_desktop_preview(cr, w, h, true);
+            draw_gnome_desktop_preview(cr, CANON_W, CANON_H, true);
             let _ = cr.restore();
 
             // Crisp seam separating the Light and Dark halves
             cr.set_source_rgba(1.0, 1.0, 1.0, 0.24);
             cr.set_line_width(1.0);
             cr.move_to(mid + 0.5, 0.0);
-            cr.line_to(mid + 0.5, h);
+            cr.line_to(mid + 0.5, CANON_H);
             let _ = cr.stroke();
         }
     }
@@ -1012,10 +1023,13 @@ fn build_token_group(
         .margin_top(8)
         .build();
 
+    let rebuild_weak: Rc<RefCell<Weak<dyn Fn()>>> = Rc::new(RefCell::new(Weak::<fn()>::new()));
+
     let rebuild_tokens: Rc<dyn Fn()> = {
         let ctrl = controller.clone();
         let wrap = tokens_box.clone();
         let dlg_rm = dialog.clone();
+        let self_weak = Rc::clone(&rebuild_weak);
         Rc::new(move || {
             while let Some(child) = wrap.first_child() {
                 wrap.remove(&child);
@@ -1067,8 +1081,7 @@ fn build_token_group(
 
                 let c2 = ctrl.clone();
                 let d2 = dlg_rm.clone();
-                let wrap_ref = wrap.clone();
-                let chip_ref = chip.clone();
+                let weak_cb = Rc::clone(&self_weak);
                 let target_tok = tok.clone();
                 rm_btn.connect_clicked(move |_| {
                     let res = c2.engine().config().modify(|c| {
@@ -1082,10 +1095,13 @@ fn build_token_group(
                     match res {
                         Ok(_) => {
                             c2.notify_listeners();
-                            wrap_ref.remove(&chip_ref);
-                            if wrap_ref.first_child().is_none() {
-                                wrap_ref.set_visible(false);
-                            }
+                            let weak_idle = Rc::clone(&weak_cb);
+                            glib::idle_add_local_once(move || {
+                                let maybe_cb = weak_idle.borrow().upgrade();
+                                if let Some(cb) = maybe_cb {
+                                    cb();
+                                }
+                            });
                         }
                         Err(err) => d2.add_toast(plain_toast(err.message())),
                     }
@@ -1096,6 +1112,7 @@ fn build_token_group(
         })
     };
 
+    *rebuild_weak.borrow_mut() = Rc::downgrade(&rebuild_tokens);
     rebuild_tokens();
 
     {
@@ -1130,12 +1147,14 @@ fn build_token_group(
             let raw = e.text();
             match SearchToken::parse(&raw) {
                 Ok(token) => {
+                    let mut inserted = false;
                     let res = ctrl.engine().config().modify(|c| {
-                        if is_include {
-                            c.filters.include_search_tokens.push(token);
+                        let list = if is_include {
+                            &mut c.filters.include_search_tokens
                         } else {
-                            c.filters.exclude_search_tokens.push(token);
-                        }
+                            &mut c.filters.exclude_search_tokens
+                        };
+                        inserted = push_unique_search_token(list, token.clone());
                     });
                     match res {
                         Ok(_) => {
@@ -1143,8 +1162,10 @@ fn build_token_group(
                             e.remove_css_class("error");
                             err_lbl.set_visible(false);
                             rebuild();
-                            ctrl.notify_listeners();
-                            dlg.add_toast(plain_toast(tr("Filter token saved")));
+                            if inserted {
+                                ctrl.notify_listeners();
+                                dlg.add_toast(plain_toast(tr("Filter token saved")));
+                            }
                         }
                         Err(err) => {
                             err_lbl.set_text(err.message());
@@ -1348,6 +1369,32 @@ fn build_account_detail_subpage(
     let header = adw::HeaderBar::new();
     toolbar.add_top_bar(&header);
 
+    let nav_page = adw::NavigationPage::builder()
+        .title(account.display_handle())
+        .child(&toolbar)
+        .build();
+
+    populate_account_detail_content(
+        &toolbar,
+        &nav_page,
+        account,
+        controller,
+        dialog,
+        on_accounts_changed,
+    );
+
+    nav_page
+}
+
+fn populate_account_detail_content(
+    toolbar: &adw::ToolbarView,
+    nav_page: &adw::NavigationPage,
+    account: &Account,
+    controller: AppController,
+    dialog: adw::PreferencesDialog,
+    on_accounts_changed: Rc<dyn Fn()>,
+) {
+    nav_page.set_title(&account.display_handle());
     let pref_page = adw::PreferencesPage::new();
 
     // ---- 1. Priority & Alerts ----
@@ -1649,21 +1696,45 @@ fn build_account_detail_subpage(
         let aid = account.id.clone();
         let dlg = dialog.clone();
         let on_changed = Rc::clone(&on_accounts_changed);
-        refresh_row.connect_activated(move |_| {
+        let tb = toolbar.clone();
+        let np = nav_page.clone();
+        refresh_row.connect_activated(move |row| {
+            row.set_sensitive(false);
+            let row_weak = row.downgrade();
             let engine = ctrl.engine().clone();
             let c2 = ctrl.clone();
             let d2 = dlg.clone();
             let id = aid.clone();
+            let id_lookup = aid.clone();
             let refresh_accts = Rc::clone(&on_changed);
+            let tb2 = tb.clone();
+            let np2 = np.clone();
             runtime::run_on_tokio_then_glib(
                 async move { engine.accounts().refresh_metadata(&id, None).await },
                 move |res| match res {
                     Ok(_) => {
                         refresh_accts();
                         c2.notify_listeners();
+                        if let Some(fresh_acct) = c2.engine().accounts().get(&id_lookup) {
+                            populate_account_detail_content(
+                                &tb2,
+                                &np2,
+                                &fresh_acct,
+                                c2.clone(),
+                                d2.clone(),
+                                refresh_accts,
+                            );
+                        } else if let Some(r) = row_weak.upgrade() {
+                            r.set_sensitive(true);
+                        }
                         d2.add_toast(plain_toast(tr("Account metadata refreshed")));
                     }
-                    Err(e) => d2.add_toast(plain_toast(e.message())),
+                    Err(e) => {
+                        if let Some(r) = row_weak.upgrade() {
+                            r.set_sensitive(true);
+                        }
+                        d2.add_toast(plain_toast(e.message()));
+                    }
                 },
             );
         });
@@ -1760,11 +1831,6 @@ fn build_account_detail_subpage(
     pref_page.add(&danger_group);
 
     toolbar.set_content(Some(&pref_page));
-
-    adw::NavigationPage::builder()
-        .title(account.display_handle())
-        .child(&toolbar)
-        .build()
 }
 
 #[derive(Clone)]
@@ -2154,72 +2220,77 @@ fn build_updates_group(
         .title(tr("Updates"))
         .build();
 
-    // 1. Update Policy ComboRow (`Default` / `Automatically` / `Never`)
-    let policy_modes = [
-        AutomaticUpdates::Default,
-        AutomaticUpdates::Enabled,
-        AutomaticUpdates::Disabled,
-    ];
-    let policy_items = gtk4::StringList::new(&[tr("Default"), tr("Automatically"), tr("Never")]);
-    let initial_policy_idx = match cfg.platform.automatic_updates {
-        AutomaticUpdates::Enabled => 1,
-        AutomaticUpdates::Disabled => 2,
-        _ => 0,
-    };
-    let policy_row = adw::ComboRow::builder()
-        .title(tr("Automatic Updates"))
-        .subtitle(tr("Choose how ForgeCue checks for AppImage updates"))
-        .model(&policy_items)
-        .selected(initial_policy_idx)
-        .build();
-    {
-        let ctrl = controller.clone();
-        let dlg = dialog.clone();
-        let last_idx = Rc::new(Cell::new(initial_policy_idx));
-        let syncing = Rc::new(Cell::new(false));
-        policy_row.connect_selected_notify(move |row| {
-            if syncing.get() {
-                return;
-            }
-            let sel = row.selected();
-            if sel == last_idx.get() {
-                return;
-            }
-            if let Some(&mode) = policy_modes.get(sel as usize) {
-                match ctrl
-                    .engine()
-                    .config()
-                    .modify(|c| c.platform.automatic_updates = mode)
-                {
-                    Ok(_) => last_idx.set(sel),
-                    Err(err) => {
-                        dlg.add_toast(plain_toast(err.message()));
-                        syncing.set(true);
-                        row.set_selected(last_idx.get());
-                        syncing.set(false);
+    // Only expose AppImage auto-update policy & notification controls when running from a
+    // self-updatable Velopack AppImage; distro/Flatpak/Nix/portable installs stay uncluttered.
+    if self_update_supported {
+        // 1. Update Policy ComboRow (`Default` / `Automatically` / `Never`)
+        let policy_modes = [
+            AutomaticUpdates::Default,
+            AutomaticUpdates::Enabled,
+            AutomaticUpdates::Disabled,
+        ];
+        let policy_items =
+            gtk4::StringList::new(&[tr("Default"), tr("Automatically"), tr("Never")]);
+        let initial_policy_idx = match cfg.platform.automatic_updates {
+            AutomaticUpdates::Enabled => 1,
+            AutomaticUpdates::Disabled => 2,
+            _ => 0,
+        };
+        let policy_row = adw::ComboRow::builder()
+            .title(tr("Automatic Updates"))
+            .subtitle(tr("Choose how ForgeCue checks for AppImage updates"))
+            .model(&policy_items)
+            .selected(initial_policy_idx)
+            .build();
+        {
+            let ctrl = controller.clone();
+            let dlg = dialog.clone();
+            let last_idx = Rc::new(Cell::new(initial_policy_idx));
+            let syncing = Rc::new(Cell::new(false));
+            policy_row.connect_selected_notify(move |row| {
+                if syncing.get() {
+                    return;
+                }
+                let sel = row.selected();
+                if sel == last_idx.get() {
+                    return;
+                }
+                if let Some(&mode) = policy_modes.get(sel as usize) {
+                    match ctrl
+                        .engine()
+                        .config()
+                        .modify(|c| c.platform.automatic_updates = mode)
+                    {
+                        Ok(_) => last_idx.set(sel),
+                        Err(err) => {
+                            dlg.add_toast(plain_toast(err.message()));
+                            syncing.set(true);
+                            row.set_selected(last_idx.get());
+                            syncing.set(false);
+                        }
                     }
                 }
-            }
-        });
-    }
-    updates_group.add(&policy_row);
+            });
+        }
+        updates_group.add(&policy_row);
 
-    // 2. Show Update Notifications SwitchRow
-    let notif_row = adw::SwitchRow::builder()
-        .title(tr("Show Update Notifications"))
-        .subtitle(tr(
-            "Notify when a new ForgeCue release is available or ready to apply",
-        ))
-        .active(cfg.platform.show_update_notifications)
-        .build();
-    connect_config_switch(
-        &notif_row,
-        controller,
-        dialog.clone(),
-        false,
-        |c, active| c.platform.show_update_notifications = active,
-    );
-    updates_group.add(&notif_row);
+        // 2. Show Update Notifications SwitchRow
+        let notif_row = adw::SwitchRow::builder()
+            .title(tr("Show Update Notifications"))
+            .subtitle(tr(
+                "Notify when a new ForgeCue release is available or ready to apply",
+            ))
+            .active(cfg.platform.show_update_notifications)
+            .build();
+        connect_config_switch(
+            &notif_row,
+            controller,
+            dialog.clone(),
+            false,
+            |c, active| c.platform.show_update_notifications = active,
+        );
+        updates_group.add(&notif_row);
+    }
 
     // 3. Install Source & Check / Download & Restart ActionRow
     let cached = updater::cached_update();
@@ -2272,9 +2343,17 @@ fn build_updates_group(
             btn.set_sensitive(false);
 
             if pending_flag.get() {
-                btn.set_label(tr("Downloading…"));
-                if let Some(row) = row_weak.upgrade() {
-                    row.set_subtitle(tr("Downloading update…"));
+                let already_downloaded = updater::cached_update().is_some_and(|c| c.downloaded);
+                if already_downloaded {
+                    btn.set_label(tr("Restarting…"));
+                    if let Some(row) = row_weak.upgrade() {
+                        row.set_subtitle(tr("Restarting to apply update…"));
+                    }
+                } else {
+                    btn.set_label(tr("Downloading…"));
+                    if let Some(row) = row_weak.upgrade() {
+                        row.set_subtitle(tr("Downloading update…"));
+                    }
                 }
 
                 let row_prog = row_weak.clone();
@@ -2395,6 +2474,14 @@ fn combo_index_to_language(idx: u32) -> Option<Language> {
     }
 }
 
+fn push_unique_search_token(tokens: &mut Vec<SearchToken>, token: SearchToken) -> bool {
+    if tokens.contains(&token) {
+        return false;
+    }
+    tokens.push(token);
+    true
+}
+
 fn apply_config_side_effects(ctrl: &AppController, cfg: &ForgeCueConfig) {
     i18n::set_language(cfg.ui.language);
     if !ctrl.is_demo_mode() {
@@ -2419,6 +2506,19 @@ mod tests {
             assert_eq!(combo_index_to_language(expected_idx), Some(lang));
         }
         assert_eq!(combo_index_to_language(999), None);
+    }
+
+    #[test]
+    fn push_unique_search_token_deduplicates_identical_tokens() {
+        let mut tokens = Vec::new();
+        let t1 = SearchToken::parse("org:forgecue").expect("valid token");
+        let t2 = SearchToken::parse("org:forgecue").expect("valid duplicate token");
+        let t3 = SearchToken::parse("author:dependabot").expect("valid distinct token");
+
+        assert!(push_unique_search_token(&mut tokens, t1));
+        assert!(!push_unique_search_token(&mut tokens, t2));
+        assert!(push_unique_search_token(&mut tokens, t3));
+        assert_eq!(tokens.len(), 2);
     }
 
     #[test]

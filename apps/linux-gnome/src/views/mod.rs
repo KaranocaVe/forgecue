@@ -99,25 +99,60 @@ pub fn state_semantic_classes(state: SubjectState) -> (&'static str, &'static st
     }
 }
 
-/// Build a forge label chip with a crisp 7×7 color dot drawn from the upstream label hex color,
+/// Guard extreme label dot luminance so `#000000` in Dark Mode and `#ffffff` in Light Mode
+/// stay visibly distinct alongside their adaptive stroke border.
+pub fn guard_label_dot_luminance(rgb: (f64, f64, f64), is_dark: bool) -> (f64, f64, f64) {
+    let (r, g, b) = rgb;
+    let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    if is_dark && luma < 0.14 {
+        let lift = 0.14 - luma;
+        (
+            (r + lift).min(1.0),
+            (g + lift).min(1.0),
+            (b + lift).min(1.0),
+        )
+    } else if !is_dark && luma > 0.90 {
+        let drop = luma - 0.90;
+        (
+            (r - drop).max(0.0),
+            (g - drop).max(0.0),
+            (b - drop).max(0.0),
+        )
+    } else {
+        (r, g, b)
+    }
+}
+
+/// Build a forge label chip with a crisp 8×8 color dot drawn from the upstream label hex color,
 /// keeping foreground/background text strictly Adwaita-semantic in both Light and Dark themes.
 pub fn make_colored_label_chip(name: &str, hex_color: &str) -> gtk4::Box {
     let chip = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     chip.add_css_class("fc-label-chip");
     chip.set_valign(gtk4::Align::Center);
 
-    let (r, g, b) = style::parse_label_hex_rgb(hex_color);
+    let rgb = style::parse_label_hex_rgb(hex_color);
     let dot = gtk4::DrawingArea::new();
-    dot.set_content_width(7);
-    dot.set_content_height(7);
+    dot.set_content_width(8);
+    dot.set_content_height(8);
     dot.set_valign(gtk4::Align::Center);
     dot.set_draw_func(move |_area, cr, width, height| {
         let cx = f64::from(width) / 2.0;
         let cy = f64::from(height) / 2.0;
-        let radius = (f64::from(width.min(height)) / 2.0).max(2.0);
+        let radius = (f64::from(width.min(height)) / 2.0 - 0.5).max(2.0);
+        let is_dark = adw::StyleManager::default().is_dark();
+        let (r, g, b) = guard_label_dot_luminance(rgb, is_dark);
+
         cr.arc(cx, cy, radius, 0.0, std::f64::consts::TAU);
         cr.set_source_rgb(r, g, b);
-        let _ = cr.fill();
+        let _ = cr.fill_preserve();
+
+        if is_dark {
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.28);
+        } else {
+            cr.set_source_rgba(0.0, 0.0, 0.0, 0.22);
+        }
+        cr.set_line_width(1.0);
+        let _ = cr.stroke();
     });
 
     let lbl = gtk4::Label::new(Some(name));
@@ -188,6 +223,19 @@ pub fn clean_container_label(raw: &str, kind: Option<ContainerKind>) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn label_dot_luminance_guard_protects_extremes_and_preserves_midtones() {
+        let dark_black = guard_label_dot_luminance((0.0, 0.0, 0.0), true);
+        assert!(dark_black.0 >= 0.13 && dark_black.1 >= 0.13 && dark_black.2 >= 0.13);
+
+        let light_white = guard_label_dot_luminance((1.0, 1.0, 1.0), false);
+        assert!(light_white.0 <= 0.91 && light_white.1 <= 0.91 && light_white.2 <= 0.91);
+
+        let mid_blue = (0.21, 0.52, 0.89);
+        assert_eq!(guard_label_dot_luminance(mid_blue, true), mid_blue);
+        assert_eq!(guard_label_dot_luminance(mid_blue, false), mid_blue);
+    }
 
     #[test]
     fn clean_container_label_strips_loopback_and_push_app_hosts() {

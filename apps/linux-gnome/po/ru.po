@@ -1864,3 +1864,39 @@ msgstr "Приложение"
 #: src/window.rs:466
 msgid "Quit ForgeCue"
 msgstr "Выйти из ForgeCue"
+
+#: src/i18n.rs
+msgid "Priority"
+msgstr "Приоритет"
+
+#: src/i18n.rs
+msgid "Level"
+msgstr "Уровень"
+
+#: src/i18n.rs
+msgid "Events"
+msgstr "События"
+
+#: src/i18n.rs
+msgid "Users"
+msgstr "Пользователи"
+
+#: src/i18n.rs
+msgid "Summary"
+msgstr "Сводка"
+
+#: src/i18n.rs
+msgid "Culprit"
+msgstr "Источник ошибки"
+
+#: src/i18n.rs
+msgid "Channel"
+msgstr "Канал"
+
+#: src/i18n.rs
+msgid "Category"
+msgstr "Категория"
+
+#: src/i18n.rs
+msgid "Message"
+msgstr "Сообщение"

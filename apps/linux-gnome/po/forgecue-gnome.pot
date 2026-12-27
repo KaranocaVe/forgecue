@@ -1848,3 +1848,39 @@ msgstr ""
 #: src/window.rs:466
 msgid "Quit ForgeCue"
 msgstr ""
+
+#: src/i18n.rs
+msgid "Priority"
+msgstr ""
+
+#: src/i18n.rs
+msgid "Level"
+msgstr ""
+
+#: src/i18n.rs
+msgid "Events"
+msgstr ""
+
+#: src/i18n.rs
+msgid "Users"
+msgstr ""
+
+#: src/i18n.rs
+msgid "Summary"
+msgstr ""
+
+#: src/i18n.rs
+msgid "Culprit"
+msgstr ""
+
+#: src/i18n.rs
+msgid "Channel"
+msgstr ""
+
+#: src/i18n.rs
+msgid "Category"
+msgstr ""
+
+#: src/i18n.rs
+msgid "Message"
+msgstr ""

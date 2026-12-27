@@ -51,6 +51,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.6.2" date="2026-12-27">
+      <description>
+        <p>Added 12-language native GNU gettext localization and improved narrow adaptive preferences layout, keyboard accessibility, and update controls.</p>
+      </description>
+    </release>
     <release version="0.6.1" date="2026-12-26">
       <description>
         <p>Polished macOS UI color hierarchy, popover footer clipping, and layout alignment; updated 2x HiDPI showcase screenshots and streamlined distribution channels.</p>

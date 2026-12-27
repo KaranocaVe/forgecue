@@ -47,12 +47,16 @@ impl ForgeCueWindow {
             .height_request(520)
             .build();
 
-        // Sync `.fc-high-contrast` CSS class with AdwStyleManager high-contrast setting.
+        // Sync `.fc-high-contrast` CSS class with AdwStyleManager high-contrast setting
+        // using a weak window reference so ApplicationWindow is never leaked on close.
         {
             let style_mgr = adw::StyleManager::default();
             let sync_hc = {
-                let win = window.clone();
+                let win_weak = window.downgrade();
                 move |mgr: &adw::StyleManager| {
+                    let Some(win) = win_weak.upgrade() else {
+                        return;
+                    };
                     if mgr.is_high_contrast() {
                         win.add_css_class("fc-high-contrast");
                     } else {
@@ -61,7 +65,14 @@ impl ForgeCueWindow {
                 }
             };
             sync_hc(&style_mgr);
-            style_mgr.connect_high_contrast_notify(sync_hc);
+            let handler_id = style_mgr.connect_high_contrast_notify(sync_hc);
+            let mgr_weak = style_mgr.downgrade();
+            let handler_slot = std::cell::Cell::new(Some(handler_id));
+            window.connect_destroy(move |_| {
+                if let (Some(mgr), Some(id)) = (mgr_weak.upgrade(), handler_slot.take()) {
+                    mgr.disconnect(id);
+                }
+            });
         }
 
         let toast_overlay = adw::ToastOverlay::new();
@@ -203,6 +214,11 @@ impl ForgeCueWindow {
             move || refresh_cb()
         });
 
+        controller.on_progress_change({
+            let il = Rc::clone(&inbox_list);
+            move || il.refresh_progress()
+        });
+
         // Initial render
         refresh_all_fn();
 
@@ -283,7 +299,11 @@ fn install_window_actions(
     let act_refresh = gio::SimpleAction::new("refresh", None);
     {
         let ctrl = controller.clone();
-        act_refresh.connect_activate(move |_, _| ctrl.refresh(true));
+        act_refresh.connect_activate(move |_, _| {
+            if !ctrl.snapshot().accounts.is_empty() {
+                ctrl.refresh(true);
+            }
+        });
     }
     window.add_action(&act_refresh);
 
@@ -291,7 +311,11 @@ fn install_window_actions(
     let act_mark_all_read = gio::SimpleAction::new("mark-all-read", None);
     {
         let ctrl = controller;
-        act_mark_all_read.connect_activate(move |_, _| ctrl.mark_all(false));
+        act_mark_all_read.connect_activate(move |_, _| {
+            if !ctrl.snapshot().accounts.is_empty() {
+                ctrl.mark_all(false);
+            }
+        });
     }
     window.add_action(&act_mark_all_read);
 
@@ -355,16 +379,45 @@ fn install_window_actions(
     window.add_action(&act_about);
 }
 
+fn has_visible_popover(widget: &gtk4::Widget) -> bool {
+    if widget.is::<gtk4::Popover>() && widget.is_visible() {
+        return true;
+    }
+    if let Some(mb) = widget.downcast_ref::<gtk4::MenuButton>()
+        && mb.popover().is_some_and(|p| p.is_visible())
+    {
+        return true;
+    }
+    let mut child = widget.first_child();
+    while let Some(c) = child {
+        if has_visible_popover(&c) {
+            return true;
+        }
+        child = c.next_sibling();
+    }
+    false
+}
+
 fn install_triage_key_controller(window: &adw::ApplicationWindow, controller: AppController) {
     let key_ctrl = gtk4::EventControllerKey::new();
     let win_ref = window.clone();
     key_ctrl.connect_key_pressed(move |_ctrl, keyval, _keycode, state| {
-        // Never fire inbox triage shortcuts while a modal AdwDialog (Preferences, Add Account,
-        // Shortcuts, About, or destructive AlertDialog) is presented over the main window.
-        if win_ref.visible_dialog().is_some() {
+        if !matches!(
+            keyval,
+            gdk::Key::m | gdk::Key::M | gdk::Key::e | gdk::Key::E | gdk::Key::o | gdk::Key::O
+        ) {
             return gtk4::glib::Propagation::Proceed;
         }
-        // Ignore modified shortcuts (Ctrl/Alt/Super) and ignore when focus is in an editable input.
+
+        // Never fire inbox triage shortcuts while a modal AdwDialog (Preferences, Add Account,
+        // Shortcuts, About, or destructive AlertDialog) or any GtkPopover is presented.
+        if win_ref.visible_dialog().is_some()
+            || has_visible_popover(win_ref.upcast_ref::<gtk4::Widget>())
+        {
+            return gtk4::glib::Propagation::Proceed;
+        }
+        // Ignore modified shortcuts (Ctrl/Alt/Super) and ignore when focus is in an editable input
+        // or inside a popover.
         let mods = state
             & (gdk::ModifierType::CONTROL_MASK
                 | gdk::ModifierType::ALT_MASK
@@ -374,7 +427,9 @@ fn install_triage_key_controller(window: &adw::ApplicationWindow, controller: Ap
             return gtk4::glib::Propagation::Proceed;
         }
         if let Some(focus) = gtk4::prelude::GtkWindowExt::focus(&win_ref)
-            && (focus.is::<gtk4::Editable>() || focus.is::<gtk4::TextView>())
+            && (focus.is::<gtk4::Editable>()
+                || focus.is::<gtk4::TextView>()
+                || focus.ancestor(gtk4::Popover::static_type()).is_some())
         {
             return gtk4::glib::Propagation::Proceed;
         }
@@ -385,13 +440,13 @@ fn install_triage_key_controller(window: &adw::ApplicationWindow, controller: Ap
         let caps = controller.capabilities_for(&notif.account_id);
 
         match keyval {
-            gdk::Key::m => {
+            gdk::Key::m | gdk::Key::M => {
                 if notif.unread {
                     controller.mark_as_read(notif.account_id, vec![notif.id]);
                 }
                 gtk4::glib::Propagation::Stop
             }
-            gdk::Key::e => {
+            gdk::Key::e | gdk::Key::E => {
                 match caps.done_semantics {
                     DoneSemantics::ArchiveInbox => {
                         controller.mark_as_done(
@@ -420,7 +475,7 @@ fn install_triage_key_controller(window: &adw::ApplicationWindow, controller: Ap
                 }
                 gtk4::glib::Propagation::Stop
             }
-            gdk::Key::o => {
+            gdk::Key::o | gdk::Key::O => {
                 controller.open_notification(notif.account_id, notif.id);
                 gtk4::glib::Propagation::Stop
             }
@@ -435,7 +490,7 @@ fn build_shortcuts_dialog() -> adw::Dialog {
     let dialog = adw::Dialog::builder()
         .title(tr("Keyboard Shortcuts"))
         .content_width(440)
-        .content_height(500)
+        .content_height(740)
         .build();
 
     let toolbar = adw::ToolbarView::new();
@@ -448,22 +503,22 @@ fn build_shortcuts_dialog() -> adw::Dialog {
         .title(tr("Navigation"))
         .build();
     add_shortcut_row(&nav_group, tr("Toggle Sidebar"), "F9");
-    add_shortcut_row(&nav_group, tr("Search Notifications"), "Ctrl + F");
-    add_shortcut_row(&nav_group, tr("Refresh Inbox"), "Ctrl + R");
+    add_shortcut_row(&nav_group, tr("Search Notifications"), "<Primary>f");
+    add_shortcut_row(&nav_group, tr("Refresh Inbox"), "<Primary>r");
     page.add(&nav_group);
 
     let triage_group = adw::PreferencesGroup::builder().title(tr("Triage")).build();
-    add_shortcut_row(&triage_group, tr("Mark as Read"), "M");
-    add_shortcut_row(&triage_group, tr("Mark as Done"), "E");
-    add_shortcut_row(&triage_group, tr("Open in Browser"), "O");
+    add_shortcut_row(&triage_group, tr("Mark as Read"), "m");
+    add_shortcut_row(&triage_group, tr("Mark as Done"), "e");
+    add_shortcut_row(&triage_group, tr("Open in Browser"), "o");
     page.add(&triage_group);
 
     let app_group = adw::PreferencesGroup::builder()
         .title(tr("Application"))
         .build();
-    add_shortcut_row(&app_group, tr("Preferences"), "Ctrl + ,");
-    add_shortcut_row(&app_group, tr("Keyboard Shortcuts"), "Ctrl + ?");
-    add_shortcut_row(&app_group, tr("Quit ForgeCue"), "Ctrl + Q");
+    add_shortcut_row(&app_group, tr("Preferences"), "<Primary>comma");
+    add_shortcut_row(&app_group, tr("Keyboard Shortcuts"), "<Primary>question");
+    add_shortcut_row(&app_group, tr("Quit ForgeCue"), "<Primary>q");
     page.add(&app_group);
 
     toolbar.set_content(Some(&page));
@@ -476,8 +531,7 @@ fn add_shortcut_row(group: &adw::PreferencesGroup, title: &str, accel: &str) {
         .title(title)
         .use_markup(false)
         .build();
-    let badge = gtk4::Label::new(Some(accel));
-    badge.add_css_class("fc-keycap");
+    let badge = gtk4::ShortcutLabel::new(accel);
     badge.set_valign(gtk4::Align::Center);
     row.add_suffix(&badge);
     group.add(&row);

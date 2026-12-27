@@ -178,7 +178,7 @@ where
     P: Fn(i16) + 'static,
     E: FnOnce(String) + 'static,
 {
-    let cached_info = CACHED_UPDATE.with(|slot| slot.borrow().as_ref().map(|c| c.info.clone()));
+    let cached = CACHED_UPDATE.with(|slot| slot.borrow().clone());
     let (std_tx, std_rx) = mpsc::channel::<i16>();
     let (prog_tx, prog_rx) = async_channel::bounded::<i16>(64);
 
@@ -204,8 +204,8 @@ where
         async move {
             let join = tokio::task::spawn_blocking(move || -> Result<(), String> {
                 let um = create_update_manager().map_err(|err| err.to_string())?;
-                let info = match cached_info {
-                    Some(info) => info,
+                let (info, already_downloaded) = match cached {
+                    Some(cached) => (cached.info, cached.downloaded),
                     None => {
                         if let Some(asset) = um.get_update_pending_restart() {
                             let _ = std_tx.send(100);
@@ -215,7 +215,7 @@ where
                                 .map_err(|err| err.to_string());
                         }
                         match um.check_for_updates().map_err(|err| err.to_string())? {
-                            velopack::UpdateCheck::UpdateAvailable(info) => *info,
+                            velopack::UpdateCheck::UpdateAvailable(info) => (*info, false),
                             velopack::UpdateCheck::NoUpdateAvailable
                             | velopack::UpdateCheck::RemoteIsEmpty => {
                                 return Err(tr("No update available").to_string());
@@ -224,8 +224,10 @@ where
                     }
                 };
 
-                um.download_updates(&info, Some(std_tx.clone()))
-                    .map_err(|err| err.to_string())?;
+                if !already_downloaded {
+                    um.download_updates(&info, Some(std_tx.clone()))
+                        .map_err(|err| err.to_string())?;
+                }
                 let _ = std_tx.send(100);
                 drop(std_tx);
                 um.apply_updates_and_restart(&info)

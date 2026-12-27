@@ -253,17 +253,62 @@ fn wire_desktop_notification_actions(
         let ctrl_slot_c = ctrl_slot;
         let app_c = app.clone();
         act_mark_read.connect_activate(move |_, param| {
-            let needs_activate = ctrl_slot_c.borrow().is_none();
-            if needs_activate {
-                app_c.activate();
-            }
+            let Some(key) = param.and_then(|v| v.str()).map(ToOwned::to_owned) else {
+                return;
+            };
+
+            // Warm launch: reuse the running AppController without creating extra Engines.
             let maybe_ctrl = ctrl_slot_c.borrow().clone();
-            if let Some(ctrl) = maybe_ctrl
-                && let Some(key) = param.and_then(|v| v.str())
-                && let Some((aid, nid)) = ctrl.find_account_and_id_by_composite_key(key)
-            {
-                ctrl.mark_as_read(aid, vec![nid]);
+            if let Some(ctrl) = maybe_ctrl {
+                if let Some((aid, nid)) = ctrl.find_account_and_id_by_composite_key(&key) {
+                    ctrl.mark_as_read(aid, vec![nid]);
+                }
+                return;
             }
+
+            // Cold launch from a GNOME desktop notification button: hold the GApplication and
+            // execute mark-as-read headlessly without presenting the main window.
+            let hold_guard = app_c.hold();
+            let app_withdraw = app_c.clone();
+            runtime::run_on_tokio_then_glib(
+                async move {
+                    let engine = Engine::builder().config(EngineConfig::default()).build()?;
+                    let target = engine
+                        .snapshot()
+                        .account_notifications
+                        .into_iter()
+                        .flat_map(|b| b.notifications)
+                        .find(|n| n.composite_key() == key)
+                        .map(|n| (n.account_id, n.id));
+                    let mut result = Ok(());
+                    let mut has_remaining_unread = false;
+                    if let Some((aid, nid)) = target {
+                        result = engine
+                            .notifications()
+                            .mark_as_read(&aid, &[nid], None)
+                            .await
+                            .map(|_| ());
+                        has_remaining_unread = engine.snapshot().unread_count > 0;
+                    }
+                    let _ = engine.shutdown().await;
+                    result.map(|()| (key, has_remaining_unread))
+                },
+                move |res| {
+                    match res {
+                        Ok((key, has_remaining_unread)) => {
+                            platform::withdraw_desktop_notifications(
+                                &app_withdraw,
+                                &[key],
+                                has_remaining_unread,
+                            );
+                        }
+                        Err(err) => {
+                            error!(error = %err, "headless mark-read-notification failed");
+                        }
+                    }
+                    drop(hold_guard);
+                },
+            );
         });
     }
     app.add_action(&act_mark_read);

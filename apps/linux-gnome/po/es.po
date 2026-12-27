@@ -1850,3 +1850,39 @@ msgstr "Aplicación"
 #: src/window.rs:466
 msgid "Quit ForgeCue"
 msgstr "Salir de ForgeCue"
+
+#: src/i18n.rs
+msgid "Priority"
+msgstr "Prioridad"
+
+#: src/i18n.rs
+msgid "Level"
+msgstr "Nivel"
+
+#: src/i18n.rs
+msgid "Events"
+msgstr "Eventos"
+
+#: src/i18n.rs
+msgid "Users"
+msgstr "Usuarios"
+
+#: src/i18n.rs
+msgid "Summary"
+msgstr "Resumen"
+
+#: src/i18n.rs
+msgid "Culprit"
+msgstr "Origen del fallo"
+
+#: src/i18n.rs
+msgid "Channel"
+msgstr "Canal"
+
+#: src/i18n.rs
+msgid "Category"
+msgstr "Categoría"
+
+#: src/i18n.rs
+msgid "Message"
+msgstr "Mensaje"

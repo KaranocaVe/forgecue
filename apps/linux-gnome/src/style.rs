@@ -125,13 +125,11 @@ listview.fc-inbox-list > row:selected:hover {
     transition: opacity 140ms ease;
 }
 
-.fc-group-header:hover .fc-group-action,
-.fc-group-header:focus-within .fc-group-action {
+.fc-group-header:hover .fc-group-action {
     opacity: 1;
 }
 
-.fc-group-header.fc-group-has-action:hover .fc-group-count,
-.fc-group-header.fc-group-has-action:focus-within .fc-group-count {
+.fc-group-header.fc-group-has-action:hover .fc-group-count {
     opacity: 0;
 }
 
@@ -152,13 +150,11 @@ listview.fc-inbox-list > row:selected:hover {
     transition: opacity 140ms ease;
 }
 
-listview.fc-inbox-list > row:hover .fc-row-quick-action,
-listview.fc-inbox-list > row:focus-within .fc-row-quick-action {
+listview.fc-inbox-list > row:hover .fc-row-quick-action {
     opacity: 1;
 }
 
-listview.fc-inbox-list > row:hover .fc-notif-row.fc-row-has-quick-action .fc-row-time,
-listview.fc-inbox-list > row:focus-within .fc-notif-row.fc-row-has-quick-action .fc-row-time {
+listview.fc-inbox-list > row:hover .fc-notif-row.fc-row-has-quick-action .fc-row-time {
     opacity: 0;
 }
 
@@ -320,7 +316,7 @@ button.circular.fc-detail-circular {
 
 /* ---- Preferences: GNOME 48 3-Card Visual Style Picker & Filter Tokens ---- */
 .fc-style-picker-box {
-    padding: 12px 14px 10px 14px;
+    padding: 12px 12px 10px 12px;
 }
 
 button.fc-style-preview-btn {
@@ -390,18 +386,19 @@ button.fc-chip-remove-btn {
     padding: 0;
 }
 
-/* ---- Auxiliary surfaces (shortcuts keycaps & OAuth device verification card) ---- */
-.fc-keycap {
-    padding: 3px 8px;
-    border-radius: 6px;
-    font-size: 0.84em;
-    font-weight: 600;
-    background-color: color-mix(in srgb, currentColor 8%, transparent);
-    border: 1px solid var(--border-color);
+/* ---- Auxiliary surfaces (popover actions & OAuth device verification card) ---- */
+button.flat.fc-popover-action {
+    font-weight: 400;
+    padding: 6px 10px;
 }
 
 .fc-device-card {
     padding: 16px 18px;
+}
+
+button.pill.fc-device-pill {
+    padding: 0 16px;
+    min-height: 36px;
 }
 
 .fc-device-code {
