@@ -19,6 +19,7 @@ public struct MenuBarNotificationCardRow: View {
     let onOpen: () -> Void
 
     @State private var isHovered: Bool = false
+    @Environment(\.self) private var environment
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -99,7 +100,12 @@ public struct MenuBarNotificationCardRow: View {
 
                     metadataLine(lang: lang)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.trailing, showQuickActions ? CGFloat(visibleQuickActionCount * 26 + 12) : 0)
+                        .overlay(alignment: .bottomTrailing) {
+                            if showQuickActions {
+                                quickActionCluster(lang: lang)
+                                    .offset(x: 2, y: 2)
+                            }
+                        }
 
                     if let failure = actionFailure {
                         Label(
@@ -117,13 +123,6 @@ public struct MenuBarNotificationCardRow: View {
             .contentShape(Rectangle())
             .onTapGesture {
                 onOpen()
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if showQuickActions {
-                    quickActionCluster(lang: lang)
-                        .padding(.bottom, 8)
-                        .padding(.trailing, 8)
-                }
             }
 
             if isExpanded {
@@ -160,137 +159,209 @@ public struct MenuBarNotificationCardRow: View {
         return .clear
     }
 
-    private var visibleQuickActionCount: Int {
-        let isDestructive = PresentationMapping.isDestructiveDone(account)
-        let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
-        var count = 1
-        if !isDestructive && canDone { count += 1 }
-        if notification.unread { count += 1 }
-        return count
+    // MARK: - Pure SF Pro Structured Metadata (Zero Identifier Crushing)
+
+    private var hasRichSignals: Bool {
+        let showRich = store.config.ui.showPills && (store.config.settings.detailedNotifications || notification.enriched)
+        guard showRich else { return false }
+        return (notification.checksStatus != nil && notification.checksTotal > 0)
+            || notification.reviewDecision != nil
+            || (notification.commentCount ?? 0) > 0
     }
 
-    // MARK: - Pure SF Pro Single-Line Metadata
+    private var formattedActor: String? {
+        guard let raw = notification.actorLogin else { return nil }
+        let formatted = PresentationMapping.displayActorHandle(raw, forge: notification.forge)
+        return formatted.isEmpty ? nil : formatted
+    }
 
     @ViewBuilder
     private func metadataLine(lang: AppLanguage) -> some View {
-        let showRich = store.config.ui.showPills && (store.config.settings.detailedNotifications || notification.enriched)
-        let prefixTokens = metadataPrefixSegments(lang: lang)
-        let reasonText = L10n.reasonTitle(notification.reason, language: lang)
+        let dotColor = isSelected ? Color.primary.opacity(0.60) : Color.secondary.opacity(0.70)
 
-        HStack(spacing: 4) {
-            if notification.urgency == "urgent" || notification.urgency == "high" {
-                let tint = PresentationMapping.urgencyColor(notification.urgency)
-                let fg: Color = isSelected
-                    ? .white
-                    : (colorScheme == .light ? tint.mix(with: .black, by: 0.14) : tint.mix(with: .white, by: 0.28))
-                HStack(spacing: 2.5) {
-                    Image(systemName: PresentationMapping.urgencySymbol(notification.urgency))
-                        .font(.system(size: 9, weight: .bold))
-                    Text(L10n.urgencyLabel(notification.urgency, language: lang))
-                        .font(.system(size: 10.5, weight: .semibold))
+        if hasRichSignals {
+            ViewThatFits(in: .horizontal) {
+                // 1. Single untruncated line when width comfortably holds all tokens
+                HStack(spacing: 4) {
+                    primaryMetadataTokens(lang: lang, dotColor: dotColor, fixedAll: true)
+                    Text("·")
+                        .font(.callout)
+                        .foregroundStyle(dotColor)
+                        .fixedSize()
+                    richSignalTokens(lang: lang, dotColor: dotColor)
                 }
-                .foregroundStyle(fg)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 1.5)
-                .background(
-                    isSelected
-                        ? tint.opacity(0.88)
-                        : tint.opacity(colorScheme == .dark ? 0.22 : 0.13),
-                    in: Capsule()
-                )
-                .overlay {
-                    if colorScheme == .dark && !isSelected {
-                        Capsule().strokeBorder(tint.opacity(0.35), lineWidth: 0.5)
+
+                // 2. Clean 2-line split so #id, actor, and reason never crush into fragments
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 4) {
+                        primaryMetadataTokens(lang: lang, dotColor: dotColor, fixedAll: false)
+                    }
+                    HStack(spacing: 4) {
+                        richSignalTokens(lang: lang, dotColor: dotColor)
                     }
                 }
-                .fixedSize()
             }
-            if !prefixTokens.isEmpty {
-                Text(prefixTokens.joined(separator: " · "))
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(isSelected ? Color.primary.opacity(0.84) : Color.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Text("·")
-                    .font(.callout)
-                    .foregroundStyle(isSelected ? Color.primary.opacity(0.65) : Color.secondary.opacity(0.75))
-                    .fixedSize()
-            }
-
-            Text(reasonText)
-                .font(.callout)
-                .foregroundStyle(isSelected ? Color.primary.opacity(0.84) : Color.secondary)
-                .lineLimit(1)
-                .layoutPriority(1)
-
-            if showRich {
-                if let checkStatus = notification.checksStatus, notification.checksTotal > 0 {
-                    let (sym, color): (String, Color) = switch checkStatus {
-                    case "success": ("checkmark.circle.fill", .green)
-                    case "failure": ("xmark.circle.fill", .red)
-                    default: ("clock.fill", .orange)
-                    }
-                    Text("·")
-                        .font(.callout)
-                        .foregroundStyle(isSelected ? Color.primary.opacity(0.55) : Color.secondary.opacity(0.65))
-                        .fixedSize()
-                    HStack(spacing: 2.5) {
-                        Image(systemName: sym)
-                            .foregroundStyle(color)
-                        Text("\(notification.checksPassed)/\(notification.checksTotal)")
-                            .monospacedDigit()
-                    }
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
-                }
-
-                if let decision = notification.reviewDecision {
-                    let (sym, color, key): (String, Color, String) = switch decision {
-                    case "approved": ("checkmark.seal.fill", .green, "review.approved")
-                    case "changes_requested": ("exclamationmark.bubble.fill", .red, "review.changes_requested")
-                    default: ("eye.fill", .orange, "review.review_required")
-                    }
-                    Text("·")
-                        .font(.callout)
-                        .foregroundStyle(isSelected ? Color.primary.opacity(0.55) : Color.secondary.opacity(0.65))
-                        .fixedSize()
-                    Image(systemName: sym)
-                        .font(.system(size: 11))
-                        .foregroundStyle(color)
-                        .accessibilityLabel(L10n.t(key, language: lang))
-                }
-
-                if let comments = notification.commentCount, comments > 0 {
-                    Text("·")
-                        .font(.callout)
-                        .foregroundStyle(isSelected ? Color.primary.opacity(0.55) : Color.secondary.opacity(0.65))
-                        .fixedSize()
-                    HStack(spacing: 2.5) {
-                        Image(systemName: "bubble.right")
-                        Text("\(comments)")
-                            .monospacedDigit()
-                    }
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
-                }
+        } else {
+            HStack(spacing: 4) {
+                primaryMetadataTokens(lang: lang, dotColor: dotColor, fixedAll: false)
             }
         }
     }
 
-    private func metadataPrefixSegments(lang: AppLanguage) -> [String] {
-        var parts: [String] = []
+    @ViewBuilder
+    private func primaryMetadataTokens(lang: AppLanguage, dotColor: Color, fixedAll: Bool) -> some View {
+        let textStyle = isSelected ? Color.primary.opacity(0.84) : Color.secondary
+
+        if notification.urgency == "urgent" || notification.urgency == "high" {
+            let tint = PresentationMapping.urgencyColor(notification.urgency)
+            let resolvedTint = tint.resolve(in: environment)
+            let selectedRgb = PresentationMapping.accessibleWhiteTextRgb(
+                red: Double(resolvedTint.red),
+                green: Double(resolvedTint.green),
+                blue: Double(resolvedTint.blue),
+                targetContrast: 4.7
+            )
+            let selectedBg = Color(.sRGB, red: selectedRgb.red, green: selectedRgb.green, blue: selectedRgb.blue, opacity: 1.0)
+            let fg: Color = isSelected
+                ? .white
+                : (colorScheme == .light ? tint.mix(with: .black, by: 0.14) : tint.mix(with: .white, by: 0.28))
+            HStack(spacing: 2.5) {
+                Image(systemName: PresentationMapping.urgencySymbol(notification.urgency))
+                    .font(.system(size: 9, weight: .bold))
+                Text(L10n.urgencyLabel(notification.urgency, language: lang))
+                    .font(.system(size: 10.5, weight: .semibold))
+            }
+            .foregroundStyle(fg)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1.5)
+            .background(
+                isSelected
+                    ? selectedBg
+                    : tint.opacity(colorScheme == .dark ? 0.22 : 0.13),
+                in: Capsule()
+            )
+            .overlay {
+                if colorScheme == .dark && !isSelected {
+                    Capsule().strokeBorder(tint.opacity(0.35), lineWidth: 0.5)
+                }
+            }
+            .fixedSize()
+        }
+
         if showInlineRepo {
-            parts.append(notification.repoName)
+            let repoText = Text(PresentationMapping.displayContainerName(notification.repoName))
+                .font(.callout)
+                .foregroundStyle(textStyle)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if fixedAll {
+                repoText.fixedSize()
+            } else {
+                repoText.layoutPriority(0)
+            }
+            Text("·")
+                .font(.callout)
+                .foregroundStyle(dotColor)
+                .fixedSize()
         }
-        if store.config.ui.showNumber, let ident = notification.identifier {
-            parts.append(ident)
+
+        if store.config.ui.showNumber, let ident = notification.identifier, !ident.isEmpty {
+            Text(ident)
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(textStyle)
+                .fixedSize()
+            Text("·")
+                .font(.callout)
+                .foregroundStyle(dotColor)
+                .fixedSize()
         }
-        if let actor = notification.actorLogin {
-            parts.append("@\(actor)")
+
+        if let actor = formattedActor {
+            let actorText = Text(actor)
+                .font(.callout)
+                .foregroundStyle(textStyle)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if fixedAll {
+                actorText.fixedSize()
+            } else {
+                actorText.layoutPriority(1)
+            }
+            Text("·")
+                .font(.callout)
+                .foregroundStyle(dotColor)
+                .fixedSize()
         }
-        return parts
+
+        let reasonText = Text(L10n.reasonTitle(notification.reason, language: lang))
+            .font(.callout)
+            .foregroundStyle(textStyle)
+            .lineLimit(1)
+            .truncationMode(.tail)
+        if fixedAll {
+            reasonText.fixedSize()
+        } else {
+            reasonText.layoutPriority(1)
+        }
+    }
+
+    @ViewBuilder
+    private func richSignalTokens(lang: AppLanguage, dotColor: Color) -> some View {
+        let hasChecks = (notification.checksStatus != nil && notification.checksTotal > 0)
+        let hasReview = (notification.reviewDecision != nil)
+
+        if let checkStatus = notification.checksStatus, notification.checksTotal > 0 {
+            let (sym, color): (String, Color) = switch checkStatus {
+            case "success": ("checkmark.circle.fill", .green)
+            case "failure": ("xmark.circle.fill", .red)
+            default: ("clock.fill", .orange)
+            }
+            HStack(spacing: 2.5) {
+                Image(systemName: sym)
+                    .foregroundStyle(color)
+                Text("\(notification.checksPassed)/\(notification.checksTotal)")
+                    .monospacedDigit()
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .fixedSize()
+        }
+
+        if let decision = notification.reviewDecision {
+            let (sym, color, key): (String, Color, String) = switch decision {
+            case "approved": ("checkmark.seal.fill", .green, "review.approved")
+            case "changes_requested": ("exclamationmark.bubble.fill", .red, "review.changes_requested")
+            default: ("eye.fill", .orange, "review.review_required")
+            }
+            if hasChecks {
+                Text("·")
+                    .font(.callout)
+                    .foregroundStyle(dotColor)
+                    .fixedSize()
+            }
+            Image(systemName: sym)
+                .font(.system(size: 11))
+                .foregroundStyle(color)
+                .accessibilityLabel(L10n.t(key, language: lang))
+                .fixedSize()
+        }
+
+        if let comments = notification.commentCount, comments > 0 {
+            if hasChecks || hasReview {
+                Text("·")
+                    .font(.callout)
+                    .foregroundStyle(dotColor)
+                    .fixedSize()
+            }
+            HStack(spacing: 2.5) {
+                Image(systemName: "bubble.right")
+                Text("\(comments)")
+                    .monospacedDigit()
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .fixedSize()
+        }
     }
 
     // MARK: - Quiet Hover Quick Triage Capsule (Zero Heavy Shadow, Zero Glass-on-Glass)

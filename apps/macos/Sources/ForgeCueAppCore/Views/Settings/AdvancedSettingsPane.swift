@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 public struct AdvancedSettingsPane: View {
     @Bindable var store: AppStore
     @State private var confirmFullReset = false
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(store: AppStore) {
         self.store = store
@@ -81,23 +82,27 @@ public struct AdvancedSettingsPane: View {
                         .multilineTextAlignment(.trailing)
                 }
 
-                HStack(spacing: 8) {
+                FlowLayout(spacing: 8, lineSpacing: 8) {
                     Button(L10n.t("settings.reveal_in_finder", language: lang)) {
                         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: store.configFilePath())])
                     }
                     Button(L10n.t("settings.reload_config", language: lang)) {
                         store.reloadConfig()
                     }
-                    Spacer()
                     Button(L10n.t("settings.import_gitify", language: lang)) {
                         presentGitifyImportPanel()
                     }
                     .disabled(readOnly)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             Section(L10n.t("settings.section.reset", language: lang)) {
-                HStack(spacing: 8) {
+                let destructiveRed = colorScheme == .dark
+                    ? Color.red.mix(with: .white, by: 0.32)
+                    : Color.red
+
+                FlowLayout(spacing: 8, lineSpacing: 8) {
                     Button(L10n.t("settings.reset_settings", language: lang)) {
                         store.resetSettings()
                     }
@@ -108,19 +113,18 @@ public struct AdvancedSettingsPane: View {
                     }
                     .disabled(readOnly)
 
-                    Spacer()
-
                     Button(role: .destructive) {
                         confirmFullReset = true
                     } label: {
                         Text(L10n.t("settings.full_reset", language: lang))
-                            .foregroundStyle(.red)
+                            .foregroundStyle(destructiveRed)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .formStyle(.grouped)
-        .forgeCueScrollEdge([.top, .bottom], soft: true)
+        .forgeCueSettingsScrollChrome()
         .frame(width: 560)
         .frame(minHeight: 420, idealHeight: 460)
         .alert(L10n.t("alert.full_reset.title", language: lang), isPresented: $confirmFullReset) {

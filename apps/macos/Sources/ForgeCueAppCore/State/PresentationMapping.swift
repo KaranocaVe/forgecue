@@ -476,10 +476,14 @@ public enum PresentationMapping {
     }
 
     /// Clean 1–2 letter monogram for circular avatar fallbacks.
+    /// Returns `"?"` for bare IP addresses so callers never render cryptic numeric pairs like `"10"`.
     public static func initials(for name: String) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "?" }
         let cleaned = trimmed.hasPrefix("@") ? String(trimmed.dropFirst()) : trimmed
+        if isIpAddress(cleaned) {
+            return "?"
+        }
         let parts = cleaned.split { $0 == " " || $0 == "-" || $0 == "_" || $0 == "." || $0 == "/" }
         if parts.count >= 2,
            let a = parts[0].first,
@@ -488,6 +492,136 @@ public enum PresentationMapping {
             return "\(a)\(b)".uppercased()
         }
         return String(cleaned.prefix(2)).uppercased()
+    }
+
+    /// True when `value` is an IPv4 or IPv6 address (with optional brackets and `:port`).
+    public static func isIpAddress(_ value: String) -> Bool {
+        var host = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !host.isEmpty else { return false }
+        if host.hasPrefix("[") {
+            guard let closeIdx = host.firstIndex(of: "]") else { return false }
+            host = String(host[host.index(after: host.startIndex)..<closeIdx])
+        } else if let colonIdx = host.lastIndex(of: ":"),
+                  host.firstIndex(of: ":") == colonIdx
+        {
+            // Single colon -> potential IPv4:port
+            let portPart = host[host.index(after: colonIdx)...]
+            if !portPart.isEmpty && portPart.allSatisfy(\.isNumber) {
+                host = String(host[..<colonIdx])
+            }
+        }
+        // IPv4: four 0..255 decimal octets
+        let ipv4Parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        if ipv4Parts.count == 4,
+           ipv4Parts.allSatisfy({ part in
+               !part.isEmpty && part.allSatisfy(\.isNumber) && (Int(part).map { (0...255).contains($0) } ?? false)
+           })
+        {
+            return true
+        }
+        // IPv6: contains ":" and only hex digits / colons / dots (for IPv4-mapped IPv6)
+        if host.contains(":") {
+            let allowed = CharacterSet(charactersIn: "0123456789abcdefABCDEF:.")
+            if host.unicodeScalars.allSatisfy({ allowed.contains($0) }) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// True when `value` looks like an IP address or `localhost` host string (not a human/org name).
+    public static func isIpOrHostAddress(_ value: String) -> Bool {
+        let lower = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower == "localhost" || lower.hasPrefix("localhost:") {
+            return true
+        }
+        return isIpAddress(lower)
+    }
+
+    /// Formats a notification actor handle without prepending `@` to Atom/RSS feed authors
+    /// or multi-word display names containing spaces.
+    public static func displayActorHandle(_ raw: String, forge: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        if forge.lowercased() == "feed" || trimmed.contains(" ") || trimmed.hasPrefix("@") {
+            return trimmed
+        }
+        return "@\(trimmed)"
+    }
+
+    /// Computes WCAG 2.1 relative luminance for sRGB channels in `0...1`.
+    public static func relativeLuminance(red: Double, green: Double, blue: Double) -> Double {
+        func linearize(_ c: Double) -> Double {
+            let clamped = max(0.0, min(1.0, c))
+            return clamped <= 0.04045 ? clamped / 12.92 : pow((clamped + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linearize(red) + 0.7152 * linearize(green) + 0.0722 * linearize(blue)
+    }
+
+    /// Computes chroma-preserving darkened sRGB channels so pure white text meets `targetContrast`
+    /// (default `4.65` >= WCAG AA `4.5:1`) without turning bright orange muddy-brown or cyan slate-grey.
+    public static func accessibleWhiteTextRgb(
+        red: Double,
+        green: Double,
+        blue: Double,
+        targetContrast: Double = 4.65
+    ) -> (red: Double, green: Double, blue: Double) {
+        let r0 = max(0.0, min(1.0, red))
+        let g0 = max(0.0, min(1.0, green))
+        let b0 = max(0.0, min(1.0, blue))
+        let maxLuminance = (1.05 / targetContrast) - 0.05
+        if relativeLuminance(red: r0, green: g0, blue: b0) <= maxLuminance {
+            return (r0, g0, b0)
+        }
+        func transform(_ t: Double) -> (Double, Double, Double) {
+            let gamma = 1.0 + 1.5 * t
+            let scale = 1.0 - 0.55 * t
+            return (
+                pow(r0, gamma) * scale,
+                pow(g0, gamma) * scale,
+                pow(b0, gamma) * scale
+            )
+        }
+        var lo = 0.0
+        var hi = 1.0
+        for _ in 0..<20 {
+            let mid = (lo + hi) * 0.5
+            let (rt, gt, bt) = transform(mid)
+            if relativeLuminance(red: rt, green: gt, blue: bt) > maxLuminance {
+                lo = mid
+            } else {
+                hi = mid
+            }
+        }
+        let (rf, gf, bf) = transform(hi)
+        return (rf, gf, bf)
+    }
+
+    /// Computes the minimum `.mix(with: .black, by:)` factor needed so pure white text on the
+    /// resulting color meets `targetContrast` (default `4.6` >= WCAG AA `4.5:1`).
+    public static func wcagDarkenFactorForWhiteText(
+        red: Double,
+        green: Double,
+        blue: Double,
+        targetContrast: Double = 4.6
+    ) -> Double {
+        let maxLuminance = (1.05 / targetContrast) - 0.05
+        let current = relativeLuminance(red: red, green: green, blue: blue)
+        guard current > maxLuminance else { return 0.0 }
+        // Binary search exact sRGB mix factor k in [0, 0.85] so luminance((1-k)*rgb) <= maxLuminance
+        var lo = 0.0
+        var hi = 0.85
+        for _ in 0..<18 {
+            let mid = (lo + hi) * 0.5
+            let scale = 1.0 - mid
+            let lum = relativeLuminance(red: red * scale, green: green * scale, blue: blue * scale)
+            if lum > maxLuminance {
+                lo = mid
+            } else {
+                hi = mid
+            }
+        }
+        return hi
     }
 
     /// Ultra-compact Linear/Apple-Mail style relative timestamp (`now`, `4m`, `8h`, `3d`, `2w`)

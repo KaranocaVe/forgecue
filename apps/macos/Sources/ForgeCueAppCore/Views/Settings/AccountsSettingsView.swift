@@ -272,12 +272,19 @@ public struct AccountsSettingsView: View {
                     ZStack(alignment: .bottomTrailing) {
                         let badgeTint = PresentationMapping.forgeTint(account.forge)
                         let avatarSeed = hasDistinctDisplayName ? (trimmedDisplayName ?? account.login) : account.login
-                        CircularAvatarView(
-                            urlString: account.avatarUrl,
-                            seed: avatarSeed,
-                            size: 56,
-                            customTint: PresentationMapping.avatarTint(for: avatarSeed, avoiding: badgeTint)
-                        )
+                        ZStack(alignment: .bottomTrailing) {
+                            CircularAvatarView(
+                                urlString: account.avatarUrl,
+                                seed: avatarSeed,
+                                size: 56,
+                                customTint: PresentationMapping.avatarTint(for: avatarSeed, avoiding: badgeTint)
+                            )
+                            Circle()
+                                .frame(width: 24, height: 24)
+                                .offset(x: 4, y: 4)
+                                .blendMode(.destinationOut)
+                        }
+                        .compositingGroup()
 
                         ZStack {
                             Circle()
@@ -287,10 +294,6 @@ public struct AccountsSettingsView: View {
                                 .foregroundStyle(.white)
                         }
                         .frame(width: 20, height: 20)
-                        .overlay(
-                            Circle()
-                                .strokeBorder(Color(nsColor: .controlBackgroundColor), lineWidth: 2)
-                        )
                         .offset(x: 2, y: 2)
                     }
 
@@ -307,26 +310,37 @@ public struct AccountsSettingsView: View {
 
             if let acctError {
                 Section(L10n.t("accounts.section.error", language: lang)) {
-                    Label(L10n.errorTitle(acctError.kind, language: lang), systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                    Text(L10n.errorDescription(acctError.kind, language: lang))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    HStack {
-                        Button(L10n.t("action.retry", language: lang)) {
-                            Task { await store.refreshNow(force: true) }
-                        }
-                        if hasBadCreds {
-                            Button(L10n.t("accounts.reauthenticate", language: lang)) {
-                                store.presentAddAccountSheet(
-                                    forge: account.forge,
-                                    hostname: account.hostname,
-                                    host: .settings
-                                )
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label(L10n.errorTitle(acctError.kind, language: lang), systemImage: "exclamationmark.triangle.fill")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(
+                                colorScheme == .light
+                                    ? Color.orange.mix(with: .black, by: 0.14)
+                                    : Color.orange.mix(with: .white, by: 0.16)
+                            )
+                        Text(L10n.errorDescription(acctError.kind, language: lang))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        FlowLayout(spacing: 8, lineSpacing: 8) {
+                            Button(L10n.t("action.retry", language: lang)) {
+                                Task { await store.refreshNow(force: true) }
                             }
-                            .buttonStyle(.borderedProminent)
+                            if hasBadCreds {
+                                Button(L10n.t("accounts.reauthenticate", language: lang)) {
+                                    store.presentAddAccountSheet(
+                                        forge: account.forge,
+                                        hostname: account.hostname,
+                                        host: .settings
+                                    )
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
                         }
+                        .padding(.top, 2)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 2)
                 }
             }
 
@@ -446,11 +460,19 @@ public struct AccountsSettingsView: View {
 
             if bucket?.ssoRequired == true {
                 Section(L10n.t("accounts.section.sso", language: lang)) {
-                    Label(L10n.t("banner.sso_required", language: lang), systemImage: "lock.shield")
-                        .foregroundStyle(.orange)
-                    Button(L10n.t("accounts.open_token_settings", language: lang)) {
-                        store.openAccountWebShortcut("pat", accountId: account.id)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label(L10n.t("banner.sso_required", language: lang), systemImage: "lock.shield")
+                            .foregroundStyle(
+                                colorScheme == .light
+                                    ? Color.orange.mix(with: .black, by: 0.14)
+                                    : Color.orange.mix(with: .white, by: 0.16)
+                            )
+                        Button(L10n.t("accounts.open_token_settings", language: lang)) {
+                            store.openAccountWebShortcut("pat", accountId: account.id)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 2)
                 }
             }
 
@@ -501,7 +523,7 @@ public struct AccountsSettingsView: View {
                webUrls.notifications != nil || webUrls.issues != nil || webUrls.pullRequests != nil
             {
                 Section(L10n.t("accounts.section.shortcuts", language: lang)) {
-                    HStack(spacing: 8) {
+                    FlowLayout(spacing: 8, lineSpacing: 8) {
                         if webUrls.notifications != nil {
                             Button(L10n.t("menu.open_web_notifications", language: lang)) {
                                 store.openAccountWebShortcut("notifications", accountId: account.id)
@@ -518,20 +540,24 @@ public struct AccountsSettingsView: View {
                             }
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
 
             Section {
+                let destructiveRed = colorScheme == .dark
+                    ? Color.red.mix(with: .white, by: 0.32)
+                    : Color.red
                 Button(role: .destructive) {
                     confirmRemoveAccount = account
                 } label: {
                     Text(L10n.t("accounts.sign_out", language: lang))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(destructiveRed)
                 }
             }
         }
         .formStyle(.grouped)
-        .forgeCueScrollEdge([.top, .bottom], soft: true)
+        .forgeCueSettingsScrollChrome()
     }
 }
 
@@ -549,9 +575,10 @@ private struct AccountMasterRow: View {
 
     @State private var isHovered: Bool = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.controlActiveState) private var controlActiveState
 
     var body: some View {
-        let isFocusedSelected = isSelected && isListFocused
+        let isFocusedSelected = isSelected && isListFocused && controlActiveState == .key
         let rowShape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         let titleText: String = {
             if let name = account.displayName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {

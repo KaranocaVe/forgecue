@@ -75,7 +75,7 @@ public struct MenuBarInboxView: View {
             }
             return .ignored
         }
-        .onKeyPress(characters: CharacterSet(charactersIn: "dDrRuUcCfFmMnNpPxX,1")) { press in
+        .onKeyPress(phases: .down) { press in
             handlePopoverCommandShortcut(press)
         }
         .alert(
@@ -186,7 +186,7 @@ public struct MenuBarInboxView: View {
 
                 PopoverCircleMenuButton(
                     systemImage: "line.3.horizontal.decrease",
-                    isActive: store.hasActiveFilters,
+                    isActive: store.activeFilterCount > 0 || store.config.settings.participating,
                     helpText: L10n.t("nav.filters", language: lang)
                 ) {
                     InboxFilterMenuContent(store: store, language: lang)
@@ -262,8 +262,12 @@ public struct MenuBarInboxView: View {
 
     @ViewBuilder
     private func contentScrollArea(lang: AppLanguage) -> some View {
+        let isSearching = !store.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let usesGeneralizedGroups = ["ACCOUNT", "SOURCE_CATEGORY", "URGENCY"].contains(store.config.ui.groupBy)
-        let failedAccountSections = store.popoverAccountSections.filter { $0.error != nil }
+        let failedAccountSections = isSearching ? [] : store.popoverAccountSections.filter { $0.error != nil }
+        let displayedAccountSections = isSearching
+            ? store.popoverAccountSections.filter { !$0.notifications.isEmpty }
+            : store.popoverAccountSections
         let showGlobalErrorInEmpty = (store.snapshot.status == "error" && store.snapshot.globalError != nil)
 
         VStack(spacing: 0) {
@@ -291,7 +295,7 @@ public struct MenuBarInboxView: View {
                     InboxEmptyStateView(
                         store: store,
                         language: lang,
-                        isFiltered: store.hasActiveFilters || store.popoverScope != .all,
+                        isFiltered: store.hasActiveFilters,
                         addAccountHost: .settings
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -302,7 +306,20 @@ public struct MenuBarInboxView: View {
                 ScrollView {
                     ScrollViewReader { proxy in
                         LazyVStack(alignment: .leading, spacing: 14) {
-                            if usesGeneralizedGroups {
+                            if store.config.ui.groupBy == "DATE" {
+                                ForEach(failedAccountSections) { failed in
+                                    if let acctErr = failed.error {
+                                        accountErrorCard(account: failed.account, error: acctErr, lang: lang)
+                                    }
+                                }
+                                InsetSurfaceCard(cornerRadius: 16) {
+                                    notificationCardBody(
+                                        notifications: store.popoverItems,
+                                        account: nil,
+                                        showInlineRepo: true
+                                    )
+                                }
+                            } else if usesGeneralizedGroups {
                                 ForEach(failedAccountSections) { failed in
                                     if let acctErr = failed.error {
                                         accountErrorCard(account: failed.account, error: acctErr, lang: lang)
@@ -313,10 +330,11 @@ public struct MenuBarInboxView: View {
                                 }
                             } else {
                                 let showAccountHeader = store.snapshot.accounts.count > 1 || store.config.ui.showAccountHeader
-                                ForEach(store.popoverAccountSections) { acctSection in
+                                ForEach(displayedAccountSections) { acctSection in
                                     accountSectionView(
                                         acctSection: acctSection,
                                         showAccountHeader: showAccountHeader,
+                                        showErrorCard: !isSearching,
                                         lang: lang
                                     )
                                 }
@@ -353,44 +371,49 @@ public struct MenuBarInboxView: View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         let isAuthError = error.kind == "BAD_CREDENTIALS" || error.kind == "MISSING_SCOPES"
 
-        return HStack(alignment: .center, spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(
-                    colorScheme == .light
-                        ? Color.orange.mix(with: .black, by: 0.12)
-                        : Color.orange.mix(with: .white, by: 0.14)
-                )
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(PresentationMapping.displayAccountHandle(account)) · \(L10n.errorTitle(error.kind, language: lang))")
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(L10n.errorDescription(error.kind, language: lang))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 4)
-            if isAuthError {
-                AppleCapsuleActionButton(prominent: false, compact: true) {
-                    store.presentAddAccountSheet(
-                        forge: account.forge,
-                        hostname: account.hostname,
-                        host: .settings
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(
+                        colorScheme == .light
+                            ? Color.orange.mix(with: .black, by: 0.14)
+                            : Color.orange.mix(with: .white, by: 0.16)
                     )
-                } label: {
-                    Text(L10n.t("accounts.reauthenticate", language: lang))
-                        .fixedSize()
+                    .padding(.top, 1)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(PresentationMapping.displayAccountHandle(account)) · \(L10n.errorTitle(error.kind, language: lang))")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(L10n.errorDescription(error.kind, language: lang))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-            } else {
-                AppleCapsuleActionButton(prominent: false, compact: true) {
-                    Task { await store.refreshNow(force: true) }
-                } label: {
-                    Text(L10n.t("action.retry", language: lang))
-                        .fixedSize()
+            }
+
+            HStack {
+                Spacer(minLength: 4)
+                if isAuthError {
+                    AppleCapsuleActionButton(prominent: false, compact: true) {
+                        store.presentAddAccountSheet(
+                            forge: account.forge,
+                            hostname: account.hostname,
+                            host: .settings
+                        )
+                    } label: {
+                        Text(L10n.t("accounts.reauthenticate", language: lang))
+                            .fixedSize()
+                    }
+                } else {
+                    AppleCapsuleActionButton(prominent: false, compact: true) {
+                        Task { await store.refreshNow(force: true) }
+                    } label: {
+                        Text(L10n.t("action.retry", language: lang))
+                            .fixedSize()
+                    }
                 }
             }
         }
@@ -444,12 +467,12 @@ public struct MenuBarInboxView: View {
                         if let subtitle = group.subtitle, !subtitle.isEmpty {
                             Text("· \(subtitle)")
                                 .font(.caption)
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
                         Text("\(group.notifications.count)")
                             .font(.callout.monospacedDigit())
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                     }
                     .contentShape(Rectangle())
                 }
@@ -474,6 +497,7 @@ public struct MenuBarInboxView: View {
     private func accountSectionView(
         acctSection: AccountPopoverSection,
         showAccountHeader: Bool,
+        showErrorCard: Bool,
         lang: AppLanguage
     ) -> some View {
         let account = acctSection.account
@@ -484,16 +508,31 @@ public struct MenuBarInboxView: View {
             }
 
             if !store.collapsedAccountIds.contains(account.id) {
-                if let acctErr = acctSection.error {
+                if showErrorCard, let acctErr = acctSection.error {
                     accountErrorCard(account: account, error: acctErr, lang: lang)
                 }
                 if store.config.ui.groupBy != "DATE" && !acctSection.repoSections.isEmpty {
                     ForEach(acctSection.repoSections) { repoSection in
-                        repositoryCardGroup(
-                            account: account,
-                            repoSection: repoSection,
-                            lang: lang
+                        let redundantHeader = showAccountHeader && (
+                            repoSection.repoFullName == account.login
+                                || PresentationMapping.displayContainerName(repoSection.repoFullName)
+                                == PresentationMapping.displayAccountHandle(account)
                         )
+                        if redundantHeader {
+                            InsetSurfaceCard(cornerRadius: 16) {
+                                notificationCardBody(
+                                    notifications: repoSection.notifications,
+                                    account: account,
+                                    showInlineRepo: false
+                                )
+                            }
+                        } else {
+                            repositoryCardGroup(
+                                account: account,
+                                repoSection: repoSection,
+                                lang: lang
+                            )
+                        }
                     }
                 } else if !acctSection.notifications.isEmpty {
                     InsetSurfaceCard(cornerRadius: 16) {
@@ -521,24 +560,30 @@ public struct MenuBarInboxView: View {
                     Text(PresentationMapping.displayAccountHandle(account))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .layoutPriority(1)
                     Text("· \(PresentationMapping.displayHost(account.hostname, forge: account.forge))")
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                     if collapsed {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                     }
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
-            Spacer()
+            Spacer(minLength: 4)
 
             Text("\(count)")
                 .font(.system(size: 11, weight: .medium).monospacedDigit())
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
+                .fixedSize()
         }
         .padding(.horizontal, 4)
     }
@@ -576,7 +621,8 @@ public struct MenuBarInboxView: View {
 
                         Text("\(repoSection.notifications.count)")
                             .font(.callout.monospacedDigit())
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
                     }
                     .contentShape(Rectangle())
                 }
@@ -852,27 +898,29 @@ public struct MenuBarInboxView: View {
     private func handlePopoverCommandShortcut(_ press: KeyPress) -> KeyPress.Result {
         guard press.modifiers.contains(.command) else { return .ignored }
 
-        let key = press.characters.lowercased()
+        // Match `press.key` (unmodified key equivalent) rather than `press.characters` so
+        // macOS Option-composed shortcuts (`⌥⌘X`, `⇧⌥⌘R`) resolve reliably instead of `≈`/`‰`.
+        let key = String(press.key.character).lowercased()
         let hasShift = press.modifiers.contains(.shift)
         let hasOption = press.modifiers.contains(.option)
 
-        if key == "f" && !hasShift && !store.snapshot.accounts.isEmpty {
+        if key == "f" && !hasShift && !hasOption && !store.snapshot.accounts.isEmpty {
             openSearch()
             return .handled
         }
-        if key == "," && !hasShift {
+        if key == "," && !hasShift && !hasOption {
             store.openSettings(pane: nil)
             return .handled
         }
-        if key == "1" && !hasShift {
+        if key == "1" && !hasShift && !hasOption {
             store.onOpenMainWindow?()
             return .handled
         }
-        if key == "n" && hasShift && !isSearchFocused {
+        if key == "n" && hasShift && !hasOption && !isSearchFocused {
             store.presentAddAccountSheet(forge: "github", host: .settings)
             return .handled
         }
-        if key == "p" && hasShift && !isSearchFocused {
+        if key == "p" && hasShift && !hasOption && !isSearchFocused {
             guard !store.snapshot.accounts.isEmpty, !store.snapshot.configStatus.readOnly else { return .ignored }
             store.toggleParticipating()
             return .handled
@@ -887,7 +935,7 @@ public struct MenuBarInboxView: View {
             Task { await store.refreshNow(force: true) }
             return .handled
         }
-        if key == "m" && hasShift && !isSearchFocused {
+        if key == "m" && hasShift && !hasOption && !isSearchFocused {
             guard store.snapshot.unreadCount > 0 else { return .ignored }
             Task { await store.markAllRead() }
             return .handled
@@ -896,7 +944,7 @@ public struct MenuBarInboxView: View {
         guard !isSearchFocused, let notif = store.selectedPopoverNotification else { return .ignored }
         let account = store.account(for: notif.accountId)
 
-        if key == "d" && !hasShift {
+        if key == "d" && !hasShift && !hasOption {
             guard PresentationMapping.canMarkAsDone(notif, account: account) else { return .ignored }
             store.requestMarkAsDone(accountId: notif.accountId, ids: [notif.id], title: notif.title)
             return .handled
@@ -906,17 +954,17 @@ public struct MenuBarInboxView: View {
             Task { await store.resolveNotifications(accountId: notif.accountId, ids: [notif.id]) }
             return .handled
         }
-        if key == "r" && hasShift {
+        if key == "r" && hasShift && !hasOption {
             guard notif.unread else { return .ignored }
             Task { await store.markAsRead(accountId: notif.accountId, ids: [notif.id]) }
             return .handled
         }
-        if key == "u" && hasShift {
+        if key == "u" && hasShift && !hasOption {
             guard account?.capabilities.unsubscribeThread == true else { return .ignored }
             Task { await store.unsubscribe(accountId: notif.accountId, notificationId: notif.id) }
             return .handled
         }
-        if key == "c" && hasShift {
+        if key == "c" && hasShift && !hasOption {
             Task { await store.copyShareableLink(accountId: notif.accountId, notificationId: notif.id) }
             return .handled
         }

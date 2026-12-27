@@ -83,20 +83,24 @@ public struct InboxBannerStack: View {
     let language: AppLanguage
     var includeSso: Bool = true
     var compact: Bool = false
+    var floating: Bool = false
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init(
         store: AppStore,
         language: AppLanguage,
         includeSso: Bool = true,
-        compact: Bool = false
+        compact: Bool = false,
+        floating: Bool = false
     ) {
         self.store = store
         self.language = language
         self.includeSso = includeSso
         self.compact = compact
+        self.floating = floating
     }
 
     public var body: some View {
@@ -170,15 +174,24 @@ public struct InboxBannerStack: View {
         .padding(.leading, 12)
         .padding(.trailing, 8)
         .padding(.vertical, 7)
-        .background(
-            tint.opacity(colorScheme == .dark ? 0.20 : 0.11),
-            in: shape
-        )
+        .background {
+            if reduceTransparency {
+                shape.fill(Color(nsColor: .controlBackgroundColor))
+            } else {
+                shape.fill(.regularMaterial)
+            }
+            shape.fill(tint.opacity(colorScheme == .dark ? 0.20 : 0.12))
+        }
         .overlay(
             shape.strokeBorder(
-                tint.opacity(increased ? 0.65 : (colorScheme == .dark ? 0.36 : 0.28)),
+                tint.opacity(increased ? 0.65 : (colorScheme == .dark ? 0.38 : 0.30)),
                 lineWidth: increased ? 1 : 0.5
             )
+        )
+        .shadow(
+            color: floating ? Color.black.opacity(colorScheme == .dark ? 0.32 : 0.12) : .clear,
+            radius: floating ? 8 : 0,
+            y: floating ? 2 : 0
         )
     }
 }

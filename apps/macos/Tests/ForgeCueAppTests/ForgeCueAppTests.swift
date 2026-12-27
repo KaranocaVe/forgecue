@@ -1224,4 +1224,106 @@ struct ForgeCueAppTests {
             #expect(p5.replacingOccurrences(of: "5", with: "N") == p21.replacingOccurrences(of: "21", with: "N"))
         }
     }
+
+    @Test("Presentation helpers avoid IP monograms, skip @ on feeds/names with spaces, and enforce WCAG tile contrast")
+    func presentationHelpersIpInitialsActorFormattingAndWcagContrast() {
+        // IPv4 / IPv6 / localhost detection & IP-safe initials (never render "10" for 127.0.0.1!)
+        #expect(PresentationMapping.isIpAddress("127.0.0.1"))
+        #expect(PresentationMapping.isIpAddress("127.0.0.1:18923"))
+        #expect(PresentationMapping.isIpAddress("10.0.0.5"))
+        #expect(PresentationMapping.isIpAddress("::1"))
+        #expect(PresentationMapping.isIpAddress("[::1]:8080"))
+        #expect(PresentationMapping.isIpAddress("fe80::1"))
+        #expect(!PresentationMapping.isIpAddress("forgecue"))
+        #expect(!PresentationMapping.isIpAddress("999.0.0.1"))
+        #expect(PresentationMapping.isIpOrHostAddress("localhost"))
+        #expect(PresentationMapping.isIpOrHostAddress("localhost:3000"))
+        #expect(PresentationMapping.isIpOrHostAddress("127.0.0.1"))
+        #expect(!PresentationMapping.isIpOrHostAddress("alexchen"))
+
+        #expect(PresentationMapping.initials(for: "127.0.0.1") == "?")
+        #expect(PresentationMapping.initials(for: "10.0.0.1") == "?")
+        #expect(PresentationMapping.initials(for: "::1") == "?")
+        #expect(PresentationMapping.initials(for: "Alice Chen") == "AC")
+        #expect(PresentationMapping.initials(for: "@octocat") == "OC")
+
+        // Actor handle formatting omits `@` for Atom/RSS feeds and names containing spaces
+        #expect(PresentationMapping.displayActorHandle("Swift Core Team", forge: "feed") == "Swift Core Team")
+        #expect(PresentationMapping.displayActorHandle("KaranocaVe", forge: "feed") == "KaranocaVe")
+        #expect(PresentationMapping.displayActorHandle("Alex Chen", forge: "github") == "Alex Chen")
+        #expect(PresentationMapping.displayActorHandle("linus-l10n", forge: "github") == "@linus-l10n")
+        #expect(PresentationMapping.displayActorHandle("@already", forge: "gitea") == "@already")
+        #expect(PresentationMapping.displayActorHandle("   ", forge: "github") == "")
+
+        // WCAG tile darkening guarantees >= 4.5:1 contrast with pure white text for bright system tints
+        let brightSamples: [(Double, Double, Double)] = [
+            (50.0 / 255.0, 173.0 / 255.0, 230.0 / 255.0),  // Light cyan
+            (255.0 / 255.0, 149.0 / 255.0, 0.0 / 255.0),   // Light orange
+            (48.0 / 255.0, 176.0 / 255.0, 199.0 / 255.0),  // Light teal
+            (100.0 / 255.0, 210.0 / 255.0, 255.0 / 255.0), // Dark cyan
+            (0.0 / 255.0, 122.0 / 255.0, 255.0 / 255.0),   // Light blue
+            (88.0 / 255.0, 86.0 / 255.0, 214.0 / 255.0),   // Light indigo (already dark enough)
+        ]
+        for (r, g, b) in brightSamples {
+            let k = PresentationMapping.wcagDarkenFactorForWhiteText(red: r, green: g, blue: b)
+            let scale = 1.0 - k
+            let lum = PresentationMapping.relativeLuminance(red: r * scale, green: g * scale, blue: b * scale)
+            let contrastRatio = 1.05 / (lum + 0.05)
+            #expect(contrastRatio >= 4.5, "Expected >= 4.5:1 white contrast, got \(contrastRatio)")
+
+            let vivid = PresentationMapping.accessibleWhiteTextRgb(red: r, green: g, blue: b)
+            let vividLum = PresentationMapping.relativeLuminance(red: vivid.red, green: vivid.green, blue: vivid.blue)
+            let vividContrast = 1.05 / (vividLum + 0.05)
+            #expect(vividContrast >= 4.5, "Expected >= 4.5:1 chroma-preserving white contrast, got \(vividContrast)")
+        }
+        // Orange must remain vividly warm-orange (high red channel) rather than dark muddy brown
+        let vividOrange = PresentationMapping.accessibleWhiteTextRgb(red: 1.0, green: 149.0 / 255.0, blue: 0.0)
+        #expect(vividOrange.red > 0.72)
+        // Cyan must keep strong blue channel for vivid cerulean
+        let vividCyan = PresentationMapping.accessibleWhiteTextRgb(red: 50.0 / 255.0, green: 173.0 / 255.0, blue: 230.0 / 255.0)
+        #expect(vividCyan.blue > 0.60)
+    }
+
+    @Test("clearAllFilters skips portable config writes in read-only mode without surfacing errors")
+    @MainActor
+    func clearAllFiltersRespectsReadOnlyConfig() async throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("forgecue-ro-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let configFile = tmpDir.appendingPathComponent("config.json")
+        let futureConfig = """
+        {
+          "schemaVersion": 999,
+          "filters": {
+            "hideBots": true,
+            "urgencies": ["urgent"]
+          }
+        }
+        """
+        try futureConfig.write(to: configFile, atomically: true, encoding: .utf8)
+
+        let engine = try FfiEngine(config: FfiEngineConfig(
+            storageDir: tmpDir.path,
+            configPath: configFile.path,
+            inMemoryStorage: true,
+            inMemoryCredentials: true,
+            enableBackgroundScheduler: false
+        ))
+        let store = AppStore(engine: engine)
+        await store.start()
+        defer { Task { await store.shutdown() } }
+
+        #expect(store.snapshot.configStatus.readOnly == true)
+        store.searchText = "needle"
+        store.popoverScope = .unread
+        store.lastErrorMessage = nil
+
+        store.clearAllFilters()
+        #expect(store.searchText.isEmpty)
+        #expect(store.popoverScope == .all)
+        // Must NOT attempt to overwrite read-only portable config or raise CONFIG_READ_ONLY error
+        #expect(store.lastErrorMessage == nil)
+    }
 }

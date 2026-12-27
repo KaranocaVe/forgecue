@@ -26,10 +26,10 @@ public struct MainInboxView: View {
 
         NavigationSplitView {
             sidebar(lang: lang)
-                .navigationSplitViewColumnWidth(min: 224, ideal: 248, max: 296)
+                .navigationSplitViewColumnWidth(min: 220, ideal: 246, max: 296)
         } content: {
             contentColumn(lang: lang)
-                .navigationSplitViewColumnWidth(min: 340, ideal: 396, max: 520)
+                .navigationSplitViewColumnWidth(min: 318, ideal: 388, max: 520)
                 .toolbar {
                     ToolbarItemGroup(placement: .primaryAction) {
                         Button {
@@ -43,9 +43,10 @@ public struct MainInboxView: View {
                         Menu {
                             InboxFilterMenuContent(store: store, language: lang)
                         } label: {
+                            let filterActive = store.activeFilterCount > 0 || store.config.settings.participating
                             Label(
                                 L10n.t("nav.filters", language: lang),
-                                systemImage: store.hasActiveFilters
+                                systemImage: filterActive
                                     ? "line.3.horizontal.decrease.circle.fill"
                                     : "line.3.horizontal.decrease"
                             )
@@ -56,7 +57,7 @@ public struct MainInboxView: View {
                 }
         } detail: {
             detailColumn(lang: lang)
-                .navigationSplitViewColumnWidth(min: 400, ideal: 536)
+                .navigationSplitViewColumnWidth(min: 382, ideal: 526)
                 .toolbar {
                     ToolbarItemGroup(placement: .primaryAction) {
                         let selected = store.selectedNotification
@@ -234,10 +235,17 @@ public struct MainInboxView: View {
     // MARK: - Column 1: Apple Reminders / Passwords Smart Tile Sidebar
 
     private func sidebar(lang: AppLanguage) -> some View {
-        let selectionBinding = Binding<SidebarDestination>(
-            get: { store.sidebarSelection },
+        let selectionBinding = Binding<SidebarDestination?>(
+            get: {
+                switch store.sidebarSelection {
+                case .feeds, .account, .container:
+                    return store.sidebarSelection
+                case .inbox, .unread, .reviewRequests, .mentions, .alerts, .tasks:
+                    return nil
+                }
+            },
             set: { newVal in
-                guard newVal != store.sidebarSelection else { return }
+                guard let newVal, newVal != store.sidebarSelection else { return }
                 DispatchQueue.main.async {
                     store.sidebarSelection = newVal
                 }
@@ -359,7 +367,7 @@ public struct MainInboxView: View {
             let containers = store.availableContainers
             if !containers.isEmpty {
                 Section(L10n.t("sidebar.section.containers", language: lang)) {
-                    ForEach(containers, id: \.self) { entry in
+                    ForEach(containers, id: \.stableId) { entry in
                         HStack(spacing: 8) {
                             SidebarSymbolIcon(
                                 symbolName: PresentationMapping.containerSymbol(entry.containerKind),
@@ -376,7 +384,13 @@ public struct MainInboxView: View {
                 }
             }
         }
+        .id(SidebarStructureIdentity(
+            accountIds: store.snapshot.accounts.map(\.id),
+            containerIds: store.availableContainers.map(\.stableId)
+        ))
         .listStyle(.sidebar)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .forgeCueScrollEdge(.top, soft: true)
     }
 
     // MARK: - Column 2: Apple Mail + Reminders Notification List
@@ -392,6 +406,7 @@ public struct MainInboxView: View {
     private func contentColumn(lang: AppLanguage) -> some View {
         ZStack(alignment: .bottom) {
             listBody(lang: lang)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     let hasAccountErr = selectedAccountError != nil && !store.visibleNotifications.isEmpty
                     if store.needsSsoBanner || store.lastErrorMessage != nil || store.activeFilterCount > 0 || hasAccountErr {
@@ -513,18 +528,33 @@ public struct MainInboxView: View {
                 InboxEmptyStateView(
                     store: store,
                     language: lang,
-                    isFiltered: store.hasActiveFilters || store.sidebarSelection != .inbox,
+                    isFiltered: store.hasActiveFilters,
                     addAccountHost: .mainWindow
                 )
             }
         } else {
+            let currentListId = MainListQueryIdentity(
+                groupBy: store.config.ui.groupBy,
+                sidebar: store.sidebarSelection,
+                category: store.activeCategory,
+                search: store.searchText.trimmingCharacters(in: .whitespacesAndNewlines),
+                localAccountFilters: store.localAccountFilters,
+                portableFilters: store.config.filters,
+                sectionKeys: store.groupedVisibleSections.map(\.id)
+            )
             let notifSelectionBinding = Binding<String?>(
                 get: { store.selectedNotificationKey },
                 set: { newVal in
                     guard newVal != store.selectedNotificationKey else { return }
-                    DispatchQueue.main.async {
-                        store.selectedNotificationKey = newVal
+                    // Ignore spurious `nil` selection callbacks emitted by AppKit while tearing down
+                    // a previous `List` instance on `currentListId` transitions.
+                    if newVal == nil,
+                       let existing = store.selectedNotificationKey,
+                       store.visibleNotifications.contains(where: { $0.compositeKey == existing })
+                    {
+                        return
                     }
+                    store.selectedNotificationKey = newVal
                 }
             )
             List(selection: notifSelectionBinding) {
@@ -559,7 +589,9 @@ public struct MainInboxView: View {
                     }
                 }
             }
+            .id(currentListId)
             .listStyle(.inset)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             .onKeyPress(.return) {
                 if store.selectedNotification != nil {
                     store.openSelectedNotification()
@@ -711,6 +743,24 @@ public struct MainInboxView: View {
             .background(Color(nsColor: .textBackgroundColor))
         }
     }
+}
+
+private struct SidebarStructureIdentity: Hashable {
+    let accountIds: [String]
+    let containerIds: [String]
+}
+
+/// Query-context identity for the Main Window notification `List` so switching grouping modes,
+/// sidebar destinations, search queries, or filters mounts a clean `NSTableView` instead of
+/// triggering AppKit's `OutlineListCoordinator.diffRows` `_cacheRowSpansInRange:` reentrancy.
+private struct MainListQueryIdentity: Hashable {
+    let groupBy: String
+    let sidebar: SidebarDestination
+    let category: InboxCategory
+    let search: String
+    let localAccountFilters: [String]
+    let portableFilters: PortableFiltersModel
+    let sectionKeys: [String]
 }
 
 /// Calm native macOS sidebar SF Symbol (18pt aligned column, zero heavy color blocks).

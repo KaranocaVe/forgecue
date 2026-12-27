@@ -30,6 +30,7 @@ public struct FiltersSettingsPane: View {
                         Button(L10n.t("filters.clear_all", language: lang)) {
                             store.clearAllFilters()
                         }
+                        .disabled(readOnly && store.localAccountFilters.isEmpty)
                     }
                 }
             }
@@ -233,7 +234,7 @@ public struct FiltersSettingsPane: View {
             .disabled(readOnly)
         }
         .formStyle(.grouped)
-        .forgeCueScrollEdge([.top, .bottom], soft: true)
+        .forgeCueSettingsScrollChrome()
         .frame(width: 580)
         .frame(minHeight: 520, idealHeight: 640)
     }
@@ -280,19 +281,21 @@ public struct FiltersSettingsPane: View {
         exclude: Bool,
         lang: AppLanguage
     ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            LabeledContent(label) {
-                HStack(spacing: 8) {
-                    TextField(label, text: input, prompt: Text(placeholder))
-                        .labelsHidden()
-                        .textFieldStyle(.roundedBorder)
-                        .multilineTextAlignment(.leading)
-                        .onSubmit { commitToken(input: input, exclude: exclude) }
-                    Button(L10n.t("action.add", language: lang)) {
-                        commitToken(input: input, exclude: exclude)
-                    }
-                    .disabled(input.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label)
+                .font(.body)
+                .foregroundStyle(.primary)
+
+            HStack(spacing: 8) {
+                TextField(label, text: input, prompt: Text(placeholder))
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.leading)
+                    .onSubmit { commitToken(input: input, exclude: exclude) }
+                Button(L10n.t("action.add", language: lang)) {
+                    commitToken(input: input, exclude: exclude)
                 }
+                .disabled(input.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
 
             if !tokens.isEmpty {
@@ -354,7 +357,7 @@ public struct FiltersSettingsPane: View {
         keyPath: WritableKeyPath<AppConfigModel, [String]>
     ) -> some View {
         LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 150), spacing: 8, alignment: .leading)],
+            columns: [GridItem(.adaptive(minimum: 220), spacing: 10, alignment: .leading)],
             alignment: .leading,
             spacing: 6
         ) {
@@ -373,13 +376,15 @@ public struct FiltersSettingsPane: View {
                         }
                     }
                 )) {
-                    HStack(spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(labelFor(val))
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                         if count > 0 {
                             Text("(\(count))")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
+                                .fixedSize()
                         }
                     }
                 }

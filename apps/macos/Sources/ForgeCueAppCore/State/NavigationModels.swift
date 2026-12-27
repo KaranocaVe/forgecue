@@ -176,6 +176,14 @@ public struct AccountPopoverSection: Identifiable, Sendable {
     public let repoSections: [RepoNotificationSection]
 }
 
+public extension FfiContainerSummary {
+    /// Stable identity excluding volatile `unreadCount` so SwiftUI `List(.sidebar)`
+    /// updates badge counts in-place instead of deleting and re-inserting outline rows.
+    var stableId: String {
+        "\(accountId):\(fullName)"
+    }
+}
+
 /// Focused scene hook so `⌘F` targets whichever ForgeCue window is currently focused.
 public struct FocusSearchActionKey: FocusedValueKey {
     public typealias Value = @MainActor () -> Void

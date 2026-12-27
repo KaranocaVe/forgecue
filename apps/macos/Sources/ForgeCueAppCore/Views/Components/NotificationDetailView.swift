@@ -122,9 +122,22 @@ public struct NotificationDetailView: View {
 
         let stateText: String? = notification.state.flatMap { $0.isEmpty ? nil : L10n.stateLabel($0, language: lang) }
         let kindLabel = L10n.subjectTypeLabel(notification.subjectType, language: lang)
-        let actorDisplay = notification.actorName
-            ?? notification.actorLogin.map { "@\($0)" }
-            ?? notification.repoOwnerLogin
+        let actorDisplay: String = {
+            if let name = notification.actorName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+                return name
+            }
+            if let login = notification.actorLogin?.trimmingCharacters(in: .whitespacesAndNewlines), !login.isEmpty {
+                return PresentationMapping.displayActorHandle(login, forge: notification.forge)
+            }
+            return notification.repoOwnerLogin
+        }()
+        let avatarFallbackSymbol: String? = {
+            if notification.actorIsBot { return "cpu.fill" }
+            if notification.actorLogin == nil && PresentationMapping.isIpOrHostAddress(notification.repoOwnerLogin) {
+                return PresentationMapping.forgeSymbol(notification.forge)
+            }
+            return nil
+        }()
 
         return VStack(alignment: .leading, spacing: 12) {
             // Eyebrow row: compact semantic state pill + subject identifier + relative timestamp
@@ -134,6 +147,7 @@ public struct NotificationDetailView: View {
                         .font(.system(size: 11, weight: .semibold))
                     Text(stateText ?? kindLabel)
                         .font(.caption.weight(.semibold))
+                        .lineLimit(1)
                 }
                 .foregroundStyle(badgeForeground)
                 .padding(.horizontal, 8.5)
@@ -142,15 +156,19 @@ public struct NotificationDetailView: View {
                     (isMuted ? Color.primary : tint).opacity(colorScheme == .dark ? 0.18 : 0.11),
                     in: Capsule()
                 )
+                .fixedSize()
 
                 if let ident = notification.identifier, !ident.isEmpty {
                     Text(stateText != nil ? "\(kindLabel) \(ident)" : ident)
                         .font(.callout.weight(.medium).monospacedDigit())
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
 
                 if notification.urgency == "urgent" || notification.urgency == "high" {
                     urgencyBadge(lang: lang)
+                        .fixedSize()
                 }
 
                 Spacer(minLength: 8)
@@ -161,6 +179,7 @@ public struct NotificationDetailView: View {
                 ))
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.tertiary)
+                .fixedSize()
             }
 
             // Left-aligned bold subject title
@@ -180,13 +199,15 @@ public struct NotificationDetailView: View {
                 CircularAvatarView(
                     urlString: notification.actorAvatarUrl ?? notification.repoOwnerAvatarUrl,
                     seed: notification.actorLogin ?? notification.repoOwnerLogin,
-                    fallbackSymbol: notification.actorIsBot ? "cpu.fill" : nil,
+                    fallbackSymbol: avatarFallbackSymbol,
                     size: 20
                 )
 
                 Text(actorDisplay)
                     .fontWeight(.medium)
                     .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
 
                 Text("·")
                     .foregroundStyle(.tertiary)
@@ -199,22 +220,19 @@ public struct NotificationDetailView: View {
             .font(.callout)
             .foregroundStyle(.secondary)
 
-            // Left-aligned action strip
-            ViewThatFits(in: .horizontal) {
-                heroActionPills(account: account, lang: lang, compact: false)
-                heroActionPills(account: account, lang: lang, compact: true)
-            }
-            .padding(.top, 2)
+            // Left-aligned wrapping action strip so localized multi-button rows never clip or push columns
+            heroActionPills(account: account, lang: lang)
+                .padding(.top, 2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func heroActionPills(account: FfiAccount?, lang: AppLanguage, compact: Bool) -> some View {
+    private func heroActionPills(account: FfiAccount?, lang: AppLanguage) -> some View {
         let isDestructive = PresentationMapping.isDestructiveDone(account)
         let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
 
-        return HStack(spacing: compact ? 6 : 8) {
-            AppleCapsuleActionButton(prominent: true, compact: compact) {
+        return FlowLayout(spacing: 8, lineSpacing: 8) {
+            AppleCapsuleActionButton(prominent: true) {
                 Task {
                     await store.openNotification(
                         accountId: notification.accountId,
@@ -223,11 +241,11 @@ public struct NotificationDetailView: View {
                 }
             } label: {
                 Label(L10n.t("action.open_in_browser", language: lang), systemImage: "arrow.up.right.square")
-                    .fixedSize()
+                    .lineLimit(1)
             }
 
             if !isDestructive && canDone {
-                AppleCapsuleActionButton(prominent: false, compact: compact) {
+                AppleCapsuleActionButton(prominent: false) {
                     store.requestMarkAsDone(
                         accountId: notification.accountId,
                         ids: [notification.id],
@@ -238,10 +256,10 @@ public struct NotificationDetailView: View {
                         L10n.doneActionLabel(doneSemantics: account?.capabilities.doneSemantics, language: lang),
                         systemImage: L10n.doneActionSymbol(doneSemantics: account?.capabilities.doneSemantics)
                     )
-                    .fixedSize()
+                    .lineLimit(1)
                 }
             } else if notification.unread {
-                AppleCapsuleActionButton(prominent: false, compact: compact) {
+                AppleCapsuleActionButton(prominent: false) {
                     Task {
                         await store.markAsRead(
                             accountId: notification.accountId,
@@ -250,12 +268,12 @@ public struct NotificationDetailView: View {
                     }
                 } label: {
                     Label(L10n.t("action.mark_read", language: lang), systemImage: "envelope.open")
-                        .fixedSize()
+                        .lineLimit(1)
                 }
             }
 
             if isDestructive {
-                AppleCapsuleActionButton(prominent: false, destructive: true, compact: compact) {
+                AppleCapsuleActionButton(prominent: false, destructive: true) {
                     store.requestMarkAsDone(
                         accountId: notification.accountId,
                         ids: [notification.id],
@@ -266,13 +284,13 @@ public struct NotificationDetailView: View {
                         L10n.doneActionLabel(doneSemantics: "delete_remote", short: true, language: lang),
                         systemImage: "trash"
                     )
-                    .fixedSize()
+                    .lineLimit(1)
                 }
                 .help(L10n.doneActionLabel(doneSemantics: "delete_remote", language: lang))
             }
 
             if account?.capabilities.remoteResolve == true {
-                AppleCapsuleActionButton(prominent: false, compact: compact) {
+                AppleCapsuleActionButton(prominent: false) {
                     Task {
                         await store.resolveNotifications(
                             accountId: notification.accountId,
@@ -281,11 +299,12 @@ public struct NotificationDetailView: View {
                     }
                 } label: {
                     Label(L10n.t("action.resolve_remote_short", language: lang), systemImage: "checkmark.shield")
-                        .fixedSize()
+                        .lineLimit(1)
                 }
                 .help(L10n.t("action.resolve_remote", language: lang))
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func urgencyBadge(lang: AppLanguage) -> some View {

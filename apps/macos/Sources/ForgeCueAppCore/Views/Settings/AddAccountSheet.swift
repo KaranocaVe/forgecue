@@ -14,6 +14,7 @@ public struct AddAccountSheet: View {
     @State private var clientId: String = ""
     @State private var fullScopes: Bool = true
     @State private var discoveredCliAccounts: [FfiGhCliAccount] = []
+    @State private var isDiscoveringCli: Bool = false
     @State private var isSubmitting: Bool = false
     @State private var errorMessage: String?
     @State private var pendingTask: Task<Void, Never>?
@@ -79,11 +80,11 @@ public struct AddAccountSheet: View {
         let displayedError = errorMessage ?? store.deviceFlowErrorMessage
 
         VStack(spacing: 0) {
-            VStack(spacing: 8) {
+            VStack(spacing: 6) {
                 CategoryIconBadge(
                     symbolName: PresentationMapping.forgeSymbol(selectedForge),
                     tint: PresentationMapping.forgeTint(selectedForge),
-                    size: 46,
+                    size: 40,
                     iconScale: 0.48
                 )
 
@@ -97,8 +98,8 @@ public struct AddAccountSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 24)
-            .padding(.top, 18)
-            .padding(.bottom, 12)
+            .padding(.top, 14)
+            .padding(.bottom, 10)
 
             Rectangle()
                 .fill(Color(nsColor: .separatorColor).opacity(0.55))
@@ -117,6 +118,7 @@ public struct AddAccountSheet: View {
                     }
                     .onChange(of: selectedForge) { _, newValue in
                         pendingTask?.cancel()
+                        isDiscoveringCli = false
                         githubMethod = "pat"
                         hostname = store.provider(for: newValue)?.defaultHostname ?? ""
                         username = ""
@@ -138,6 +140,7 @@ public struct AddAccountSheet: View {
                         }
                         .onChange(of: githubMethod) { _, _ in
                             pendingTask?.cancel()
+                            isDiscoveringCli = false
                             errorMessage = nil
                             store.cancelDeviceFlow()
                         }
@@ -187,6 +190,7 @@ public struct AddAccountSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
 
             Rectangle()
                 .fill(Color(nsColor: .separatorColor).opacity(0.55))
@@ -214,10 +218,11 @@ public struct AddAccountSheet: View {
             .padding(.vertical, 14)
         }
         .frame(width: 520)
-        .frame(minHeight: 430, idealHeight: 470)
+        .frame(minHeight: 540, idealHeight: 580)
         .background(Color(nsColor: .windowBackgroundColor))
         .onDisappear {
             pendingTask?.cancel()
+            isDiscoveringCli = false
             store.cancelDeviceFlow()
         }
     }
@@ -294,19 +299,28 @@ public struct AddAccountSheet: View {
     private func githubCliSection(lang: AppLanguage) -> some View {
         Section(L10n.t("login.section.gh_cli", language: lang)) {
             LabeledContent {
-                Button(L10n.t("login.discover_cli", language: lang)) {
-                    pendingTask?.cancel()
-                    pendingTask = Task {
-                        errorMessage = nil
-                        do {
-                            let found = try await store.discoverGitHubCliAccounts(hostname: hostname)
-                            guard !Task.isCancelled else { return }
-                            discoveredCliAccounts = found
-                        } catch {
-                            guard !Task.isCancelled else { return }
-                            errorMessage = L10n.presentError(error, language: lang)
+                HStack(spacing: 6) {
+                    if isDiscoveringCli {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                    Button(L10n.t("login.discover_cli", language: lang)) {
+                        pendingTask?.cancel()
+                        pendingTask = Task {
+                            isDiscoveringCli = true
+                            errorMessage = nil
+                            defer { isDiscoveringCli = false }
+                            do {
+                                let found = try await store.discoverGitHubCliAccounts(hostname: hostname)
+                                guard !Task.isCancelled else { return }
+                                discoveredCliAccounts = found
+                            } catch {
+                                guard !Task.isCancelled else { return }
+                                errorMessage = L10n.presentError(error, language: lang)
+                            }
                         }
                     }
+                    .disabled(isDiscoveringCli || isSubmitting)
                 }
             } label: {
                 Text(PresentationMapping.formattedTitle(

@@ -23,6 +23,7 @@ public struct SettingsWindowView: View {
                 value: SettingsPane.general
             ) {
                 GeneralSettingsPane(store: store)
+                    .modifier(SettingsFeedbackModifier(store: store, language: lang))
             }
 
             Tab(
@@ -31,6 +32,7 @@ public struct SettingsWindowView: View {
                 value: SettingsPane.notifications
             ) {
                 NotificationsSettingsPane(store: store)
+                    .modifier(SettingsFeedbackModifier(store: store, language: lang))
             }
 
             Tab(
@@ -39,6 +41,7 @@ public struct SettingsWindowView: View {
                 value: SettingsPane.filters
             ) {
                 FiltersSettingsPane(store: store)
+                    .modifier(SettingsFeedbackModifier(store: store, language: lang))
             }
 
             Tab(
@@ -47,6 +50,7 @@ public struct SettingsWindowView: View {
                 value: SettingsPane.accounts
             ) {
                 AccountsSettingsView(store: store)
+                    .modifier(SettingsFeedbackModifier(store: store, language: lang))
             }
 
             Tab(
@@ -55,19 +59,8 @@ public struct SettingsWindowView: View {
                 value: SettingsPane.advanced
             ) {
                 AdvancedSettingsPane(store: store)
+                    .modifier(SettingsFeedbackModifier(store: store, language: lang))
             }
-        }
-        .overlay(alignment: .bottom) {
-            VStack(spacing: 8) {
-                if store.lastErrorMessage != nil {
-                    InboxBannerStack(store: store, language: lang, includeSso: false, compact: true)
-                        .padding(.horizontal, 16)
-                }
-                if let message = store.transientStatusMessage {
-                    TransientToastPill(message: message)
-                }
-            }
-            .padding(.bottom, 14)
         }
         .sheet(
             isPresented: Binding(
@@ -81,6 +74,38 @@ public struct SettingsWindowView: View {
                 initialHostname: store.presentingAddAccountHostname
             )
         }
+    }
+}
+
+private struct SettingsFeedbackModifier: ViewModifier {
+    @Bindable var store: AppStore
+    let language: AppLanguage
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if store.lastErrorMessage != nil {
+                    VStack(spacing: 0) {
+                        Divider()
+                        InboxBannerStack(
+                            store: store,
+                            language: language,
+                            includeSso: false,
+                            compact: true
+                        )
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                    }
+                    .background(.bar)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if let message = store.transientStatusMessage {
+                    TransientToastPill(message: message)
+                        .padding(.bottom, store.lastErrorMessage != nil ? 66 : 14)
+                        .transition(.opacity)
+                }
+            }
     }
 }
 

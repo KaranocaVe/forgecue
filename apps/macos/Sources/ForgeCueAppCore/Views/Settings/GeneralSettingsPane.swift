@@ -53,10 +53,11 @@ public struct GeneralSettingsPane: View {
             }
 
             Section(L10n.t("settings.section.sync", language: lang)) {
+                let pollIntervalMinutes = max(1, min(60, Int(store.config.settings.fetchIntervalMs / 60_000)))
                 Stepper(
-                    L10n.f("settings.poll_interval", language: lang, Int(store.config.settings.fetchIntervalMs / 60_000)),
+                    L10n.f("settings.poll_interval", language: lang, pollIntervalMinutes),
                     value: Binding(
-                        get: { Int(store.config.settings.fetchIntervalMs / 60_000) },
+                        get: { pollIntervalMinutes },
                         set: { mins in
                             let clamped = max(1, min(60, mins))
                             store.updateConfig { $0.settings.fetchIntervalMs = UInt64(clamped) * 60_000 }
@@ -118,7 +119,7 @@ public struct GeneralSettingsPane: View {
             .disabled(readOnly)
         }
         .formStyle(.grouped)
-        .forgeCueScrollEdge([.top, .bottom], soft: true)
+        .forgeCueSettingsScrollChrome()
         .frame(width: 560)
         .frame(minHeight: 500, idealHeight: 560)
         .onAppear {

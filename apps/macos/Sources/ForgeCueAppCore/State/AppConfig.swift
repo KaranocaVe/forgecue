@@ -165,7 +165,7 @@ public struct PlatformSettingsModel: Codable, Equatable, Sendable {
     }
 }
 
-public struct PortableFiltersModel: Codable, Equatable, Sendable {
+public struct PortableFiltersModel: Codable, Equatable, Hashable, Sendable {
     public var includeSearchTokens: [String] = []
     public var excludeSearchTokens: [String] = []
     public var userTypes: [String] = []

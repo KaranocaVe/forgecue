@@ -80,6 +80,7 @@ public extension AppStore {
     }
 
     func clearAllFilters() {
+        let readOnly = snapshot.configStatus.readOnly
         let hadLocalAccountFilters = !localAccountFilters.isEmpty || !engine.localAccountFilters().isEmpty
         let hadPortableFilters = config.filters.hasActivePortableFilters
 
@@ -91,7 +92,7 @@ public extension AppStore {
         localAccountFilters = []
         suppressRequery = false
 
-        if hadPortableFilters {
+        if hadPortableFilters && !readOnly {
             var next = self.config
             next.filters = PortableFiltersModel()
             do {

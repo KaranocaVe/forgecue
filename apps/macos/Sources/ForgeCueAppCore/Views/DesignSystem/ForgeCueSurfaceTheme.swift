@@ -19,6 +19,24 @@ public extension View {
         #endif
     }
 
+    /// Prevents scrolled Settings forms from bleeding blurred content or vertical split seams
+    /// behind the macOS 26/27 Settings `TabView` toolbar while keeping soft bottom edge fading.
+    @ViewBuilder
+    func forgeCueSettingsScrollChrome() -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            self
+                .scrollEdgeEffectHidden(true, for: .top)
+                .scrollEdgeEffectStyle(.soft, for: .bottom)
+                .clipped()
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+
     /// Applies genuine macOS 26+ Liquid Glass `.regular` capsule material strictly to
     /// standalone floating functional overlays (toasts, active filter ribbons), with opaque/material
     /// fallbacks for Reduce Transparency and macOS 15 (`liquid-glass.md`).
@@ -71,9 +89,11 @@ public extension View {
 
 // MARK: - Native Menu Bar Popover Shell & Borderless Soft Apple Modules
 
-/// Preserves macOS 26/27 `MenuBarExtra(.window)`'s pure native Liquid Glass popover surface
-/// without fighting the system's adaptive glass luminosity (`materials.md › Liquid Glass`).
+/// Preserves macOS 26/27 `MenuBarExtra(.window)`'s native Liquid Glass popover surface while
+/// applying a subtle adaptive translucent wash so text and chrome remain legible over strongly
+/// contrasting light or dark desktop wallpapers.
 public struct MenuBarShellBackground: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init() {}
@@ -84,7 +104,9 @@ public struct MenuBarShellBackground: View {
         } else {
             #if compiler(>=6.2)
             if #available(macOS 26.0, *) {
-                Color.clear
+                colorScheme == .dark
+                    ? Color.black.opacity(0.24)
+                    : Color.white.opacity(0.24)
             } else {
                 Rectangle().fill(.regularMaterial)
             }
@@ -338,12 +360,35 @@ public struct SidebarSmartTile: View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         let increased = (contrast == .increased)
         let resolved = tint.resolve(in: environment)
+        let r = Double(resolved.red)
+        let g = Double(resolved.green)
+        let b = Double(resolved.blue)
+        let topRgb = PresentationMapping.accessibleWhiteTextRgb(
+            red: r,
+            green: g,
+            blue: b,
+            targetContrast: 4.7
+        )
         let concreteTint = Color(
             .sRGB,
-            red: Double(resolved.red),
-            green: Double(resolved.green),
-            blue: Double(resolved.blue),
+            red: r,
+            green: g,
+            blue: b,
             opacity: Double(resolved.opacity)
+        )
+        let selectedTop = Color(
+            .sRGB,
+            red: topRgb.red,
+            green: topRgb.green,
+            blue: topRgb.blue,
+            opacity: 1.0
+        )
+        let selectedBottom = Color(
+            .sRGB,
+            red: topRgb.red * 0.88,
+            green: topRgb.green * 0.88,
+            blue: topRgb.blue * 0.88,
+            opacity: 1.0
         )
         let pureWhite = Color(.sRGB, white: 1.0, opacity: 1.0)
 
@@ -359,7 +404,7 @@ public struct SidebarSmartTile: View {
                         Image(systemName: symbolName)
                             .symbolRenderingMode(.monochrome)
                             .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(isSelected ? concreteTint : pureWhite)
+                            .foregroundStyle(isSelected ? selectedTop : pureWhite)
                     }
                     .frame(width: 24, height: 24)
                     .drawingGroup()
@@ -376,18 +421,17 @@ public struct SidebarSmartTile: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.78))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.74)
+                    .allowsTightening(true)
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 8.5)
             .padding(.vertical, 9)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 if isSelected {
                     shape.fill(
                         LinearGradient(
-                            colors: [
-                                tint.mix(with: .white, by: colorScheme == .dark ? 0.12 : 0.14),
-                                tint,
-                            ],
+                            colors: [selectedTop, selectedBottom],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -963,6 +1007,10 @@ public struct CircularAvatarView: View {
 
             if let fallbackSymbol {
                 Image(systemName: fallbackSymbol)
+                    .font(.system(size: size * 0.44, weight: .semibold))
+                    .foregroundStyle(.white)
+            } else if PresentationMapping.isIpOrHostAddress(seed) {
+                Image(systemName: "server.rack")
                     .font(.system(size: size * 0.44, weight: .semibold))
                     .foregroundStyle(.white)
             } else {
