@@ -115,6 +115,30 @@ check-repo:
         if matched == 0:
             raise SystemExit(f"error: no semver matched by release-please marker in {p}")
 
+    # 2b. Verify versioned direct download links in README.md and README.zh-CN.md match workspace_ver
+    readme_url_patterns = [
+        (r"ForgeCue-(\d+\.\d+\.\d+)-macos\.dmg", 3),
+        (r"forgecue-gnome_(\d+\.\d+\.\d+)_amd64\.deb", 2),
+        (r"forgecue-gnome-(\d+\.\d+\.\d+)-1\.fc44\.x86_64\.rpm", 2),
+        (r"forgecue-gnome-(\d+\.\d+\.\d+)-linux-x86_64\.tar\.gz", 1),
+        (r"forgecue-kde_(\d+\.\d+\.\d+)_amd64\.deb", 1),
+        (r"forgecue-kde-(\d+\.\d+\.\d+)-1\.fc44\.x86_64\.rpm", 1),
+        (r"forgecue-kde-(\d+\.\d+\.\d+)-linux-x86_64\.tar\.gz", 1),
+    ]
+    for rname in ("README.md", "README.zh-CN.md"):
+        rtext = (root / rname).read_text(encoding="utf-8")
+        for pat, min_count in readme_url_patterns:
+            matches = re.findall(pat, rtext)
+            if len(matches) < min_count:
+                raise SystemExit(
+                    f"error: {rname} expected >= {min_count} matches for {pat!r}, found {len(matches)}"
+                )
+            for ver in matches:
+                if ver != workspace_ver:
+                    raise SystemExit(
+                        f"error: {rname} download link version {ver!r} != workspace {workspace_ver!r} (pattern {pat!r})"
+                    )
+
     # 3. Validate JSON files
     for jp in [
         "release-please-config.json",

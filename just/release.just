@@ -723,7 +723,7 @@ release-publish-gh-pages tag site_dir="site-out" existing_dir="existing-pages":
     git commit -m "chore(pages): publish ForgeCue {{tag}} (appcast, APT, RPM)"
     git push origin gh-pages
 
-# Sync both Cargo.lock files onto an open Release Please PR branch
+# Sync both Cargo.lock files and versioned README download URLs onto an open Release Please PR branch
 [group('release')]
 [private]
 release-sync-lockfiles:
@@ -731,7 +731,7 @@ release-sync-lockfiles:
     set -euo pipefail
     PR_BRANCH="$(python3 -c 'import json, os; print(json.loads(os.environ.get("PR_JSON", "{}")).get("headBranchName", ""))')"
     if [[ -z "$PR_BRANCH" ]]; then
-      echo "No Release Please PR branch found; skipping Cargo.lock sync."
+      echo "No Release Please PR branch found; skipping release PR sync."
       exit 0
     fi
     echo "Checking out Release Please PR branch: $PR_BRANCH"
@@ -740,14 +740,34 @@ release-sync-lockfiles:
     cd pr-repo
     cargo update --workspace
     cargo update --workspace --manifest-path apps/linux-gnome/Cargo.toml
-    if git diff --quiet Cargo.lock apps/linux-gnome/Cargo.lock; then
-      echo "Cargo.lock files are already in sync."
+    python3 - <<'PY'
+    import json, pathlib, re
+
+    ver = json.loads(pathlib.Path(".release-please-manifest.json").read_text(encoding="utf-8"))["."]
+    patterns = [
+        (r"ForgeCue-\d+\.\d+\.\d+-macos\.dmg", f"ForgeCue-{ver}-macos.dmg"),
+        (r"forgecue-(gnome|kde)_\d+\.\d+\.\d+_amd64\.deb", rf"forgecue-\1_{ver}_amd64.deb"),
+        (r"forgecue-(gnome|kde)-\d+\.\d+\.\d+-1\.fc44\.x86_64\.rpm", rf"forgecue-\1-{ver}-1.fc44.x86_64.rpm"),
+        (r"forgecue-(gnome|kde)-\d+\.\d+\.\d+-linux-x86_64\.tar\.gz", rf"forgecue-\1-{ver}-linux-x86_64.tar.gz"),
+    ]
+    for name in ("README.md", "README.zh-CN.md"):
+        p = pathlib.Path(name)
+        text = p.read_text(encoding="utf-8")
+        updated = text
+        for pat, repl in patterns:
+            updated = re.sub(pat, repl, updated)
+        if updated != text:
+            p.write_text(updated, encoding="utf-8")
+            print(f"Updated versioned download links in {name} -> {ver}")
+    PY
+    if git diff --quiet Cargo.lock apps/linux-gnome/Cargo.lock README.md README.zh-CN.md; then
+      echo "Cargo.lock files and README download links are already in sync."
       exit 0
     fi
     git config user.name "github-actions[bot]"
     git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-    git add Cargo.lock apps/linux-gnome/Cargo.lock
-    git commit -m "chore(release): sync Cargo.lock files with bumped workspace version"
+    git add Cargo.lock apps/linux-gnome/Cargo.lock README.md README.zh-CN.md
+    git commit -m "chore(release): sync Cargo.lock and README download URLs"
     git push origin "$PR_BRANCH"
 
 # Publish generated AUR PKGBUILD/.SRCINFO packages (requires AUR_SSH_PRIVATE_KEY)
