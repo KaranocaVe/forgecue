@@ -1078,6 +1078,16 @@ msgstr "소스 및 동기화"
 msgid "Issue Fields & Progress"
 msgstr "이슈 필드 및 진행 상황"
 
+#. alertDetailsTitle
+#: src/platform/I18nHelper.cpp
+msgid "Alert Details"
+msgstr "알림 세부 정보"
+
+#. messageDetailsTitle
+#: src/platform/I18nHelper.cpp
+msgid "Message Details"
+msgstr "메시지 세부 정보"
+
 #. reactions
 #: src/platform/I18nHelper.cpp
 msgid "Reactions"

@@ -99,6 +99,8 @@ Kirigami.Dialog {
             hostField.text = selectedProvider.defaultHostname || ""
             tokenField.text = ""
             usernameField.text = ""
+            clientIdField.text = ""
+            fullScopesCheck.checked = true
             if (selectedProvider.credentialRequirement === "optional") {
                 authMode = "public"
             } else {
@@ -172,6 +174,9 @@ Kirigami.Dialog {
     onOpened: {
         Core.providers.categoryFilter = ""
         Core.providers.searchFilter = ""
+        providerSearch.text = ""
+        clientIdField.text = ""
+        fullScopesCheck.checked = true
         errorMessage = ""
         Core.clearGitHubCliAccounts()
         selectProvider(pendingDemoProviderId.length > 0 ? pendingDemoProviderId : "github")
@@ -293,8 +298,21 @@ Kirigami.Dialog {
                                 rightMargin: Kirigami.Units.largeSpacing
                             }
                             placeholderText: I18n.strings.searchProviders
-                            text: Core.providers.searchFilter
-                            onTextChanged: Core.providers.searchFilter = text
+                            Component.onCompleted: text = Core.providers.searchFilter
+                            onTextChanged: {
+                                if (Core.providers.searchFilter !== text) {
+                                    Core.providers.searchFilter = text
+                                }
+                            }
+
+                            Connections {
+                                target: Core.providers
+                                function onFilterChanged() {
+                                    if (providerSearch.text !== Core.providers.searchFilter) {
+                                        providerSearch.text = Core.providers.searchFilter
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -303,6 +321,8 @@ Kirigami.Dialog {
                     QQC2.ScrollView {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        Kirigami.Theme.colorSet: Kirigami.Theme.Window
+                        Kirigami.Theme.inherit: false
                         background: Item {}
                         contentWidth: availableWidth
                         QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
@@ -323,6 +343,7 @@ Kirigami.Dialog {
                             }
 
                             delegate: Delegates.RoundedItemDelegate {
+                                id: providerDel
                                 required property var model
                                 readonly property bool isSelected: dialog.selectedProviderId === model.id
 
@@ -331,6 +352,23 @@ Kirigami.Dialog {
                                 bottomPadding: 3
                                 highlighted: isSelected
                                 onClicked: dialog.selectProvider(model.id)
+
+                                background: Rectangle {
+                                    readonly property int _themeRev: ThemeCtrl.themeRevision
+                                    radius: Kirigami.Units.cornerRadius
+                                    color: {
+                                        void(_themeRev)
+                                        if (providerDel.highlighted || providerDel.down) {
+                                            return Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.28 : 0.18)
+                                        }
+                                        if (providerDel.hovered) {
+                                            return Qt.alpha(Kirigami.Theme.textColor, ThemeCtrl.isDark ? 0.08 : 0.06)
+                                        }
+                                        return "transparent"
+                                    }
+                                    border.width: providerDel.visualFocus ? 1 : 0
+                                    border.color: Kirigami.Theme.highlightColor
+                                }
 
                                 contentItem: RowLayout {
                                     spacing: Kirigami.Units.smallSpacing + 3
@@ -359,7 +397,7 @@ Kirigami.Dialog {
                                             Layout.fillWidth: true
                                             text: model.hostnamePlaceholder
                                             textFormat: Text.PlainText
-                                            font: Kirigami.Theme.smallFont
+                                            font.pointSize: ThemeCtrl.smallFontPointSize
                                             elide: Text.ElideRight
                                             color: Kirigami.Theme.disabledTextColor
                                         }
@@ -445,7 +483,7 @@ Kirigami.Dialog {
                                             )
                                             : ""
                                         textFormat: Text.PlainText
-                                        font: Kirigami.Theme.smallFont
+                                        font.pointSize: ThemeCtrl.smallFontPointSize
                                         color: Kirigami.Theme.disabledTextColor
                                     }
                                 }
@@ -462,16 +500,16 @@ Kirigami.Dialog {
                                         )
                                         : ""
                                 )
-                                font: Kirigami.Theme.smallFont
+                                font.pointSize: ThemeCtrl.smallFontPointSize
                                 color: Kirigami.Theme.disabledTextColor
                                 wrapMode: Text.Wrap
                                 lineHeight: 1.38
                             }
 
-                            // Quiet inline capability strip (ZERO boxed StatusChip pills!)
+                            // Quiet inline capability strip (ZERO boxed StatusChip pills, ZERO dangling dots on wrap!)
                             Flow {
                                 Layout.fillWidth: true
-                                spacing: 10
+                                spacing: 14
 
                                 Row {
                                     spacing: 5
@@ -493,7 +531,7 @@ Kirigami.Dialog {
                                         text: parent.isLocal
                                             ? I18n.strings.localWatermarkReadState
                                             : I18n.strings.serverReadState
-                                        font: Kirigami.Theme.smallFont
+                                        font.pointSize: ThemeCtrl.smallFontPointSize
                                         color: Kirigami.Theme.disabledTextColor
                                         anchors.verticalCenter: parent.verticalCenter
                                     }
@@ -502,12 +540,6 @@ Kirigami.Dialog {
                                 Row {
                                     visible: Boolean(dialog.selectedProvider && dialog.selectedProvider.supportsRemoteResolve)
                                     spacing: 5
-
-                                    QQC2.Label {
-                                        text: "·"
-                                        font: Kirigami.Theme.smallFont
-                                        color: Kirigami.Theme.disabledTextColor
-                                    }
 
                                     Kirigami.Icon {
                                         source: "task-complete"
@@ -520,7 +552,7 @@ Kirigami.Dialog {
 
                                     QQC2.Label {
                                         text: I18n.strings.remoteResolveCap
-                                        font: Kirigami.Theme.smallFont
+                                        font.pointSize: ThemeCtrl.smallFontPointSize
                                         color: Kirigami.Theme.disabledTextColor
                                         anchors.verticalCenter: parent.verticalCenter
                                     }
@@ -529,12 +561,6 @@ Kirigami.Dialog {
                                 Row {
                                     visible: Boolean(dialog.selectedProvider && dialog.selectedProvider.doneSemantics === "delete_remote")
                                     spacing: 5
-
-                                    QQC2.Label {
-                                        text: "·"
-                                        font: Kirigami.Theme.smallFont
-                                        color: Kirigami.Theme.disabledTextColor
-                                    }
 
                                     Kirigami.Icon {
                                         source: "dialog-warning"
@@ -547,7 +573,7 @@ Kirigami.Dialog {
 
                                     QQC2.Label {
                                         text: I18n.strings.confirmedRemoteDelete
-                                        font: Kirigami.Theme.smallFont
+                                        font.pointSize: ThemeCtrl.smallFontPointSize
                                         color: Kirigami.Theme.disabledTextColor
                                         anchors.verticalCenter: parent.verticalCenter
                                     }
@@ -697,7 +723,7 @@ Kirigami.Dialog {
                                     QQC2.Label {
                                         text: I18n.strings.ghCliDiscovering
                                         textFormat: Text.PlainText
-                                        font: Kirigami.Theme.smallFont
+                                        font.pointSize: ThemeCtrl.smallFontPointSize
                                         color: Kirigami.Theme.disabledTextColor
                                     }
                                 }
@@ -709,7 +735,7 @@ Kirigami.Dialog {
                                     Layout.fillWidth: true
                                     text: I18n.strings.ghCliEmptyHint
                                     textFormat: Text.PlainText
-                                    font: Kirigami.Theme.smallFont
+                                    font.pointSize: ThemeCtrl.smallFontPointSize
                                     color: Kirigami.Theme.disabledTextColor
                                     wrapMode: Text.Wrap
                                 }
@@ -772,7 +798,7 @@ Kirigami.Dialog {
                                     QQC2.Label {
                                         text: I18n.strings.deviceFlowEnterCode
                                         textFormat: Text.PlainText
-                                        font: Kirigami.Theme.smallFont
+                                        font.pointSize: ThemeCtrl.smallFontPointSize
                                         color: Kirigami.Theme.disabledTextColor
                                     }
 
@@ -784,7 +810,7 @@ Kirigami.Dialog {
                                             text: Core.deviceFlowUserCode
                                             textFormat: Text.PlainText
                                             level: 2
-                                            font.family: Kirigami.Theme.fixedWidthFont.family
+                                            font.family: ThemeCtrl.fixedFont.family
                                             height: Math.max(implicitHeight, copyCodeBtn.implicitHeight)
                                             verticalAlignment: Text.AlignVCenter
                                             rightPadding: Kirigami.Units.smallSpacing
@@ -799,7 +825,7 @@ Kirigami.Dialog {
 
                                         QQC2.Button {
                                             text: I18n.strings.openGitHub
-                                            icon.name: "external-link-symbolic"
+                                            icon.name: "globe"
                                             onClicked: Core.openExternalUrl(Core.deviceFlowVerificationUri)
                                         }
                                     }
@@ -807,7 +833,7 @@ Kirigami.Dialog {
                                     QQC2.Label {
                                         text: Core.deviceFlowStatus
                                         textFormat: Text.PlainText
-                                        font: Kirigami.Theme.smallFont
+                                        font.pointSize: ThemeCtrl.smallFontPointSize
                                         color: Kirigami.Theme.disabledTextColor
                                     }
                                 }
@@ -827,7 +853,7 @@ Kirigami.Dialog {
                                 QQC2.Label {
                                     text: I18n.strings.verifyingCredentials
                                     textFormat: Text.PlainText
-                                    font: Kirigami.Theme.smallFont
+                                    font.pointSize: ThemeCtrl.smallFontPointSize
                                     color: Kirigami.Theme.disabledTextColor
                                 }
                             }
@@ -861,7 +887,7 @@ Kirigami.Dialog {
                             QQC2.Label {
                                 Layout.fillWidth: true
                                 text: dialog.scopeGuidance(dialog.selectedProviderId, dialog.authMode)
-                                font: Kirigami.Theme.smallFont
+                                font.pointSize: ThemeCtrl.smallFontPointSize
                                 color: Kirigami.Theme.disabledTextColor
                                 wrapMode: Text.Wrap
                                 lineHeight: 1.38

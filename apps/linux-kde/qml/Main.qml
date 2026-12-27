@@ -13,7 +13,7 @@ Kirigami.ApplicationWindow {
     minimumWidth: 400
     minimumHeight: 540
 
-    readonly property bool isWideLayout: root.width >= Kirigami.Units.gridUnit * 48
+    readonly property bool isWideLayout: root.width >= Math.max(860, Kirigami.Units.gridUnit * 48)
     readonly property int headerBarHeight: 44
     readonly property color negativeFg: ThemeCtrl.isDark
         ? Qt.lighter(Kirigami.Theme.negativeTextColor, 1.24)
@@ -292,9 +292,9 @@ Kirigami.ApplicationWindow {
             smartViewsExpanded: root.smartViewsExpanded
             accountsExpanded: root.accountsExpanded
             sourcesExpanded: root.sourcesExpanded
-            onSmartViewsExpandedChanged: root.smartViewsExpanded = smartViewsExpanded
-            onAccountsExpandedChanged: root.accountsExpanded = accountsExpanded
-            onSourcesExpandedChanged: root.sourcesExpanded = sourcesExpanded
+            onToggleSmartViewsRequested: root.smartViewsExpanded = !root.smartViewsExpanded
+            onToggleAccountsRequested: root.accountsExpanded = !root.accountsExpanded
+            onToggleSourcesRequested: root.sourcesExpanded = !root.sourcesExpanded
             onCollapseRequested: sidebarDrawer.close()
             onNavigationSelected: {
                 root.narrowDetailOpen = false
@@ -357,7 +357,7 @@ Kirigami.ApplicationWindow {
                 id: sidebarPane
                 visible: root.isWideLayout && root.sidebarVisible
                 QQC2.SplitView.preferredWidth: 236
-                QQC2.SplitView.minimumWidth: 196
+                QQC2.SplitView.minimumWidth: 190
                 QQC2.SplitView.maximumWidth: 320
 
                 headerBarHeight: root.headerBarHeight
@@ -365,9 +365,9 @@ Kirigami.ApplicationWindow {
                 smartViewsExpanded: root.smartViewsExpanded
                 accountsExpanded: root.accountsExpanded
                 sourcesExpanded: root.sourcesExpanded
-                onSmartViewsExpandedChanged: root.smartViewsExpanded = smartViewsExpanded
-                onAccountsExpandedChanged: root.accountsExpanded = accountsExpanded
-                onSourcesExpandedChanged: root.sourcesExpanded = sourcesExpanded
+                onToggleSmartViewsRequested: root.smartViewsExpanded = !root.smartViewsExpanded
+                onToggleAccountsRequested: root.accountsExpanded = !root.accountsExpanded
+                onToggleSourcesRequested: root.sourcesExpanded = !root.sourcesExpanded
                 onCollapseRequested: root.sidebarVisible = false
                 onAddAccountRequested: root.openAddAccount()
                 onSettingsRequested: root.openSettings()
@@ -378,7 +378,7 @@ Kirigami.ApplicationWindow {
                 id: listPage
                 visible: root.isWideLayout || !root.narrowDetailOpen
                 QQC2.SplitView.preferredWidth: 420
-                QQC2.SplitView.minimumWidth: root.isWideLayout ? 320 : 0
+                QQC2.SplitView.minimumWidth: root.isWideLayout ? 300 : 0
                 QQC2.SplitView.maximumWidth: root.isWideLayout ? 620 : Math.max(root.width, 620)
                 QQC2.SplitView.fillWidth: !root.isWideLayout
 
@@ -413,7 +413,7 @@ Kirigami.ApplicationWindow {
                 id: detailPage
                 visible: root.isWideLayout || root.narrowDetailOpen
                 QQC2.SplitView.fillWidth: true
-                QQC2.SplitView.minimumWidth: root.isWideLayout ? 380 : 0
+                QQC2.SplitView.minimumWidth: root.isWideLayout ? 360 : 0
 
                 headerBarHeight: root.headerBarHeight
                 isWideLayout: root.isWideLayout
@@ -471,6 +471,7 @@ Kirigami.ApplicationWindow {
             text: I18n.strings.deleteMessage
             icon.name: "edit-delete"
             icon.color: root.negativeFg
+            Kirigami.Theme.inherit: false
             Kirigami.Theme.textColor: root.negativeFg
             onClicked: {
                 Core.markAsDone(root.pendingDeleteAccountId, root.pendingDeleteNotificationId)
@@ -500,6 +501,7 @@ Kirigami.ApplicationWindow {
             text: I18n.strings.deleteMessage
             icon.name: "edit-delete"
             icon.color: root.negativeFg
+            Kirigami.Theme.inherit: false
             Kirigami.Theme.textColor: root.negativeFg
             onClicked: {
                 Core.markBatchAsDone(root.pendingBatchDeleteItems)

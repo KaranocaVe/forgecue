@@ -364,10 +364,9 @@ RowLayout {
             Layout.preferredWidth: 1
             implicitHeight: cardCol.implicitHeight
             padding: 0
-            checkable: true
-            checked: isSelected
             hoverEnabled: true
             Accessible.role: Accessible.RadioButton
+            Accessible.checkable: true
             Accessible.name: modelData.label
             Accessible.checked: isSelected
             onClicked: picker.themeSelected(modelData.id)

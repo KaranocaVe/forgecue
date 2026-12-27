@@ -1078,6 +1078,16 @@ msgstr "Fuente y sincronización"
 msgid "Issue Fields & Progress"
 msgstr "Campos de la incidencia y progreso"
 
+#. alertDetailsTitle
+#: src/platform/I18nHelper.cpp
+msgid "Alert Details"
+msgstr "Detalles de la alerta"
+
+#. messageDetailsTitle
+#: src/platform/I18nHelper.cpp
+msgid "Message Details"
+msgstr "Detalles del mensaje"
+
 #. reactions
 #: src/platform/I18nHelper.cpp
 msgid "Reactions"

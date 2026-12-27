@@ -51,7 +51,7 @@ class CoreBridge : public QObject {
     Q_PROPERTY(int urgentUnreadCount READ urgentUnreadCount NOTIFY snapshotUpdated)
     Q_PROPERTY(int failedAccountCount READ failedAccountCount NOTIFY snapshotUpdated)
     Q_PROPERTY(QString lastSyncAtIso READ lastSyncAtIso NOTIFY snapshotUpdated)
-    Q_PROPERTY(QString lastSyncRelativeTime READ lastSyncRelativeTime NOTIFY snapshotUpdated)
+    Q_PROPERTY(QString lastSyncRelativeTime READ lastSyncRelativeTime NOTIFY lastSyncRelativeTimeChanged)
     Q_PROPERTY(bool compactDensity READ compactDensity WRITE setCompactDensity NOTIFY compactDensityChanged)
     Q_PROPERTY(QString globalError READ globalError NOTIFY snapshotUpdated)
     Q_PROPERTY(bool hasSsoError READ hasSsoError NOTIFY snapshotUpdated)
@@ -248,6 +248,7 @@ Q_SIGNALS:
     void initializedChanged();
     void runningChanged();
     void snapshotUpdated();
+    void lastSyncRelativeTimeChanged();
     void configChanged();
     void queryChanged();
     void selectionChanged();
@@ -367,6 +368,7 @@ private:
     std::shared_ptr<ForgeCueDeviceFlowSession> m_deviceFlowSession;
     cabi::OwnedCancelToken m_deviceFlowCancel;
     QTimer m_deviceFlowPollTimer;
+    QTimer m_relativeTimeTimer;
     bool m_deviceFlowCustomApp = true;
     QString m_deviceFlowUserCode;
     QString m_deviceFlowVerificationUri;

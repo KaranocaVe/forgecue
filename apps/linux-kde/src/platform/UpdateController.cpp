@@ -8,7 +8,6 @@
 
 #if defined(FORGECUE_ENABLE_VELOPACK) && FORGECUE_ENABLE_VELOPACK
 #include "Velopack.hpp"
-#include <QThread>
 #include <algorithm>
 #include <cstddef>
 #include <exception>
@@ -94,12 +93,6 @@ void invokeOnMain(
     );
 }
 
-void startDetachedWorker(std::function<void()> task) {
-    QThread *worker = QThread::create(std::move(task));
-    QObject::connect(worker, &QThread::finished, worker, &QObject::deleteLater);
-    worker->start();
-}
-
 } // namespace
 #endif
 
@@ -109,6 +102,7 @@ UpdateController::UpdateController(I18nHelper *i18n, QObject *parent)
     , m_guard(std::make_shared<Guard>())
     , m_velopack(std::make_unique<VelopackState>()) {
     m_guard->controller = this;
+    m_workerPool.setMaxThreadCount(1);
 
     detectInstallSource();
     updateStatusText();
@@ -128,6 +122,8 @@ UpdateController::~UpdateController() {
         m_guard->alive = false;
         m_guard->controller = nullptr;
     }
+    m_workerPool.clear();
+    m_workerPool.waitForDone();
 }
 
 QString UpdateController::trStr(const char *key, const char *fallback) const {
@@ -287,7 +283,7 @@ void UpdateController::checkForUpdates(bool userInitiated) {
     Q_EMIT stateChanged();
 
     auto guard = m_guard;
-    startDetachedWorker([guard, userInitiated]() {
+    m_workerPool.start([guard, userInitiated]() {
         try {
             auto manager = createUpdateManager();
             auto updInfo = manager->CheckForUpdates();
@@ -366,7 +362,7 @@ void UpdateController::downloadAndApplyUpdate() {
     auto guard = m_guard;
     auto cachedInfo = m_velopack->pendingUpdate;
 
-    startDetachedWorker([guard, cachedInfo = std::move(cachedInfo)]() mutable {
+    m_workerPool.start([guard, cachedInfo = std::move(cachedInfo)]() mutable {
         try {
             auto manager = createUpdateManager();
 
@@ -468,7 +464,7 @@ void UpdateController::runStartupCheck(const QString &policy, bool showNotificat
     Q_EMIT stateChanged();
 
     auto guard = m_guard;
-    startDetachedWorker([guard, autoDownload, showNotifications]() {
+    m_workerPool.start([guard, autoDownload, showNotifications]() {
         try {
             auto manager = createUpdateManager();
             auto updInfo = manager->CheckForUpdates();

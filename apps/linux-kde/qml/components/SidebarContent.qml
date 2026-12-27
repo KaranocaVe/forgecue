@@ -17,6 +17,9 @@ Rectangle {
     signal navigationSelected()
     signal addAccountRequested()
     signal settingsRequested()
+    signal toggleSmartViewsRequested()
+    signal toggleAccountsRequested()
+    signal toggleSourcesRequested()
 
     Kirigami.Theme.colorSet: Kirigami.Theme.Window
     Kirigami.Theme.inherit: false
@@ -31,11 +34,35 @@ Rectangle {
     readonly property color negativeFg: ThemeCtrl.isDark
         ? Qt.lighter(Kirigami.Theme.negativeTextColor, 1.24)
         : Kirigami.Theme.negativeTextColor
+    readonly property color fgText: Kirigami.Theme.textColor
+    readonly property color fgMuted: Kirigami.Theme.disabledTextColor
+    readonly property color linkFg: Kirigami.Theme.linkColor
+    readonly property color highlightBg: Kirigami.Theme.highlightColor
 
-    QQC2.Label {
-        id: smallProbe
-        visible: false
-        font: Kirigami.Theme.smallFont
+    // Transparent-resting Breeze/NeoChat sidebar row background (prevents white View cards
+    // on Window sidebars and updates instantaneously on live Light <-> Dark theme switches)
+    component SidebarDelegateBg: Rectangle {
+        required property var control
+        readonly property int _themeRev: ThemeCtrl.themeRevision
+        radius: Kirigami.Units.cornerRadius
+        color: {
+            void(_themeRev)
+            if (!control) return "transparent"
+            if (control.highlighted || control.checked || control.down) {
+                return Qt.alpha(
+                    sidebar.highlightBg,
+                    control.hovered
+                        ? (ThemeCtrl.isDark ? 0.36 : 0.24)
+                        : (ThemeCtrl.isDark ? 0.28 : 0.18)
+                )
+            }
+            if (control.hovered) {
+                return Qt.alpha(sidebar.fgText, ThemeCtrl.isDark ? 0.08 : 0.06)
+            }
+            return "transparent"
+        }
+        border.width: (control && control.visualFocus) ? 1 : 0
+        border.color: sidebar.highlightBg
     }
 
     // NeoChat-style collapsible section header with thin horizontal stretch hairline
@@ -72,8 +99,7 @@ Rectangle {
 
             QQC2.Label {
                 text: secBtn.titleText
-                font.family: smallProbe.font.family
-                font.pointSize: smallProbe.font.pointSize
+                font.pointSize: ThemeCtrl.smallFontPointSize
                 font.weight: Font.DemiBold
                 color: Kirigami.Theme.disabledTextColor
                 elide: Text.ElideRight
@@ -137,15 +163,14 @@ Rectangle {
                 QQC2.Label {
                     visible: Core.unreadCount > 0
                     text: String(Core.unreadCount)
-                    font.family: smallProbe.font.family
-                    font.pointSize: smallProbe.font.pointSize
+                    font.pointSize: ThemeCtrl.smallFontPointSize
                     font.weight: Font.DemiBold
                     color: Kirigami.Theme.linkColor
                     rightPadding: 2
                 }
 
                 QQC2.ToolButton {
-                    icon.name: sidebar.isModalDrawer ? "dialog-close" : "sidebar-collapse-left"
+                    icon.name: sidebar.isModalDrawer ? "dialog-close" : "view-left-close"
                     display: QQC2.AbstractButton.IconOnly
                     QQC2.ToolTip.visible: hovered
                     QQC2.ToolTip.text: sidebar.isModalDrawer ? I18n.strings.close : I18n.strings.toggleSidebar
@@ -161,6 +186,8 @@ Rectangle {
             id: sidebarScroll
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Kirigami.Theme.colorSet: Kirigami.Theme.Window
+            Kirigami.Theme.inherit: false
             background: Item {}
             contentWidth: availableWidth
             QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
@@ -174,7 +201,7 @@ Rectangle {
                 SidebarSectionHeader {
                     titleText: I18n.strings.smartViews
                     expanded: sidebar.smartViewsExpanded
-                    onToggleRequested: sidebar.smartViewsExpanded = !sidebar.smartViewsExpanded
+                    onToggleRequested: sidebar.toggleSmartViewsRequested()
                 }
 
                 Repeater {
@@ -189,6 +216,7 @@ Rectangle {
                     ] : []
 
                     delegate: Delegates.RoundedItemDelegate {
+                        id: smartViewDel
                         required property var modelData
                         readonly property int itemCount: {
                             if (modelData.id === "all") return Core.totalCount
@@ -205,6 +233,7 @@ Rectangle {
                         topPadding: 2
                         bottomPadding: 2
                         highlighted: isCurrent
+                        background: SidebarDelegateBg { control: smartViewDel }
 
                         onClicked: {
                             Core.activeAccountId = ""
@@ -221,7 +250,7 @@ Rectangle {
                                 implicitWidth: Kirigami.Units.iconSizes.small
                                 implicitHeight: Kirigami.Units.iconSizes.small
                                 isMask: true
-                                color: isCurrent ? Kirigami.Theme.linkColor : Kirigami.Theme.textColor
+                                color: isCurrent ? sidebar.linkFg : sidebar.fgText
                             }
 
                             QQC2.Label {
@@ -229,20 +258,19 @@ Rectangle {
                                 text: I18n.strings[modelData.labelKey] || modelData.id
                                 font.weight: isCurrent ? Font.DemiBold : Font.Normal
                                 elide: Text.ElideRight
-                                color: Kirigami.Theme.textColor
+                                color: sidebar.fgText
                             }
 
                             // Quiet NeoChat-style right-aligned plain tabular count (ZERO gray pills!)
                             QQC2.Label {
                                 visible: itemCount > 0
                                 text: String(itemCount)
-                                font.family: smallProbe.font.family
-                                font.pointSize: smallProbe.font.pointSize
+                                font.pointSize: ThemeCtrl.smallFontPointSize
                                 font.weight: (isCurrent || (modelData.id === "alerts" && Core.urgentUnreadCount > 0))
                                     ? Font.DemiBold : Font.Normal
                                 color: (modelData.id === "alerts" && Core.urgentUnreadCount > 0)
                                     ? sidebar.negativeFg
-                                    : (isCurrent ? Kirigami.Theme.linkColor : Kirigami.Theme.disabledTextColor)
+                                    : (isCurrent ? sidebar.linkFg : sidebar.fgMuted)
                             }
                         }
                     }
@@ -253,13 +281,14 @@ Rectangle {
                     visible: Core.accounts.count > 0
                     titleText: I18n.strings.accounts
                     expanded: sidebar.accountsExpanded
-                    onToggleRequested: sidebar.accountsExpanded = !sidebar.accountsExpanded
+                    onToggleRequested: sidebar.toggleAccountsRequested()
                 }
 
                 Repeater {
                     model: sidebar.accountsExpanded ? Core.accounts : null
 
                     delegate: Delegates.RoundedItemDelegate {
+                        id: accountDel
                         required property var model
                         readonly property bool isCurrent: Core.activeAccountId === model.id
                             && Core.activeRepository.length === 0
@@ -270,6 +299,7 @@ Rectangle {
                         topPadding: 2
                         bottomPadding: 2
                         highlighted: isCurrent
+                        background: SidebarDelegateBg { control: accountDel }
 
                         onClicked: {
                             Core.activeCategory = "all"
@@ -283,7 +313,7 @@ Rectangle {
                             ProviderIcon {
                                 forge: model.forge || ""
                                 size: 16
-                                color: isCurrent ? Kirigami.Theme.linkColor : Kirigami.Theme.textColor
+                                color: isCurrent ? sidebar.linkFg : sidebar.fgText
                                 Layout.alignment: Qt.AlignVCenter
                             }
 
@@ -297,36 +327,47 @@ Rectangle {
                                     textFormat: Text.PlainText
                                     elide: Text.ElideRight
                                     font.weight: isCurrent ? Font.DemiBold : Font.Normal
-                                    color: Kirigami.Theme.textColor
+                                    color: sidebar.fgText
                                 }
 
                                 QQC2.Label {
                                     Layout.fillWidth: true
                                     text: I18n.localizePlatform(model.platform || "", I18n.language)
                                     textFormat: Text.PlainText
-                                    font: Kirigami.Theme.smallFont
+                                    font.pointSize: ThemeCtrl.smallFontPointSize
                                     elide: Text.ElideRight
-                                    color: Kirigami.Theme.disabledTextColor
+                                    color: sidebar.fgMuted
                                     opacity: 0.88
                                 }
                             }
 
-                            Kirigami.Icon {
+                            Item {
                                 visible: model.hasError || model.ssoRequired
-                                source: "error-symbolic"
                                 implicitWidth: 14
                                 implicitHeight: 14
-                                color: sidebar.negativeFg
-                                isMask: true
+                                Layout.alignment: Qt.AlignVCenter
+
+                                Kirigami.Icon {
+                                    anchors.fill: parent
+                                    source: "error-symbolic"
+                                    color: sidebar.negativeFg
+                                    isMask: true
+                                }
+
+                                HoverHandler { id: accountErrHover }
+
+                                QQC2.ToolTip.visible: accountErrHover.hovered
+                                QQC2.ToolTip.text: (model.errorMessage && model.errorMessage.length > 0)
+                                    ? model.errorMessage
+                                    : (model.ssoRequired ? I18n.strings.accountSsoRequired : I18n.strings.accountError)
                             }
 
                             QQC2.Label {
                                 visible: model.unreadCount > 0
                                 text: String(model.unreadCount)
-                                font.family: smallProbe.font.family
-                                font.pointSize: smallProbe.font.pointSize
+                                font.pointSize: ThemeCtrl.smallFontPointSize
                                 font.weight: isCurrent ? Font.DemiBold : Font.Normal
-                                color: isCurrent ? Kirigami.Theme.linkColor : Kirigami.Theme.disabledTextColor
+                                color: isCurrent ? sidebar.linkFg : sidebar.fgMuted
                             }
                         }
                     }
@@ -337,13 +378,14 @@ Rectangle {
                     visible: Core.containers.count > 0
                     titleText: I18n.strings.sources
                     expanded: sidebar.sourcesExpanded
-                    onToggleRequested: sidebar.sourcesExpanded = !sidebar.sourcesExpanded
+                    onToggleRequested: sidebar.toggleSourcesRequested()
                 }
 
                 Repeater {
                     model: sidebar.sourcesExpanded ? Core.containers : null
 
                     delegate: Delegates.RoundedItemDelegate {
+                        id: containerDel
                         required property int index
                         required property var model
                         readonly property bool isCurrent: Core.activeRepository === model.fullName
@@ -356,6 +398,7 @@ Rectangle {
                         topPadding: 2
                         bottomPadding: 2
                         highlighted: isCurrent
+                        background: SidebarDelegateBg { control: containerDel }
 
                         onClicked: {
                             if (isCurrent) {
@@ -376,7 +419,7 @@ Rectangle {
                                 implicitWidth: 15
                                 implicitHeight: 15
                                 isMask: true
-                                color: isCurrent ? Kirigami.Theme.linkColor : Kirigami.Theme.disabledTextColor
+                                color: isCurrent ? sidebar.linkFg : sidebar.fgMuted
                             }
 
                             QQC2.Label {
@@ -384,20 +427,18 @@ Rectangle {
                                 text: String(model.displayName || model.fullName || "")
                                     .replace(/^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\//, "")
                                 textFormat: Text.PlainText
-                                font.family: smallProbe.font.family
-                                font.pointSize: smallProbe.font.pointSize
+                                font.pointSize: ThemeCtrl.smallFontPointSize
                                 font.weight: isCurrent ? Font.DemiBold : Font.Normal
                                 elide: Text.ElideRight
-                                color: Kirigami.Theme.textColor
+                                color: sidebar.fgText
                             }
 
                             QQC2.Label {
                                 visible: model.unreadCount > 0
                                 text: String(model.unreadCount)
-                                font.family: smallProbe.font.family
-                                font.pointSize: smallProbe.font.pointSize
+                                font.pointSize: ThemeCtrl.smallFontPointSize
                                 font.weight: isCurrent ? Font.DemiBold : Font.Normal
-                                color: isCurrent ? Kirigami.Theme.linkColor : Kirigami.Theme.disabledTextColor
+                                color: isCurrent ? sidebar.linkFg : sidebar.fgMuted
                             }
                         }
                     }
@@ -416,22 +457,26 @@ Rectangle {
             spacing: 1
 
             Delegates.RoundedItemDelegate {
+                id: addAcctFooterDel
                 Layout.fillWidth: true
                 topPadding: 3
                 bottomPadding: 3
                 text: I18n.strings.addAccountEllipsis
                 icon.name: "list-add"
+                background: SidebarDelegateBg { control: addAcctFooterDel }
                 QQC2.ToolTip.visible: hovered
                 QQC2.ToolTip.text: I18n.strings.addAccountTooltip
                 onClicked: sidebar.addAccountRequested()
             }
 
             Delegates.RoundedItemDelegate {
+                id: settingsFooterDel
                 Layout.fillWidth: true
                 topPadding: 3
                 bottomPadding: 3
                 text: I18n.strings.settingsEllipsis
                 icon.name: "configure"
+                background: SidebarDelegateBg { control: settingsFooterDel }
                 QQC2.ToolTip.visible: hovered
                 QQC2.ToolTip.text: I18n.strings.settingsTooltip
                 onClicked: sidebar.settingsRequested()

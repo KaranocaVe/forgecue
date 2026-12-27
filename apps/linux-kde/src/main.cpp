@@ -14,6 +14,7 @@
 
 #include <KAboutData>
 #include <KIconTheme>
+#include <KLocalizedContext>
 #include <KLocalizedString>
 
 #include <QApplication>
@@ -37,6 +38,50 @@
 #ifndef FORGECUE_KDE_VERSION
 #define FORGECUE_KDE_VERSION "0.6.2" // x-release-please-version
 #endif
+
+namespace forgecue {
+
+class AppAboutProvider : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(KAboutData aboutData READ aboutData NOTIFY aboutDataChanged)
+
+public:
+    explicit AppAboutProvider(QString appVersion, QObject *parent = nullptr)
+        : QObject(parent)
+        , m_appVersion(std::move(appVersion)) {
+        refresh();
+    }
+
+    KAboutData aboutData() const { return m_aboutData; }
+
+    void refresh() {
+        KAboutData data(
+            QStringLiteral("forgecue-kde"),
+            i18n("ForgeCue"),
+            m_appVersion,
+            i18n("Unified native developer notification hub for KDE Plasma"),
+            KAboutLicense::MIT,
+            i18n("© 2026 ForgeCue Contributors (upstream Gitify attribution)"),
+            i18n("Monitors Git forges, issue trackers, observability alerts, push relays, and feeds."),
+            QStringLiteral("https://github.com/KaranocaVe/forgecue")
+        );
+        data.setBugAddress(QByteArrayLiteral("https://github.com/KaranocaVe/forgecue/issues"));
+        data.setOrganizationDomain(QByteArrayLiteral("forgecue.org"));
+        data.setDesktopFileName(QStringLiteral("org.forgecue.kde"));
+        m_aboutData = std::move(data);
+        KAboutData::setApplicationData(m_aboutData);
+        Q_EMIT aboutDataChanged();
+    }
+
+Q_SIGNALS:
+    void aboutDataChanged();
+
+private:
+    QString m_appVersion;
+    KAboutData m_aboutData;
+};
+
+} // namespace forgecue
 
 #if defined(FORGECUE_ENABLE_VELOPACK) && FORGECUE_ENABLE_VELOPACK
 namespace {
@@ -80,25 +125,8 @@ int main(int argc, char *argv[]) {
 
     const QString appVersion = QStringLiteral(FORGECUE_KDE_VERSION);
 
-    auto buildAboutData = [&appVersion]() {
-        KAboutData data(
-            QStringLiteral("forgecue-kde"),
-            i18n("ForgeCue"),
-            appVersion,
-            i18n("Unified native developer notification hub for KDE Plasma"),
-            KAboutLicense::MIT,
-            i18n("© 2026 ForgeCue Contributors (upstream Gitify attribution)"),
-            i18n("Monitors Git forges, issue trackers, observability alerts, push relays, and feeds."),
-            QStringLiteral("https://github.com/KaranocaVe/forgecue")
-        );
-        data.setBugAddress(QByteArrayLiteral("https://github.com/KaranocaVe/forgecue/issues"));
-        data.setOrganizationDomain(QByteArrayLiteral("forgecue.org"));
-        data.setDesktopFileName(QStringLiteral("org.forgecue.kde"));
-        return data;
-    };
-
-    KAboutData aboutData = buildAboutData();
-    KAboutData::setApplicationData(aboutData);
+    forgecue::AppAboutProvider aboutProvider(appVersion);
+    KAboutData aboutData = aboutProvider.aboutData();
 
     QApplication::setApplicationName(QStringLiteral("forgecue-kde"));
     QApplication::setApplicationDisplayName(QStringLiteral("ForgeCue"));
@@ -163,14 +191,22 @@ int main(int argc, char *argv[]) {
 
     forgecue::ThemeController themeController;
 
-    // Apply persisted theme & language preferences from core config
+    // Keep KAboutData live-synchronized on every language change (including programmatic demo switches)
+    QObject::connect(&i18nHelper, &forgecue::I18nHelper::languageChanged, &aboutProvider, [&aboutProvider]() {
+        aboutProvider.refresh();
+    });
+    aboutProvider.refresh();
+
+    // Apply persisted theme & language preferences from core config without redundant re-application
+    QString lastAppliedTheme;
     auto syncAppearanceFromConfig = [&]() {
         const auto ui = bridge.config().value(QStringLiteral("ui")).toMap();
-        if (!screenshotDemo) {
-            themeController.applyTheme(ui.value(QStringLiteral("theme"), QStringLiteral("SYSTEM")).toString());
+        const QString desiredTheme = ui.value(QStringLiteral("theme"), QStringLiteral("SYSTEM")).toString();
+        if (!screenshotDemo && desiredTheme != lastAppliedTheme) {
+            lastAppliedTheme = desiredTheme;
+            themeController.applyTheme(desiredTheme);
         }
         i18nHelper.setLanguage(ui.value(QStringLiteral("language")).toString());
-        KAboutData::setApplicationData(buildAboutData());
     };
     QObject::connect(&bridge, &forgecue::CoreBridge::configChanged, &app, syncAppearanceFromConfig);
     syncAppearanceFromConfig();
@@ -203,12 +239,18 @@ int main(int argc, char *argv[]) {
     );
 
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextObject(new KLocalizedContext(&engine));
     engine.rootContext()->setContextProperty(QStringLiteral("Core"), &bridge);
     engine.rootContext()->setContextProperty(QStringLiteral("ThemeCtrl"), &themeController);
     engine.rootContext()->setContextProperty(QStringLiteral("I18n"), &i18nHelper);
+    engine.rootContext()->setContextProperty(QStringLiteral("AppAbout"), &aboutProvider);
     engine.rootContext()->setContextProperty(QStringLiteral("Updater"), &updateController);
     engine.rootContext()->setContextProperty(QStringLiteral("DemoMode"), screenshotDemo);
     engine.rootContext()->setContextProperty(QStringLiteral("TrayActive"), trayActive);
+
+    QObject::connect(&i18nHelper, &forgecue::I18nHelper::languageChanged, &engine, [&engine]() {
+        engine.retranslate();
+    });
 
     QObject::connect(
         &engine,
@@ -343,3 +385,5 @@ int main(int argc, char *argv[]) {
     const int rc = app.exec();
     return rc;
 }
+
+#include "main.moc"

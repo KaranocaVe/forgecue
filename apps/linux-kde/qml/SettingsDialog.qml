@@ -18,26 +18,117 @@ Settings.ConfigurationView {
         ? Qt.lighter(Kirigami.Theme.negativeTextColor, 1.24)
         : Kirigami.Theme.negativeTextColor
 
+    property var activeWindow: null
+
     title: I18n.strings.settings
 
+    function findDrawerListView(item) {
+        if (!item) return null
+        if (item.model !== undefined
+            && item.currentIndex !== undefined
+            && item.count !== undefined
+            && item.filterText !== undefined) {
+            return item
+        }
+        const kids = item.children || []
+        for (let i = 0; i < kids.length; ++i) {
+            const found = findDrawerListView(kids[i])
+            if (found) return found
+        }
+        if (item.contentItem && item.contentItem !== item) {
+            return findDrawerListView(item.contentItem)
+        }
+        return null
+    }
+
     function openSized(defaultModule) {
-        configView.open(defaultModule || "general")
-        if (configView.configViewItem) {
-            configView.configViewItem.minimumWidth = 720
-            configView.configViewItem.minimumHeight = 520
-            configView.configViewItem.width = 880
-            configView.configViewItem.height = 620
+        const targetMod = defaultModule || "general"
+        if (activeWindow) {
+            activeWindow.title = configView.title
+            const mod = activeWindow.getModuleByName ? activeWindow.getModuleByName(targetMod) : null
+            if (mod && activeWindow.pageForModule && activeWindow.pageStack) {
+                const pg = activeWindow.pageForModule(mod)
+                if (pg && activeWindow.pageStack.currentItem !== pg) {
+                    activeWindow.pageStack.replace(pg)
+                }
+                const lv = findDrawerListView(activeWindow.globalDrawer)
+                if (lv) {
+                    for (let i = 0; i < configView.modules.length; ++i) {
+                        if (configView.modules[i].moduleId === targetMod) {
+                            lv.currentIndex = i
+                            break
+                        }
+                    }
+                }
+            }
+            activeWindow.show()
+            activeWindow.raise()
+            activeWindow.requestActivate()
             Qt.callLater(function() {
-                if (configView.configViewItem && configView.configViewItem.contentItem) {
-                    configView.configViewItem.contentItem.forceActiveFocus()
+                if (activeWindow && activeWindow.contentItem) {
+                    activeWindow.contentItem.forceActiveFocus()
                 }
             })
+            return
         }
+
+        if (Kirigami.Settings.isMobile) {
+            configView.open(targetMod)
+            return
+        }
+
+        const component = Qt.createComponent("org.kde.kirigamiaddons.settings.private", "ConfigWindow")
+        if (component.status === Component.Ready) {
+            const win = component.createObject(null, {
+                defaultModule: targetMod,
+                modules: configView.modules,
+                width: 880,
+                height: 620,
+                minimumWidth: 720,
+                minimumHeight: 520,
+                title: configView.title
+            })
+            if (win) {
+                activeWindow = win
+                win.closing.connect(function() {
+                    if (activeWindow === win) {
+                        activeWindow = null
+                    }
+                    win.destroy()
+                })
+                win.Component.destruction.connect(function() {
+                    if (activeWindow === win) {
+                        activeWindow = null
+                    }
+                })
+                win.show()
+                win.raise()
+                win.requestActivate()
+                Qt.callLater(function() {
+                    if (activeWindow === win && win.contentItem) {
+                        win.contentItem.forceActiveFocus()
+                    }
+                })
+                return
+            }
+        }
+        configView.open(targetMod)
     }
 
     function closeSettings() {
-        if (configView.configViewItem) {
-            configView.configViewItem.close()
+        if (activeWindow) {
+            const win = activeWindow
+            activeWindow = null
+            win.close()
+        }
+    }
+
+    readonly property Connections _i18nConn: Connections {
+        target: I18n
+        function onLanguageChanged() {
+            if (configView.activeWindow) {
+                configView.activeWindow.title = configView.title
+            }
         }
     }
 
@@ -88,9 +179,15 @@ Settings.ConfigurationView {
             text: I18n.strings.aboutForgeCue
             icon.name: "help-about-symbolic"
             category: I18n.strings.aboutCategory
-            page: () => Qt.createComponent("org.kde.kirigamiaddons.formcard", "AboutPage")
+            page: () => aboutPageComp
         }
     ]
+
+    readonly property Component aboutPageComp: Component {
+        FormCard.AboutPage {
+            aboutData: AppAbout.aboutData
+        }
+    }
 
     // ---- 1. General Module (Authentic Plasma 6 System Settings Visual Theme Picker + Breeze Segmented Switch) ----
     readonly property Component generalPageComp: Component {
@@ -133,7 +230,7 @@ Settings.ConfigurationView {
 
                         Ui.ThemePreviewPicker {
                             Layout.fillWidth: true
-                            currentTheme: (Core.config.ui && Core.config.ui.theme) ? Core.config.ui.theme : "SYSTEM"
+                            currentTheme: ThemeCtrl.currentTheme
                             labelSystem: I18n.strings.themeSystem
                             labelLight: I18n.strings.themeLight
                             labelDark: I18n.strings.themeDark
@@ -177,7 +274,6 @@ Settings.ConfigurationView {
 
                                 QQC2.Label {
                                     text: I18n.strings.densityDesc
-                                    font: Kirigami.Theme.smallFont
                                     color: Kirigami.Theme.disabledTextColor
                                     wrapMode: Text.Wrap
                                     Layout.fillWidth: true
@@ -236,7 +332,6 @@ Settings.ConfigurationView {
                             QQC2.Label {
                                 Layout.fillWidth: true
                                 text: I18n.strings.languageDesc
-                                font: Kirigami.Theme.smallFont
                                 color: Kirigami.Theme.disabledTextColor
                                 wrapMode: Text.Wrap
                             }
@@ -324,7 +419,6 @@ Settings.ConfigurationView {
                             QQC2.Label {
                                 Layout.fillWidth: true
                                 text: I18n.strings.fetchIntervalDesc
-                                font: Kirigami.Theme.smallFont
                                 color: Kirigami.Theme.disabledTextColor
                                 wrapMode: Text.Wrap
                             }
@@ -351,12 +445,25 @@ Settings.ConfigurationView {
                                 }
                             }
 
+                            function refreshDisplayText() {
+                                if (contentItem && contentItem.text !== undefined) {
+                                    contentItem.text = textFromValue(value, locale)
+                                }
+                            }
+
                             Component.onCompleted: syncFromConfig()
 
                             Connections {
                                 target: Core
                                 function onConfigChanged() {
                                     fetchIntervalSpin.syncFromConfig()
+                                }
+                            }
+
+                            Connections {
+                                target: I18n
+                                function onLanguageChanged() {
+                                    fetchIntervalSpin.refreshDisplayText()
                                 }
                             }
 
@@ -406,7 +513,7 @@ Settings.ConfigurationView {
                 FormCard.FormSwitchDelegate {
                     text: I18n.strings.markDoneOnOpen
                     description: I18n.strings.markDoneOnOpenDesc
-                    icon.name: "external-link-symbolic"
+                    icon.name: "globe"
                     checked: Core.config.settings ? Boolean(Core.config.settings.markAsDoneOnOpen) : false
                     onToggled: configView.updateSectionField("settings", "markAsDoneOnOpen", checked)
                 }
@@ -546,7 +653,6 @@ Settings.ConfigurationView {
                         QQC2.Label {
                             Layout.fillWidth: true
                             text: I18n.strings.addFilterTokenLabel
-                            font: Kirigami.Theme.smallFont
                             color: Kirigami.Theme.disabledTextColor
                         }
 
@@ -621,7 +727,6 @@ Settings.ConfigurationView {
                         QQC2.Label {
                             Layout.fillWidth: true
                             text: I18n.strings.addFilterTokenLabel
-                            font: Kirigami.Theme.smallFont
                             color: Kirigami.Theme.disabledTextColor
                         }
 
@@ -689,12 +794,6 @@ Settings.ConfigurationView {
             property string pendingRemoveAccountId: ""
             property string pendingRemoveAccountLabel: ""
 
-            QQC2.Label {
-                id: accSmallProbe
-                visible: false
-                font: Kirigami.Theme.smallFont
-            }
-
             FormCard.FormHeader {
                 title: I18n.strings.accounts
                 maximumWidth: configView.cardMaxWidth
@@ -736,7 +835,7 @@ Settings.ConfigurationView {
                     spacing: 0
 
                     FormCard.FormHeader {
-                        title: (model.login || localizedPlatform) + " · " + localizedPlatform
+                        title: model.login ? (model.login + " · " + localizedPlatform) : localizedPlatform
                         maximumWidth: configView.cardMaxWidth
                     }
 
@@ -780,7 +879,6 @@ Settings.ConfigurationView {
                                         Layout.fillWidth: true
                                         text: model.hostname + " · " + I18n.localizeAuthMethod(model.methodSlug || "", model.method || "", I18n.language)
                                         textFormat: Text.PlainText
-                                        font: Kirigami.Theme.smallFont
                                         elide: Text.ElideRight
                                         color: Kirigami.Theme.disabledTextColor
                                     }
@@ -805,12 +903,26 @@ Settings.ConfigurationView {
                                             ? I18n.strings.accountSsoRequired
                                             : (model.hasError ? I18n.strings.accountError : I18n.strings.primaryAccount)
                                         textFormat: Text.PlainText
-                                        font: Kirigami.Theme.smallFont
+                                        font.pointSize: ThemeCtrl.smallFontPointSize
+                                        font.weight: Font.DemiBold
                                         color: (model.hasError || model.ssoRequired)
                                             ? configView.negativeFg
                                             : Kirigami.Theme.linkColor
                                     }
                                 }
+                            }
+                        }
+
+                        FormCard.AbstractFormDelegate {
+                            visible: Boolean(model.hasError && (model.errorMessage || "").length > 0)
+                            background: null
+                            topPadding: 0
+                            bottomPadding: Kirigami.Units.largeSpacing
+                            contentItem: Kirigami.InlineMessage {
+                                Layout.fillWidth: true
+                                visible: true
+                                type: model.ssoRequired ? Kirigami.MessageType.Warning : Kirigami.MessageType.Error
+                                text: model.errorMessage || ""
                             }
                         }
 
@@ -872,7 +984,6 @@ Settings.ConfigurationView {
                                     QQC2.Label {
                                         Layout.fillWidth: true
                                         text: I18n.strings.minNotifyUrgencyDesc
-                                        font: Kirigami.Theme.smallFont
                                         color: Kirigami.Theme.disabledTextColor
                                         wrapMode: Text.Wrap
                                     }
@@ -945,7 +1056,6 @@ Settings.ConfigurationView {
                                     QQC2.Label {
                                         Layout.fillWidth: true
                                         textFormat: Text.PlainText
-                                        font: Kirigami.Theme.smallFont
                                         color: Kirigami.Theme.disabledTextColor
                                         wrapMode: Text.Wrap
                                         text: I18n.strings.missingScopesPrefix + " " + missingScopes.join(", ")
@@ -982,8 +1092,8 @@ Settings.ConfigurationView {
                                                 }
                                                 text: cliCmdRow.refreshCmd
                                                 textFormat: Text.PlainText
-                                                font.family: Kirigami.Theme.fixedWidthFont.family
-                                                font.pointSize: accSmallProbe.font.pointSize
+                                                font.family: ThemeCtrl.fixedFont.family
+                                                font.pointSize: ThemeCtrl.smallFontPointSize
                                                 color: Kirigami.Theme.textColor
                                                 wrapMode: Text.WrapAnywhere
                                             }
@@ -1017,7 +1127,7 @@ Settings.ConfigurationView {
                         FormCard.FormButtonDelegate {
                             visible: webNotificationsUrl.length > 0
                             text: I18n.strings.openWebNotifications
-                            icon.name: "external-link-symbolic"
+                            icon.name: "globe"
                             onClicked: {
                                 if (webNotificationsUrl.length > 0) {
                                     Core.openExternalUrl(webNotificationsUrl)
@@ -1041,6 +1151,7 @@ Settings.ConfigurationView {
                             text: I18n.strings.remove
                             icon.name: "edit-delete"
                             icon.color: configView.negativeFg
+                            Kirigami.Theme.inherit: false
                             Kirigami.Theme.textColor: configView.negativeFg
                             onClicked: {
                                 accountsPage.pendingRemoveAccountId = model.id
@@ -1075,6 +1186,7 @@ Settings.ConfigurationView {
                     text: I18n.strings.remove
                     icon.name: "edit-delete"
                     icon.color: configView.negativeFg
+                    Kirigami.Theme.inherit: false
                     Kirigami.Theme.textColor: configView.negativeFg
                     onClicked: {
                         Core.removeAccount(accountsPage.pendingRemoveAccountId)
@@ -1117,6 +1229,8 @@ Settings.ConfigurationView {
                 maximumWidth: configView.cardMaxWidth
 
                 FormCard.AbstractFormDelegate {
+                    visible: Updater.selfUpdateSupported
+                    enabled: Updater.selfUpdateSupported
                     background: null
                     topPadding: Kirigami.Units.largeSpacing
                     bottomPadding: Kirigami.Units.largeSpacing
@@ -1143,7 +1257,6 @@ Settings.ConfigurationView {
                             QQC2.Label {
                                 Layout.fillWidth: true
                                 text: I18n.strings.updatePolicyDesc
-                                font: Kirigami.Theme.smallFont
                                 color: Kirigami.Theme.disabledTextColor
                                 wrapMode: Text.Wrap
                             }
@@ -1152,6 +1265,7 @@ Settings.ConfigurationView {
                         QQC2.ComboBox {
                             readonly property var policyValues: ["default", "enabled", "disabled"]
                             Layout.preferredWidth: 180
+                            enabled: Updater.selfUpdateSupported
                             model: [
                                 I18n.strings.updatePolicyDefault,
                                 I18n.strings.updatePolicyAuto,
@@ -1169,9 +1283,13 @@ Settings.ConfigurationView {
                     }
                 }
 
-                FormCard.FormDelegateSeparator {}
+                FormCard.FormDelegateSeparator {
+                    visible: Updater.selfUpdateSupported
+                }
 
                 FormCard.FormSwitchDelegate {
+                    visible: Updater.selfUpdateSupported
+                    enabled: Updater.selfUpdateSupported
                     text: I18n.strings.showUpdateNotifications
                     description: I18n.strings.showUpdateNotificationsDesc
                     icon.name: "notifications-symbolic"
@@ -1181,7 +1299,9 @@ Settings.ConfigurationView {
                     onToggled: configView.updateSectionField("platform", "showUpdateNotifications", checked)
                 }
 
-                FormCard.FormDelegateSeparator {}
+                FormCard.FormDelegateSeparator {
+                    visible: Updater.selfUpdateSupported
+                }
 
                 FormCard.AbstractFormDelegate {
                     background: null
@@ -1216,7 +1336,6 @@ Settings.ConfigurationView {
                                     Layout.fillWidth: true
                                     text: Updater.statusText
                                     textFormat: Text.PlainText
-                                    font: Kirigami.Theme.smallFont
                                     color: Kirigami.Theme.disabledTextColor
                                     wrapMode: Text.Wrap
                                 }
@@ -1286,18 +1405,14 @@ Settings.ConfigurationView {
                                 color: Kirigami.Theme.textColor
                             }
 
-                            QQC2.Label {
-                                id: cfgSmallProbe
-                                visible: false
-                                font: Kirigami.Theme.smallFont
-                            }
-
                             Kirigami.SelectableLabel {
                                 Layout.fillWidth: true
-                                text: Core.configPath || I18n.strings.inMemorySession
+                                text: (!Core.configPath || Core.configPath === ":memory:")
+                                    ? I18n.strings.inMemorySession
+                                    : Core.configPath
                                 textFormat: Text.PlainText
-                                font.family: Kirigami.Theme.fixedWidthFont.family
-                                font.pointSize: cfgSmallProbe.font.pointSize
+                                font.family: ThemeCtrl.fixedFont.family
+                                font.pointSize: ThemeCtrl.smallFontPointSize
                                 color: Kirigami.Theme.disabledTextColor
                                 wrapMode: Text.WrapAnywhere
                             }
@@ -1419,6 +1534,7 @@ Settings.ConfigurationView {
                     description: I18n.strings.fullResetDesc
                     icon.name: "edit-delete"
                     icon.color: configView.negativeFg
+                    Kirigami.Theme.inherit: false
                     Kirigami.Theme.textColor: configView.negativeFg
                     onClicked: fullResetDialog.open()
                 }
@@ -1444,6 +1560,7 @@ Settings.ConfigurationView {
                     text: I18n.strings.resetConfigFile
                     icon.name: "document-revert"
                     icon.color: configView.negativeFg
+                    Kirigami.Theme.inherit: false
                     Kirigami.Theme.textColor: configView.negativeFg
                     onClicked: {
                         Core.resetConfigFile()
@@ -1472,6 +1589,7 @@ Settings.ConfigurationView {
                     text: I18n.strings.fullReset
                     icon.name: "edit-delete"
                     icon.color: configView.negativeFg
+                    Kirigami.Theme.inherit: false
                     Kirigami.Theme.textColor: configView.negativeFg
                     onClicked: {
                         Core.fullReset()

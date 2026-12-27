@@ -13,6 +13,7 @@
 #include <QJsonObject>
 #include <QLocale>
 #include <QRegularExpression>
+#include <QStandardPaths>
 
 #include <clocale>
 
@@ -56,7 +57,14 @@ I18nHelper::I18nHelper(QObject *parent)
     registerDomainLocaleDirs();
     m_language = resolveLanguage(QString(), systemLocaleTags());
     applyKLocalizedLanguages();
+    updateKirigamiTranslator();
     rebuildStrings();
+}
+
+I18nHelper::~I18nHelper() {
+    if (m_kirigamiTranslator && QCoreApplication::instance() != nullptr) {
+        QCoreApplication::removeTranslator(m_kirigamiTranslator.get());
+    }
 }
 
 void I18nHelper::registerDomainLocaleDirs() {
@@ -204,6 +212,43 @@ void I18nHelper::applyKLocalizedLanguages() {
     KLocalizedString::setLanguages(localeListForCode(m_language));
 }
 
+void I18nHelper::updateKirigamiTranslator() {
+    auto *app = QCoreApplication::instance();
+    if (app == nullptr) {
+        return;
+    }
+
+    if (m_kirigamiTranslator) {
+        QCoreApplication::removeTranslator(m_kirigamiTranslator.get());
+        m_kirigamiTranslator.reset();
+    }
+
+    const QStringList langs = localeListForCode(m_language);
+    if (langs.isEmpty() || langs.first() == QStringLiteral("en")) {
+        return;
+    }
+
+    const QString primary = langs.first();
+    QStringList localeCandidates{primary};
+    const int underscore = primary.indexOf(QLatin1Char('_'));
+    if (underscore > 0) {
+        localeCandidates.append(primary.left(underscore));
+    }
+
+    for (const QString &loc : localeCandidates) {
+        const QString relPath = QStringLiteral("locale/%1/LC_MESSAGES/libkirigami6_qt.qm").arg(loc);
+        const QString qmPath = QStandardPaths::locate(QStandardPaths::GenericDataLocation, relPath);
+        if (!qmPath.isEmpty()) {
+            auto translator = std::make_unique<QTranslator>();
+            if (translator->load(qmPath)) {
+                QCoreApplication::installTranslator(translator.get());
+                m_kirigamiTranslator = std::move(translator);
+                return;
+            }
+        }
+    }
+}
+
 void I18nHelper::setLanguage(const QString &lang) {
     const QString resolved = resolveLanguage(lang, systemLocaleTags());
 
@@ -213,6 +258,7 @@ void I18nHelper::setLanguage(const QString &lang) {
     }
     m_language = resolved;
     applyKLocalizedLanguages();
+    updateKirigamiTranslator();
     rebuildStrings();
     Q_EMIT languageChanged();
 }
@@ -641,6 +687,8 @@ void I18nHelper::rebuildStrings() {
     tr("milestone", "Milestone");
     tr("details", "Source & Synchronization");
     tr("issueFieldsTitle", "Issue Fields & Progress");
+    tr("alertDetailsTitle", "Alert Details");
+    tr("messageDetailsTitle", "Message Details");
     tr("reactions", "Reactions");
     tr("linkedIssues", "Linked Issues");
     tr("linkedIssuesCount", "linked issues");

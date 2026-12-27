@@ -25,9 +25,18 @@ CoreBridge::CoreBridge(QObject *parent)
     m_guard->bridge = this;
     m_deviceFlowPollTimer.setSingleShot(true);
     connect(&m_deviceFlowPollTimer, &QTimer::timeout, this, &CoreBridge::pollDeviceFlowStep);
+
+    m_relativeTimeTimer.setInterval(60 * 1000);
+    m_relativeTimeTimer.setTimerType(Qt::VeryCoarseTimer);
+    connect(&m_relativeTimeTimer, &QTimer::timeout, this, [this]() {
+        m_notifications.refreshRelativeTimes();
+        syncSelectedNotification();
+        Q_EMIT lastSyncRelativeTimeChanged();
+    });
 }
 
 CoreBridge::~CoreBridge() {
+    m_relativeTimeTimer.stop();
     m_deviceFlowPollTimer.stop();
     ++m_deviceFlowGeneration;
     ++m_ghCliGeneration;
@@ -109,6 +118,7 @@ void CoreBridge::setI18nHelper(I18nHelper *i18n) {
         connect(m_i18n, &I18nHelper::languageChanged, this, [this]() {
             m_notifications.refreshRelativeTimes();
             syncSelectedNotification();
+            Q_EMIT lastSyncRelativeTimeChanged();
             Q_EMIT snapshotUpdated();
         });
     }
@@ -200,6 +210,8 @@ bool CoreBridge::initialize(const QJsonObject &engineConfig) {
             applySnapshotJson(doc.object());
         }
     }
+
+    m_relativeTimeTimer.start();
 
     Q_EMIT initializedChanged();
     Q_EMIT runningChanged();
@@ -638,6 +650,7 @@ void CoreBridge::applySnapshotJson(const QJsonObject &snap) {
     m_accounts.replaceFromSnapshot(snap);
     loadContainersAndFacetsSync();
     requeryNotifications();
+    Q_EMIT lastSyncRelativeTimeChanged();
     Q_EMIT snapshotUpdated();
 }
 

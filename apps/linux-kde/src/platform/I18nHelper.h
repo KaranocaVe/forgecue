@@ -4,8 +4,11 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QTranslator>
 #include <QVariantList>
 #include <QVariantMap>
+
+#include <memory>
 
 namespace forgecue {
 
@@ -17,6 +20,7 @@ class I18nHelper : public QObject {
 
 public:
     explicit I18nHelper(QObject *parent = nullptr);
+    ~I18nHelper() override;
 
     QString language() const { return m_language; }
     void setLanguage(const QString &lang);
@@ -45,6 +49,7 @@ Q_SIGNALS:
 
 private:
     void applyKLocalizedLanguages();
+    void updateKirigamiTranslator();
     void rebuildStrings();
     static QVariantList loadSupportedLanguages();
     static QStringList localeListForCode(const QString &canonicalCode);
@@ -53,6 +58,7 @@ private:
     QVariantList m_supportedLanguages;
     QString m_language = QStringLiteral("en");
     QVariantMap m_strings;
+    std::unique_ptr<QTranslator> m_kirigamiTranslator;
 };
 
 } // namespace forgecue

@@ -14,6 +14,12 @@ Rectangle {
     property bool compactDensity: false
     property var checkedKeys: ({})
     property int checkedCount: 0
+    property var contextMenuItem: ({})
+
+    readonly property bool contextMenuHasDoneAction: {
+        const s = (contextMenuItem && contextMenuItem.doneSemantics) || "none"
+        return s === "archive_inbox" || s === "mark_done" || s === "local_dismiss" || s === "delete_remote"
+    }
 
     signal openSidebarRequested()
     signal showSidebarRequested()
@@ -30,6 +36,11 @@ Rectangle {
     Kirigami.Theme.inherit: false
     color: Kirigami.Theme.backgroundColor
 
+    readonly property color viewBg: Kirigami.Theme.backgroundColor
+    readonly property color viewAltBg: Kirigami.Theme.alternateBackgroundColor
+    readonly property color viewFg: Kirigami.Theme.textColor
+    readonly property color viewMutedFg: Kirigami.Theme.disabledTextColor
+
     readonly property bool showCategoryTabs: !page.isWideLayout || !page.sidebarVisible
     readonly property bool isUnreadQuickActive: Core.activeCategory === "unread"
         && Core.activeAccountId.length === 0
@@ -42,10 +53,119 @@ Rectangle {
         ? Qt.lighter(Kirigami.Theme.negativeTextColor, 1.24)
         : Kirigami.Theme.negativeTextColor
 
-    QQC2.Label {
-        id: smallProbe
-        visible: false
-        font: Kirigami.Theme.smallFont
+    TextMetrics {
+        id: groupLabelMetrics
+        font: Kirigami.Theme.defaultFont
+        text: I18n.strings.groupShort || ""
+    }
+
+    TextMetrics {
+        id: sortLabelMetrics
+        font: Kirigami.Theme.defaultFont
+        text: I18n.strings.sortBy || ""
+    }
+
+    readonly property bool listToolBarFitsText: {
+        const titleBudget = Math.min(listTitleHeading.implicitWidth, Math.max(88, Math.round(listHeaderRow.width * 0.42)))
+        const leftBtn = (!page.isWideLayout || !page.sidebarVisible) ? 38 : 0
+        const avail = listHeaderRow.width - titleBudget - leftBtn - 16
+        // 2 dropdown buttons (icon + chevron + padding ~54px each) + refresh (~34px) + overflow (~30px)
+        const needed = groupLabelMetrics.advanceWidth + sortLabelMetrics.advanceWidth + 176
+        return page.width >= 380 && avail >= needed
+    }
+
+    function openRowContextMenu(itemData, anchorItem, x, y) {
+        if (!itemData || !itemData.id) return
+        page.contextMenuItem = itemData
+        rowContextMenu.popup(anchorItem, x, y)
+    }
+
+    // Single shared row context menu (hoisted out of ListView delegates to prevent
+    // Qt 6 QQuickMenu destructor SIGSEGV on modelReset)
+    QQC2.Menu {
+        id: rowContextMenu
+
+        QQC2.MenuItem {
+            visible: Boolean(page.contextMenuItem && page.contextMenuItem.unread)
+            height: visible ? implicitHeight : 0
+            text: I18n.strings.markRead
+            icon.name: "mail-mark-read"
+            onTriggered: Core.markAsRead(page.contextMenuItem.accountId, page.contextMenuItem.id)
+        }
+
+        QQC2.MenuItem {
+            visible: page.contextMenuHasDoneAction
+            height: visible ? implicitHeight : 0
+            text: page.contextMenuItem && page.contextMenuItem.doneSemantics === "delete_remote"
+                ? (I18n.strings.deleteMessage + "…")
+                : (page.contextMenuItem && page.contextMenuItem.doneSemantics === "local_dismiss"
+                    ? I18n.strings.dismiss
+                    : I18n.strings.markDone)
+            icon.name: page.contextMenuItem && page.contextMenuItem.doneSemantics === "delete_remote"
+                ? "edit-delete"
+                : (page.contextMenuItem && page.contextMenuItem.doneSemantics === "local_dismiss"
+                    ? "archive-insert-symbolic"
+                    : "dialog-ok-apply")
+            onTriggered: {
+                if (page.contextMenuItem.doneSemantics === "delete_remote") {
+                    page.deleteMessageRequested(
+                        page.contextMenuItem.accountId,
+                        page.contextMenuItem.id,
+                        page.contextMenuItem.title || ""
+                    )
+                } else {
+                    Core.markAsDone(page.contextMenuItem.accountId, page.contextMenuItem.id)
+                }
+            }
+        }
+
+        QQC2.MenuItem {
+            visible: Boolean(page.contextMenuItem && page.contextMenuItem.canResolve)
+            height: visible ? implicitHeight : 0
+            text: I18n.strings.resolve
+            icon.name: "task-complete"
+            onTriggered: Core.resolveNotification(page.contextMenuItem.accountId, page.contextMenuItem.id)
+        }
+
+        QQC2.MenuSeparator {
+            visible: Boolean(page.contextMenuItem && page.contextMenuItem.unread)
+                || page.contextMenuHasDoneAction
+                || Boolean(page.contextMenuItem && page.contextMenuItem.canResolve)
+            height: visible ? implicitHeight : 0
+        }
+
+        QQC2.MenuItem {
+            text: I18n.strings.openInBrowser
+            icon.name: "globe"
+            onTriggered: Core.openNotification(page.contextMenuItem.accountId, page.contextMenuItem.id)
+        }
+
+        QQC2.MenuItem {
+            text: I18n.strings.copyLink
+            icon.name: "edit-copy"
+            onTriggered: Core.copyNotificationLink(page.contextMenuItem.accountId, page.contextMenuItem.id)
+        }
+
+        QQC2.MenuItem {
+            visible: Boolean(page.contextMenuItem && page.contextMenuItem.canUnsubscribe)
+            height: visible ? implicitHeight : 0
+            text: I18n.strings.unsubscribe
+            icon.name: "notifications-disabled"
+            onTriggered: Core.unsubscribeNotification(page.contextMenuItem.accountId, page.contextMenuItem.id)
+        }
+
+        QQC2.MenuSeparator {
+            visible: Boolean(page.contextMenuItem && page.contextMenuItem.unread)
+                || page.contextMenuHasDoneAction
+                || Boolean(page.contextMenuItem && page.contextMenuItem.canResolve)
+            height: visible ? implicitHeight : 0
+        }
+
+        QQC2.MenuItem {
+            text: I18n.strings.selectForBatch
+            icon.name: "edit-select-all"
+            onTriggered: page.toggleBatchKey(page.contextMenuItem.compositeKey)
+        }
     }
 
     readonly property string viewTitle: {
@@ -269,6 +389,11 @@ Rectangle {
 
     Connections {
         target: Core.notifications
+        function onModelReset() {
+            if (rowContextMenu.visible) {
+                rowContextMenu.close()
+            }
+        }
         function onCountChanged() {
             if (page.checkedCount === 0) return
             let pruned = ({})
@@ -281,6 +406,16 @@ Rectangle {
             }
             page.checkedKeys = pruned
             page.checkedCount = Object.keys(pruned).length
+        }
+    }
+
+    Connections {
+        target: Core
+        function onSelectionChanged() {
+            const idx = Core.notifications.indexOfCompositeKey(Core.selectedCompositeKey)
+            if (idx >= 0) {
+                notifListView.positionViewAtIndex(idx, ListView.Contain)
+            }
         }
     }
 
@@ -318,7 +453,7 @@ Rectangle {
 
                 QQC2.ToolButton {
                     visible: page.isWideLayout && !page.sidebarVisible
-                    icon.name: "sidebar-expand-left"
+                    icon.name: "view-left-new"
                     display: QQC2.AbstractButton.IconOnly
                     QQC2.ToolTip.visible: hovered
                     QQC2.ToolTip.text: I18n.strings.showSidebar
@@ -326,6 +461,7 @@ Rectangle {
                 }
 
                 Kirigami.Heading {
+                    id: listTitleHeading
                     text: page.viewTitle
                     textFormat: Text.PlainText
                     level: 3
@@ -340,77 +476,100 @@ Rectangle {
                     id: listToolBar
                     Layout.fillWidth: true
                     alignment: Qt.AlignRight
-                    display: page.width >= 380 ? QQC2.Button.TextBesideIcon : QQC2.Button.IconOnly
+                    display: page.listToolBarFitsText ? QQC2.Button.TextBesideIcon : QQC2.Button.IconOnly
 
                     actions: [
                         Kirigami.Action {
                             text: I18n.strings.groupShort
                             icon.name: "view-group"
-                            displayHint: page.width >= 380
-                                ? Kirigami.DisplayHint.KeepVisible
-                                : Kirigami.DisplayHint.NoPreference
+                            displayHint: Kirigami.DisplayHint.KeepVisible
 
                             Kirigami.Action {
                                 text: I18n.strings.groupRepository
                                 checkable: true
                                 checked: Core.groupBy === "REPOSITORY"
-                                onTriggered: Core.groupBy = "REPOSITORY"
+                                onTriggered: {
+                                    Core.groupBy = "REPOSITORY"
+                                    checked = Qt.binding(() => Core.groupBy === "REPOSITORY")
+                                }
                             }
                             Kirigami.Action {
                                 text: I18n.strings.groupDate
                                 checkable: true
                                 checked: Core.groupBy === "DATE"
-                                onTriggered: Core.groupBy = "DATE"
+                                onTriggered: {
+                                    Core.groupBy = "DATE"
+                                    checked = Qt.binding(() => Core.groupBy === "DATE")
+                                }
                             }
                             Kirigami.Action {
                                 text: I18n.strings.groupAccount
                                 checkable: true
                                 checked: Core.groupBy === "ACCOUNT"
-                                onTriggered: Core.groupBy = "ACCOUNT"
+                                onTriggered: {
+                                    Core.groupBy = "ACCOUNT"
+                                    checked = Qt.binding(() => Core.groupBy === "ACCOUNT")
+                                }
                             }
                             Kirigami.Action {
                                 text: I18n.strings.groupCategory
                                 checkable: true
                                 checked: Core.groupBy === "SOURCE_CATEGORY"
-                                onTriggered: Core.groupBy = "SOURCE_CATEGORY"
+                                onTriggered: {
+                                    Core.groupBy = "SOURCE_CATEGORY"
+                                    checked = Qt.binding(() => Core.groupBy === "SOURCE_CATEGORY")
+                                }
                             }
                             Kirigami.Action {
                                 text: I18n.strings.groupUrgency
                                 checkable: true
                                 checked: Core.groupBy === "URGENCY"
-                                onTriggered: Core.groupBy = "URGENCY"
+                                onTriggered: {
+                                    Core.groupBy = "URGENCY"
+                                    checked = Qt.binding(() => Core.groupBy === "URGENCY")
+                                }
                             }
                         },
                         Kirigami.Action {
                             text: I18n.strings.sortBy
                             icon.name: "view-sort"
-                            displayHint: page.width >= 380
-                                ? Kirigami.DisplayHint.KeepVisible
-                                : Kirigami.DisplayHint.NoPreference
+                            displayHint: Kirigami.DisplayHint.KeepVisible
 
                             Kirigami.Action {
                                 text: I18n.strings.sortStabilized
                                 checkable: true
                                 checked: Core.sortOrder === "stabilized"
-                                onTriggered: Core.sortOrder = "stabilized"
+                                onTriggered: {
+                                    Core.sortOrder = "stabilized"
+                                    checked = Qt.binding(() => Core.sortOrder === "stabilized")
+                                }
                             }
                             Kirigami.Action {
                                 text: I18n.strings.sortNewest
                                 checkable: true
                                 checked: Core.sortOrder === "updated_desc"
-                                onTriggered: Core.sortOrder = "updated_desc"
+                                onTriggered: {
+                                    Core.sortOrder = "updated_desc"
+                                    checked = Qt.binding(() => Core.sortOrder === "updated_desc")
+                                }
                             }
                             Kirigami.Action {
                                 text: I18n.strings.sortOldest
                                 checkable: true
                                 checked: Core.sortOrder === "updated_asc"
-                                onTriggered: Core.sortOrder = "updated_asc"
+                                onTriggered: {
+                                    Core.sortOrder = "updated_asc"
+                                    checked = Qt.binding(() => Core.sortOrder === "updated_asc")
+                                }
                             }
                             Kirigami.Action {
                                 text: I18n.strings.sortUrgency
                                 checkable: true
                                 checked: Core.sortOrder === "urgency_desc"
-                                onTriggered: Core.sortOrder = "urgency_desc"
+                                onTriggered: {
+                                    Core.sortOrder = "urgency_desc"
+                                    checked = Qt.binding(() => Core.sortOrder === "urgency_desc")
+                                }
                             }
                         },
                         Kirigami.Action {
@@ -426,7 +585,10 @@ Rectangle {
                             checkable: true
                             checked: page.multiSelectMode
                             displayHint: Kirigami.DisplayHint.AlwaysHide
-                            onTriggered: page.toggleMultiSelectRequested()
+                            onTriggered: {
+                                page.toggleMultiSelectRequested()
+                                checked = Qt.binding(() => page.multiSelectMode)
+                            }
                         },
                         Kirigami.Action {
                             text: I18n.strings.markAllRead
@@ -448,7 +610,10 @@ Rectangle {
                             checkable: true
                             checked: page.compactDensity
                             displayHint: Kirigami.DisplayHint.AlwaysHide
-                            onTriggered: page.toggleCompactDensityRequested()
+                            onTriggered: {
+                                page.toggleCompactDensityRequested()
+                                checked = Qt.binding(() => page.compactDensity)
+                            }
                         },
                         Kirigami.Action {
                             text: I18n.strings.keyboardShortcutsEllipsis
@@ -480,29 +645,39 @@ Rectangle {
                     id: searchField
                     Layout.fillWidth: true
                     placeholderText: I18n.strings.searchPlaceholder
-                    text: Core.searchQuery
+                    Component.onCompleted: text = Core.searchQuery
                     onTextChanged: {
                         if (Core.searchQuery !== text) {
                             Core.searchQuery = text
+                        }
+                    }
+
+                    Connections {
+                        target: Core
+                        function onQueryChanged() {
+                            if (searchField.text !== Core.searchQuery) {
+                                searchField.text = Core.searchQuery
+                            }
                         }
                     }
                 }
 
                 QQC2.ToolButton {
                     visible: !page.showCategoryTabs
-                    flat: !checked
+                    flat: !page.isUnreadQuickActive
                     checkable: true
                     checked: page.isUnreadQuickActive
                     icon.name: "mail-unread-symbolic"
                     icon.width: 15
                     icon.height: 15
                     text: I18n.strings.viewUnread
-                    font: Kirigami.Theme.smallFont
+                    font.pointSize: ThemeCtrl.smallFontPointSize
                     Layout.preferredHeight: searchField.implicitHeight
                     onClicked: {
                         Core.activeAccountId = ""
                         Core.activeRepository = ""
                         Core.activeCategory = page.isUnreadQuickActive ? "all" : "unread"
+                        checked = Qt.binding(() => page.isUnreadQuickActive)
                     }
                 }
             }
@@ -550,8 +725,8 @@ Rectangle {
                         Layout.fillWidth: true
                         Layout.preferredWidth: tabLabel.implicitWidth
                             + (tabCountLabel.visible ? tabCountLabel.implicitWidth + 4 : 0)
-                            + 12
-                        Layout.minimumWidth: 42
+                            + 16
+                        Layout.minimumWidth: Math.min(tabLabel.implicitWidth + 10, 44)
                         Layout.fillHeight: true
                         leftPadding: 4
                         rightPadding: 4
@@ -590,38 +765,36 @@ Rectangle {
                             }
                         }
 
-                        contentItem: RowLayout {
-                            spacing: 4
+                        contentItem: Item {
+                            RowLayout {
+                                anchors.centerIn: parent
+                                width: Math.min(implicitWidth, parent.width)
+                                spacing: 4
 
-                            Item { Layout.fillWidth: true }
+                                QQC2.Label {
+                                    id: tabLabel
+                                    text: I18n.strings[tabBtn.modelData.labelKey] || tabBtn.modelData.id
+                                    font.pointSize: ThemeCtrl.smallFontPointSize
+                                    font.weight: tabBtn.isActive ? Font.DemiBold : Font.Normal
+                                    color: tabBtn.isActive ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    horizontalAlignment: Text.AlignHCenter
+                                }
 
-                            QQC2.Label {
-                                id: tabLabel
-                                text: I18n.strings[tabBtn.modelData.labelKey] || tabBtn.modelData.id
-                                font.family: smallProbe.font.family
-                                font.pointSize: smallProbe.font.pointSize
-                                font.weight: tabBtn.isActive ? Font.DemiBold : Font.Normal
-                                color: tabBtn.isActive ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
-                                elide: Text.ElideRight
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                Layout.maximumWidth: implicitWidth
-                                horizontalAlignment: Text.AlignHCenter
+                                QQC2.Label {
+                                    id: tabCountLabel
+                                    visible: tabBtn.modelData.showCount && tabBtn.tabCount > 0
+                                    text: String(tabBtn.tabCount)
+                                    font.pointSize: ThemeCtrl.smallFontPointSize
+                                    font.weight: tabBtn.isActive ? Font.DemiBold : Font.Normal
+                                    color: (tabBtn.modelData.id === "alerts" && Core.urgentUnreadCount > 0)
+                                        ? page.negativeFg
+                                        : (tabBtn.isActive ? Kirigami.Theme.linkColor : Qt.alpha(Kirigami.Theme.textColor, 0.45))
+                                    Layout.fillWidth: false
+                                }
                             }
-
-                            QQC2.Label {
-                                id: tabCountLabel
-                                visible: tabBtn.modelData.showCount && tabBtn.tabCount > 0
-                                text: String(tabBtn.tabCount)
-                                font.family: smallProbe.font.family
-                                font.pointSize: smallProbe.font.pointSize
-                                font.weight: tabBtn.isActive ? Font.DemiBold : Font.Normal
-                                color: (tabBtn.modelData.id === "alerts" && Core.urgentUnreadCount > 0)
-                                    ? page.negativeFg
-                                    : (tabBtn.isActive ? Kirigami.Theme.linkColor : Qt.alpha(Kirigami.Theme.textColor, 0.45))
-                            }
-
-                            Item { Layout.fillWidth: true }
                         }
                     }
                 }
@@ -658,6 +831,7 @@ Rectangle {
                 QQC2.CheckBox {
                     id: selectAllCheck
                     tristate: true
+                    nextCheckState: () => checkState
                     checkState: {
                         if (page.checkedCount === 0) return Qt.Unchecked
                         if (Core.notifications.count > 0 && page.checkedCount >= Core.notifications.count) return Qt.Checked
@@ -674,8 +848,7 @@ Rectangle {
                     text: page.checkedCount > 0
                         ? (page.checkedCount + " " + I18n.strings.selectedSuffix)
                         : I18n.strings.selectItems
-                    font.family: smallProbe.font.family
-                    font.pointSize: smallProbe.font.pointSize
+                    font.pointSize: ThemeCtrl.smallFontPointSize
                     font.weight: Font.DemiBold
                     color: Kirigami.Theme.textColor
                     Layout.fillWidth: true
@@ -687,7 +860,7 @@ Rectangle {
                     icon.name: "mail-mark-read"
                     icon.width: 16
                     icon.height: 16
-                    font: Kirigami.Theme.smallFont
+                    font.pointSize: ThemeCtrl.smallFontPointSize
                     enabled: page.checkedCount > 0 && page.hasSelectedUnread()
                     onClicked: page.triggerBatchMarkRead()
                 }
@@ -697,7 +870,7 @@ Rectangle {
                     icon.name: "dialog-ok-apply"
                     icon.width: 16
                     icon.height: 16
-                    font: Kirigami.Theme.smallFont
+                    font.pointSize: ThemeCtrl.smallFontPointSize
                     enabled: page.checkedCount > 0 && page.hasSelectedDoneEligible()
                     onClicked: page.triggerBatchMarkDone()
                 }
@@ -836,7 +1009,7 @@ Rectangle {
                         visible: (secHeader.groupMeta.totalCount || 0) > 0
                         text: String(secHeader.groupMeta.totalCount || 0)
                         textFormat: Text.PlainText
-                        font: Kirigami.Theme.smallFont
+                        font.pointSize: ThemeCtrl.smallFontPointSize
                         color: Kirigami.Theme.disabledTextColor
                         rightPadding: 2
                     }
@@ -882,6 +1055,10 @@ Rectangle {
                     compactDensity: page.compactDensity
                     multiSelectMode: page.multiSelectMode
                     batchChecked: Boolean(page.checkedKeys[model.compositeKey])
+                    surfaceBg: page.viewBg
+                    surfaceAltBg: page.viewAltBg
+                    fgText: page.viewFg
+                    fgMuted: page.viewMutedFg
                     onActivated: (compositeKey) => {
                         Core.selectNotification(compositeKey)
                         page.openDetailRequested()
@@ -895,10 +1072,9 @@ Rectangle {
                             Core.markAsDone(accountId, notificationId)
                         }
                     }
-                    onResolveClicked: (accountId, notificationId) => Core.resolveNotification(accountId, notificationId)
-                    onOpenClicked: (accountId, notificationId) => Core.openNotification(accountId, notificationId)
-                    onCopyLinkClicked: (accountId, notificationId) => Core.copyNotificationLink(accountId, notificationId)
-                    onUnsubscribeClicked: (accountId, notificationId) => Core.unsubscribeNotification(accountId, notificationId)
+                    onContextMenuRequested: (itemData, anchorItem, x, y) => {
+                        page.openRowContextMenu(itemData, anchorItem, x, y)
+                    }
                 }
 
                 Kirigami.Action {

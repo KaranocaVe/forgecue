@@ -8,6 +8,10 @@ Rectangle {
 
     property string text: ""
     property string colorHex: "3daee9"
+    property color textColor: {
+        void(ThemeCtrl.themeRevision)
+        return Kirigami.Theme.textColor
+    }
 
     readonly property color resolvedColor: {
         const clean = (colorHex || "").replace(/^#/, "").trim()
@@ -15,12 +19,6 @@ Rectangle {
             return "#" + clean
         }
         return Kirigami.Theme.highlightColor
-    }
-
-    QQC2.Label {
-        id: smallProbe
-        visible: false
-        font: Kirigami.Theme.smallFont
     }
 
     implicitWidth: row.implicitWidth + 14
@@ -45,10 +43,9 @@ Rectangle {
         QQC2.Label {
             text: tag.text
             textFormat: Text.PlainText
-            font.family: smallProbe.font.family
-            font.pointSize: smallProbe.font.pointSize
+            font.pointSize: ThemeCtrl.smallFontPointSize
             font.weight: Font.Medium
-            color: Kirigami.Theme.textColor
+            color: tag.textColor
             elide: Text.ElideRight
         }
     }

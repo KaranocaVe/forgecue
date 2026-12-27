@@ -1078,6 +1078,16 @@ msgstr "ソースと同期情報"
 msgid "Issue Fields & Progress"
 msgstr "課題フィールドと進捗"
 
+#. alertDetailsTitle
+#: src/platform/I18nHelper.cpp
+msgid "Alert Details"
+msgstr "アラート詳細"
+
+#. messageDetailsTitle
+#: src/platform/I18nHelper.cpp
+msgid "Message Details"
+msgstr "メッセージ詳細"
+
 #. reactions
 #: src/platform/I18nHelper.cpp
 msgid "Reactions"

@@ -93,6 +93,7 @@ TrayController::TrayController(CoreBridge *bridge, I18nHelper *i18n, QObject *pa
     if (m_bridge) {
         connect(m_bridge, &CoreBridge::snapshotUpdated, this, &TrayController::updateState);
         connect(m_bridge, &CoreBridge::configChanged, this, &TrayController::updateState);
+        connect(m_bridge, &CoreBridge::syncProgressChanged, this, &TrayController::updateState);
     }
 
     if (m_i18n) {
@@ -151,6 +152,13 @@ void TrayController::updateTexts() {
 void TrayController::updateState() {
     if (m_sni == nullptr || !m_bridge) {
         return;
+    }
+
+    if (m_markAllReadAction != nullptr) {
+        m_markAllReadAction->setEnabled(m_bridge->unreadCount() > 0);
+    }
+    if (m_refreshAction != nullptr) {
+        m_refreshAction->setEnabled(!m_bridge->syncInProgress());
     }
 
     const int unread = m_bridge->badgeCount();

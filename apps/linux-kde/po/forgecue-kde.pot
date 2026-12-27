@@ -1079,6 +1079,16 @@ msgstr ""
 msgid "Issue Fields & Progress"
 msgstr ""
 
+#. alertDetailsTitle
+#: src/platform/I18nHelper.cpp
+msgid "Alert Details"
+msgstr ""
+
+#. messageDetailsTitle
+#: src/platform/I18nHelper.cpp
+msgid "Message Details"
+msgstr ""
+
 #. reactions
 #: src/platform/I18nHelper.cpp
 msgid "Reactions"

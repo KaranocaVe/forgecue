@@ -12,15 +12,19 @@ QQC2.ItemDelegate {
     property bool compactDensity: false
     property bool multiSelectMode: false
     property bool batchChecked: false
+    property color surfaceBg: Kirigami.Theme.backgroundColor
+    property color surfaceAltBg: Kirigami.Theme.alternateBackgroundColor
+    property color fgText: Kirigami.Theme.textColor
+    property color fgMuted: Kirigami.Theme.disabledTextColor
+
+    Kirigami.Theme.colorSet: Kirigami.Theme.View
+    Kirigami.Theme.inherit: false
 
     signal activated(string compositeKey)
     signal toggleBatchChecked(string compositeKey)
     signal markReadClicked(string accountId, string notificationId)
     signal doneClicked(string accountId, string notificationId, string doneSemantics)
-    signal resolveClicked(string accountId, string notificationId)
-    signal openClicked(string accountId, string notificationId)
-    signal copyLinkClicked(string accountId, string notificationId)
-    signal unsubscribeClicked(string accountId, string notificationId)
+    signal contextMenuRequested(var itemData, Item anchorItem, real x, real y)
 
     readonly property bool hasDoneAction: model.doneSemantics === "archive_inbox"
         || model.doneSemantics === "mark_done"
@@ -31,20 +35,14 @@ QQC2.ItemDelegate {
         && rowDelegate.ListView.nextSection === rowDelegate.ListView.section
 
     readonly property color hairlineColor: Kirigami.ColorUtils.linearInterpolation(
-        Kirigami.Theme.backgroundColor,
-        Kirigami.Theme.textColor,
+        rowDelegate.surfaceBg,
+        rowDelegate.fgText,
         ThemeCtrl.isDark ? 0.14 : 0.12
     )
 
     readonly property color negativeFg: ThemeCtrl.isDark
         ? Qt.lighter(Kirigami.Theme.negativeTextColor, 1.24)
         : Kirigami.Theme.negativeTextColor
-
-    QQC2.Label {
-        id: smallProbe
-        visible: false
-        font: Kirigami.Theme.smallFont
-    }
 
     highlighted: selected || (multiSelectMode && batchChecked)
     hoverEnabled: true
@@ -143,8 +141,8 @@ QQC2.ItemDelegate {
                 }
                 if (rowDelegate.compactDensity) {
                     return (rowDelegate.index % 2 === 1)
-                        ? Kirigami.Theme.alternateBackgroundColor
-                        : Kirigami.Theme.backgroundColor
+                        ? rowDelegate.surfaceAltBg
+                        : rowDelegate.surfaceBg
                 }
                 return "transparent"
             }
@@ -183,81 +181,19 @@ QQC2.ItemDelegate {
         }
     }
 
-    // Right-click KDE context menu (never interferes with left-click)
+    // Right-click KDE context menu (hoisted into a single shared Menu in NotificationListPage
+    // to prevent Qt 6 QQuickMenu destructor SIGSEGV on ListView modelReset)
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.RightButton
         onClicked: (mouse) => {
-            contextMenu.popup()
+            rowDelegate.contextMenuRequested(
+                Core.notifications.get(rowDelegate.index),
+                rowDelegate,
+                mouse.x,
+                mouse.y
+            )
             mouse.accepted = true
-        }
-    }
-
-    QQC2.Menu {
-        id: contextMenu
-
-        QQC2.MenuItem {
-            visible: Boolean(model.unread)
-            height: visible ? implicitHeight : 0
-            text: I18n.strings.markRead
-            icon.name: "mail-mark-read"
-            onTriggered: rowDelegate.markReadClicked(model.accountId, model.id)
-        }
-
-        QQC2.MenuItem {
-            visible: rowDelegate.hasDoneAction
-            height: visible ? implicitHeight : 0
-            text: model.doneSemantics === "delete_remote"
-                ? (I18n.strings.deleteMessage + "…")
-                : (model.doneSemantics === "local_dismiss" ? I18n.strings.dismiss : I18n.strings.markDone)
-            icon.name: model.doneSemantics === "delete_remote"
-                ? "edit-delete"
-                : (model.doneSemantics === "local_dismiss" ? "archive-insert-symbolic" : "dialog-ok-apply")
-            onTriggered: rowDelegate.doneClicked(model.accountId, model.id, model.doneSemantics)
-        }
-
-        QQC2.MenuItem {
-            visible: Boolean(model.canResolve)
-            height: visible ? implicitHeight : 0
-            text: I18n.strings.resolve
-            icon.name: "task-complete"
-            onTriggered: rowDelegate.resolveClicked(model.accountId, model.id)
-        }
-
-        QQC2.MenuSeparator {
-            visible: Boolean(model.unread) || rowDelegate.hasDoneAction || Boolean(model.canResolve)
-            height: visible ? implicitHeight : 0
-        }
-
-        QQC2.MenuItem {
-            text: I18n.strings.openInBrowser
-            icon.name: "external-link-symbolic"
-            onTriggered: rowDelegate.openClicked(model.accountId, model.id)
-        }
-
-        QQC2.MenuItem {
-            text: I18n.strings.copyLink
-            icon.name: "edit-copy"
-            onTriggered: rowDelegate.copyLinkClicked(model.accountId, model.id)
-        }
-
-        QQC2.MenuItem {
-            visible: Boolean(model.canUnsubscribe)
-            height: visible ? implicitHeight : 0
-            text: I18n.strings.unsubscribe
-            icon.name: "notifications-disabled"
-            onTriggered: rowDelegate.unsubscribeClicked(model.accountId, model.id)
-        }
-
-        QQC2.MenuSeparator {
-            visible: Boolean(model.unread) || rowDelegate.hasDoneAction || Boolean(model.canResolve)
-            height: visible ? implicitHeight : 0
-        }
-
-        QQC2.MenuItem {
-            text: I18n.strings.selectForBatch
-            icon.name: "edit-select-all"
-            onTriggered: rowDelegate.toggleBatchChecked(model.compositeKey)
         }
     }
 
@@ -274,16 +210,17 @@ QQC2.ItemDelegate {
             color: model.unread ? Kirigami.Theme.highlightColor : "transparent"
         }
 
-        // Contextual multi-select CheckBox
+        // Contextual multi-select CheckBox (nextCheckState preserves declarative binding)
         QQC2.CheckBox {
             visible: rowDelegate.multiSelectMode
             checked: rowDelegate.batchChecked
+            nextCheckState: () => checkState
             Layout.alignment: Qt.AlignVCenter
             topPadding: 0
             bottomPadding: 0
             leftPadding: 0
             rightPadding: 0
-            onToggled: rowDelegate.toggleBatchChecked(model.compositeKey)
+            onClicked: rowDelegate.toggleBatchChecked(model.compositeKey)
         }
 
         // Crisp monochrome/semantic subject icon
@@ -315,14 +252,14 @@ QQC2.ItemDelegate {
                     elide: Text.ElideRight
                     maximumLineCount: 2
                     wrapMode: Text.Wrap
-                    color: Kirigami.Theme.textColor
+                    color: rowDelegate.fgText
                 }
 
                 QQC2.Label {
                     text: model.relativeTime
                     textFormat: Text.PlainText
-                    font: Kirigami.Theme.smallFont
-                    color: Kirigami.Theme.disabledTextColor
+                    font.pointSize: ThemeCtrl.smallFontPointSize
+                    color: rowDelegate.fgMuted
                     visible: !hoverActions.visible
                     Layout.alignment: Qt.AlignTop
                     Layout.topMargin: 2
@@ -338,9 +275,9 @@ QQC2.ItemDelegate {
                     visible: (model.identifier || "").length > 0
                     text: model.identifier || ""
                     textFormat: Text.PlainText
-                    font.family: Kirigami.Theme.fixedWidthFont.family
-                    font.pointSize: smallProbe.font.pointSize
-                    color: Kirigami.Theme.disabledTextColor
+                    font.family: ThemeCtrl.fixedFont.family
+                    font.pointSize: ThemeCtrl.smallFontPointSize
+                    color: rowDelegate.fgMuted
                 }
 
                 QQC2.Label {
@@ -367,9 +304,9 @@ QQC2.ItemDelegate {
                             ? ("· " + joined)
                             : joined
                     }
-                    font: Kirigami.Theme.smallFont
+                    font.pointSize: ThemeCtrl.smallFontPointSize
                     elide: Text.ElideRight
-                    color: Kirigami.Theme.disabledTextColor
+                    color: rowDelegate.fgMuted
                 }
 
                 // Inline Urgent indicator (plain red icon + text, ZERO pink rectangle!)
@@ -387,8 +324,7 @@ QQC2.ItemDelegate {
 
                     QQC2.Label {
                         text: I18n.strings.urgent
-                        font.family: smallProbe.font.family
-                        font.pointSize: smallProbe.font.pointSize
+                        font.pointSize: ThemeCtrl.smallFontPointSize
                         font.weight: Font.DemiBold
                         color: rowDelegate.negativeFg
                     }
@@ -415,12 +351,11 @@ QQC2.ItemDelegate {
 
                     QQC2.Label {
                         text: (model.checksPassed || 0) + "/" + (model.checksTotal || 0)
-                        font.family: smallProbe.font.family
-                        font.pointSize: smallProbe.font.pointSize
+                        font.pointSize: ThemeCtrl.smallFontPointSize
                         font.weight: model.checksStatus === "failure" ? Font.DemiBold : Font.Normal
                         color: model.checksStatus === "failure"
                             ? rowDelegate.negativeFg
-                            : Kirigami.Theme.disabledTextColor
+                            : rowDelegate.fgMuted
                     }
                 }
 
@@ -433,14 +368,14 @@ QQC2.ItemDelegate {
                         source: "dialog-messages"
                         implicitWidth: 12
                         implicitHeight: 12
-                        color: Kirigami.Theme.disabledTextColor
+                        color: rowDelegate.fgMuted
                         isMask: true
                     }
 
                     QQC2.Label {
                         text: String(model.commentCount)
-                        font: Kirigami.Theme.smallFont
-                        color: Kirigami.Theme.disabledTextColor
+                        font.pointSize: ThemeCtrl.smallFontPointSize
+                        color: rowDelegate.fgMuted
                     }
                 }
             }
@@ -456,9 +391,9 @@ QQC2.ItemDelegate {
                 visible: (model.identifier || "").length > 0
                 text: model.identifier || ""
                 textFormat: Text.PlainText
-                font.family: Kirigami.Theme.fixedWidthFont.family
-                font.pointSize: smallProbe.font.pointSize
-                color: Kirigami.Theme.disabledTextColor
+                font.family: ThemeCtrl.fixedFont.family
+                font.pointSize: ThemeCtrl.smallFontPointSize
+                color: rowDelegate.fgMuted
             }
 
             QQC2.Label {
@@ -468,7 +403,7 @@ QQC2.ItemDelegate {
                 font.weight: model.unread ? Font.DemiBold : Font.Normal
                 elide: Text.ElideRight
                 maximumLineCount: 1
-                color: Kirigami.Theme.textColor
+                color: rowDelegate.fgText
             }
 
             // Critical-only inline indicator in Compact mode (red Urgent or failing CI only — never noisy pills)
@@ -486,8 +421,7 @@ QQC2.ItemDelegate {
 
                 QQC2.Label {
                     text: I18n.strings.urgent
-                    font.family: smallProbe.font.family
-                    font.pointSize: smallProbe.font.pointSize
+                    font.pointSize: ThemeCtrl.smallFontPointSize
                     font.weight: Font.DemiBold
                     color: rowDelegate.negativeFg
                 }
@@ -508,8 +442,7 @@ QQC2.ItemDelegate {
 
                 QQC2.Label {
                     text: (model.checksPassed || 0) + "/" + (model.checksTotal || 0)
-                    font.family: smallProbe.font.family
-                    font.pointSize: smallProbe.font.pointSize
+                    font.pointSize: ThemeCtrl.smallFontPointSize
                     font.weight: Font.DemiBold
                     color: rowDelegate.negativeFg
                 }
@@ -518,8 +451,8 @@ QQC2.ItemDelegate {
             QQC2.Label {
                 visible: !hoverActions.visible
                 text: model.relativeTime
-                font: Kirigami.Theme.smallFont
-                color: Kirigami.Theme.disabledTextColor
+                font.pointSize: ThemeCtrl.smallFontPointSize
+                color: rowDelegate.fgMuted
             }
         }
 

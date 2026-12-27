@@ -51,6 +51,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.6.2" date="2026-12-27">
+      <description>
+        <p>Fixed KDE Plasma 6 context-menu crash on list resets, restored KLocalizedContext for About and Settings localization, fixed live Breeze Light/Dark theme switching, eliminated Kirigami fixedWidthFont errors, and polished narrow/German layouts, detail deduplication, and typography.</p>
+      </description>
+    </release>
     <release version="0.6.1" date="2026-12-26">
       <description>
         <p>Polished macOS UI color hierarchy, popover footer clipping, and layout alignment; cleaned loopback display labels in KDE demo captures and streamlined distribution channels.</p>

@@ -46,6 +46,7 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 Layout.fillHeight: true
+                clip: true
 
                 Rectangle {
                     visible: slot.showLeftSep
@@ -65,10 +66,12 @@ Rectangle {
                 QQC2.AbstractButton {
                     id: btn
                     anchors.fill: parent
-                    checkable: true
-                    checked: slot.isSelected
+                    clip: true
                     hoverEnabled: true
+                    leftPadding: 6
+                    rightPadding: 6
                     Accessible.role: Accessible.RadioButton
+                    Accessible.checkable: true
                     Accessible.name: slot.modelData.text || ""
                     Accessible.checked: slot.isSelected
                     onClicked: seg.activated(slot.index, slot.modelData.id || "")
@@ -82,34 +85,40 @@ Rectangle {
                         border.color: Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.65 : 0.50)
                     }
 
-                    contentItem: RowLayout {
-                        spacing: Kirigami.Units.smallSpacing
+                    contentItem: Item {
+                        clip: true
 
-                        Item { Layout.fillWidth: true }
+                        RowLayout {
+                            anchors.centerIn: parent
+                            width: Math.min(implicitWidth, parent.width)
+                            spacing: Kirigami.Units.smallSpacing
 
-                        Kirigami.Icon {
-                            visible: (slot.modelData.iconName || "").length > 0
-                            source: slot.modelData.iconName || ""
-                            implicitWidth: 15
-                            implicitHeight: 15
-                            isMask: true
-                            color: slot.isSelected ? Kirigami.Theme.linkColor : Kirigami.Theme.disabledTextColor
-                        }
-
-                        QQC2.Label {
-                            text: slot.modelData.text || ""
-                            font: {
-                                const base = Kirigami.Theme.defaultFont
-                                let spec = { family: base.family, weight: slot.isSelected ? Font.DemiBold : Font.Normal }
-                                if (base.pointSize > 0) spec.pointSize = base.pointSize
-                                else if (base.pixelSize > 0) spec.pixelSize = base.pixelSize
-                                return Qt.font(spec)
+                            Kirigami.Icon {
+                                visible: (slot.modelData.iconName || "").length > 0
+                                source: slot.modelData.iconName || ""
+                                implicitWidth: 15
+                                implicitHeight: 15
+                                isMask: true
+                                color: slot.isSelected ? Kirigami.Theme.linkColor : Kirigami.Theme.disabledTextColor
+                                Layout.fillWidth: false
                             }
-                            color: slot.isSelected ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
-                            elide: Text.ElideRight
-                        }
 
-                        Item { Layout.fillWidth: true }
+                            QQC2.Label {
+                                text: slot.modelData.text || ""
+                                font: {
+                                    const base = Kirigami.Theme.defaultFont
+                                    let spec = { family: base.family, weight: slot.isSelected ? Font.DemiBold : Font.Normal }
+                                    if (base.pointSize > 0) spec.pointSize = base.pointSize
+                                    else if (base.pixelSize > 0) spec.pixelSize = base.pixelSize
+                                    return Qt.font(spec)
+                                }
+                                color: slot.isSelected ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
+                                elide: Text.ElideRight
+                                horizontalAlignment: Text.AlignHCenter
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                            }
+                        }
                     }
                 }
             }

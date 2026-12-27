@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QThreadPool>
 
 #include <memory>
 
@@ -86,6 +87,7 @@ private:
 
     std::shared_ptr<Guard> m_guard;
     std::unique_ptr<VelopackState> m_velopack;
+    QThreadPool m_workerPool;
 };
 
 } // namespace forgecue

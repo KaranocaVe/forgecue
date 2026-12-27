@@ -23,12 +23,6 @@ Rectangle {
         ? Qt.lighter(Kirigami.Theme.negativeTextColor, 1.24)
         : Kirigami.Theme.negativeTextColor
 
-    QQC2.Label {
-        id: smallProbe
-        visible: false
-        font: Kirigami.Theme.smallFont
-    }
-
     Kirigami.Separator {
         anchors {
             top: parent.top
@@ -75,7 +69,7 @@ Rectangle {
         }
 
         QQC2.Label {
-            font: Kirigami.Theme.smallFont
+            font.pointSize: ThemeCtrl.smallFontPointSize
             color: Kirigami.Theme.disabledTextColor
             elide: Text.ElideRight
             text: {
@@ -106,8 +100,7 @@ Rectangle {
 
         QQC2.Label {
             visible: !Core.syncInProgress && Core.isOnline && Core.urgentUnreadCount > 0
-            font.family: smallProbe.font.family
-            font.pointSize: smallProbe.font.pointSize
+            font.pointSize: ThemeCtrl.smallFontPointSize
             font.weight: Font.DemiBold
             color: statusBar.negativeFg
             text: "· " + I18n.strings.statusUrgentFmt.replace("%1", String(Core.urgentUnreadCount))
@@ -116,8 +109,7 @@ Rectangle {
 
         QQC2.Label {
             visible: !Core.syncInProgress && Core.isOnline && Core.failedAccountCount > 0
-            font.family: smallProbe.font.family
-            font.pointSize: smallProbe.font.pointSize
+            font.pointSize: ThemeCtrl.smallFontPointSize
             font.weight: Font.DemiBold
             color: statusBar.negativeFg
             text: "· " + I18n.strings.statusFailedFmt.replace("%1", String(Core.failedAccountCount))
@@ -134,7 +126,7 @@ Rectangle {
             icon.width: 14
             icon.height: 14
             text: I18n.strings.shortcutsHint
-            font: Kirigami.Theme.smallFont
+            font.pointSize: ThemeCtrl.smallFontPointSize
             implicitHeight: 24
             topPadding: 2
             bottomPadding: 2
@@ -155,8 +147,7 @@ Rectangle {
         // ---- Right Zone: Multi-Select Toggle + Dolphin Density Segmented Switch ----
         QQC2.AbstractButton {
             id: multiSelectBtn
-            checkable: true
-            checked: statusBar.multiSelectMode
+            readonly property bool active: statusBar.multiSelectMode
             hoverEnabled: true
             implicitHeight: 22
             topPadding: 2
@@ -164,16 +155,18 @@ Rectangle {
             leftPadding: 7
             rightPadding: 8
             Layout.alignment: Qt.AlignVCenter
+            Accessible.checkable: true
+            Accessible.checked: active
             QQC2.ToolTip.visible: hovered
             QQC2.ToolTip.text: I18n.strings.selectTooltip
             onClicked: statusBar.toggleMultiSelectRequested()
 
             background: Rectangle {
                 radius: Kirigami.Units.cornerRadius
-                color: multiSelectBtn.checked
+                color: multiSelectBtn.active
                     ? Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.28 : 0.18)
                     : (multiSelectBtn.hovered ? Qt.alpha(Kirigami.Theme.textColor, 0.08) : "transparent")
-                border.width: multiSelectBtn.checked ? 1 : 0
+                border.width: multiSelectBtn.active ? 1 : 0
                 border.color: Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.55 : 0.42)
             }
 
@@ -185,14 +178,13 @@ Rectangle {
                     implicitWidth: 14
                     implicitHeight: 14
                     isMask: true
-                    color: multiSelectBtn.checked ? Kirigami.Theme.linkColor : Kirigami.Theme.textColor
+                    color: multiSelectBtn.active ? Kirigami.Theme.linkColor : Kirigami.Theme.textColor
                 }
 
                 QQC2.Label {
                     text: I18n.strings.select
-                    font.family: smallProbe.font.family
-                    font.pointSize: smallProbe.font.pointSize
-                    font.weight: multiSelectBtn.checked ? Font.DemiBold : Font.Normal
+                    font.pointSize: ThemeCtrl.smallFontPointSize
+                    font.weight: multiSelectBtn.active ? Font.DemiBold : Font.Normal
                     color: Kirigami.Theme.textColor
                 }
             }
@@ -224,18 +216,21 @@ Rectangle {
 
                 QQC2.AbstractButton {
                     id: comfortableBtn
+                    readonly property bool active: !statusBar.compactDensity
                     implicitWidth: 26
                     implicitHeight: 18
-                    checkable: true
-                    checked: !statusBar.compactDensity
                     hoverEnabled: true
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.checkable: true
+                    Accessible.checked: active
+                    Accessible.name: I18n.strings.comfortableDensity
                     QQC2.ToolTip.visible: hovered
                     QQC2.ToolTip.text: I18n.strings.comfortableDensity
                     onClicked: statusBar.setCompactDensityRequested(false)
 
                     background: Rectangle {
                         radius: Math.max(2, Kirigami.Units.cornerRadius - 2)
-                        color: comfortableBtn.checked
+                        color: comfortableBtn.active
                             ? Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.30 : 0.22)
                             : (comfortableBtn.hovered ? Qt.alpha(Kirigami.Theme.textColor, 0.08) : "transparent")
                     }
@@ -247,25 +242,28 @@ Rectangle {
                             implicitWidth: 14
                             implicitHeight: 14
                             isMask: true
-                            color: comfortableBtn.checked ? Kirigami.Theme.linkColor : Kirigami.Theme.disabledTextColor
+                            color: comfortableBtn.active ? Kirigami.Theme.linkColor : Kirigami.Theme.disabledTextColor
                         }
                     }
                 }
 
                 QQC2.AbstractButton {
                     id: compactBtn
+                    readonly property bool active: statusBar.compactDensity
                     implicitWidth: 26
                     implicitHeight: 18
-                    checkable: true
-                    checked: statusBar.compactDensity
                     hoverEnabled: true
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.checkable: true
+                    Accessible.checked: active
+                    Accessible.name: I18n.strings.compactDensity
                     QQC2.ToolTip.visible: hovered
                     QQC2.ToolTip.text: I18n.strings.compactDensity
                     onClicked: statusBar.setCompactDensityRequested(true)
 
                     background: Rectangle {
                         radius: Math.max(2, Kirigami.Units.cornerRadius - 2)
-                        color: compactBtn.checked
+                        color: compactBtn.active
                             ? Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.30 : 0.22)
                             : (compactBtn.hovered ? Qt.alpha(Kirigami.Theme.textColor, 0.08) : "transparent")
                     }
@@ -277,7 +275,7 @@ Rectangle {
                             implicitWidth: 14
                             implicitHeight: 14
                             isMask: true
-                            color: compactBtn.checked ? Kirigami.Theme.linkColor : Kirigami.Theme.disabledTextColor
+                            color: compactBtn.active ? Kirigami.Theme.linkColor : Kirigami.Theme.disabledTextColor
                         }
                     }
                 }
