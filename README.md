@@ -59,6 +59,17 @@ Pull requests on GitHub, self-hosted GitLab reviews, Linear tasks, Sentry alerts
 
 ## Built for Real Workflows
 
+### Triage incoming alerts straight from native desktop notifications
+Urgent PR reviews, Sentry crashes, and homelab pushes arrive through macOS Notification Center, Windows Toast, and Linux desktop alerts—with repository context, actor, and native quick actions to open, mark read, or archive right from the banner without breaking flow.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/scenario-notifications-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/scenario-notifications-light.png" />
+    <img src="assets/scenario-notifications-light.png" width="98%" alt="Native macOS Liquid Glass ForgeCue notification banners floating over a Rust code editor with expanded Mark as Read and Mark as Done quick actions" />
+  </picture>
+</p>
+
 ### Review PRs & inspect CI checks without 15 browser tabs
 Switch to **Reviews** to focus strictly on code waiting on you. Inspect CI pass/fail status, reviewer approvals and change requests, thread counts, labels, and thread context—then open, mark read, or archive in one keystroke.
 

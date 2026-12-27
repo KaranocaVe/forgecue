@@ -59,6 +59,17 @@ GitHub 的代码评审、自托管 GitLab 的合并请求、Linear 的任务指�
 
 ## 贴合真实开发场景
 
+### 不开主窗口，直接在系统通知横幅里快速处理
+代码评审、Sentry 线上崩溃与 Homelab 告警通过 macOS 通知中心、Windows Toast 与 Linux 桌面通知原生送达，直接呈现仓库、触发人与原因，可在横幅菜单里一键标为已读、归档完成或跳转详情，全程不打断开发心流。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/scenario-notifications-zh-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/scenario-notifications-zh-light.png" />
+    <img src="assets/scenario-notifications-zh-light.png" width="98%" alt="ForgeCue macOS 原生液态玻璃系统通知横幅浮于代码编辑器上方，并展开标为已读与标为已完成快捷操作菜单" />
+  </picture>
+</p>
+
 ### 不用切回浏览器，直接评审 PR 与排查 CI
 切到「**评审**」视图，只看真正等你的代码评审。在一个界面里直接查看 CI 检查通过/失败进度、评审者的批准与修改要求、讨论线程计数与上下文，一键打开、标为已读或归档完成。
 
