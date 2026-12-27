@@ -317,8 +317,8 @@ package-deb package version arch input output:
         fi
 
         SECTION="kde"
-        EXPLICIT_DEPENDS="ca-certificates, libxcb-cursor0, qml6-module-org-kde-kirigami, qml6-module-org-kde-kirigamiaddons-components, qml6-module-org-kde-kirigamiaddons-formcard, qml6-module-org-kde-kirigamiaddons-settings, qml6-module-org-kde-kirigamiaddons-delegates, qml6-module-org-kde-desktop, qml6-module-org-kde-breeze, qml6-module-qtquick-controls, qml6-module-qtquick-dialogs, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window, kf6-breeze-icon-theme | breeze-icon-theme, hicolor-icon-theme"
-        RECOMMENDS="kwalletmanager | gnome-keyring, xdg-utils"
+        EXPLICIT_DEPENDS="ca-certificates, libxcb-cursor0, qt6-svg-plugins, qml6-module-org-kde-kirigami, qml6-module-org-kde-kirigamiaddons-components, qml6-module-org-kde-kirigamiaddons-formcard, qml6-module-org-kde-kirigamiaddons-settings, qml6-module-org-kde-kirigamiaddons-delegates, qml6-module-org-kde-desktop, qml6-module-org-kde-breeze, qml6-module-qtquick-controls, qml6-module-qtquick-dialogs, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window, kf6-breeze-icon-theme | breeze-icon-theme, hicolor-icon-theme"
+        RECOMMENDS="kde-style-breeze, kwalletmanager | gnome-keyring, xdg-utils"
         DESCRIPTION="Native KDE Plasma 6 developer notification hub (Qt 6 + Kirigami 6)
      ForgeCue brings pull request reviews, CI failures, issue mentions, Sentry
      alerts, Gotify push messages, and Atom/RSS feeds together into a native
@@ -1079,6 +1079,23 @@ package-appimage-kde version input output arch="x64" dry_run="0" keep_appdir="0"
           mkdir -p "$APPDIR/usr/lib/qt6/plugins/$(dirname "$pdir")"
           cp -a "$QT6_PLUGINS_DIR/$pdir" "$APPDIR/usr/lib/qt6/plugins/$pdir"
         fi
+      done
+    fi
+
+    # Guard against iconless KDE AppImages caused by missing qt6-svg-plugins in the build host
+    test -f "$APPDIR/usr/lib/qt6/plugins/imageformats/libqsvg.so" || {
+      echo "error: missing Qt6 SVG imageformat plugin (libqsvg.so); install qt6-svg-plugins" >&2
+      exit 1
+    }
+    test -f "$APPDIR/usr/lib/qt6/plugins/iconengines/libqsvgicon.so" || {
+      echo "error: missing Qt6 SVG iconengine plugin (libqsvgicon.so); install qt6-svg-plugins" >&2
+      exit 1
+    }
+
+    if [[ -d /usr/share/color-schemes ]]; then
+      mkdir -p "$APPDIR/usr/share/color-schemes"
+      for scheme in BreezeLight.colors BreezeDark.colors; do
+        [[ -f "/usr/share/color-schemes/$scheme" ]] && cp -a "/usr/share/color-schemes/$scheme" "$APPDIR/usr/share/color-schemes/"
       done
     fi
 
