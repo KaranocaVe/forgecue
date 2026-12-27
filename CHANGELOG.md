@@ -4,6 +4,23 @@ All notable changes to **ForgeCue** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While in `0.x`, breaking changes to the Rust SDK or FFI/C ABI contracts are documented explicitly before `1.0.0`.
 
+## [0.6.3](https://github.com/KaranocaVe/forgecue/compare/v0.6.2...v0.6.3) (2026-12-27)
+
+
+### Bug Fixes
+
+* **gnome:** fix narrow preferences overflow, sync widget churn, l10n precedence, and device flow UX ([370d764](https://github.com/KaranocaVe/forgecue/commit/370d764c781f447f96f9ed3bf89dd5ecaa78d1cd))
+* **kde:** eliminate QQuickMenu crash, fix live theme switch, Kirigami i18n, and narrow layout ([361790e](https://github.com/KaranocaVe/forgecue/commit/361790e200ef36cee02655e2358be96a1458f71b))
+* **macos:** fix macOS 27 Liquid Glass chrome, layout, contrast, and NSTableView reentrancy ([10f5ee4](https://github.com/KaranocaVe/forgecue/commit/10f5ee47d8d53a6714416b4ac155cd8af1eb361f))
+* **macos:** fix Settings Accounts toolbar bleed, unfocused contrast, and sheet/config edge cases ([f35f0b2](https://github.com/KaranocaVe/forgecue/commit/f35f0b2608e910cda9cdc229dc974aea988f2fcf))
+* **packaging:** bundle Qt SVG plugins and Breeze palettes in KDE deb and AppImage ([a6d6fc6](https://github.com/KaranocaVe/forgecue/commit/a6d6fc60ec1d72203fd6abf3f5d5e974438c4ca8))
+* **windows:** fix Mica card restore, dark scrim, tray clipping, HiDPI titlebar, and Dark Dimmed theme ([eb0e235](https://github.com/KaranocaVe/forgecue/commit/eb0e235676972a838ea26bd9db8327619754a47c))
+
+
+### Documentation
+
+* **readme:** add native desktop notification banner showcase scenes ([f31131d](https://github.com/KaranocaVe/forgecue/commit/f31131d759ab0ea7c30f848348ccfd21208fb6ea))
+
 ## [0.6.2](https://github.com/KaranocaVe/forgecue/compare/v0.6.1...v0.6.2) (2026-12-27)
 
 
