@@ -463,4 +463,14 @@
   <data name="Toast_UpdateReadyTitle" xml:space="preserve"><value>ForgeCue v{0} 已下载就绪</value></data>
   <data name="Toast_UpdateReadyBody" xml:space="preserve"><value>打开设置并重启 ForgeCue 以完成更新。</value></data>
   <data name="Settings_About_VersionFormat" xml:space="preserve"><value>版本 {0}</value></data>
+  <data name="Provider_Feed" xml:space="preserve"><value>订阅源</value></data>
+  <data name="Action_Browse" xml:space="preserve"><value>浏览…</value></data>
+  <data name="Detail_Field_Priority" xml:space="preserve"><value>优先级</value></data>
+  <data name="Detail_Field_Level" xml:space="preserve"><value>级别</value></data>
+  <data name="Detail_Field_Events" xml:space="preserve"><value>事件数</value></data>
+  <data name="Detail_Field_Users" xml:space="preserve"><value>影响用户</value></data>
+  <data name="Detail_Field_Channel" xml:space="preserve"><value>频道</value></data>
+  <data name="Detail_Field_Category" xml:space="preserve"><value>分类</value></data>
+  <data name="Detail_Field_Message" xml:space="preserve"><value>消息</value></data>
+  <data name="Detail_Field_Culprit" xml:space="preserve"><value>来源位置</value></data>
 </root>

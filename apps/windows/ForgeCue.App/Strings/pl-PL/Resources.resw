@@ -463,4 +463,14 @@
   <data name="Toast_UpdateReadyTitle" xml:space="preserve"><value>Wersja ForgeCue v{0} jest gotowa do instalacji</value></data>
   <data name="Toast_UpdateReadyBody" xml:space="preserve"><value>Otwórz Ustawienia i uruchom ponownie ForgeCue, aby zakończyć aktualizację.</value></data>
   <data name="Settings_About_VersionFormat" xml:space="preserve"><value>Wersja {0}</value></data>
+  <data name="Provider_Feed" xml:space="preserve"><value>Kanał</value></data>
+  <data name="Action_Browse" xml:space="preserve"><value>Przeglądaj…</value></data>
+  <data name="Detail_Field_Priority" xml:space="preserve"><value>Priorytet</value></data>
+  <data name="Detail_Field_Level" xml:space="preserve"><value>Poziom</value></data>
+  <data name="Detail_Field_Events" xml:space="preserve"><value>Zdarzenia</value></data>
+  <data name="Detail_Field_Users" xml:space="preserve"><value>Użytkownicy</value></data>
+  <data name="Detail_Field_Channel" xml:space="preserve"><value>Kanał</value></data>
+  <data name="Detail_Field_Category" xml:space="preserve"><value>Kategoria</value></data>
+  <data name="Detail_Field_Message" xml:space="preserve"><value>Wiadomość</value></data>
+  <data name="Detail_Field_Culprit" xml:space="preserve"><value>Źródło</value></data>
 </root>

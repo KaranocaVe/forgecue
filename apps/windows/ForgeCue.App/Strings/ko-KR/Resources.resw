@@ -463,4 +463,14 @@
   <data name="Toast_UpdateReadyTitle" xml:space="preserve"><value>ForgeCue v{0} 설치 준비 완료</value></data>
   <data name="Toast_UpdateReadyBody" xml:space="preserve"><value>설정을 열고 ForgeCue를 재시작하여 업데이트를 완료하세요.</value></data>
   <data name="Settings_About_VersionFormat" xml:space="preserve"><value>버전 {0}</value></data>
+  <data name="Provider_Feed" xml:space="preserve"><value>피드</value></data>
+  <data name="Action_Browse" xml:space="preserve"><value>찾아보기…</value></data>
+  <data name="Detail_Field_Priority" xml:space="preserve"><value>우선순위</value></data>
+  <data name="Detail_Field_Level" xml:space="preserve"><value>수준</value></data>
+  <data name="Detail_Field_Events" xml:space="preserve"><value>이벤트</value></data>
+  <data name="Detail_Field_Users" xml:space="preserve"><value>사용자</value></data>
+  <data name="Detail_Field_Channel" xml:space="preserve"><value>채널</value></data>
+  <data name="Detail_Field_Category" xml:space="preserve"><value>카테고리</value></data>
+  <data name="Detail_Field_Message" xml:space="preserve"><value>메시지</value></data>
+  <data name="Detail_Field_Culprit" xml:space="preserve"><value>발생 위치</value></data>
 </root>

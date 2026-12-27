@@ -11,6 +11,13 @@
         <CollectionViewSource
             x:Name="GroupedNotificationsSource"
             IsSourceGrouped="True" />
+        <!-- Style-based ThemeResource surface so toggling Dark Dimmed never destroys card fill/stroke -->
+        <Style x:Key="InboxSheetBorderStyle" TargetType="Border">
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        </Style>
     </Page.Resources>
 
     <!-- Outlook Dual-Sheet Workspace Canvas (zero redundant 48px full-width top bar!) -->
@@ -50,10 +57,7 @@
             <Border
                 x:Name="MasterPane"
                 Grid.Column="0"
-                CornerRadius="8"
-                BorderThickness="1"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                Style="{StaticResource InboxSheetBorderStyle}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="42" />
@@ -522,7 +526,8 @@
                                                             IsEnabled="{x:Bind Unread}"
                                                             Tag="{x:Bind}"
                                                             Click="RowQuickMarkRead_Click"
-                                                            ToolTipService.ToolTip="{x:Bind MarkReadLabel}">
+                                                            ToolTipService.ToolTip="{x:Bind MarkReadLabel}"
+                                                            AutomationProperties.Name="{x:Bind MarkReadLabel}">
                                                             <FontIcon Glyph="&#xE8C3;" FontSize="12" />
                                                         </Button>
                                                         <Button
@@ -535,7 +540,8 @@
                                                             Visibility="{x:Bind DoneVisibility}"
                                                             Tag="{x:Bind}"
                                                             Click="RowQuickMarkDone_Click"
-                                                            ToolTipService.ToolTip="{x:Bind DoneActionLabel}">
+                                                            ToolTipService.ToolTip="{x:Bind DoneActionLabel}"
+                                                            AutomationProperties.Name="{x:Bind DoneActionLabel}">
                                                             <Grid>
                                                                 <Viewbox Width="13" Height="13" Visibility="{x:Bind UseDonePathIconVisibility}">
                                                                     <PathIcon Data="{x:Bind DonePathGeometry}" Width="16" Height="16" />
@@ -555,7 +561,8 @@
                                                             BorderThickness="0"
                                                             Tag="{x:Bind}"
                                                             Click="RowQuickOpen_Click"
-                                                            ToolTipService.ToolTip="{x:Bind OpenInBrowserLabel}">
+                                                            ToolTipService.ToolTip="{x:Bind OpenInBrowserLabel}"
+                                                            AutomationProperties.Name="{x:Bind OpenInBrowserLabel}">
                                                             <FontIcon Glyph="&#xE8A7;" FontSize="12" />
                                                         </Button>
                                                     </StackPanel>
@@ -619,10 +626,7 @@
             <Border
                 x:Name="DetailPane"
                 Grid.Column="2"
-                CornerRadius="8"
-                BorderThickness="1"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                Style="{StaticResource InboxSheetBorderStyle}">
                 <Grid>
                     <!-- Placeholder when nothing selected -->
                     <StackPanel
@@ -1039,15 +1043,25 @@
 
                             <!-- 7. Calm Reviewers Section (Icon + Semantic Text Verdicts — ZERO Rainbow Pills!) -->
                             <StackPanel x:Name="DetailReviewersSection" Visibility="Collapsed" Spacing="4" Margin="0,0,0,9">
-                                <Grid Margin="0,0,0,2">
+                                <Grid ColumnSpacing="12" Margin="0,0,0,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
                                     <TextBlock
                                         x:Name="DetailReviewersHeading"
+                                        Grid.Column="0"
                                         Text="Reviewers"
                                         Style="{StaticResource BodyStrongTextBlockStyle}"
+                                        TextWrapping="NoWrap"
+                                        MaxLines="1"
+                                        TextTrimming="CharacterEllipsis"
                                         VerticalAlignment="Center" />
 
                                     <StackPanel
                                         x:Name="DetailReviewDecisionPanel"
+                                        Grid.Column="1"
                                         Orientation="Horizontal"
                                         Spacing="5"
                                         HorizontalAlignment="Right"
@@ -1152,19 +1166,28 @@
                                                         Style="{StaticResource CaptionTextBlockStyle}"
                                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                         TextWrapping="Wrap"
-                                                        VerticalAlignment="Center" />
-                                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                        Margin="0,2,0,0"
+                                                        VerticalAlignment="Top" />
+                                                    <Grid Grid.Column="1" VerticalAlignment="Top">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
                                                         <Ellipse
+                                                            Grid.Column="0"
                                                             Width="7"
                                                             Height="7"
+                                                            Margin="0,6,6,0"
                                                             Fill="{x:Bind DotBrush}"
                                                             Visibility="{x:Bind HasDotVisibility}"
-                                                            VerticalAlignment="Center" />
+                                                            VerticalAlignment="Top" />
                                                         <TextBlock
+                                                            Grid.Column="1"
                                                             Text="{x:Bind Value}"
                                                             Style="{StaticResource BodyTextBlockStyle}"
-                                                            TextWrapping="Wrap" />
-                                                    </StackPanel>
+                                                            TextWrapping="Wrap"
+                                                            VerticalAlignment="Center" />
+                                                    </Grid>
                                                 </Grid>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>

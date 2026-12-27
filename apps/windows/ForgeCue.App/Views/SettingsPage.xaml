@@ -444,12 +444,14 @@
                                 Maximum="60"
                                 SmallChange="1"
                                 SpinButtonPlacementMode="Compact"
-                                Width="188"
+                                Width="224"
                                 ValueChanged="FetchIntervalBox_ValueChanged" />
                         </controls:SettingsCard>
 
+                        <!-- Hidden on Windows: ShellExecute / open::that_detached does not support background tab open -->
                         <controls:SettingsCard
                             x:Name="OpenLinksSettingsCard"
+                            Visibility="Collapsed"
                             Header="Open links"
                             Description="Choose whether opening a notification brings the browser to the foreground.">
                             <controls:SettingsCard.HeaderIcon>
@@ -638,37 +640,16 @@
                             <ToggleSwitch x:Name="ShowToastsToggle" OnContent="On" OffContent="Off" Toggled="PlatformToggle_Toggled" />
                         </controls:SettingsCard>
 
-                        <controls:SettingsExpander
-                            x:Name="SoundExpander"
+                        <!-- Windows Toast XML supports mute vs system default sound only (no custom volume slider) -->
+                        <controls:SettingsCard
+                            x:Name="SoundSettingsCard"
                             Header="Notification sound"
-                            Description="Play a sound alert when new notifications arrive."
-                            IsExpanded="False">
-                            <controls:SettingsExpander.HeaderIcon>
+                            Description="Play a sound alert when new notifications arrive.">
+                            <controls:SettingsCard.HeaderIcon>
                                 <FontIcon Glyph="&#xE767;" />
-                            </controls:SettingsExpander.HeaderIcon>
+                            </controls:SettingsCard.HeaderIcon>
                             <ToggleSwitch x:Name="PlaySoundToggle" OnContent="On" OffContent="Off" Toggled="PlatformToggle_Toggled" />
-                            <controls:SettingsExpander.Items>
-                                <controls:SettingsCard x:Name="VolumeCard" Header="Sound volume">
-                                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                                        <Slider
-                                            x:Name="VolumeSlider"
-                                            Minimum="0"
-                                            Maximum="100"
-                                            Width="180"
-                                            IsEnabled="{x:Bind PlaySoundToggle.IsOn, Mode=OneWay}"
-                                            ValueChanged="VolumeSlider_ValueChanged" />
-                                        <TextBlock
-                                            x:Name="VolumeValueText"
-                                            Text="80%"
-                                            Width="36"
-                                            TextAlignment="Right"
-                                            Style="{StaticResource CaptionTextBlockStyle}"
-                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                            VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </controls:SettingsCard>
-                            </controls:SettingsExpander.Items>
-                        </controls:SettingsExpander>
+                        </controls:SettingsCard>
 
                         <controls:SettingsCard
                             x:Name="TestNotificationCard"
@@ -693,6 +674,16 @@
                             <ToggleSwitch x:Name="TrayCountToggle" OnContent="On" OffContent="Off" Toggled="PlatformToggle_Toggled" />
                         </controls:SettingsCard>
 
+                        <controls:SettingsCard
+                            x:Name="KeepOnBlurCard"
+                            Header="Keep tray flyout open on blur"
+                            Description="Prevent automatic flyout dismissal when clicking outside.">
+                            <controls:SettingsCard.HeaderIcon>
+                                <FontIcon Glyph="&#xE718;" />
+                            </controls:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="KeepOnBlurToggle" OnContent="On" OffContent="Off" Toggled="PlatformToggle_Toggled" />
+                        </controls:SettingsCard>
+
                         <controls:SettingsExpander
                             x:Name="HotKeyExpander"
                             Header="Global keyboard shortcut"
@@ -708,9 +699,6 @@
                                         <TextBox x:Name="HotKeyTextBox" Width="220" PlaceholderText="Ctrl+Shift+G" />
                                         <Button x:Name="ApplyHotKeyButton" Content="Apply" Click="ApplyHotKey_Click" />
                                     </StackPanel>
-                                </controls:SettingsCard>
-                                <controls:SettingsCard x:Name="KeepOnBlurCard" Header="Keep tray flyout open on blur" Description="Prevent automatic flyout dismissal when clicking outside.">
-                                    <ToggleSwitch x:Name="KeepOnBlurToggle" OnContent="On" OffContent="Off" Toggled="PlatformToggle_Toggled" />
                                 </controls:SettingsCard>
                             </controls:SettingsExpander.Items>
                         </controls:SettingsExpander>
@@ -779,15 +767,21 @@
 
                     <!-- ============ ACCOUNTS ============ -->
                     <StackPanel x:Name="AccountsSection" Visibility="Collapsed" Spacing="8">
-                        <Grid Margin="1,8,0,4">
-                            <StackPanel Spacing="2">
-                                <TextBlock x:Name="SecAccountsText" Text="Connected accounts &amp; sources" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <Grid ColumnSpacing="12" Margin="1,8,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock x:Name="SecAccountsText" Text="Connected accounts &amp; sources" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                                 <TextBlock
                                     x:Name="AccountsSummaryText"
                                     Style="{StaticResource CaptionTextBlockStyle}"
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    TextWrapping="Wrap" />
                             </StackPanel>
                             <Button
+                                Grid.Column="1"
                                 HorizontalAlignment="Right"
                                 VerticalAlignment="Center"
                                 Style="{StaticResource AccentButtonStyle}"
@@ -849,7 +843,8 @@
                                 <FontIcon Glyph="&#xE8B5;" />
                             </controls:SettingsCard.HeaderIcon>
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <TextBox x:Name="GitifyImportPathBox" Width="260" PlaceholderText="C:\path\to\gitify-config.json" />
+                                <TextBox x:Name="GitifyImportPathBox" Width="200" PlaceholderText="C:\path\to\gitify-config.json" />
+                                <Button x:Name="BrowseGitifyButton" Content="Browse…" Click="BrowseGitify_Click" />
                                 <Button x:Name="ImportGitifyButton" Content="Import" Click="ImportGitify_Click" />
                             </StackPanel>
                         </controls:SettingsCard>

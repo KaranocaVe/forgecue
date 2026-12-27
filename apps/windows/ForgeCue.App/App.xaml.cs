@@ -147,8 +147,9 @@ public partial class App : Application
         nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_mainWindow);
 
         _trayIconService = new TrayIconService(hwnd, loc, enableTrayIcon: true);
+        _trayIconService.ApplyTheme(_mainWindow.CurrentRequestedTheme);
         _trayFlyout = new TrayFlyoutWindow(_controller, _trayIconService);
-        _trayFlyout.ApplyTheme(_mainWindow.CurrentRequestedTheme);
+        _trayFlyout.ApplyTheme(_mainWindow.CurrentRequestedTheme, _mainWindow.IsDarkDimmed);
 
         _mainWindow.EffectiveThemeChanged += OnMainWindowEffectiveThemeChanged;
 
@@ -367,11 +368,12 @@ public partial class App : Application
         }
     }
 
-    private void OnMainWindowEffectiveThemeChanged(ElementTheme requestedTheme)
+    private void OnMainWindowEffectiveThemeChanged(ElementTheme requestedTheme, bool isDarkDimmed)
     {
         if (!_exiting)
         {
-            _trayFlyout?.ApplyTheme(requestedTheme);
+            _trayFlyout?.ApplyTheme(requestedTheme, isDarkDimmed);
+            _trayIconService?.ApplyTheme(requestedTheme);
         }
     }
 
@@ -438,7 +440,8 @@ public partial class App : Application
 
         if (_mainWindow is not null)
         {
-            _trayFlyout?.ApplyTheme(_mainWindow.CurrentRequestedTheme);
+            _trayFlyout?.ApplyTheme(_mainWindow.CurrentRequestedTheme, _mainWindow.IsDarkDimmed);
+            _trayIconService?.ApplyTheme(_mainWindow.CurrentRequestedTheme);
         }
 
         UpdateTrayBadge();

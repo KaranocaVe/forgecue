@@ -7,6 +7,7 @@ using Microsoft.UI;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -32,22 +33,12 @@ public sealed partial class MainWindow : Window
     private bool _isClosed;
     private DateTimeOffset _lastFocusNotifyUtc = DateTimeOffset.MinValue;
 
-    private static readonly (string Key, Color Color)[] DarkDimmedSurfaceOverrides =
-    [
-        ("CardBackgroundFillColorDefaultBrush", Color.FromArgb(255, 0x2D, 0x33, 0x3B)),
-        ("CardBackgroundFillColorSecondaryBrush", Color.FromArgb(255, 0x26, 0x2C, 0x34)),
-        ("CardStrokeColorDefaultBrush", Color.FromArgb(255, 0x44, 0x4C, 0x56)),
-        ("LayerFillColorDefaultBrush", Color.FromArgb(0xD8, 0x22, 0x27, 0x2E)),
-        ("DividerStrokeColorDefaultBrush", Color.FromArgb(255, 0x37, 0x3E, 0x47)),
-        ("SolidBackgroundFillColorSecondaryBrush", Color.FromArgb(255, 0x2D, 0x33, 0x3B)),
-    ];
-
     public UIElement CaptureRoot => ShellRootGrid;
     public ElementTheme CurrentEffectiveTheme => ShellRootGrid.ActualTheme;
     public ElementTheme CurrentRequestedTheme => ShellRootGrid.RequestedTheme;
     public bool IsDarkDimmed => _isDarkDimmed;
 
-    public event Action<ElementTheme>? EffectiveThemeChanged;
+    public event Action<ElementTheme, bool>? EffectiveThemeChanged;
     public event Func<bool, int, bool>? TestNotificationRequested;
 
     public MainWindow(AppStateController controller, bool isDemoMode = false, UpdateService? updateService = null)
@@ -71,7 +62,7 @@ public sealed partial class MainWindow : Window
             AppWindow.SetIcon(icoPath);
         }
 
-        ResizeToDips(1280, 820);
+        InitializeWindowPlacement(1240, 760);
 
         _controller.StateChanged += RefreshShellState;
         _controller.SyncProgressUpdated += OnSyncProgressUpdated;
@@ -89,6 +80,30 @@ public sealed partial class MainWindow : Window
         RefreshShellState();
     }
 
+    private void InitializeWindowPlacement(int preferredWidthDips, int preferredHeightDips)
+    {
+        nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        uint dpi = PInvoke.GetDpiForWindow(new HWND(hwnd));
+        double scale = dpi > 0 ? dpi / 96.0 : 1.0;
+
+        DisplayArea display = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);
+        RectInt32 workArea = display.WorkArea;
+
+        int marginPx = Math.Min(
+            Math.Max(24, (int)Math.Round(24 * scale)),
+            Math.Max(0, Math.Min(workArea.Width, workArea.Height) / 8));
+
+        int maxWidthPx = Math.Max(480, workArea.Width - 2 * marginPx);
+        int maxHeightPx = Math.Max(360, workArea.Height - 2 * marginPx);
+        int widthPx = Math.Min((int)Math.Round(preferredWidthDips * scale), maxWidthPx);
+        int heightPx = Math.Min((int)Math.Round(preferredHeightDips * scale), maxHeightPx);
+
+        int x = workArea.X + Math.Max(0, (workArea.Width - widthPx) / 2);
+        int y = workArea.Y + Math.Max(0, (workArea.Height - heightPx) / 2);
+
+        AppWindow.MoveAndResize(new RectInt32(x, y, widthPx, heightPx));
+    }
+
     public void ResizeToDips(int widthDips, int heightDips)
     {
         nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
@@ -97,6 +112,93 @@ public sealed partial class MainWindow : Window
         AppWindow.Resize(new SizeInt32(
             (int)Math.Round(widthDips * scale),
             (int)Math.Round(heightDips * scale)));
+    }
+
+    private void AppTitleBar_Loaded(object sender, RoutedEventArgs e)
+    {
+        FixTitleBarRightInsetPadding();
+        DispatcherQueue?.TryEnqueue(FixTitleBarRightInsetPadding);
+    }
+
+    /// <summary>
+    /// Guards against HiDPI double-scaling on <c>TitleBar</c>'s <c>RightPaddingColumn</c>
+    /// (where <c>AppWindow.TitleBar.RightInset</c> physical pixels can be applied without dividing
+    /// by <c>RasterizationScale</c>), reclaiming wasted drag space on narrow 680px windows.
+    /// </summary>
+    private void FixTitleBarRightInsetPadding()
+    {
+        if (_isClosed) return;
+        try
+        {
+            double scale = ShellRootGrid.XamlRoot?.RasterizationScale ?? 0;
+            if (scale <= 0)
+            {
+                nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+                uint dpi = PInvoke.GetDpiForWindow(new HWND(hwnd));
+                scale = dpi > 0 ? dpi / 96.0 : 1.0;
+            }
+
+            int rightInsetPx = AppWindow.TitleBar.RightInset;
+            if (rightInsetPx <= 0 || scale <= 1.05) return;
+
+            double expectedDips = rightInsetPx / scale;
+            Grid? layoutRoot = FindNamedChild<Grid>(AppTitleBar, "PART_LayoutRoot");
+            if (layoutRoot is not null && layoutRoot.ColumnDefinitions.Count >= 12)
+            {
+                ColumnDefinition rightPadCol = layoutRoot.ColumnDefinitions[11];
+                if (rightPadCol.Width.IsAbsolute && rightPadCol.Width.Value > expectedDips + 8.0)
+                {
+                    rightPadCol.Width = new GridLength(expectedDips);
+                }
+            }
+        }
+        catch
+        {
+            // Ignore if TitleBar template is not yet realized.
+        }
+    }
+
+    private static T? FindNamedChild<T>(DependencyObject root, string name) where T : FrameworkElement
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, i);
+            if (child is T typed && string.Equals(typed.Name, name, StringComparison.Ordinal))
+            {
+                return typed;
+            }
+            T? nested = FindNamedChild<T>(child, name);
+            if (nested is not null)
+            {
+                return nested;
+            }
+        }
+        return null;
+    }
+
+    private void ShellRootGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        FixTitleBarRightInsetPadding();
+        DispatcherQueue?.TryEnqueue(FixTitleBarRightInsetPadding);
+
+        double w = e.NewSize.Width;
+        if (w <= 0) return;
+
+        if (w < 800)
+        {
+            // TitleBar enters Compact mode (ContentPresenter HorizontalAlignment=Left, Margin=0,0,16,0)
+            // below ~800px; size TitleSearchBox cleanly within the net Col 8 budget so its query icon never clips.
+            TitleSearchBox.MinWidth = 160;
+            TitleSearchBox.MaxWidth = 360;
+            TitleSearchBox.Width = Math.Clamp(w - 425, 160, 260);
+        }
+        else
+        {
+            TitleSearchBox.Width = double.NaN;
+            TitleSearchBox.MinWidth = 180;
+            TitleSearchBox.MaxWidth = 440;
+        }
     }
 
     public void ApplyTheme(ElementTheme theme, bool isDarkDimmed = false)
@@ -114,14 +216,23 @@ public sealed partial class MainWindow : Window
         }
 
         ApplyDarkDimmedResourceOverrides(_isDarkDimmed);
+        _settingsPage?.ApplyDarkDimmedSurface(_isDarkDimmed);
 
-        // Force WinUI {ThemeResource} re-evaluation when toggling between DARK and DARK_DIMMED.
+        // Force WinUI {ThemeResource} re-evaluation when toggling between DARK / SYSTEM(Dark) and DARK_DIMMED.
         _suppressThemeRefresh = true;
         try
         {
-            if (dimmedChanged && theme == ElementTheme.Dark && ShellRootGrid.RequestedTheme == ElementTheme.Dark)
+            bool effectiveStaysDark =
+                (theme == ElementTheme.Dark || (theme == ElementTheme.Default && ShellRootGrid.ActualTheme == ElementTheme.Dark)) &&
+                ShellRootGrid.ActualTheme == ElementTheme.Dark;
+
+            if (dimmedChanged && effectiveStaysDark)
             {
                 ShellRootGrid.RequestedTheme = ElementTheme.Light;
+                if (ContentFrame.Content is FrameworkElement currentPage)
+                {
+                    currentPage.RequestedTheme = ElementTheme.Light;
+                }
             }
 
             ShellRootGrid.RequestedTheme = theme;
@@ -142,21 +253,22 @@ public sealed partial class MainWindow : Window
 
         bool isDark = theme == ElementTheme.Dark ||
             (theme == ElementTheme.Default && ShellRootGrid.ActualTheme == ElementTheme.Dark);
-        _controller.SetEffectiveDarkTheme(isDark);
+        _controller.SetEffectiveDarkTheme(isDark, _isDarkDimmed);
 
         ShellRootGrid.UpdateLayout();
         UpdateTitleBarCaptionColors(theme);
         UpdateSyncStatusIndicator(_controller.Snapshot, _controller.SyncProgress);
         ApplySettingsNavItemLocalization();
         RefreshActivePage();
+        EffectiveThemeChanged?.Invoke(theme, _isDarkDimmed);
     }
 
     private void ApplyDarkDimmedResourceOverrides(bool enabled)
     {
-        if (enabled)
+        if (enabled && !FluentIconHelper.IsHighContrast())
         {
             ShellRootGrid.Background = new SolidColorBrush(Color.FromArgb(0x66, 0x22, 0x27, 0x2E));
-            foreach ((string key, Color color) in DarkDimmedSurfaceOverrides)
+            foreach ((string key, Color color) in FluentIconHelper.DarkDimmedSurfaceResources)
             {
                 ShellRootGrid.Resources[key] = new SolidColorBrush(color);
             }
@@ -164,7 +276,7 @@ public sealed partial class MainWindow : Window
         else
         {
             ShellRootGrid.Background = new SolidColorBrush(Colors.Transparent);
-            foreach ((string key, _) in DarkDimmedSurfaceOverrides)
+            foreach ((string key, _) in FluentIconHelper.DarkDimmedSurfaceResources)
             {
                 ShellRootGrid.Resources.Remove(key);
             }
@@ -188,11 +300,11 @@ public sealed partial class MainWindow : Window
         if (_isClosed || _suppressThemeRefresh) return;
 
         bool isDark = sender.ActualTheme == ElementTheme.Dark;
-        _controller.SetEffectiveDarkTheme(isDark);
+        _controller.SetEffectiveDarkTheme(isDark, _isDarkDimmed);
         UpdateTitleBarCaptionColors(sender.RequestedTheme);
         UpdateSyncStatusIndicator(_controller.Snapshot, _controller.SyncProgress);
         RefreshActivePage();
-        EffectiveThemeChanged?.Invoke(sender.RequestedTheme);
+        EffectiveThemeChanged?.Invoke(sender.RequestedTheme, _isDarkDimmed);
     }
 
     private void RefreshActivePage()
@@ -214,10 +326,24 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        AppWindowTitleBar tb = AppWindow.TitleBar;
+
+        // Preserve system High Contrast caption colors when High Contrast mode is active.
+        if (FluentIconHelper.IsHighContrast())
+        {
+            tb.ButtonBackgroundColor = null;
+            tb.ButtonInactiveBackgroundColor = null;
+            tb.ButtonForegroundColor = null;
+            tb.ButtonInactiveForegroundColor = null;
+            tb.ButtonHoverBackgroundColor = null;
+            tb.ButtonHoverForegroundColor = null;
+            tb.ButtonPressedBackgroundColor = null;
+            return;
+        }
+
         bool isDark = requested == ElementTheme.Dark ||
             (requested == ElementTheme.Default && ShellRootGrid.ActualTheme == ElementTheme.Dark);
 
-        AppWindowTitleBar tb = AppWindow.TitleBar;
         tb.ButtonBackgroundColor = Colors.Transparent;
         tb.ButtonInactiveBackgroundColor = Colors.Transparent;
         tb.ButtonForegroundColor = isDark
@@ -340,7 +466,9 @@ public sealed partial class MainWindow : Window
             _settingsPage = ContentFrame.Content as SettingsPage;
             if (_settingsPage is not null)
             {
+                _settingsPage.ApplyDarkDimmedSurface(_isDarkDimmed);
                 _settingsPage.RequestedTheme = ShellRootGrid.RequestedTheme;
+                _settingsPage.BindOwnerWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
                 _settingsPage.BindUpdateService(_updateService);
                 _settingsPage.AddAccountRequested -= OnPageAddAccountRequested;
                 _settingsPage.AddAccountRequested += OnPageAddAccountRequested;
@@ -350,7 +478,9 @@ public sealed partial class MainWindow : Window
         }
         else if (_settingsPage is not null)
         {
+            _settingsPage.ApplyDarkDimmedSurface(_isDarkDimmed);
             _settingsPage.RequestedTheme = ShellRootGrid.RequestedTheme;
+            _settingsPage.BindOwnerWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
             _settingsPage.BindUpdateService(_updateService);
             _settingsPage.RefreshLocalizedView();
         }
@@ -395,11 +525,10 @@ public sealed partial class MainWindow : Window
 
     public AddAccountDialog CreateAddAccountDialog()
     {
-        return new AddAccountDialog(_controller)
-        {
-            XamlRoot = ShellRootGrid.XamlRoot,
-            RequestedTheme = ShellRootGrid.RequestedTheme,
-        };
+        var dialog = new AddAccountDialog(_controller);
+        _controller.PrepareDialog(dialog, ShellRootGrid.XamlRoot, ShellRootGrid.RequestedTheme);
+        dialog.UpdateResponsiveLayout();
+        return dialog;
     }
 
     public async Task OpenAddAccountDialogAsync()
@@ -430,45 +559,70 @@ public sealed partial class MainWindow : Window
         CabiStateSnapshot snap = _controller.Snapshot;
         LocalizationService loc = _controller.Loc;
 
-        // Localized labels & tooltips
-        NavAllLabel.Text = loc.Get("Nav_All");
-        ToolTipService.SetToolTip(NavAllItem, loc.Get("Nav_All"));
+        // Localized labels, tooltips, and explicit UIA AutomationProperties.Name
+        string navAll = loc.Get("Nav_All");
+        NavAllLabel.Text = navAll;
+        ToolTipService.SetToolTip(NavAllItem, navAll);
+        AutomationProperties.SetName(NavAllItem, navAll);
 
-        NavUnreadItem.Content = loc.Get("Nav_Unread");
-        ToolTipService.SetToolTip(NavUnreadItem, loc.Get("Nav_Unread"));
+        string navUnread = loc.Get("Nav_Unread");
+        NavUnreadItem.Content = navUnread;
+        ToolTipService.SetToolTip(NavUnreadItem, navUnread);
+        AutomationProperties.SetName(NavUnreadItem, navUnread);
 
-        NavReviewsLabel.Text = loc.Get("Nav_Reviews");
-        ToolTipService.SetToolTip(NavReviewsItem, loc.Get("Nav_Reviews"));
+        string navReviews = loc.Get("Nav_Reviews");
+        NavReviewsLabel.Text = navReviews;
+        ToolTipService.SetToolTip(NavReviewsItem, navReviews);
+        AutomationProperties.SetName(NavReviewsItem, navReviews);
 
-        NavMentionsLabel.Text = loc.Get("Nav_Mentions");
-        ToolTipService.SetToolTip(NavMentionsItem, loc.Get("Nav_Mentions"));
+        string navMentions = loc.Get("Nav_Mentions");
+        NavMentionsLabel.Text = navMentions;
+        ToolTipService.SetToolTip(NavMentionsItem, navMentions);
+        AutomationProperties.SetName(NavMentionsItem, navMentions);
 
-        NavAlertsItem.Content = loc.Get("Nav_Alerts");
-        ToolTipService.SetToolTip(NavAlertsItem, loc.Get("Nav_Alerts"));
+        string navAlerts = loc.Get("Nav_Alerts");
+        NavAlertsItem.Content = navAlerts;
+        ToolTipService.SetToolTip(NavAlertsItem, navAlerts);
+        AutomationProperties.SetName(NavAlertsItem, navAlerts);
 
-        NavTasksLabel.Text = loc.Get("Nav_Tasks");
-        ToolTipService.SetToolTip(NavTasksItem, loc.Get("Nav_Tasks"));
+        string navTasks = loc.Get("Nav_Tasks");
+        NavTasksLabel.Text = navTasks;
+        ToolTipService.SetToolTip(NavTasksItem, navTasks);
+        AutomationProperties.SetName(NavTasksItem, navTasks);
 
-        NavFeedsLabel.Text = loc.Get("Nav_Feeds");
-        ToolTipService.SetToolTip(NavFeedsItem, loc.Get("Nav_Feeds"));
+        string navFeeds = loc.Get("Nav_Feeds");
+        NavFeedsLabel.Text = navFeeds;
+        ToolTipService.SetToolTip(NavFeedsItem, navFeeds);
+        AutomationProperties.SetName(NavFeedsItem, navFeeds);
 
-        AccountsGroupItem.Content = loc.Get("Nav_AccountsHeader");
-        ToolTipService.SetToolTip(AccountsGroupItem, loc.Get("Nav_AccountsHeader"));
+        string navAccounts = loc.Get("Nav_AccountsHeader");
+        AccountsGroupItem.Content = navAccounts;
+        ToolTipService.SetToolTip(AccountsGroupItem, navAccounts);
+        AutomationProperties.SetName(AccountsGroupItem, navAccounts);
 
-        SourcesGroupItem.Content = loc.Get("Nav_SourcesHeader");
-        ToolTipService.SetToolTip(SourcesGroupItem, loc.Get("Nav_SourcesHeader"));
+        string navSources = loc.Get("Nav_SourcesHeader");
+        SourcesGroupItem.Content = navSources;
+        ToolTipService.SetToolTip(SourcesGroupItem, navSources);
+        AutomationProperties.SetName(SourcesGroupItem, navSources);
 
-        AddAccountNavItem.Content = loc.Get("Nav_AddAccount");
-        ToolTipService.SetToolTip(AddAccountNavItem, loc.Get("Nav_AddAccount"));
+        string navAddAccount = loc.Get("Nav_AddAccount");
+        AddAccountNavItem.Content = navAddAccount;
+        ToolTipService.SetToolTip(AddAccountNavItem, navAddAccount);
+        AutomationProperties.SetName(AddAccountNavItem, navAddAccount);
 
         ApplySettingsNavItemLocalization();
 
-        TitleSearchBox.PlaceholderText = loc.Get("SearchPlaceholder");
-        ToolTipService.SetToolTip(TitleRefreshButton, loc.Get("Action_RefreshTooltip"));
+        string searchPlaceholder = loc.Get("SearchPlaceholder");
+        TitleSearchBox.PlaceholderText = searchPlaceholder;
+        AutomationProperties.SetName(TitleSearchBox, searchPlaceholder);
+
+        string refreshTooltip = loc.Get("Action_RefreshTooltip");
+        ToolTipService.SetToolTip(TitleRefreshButton, refreshTooltip);
+        AutomationProperties.SetName(TitleRefreshButton, refreshTooltip);
 
         // Restrained count policy: quiet right-aligned numbers on secondary views,
         // InfoBadge strictly reserved for Unread (Attention) & Alerts (Critical)
-        SetQuietCount(NavAllCount, snap.TotalCount);
+        SetQuietCount(NavAllCount, _controller.GetCategoryCount("all"));
         SetInfoBadge(BadgeUnread, snap.UnreadCount);
         SetQuietCount(NavReviewsCount, _controller.GetCategoryCount("reviews"));
         SetQuietCount(NavMentionsCount, _controller.GetCategoryCount("mentions"));
@@ -563,7 +717,7 @@ public sealed partial class MainWindow : Window
 
             foreach (CabiAccount acct in snap.Accounts)
             {
-                string providerName = NotificationItemViewModel.FormatProviderName(acct.Forge);
+                string providerName = NotificationItemViewModel.FormatProviderName(acct.Forge, _controller.Loc);
                 ulong unread = _controller.GetAccountUnreadCount(acct.Id);
                 bool hasErr = _controller.AccountHasError(acct.Id);
                 string cleanHost = FluentIconHelper.SanitizeHostnameForDisplay(acct.Hostname, acct.Forge);
@@ -581,6 +735,7 @@ public sealed partial class MainWindow : Window
                 {
                     item.InfoBadge = new InfoBadge
                     {
+                        Margin = new Thickness(0, 0, 8, 0),
                         Style = (Style)Application.Current.Resources["CriticalIconInfoBadgeStyle"],
                         IconSource = new FontIconSource { Glyph = FluentIconHelper.GlyphStatusExclamation },
                     };
@@ -588,6 +743,7 @@ public sealed partial class MainWindow : Window
 
                 string tooltipHandle = NotificationItemViewModel.FormatAccountHandle(acct);
                 ToolTipService.SetToolTip(item, $"{providerName} · {tooltipHandle} ({cleanHost})");
+                AutomationProperties.SetName(item, compactLabel);
                 AccountsGroupItem.MenuItems.Add(item);
             }
 
@@ -617,6 +773,7 @@ public sealed partial class MainWindow : Window
                 };
 
                 ToolTipService.SetToolTip(item, FluentIconHelper.SanitizeContainerDisplayName(container.FullName));
+                AutomationProperties.SetName(item, cleanName);
                 SourcesGroupItem.MenuItems.Add(item);
             }
 
@@ -783,6 +940,7 @@ public sealed partial class MainWindow : Window
             string label = _controller.Loc.Get("Nav_Settings");
             settingsNavItem.Content = label;
             ToolTipService.SetToolTip(settingsNavItem, label);
+            AutomationProperties.SetName(settingsNavItem, label);
         }
     }
 

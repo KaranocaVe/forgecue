@@ -2,6 +2,7 @@ using ForgeCue.App.Services;
 using ForgeCue.App.ViewModels;
 using ForgeCue.Core;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Windows.ApplicationModel.DataTransfer;
 
@@ -19,6 +20,8 @@ public sealed partial class AddAccountDialog : ContentDialog
     private string? _verificationUri;
     private bool _isOnStep2;
     private bool _populatingForm;
+    private int _providerColumns = 3;
+    private XamlRoot? _trackedXamlRoot;
 
     public CabiAccount? AddedAccount { get; private set; }
 
@@ -30,9 +33,62 @@ public sealed partial class AddAccountDialog : ContentDialog
             : controller.Client.ListProviders();
 
         InitializeComponent();
+        Loaded += AddAccountDialog_Loaded;
         ActualThemeChanged += AddAccountDialog_ActualThemeChanged;
         ApplyLocalization();
         ShowStep1();
+    }
+
+    private void AddAccountDialog_Loaded(object sender, RoutedEventArgs e)
+    {
+        AttachXamlRootWatcher();
+        UpdateResponsiveLayout();
+    }
+
+    private void AttachXamlRootWatcher()
+    {
+        if (ReferenceEquals(_trackedXamlRoot, XamlRoot))
+        {
+            return;
+        }
+
+        if (_trackedXamlRoot is not null)
+        {
+            _trackedXamlRoot.Changed -= XamlRoot_Changed;
+        }
+
+        _trackedXamlRoot = XamlRoot;
+        if (_trackedXamlRoot is not null)
+        {
+            _trackedXamlRoot.Changed += XamlRoot_Changed;
+        }
+    }
+
+    private void XamlRoot_Changed(XamlRoot sender, XamlRootChangedEventArgs args)
+    {
+        UpdateResponsiveLayout();
+    }
+
+    internal void UpdateResponsiveLayout()
+    {
+        double hostWidth = XamlRoot?.Size.Width ?? 0;
+        if (hostWidth <= 0)
+        {
+            hostWidth = 1240.0;
+        }
+
+        double targetContentWidth = Math.Clamp(hostWidth - 96.0, 372.0, 660.0);
+        DialogContentRoot.Width = targetContentWidth;
+
+        int desiredColumns = targetContentWidth < 600.0 ? 2 : 3;
+        if (desiredColumns != _providerColumns)
+        {
+            _providerColumns = desiredColumns;
+            if (!_isOnStep2)
+            {
+                BuildProviderGrid(ProviderSearchBox.Text);
+            }
+        }
     }
 
     private bool ResolveIsDarkTheme()
@@ -75,7 +131,8 @@ public sealed partial class AddAccountDialog : ContentDialog
         LocalizationService loc = _controller.Loc;
         Title = loc.Get("AddAccount_Title");
         CloseButtonText = loc.Get("Action_Cancel");
-        PrimaryButtonText = _isOnStep2 ? loc.Get("Action_Connect") : string.Empty;
+        bool hidePrimary = !_isOnStep2 || _activeAuthMode == "device_flow";
+        PrimaryButtonText = hidePrimary ? string.Empty : loc.Get("Action_Connect");
 
         AddAccountSubtitleText.Text = loc.Get("AddAccount_Subtitle");
         ProviderSearchBox.PlaceholderText = loc.Get("AddAccount_SearchPlaceholder");
@@ -109,6 +166,7 @@ public sealed partial class AddAccountDialog : ContentDialog
         PrimaryButtonText = string.Empty;
         IsPrimaryButtonEnabled = true;
         DefaultButton = ContentDialogButton.None;
+        UpdateResponsiveLayout();
         BuildProviderGrid(ProviderSearchBox.Text);
     }
 
@@ -157,14 +215,15 @@ public sealed partial class AddAccountDialog : ContentDialog
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             });
 
-            // 3-column balanced Fluent tile grid
+            // Adaptive 2-column (narrow) or 3-column (wide) balanced Fluent tile grid
+            int columns = Math.Max(2, _providerColumns);
             var grid = new Grid { ColumnSpacing = 6, RowSpacing = 6 };
-            for (int c = 0; c < 3; c++)
+            for (int c = 0; c < columns; c++)
             {
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             }
 
-            int rowCount = (matching.Count + 2) / 3;
+            int rowCount = (matching.Count + columns - 1) / columns;
             for (int r = 0; r < rowCount; r++)
             {
                 grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -174,8 +233,8 @@ public sealed partial class AddAccountDialog : ContentDialog
             {
                 CabiProviderDescriptor provider = matching[idx];
                 Button tile = CreateProviderTile(provider, loc, isDark);
-                Grid.SetRow(tile, idx / 3);
-                Grid.SetColumn(tile, idx % 3);
+                Grid.SetRow(tile, idx / columns);
+                Grid.SetColumn(tile, idx % columns);
                 grid.Children.Add(tile);
             }
 
@@ -268,6 +327,7 @@ public sealed partial class AddAccountDialog : ContentDialog
             Tag = provider.Id,
         };
         ToolTipService.SetToolTip(tile, $"{provider.DisplayName} — {subtitle}");
+        AutomationProperties.SetName(tile, $"{provider.DisplayName}, {subtitle}");
         tile.Click += (_, _) => EnterStep2(captured);
         return tile;
     }
@@ -370,10 +430,8 @@ public sealed partial class AddAccountDialog : ContentDialog
             _populatingForm = false;
         }
 
-        PrimaryButtonText = loc.Get("Action_Connect");
         PrimaryButtonStyle = (Style)Application.Current.Resources["AccentButtonStyle"];
-        DefaultButton = ContentDialogButton.None;
-        DefaultButton = ContentDialogButton.Primary;
+        UpdateResponsiveLayout();
         UpdateAuthFormVisibility();
     }
 
@@ -459,7 +517,10 @@ public sealed partial class AddAccountDialog : ContentDialog
             ? loc.Get("Field_UsernameReq")
             : loc.Get("Field_Username");
 
-        IsPrimaryButtonEnabled = _isOnStep2 && _activeAuthMode != "device_flow";
+        bool hidePrimary = !_isOnStep2 || _activeAuthMode == "device_flow";
+        PrimaryButtonText = hidePrimary ? string.Empty : loc.Get("Action_Connect");
+        IsPrimaryButtonEnabled = !hidePrimary;
+        DefaultButton = hidePrimary ? ContentDialogButton.None : ContentDialogButton.Primary;
     }
 
     private async void ContentDialog_PrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
@@ -703,7 +764,13 @@ public sealed partial class AddAccountDialog : ContentDialog
 
     private void ContentDialog_Closing(ContentDialog sender, ContentDialogClosingEventArgs args)
     {
+        Loaded -= AddAccountDialog_Loaded;
         ActualThemeChanged -= AddAccountDialog_ActualThemeChanged;
+        if (_trackedXamlRoot is not null)
+        {
+            _trackedXamlRoot.Changed -= XamlRoot_Changed;
+            _trackedXamlRoot = null;
+        }
         CancelActiveOperation();
     }
 

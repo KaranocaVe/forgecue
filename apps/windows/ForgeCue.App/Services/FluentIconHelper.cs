@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
+using Windows.UI.ViewManagement;
 
 namespace ForgeCue.App.Services;
 
@@ -397,30 +398,154 @@ public static partial class FluentIconHelper
         return (GlyphStatusSync, aFg, aBg);
     }
 
-    // Verified official Fluent 2 Light / Dark semantic tokens
-    public static (SolidColorBrush Foreground, SolidColorBrush Background) SemanticSuccess(bool isDark) => isDark
-        ? (new SolidColorBrush(Color.FromArgb(255, 0x6C, 0xCB, 0x5F)), new SolidColorBrush(Color.FromArgb(255, 0x39, 0x3D, 0x1B)))
-        : (new SolidColorBrush(Color.FromArgb(255, 0x0F, 0x7B, 0x0F)), new SolidColorBrush(Color.FromArgb(255, 0xDF, 0xF6, 0xDD)));
+    /// <summary>
+    /// Cohesive GitHub Dark Dimmed surface palette overrides shared across <see cref="MainWindow"/>,
+    /// <see cref="Views.SettingsPage"/>, <see cref="Views.TrayFlyoutWindow"/>, and modal dialogs.
+    /// Includes CommunityToolkit <c>SettingsCard</c> / <c>SettingsExpander</c> and WinUI <c>Expander</c> keys.
+    /// </summary>
+    public static readonly (string Key, Color Color)[] DarkDimmedSurfaceResources =
+    [
+        ("CardBackgroundFillColorDefaultBrush", Color.FromArgb(255, 0x2D, 0x33, 0x3B)),
+        ("CardBackgroundFillColorSecondaryBrush", Color.FromArgb(255, 0x26, 0x2C, 0x34)),
+        ("CardStrokeColorDefaultBrush", Color.FromArgb(255, 0x44, 0x4C, 0x56)),
+        ("LayerFillColorDefaultBrush", Color.FromArgb(0xD8, 0x22, 0x27, 0x2E)),
+        ("DividerStrokeColorDefaultBrush", Color.FromArgb(255, 0x37, 0x3E, 0x47)),
+        ("SolidBackgroundFillColorSecondaryBrush", Color.FromArgb(255, 0x2D, 0x33, 0x3B)),
+        ("SettingsCardBackground", Color.FromArgb(255, 0x2D, 0x33, 0x3B)),
+        ("SettingsCardBackgroundPointerOver", Color.FromArgb(255, 0x32, 0x39, 0x42)),
+        ("SettingsCardBackgroundPressed", Color.FromArgb(255, 0x28, 0x2E, 0x36)),
+        ("SettingsCardBackgroundDisabled", Color.FromArgb(255, 0x26, 0x2C, 0x34)),
+        ("SettingsCardBorderBrush", Color.FromArgb(255, 0x44, 0x4C, 0x56)),
+        ("SettingsCardBorderBrushPointerOver", Color.FromArgb(255, 0x54, 0x5D, 0x68)),
+        ("SettingsCardBorderBrushPressed", Color.FromArgb(255, 0x44, 0x4C, 0x56)),
+        ("SettingsCardBorderBrushDisabled", Color.FromArgb(255, 0x37, 0x3E, 0x47)),
+        ("SettingsExpanderHeaderBackground", Color.FromArgb(255, 0x2D, 0x33, 0x3B)),
+        ("SettingsExpanderContentBackground", Color.FromArgb(255, 0x26, 0x2C, 0x34)),
+        ("ExpanderBackground", Color.FromArgb(255, 0x2D, 0x33, 0x3B)),
+        ("ExpanderHeaderBackground", Color.FromArgb(255, 0x2D, 0x33, 0x3B)),
+        ("ExpanderHeaderBackgroundPointerOver", Color.FromArgb(255, 0x32, 0x39, 0x42)),
+        ("ExpanderHeaderBackgroundPressed", Color.FromArgb(255, 0x28, 0x2E, 0x36)),
+        ("ExpanderHeaderBorderBrush", Color.FromArgb(255, 0x44, 0x4C, 0x56)),
+        ("ExpanderContentBackground", Color.FromArgb(255, 0x26, 0x2C, 0x34)),
+        ("ExpanderContentBorderBrush", Color.FromArgb(255, 0x44, 0x4C, 0x56)),
+    ];
 
-    public static (SolidColorBrush Foreground, SolidColorBrush Background) SemanticCaution(bool isDark) => isDark
-        ? (new SolidColorBrush(Color.FromArgb(255, 0xFC, 0xE1, 0x00)), new SolidColorBrush(Color.FromArgb(255, 0x43, 0x35, 0x19)))
-        : (new SolidColorBrush(Color.FromArgb(255, 0x9D, 0x5D, 0x00)), new SolidColorBrush(Color.FromArgb(255, 0xFF, 0xF4, 0xCE)));
+    public static bool IsHighContrast()
+    {
+        try
+        {
+            return new AccessibilitySettings().HighContrast;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
-    public static (SolidColorBrush Foreground, SolidColorBrush Background) SemanticCritical(bool isDark) => isDark
-        ? (new SolidColorBrush(Color.FromArgb(255, 0xFF, 0x99, 0xA4)), new SolidColorBrush(Color.FromArgb(255, 0x44, 0x27, 0x26)))
-        : (new SolidColorBrush(Color.FromArgb(255, 0xC4, 0x2B, 0x1C)), new SolidColorBrush(Color.FromArgb(255, 0xFD, 0xE7, 0xE9)));
+    private static SolidColorBrush ResolveHighContrastBrush(string resourceKey, Color fallbackColor)
+    {
+        try
+        {
+            if (Application.Current?.Resources is ResourceDictionary res)
+            {
+                if (res.TryGetValue(resourceKey, out object? obj))
+                {
+                    if (obj is SolidColorBrush scb) return scb;
+                    if (obj is Color c) return new SolidColorBrush(c);
+                }
+            }
+        }
+        catch
+        {
+            // Fall through to safe fallback brush.
+        }
+        return new SolidColorBrush(fallbackColor);
+    }
 
-    public static (SolidColorBrush Foreground, SolidColorBrush Background) SemanticAttention(bool isDark) => isDark
-        ? (new SolidColorBrush(Color.FromArgb(255, 0x60, 0xCD, 0xFF)), new SolidColorBrush(Color.FromArgb(0x28, 0x60, 0xCD, 0xFF)))
-        : (new SolidColorBrush(Color.FromArgb(255, 0x00, 0x5F, 0xB8)), new SolidColorBrush(Color.FromArgb(0x18, 0x00, 0x5F, 0xB8)));
+    // Verified official Fluent 2 Light / Dark semantic tokens (with High Contrast semantic fallback)
+    public static (SolidColorBrush Foreground, SolidColorBrush Background) SemanticSuccess(bool isDark)
+    {
+        if (IsHighContrast())
+        {
+            return (
+                ResolveHighContrastBrush("SystemColorHighlightTextColor", Color.FromArgb(255, 0xFF, 0xFF, 0xFF)),
+                ResolveHighContrastBrush("SystemColorHighlightColor", Color.FromArgb(255, 0x1A, 0xEB, 0xFF)));
+        }
 
-    public static (SolidColorBrush Foreground, SolidColorBrush Background) SemanticMerged(bool isDark) => isDark
-        ? (new SolidColorBrush(Color.FromArgb(255, 0xC2, 0x97, 0xFF)), new SolidColorBrush(Color.FromArgb(0x2E, 0x89, 0x57, 0xE5)))
-        : (new SolidColorBrush(Color.FromArgb(255, 0x82, 0x50, 0xDF)), new SolidColorBrush(Color.FromArgb(0x1F, 0x82, 0x50, 0xDF)));
+        return isDark
+            ? (new SolidColorBrush(Color.FromArgb(255, 0x6C, 0xCB, 0x5F)), new SolidColorBrush(Color.FromArgb(255, 0x39, 0x3D, 0x1B)))
+            : (new SolidColorBrush(Color.FromArgb(255, 0x0F, 0x7B, 0x0F)), new SolidColorBrush(Color.FromArgb(255, 0xDF, 0xF6, 0xDD)));
+    }
 
-    public static (SolidColorBrush Foreground, SolidColorBrush Background) SemanticNeutral(bool isDark) => isDark
-        ? (new SolidColorBrush(Color.FromArgb(0xC5, 0xFF, 0xFF, 0xFF)), new SolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF)))
-        : (new SolidColorBrush(Color.FromArgb(0x9E, 0x00, 0x00, 0x00)), new SolidColorBrush(Color.FromArgb(0x0A, 0x00, 0x00, 0x00)));
+    public static (SolidColorBrush Foreground, SolidColorBrush Background) SemanticCaution(bool isDark)
+    {
+        if (IsHighContrast())
+        {
+            return (
+                ResolveHighContrastBrush("SystemColorWindowTextColor", Color.FromArgb(255, 0xFF, 0xFF, 0xFF)),
+                ResolveHighContrastBrush("SystemColorWindowColor", Color.FromArgb(255, 0x00, 0x00, 0x00)));
+        }
+
+        return isDark
+            ? (new SolidColorBrush(Color.FromArgb(255, 0xFC, 0xE1, 0x00)), new SolidColorBrush(Color.FromArgb(255, 0x43, 0x35, 0x19)))
+            : (new SolidColorBrush(Color.FromArgb(255, 0x9D, 0x5D, 0x00)), new SolidColorBrush(Color.FromArgb(255, 0xFF, 0xF4, 0xCE)));
+    }
+
+    public static (SolidColorBrush Foreground, SolidColorBrush Background) SemanticCritical(bool isDark)
+    {
+        if (IsHighContrast())
+        {
+            return (
+                ResolveHighContrastBrush("SystemColorHighlightColor", Color.FromArgb(255, 0x1A, 0xEB, 0xFF)),
+                ResolveHighContrastBrush("SystemColorWindowColor", Color.FromArgb(255, 0x00, 0x00, 0x00)));
+        }
+
+        return isDark
+            ? (new SolidColorBrush(Color.FromArgb(255, 0xFF, 0x99, 0xA4)), new SolidColorBrush(Color.FromArgb(255, 0x44, 0x27, 0x26)))
+            : (new SolidColorBrush(Color.FromArgb(255, 0xC4, 0x2B, 0x1C)), new SolidColorBrush(Color.FromArgb(255, 0xFD, 0xE7, 0xE9)));
+    }
+
+    public static (SolidColorBrush Foreground, SolidColorBrush Background) SemanticAttention(bool isDark)
+    {
+        if (IsHighContrast())
+        {
+            return (
+                ResolveHighContrastBrush("SystemColorHighlightColor", Color.FromArgb(255, 0x1A, 0xEB, 0xFF)),
+                ResolveHighContrastBrush("SystemColorWindowColor", Color.FromArgb(255, 0x00, 0x00, 0x00)));
+        }
+
+        return isDark
+            ? (new SolidColorBrush(Color.FromArgb(255, 0x60, 0xCD, 0xFF)), new SolidColorBrush(Color.FromArgb(0x28, 0x60, 0xCD, 0xFF)))
+            : (new SolidColorBrush(Color.FromArgb(255, 0x00, 0x5F, 0xB8)), new SolidColorBrush(Color.FromArgb(0x18, 0x00, 0x5F, 0xB8)));
+    }
+
+    public static (SolidColorBrush Foreground, SolidColorBrush Background) SemanticMerged(bool isDark)
+    {
+        if (IsHighContrast())
+        {
+            return (
+                ResolveHighContrastBrush("SystemColorHighlightColor", Color.FromArgb(255, 0x1A, 0xEB, 0xFF)),
+                ResolveHighContrastBrush("SystemColorWindowColor", Color.FromArgb(255, 0x00, 0x00, 0x00)));
+        }
+
+        return isDark
+            ? (new SolidColorBrush(Color.FromArgb(255, 0xC2, 0x97, 0xFF)), new SolidColorBrush(Color.FromArgb(0x2E, 0x89, 0x57, 0xE5)))
+            : (new SolidColorBrush(Color.FromArgb(255, 0x82, 0x50, 0xDF)), new SolidColorBrush(Color.FromArgb(0x1F, 0x82, 0x50, 0xDF)));
+    }
+
+    public static (SolidColorBrush Foreground, SolidColorBrush Background) SemanticNeutral(bool isDark)
+    {
+        if (IsHighContrast())
+        {
+            return (
+                ResolveHighContrastBrush("SystemColorWindowTextColor", Color.FromArgb(255, 0xFF, 0xFF, 0xFF)),
+                ResolveHighContrastBrush("SystemColorWindowColor", Color.FromArgb(255, 0x00, 0x00, 0x00)));
+        }
+
+        return isDark
+            ? (new SolidColorBrush(Color.FromArgb(0xC5, 0xFF, 0xFF, 0xFF)), new SolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF)))
+            : (new SolidColorBrush(Color.FromArgb(0x9E, 0x00, 0x00, 0x00)), new SolidColorBrush(Color.FromArgb(0x0A, 0x00, 0x00, 0x00)));
+    }
 
     /// <summary>
     /// Computes perceptual WCAG 2.1 contrast-safe (&gt;= 5.0:1) Fluent 2 label brushes against the

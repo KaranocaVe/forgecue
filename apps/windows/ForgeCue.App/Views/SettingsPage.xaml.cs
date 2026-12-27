@@ -8,8 +8,12 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
+using Windows.Storage;
+using Windows.Storage.Pickers;
 using Windows.System;
+using Windows.UI;
 
 namespace ForgeCue.App.Views;
 
@@ -17,14 +21,14 @@ public sealed partial class SettingsPage : Page
 {
     private AppStateController? _controller;
     private UpdateService? _updateService;
+    private nint _ownerHwnd;
     private bool _loading;
-    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _volumeDebounceTimer;
-    private byte? _pendingVolume;
     private string? _lastAppliedLanguage;
     private bool _languageItemsPopulated;
     private string? _lastAccountsSignature;
     private string? _lastIncludeTokensSignature;
     private string? _lastExcludeTokensSignature;
+    private bool _darkDimmedApplied;
 
     public event Action? AddAccountRequested;
     public event Func<bool, int, bool>? TestNotificationRequested;
@@ -32,6 +36,58 @@ public sealed partial class SettingsPage : Page
     public SettingsPage()
     {
         InitializeComponent();
+    }
+
+    public void BindOwnerWindow(nint hwnd)
+    {
+        _ownerHwnd = hwnd;
+    }
+
+    public void ApplyDarkDimmedSurface(bool isDarkDimmed)
+    {
+        bool effectiveDimmed = isDarkDimmed && !FluentIconHelper.IsHighContrast();
+        if (effectiveDimmed == _darkDimmedApplied)
+        {
+            return;
+        }
+
+        _darkDimmedApplied = effectiveDimmed;
+        if (effectiveDimmed)
+        {
+            foreach ((string key, Color color) in FluentIconHelper.DarkDimmedSurfaceResources)
+            {
+                Resources[key] = new SolidColorBrush(color);
+            }
+            // Expanded SettingsExpander ToggleButton falls back to ToggleButtonBackground in Checked state.
+            Resources["ToggleButtonBackground"] = new SolidColorBrush(Color.FromArgb(255, 0x2D, 0x33, 0x3B));
+            Resources["ToggleButtonBackgroundPointerOver"] = new SolidColorBrush(Color.FromArgb(255, 0x32, 0x39, 0x42));
+            Resources["ToggleButtonBackgroundPressed"] = new SolidColorBrush(Color.FromArgb(255, 0x28, 0x2E, 0x36));
+            Resources["ToggleButtonBackgroundChecked"] = new SolidColorBrush(Color.FromArgb(255, 0x2D, 0x33, 0x3B));
+            Resources["ToggleButtonBackgroundCheckedPointerOver"] = new SolidColorBrush(Color.FromArgb(255, 0x32, 0x39, 0x42));
+            Resources["ToggleButtonBackgroundCheckedPressed"] = new SolidColorBrush(Color.FromArgb(255, 0x28, 0x2E, 0x36));
+        }
+        else
+        {
+            foreach ((string key, _) in FluentIconHelper.DarkDimmedSurfaceResources)
+            {
+                Resources.Remove(key);
+            }
+            Resources.Remove("ToggleButtonBackground");
+            Resources.Remove("ToggleButtonBackgroundPointerOver");
+            Resources.Remove("ToggleButtonBackgroundPressed");
+            Resources.Remove("ToggleButtonBackgroundChecked");
+            Resources.Remove("ToggleButtonBackgroundCheckedPointerOver");
+            Resources.Remove("ToggleButtonBackgroundCheckedPressed");
+        }
+
+        // Force SettingsCard / SettingsExpander ThemeResource re-evaluation when toggling DARK <-> DARK_DIMMED
+        // on a cached SettingsPage whose RequestedTheme is already Dark.
+        if (ActualTheme == ElementTheme.Dark)
+        {
+            ElementTheme prior = RequestedTheme;
+            RequestedTheme = ElementTheme.Light;
+            RequestedTheme = prior;
+        }
     }
 
     public void BindController(AppStateController controller)
@@ -65,7 +121,6 @@ public sealed partial class SettingsPage : Page
 
     public void UnbindController()
     {
-        FlushPendingVolume();
         if (_updateService is not null)
         {
             _updateService.StateChanged -= OnUpdateServiceStateChanged;
@@ -100,7 +155,6 @@ public sealed partial class SettingsPage : Page
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
         base.OnNavigatedFrom(e);
-        FlushPendingVolume();
         if (_controller is not null)
         {
             _controller.StateChanged -= OnStateChanged;
@@ -174,7 +228,6 @@ public sealed partial class SettingsPage : Page
 
     public void ConfigureDemoExpansion(string tab)
     {
-        SoundExpander.IsExpanded = false;
         HotKeyExpander.IsExpanded = false;
         ResetForgeCueExpander.IsExpanded = false;
         SyncTriageExpander.IsExpanded = false;
@@ -184,7 +237,6 @@ public sealed partial class SettingsPage : Page
         switch (tab.ToLowerInvariant())
         {
             case "notifications":
-                SoundExpander.IsExpanded = true;
                 HotKeyExpander.IsExpanded = true;
                 break;
             case "accounts":
@@ -312,9 +364,8 @@ public sealed partial class SettingsPage : Page
         SecWinNotifText.Text = loc.Get("Settings_Sec_WinNotif");
         ShowToastsCard.Header = loc.Get("Settings_ShowToasts_Header");
         ShowToastsCard.Description = loc.Get("Settings_ShowToasts_Desc");
-        SoundExpander.Header = loc.Get("Settings_Sound_Header");
-        SoundExpander.Description = loc.Get("Settings_Sound_Desc");
-        VolumeCard.Header = loc.Get("Settings_Volume_Header");
+        SoundSettingsCard.Header = loc.Get("Settings_Sound_Header");
+        SoundSettingsCard.Description = loc.Get("Settings_Sound_Desc");
         TestNotificationCard.Header = loc.Get("Settings_TestNotif_Header");
         TestNotificationCard.Description = loc.Get("Settings_TestNotif_Desc");
         SendTestNotificationButton.Content = loc.Get("Action_SendTestNotification");
@@ -359,6 +410,7 @@ public sealed partial class SettingsPage : Page
         RunConfigCheckButton.Content = loc.Get("Action_RunCheck");
         ImportGitifyCard.Header = loc.Get("Settings_ImportGitify_Header");
         ImportGitifyCard.Description = loc.Get("Settings_ImportGitify_Desc");
+        BrowseGitifyButton.Content = loc.Get("Action_Browse");
         ImportGitifyButton.Content = loc.Get("Action_Import");
         ResetForgeCueExpander.Header = loc.Get("Settings_Reset_Header");
         ResetForgeCueExpander.Description = loc.Get("Settings_Reset_Desc");
@@ -444,12 +496,6 @@ public sealed partial class SettingsPage : Page
 
             ShowToastsToggle.IsOn = cfg.Platform.ShowNotifications;
             PlaySoundToggle.IsOn = cfg.Platform.PlaySound;
-            VolumeSlider.IsEnabled = cfg.Platform.PlaySound;
-            if (_pendingVolume is null)
-            {
-                VolumeSlider.Value = cfg.Platform.NotificationVolume;
-            }
-            VolumeValueText.Text = $"{(int)Math.Round(VolumeSlider.Value)}%";
             TrayCountToggle.IsOn = cfg.Platform.ShowNotificationsCountInTray;
             HotKeyEnabledToggle.IsOn = cfg.Platform.KeyboardShortcut;
             string displayShortcut = PowerAndNetworkService.FormatAcceleratorForDisplay(cfg.Platform.OpenShortcut);
@@ -645,7 +691,7 @@ public sealed partial class SettingsPage : Page
         foreach (CabiAccount acct in accounts)
         {
             CabiAccount captured = acct;
-            string providerName = NotificationItemViewModel.FormatProviderName(acct.Forge);
+            string providerName = NotificationItemViewModel.FormatProviderName(acct.Forge, loc);
             string accountHandle = NotificationItemViewModel.FormatAccountHandle(acct);
             string primaryTag = acct.IsPrimary ? loc.Get("Settings_Account_PrimaryTag") : string.Empty;
             string cleanHost = FluentIconHelper.SanitizeHostnameForDisplay(acct.Hostname, acct.Forge);
@@ -835,15 +881,13 @@ public sealed partial class SettingsPage : Page
                     if (_controller is null || XamlRoot is null) return;
                     var confirmDialog = new ContentDialog
                     {
-                        XamlRoot = XamlRoot,
-                        RequestedTheme = ActualTheme,
-                        CornerRadius = new CornerRadius(8),
                         Title = _controller.Loc.Get("Confirm_RemoveAccountTitle"),
                         Content = _controller.Loc.Format("Confirm_RemoveAccountBody", $"{providerName} · {accountHandle}", cleanHost),
                         PrimaryButtonText = _controller.Loc.Get("Action_Remove"),
                         CloseButtonText = _controller.Loc.Get("Action_Cancel"),
                         DefaultButton = ContentDialogButton.Close,
                     };
+                    _controller.PrepareDialog(confirmDialog, XamlRoot, ActualTheme, isDestructive: true);
 
                     ContentDialogResult? res = await _controller.TryShowContentDialogAsync(confirmDialog);
                     if (res == ContentDialogResult.Primary)
@@ -909,24 +953,6 @@ public sealed partial class SettingsPage : Page
         {
             ShowInfo(InfoBarSeverity.Error, ex.Message);
             return false;
-        }
-    }
-
-    private void FlushPendingVolume()
-    {
-        if (_volumeDebounceTimer is not null)
-        {
-            _volumeDebounceTimer.Stop();
-        }
-
-        if (_pendingVolume is byte pending && _controller is not null)
-        {
-            _pendingVolume = null;
-            SaveCurrentConfig(cfg => cfg.Platform.NotificationVolume = pending);
-        }
-        else
-        {
-            _pendingVolume = null;
         }
     }
 
@@ -1013,10 +1039,6 @@ public sealed partial class SettingsPage : Page
             if ((GroupByComboBox.SelectedItem as ComboBoxItem)?.Tag is string gb)
             {
                 cfg.Ui.GroupBy = gb;
-            }
-            if ((OpenLinksComboBox.SelectedItem as ComboBoxItem)?.Tag is string openPref)
-            {
-                cfg.Platform.OpenLinks = openPref;
             }
         });
     }
@@ -1124,6 +1146,10 @@ public sealed partial class SettingsPage : Page
             UpdateDownloadProgressBar.Visibility = Visibility.Collapsed;
             UpdateActionButton.IsEnabled = false;
             UpdateActionButton.Content = loc.Get("UpdateBtn_Development");
+            UpdatePolicyCard.IsEnabled = false;
+            UpdatePolicyComboBox.IsEnabled = false;
+            UpdateNotifyCard.IsEnabled = false;
+            UpdateNotifyToggle.IsEnabled = false;
             ApplyUpdateActionButtonStyle(isAccent: false);
             return;
         }
@@ -1143,9 +1169,18 @@ public sealed partial class SettingsPage : Page
                 AppInstallChannel.Portable => loc.Get("UpdateBtn_PortableZip"),
                 _ => loc.Get("UpdateBtn_Development"),
             };
+            UpdatePolicyCard.IsEnabled = false;
+            UpdatePolicyComboBox.IsEnabled = false;
+            UpdateNotifyCard.IsEnabled = false;
+            UpdateNotifyToggle.IsEnabled = false;
             ApplyUpdateActionButtonStyle(isAccent: false);
             return;
         }
+
+        UpdatePolicyCard.IsEnabled = true;
+        UpdatePolicyComboBox.IsEnabled = true;
+        UpdateNotifyCard.IsEnabled = true;
+        UpdateNotifyToggle.IsEnabled = true;
 
         bool busy = _updateService.IsChecking || _updateService.IsDownloading;
         UpdateBusyRing.IsActive = busy;
@@ -1202,7 +1237,6 @@ public sealed partial class SettingsPage : Page
     private void PlatformToggle_Toggled(object sender, RoutedEventArgs e)
     {
         if (_loading || _controller is null) return;
-        VolumeSlider.IsEnabled = PlaySoundToggle.IsOn;
         bool saved = SaveCurrentConfig(cfg =>
         {
             cfg.Platform.ShowNotifications = ShowToastsToggle.IsOn;
@@ -1221,34 +1255,11 @@ public sealed partial class SettingsPage : Page
         }
     }
 
-    private void VolumeSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
-    {
-        if (VolumeValueText is not null)
-        {
-            VolumeValueText.Text = $"{(int)Math.Round(e.NewValue)}%";
-        }
-
-        if (_loading || _controller is null) return;
-        _pendingVolume = (byte)Math.Clamp((int)Math.Round(e.NewValue), 0, 100);
-
-        if (_volumeDebounceTimer is null)
-        {
-            _volumeDebounceTimer = DispatcherQueue.CreateTimer();
-            _volumeDebounceTimer.Interval = TimeSpan.FromMilliseconds(250);
-            _volumeDebounceTimer.IsRepeating = false;
-            _volumeDebounceTimer.Tick += (_, _) => FlushPendingVolume();
-        }
-
-        _volumeDebounceTimer.Stop();
-        _volumeDebounceTimer.Start();
-    }
-
     private void SendTestNotification_Click(object sender, RoutedEventArgs e)
     {
         if (_controller is null) return;
-        FlushPendingVolume();
         bool playSound = PlaySoundToggle.IsOn;
-        int volume = (int)Math.Clamp(Math.Round(VolumeSlider.Value), 0, 100);
+        int volume = _controller.Config.Platform.NotificationVolume;
         bool sent = TestNotificationRequested?.Invoke(playSound, volume) ?? false;
         if (sent)
         {
@@ -1410,6 +1421,30 @@ public sealed partial class SettingsPage : Page
         }
     }
 
+    private async void BrowseGitify_Click(object sender, RoutedEventArgs e)
+    {
+        if (_controller is null || _ownerHwnd == 0) return;
+        try
+        {
+            var picker = new FileOpenPicker
+            {
+                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                ViewMode = PickerViewMode.List,
+            };
+            picker.FileTypeFilter.Add(".json");
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, _ownerHwnd);
+            StorageFile? file = await picker.PickSingleFileAsync();
+            if (file is not null && !string.IsNullOrWhiteSpace(file.Path))
+            {
+                GitifyImportPathBox.Text = file.Path;
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowInfo(InfoBarSeverity.Error, ex.Message);
+        }
+    }
+
     private void ImportGitify_Click(object sender, RoutedEventArgs e)
     {
         if (_controller is null) return;
@@ -1471,15 +1506,13 @@ public sealed partial class SettingsPage : Page
         {
             var dialog = new ContentDialog
             {
-                XamlRoot = XamlRoot,
-                RequestedTheme = ActualTheme,
-                CornerRadius = new CornerRadius(8),
                 Title = _controller.Loc.Get("Confirm_FullResetTitle"),
                 Content = _controller.Loc.Get("Confirm_FullResetBody"),
                 PrimaryButtonText = _controller.Loc.Get("Action_FullResetConfirm"),
                 CloseButtonText = _controller.Loc.Get("Action_Cancel"),
                 DefaultButton = ContentDialogButton.Close,
             };
+            _controller.PrepareDialog(dialog, XamlRoot, ActualTheme, isDestructive: true);
 
             ContentDialogResult? res = await _controller.TryShowContentDialogAsync(dialog);
             if (res == ContentDialogResult.Primary)

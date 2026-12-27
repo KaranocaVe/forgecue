@@ -463,4 +463,14 @@
   <data name="Toast_UpdateReadyTitle" xml:space="preserve"><value>ForgeCue v{0} のインストール準備完了</value></data>
   <data name="Toast_UpdateReadyBody" xml:space="preserve"><value>設定を開き、ForgeCue を再起動して更新を完了してください。</value></data>
   <data name="Settings_About_VersionFormat" xml:space="preserve"><value>バージョン {0}</value></data>
+  <data name="Provider_Feed" xml:space="preserve"><value>フィード</value></data>
+  <data name="Action_Browse" xml:space="preserve"><value>参照…</value></data>
+  <data name="Detail_Field_Priority" xml:space="preserve"><value>優先度</value></data>
+  <data name="Detail_Field_Level" xml:space="preserve"><value>レベル</value></data>
+  <data name="Detail_Field_Events" xml:space="preserve"><value>イベント</value></data>
+  <data name="Detail_Field_Users" xml:space="preserve"><value>ユーザー</value></data>
+  <data name="Detail_Field_Channel" xml:space="preserve"><value>チャンネル</value></data>
+  <data name="Detail_Field_Category" xml:space="preserve"><value>カテゴリ</value></data>
+  <data name="Detail_Field_Message" xml:space="preserve"><value>メッセージ</value></data>
+  <data name="Detail_Field_Culprit" xml:space="preserve"><value>発生元</value></data>
 </root>

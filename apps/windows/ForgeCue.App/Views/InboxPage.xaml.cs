@@ -21,6 +21,7 @@ public sealed partial class InboxPage : Page
     private bool _narrowShowingDetail;
     private bool _suppressSelectionChanged;
     private bool _updatingInfoBar;
+    private bool _darkDimmedApplied;
     private string? _activeBannerSignature;
     private string? _dismissedBannerSignature;
     private string? _pendingInfoBarAction;
@@ -37,7 +38,14 @@ public sealed partial class InboxPage : Page
 
     public void ApplyDarkDimmedSurface(bool isDarkDimmed)
     {
-        if (isDarkDimmed)
+        bool effectiveDimmed = isDarkDimmed && !FluentIconHelper.IsHighContrast();
+        if (effectiveDimmed == _darkDimmedApplied)
+        {
+            return;
+        }
+
+        _darkDimmedApplied = effectiveDimmed;
+        if (effectiveDimmed)
         {
             var cardFill = new SolidColorBrush(Color.FromArgb(255, 0x2D, 0x33, 0x3B));
             var cardBorder = new SolidColorBrush(Color.FromArgb(255, 0x44, 0x4C, 0x56));
@@ -48,6 +56,8 @@ public sealed partial class InboxPage : Page
         }
         else
         {
+            // MasterPane & DetailPane derive ThemeResource fills/strokes from InboxSheetBorderStyle,
+            // so clearing the code-behind local override restores dynamic Light/Dark/HighContrast cards.
             MasterPane.ClearValue(Border.BackgroundProperty);
             MasterPane.ClearValue(Border.BorderBrushProperty);
             DetailPane.ClearValue(Border.BackgroundProperty);
@@ -363,7 +373,7 @@ public sealed partial class InboxPage : Page
         {
             CabiAccount? acct = _controller.Snapshot.Accounts.FirstOrDefault(a => a.Id == _controller.ActiveAccountId);
             ViewHeaderTitle.Text = acct is not null
-                ? $"{NotificationItemViewModel.FormatProviderName(acct.Forge)} · {NotificationItemViewModel.FormatAccountHandle(acct)}"
+                ? $"{NotificationItemViewModel.FormatProviderName(acct.Forge, _controller.Loc)} · {NotificationItemViewModel.FormatAccountHandle(acct)}"
                 : _controller.Loc.Get("Nav_AccountsHeader");
             return;
         }
@@ -652,7 +662,7 @@ public sealed partial class InboxPage : Page
             {
                 Name = loc.Get("Detail_Field_Status"),
                 Value = item.Model.IssueStatusName,
-            }, isCompactScript));
+            }, isDark, isCompactScript));
         }
         if (!string.IsNullOrWhiteSpace(item.Model.MilestoneTitle))
         {
@@ -660,7 +670,7 @@ public sealed partial class InboxPage : Page
             {
                 Name = loc.Get("Detail_Field_Milestone"),
                 Value = item.Model.MilestoneTitle,
-            }, isCompactScript));
+            }, isDark, isCompactScript));
         }
         if (!string.IsNullOrWhiteSpace(item.Model.IssueTypeName))
         {
@@ -668,7 +678,7 @@ public sealed partial class InboxPage : Page
             {
                 Name = loc.Get("Detail_Field_Type"),
                 Value = item.Model.IssueTypeName,
-            }, isCompactScript));
+            }, isDark, isCompactScript));
         }
         if (item.Model.LinkedIssuesCount > 0)
         {
@@ -676,7 +686,7 @@ public sealed partial class InboxPage : Page
             {
                 Name = loc.Get("Detail_Field_LinkedIssues"),
                 Value = loc.Format("Detail_LinkedIssuesFormat", item.Model.LinkedIssuesCount),
-            }, isCompactScript));
+            }, isDark, isCompactScript));
         }
 
         bool showIssueFields = fields.Count > 0 || item.HasSubIssues;

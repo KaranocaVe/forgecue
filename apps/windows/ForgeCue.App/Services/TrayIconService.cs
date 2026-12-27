@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Runtime.InteropServices;
+using Microsoft.UI.Xaml;
 using Microsoft.Win32;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -20,6 +21,21 @@ public sealed class TrayIconService : IDisposable
     private const uint TrayIconId = 1;
     private const nuint SubclassId = 4201;
 
+    private enum PreferredAppMode
+    {
+        Default = 0,
+        AllowDark = 1,
+        ForceDark = 2,
+        ForceLight = 3,
+        Max = 4,
+    }
+
+    [DllImport("uxtheme.dll", EntryPoint = "#135", SetLastError = true)]
+    private static extern PreferredAppMode SetPreferredAppMode(PreferredAppMode appMode);
+
+    [DllImport("uxtheme.dll", EntryPoint = "#136", SetLastError = true)]
+    private static extern void FlushMenuThemes();
+
     private readonly HWND _hwnd;
     private readonly LocalizationService _loc;
     private readonly SUBCLASSPROC _subclassProc; // Kept alive as field to prevent GC collection
@@ -29,6 +45,7 @@ public sealed class TrayIconService : IDisposable
     private bool _subclassed;
     private bool _disposed;
     private string _tooltip = "ForgeCue";
+    private ElementTheme _requestedTheme = ElementTheme.Default;
 
     public event Action? PrimaryClicked;
     public event Action? DoubleClicked;
@@ -56,7 +73,39 @@ public sealed class TrayIconService : IDisposable
 
         if (enableTrayIcon)
         {
+            ApplyTheme(ElementTheme.Default);
             AddOrRefreshIcon();
+        }
+    }
+
+    /// <summary>
+    /// Syncs Win32 <c>TrackPopupMenuEx</c> tray context menus with ForgeCue's effective theme via
+    /// Windows 10 1903+ / Windows 11 <c>uxtheme.dll</c> ordinals 135 (<c>SetPreferredAppMode</c>)
+    /// and 136 (<c>FlushMenuThemes</c>).
+    /// </summary>
+    public void ApplyTheme(ElementTheme requestedTheme)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _requestedTheme = requestedTheme;
+        PreferredAppMode mode = requestedTheme switch
+        {
+            ElementTheme.Dark => PreferredAppMode.ForceDark,
+            ElementTheme.Light => PreferredAppMode.ForceLight,
+            _ => PreferredAppMode.AllowDark,
+        };
+
+        try
+        {
+            _ = SetPreferredAppMode(mode);
+            FlushMenuThemes();
+        }
+        catch
+        {
+            // Ignore on OS builds that do not expose uxtheme dark menu ordinals.
         }
     }
 
@@ -148,12 +197,32 @@ public sealed class TrayIconService : IDisposable
             return;
         }
 
+        int iconWidth = 32;
+        int iconHeight = 32;
+        try
+        {
+            uint dpi = PInvoke.GetDpiForWindow(_hwnd);
+            if (dpi == 0) dpi = 96;
+            int smCx = PInvoke.GetSystemMetricsForDpi(SYSTEM_METRICS_INDEX.SM_CXSMICON, dpi);
+            int smCy = PInvoke.GetSystemMetricsForDpi(SYSTEM_METRICS_INDEX.SM_CYSMICON, dpi);
+            if (smCx > 0 && smCy > 0)
+            {
+                iconWidth = smCx;
+                iconHeight = smCy;
+            }
+        }
+        catch
+        {
+            iconWidth = 32;
+            iconHeight = 32;
+        }
+
         HANDLE handle = PInvoke.LoadImage(
             HINSTANCE.Null,
             iconPath,
             GDI_IMAGE_TYPE.IMAGE_ICON,
-            32,
-            32,
+            iconWidth,
+            iconHeight,
             IMAGE_FLAGS.LR_LOADFROMFILE);
 
         if (!handle.IsNull)
@@ -246,6 +315,8 @@ public sealed class TrayIconService : IDisposable
 
     private void ShowContextMenu()
     {
+        ApplyTheme(_requestedTheme);
+
         HMENU menu = PInvoke.CreatePopupMenu();
         if (menu.IsNull)
         {

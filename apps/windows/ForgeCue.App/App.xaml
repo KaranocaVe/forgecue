@@ -14,11 +14,17 @@
                     <SolidColorBrush x:Key="ForgeMergedForegroundBrush" Color="#FFC297FF" />
                     <SolidColorBrush x:Key="ForgeMergedBackgroundBrush" Color="#2E8957E5" />
                     <SolidColorBrush x:Key="ThemePreviewCardStrokeBrush" Color="#4DFFFFFF" />
+                    <SolidColorBrush x:Key="ContentDialogLightDismissOverlayBackground" Color="Transparent" />
+                    <SolidColorBrush x:Key="PopupLightDismissOverlayBackground" Color="#73000000" />
+                    <SolidColorBrush x:Key="ContentDialogSmokeFill" Color="#73000000" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Light">
                     <SolidColorBrush x:Key="ForgeMergedForegroundBrush" Color="#FF8250DF" />
                     <SolidColorBrush x:Key="ForgeMergedBackgroundBrush" Color="#1F8250DF" />
                     <SolidColorBrush x:Key="ThemePreviewCardStrokeBrush" Color="#33000000" />
+                    <SolidColorBrush x:Key="ContentDialogLightDismissOverlayBackground" Color="Transparent" />
+                    <SolidColorBrush x:Key="PopupLightDismissOverlayBackground" Color="#4D000000" />
+                    <SolidColorBrush x:Key="ContentDialogSmokeFill" Color="#4D000000" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
                     <SolidColorBrush x:Key="ForgeMergedForegroundBrush" Color="{ThemeResource SystemColorHighlightColor}" />

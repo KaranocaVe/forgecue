@@ -2,8 +2,10 @@ using System.Drawing;
 using ForgeCue.App.Services;
 using ForgeCue.App.ViewModels;
 using ForgeCue.Core;
+using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -30,6 +32,8 @@ public sealed partial class TrayFlyoutWindow : Window
     private readonly TrayIconService? _trayService;
     private string _activeTab = "unread";
     private bool _isDarkTheme;
+    private bool _isDarkDimmed;
+    private bool _suppressThemeRefresh;
     private bool _isClosed;
     private int _activeModalDialogCount;
     public bool SuppressAutoHide { get; set; }
@@ -66,22 +70,65 @@ public sealed partial class TrayFlyoutWindow : Window
         }
     }
 
-    public void ApplyTheme(ElementTheme theme)
+    public void ApplyTheme(ElementTheme theme, bool isDarkDimmed = false)
     {
         if (_isClosed) return;
 
-        FlyoutRootGrid.RequestedTheme = theme;
-        FlyoutSelectorBar.RequestedTheme = theme;
-        FlyoutGroupsControl.RequestedTheme = theme;
+        bool targetDimmed = isDarkDimmed && theme == ElementTheme.Dark && !FluentIconHelper.IsHighContrast();
+        bool dimmedChanged = targetDimmed != _isDarkDimmed;
+        _isDarkDimmed = targetDimmed;
+
+        ApplyDarkDimmedOverrides(_isDarkDimmed);
+
+        _suppressThemeRefresh = true;
+        try
+        {
+            if (dimmedChanged && theme == ElementTheme.Dark && FlyoutRootGrid.RequestedTheme == ElementTheme.Dark)
+            {
+                FlyoutRootGrid.RequestedTheme = ElementTheme.Light;
+            }
+
+            FlyoutRootGrid.RequestedTheme = theme;
+            FlyoutSelectorBar.RequestedTheme = theme;
+            FlyoutGroupsControl.RequestedTheme = theme;
+        }
+        finally
+        {
+            _suppressThemeRefresh = false;
+        }
+
         _isDarkTheme = theme == ElementTheme.Dark ||
             (theme == ElementTheme.Default && FlyoutRootGrid.ActualTheme == ElementTheme.Dark);
         RefreshItems();
         FlyoutRootGrid.UpdateLayout();
     }
 
+    private void ApplyDarkDimmedOverrides(bool enabled)
+    {
+        if (enabled)
+        {
+            FlyoutRootGrid.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0xA6, 0x22, 0x27, 0x2E));
+            FlyoutRootGrid.Resources["LayerOnAcrylicFillColorDefaultBrush"] =
+                new SolidColorBrush(Windows.UI.Color.FromArgb(0xCC, 0x22, 0x27, 0x2E));
+            foreach ((string key, Windows.UI.Color color) in FluentIconHelper.DarkDimmedSurfaceResources)
+            {
+                FlyoutRootGrid.Resources[key] = new SolidColorBrush(color);
+            }
+        }
+        else
+        {
+            FlyoutRootGrid.Background = new SolidColorBrush(Colors.Transparent);
+            FlyoutRootGrid.Resources.Remove("LayerOnAcrylicFillColorDefaultBrush");
+            foreach ((string key, _) in FluentIconHelper.DarkDimmedSurfaceResources)
+            {
+                FlyoutRootGrid.Resources.Remove(key);
+            }
+        }
+    }
+
     private void FlyoutRootGrid_ActualThemeChanged(FrameworkElement sender, object args)
     {
-        if (_isClosed) return;
+        if (_isClosed || _suppressThemeRefresh) return;
 
         _isDarkTheme = sender.ActualTheme == ElementTheme.Dark;
         RefreshItems();
@@ -199,12 +246,21 @@ public sealed partial class TrayFlyoutWindow : Window
         FlyoutUnreadTab.Text = loc.Get("Nav_Unread");
         FlyoutReviewsTab.Text = loc.Get("Nav_Reviews");
         FlyoutAllTab.Text = loc.Get("Flyout_AllTab");
-        FlyoutMarkAllReadButton.Content = loc.Get("Action_MarkAllRead");
         FlyoutOpenLink.Content = loc.Get("Action_OpenForgeCue");
         FlyoutEmptyTitle.Text = loc.Get("Empty_AllCaughtUpTitle");
         FlyoutEmptySubtitle.Text = loc.Get("Empty_FlyoutSubtitle");
-        ToolTipService.SetToolTip(FlyoutRefreshButton, loc.Get("Action_Refresh"));
-        ToolTipService.SetToolTip(FlyoutSettingsButton, loc.Get("Nav_Settings"));
+
+        string refreshLabel = loc.Get("Action_Refresh");
+        ToolTipService.SetToolTip(FlyoutRefreshButton, refreshLabel);
+        AutomationProperties.SetName(FlyoutRefreshButton, refreshLabel);
+
+        string markAllReadLabel = loc.Get("Action_MarkAllRead");
+        ToolTipService.SetToolTip(FlyoutMarkAllReadButton, markAllReadLabel);
+        AutomationProperties.SetName(FlyoutMarkAllReadButton, markAllReadLabel);
+
+        string settingsLabel = loc.Get("Nav_Settings");
+        ToolTipService.SetToolTip(FlyoutSettingsButton, settingsLabel);
+        AutomationProperties.SetName(FlyoutSettingsButton, settingsLabel);
 
         ulong unread = snap.UnreadCount;
         if (unread > 0)

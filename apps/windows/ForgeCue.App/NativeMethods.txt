@@ -20,6 +20,7 @@ PrintWindow
 GetWindowRect
 PostMessageW
 GetDpiForWindow
+GetSystemMetricsForDpi
 MonitorFromPoint
 GetDpiForMonitor
 GetDC

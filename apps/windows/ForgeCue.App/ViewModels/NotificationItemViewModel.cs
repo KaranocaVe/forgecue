@@ -108,14 +108,18 @@ public sealed class IssueFieldViewModel
     public Visibility HasDotVisibility { get; }
     public GridLength LabelColumnWidth { get; }
 
-    public IssueFieldViewModel(CabiIssueField f, bool isCompactScript = false)
+    public IssueFieldViewModel(
+        CabiIssueField f,
+        bool isDark = false,
+        bool isCompactScript = false,
+        LocalizationService? loc = null)
     {
-        Name = f.Name;
+        Name = LocalizeFieldName(f.Name, loc);
         Value = f.Value;
         LabelColumnWidth = new GridLength(isCompactScript ? 116.0 : 168.0);
         if (!string.IsNullOrWhiteSpace(f.FillColor))
         {
-            DotBrush = new SolidColorBrush(ParseAccentOrHex(f.FillColor));
+            DotBrush = ResolveDotBrush(f.FillColor, isDark);
             HasDotVisibility = Visibility.Visible;
         }
         else
@@ -125,19 +129,53 @@ public sealed class IssueFieldViewModel
         }
     }
 
-    private static Color ParseAccentOrHex(string raw)
+    internal static string LocalizeFieldName(string rawName, LocalizationService? loc)
     {
-        return raw.Trim().ToUpperInvariant() switch
+        if (loc is null || string.IsNullOrWhiteSpace(rawName))
         {
-            "GREEN" => Color.FromArgb(255, 0x10, 0x7C, 0x10),
-            "BLUE" => Color.FromArgb(255, 0x00, 0x78, 0xD4),
-            "PURPLE" => Color.FromArgb(255, 0x82, 0x50, 0xDF),
-            "RED" => Color.FromArgb(255, 0xC4, 0x2B, 0x1C),
-            "ORANGE" => Color.FromArgb(255, 0xCA, 0x50, 0x10),
-            "YELLOW" => Color.FromArgb(255, 0x9D, 0x5D, 0x00),
-            "PINK" => Color.FromArgb(255, 0xBF, 0x39, 0x89),
-            _ => FluentIconHelper.ParseHexColor(raw),
+            return rawName;
+        }
+
+        return rawName.Trim().ToLowerInvariant() switch
+        {
+            "summary" => loc.Get("Detail_Summary"),
+            "status" => loc.Get("Detail_Field_Status"),
+            "milestone" => loc.Get("Detail_Field_Milestone"),
+            "type" => loc.Get("Detail_Field_Type"),
+            "priority" => loc.Get("Detail_Field_Priority"),
+            "level" => loc.Get("Detail_Field_Level"),
+            "events" => loc.Get("Detail_Field_Events"),
+            "users" => loc.Get("Detail_Field_Users"),
+            "channel" => loc.Get("Detail_Field_Channel"),
+            "category" => loc.Get("Detail_Field_Category"),
+            "message" => loc.Get("Detail_Field_Message"),
+            "culprit" => loc.Get("Detail_Field_Culprit"),
+            _ => rawName,
         };
+    }
+
+    private static SolidColorBrush ResolveDotBrush(string raw, bool isDark)
+    {
+        if (FluentIconHelper.IsHighContrast())
+        {
+            return FluentIconHelper.SemanticAttention(isDark).Foreground;
+        }
+
+        string token = raw.Trim().ToUpperInvariant();
+        Color color = token switch
+        {
+            "GREEN" => isDark ? Color.FromArgb(255, 0x6C, 0xCB, 0x5F) : Color.FromArgb(255, 0x0F, 0x7B, 0x0F),
+            "BLUE" => isDark ? Color.FromArgb(255, 0x60, 0xCD, 0xFF) : Color.FromArgb(255, 0x00, 0x5F, 0xB8),
+            "PURPLE" => isDark ? Color.FromArgb(255, 0xC2, 0x97, 0xFF) : Color.FromArgb(255, 0x82, 0x50, 0xDF),
+            "RED" => isDark ? Color.FromArgb(255, 0xFF, 0x99, 0xA4) : Color.FromArgb(255, 0xC4, 0x2B, 0x1C),
+            "ORANGE" => isDark ? Color.FromArgb(255, 0xFF, 0xA0, 0x7A) : Color.FromArgb(255, 0xCA, 0x50, 0x10),
+            "YELLOW" => isDark ? Color.FromArgb(255, 0xFC, 0xE1, 0x00) : Color.FromArgb(255, 0x9D, 0x5D, 0x00),
+            "PINK" => isDark ? Color.FromArgb(255, 0xFF, 0x8A, 0xD8) : Color.FromArgb(255, 0xBF, 0x39, 0x89),
+            _ => isDark
+                ? FluentIconHelper.ComputeAccessibleLabelColors(raw, isDark: true).Foreground.Color
+                : FluentIconHelper.ParseHexColor(raw),
+        };
+        return new SolidColorBrush(color);
     }
 }
 
@@ -339,7 +377,7 @@ public sealed class NotificationItemViewModel
 
         _providerPathData = FluentIconHelper.ResolveProviderPathData(model.Forge, model.SourceCategory);
 
-        ProviderBadge = FormatProviderName(model.Forge);
+        ProviderBadge = FormatProviderName(model.Forge, loc);
         (RelativeTime, RelativeTimeWithAgo) = FormatRelativeTimes(model.UpdatedAtEpochMs, loc);
         FullUpdatedTimeDisplay = FormatFullTimestamp(model.UpdatedAtEpochMs, RelativeTimeWithAgo, loc);
 
@@ -502,7 +540,28 @@ public sealed class NotificationItemViewModel
         Labels = model.Labels.Select(l => new LabelBadgeViewModel(l, isDark)).ToList();
         Reviewers = model.Reviewers.Select(r => new ReviewerViewModel(r, loc, isDark)).ToList();
         Reactions = model.Reactions.Select(r => new ReactionViewModel(r)).ToList();
-        IssueFields = model.IssueFields.Select(f => new IssueFieldViewModel(f, loc.IsCompactScript)).ToList();
+
+        string trimmedExcerpt = (model.Excerpt ?? string.Empty).Trim();
+        IssueFields = model.IssueFields
+            .Where(f => !IsDuplicateExcerptField(f, trimmedExcerpt))
+            .Select(f => new IssueFieldViewModel(f, isDark, loc.IsCompactScript, loc))
+            .ToList();
+    }
+
+    private static bool IsDuplicateExcerptField(CabiIssueField field, string trimmedExcerpt)
+    {
+        if (string.IsNullOrEmpty(trimmedExcerpt))
+        {
+            return false;
+        }
+
+        string normalizedName = (field.Name ?? string.Empty).Trim().ToLowerInvariant();
+        if (normalizedName is not ("summary" or "message" or "culprit"))
+        {
+            return false;
+        }
+
+        return string.Equals((field.Value ?? string.Empty).Trim(), trimmedExcerpt, StringComparison.OrdinalIgnoreCase);
     }
 
     public static string FormatAccountHandle(CabiAccount account)
@@ -512,7 +571,7 @@ public sealed class NotificationItemViewModel
             : $"@{account.Login}";
     }
 
-    public static string FormatProviderName(string forge)
+    public static string FormatProviderName(string forge, LocalizationService? loc = null)
     {
         return forge.ToLowerInvariant() switch
         {
@@ -530,7 +589,7 @@ public sealed class NotificationItemViewModel
             "sentry" => "Sentry",
             "gotify" => "Gotify",
             "ntfy" => "ntfy",
-            "feed" => "Feed",
+            "feed" => loc is not null ? loc.Get("Provider_Feed") : "Feed",
             _ => forge,
         };
     }
