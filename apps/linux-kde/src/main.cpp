@@ -36,7 +36,7 @@
 #include <string_view>
 
 #ifndef FORGECUE_KDE_VERSION
-#define FORGECUE_KDE_VERSION "0.6.3" // x-release-please-version
+#define FORGECUE_KDE_VERSION "0.6.4" // x-release-please-version
 #endif
 
 namespace forgecue {
