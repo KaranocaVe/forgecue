@@ -513,12 +513,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_ID: ${{ steps.upload_draft.outputs.id }}
-          TARGET_SHA: ${{ inputs.ref || github.sha }}
+          EXPLICIT_REF: ${{ inputs.ref }}
         run: |
           test -n "$RELEASE_ID"
+          RESOLVED_SHA="$(git rev-parse HEAD)"
+          # If force-tag-creation materialized refs/tags/<tag> on an earlier merge commit and
+          # an unpublished draft is re-dispatched against a hotfix ref, move the still-mutable
+          # tag first because GitHub ignores target_commitish when the tag already exists.
+          if [[ -n "$EXPLICIT_REF" ]]; then
+            EXISTING_TAG_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${RELEASE_TAG}" --jq '.object.sha' 2>/dev/null || true)"
+            if [[ -n "$EXISTING_TAG_SHA" && "$EXISTING_TAG_SHA" != "$RESOLVED_SHA" ]]; then
+              gh api --method PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${RELEASE_TAG}" \
+                -f sha="${RESOLVED_SHA}" \
+                -F force=true
+            fi
+          fi
           gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
             -f tag_name="${RELEASE_TAG}" \
-            -f target_commitish="${TARGET_SHA}" \
+            -f target_commitish="${RESOLVED_SHA}" \
             -F draft=false \
             -F prerelease=false \
             -f make_latest="true"

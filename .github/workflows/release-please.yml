@@ -62,9 +62,9 @@ jobs:
   build-and-publish-release:
     name: Build & Publish Multi-Platform Release Assets
     needs: [release-please]
-    # When default GITHUB_TOKEN created the draft release, GitHub suppresses tag-push workflow triggers
-    # (and draft releases do not materialize the git tag until published), so we chain release.yml
-    # directly with both the release tag name and the exact merge commit SHA to check out.
+    # When default GITHUB_TOKEN creates the draft release + tag (force-tag-creation: true),
+    # GitHub suppresses tag-push workflow triggers, so we chain release.yml directly with both
+    # the release tag name and the exact merge commit SHA to check out.
     if: ${{ needs.release-please.outputs.release_created == 'true' && needs.release-please.outputs.used_custom_token != 'true' }}
     uses: ./.github/workflows/release.yml
     with:
