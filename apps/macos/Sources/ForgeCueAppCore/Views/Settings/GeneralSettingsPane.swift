@@ -118,6 +118,7 @@ public struct GeneralSettingsPane: View {
             .disabled(readOnly)
         }
         .formStyle(.grouped)
+        .forgeCueScrollEdge([.top, .bottom], soft: true)
         .frame(width: 560)
         .frame(minHeight: 500, idealHeight: 560)
         .onAppear {

@@ -234,7 +234,16 @@ public struct MainInboxView: View {
     // MARK: - Column 1: Apple Reminders / Passwords Smart Tile Sidebar
 
     private func sidebar(lang: AppLanguage) -> some View {
-        List(selection: $store.sidebarSelection) {
+        let selectionBinding = Binding<SidebarDestination>(
+            get: { store.sidebarSelection },
+            set: { newVal in
+                guard newVal != store.sidebarSelection else { return }
+                DispatchQueue.main.async {
+                    store.sidebarSelection = newVal
+                }
+            }
+        )
+        return List(selection: selectionBinding) {
             // 2×3 Smart Tile Grid modeled directly on macOS 26/27 Reminders & Passwords
             Section {
                 LazyVGrid(
@@ -509,7 +518,16 @@ public struct MainInboxView: View {
                 )
             }
         } else {
-            List(selection: $store.selectedNotificationKey) {
+            let notifSelectionBinding = Binding<String?>(
+                get: { store.selectedNotificationKey },
+                set: { newVal in
+                    guard newVal != store.selectedNotificationKey else { return }
+                    DispatchQueue.main.async {
+                        store.selectedNotificationKey = newVal
+                    }
+                }
+            )
+            List(selection: notifSelectionBinding) {
                 if store.config.ui.groupBy != "DATE" {
                     ForEach(store.groupedVisibleSections) { section in
                         Section {

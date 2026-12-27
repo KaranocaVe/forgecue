@@ -291,9 +291,26 @@ public final class AppStore {
         if host == .settings {
             openSettings(pane: .accounts)
             if onOpenSettings != nil {
-                // Allow a brand-new Settings NSWindow to materialize before SwiftUI attaches `.sheet(isPresented:)`.
+                // Wait for a newly materialized Settings NSWindow before attaching `.sheet(isPresented:)`
+                // so macOS never silently drops the sheet on cold launch.
                 deferredSheetTask = Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .milliseconds(60))
+                    if let app = NSApp {
+                        for _ in 0..<20 {
+                            let ready = app.windows.contains { win in
+                                guard win.isVisible else { return false }
+                                let id = (win.identifier?.rawValue ?? "").lowercased()
+                                let cls = NSStringFromClass(type(of: win))
+                                return id.contains("settings") || id.contains("preferences")
+                                    || cls.contains("Settings") || cls.contains("Preferences")
+                            }
+                            if ready { break }
+                            try? await Task.sleep(for: .milliseconds(25))
+                            if Task.isCancelled { return }
+                        }
+                        try? await Task.sleep(for: .milliseconds(30))
+                    } else {
+                        try? await Task.sleep(for: .milliseconds(60))
+                    }
                     guard !Task.isCancelled, let self else { return }
                     self.deferredSheetTask = nil
                     self.addAccountSheetHost = host

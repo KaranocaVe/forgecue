@@ -233,6 +233,7 @@ public struct FiltersSettingsPane: View {
             .disabled(readOnly)
         }
         .formStyle(.grouped)
+        .forgeCueScrollEdge([.top, .bottom], soft: true)
         .frame(width: 580)
         .frame(minHeight: 520, idealHeight: 640)
     }

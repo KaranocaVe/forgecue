@@ -136,6 +136,7 @@ public extension AppStore {
         do {
             let json = try engine.reloadConfigJson()
             self.config = AppConfigModel.decode(from: json)
+            updater.applyAutomaticUpdatesPolicy(self.config.platform.automaticUpdates)
             notificationsDelivery.refreshCategories(language: effectiveLanguage)
             syncGlobalShortcutIfChanged()
             refreshSnapshotFromCore()
@@ -150,6 +151,7 @@ public extension AppStore {
             let warnings = try engine.importGitifyConfig(path: path)
             let json = try engine.getConfigJson()
             self.config = AppConfigModel.decode(from: json)
+            updater.applyAutomaticUpdatesPolicy(self.config.platform.automaticUpdates)
             notificationsDelivery.refreshCategories(language: effectiveLanguage)
             syncGlobalShortcutIfChanged()
             refreshSnapshotFromCore()
@@ -167,6 +169,8 @@ public extension AppStore {
         do {
             let json = try engine.resetSettings()
             self.config = AppConfigModel.decode(from: json)
+            updater.applyAutomaticUpdatesPolicy(self.config.platform.automaticUpdates)
+            notificationsDelivery.refreshCategories(language: effectiveLanguage)
             syncGlobalShortcutIfChanged()
             refreshSnapshotFromCore()
             showTransientStatus(L10n.t("status.settings_reset", language: effectiveLanguage))
@@ -179,6 +183,7 @@ public extension AppStore {
         do {
             let json = try engine.resetConfigFile()
             self.config = AppConfigModel.decode(from: json)
+            updater.applyAutomaticUpdatesPolicy(self.config.platform.automaticUpdates)
             notificationsDelivery.refreshCategories(language: effectiveLanguage)
             syncGlobalShortcutIfChanged()
             refreshSnapshotFromCore()
@@ -193,6 +198,7 @@ public extension AppStore {
             try await engine.fullReset()
             let json = try engine.getConfigJson()
             self.config = AppConfigModel.decode(from: json)
+            updater.applyAutomaticUpdatesPolicy(self.config.platform.automaticUpdates)
             notificationsDelivery.removeAll()
             notificationsDelivery.refreshCategories(language: effectiveLanguage)
             syncGlobalShortcutIfChanged()

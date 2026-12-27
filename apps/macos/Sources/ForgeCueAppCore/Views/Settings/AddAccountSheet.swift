@@ -214,7 +214,7 @@ public struct AddAccountSheet: View {
             .padding(.vertical, 14)
         }
         .frame(width: 520)
-        .frame(minHeight: 580, idealHeight: 640)
+        .frame(minHeight: 430, idealHeight: 470)
         .background(Color(nsColor: .windowBackgroundColor))
         .onDisappear {
             pendingTask?.cancel()

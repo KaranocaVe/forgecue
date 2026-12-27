@@ -3,13 +3,17 @@ import SwiftUI
 
 /// Native macOS Settings Accounts pane modeled on Apple Mail, Calendar, and Xcode Settings → Accounts.
 ///
-/// Uses a master-detail two-pane split (left account list with `+`/`−` footer bar + right grouped
-/// detail form) instead of a `NavigationStack`, avoiding AppKit's toolbar collision where nested
-/// back buttons are injected into the `Settings` `TabView` toolbar.
+/// Uses an inset rounded master card (never `.listStyle(.sidebar)`, which bleeds full-height
+/// sidebar vibrancy up behind macOS 26/27's Settings `TabView` toolbar) paired with a grouped
+/// detail form and strict HIG focused/unfocused selection contrast (`focus-and-selection.md`).
 public struct AccountsSettingsView: View {
     @Bindable var store: AppStore
     @State private var selectedAccountId: String?
     @State private var confirmRemoveAccount: FfiAccount?
+    @State private var refreshingAccountId: String?
+    @FocusState private var isAccountListFocused: Bool
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     public init(store: AppStore) {
         self.store = store
@@ -40,13 +44,11 @@ public struct AccountsSettingsView: View {
                 .frame(width: 560)
                 .frame(minHeight: 480, idealHeight: 540)
             } else {
-                HStack(spacing: 0) {
-                    accountsSidebarPane(lang: lang)
+                HStack(alignment: .top, spacing: 0) {
+                    accountsMasterCard(lang: lang)
                         .frame(width: 224)
-
-                    Rectangle()
-                        .fill(Color(nsColor: .separatorColor).opacity(0.50))
-                        .frame(width: 1)
+                        .padding(.leading, 20)
+                        .padding(.vertical, 20)
 
                     if let account = selectedAccount {
                         accountDetailView(account: account, lang: lang)
@@ -60,7 +62,6 @@ public struct AccountsSettingsView: View {
                 }
                 .frame(width: 680)
                 .frame(minHeight: 540, idealHeight: 620)
-                .background(Color(nsColor: .windowBackgroundColor))
             }
         }
         .onAppear {
@@ -104,29 +105,67 @@ public struct AccountsSettingsView: View {
         selectedAccountId = (store.primaryAccount ?? accounts.first)?.id
     }
 
-    // MARK: - Left Account List + Standard macOS `+` / `−` Action Strip
+    private func moveAccountSelection(delta: Int) {
+        let accounts = store.snapshot.accounts
+        guard !accounts.isEmpty else { return }
+        if let currentId = selectedAccount?.id,
+           let idx = accounts.firstIndex(where: { $0.id == currentId })
+        {
+            let next = max(0, min(accounts.count - 1, idx + delta))
+            selectedAccountId = accounts[next].id
+        } else {
+            selectedAccountId = accounts.first?.id
+        }
+    }
 
-    private func accountsSidebarPane(lang: AppLanguage) -> some View {
-        VStack(spacing: 0) {
-            List(selection: $selectedAccountId) {
-                ForEach(store.snapshot.accounts, id: \.id) { account in
-                    let bucket = store.bucket(for: account.id)
-                    let needsAttention = bucket?.error != nil || bucket?.ssoRequired == true
+    // MARK: - Inset Rounded Master Account Card + Standard macOS `+` / `−` Strip
 
-                    AccountSidebarRow(
-                        account: account,
-                        isSelected: selectedAccount?.id == account.id,
-                        needsAttention: needsAttention,
-                        lang: lang
-                    )
-                    .listRowSeparator(.hidden)
-                    .tag(account.id)
+    private func accountsMasterCard(lang: AppLanguage) -> some View {
+        let cardShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let cardFill = colorScheme == .dark
+            ? Color.white.opacity(0.05)
+            : Color(nsColor: .controlBackgroundColor)
+        let borderOpacity: Double = (contrast == .increased)
+            ? 0.45
+            : (colorScheme == .dark ? 0.14 : 0.35)
+
+        return VStack(spacing: 0) {
+            ScrollView {
+                LazyVStack(spacing: 2) {
+                    ForEach(store.snapshot.accounts, id: \.id) { account in
+                        let bucket = store.bucket(for: account.id)
+                        let needsAttention = bucket?.error != nil || bucket?.ssoRequired == true
+                        let isSelected = selectedAccount?.id == account.id
+
+                        AccountMasterRow(
+                            account: account,
+                            isSelected: isSelected,
+                            isListFocused: isAccountListFocused,
+                            needsAttention: needsAttention,
+                            lang: lang
+                        ) {
+                            selectedAccountId = account.id
+                            isAccountListFocused = true
+                        }
+                    }
                 }
+                .padding(6)
             }
-            .listStyle(.sidebar)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .focusable()
+            .focused($isAccountListFocused)
+            .focusEffectDisabled()
+            .onKeyPress(.downArrow) {
+                moveAccountSelection(delta: 1)
+                return .handled
+            }
+            .onKeyPress(.upArrow) {
+                moveAccountSelection(delta: -1)
+                return .handled
+            }
 
             Rectangle()
-                .fill(Color(nsColor: .separatorColor).opacity(0.45))
+                .fill(Color(nsColor: .separatorColor).opacity(0.55))
                 .frame(height: 0.5)
 
             HStack(spacing: 0) {
@@ -174,10 +213,22 @@ public struct AccountsSettingsView: View {
 
                 Spacer()
             }
-            .padding(.horizontal, 6)
-            .frame(height: 30)
-            .background(Color(nsColor: .underPageBackgroundColor).opacity(0.35))
+            .padding(.horizontal, 4)
+            .frame(height: 28)
+            .background(
+                colorScheme == .dark
+                    ? Color.white.opacity(0.03)
+                    : Color.black.opacity(0.025)
+            )
         }
+        .background(cardFill, in: cardShape)
+        .clipShape(cardShape)
+        .overlay(
+            cardShape.strokeBorder(
+                Color(nsColor: .separatorColor).opacity(borderOpacity),
+                lineWidth: contrast == .increased ? 1 : 0.5
+            )
+        )
     }
 
     private var providerGroups: [(category: String, providers: [FfiProviderDescriptor])] {
@@ -202,15 +253,25 @@ public struct AccountsSettingsView: View {
         let acctError = bucket?.error
         let hasBadCreds = acctError?.kind == "BAD_CREDENTIALS" || acctError?.kind == "MISSING_SCOPES"
         let handle = PresentationMapping.displayAccountHandle(account)
+        let trimmedDisplayName = account.displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasDistinctDisplayName = {
+            guard let name = trimmedDisplayName, !name.isEmpty else { return false }
+            return name.caseInsensitiveCompare(handle) != .orderedSame
+                && name.caseInsensitiveCompare(account.login) != .orderedSame
+        }()
+        let headerTitle = hasDistinctDisplayName ? (trimmedDisplayName ?? handle) : handle
+        let hostText = PresentationMapping.displayHost(account.hostname, forge: account.forge)
+        let headerSubtitle = hasDistinctDisplayName ? "\(handle) · \(hostText)" : hostText
         let providerName = store.provider(for: account.forge)?.displayName
             ?? PresentationMapping.forgeDisplayName(account.forge)
+        let isRefreshing = (refreshingAccountId == account.id)
 
         return Form {
             Section {
                 VStack(spacing: 8) {
                     ZStack(alignment: .bottomTrailing) {
                         let badgeTint = PresentationMapping.forgeTint(account.forge)
-                        let avatarSeed = account.displayName ?? account.login
+                        let avatarSeed = hasDistinctDisplayName ? (trimmedDisplayName ?? account.login) : account.login
                         CircularAvatarView(
                             urlString: account.avatarUrl,
                             seed: avatarSeed,
@@ -233,10 +294,10 @@ public struct AccountsSettingsView: View {
                         .offset(x: 2, y: 2)
                     }
 
-                    Text(account.displayName ?? handle)
+                    Text(headerTitle)
                         .font(.title3.weight(.bold))
 
-                    Text("\(handle) · \(PresentationMapping.displayHost(account.hostname, forge: account.forge))")
+                    Text(headerSubtitle)
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -299,9 +360,22 @@ public struct AccountsSettingsView: View {
 
                     Spacer()
 
-                    Button(L10n.t("accounts.refresh", language: lang)) {
-                        Task { await store.refreshAccountMetadata(account.id) }
+                    if isRefreshing {
+                        ProgressView()
+                            .controlSize(.small)
+                            .padding(.trailing, 4)
                     }
+
+                    Button(L10n.t("accounts.refresh", language: lang)) {
+                        refreshingAccountId = account.id
+                        Task {
+                            await store.refreshAccountMetadata(account.id)
+                            if refreshingAccountId == account.id {
+                                refreshingAccountId = nil
+                            }
+                        }
+                    }
+                    .disabled(isRefreshing)
                 }
             }
 
@@ -457,54 +531,91 @@ public struct AccountsSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .forgeCueScrollEdge([.top, .bottom], soft: true)
     }
 }
 
-/// Calm native macOS sidebar row for Settings → Accounts, adapting cleanly to focused blue
-/// selection via `@Environment(\.backgroundProminence)` without heavy color blocks.
-private struct AccountSidebarRow: View {
+/// Native macOS Settings → Accounts master row honoring Apple HIG `focus-and-selection.md`:
+/// - Focused selected row: accent-blue pill with crisp white foreground.
+/// - Unfocused selected row: subtle neutral gray pill with full-contrast primary/secondary text
+///   and semantic forge icon tint (never white text on light gray).
+private struct AccountMasterRow: View {
     let account: FfiAccount
     let isSelected: Bool
+    let isListFocused: Bool
     let needsAttention: Bool
     let lang: AppLanguage
+    let onSelect: () -> Void
 
-    @Environment(\.backgroundProminence) private var backgroundProminence
+    @State private var isHovered: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let isProminent = isSelected || (backgroundProminence == .increased)
-
-        HStack(spacing: 9) {
-            Image(systemName: PresentationMapping.forgeSymbol(account.forge))
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(isProminent ? Color.white : PresentationMapping.forgeTint(account.forge))
-                .frame(width: 22, height: 22, alignment: .center)
-
-            VStack(alignment: .leading, spacing: 1.5) {
-                Text(account.displayName ?? PresentationMapping.displayAccountHandle(account))
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(isProminent ? Color.white : Color.primary)
-                    .lineLimit(1)
-
-                Text(PresentationMapping.displayHost(account.hostname, forge: account.forge))
-                    .font(.caption)
-                    .foregroundStyle(isProminent ? Color.white.opacity(0.84) : Color.secondary)
-                    .lineLimit(1)
+        let isFocusedSelected = isSelected && isListFocused
+        let rowShape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        let titleText: String = {
+            if let name = account.displayName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+                return name
             }
+            return PresentationMapping.displayAccountHandle(account)
+        }()
 
-            Spacer(minLength: 4)
+        Button(action: onSelect) {
+            HStack(spacing: 9) {
+                Image(systemName: PresentationMapping.forgeSymbol(account.forge))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(isFocusedSelected ? Color.white : PresentationMapping.forgeTint(account.forge))
+                    .frame(width: 22, height: 22, alignment: .center)
 
-            if needsAttention {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(isProminent ? Color.white : Color.orange)
-                    .help(L10n.t("accounts.status.attention", language: lang))
-            } else if account.isPrimary {
-                Image(systemName: "star.fill")
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(isProminent ? Color.white.opacity(0.92) : Color.secondary)
-                    .help(L10n.t("accounts.primary", language: lang))
+                VStack(alignment: .leading, spacing: 1.5) {
+                    Text(titleText)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(isFocusedSelected ? Color.white : Color.primary)
+                        .lineLimit(1)
+
+                    Text(PresentationMapping.displayHost(account.hostname, forge: account.forge))
+                        .font(.caption)
+                        .foregroundStyle(isFocusedSelected ? Color.white.opacity(0.86) : Color.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
+
+                if needsAttention {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(isFocusedSelected ? Color.white : Color.orange)
+                        .help(L10n.t("accounts.status.attention", language: lang))
+                } else if account.isPrimary {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(isFocusedSelected ? Color.white.opacity(0.92) : Color.secondary)
+                        .help(L10n.t("accounts.primary", language: lang))
+                }
             }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(rowFill(isFocusedSelected: isFocusedSelected), in: rowShape)
+            .contentShape(rowShape)
         }
-        .padding(.vertical, 3)
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+
+    private func rowFill(isFocusedSelected: Bool) -> Color {
+        if isFocusedSelected {
+            return Color.accentColor
+        }
+        if isSelected {
+            return Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.09)
+        }
+        if isHovered {
+            return Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.04)
+        }
+        return .clear
     }
 }

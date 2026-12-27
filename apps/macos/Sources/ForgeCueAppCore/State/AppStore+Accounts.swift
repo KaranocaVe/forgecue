@@ -111,6 +111,7 @@ public extension AppStore {
                     self.deviceFlowErrorMessage = nil
                     self.lastErrorMessage = nil
                     self.presentingAddAccountForge = nil
+                    self.presentingAddAccountHostname = nil
                     self.addAccountSheetHost = nil
                     await self.refreshNow(force: true)
                     return
@@ -169,6 +170,7 @@ public extension AppStore {
         do {
             _ = try await engine.resetAccountDeliveryPolicy(accountId: accountId)
             refreshSnapshotFromCore()
+            showTransientStatus(L10n.t("status.settings_reset", language: effectiveLanguage))
         } catch {
             self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
         }
@@ -187,6 +189,7 @@ public extension AppStore {
         do {
             _ = try await engine.refreshAccountMetadata(accountId: accountId, cancel: nil)
             refreshSnapshotFromCore()
+            showTransientStatus(L10n.t("status.up_to_date", language: effectiveLanguage))
         } catch {
             self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
         }

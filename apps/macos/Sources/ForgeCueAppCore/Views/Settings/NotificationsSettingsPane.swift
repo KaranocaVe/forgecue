@@ -131,6 +131,7 @@ public struct NotificationsSettingsPane: View {
             .disabled(readOnly)
         }
         .formStyle(.grouped)
+        .forgeCueScrollEdge([.top, .bottom], soft: true)
         .frame(width: 560)
         .frame(minHeight: 520, idealHeight: 640)
         .onAppear {
