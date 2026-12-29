@@ -64,30 +64,42 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref || inputs.tag || github.ref }}
-      - uses: extractions/setup-just@v4
-      - uses: dtolnay/rust-toolchain@stable
+          persist-credentials: false
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
+          just-version: "1.60.0"
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: cli-${{ matrix.target }}
 
-      - name: Build & package release CLI
+      - name: Build & package release CLI (Unix)
+        if: runner.os != 'Windows'
         run: |
           just build-cli ${{ matrix.target }}
-          just release-package-cli ${{ matrix.target }} "${{ env.RELEASE_TAG }}" "${{ matrix.deb_arch }}"
+          just release-package-cli ${{ matrix.target }} "$RELEASE_TAG" "${{ matrix.deb_arch }}"
 
-      - uses: actions/upload-artifact@v7
+      - name: Build & package release CLI (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          just build-cli ${{ matrix.target }}
+          just release-package-cli ${{ matrix.target }} $env:RELEASE_TAG "${{ matrix.deb_arch }}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-cli-${{ matrix.target }}
           path: dist-cli/*
 
       - name: Upload CLI .deb for APT repository
         if: matrix.deb_arch != ''
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: repo-deb-cli-${{ matrix.deb_arch }}
           path: dist-deb/*.deb
@@ -111,9 +123,10 @@ jobs:
     env:
       RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref || inputs.tag || github.ref }}
+          persist-credentials: false
 
       - name: Install Rust, just & RPM build tools
         run: |
@@ -123,21 +136,21 @@ jobs:
             | sh -s -- -y --default-toolchain stable --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: release-fedora-44-cli-${{ matrix.rpm_arch }}
 
       - name: Build & package forgecue-cli RPM
         run: |
           just build-cli
-          just package-rpm cli "${{ env.RELEASE_TAG }}" ${{ matrix.rpm_arch }} target/release/forgecue dist-rpm
+          just package-rpm cli "$RELEASE_TAG" ${{ matrix.rpm_arch }} target/release/forgecue dist-rpm
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-cli-rpm-${{ matrix.rpm_arch }}
           path: dist-rpm/*.rpm
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: repo-rpm-cli-${{ matrix.rpm_arch }}
           path: dist-rpm/*.rpm
@@ -145,23 +158,28 @@ jobs:
   build-macos-app:
     name: Build Universal macOS DMG & Sparkle Appcast
     runs-on: macos-26
+    environment: release
     timeout-minutes: 45
     outputs:
       notarized: ${{ steps.notarize.outputs.notarized }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref || inputs.tag || github.ref }}
-      - uses: extractions/setup-just@v4
-      - uses: dtolnay/rust-toolchain@stable
+          persist-credentials: false
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
+          just-version: "1.60.0"
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
           targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: release-macos-universal
 
       - name: Cache SwiftPM package & Sparkle binary downloads
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/Library/Caches/org.swift.swiftpm
           key: macos-swiftpm-${{ runner.arch }}-${{ hashFiles('apps/macos/Package.resolved') }}
@@ -180,37 +198,38 @@ jobs:
         env:
           APPLE_CODESIGN_IDENTITY: ${{ secrets.APPLE_CODESIGN_IDENTITY }}
         run: |
-          just build-macos release 1 0 "${{ env.RELEASE_TAG }}"
+          just build-macos release 1 0 "$RELEASE_TAG"
           just verify-macos dist/ForgeCue.app 0
 
       - name: Package DMG-only macOS release (notarizes when Apple Notary secrets exist)
         id: notarize
         env:
+          SIGNING_SIGNED: ${{ steps.signing.outputs.signed }}
           APPLE_CODESIGN_IDENTITY: ${{ secrets.APPLE_CODESIGN_IDENTITY }}
           APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
           APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
-        run: just macos-package-release-dmg "${{ env.RELEASE_TAG }}" "${{ steps.signing.outputs.signed }}"
+        run: just macos-package-release-dmg "$RELEASE_TAG" "$SIGNING_SIGNED"
 
       - name: Sign DMG and generate Sparkle 2 appcast.xml (for GitHub Pages)
         env:
           SPARKLE_EDDSA_PRIVATE_KEY: ${{ secrets.SPARKLE_EDDSA_PRIVATE_KEY }}
         run: |
           VER="${RELEASE_TAG#v}"
-          just release-sign-appcast "${{ env.RELEASE_TAG }}" "dist/ForgeCue-${VER}-macos.dmg" dist-pages/appcast.xml
+          just release-sign-appcast "$RELEASE_TAG" "dist/ForgeCue-${VER}-macos.dmg" dist-pages/appcast.xml
 
       - name: Clean up ephemeral signing keychain
         if: always()
         run: just macos-cleanup-signing-cert
 
       # Strictly ONLY the .dmg goes into GitHub Release assets
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-macos-dmg
           path: dist/ForgeCue-*-macos.dmg
 
       # appcast.xml is published solely to GitHub Pages (never attached to GitHub Release)
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: pages-macos-appcast
           path: dist-pages/appcast.xml
@@ -237,19 +256,23 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
       DOTNET_NOLOGO: 1
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref || inputs.tag || github.ref }}
-      - uses: extractions/setup-just@v4
-      - uses: dtolnay/rust-toolchain@stable
+          persist-credentials: false
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
+          just-version: "1.60.0"
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
           targets: ${{ matrix.rust_target }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: windows-app-${{ matrix.rust_target }}
 
       - name: Setup .NET 8 (WinUI 3) & .NET 10 (Velopack vpk)
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           check-latest: false
           dotnet-version: |
@@ -257,7 +280,7 @@ jobs:
             10.0.x
 
       - name: Cache NuGet packages
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('apps/windows/**/*.csproj') }}
@@ -266,7 +289,7 @@ jobs:
 
       - name: Install Velopack CLI (vpk)
         shell: pwsh
-        run: dotnet tool install -g vpk --version ${{ env.VELOPACK_VERSION }}
+        run: dotnet tool install -g vpk --version $env:VELOPACK_VERSION
 
       - name: Build forgecue_cabi.dll & run ForgeCue.Core xUnit tests
         shell: pwsh
@@ -279,11 +302,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          just windows-publish-velopack ${{ matrix.platform }} ${{ matrix.rid }} "${{ env.RELEASE_TAG }}" 1 dist-vpk
-          just windows-stage-release ${{ matrix.rid }} "${{ env.RELEASE_TAG }}" dist-vpk dist-upload
+          just windows-publish-velopack ${{ matrix.platform }} ${{ matrix.rid }} $env:RELEASE_TAG 1 dist-vpk
+          just windows-stage-release ${{ matrix.rid }} $env:RELEASE_TAG dist-vpk dist-upload
           just windows-smoke-velopack ${{ matrix.rid }} dist-upload
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-windows-${{ matrix.rid }}
           path: dist-upload/*
@@ -297,9 +320,10 @@ jobs:
     env:
       RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref || inputs.tag || github.ref }}
+          persist-credentials: false
 
       - name: Install GTK 4, Libadwaita 1.7, Rust, just, squashfs, zstd & .NET 10 (vpk)
         run: |
@@ -321,7 +345,7 @@ jobs:
           printf '%s\n' "$HOME/.cargo/bin" "$HOME/.dotnet/tools" "/usr/local/dotnet" >> "$GITHUB_PATH"
           echo "DOTNET_ROOT=/usr/local/dotnet" >> "$GITHUB_ENV"
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: release-debian-trixie-gnome
           workspaces: apps/linux-gnome -> target
@@ -329,14 +353,14 @@ jobs:
       - name: Build, test & package GNOME (.tar.gz, .deb & Velopack AppImage)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: just release-package-linux-gnome "${{ env.RELEASE_TAG }}"
+        run: just release-package-linux-gnome "$RELEASE_TAG"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-linux-gnome
           path: dist-gnome/*
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: repo-deb-gnome-amd64
           path: dist-deb/*.deb
@@ -350,9 +374,10 @@ jobs:
     env:
       RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref || inputs.tag || github.ref }}
+          persist-credentials: false
 
       - name: Install GTK 4, Libadwaita, RPM tools, just & Rust
         run: |
@@ -364,7 +389,7 @@ jobs:
             | sh -s -- -y --default-toolchain stable --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: release-fedora-44-gnome
           workspaces: apps/linux-gnome -> target
@@ -372,14 +397,14 @@ jobs:
       - name: Build & package forgecue-gnome RPM
         run: |
           just build-gnome
-          just package-rpm gnome "${{ env.RELEASE_TAG }}" x86_64 apps/linux-gnome/target/release/forgecue-gnome dist-rpm
+          just package-rpm gnome "$RELEASE_TAG" x86_64 apps/linux-gnome/target/release/forgecue-gnome dist-rpm
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-linux-gnome-rpm
           path: dist-rpm/*.rpm
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: repo-rpm-gnome-x86_64
           path: dist-rpm/*.rpm
@@ -393,9 +418,10 @@ jobs:
     env:
       RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref || inputs.tag || github.ref }}
+          persist-credentials: false
 
       - name: Install Qt 6, KF6 Kirigami, Breeze, Rust, just, squashfs, zstd & .NET 10 (vpk)
         run: |
@@ -429,21 +455,21 @@ jobs:
           printf '%s\n' "$HOME/.cargo/bin" "$HOME/.dotnet/tools" "/usr/local/dotnet" >> "$GITHUB_PATH"
           echo "DOTNET_ROOT=/usr/local/dotnet" >> "$GITHUB_ENV"
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: release-debian-trixie-kde
 
       - name: Build, test & package KDE Plasma 6 (distro + Velopack AppImage)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: just release-package-linux-kde "${{ env.RELEASE_TAG }}"
+        run: just release-package-linux-kde "$RELEASE_TAG"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-linux-kde
           path: dist-kde/*
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: repo-deb-kde-amd64
           path: dist-deb/*.deb
@@ -457,9 +483,10 @@ jobs:
     env:
       RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref || inputs.tag || github.ref }}
+          persist-credentials: false
 
       - name: Install Qt 6, KF6 Kirigami, Breeze, RPM tools, just & Rust
         run: |
@@ -478,7 +505,7 @@ jobs:
             | sh -s -- -y --default-toolchain stable --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: release-fedora-44-kde
 
@@ -486,14 +513,14 @@ jobs:
         run: |
           just build-cabi
           just kde-build distro build-kde stage-kde 0
-          just package-rpm kde "${{ env.RELEASE_TAG }}" x86_64 "$PWD/stage-kde" dist-rpm
+          just package-rpm kde "$RELEASE_TAG" x86_64 "$PWD/stage-kde" dist-rpm
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-linux-kde-rpm
           path: dist-rpm/*.rpm
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: repo-rpm-kde-x86_64
           path: dist-rpm/*.rpm
@@ -510,46 +537,54 @@ jobs:
       - build-linux-kde-deb-appimage
       - build-linux-kde-rpm
     runs-on: ubuntu-latest
+    environment: release
     timeout-minutes: 20
     permissions:
       contents: write
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref || inputs.tag || github.ref }}
-      - uses: extractions/setup-just@v4
-      - uses: dtolnay/rust-toolchain@stable
+          persist-credentials: false
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          just-version: "1.60.0"
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
 
       - name: Download release artifacts only
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: release-*
           path: release-artifacts
           merge-multiple: true
 
-      - name: Verify DMG-only contract, compute SHA256SUMS/SBOM & generate downstream manifests
-        run: just release-assemble "${{ env.RELEASE_TAG }}"
+      - name: Verify full asset matrix, compute & verify SHA256SUMS/SBOM & generate downstream manifests
+        run: just release-assemble "$RELEASE_TAG"
 
       - name: Upload generated downstream manifests
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: manifests-downstream
           path: generated-manifests
 
       - name: Generate build provenance attestation
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: "release-artifacts/*"
 
       - name: Compose truthful release notes
         id: notes
-        run: just release-notes "${{ env.RELEASE_TAG }}" "${{ needs.build-macos-app.outputs.notarized }}"
+        env:
+          MACOS_NOTARIZED: ${{ needs.build-macos-app.outputs.notarized }}
+        run: just release-notes "$RELEASE_TAG" "$MACOS_NOTARIZED"
 
       - name: Upload all assets to Draft GitHub Release
         id: upload_draft
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           target_commitish: ${{ inputs.ref || github.sha }}
@@ -590,38 +625,43 @@ jobs:
     name: Publish Signed APT/RPM Repos & Sparkle Appcast to GitHub Pages
     needs: [publish-release]
     runs-on: ubuntu-latest
+    environment: release
     timeout-minutes: 20
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref || inputs.tag || github.ref }}
-      - uses: extractions/setup-just@v4
+          persist-credentials: false
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          just-version: "1.60.0"
 
       - name: Checkout existing gh-pages branch
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: gh-pages
           path: existing-pages
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Download .deb artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: repo-deb-*
           path: incoming-debs
           merge-multiple: true
 
       - name: Download .rpm artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: repo-rpm-*
           path: incoming-rpms
           merge-multiple: true
 
       - name: Download Sparkle appcast.xml
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: pages-macos-appcast
           path: incoming-appcast
@@ -629,10 +669,11 @@ jobs:
       - name: Install APT repo signing tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends apt-utils gnupg xz-utils gzip
+          sudo apt-get install -y --no-install-recommends apt-utils gnupg gpgv xz-utils gzip
 
       - name: Build Ed25519-signed APT & RPM repos, assemble Pages & push gh-pages
         env:
+          GH_TOKEN: ${{ github.token }}
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
@@ -640,13 +681,17 @@ jobs:
           EXISTING_RPM=""; [[ -d existing-pages/rpm ]] && EXISTING_RPM="existing-pages/rpm"
           just build-apt-repo incoming-debs built-apt "$EXISTING_APT" 3
           just build-rpm-repo-docker incoming-rpms built-rpm "$EXISTING_RPM" 3
-          just build-pages-site "${{ env.RELEASE_TAG }}" site-out existing-pages built-apt built-rpm incoming-appcast/appcast.xml
-          just release-publish-gh-pages "${{ env.RELEASE_TAG }}" site-out existing-pages
+          just build-pages-site "$RELEASE_TAG" site-out existing-pages built-apt built-rpm incoming-appcast/appcast.xml
+          just release-publish-gh-pages "$RELEASE_TAG" site-out existing-pages
+
+      - name: Smoke-verify live GitHub Pages Sparkle appcast & GPG-signed APT/RPM repos
+        run: just release-verify-pages "$RELEASE_TAG"
 
   publish-downstream-channels:
     name: Dispatch Downstream Package Channels (Homebrew, Scoop, WinGet, AUR)
     needs: [publish-release, publish-pages-repos]
     runs-on: ubuntu-latest
+    environment: release
     timeout-minutes: 15
     env:
       HAS_HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
@@ -654,12 +699,15 @@ jobs:
       HAS_AUR_SSH_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY != '' }}
       HAS_WINGET_PR_TOKEN: ${{ secrets.WINGET_PR_TOKEN != '' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref || inputs.tag || github.ref }}
-      - uses: extractions/setup-just@v4
+          persist-credentials: false
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          just-version: "1.60.0"
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: manifests-downstream
           path: generated-manifests
@@ -669,25 +717,25 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        run: gh workflow run update-forgecue.yml -R KaranocaVe/homebrew-forgecue -f tag="${{ env.RELEASE_TAG }}"
+        run: gh workflow run update-forgecue.yml -R KaranocaVe/homebrew-forgecue -f tag="$RELEASE_TAG"
 
       - name: Dispatch Scoop Bucket update
         if: env.HAS_SCOOP_BUCKET_TOKEN == 'true' || env.HAS_HOMEBREW_TAP_TOKEN == 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN || secrets.HOMEBREW_TAP_TOKEN }}
-        run: gh workflow run update-scoop.yml -R KaranocaVe/scoop-forgecue -f tag="${{ env.RELEASE_TAG }}"
+        run: gh workflow run update-scoop.yml -R KaranocaVe/scoop-forgecue -f tag="$RELEASE_TAG"
 
       - name: Publish AUR packages (when AUR_SSH_PRIVATE_KEY is configured)
         if: env.HAS_AUR_SSH_KEY == 'true'
         continue-on-error: true
         env:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
-        run: just release-publish-aur "${{ env.RELEASE_TAG }}" generated-manifests/aur
+        run: just release-publish-aur "$RELEASE_TAG" generated-manifests/aur
 
       - name: Submit WinGet update PR via Komac (when WINGET_PR_TOKEN is configured)
         if: env.HAS_WINGET_PR_TOKEN == 'true'
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.WINGET_PR_TOKEN }}
-        run: just release-submit-winget "${{ env.RELEASE_TAG }}"
+        run: just release-submit-winget "$RELEASE_TAG"

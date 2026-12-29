@@ -594,7 +594,7 @@ release-sign-appcast tag dmg output="dist-pages/appcast.xml":
     mkdir -p "$(dirname "{{output}}")"
     "{{just_executable()}}" generate-appcast "$VER" "{{dmg}}" "{{output}}" "$EXISTING_ARG"
 
-# Enforce DMG-only contract, compute SHA256SUMS + dual SBOMs, and generate WinGet/Scoop/AUR manifests
+# Enforce DMG-only contract + full asset completeness matrix, compute & verify SHA256SUMS + dual SBOMs, and generate WinGet/Scoop/AUR manifests
 [group('release')]
 [private]
 release-assemble tag artifacts_dir="release-artifacts" manifests_dir="generated-manifests":
@@ -605,8 +605,6 @@ release-assemble tag artifacts_dir="release-artifacts" manifests_dir="generated-
     VER="${VER#v}"
     RELEASE_DATE="$(date -u +%Y-%m-%d)"
 
-    EXPECTED_DMG="ForgeCue-${VER}-macos.dmg"
-    test -f "{{artifacts_dir}}/${EXPECTED_DMG}"
     if ls "{{artifacts_dir}}"/*.app.zip 2>/dev/null; then
       echo "error: .app.zip must NOT be attached to GitHub Release (DMG-only policy)" >&2
       exit 1
@@ -618,12 +616,72 @@ release-assemble tag artifacts_dir="release-artifacts" manifests_dir="generated-
 
     cargo metadata --format-version 1 --locked > "{{artifacts_dir}}/cargo-metadata-sbom.json"
     cargo metadata --manifest-path apps/linux-gnome/Cargo.toml --format-version 1 --locked > "{{artifacts_dir}}/cargo-metadata-gnome-sbom.json"
+
+    # Verify full pre-release artifact completeness matrix BEFORE uploading / locking Immutable Release
+    REQUIRED_ASSETS=(
+      # macOS universal DMG
+      "ForgeCue-${VER}-macos.dmg"
+      # Windows x64 & arm64 Velopack installers, portables, full packages & channel feeds
+      "ForgeCue-win-x64-Setup.exe"
+      "ForgeCue-win-x64-Portable.zip"
+      "ForgeCue-${VER}-win-x64-full.nupkg"
+      "releases.win-x64.json"
+      "RELEASES-win-x64"
+      "ForgeCue-win-arm64-Setup.exe"
+      "ForgeCue-win-arm64-Portable.zip"
+      "ForgeCue-${VER}-win-arm64-full.nupkg"
+      "releases.win-arm64.json"
+      "RELEASES-win-arm64"
+      # Linux GNOME (.tar.gz, .deb, .rpm, Velopack AppImage, full nupkg & feed)
+      "forgecue-gnome-${VER}-linux-x86_64.tar.gz"
+      "forgecue-gnome_${VER}_amd64.deb"
+      "forgecue-gnome-${VER}-1.fc44.x86_64.rpm"
+      "ForgeCueGnome-linux-gnome-x64.AppImage"
+      "ForgeCueGnome-${VER}-linux-gnome-x64-full.nupkg"
+      "releases.linux-gnome-x64.json"
+      # Linux KDE Plasma 6 (.tar.gz, .deb, .rpm, Velopack AppImage, full nupkg & feed)
+      "forgecue-kde-${VER}-linux-x86_64.tar.gz"
+      "forgecue-kde_${VER}_amd64.deb"
+      "forgecue-kde-${VER}-1.fc44.x86_64.rpm"
+      "ForgeCueKde-linux-kde-x64.AppImage"
+      "ForgeCueKde-${VER}-linux-kde-x64-full.nupkg"
+      "releases.linux-kde-x64.json"
+      # 6-platform CLI archives + Linux .deb/.rpm
+      "forgecue-v${VER}-aarch64-apple-darwin.tar.gz"
+      "forgecue-v${VER}-x86_64-apple-darwin.tar.gz"
+      "forgecue-v${VER}-x86_64-unknown-linux-gnu.tar.gz"
+      "forgecue-v${VER}-aarch64-unknown-linux-gnu.tar.gz"
+      "forgecue-v${VER}-x86_64-pc-windows-msvc.zip"
+      "forgecue-v${VER}-aarch64-pc-windows-msvc.zip"
+      "forgecue-cli_${VER}_amd64.deb"
+      "forgecue-cli_${VER}_arm64.deb"
+      "forgecue-cli-${VER}-1.fc44.x86_64.rpm"
+      "forgecue-cli-${VER}-1.fc44.aarch64.rpm"
+      # Dual Cargo metadata SBOMs
+      "cargo-metadata-sbom.json"
+      "cargo-metadata-gnome-sbom.json"
+    )
+    MISSING=()
+    for asset in "${REQUIRED_ASSETS[@]}"; do
+      if [[ ! -s "{{artifacts_dir}}/${asset}" ]]; then
+        MISSING+=("${asset}")
+      fi
+    done
+    if (( ${#MISSING[@]} > 0 )); then
+      echo "error: release-artifacts is missing or empty for ${#MISSING[@]} required asset(s):" >&2
+      printf '  - %s\n' "${MISSING[@]}" >&2
+      exit 1
+    fi
+    echo "==> Verified all ${#REQUIRED_ASSETS[@]} required release assets are present and non-empty"
+
     (
       cd "{{artifacts_dir}}"
       rm -f SHA256SUMS.txt
       LC_ALL=C sha256sum -- * > ../SHA256SUMS.txt
       mv ../SHA256SUMS.txt SHA256SUMS.txt
+      sha256sum -c --quiet SHA256SUMS.txt
     )
+    echo "==> Verified SHA256SUMS.txt integrity ($(wc -l < "{{artifacts_dir}}/SHA256SUMS.txt") entries)"
 
     "$JUST_BIN" generate-winget "$VER" "{{artifacts_dir}}/SHA256SUMS.txt" "{{manifests_dir}}/winget" "$RELEASE_DATE" 0 0
     "$JUST_BIN" generate-scoop "$VER" "{{artifacts_dir}}/SHA256SUMS.txt" "{{manifests_dir}}/scoop" 0 0
@@ -721,7 +779,123 @@ release-publish-gh-pages tag site_dir="site-out" existing_dir="existing-pages":
       exit 0
     fi
     git commit -m "chore(pages): publish ForgeCue {{tag}} (appcast, APT, RPM)"
-    git push origin gh-pages
+    if [[ -n "${GH_TOKEN:-}" && -n "${GITHUB_REPOSITORY:-}" ]]; then
+      git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:gh-pages
+    else
+      git push origin gh-pages
+    fi
+
+# Poll live GitHub Pages and verify Sparkle appcast, keyring, and GPG-signed APT/RPM metadata
+[group('release')]
+release-verify-pages tag base_url="https://karanocave.github.io/forgecue" timeout_seconds="240":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    ROOT_DIR="{{justfile_directory()}}"
+    VER="{{tag}}"
+    VER="${VER#v}"
+    BASE_URL="{{base_url}}"
+    BASE_URL="${BASE_URL%/}"
+    TIMEOUT="{{timeout_seconds}}"
+    KEYRING_ASC="$ROOT_DIR/packaging/keys/forgecue-archive-keyring.asc"
+
+    die() { echo "error: $*" >&2; exit 1; }
+    command -v curl >/dev/null 2>&1 || die "curl is required"
+    command -v gpg >/dev/null 2>&1 || die "gpg is required"
+    command -v python3 >/dev/null 2>&1 || die "python3 is required"
+    [[ -f "$KEYRING_ASC" ]] || die "archive keyring missing: $KEYRING_ASC"
+
+    WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/forgecue-verify-pages.XXXXXX")"
+    trap 'rm -rf "$WORK_DIR"' EXIT
+
+    # Wait for GitHub Pages deployment to serve the new release version in appcast.xml
+    DEADLINE=$(( $(date +%s) + TIMEOUT ))
+    READY=0
+    while (( $(date +%s) <= DEADLINE )); do
+      STAMP="$(date +%s)"
+      if curl -fsSL -H "Cache-Control: no-cache" "${BASE_URL}/macos/appcast.xml?t=${STAMP}" -o "$WORK_DIR/appcast.xml" 2>/dev/null; then
+        if grep -Fq "<sparkle:shortVersionString>${VER}</sparkle:shortVersionString>" "$WORK_DIR/appcast.xml"; then
+          READY=1
+          break
+        fi
+      fi
+      echo "==> Waiting for GitHub Pages to serve v${VER}..."
+      sleep 10
+    done
+    [[ "$READY" == "1" ]] || die "timed out after ${TIMEOUT}s waiting for ${BASE_URL}/macos/appcast.xml to publish v${VER}"
+
+    # 1. Verify Sparkle 2 appcast XML structure, DMG enclosure URL, length, and Ed25519 signature
+    python3 - "$WORK_DIR/appcast.xml" "$VER" <<'PY'
+    import sys, xml.etree.ElementTree as ET
+    appcast_path, ver = sys.argv[1], sys.argv[2]
+    ns = {"sparkle": "http://www.andymatuschak.org/xml-namespaces/sparkle"}
+    root = ET.parse(appcast_path).getroot()
+    items = root.findall("./channel/item")
+    matched = None
+    for item in items:
+        sv = item.findtext("sparkle:shortVersionString", default="", namespaces=ns)
+        if sv == ver:
+            matched = item
+            break
+    if matched is None:
+        raise SystemExit(f"error: appcast.xml missing item for version {ver}")
+    enc = matched.find("enclosure")
+    if enc is None:
+        raise SystemExit(f"error: appcast.xml item {ver} missing <enclosure>")
+    url = enc.attrib.get("url", "")
+    sig = enc.attrib.get("{" + ns["sparkle"] + "}edSignature", "")
+    length = int(enc.attrib.get("length", "0") or "0")
+    expected_dmg = f"ForgeCue-{ver}-macos.dmg"
+    if expected_dmg not in url:
+        raise SystemExit(f"error: appcast enclosure URL {url!r} does not reference {expected_dmg!r}")
+    if len(sig) < 40:
+        raise SystemExit(f"error: appcast enclosure missing valid sparkle:edSignature")
+    if length <= 0:
+        raise SystemExit(f"error: appcast enclosure length must be > 0, got {length}")
+    print(f"==> Verified Sparkle appcast.xml (v{ver}, {length} bytes, Ed25519 signature present)")
+    PY
+
+    # 2. Verify landing page serves the current version
+    curl -fsSL -H "Cache-Control: no-cache" "${BASE_URL}/index.html?t=$(date +%s)" -o "$WORK_DIR/index.html"
+    grep -Fq "v${VER}" "$WORK_DIR/index.html" || die "index.html does not mention v${VER}"
+    echo "==> Verified live Pages landing page mentions v${VER}"
+
+    # 3. Verify live public GPG keyring matches bundled repository key
+    curl -fsSL "${BASE_URL}/forgecue-archive-keyring.asc" -o "$WORK_DIR/live-keyring.asc"
+    EXPECTED_FPR="$(gpg --show-keys --with-colons "$KEYRING_ASC" | awk -F: '$1 == "fpr" { print $10; exit }')"
+    LIVE_FPR="$(gpg --show-keys --with-colons "$WORK_DIR/live-keyring.asc" | awk -F: '$1 == "fpr" { print $10; exit }')"
+    [[ -n "$EXPECTED_FPR" && "$EXPECTED_FPR" == "$LIVE_FPR" ]] || die "live GPG keyring fingerprint ($LIVE_FPR) != bundled ($EXPECTED_FPR)"
+    gpg --dearmor --yes --output "$WORK_DIR/verify.gpg" "$WORK_DIR/live-keyring.asc"
+    echo "==> Verified live GPG keyring fingerprint ($LIVE_FPR)"
+
+    verify_sig() {
+      if command -v gpgv >/dev/null 2>&1; then
+        gpgv --keyring "$WORK_DIR/verify.gpg" "$@"
+      else
+        gpg --batch --no-default-keyring --keyring "$WORK_DIR/verify.gpg" --verify "$@"
+      fi
+    }
+
+    # 4. Verify live APT repository signatures & published packages for amd64 and arm64
+    curl -fsSL "${BASE_URL}/apt/dists/stable/Release" -o "$WORK_DIR/apt-Release"
+    curl -fsSL "${BASE_URL}/apt/dists/stable/Release.gpg" -o "$WORK_DIR/apt-Release.gpg"
+    curl -fsSL "${BASE_URL}/apt/dists/stable/InRelease" -o "$WORK_DIR/apt-InRelease"
+    verify_sig "$WORK_DIR/apt-Release.gpg" "$WORK_DIR/apt-Release"
+    verify_sig "$WORK_DIR/apt-InRelease"
+    for arch in amd64 arm64; do
+      curl -fsSL "${BASE_URL}/apt/dists/stable/main/binary-${arch}/Packages.gz" -o "$WORK_DIR/apt-Packages-${arch}.gz"
+      gzip -dc "$WORK_DIR/apt-Packages-${arch}.gz" | grep -Eq "^Version: ${VER}$" \
+        || die "live APT binary-${arch}/Packages.gz missing Version: ${VER}"
+    done
+    echo "==> Verified live APT repository signatures (Release.gpg, InRelease) and v${VER} packages (amd64, arm64)"
+
+    # 5. Verify live RPM repository signatures for x86_64 and aarch64
+    for arch in x86_64 aarch64; do
+      curl -fsSL "${BASE_URL}/rpm/${arch}/repodata/repomd.xml" -o "$WORK_DIR/rpm-${arch}-repomd.xml"
+      curl -fsSL "${BASE_URL}/rpm/${arch}/repodata/repomd.xml.asc" -o "$WORK_DIR/rpm-${arch}-repomd.xml.asc"
+      verify_sig "$WORK_DIR/rpm-${arch}-repomd.xml.asc" "$WORK_DIR/rpm-${arch}-repomd.xml"
+    done
+    echo "==> Verified live RPM repository signatures (x86_64, aarch64)"
+    echo "==> Post-release live GitHub Pages smoke verification PASSED for v${VER}"
 
 # Sync both Cargo.lock files and versioned README download URLs onto an open Release Please PR branch
 [group('release')]

@@ -6,11 +6,7 @@ on:
       - main
   workflow_dispatch:
 
-permissions:
-  contents: write
-  pull-requests: write
-  id-token: write
-  attestations: write
+permissions: {}
 
 concurrency:
   group: release-please-${{ github.ref }}
@@ -21,6 +17,9 @@ jobs:
     name: Manage Release PR & Tag
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
@@ -34,7 +33,7 @@ jobs:
 
       - name: Run Release Please
         id: release
-        uses: googleapis/release-please-action@v5
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
           config-file: release-please-config.json
@@ -42,15 +41,21 @@ jobs:
 
       - name: Checkout repository for Cargo.lock sync recipe
         if: steps.release.outputs.pr != ''
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Setup just for Cargo.lock sync
         if: steps.release.outputs.pr != ''
-        uses: extractions/setup-just@v4
+        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          just-version: "1.60.0"
 
       - name: Install stable Rust toolchain for Cargo.lock sync
         if: steps.release.outputs.pr != ''
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
 
       - name: Sync Cargo.lock files on open Release Please PR
         if: steps.release.outputs.pr != ''
@@ -62,6 +67,10 @@ jobs:
   build-and-publish-release:
     name: Build & Publish Multi-Platform Release Assets
     needs: [release-please]
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     # When default GITHUB_TOKEN creates the draft release + tag (force-tag-creation: true),
     # GitHub suppresses tag-push workflow triggers, so we chain release.yml directly with both
     # the release tag name and the exact merge commit SHA to check out.

@@ -19,24 +19,30 @@ jobs:
   sign-appcast:
     name: Sign macOS DMG & Generate Sparkle Appcast (${{ inputs.tag }})
     runs-on: macos-26
+    environment: release
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: extractions/setup-just@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          just-version: "1.60.0"
 
       - name: Download release DMG & sign Sparkle appcast.xml
         env:
           GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
           SPARKLE_EDDSA_PRIVATE_KEY: ${{ secrets.SPARKLE_EDDSA_PRIVATE_KEY }}
         run: |
-          TAG="${{ inputs.tag }}"
+          TAG="$INPUT_TAG"
           VER="${TAG#v}"
           DMG="ForgeCue-${VER}-macos.dmg"
           mkdir -p dist
           gh release download "$TAG" -R "${GITHUB_REPOSITORY}" --pattern "$DMG" -D dist
           just release-sign-appcast "$TAG" "dist/${DMG}" dist-pages/appcast.xml
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: pages-macos-appcast
           path: dist-pages/appcast.xml
@@ -45,22 +51,28 @@ jobs:
     name: Build Signed APT/RPM Repos & Publish gh-pages (${{ inputs.tag }})
     needs: [sign-appcast]
     runs-on: ubuntu-latest
+    environment: release
     timeout-minutes: 20
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: extractions/setup-just@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          just-version: "1.60.0"
 
       - name: Checkout existing gh-pages branch
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: gh-pages
           path: existing-pages
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Download Sparkle appcast.xml
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: pages-macos-appcast
           path: incoming-appcast
@@ -68,18 +80,21 @@ jobs:
       - name: Download .deb and .rpm assets from GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           mkdir -p incoming-debs incoming-rpms
-          gh release download "${{ inputs.tag }}" -R "${GITHUB_REPOSITORY}" --pattern '*.deb' -D incoming-debs
-          gh release download "${{ inputs.tag }}" -R "${GITHUB_REPOSITORY}" --pattern '*.rpm' -D incoming-rpms
+          gh release download "$INPUT_TAG" -R "${GITHUB_REPOSITORY}" --pattern '*.deb' -D incoming-debs
+          gh release download "$INPUT_TAG" -R "${GITHUB_REPOSITORY}" --pattern '*.rpm' -D incoming-rpms
 
       - name: Install APT repo signing tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends apt-utils gnupg xz-utils gzip
+          sudo apt-get install -y --no-install-recommends apt-utils gnupg gpgv xz-utils gzip
 
       - name: Build Ed25519-signed APT & RPM repos, assemble Pages & push gh-pages
         env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
@@ -87,5 +102,10 @@ jobs:
           EXISTING_RPM=""; [[ -d existing-pages/rpm ]] && EXISTING_RPM="existing-pages/rpm"
           just build-apt-repo incoming-debs built-apt "$EXISTING_APT" 3
           just build-rpm-repo-docker incoming-rpms built-rpm "$EXISTING_RPM" 3
-          just build-pages-site "${{ inputs.tag }}" site-out existing-pages built-apt built-rpm incoming-appcast/appcast.xml
-          just release-publish-gh-pages "${{ inputs.tag }}" site-out existing-pages
+          just build-pages-site "$INPUT_TAG" site-out existing-pages built-apt built-rpm incoming-appcast/appcast.xml
+          just release-publish-gh-pages "$INPUT_TAG" site-out existing-pages
+
+      - name: Smoke-verify live GitHub Pages Sparkle appcast & GPG-signed APT/RPM repos
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: just release-verify-pages "$INPUT_TAG"
