@@ -130,7 +130,7 @@ public struct AppleDetailGroupSurface<Content: View>: View {
                 if increased {
                     shape.strokeBorder(Color.primary.opacity(0.38), lineWidth: 1)
                 } else if colorScheme == .dark {
-                    shape.strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5)
+                    shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
                 }
             }
     }

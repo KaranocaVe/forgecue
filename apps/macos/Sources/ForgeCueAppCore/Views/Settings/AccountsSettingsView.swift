@@ -63,9 +63,6 @@ public struct AccountsSettingsView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-                .overlay(alignment: .top) {
-                    Divider().opacity(colorScheme == .dark ? 0.30 : 0.45)
-                }
                 .frame(width: 640)
                 .frame(minHeight: 540, idealHeight: 620)
             }
@@ -126,7 +123,7 @@ public struct AccountsSettingsView: View {
     // MARK: - Inset Rounded Master Account Card + Standard macOS `+` / `−` Strip
 
     private func accountsMasterCard(lang: AppLanguage) -> some View {
-        let cardShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let cardShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         let cardFill = colorScheme == .dark
             ? Color.white.opacity(0.05)
             : Color(nsColor: .controlBackgroundColor)
@@ -609,7 +606,11 @@ private struct AccountMasterRow: View {
             HStack(spacing: 9) {
                 Image(systemName: PresentationMapping.forgeSymbol(account.forge))
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(isFocusedSelected ? prominentFg : PresentationMapping.forgeTint(account.forge))
+                    .foregroundStyle(
+                        isFocusedSelected
+                            ? prominentFg
+                            : PresentationMapping.adaptiveForgeTint(account.forge, colorScheme: colorScheme)
+                    )
                     .frame(width: 22, height: 22, alignment: .center)
                     .accessibilityHidden(true)
 

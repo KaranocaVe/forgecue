@@ -337,6 +337,19 @@ public enum PresentationMapping {
         }
     }
 
+    /// Appearance-calibrated forge tint ensuring WCAG-legible symbol contrast on Dark Mode
+    /// sidebars and Settings master lists (lifting deep indigo/purple/blue/red hues in Dark Mode).
+    public static func adaptiveForgeTint(_ forge: String, colorScheme: ColorScheme) -> Color {
+        let base = forgeTint(forge)
+        guard colorScheme == .dark else { return base }
+        switch forge.lowercased() {
+        case "github", "linear", "bitbucket", "gotify", "gitee", "sentry":
+            return base.mix(with: .white, by: 0.28)
+        default:
+            return base.mix(with: .white, by: 0.12)
+        }
+    }
+
     /// Resolves a provider's canonical display name directly from Rust Core's `FfiProviderDescriptor` list.
     public static func providerDisplayName(
         for forge: String,

@@ -22,12 +22,12 @@ use self::auth_form::{build_gh_cli_form, build_token_or_public_form};
 use self::device_flow::build_device_flow_form;
 use self::provider_picker::{build_provider_picker_page, localized_provider_name};
 
-/// Construct an `adw::Dialog` (`480×648`) hosting the two-step Add Account `adw::NavigationView`.
+/// Construct an `adw::Dialog` (`480×520`) hosting the two-step Add Account `adw::NavigationView`.
 pub(crate) fn build_add_account_dialog(controller: &AppController) -> adw::Dialog {
     let dialog = adw::Dialog::builder()
         .title(tr("Add Account"))
         .content_width(480)
-        .content_height(648)
+        .content_height(520)
         .build();
 
     let nav_view = adw::NavigationView::new();
@@ -50,7 +50,7 @@ pub(crate) fn build_add_account_dialog_for_demo(
     let dialog = adw::Dialog::builder()
         .title(tr("Add Account"))
         .content_width(480)
-        .content_height(648)
+        .content_height(520)
         .build();
 
     let nav_view = adw::NavigationView::new();

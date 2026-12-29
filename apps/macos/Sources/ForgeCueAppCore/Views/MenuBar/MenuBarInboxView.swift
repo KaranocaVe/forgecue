@@ -33,18 +33,22 @@ public struct MenuBarInboxView: View {
     }
 
     private var adaptiveHeight: CGFloat {
-        let count = store.visiblePopoverItems.count
-        let hasErrorCards = store.popoverAccountSections.contains(where: { $0.error != nil })
-        if store.snapshot.accounts.isEmpty || (count == 0 && !hasErrorCards) {
+        if store.snapshot.accounts.isEmpty {
             return 340
         }
+        // Keep height steady while typing or filtering so the popover never jumps per keystroke.
+        if isSearchExpanded || store.hasActivePopoverSearch || store.activeFilterCount > 0 {
+            return 540
+        }
+        let count = store.visiblePopoverItems.count
+        let hasErrorCards = store.popoverAccountSections.contains(where: { $0.error != nil })
+        if count == 0 && !hasErrorCards {
+            return 360
+        }
         if count <= 2 && !hasErrorCards {
-            return 410
+            return 440
         }
-        if count == 3 && !hasErrorCards {
-            return 490
-        }
-        return 580
+        return 560
     }
 
     public var body: some View {
@@ -345,7 +349,7 @@ public struct MenuBarInboxView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .forgeCueScrollEdge([.top, .bottom], soft: false)
+                .forgeCueScrollEdge([.top, .bottom], soft: true)
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {

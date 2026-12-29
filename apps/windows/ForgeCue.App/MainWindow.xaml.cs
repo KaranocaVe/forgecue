@@ -189,10 +189,11 @@ public sealed partial class MainWindow : Window
         if (w < 800)
         {
             // TitleBar enters Compact mode (ContentPresenter HorizontalAlignment=Left, Margin=0,0,16,0)
-            // below ~800px; size TitleSearchBox cleanly within the net Col 8 budget so its query icon never clips.
-            TitleSearchBox.MinWidth = 160;
+            // below ~800px; keep TitleSearchBox within the remaining budget so narrow windows never clip.
+            double budget = Math.Max(96, w - 425);
+            TitleSearchBox.MinWidth = Math.Min(160, budget);
             TitleSearchBox.MaxWidth = 360;
-            TitleSearchBox.Width = Math.Clamp(w - 425, 160, 260);
+            TitleSearchBox.Width = Math.Clamp(budget, TitleSearchBox.MinWidth, 260);
         }
         else
         {

@@ -14,7 +14,9 @@ Kirigami.Dialog {
     readonly property real availableOverlayHeight: QQC2.Overlay.overlay
         ? Math.max(360, QQC2.Overlay.overlay.height - Kirigami.Units.gridUnit * 4)
         : Kirigami.Units.gridUnit * 30.2
-    readonly property bool compactLayout: preferredWidth < 700
+    // Left provider pane (15.5 gridUnits) + right auth pane (26 gridUnits) + spacing require ~43 gridUnits;
+    // switch to compact layout dynamically using gridUnit scaling so narrow/HiDPI dialogs never clip.
+    readonly property bool compactLayout: preferredWidth < Kirigami.Units.gridUnit * 43
 
     title: I18n.strings.addAccountTitle
     preferredWidth: Math.min(Kirigami.Units.gridUnit * 46, availableOverlayWidth)

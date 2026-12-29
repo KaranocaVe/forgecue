@@ -25,6 +25,7 @@ public struct MainInboxView: View {
     @State var isSearchPresented: Bool = false
     @State var hoveredRepoSectionId: String?
     @State var touchRevealedRepoSectionId: String?
+    @State var autoCollapsedSidebar: Bool = false
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.colorSchemeContrast) var contrast
     @Environment(\.accessibilityReduceTransparency) var reduceTransparency
@@ -60,12 +61,26 @@ public struct MainInboxView: View {
             }
             .modifier(HostScopedConfirmationModifier(store: store, host: .mainWindow))
             .onChange(of: columnVisibility) { _, newValue in
+                guard !autoCollapsedSidebar else { return }
                 let encoded: String = switch newValue {
                 case .doubleColumn: "doubleColumn"
                 case .detailOnly: "detailOnly"
                 default: "all"
                 }
                 UserDefaults.standard.set(encoded, forKey: Self.splitVisibilityDefaultsKey)
+            }
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.width
+            } action: { newWidth in
+                // Keep 3-column layout clipped-free on narrow windows / Split View (`sidebars.md`).
+                // Sum of 3-column minimums = 196 + 272 + 332 = 800pt; auto-collapse sidebar below 840pt.
+                if newWidth < 840 && columnVisibility == .all {
+                    autoCollapsedSidebar = true
+                    columnVisibility = .doubleColumn
+                } else if newWidth >= 880 && autoCollapsedSidebar && columnVisibility == .doubleColumn {
+                    autoCollapsedSidebar = false
+                    columnVisibility = .all
+                }
             }
             .onChange(of: controlActiveState) { _, state in
                 if state != .key {
@@ -119,16 +134,16 @@ public struct MainInboxView: View {
     private func splitViewContent(lang: AppLanguage, selectedItems: [FfiNotification]) -> some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             sidebar(lang: lang)
-                .navigationSplitViewColumnWidth(min: 210, ideal: 244, max: 296)
+                .navigationSplitViewColumnWidth(min: 196, ideal: 232, max: 280)
         } content: {
             contentColumn(lang: lang)
-                .navigationSplitViewColumnWidth(min: 290, ideal: 382, max: 520)
+                .navigationSplitViewColumnWidth(min: 272, ideal: 360, max: 480)
                 .toolbar {
                     contentToolbar(lang: lang)
                 }
         } detail: {
             detailColumn(lang: lang)
-                .navigationSplitViewColumnWidth(min: 340, ideal: 520)
+                .navigationSplitViewColumnWidth(min: 332, ideal: 480)
                 .toolbar {
                     detailToolbar(lang: lang, selectedItems: selectedItems)
                 }
@@ -235,6 +250,12 @@ public struct MainInboxView: View {
                 ShareLink(item: shareUrl, subject: Text(single.title)) {
                     Label(L10n.t("action.share", language: lang), systemImage: "square.and.arrow.up")
                 }
+                .help(L10n.t("tooltip.share_notification", language: lang))
+            } else {
+                Button {} label: {
+                    Label(L10n.t("action.share", language: lang), systemImage: "square.and.arrow.up")
+                }
+                .disabled(true)
                 .help(L10n.t("tooltip.share_notification", language: lang))
             }
 

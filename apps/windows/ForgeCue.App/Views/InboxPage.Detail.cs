@@ -153,9 +153,11 @@ public sealed partial class InboxPage
 
             DetailChecksPassedSegment.Visibility = passed > 0 ? Visibility.Visible : Visibility.Collapsed;
             DetailChecksFailedSegment.Visibility = failed > 0 ? Visibility.Visible : Visibility.Collapsed;
-            DetailChecksPendingSegment.Visibility = pending > 0 ? Visibility.Visible : Visibility.Collapsed;
+            // Leave pending checks as unfilled neutral track space (still sized by DetailChecksPendingCol)
+            // so 0/N pending checks never render a misleading 100%-filled progress bar.
+            DetailChecksPendingSegment.Visibility = Visibility.Collapsed;
 
-            int visibleSegments = (passed > 0 ? 1 : 0) + (failed > 0 ? 1 : 0) + (pending > 0 ? 1 : 0);
+            int visibleSegments = (passed > 0 ? 1 : 0) + (failed > 0 ? 1 : 0);
             DetailChecksSegmentedGrid.ColumnSpacing = visibleSegments > 1 ? 2 : 0;
         }
 

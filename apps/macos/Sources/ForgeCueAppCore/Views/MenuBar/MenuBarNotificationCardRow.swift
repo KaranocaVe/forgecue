@@ -61,99 +61,114 @@ public struct MenuBarNotificationCardRow: View {
         let monochrome = !store.config.ui.showStatusIconColors
         let showQuickActions = (isHovered || isSelected) && !isExpanded
         let isFocusedSelected = isSelected && isListFocused && controlActiveState == .key
+        // Never paint an expanded detail tray solid accent blue (would hide the prominent Open button
+        // and destroy contrast on secondary tray controls); use solid accent fill strictly on collapsed rows.
+        let isProminentFill = isFocusedSelected && !isExpanded
         let isInFlight = store.inFlightNotificationKeys.contains(notification.compositeKey)
         let transferItem = NotificationTransferItem(notification: notification)
+        let rowShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
 
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 10) {
-                // Main clickable body (tactile press state + syncs selection + opens)
-                Button {
-                    onSelect()
-                    onOpen()
-                } label: {
-                    HStack(alignment: .top, spacing: 10) {
-                        HStack(spacing: 5) {
-                            Circle()
-                                .fill(unreadDotColor(isFocusedSelected: isFocusedSelected))
-                                .frame(width: 6, height: 6)
-                                .accessibilityHidden(true)
-
-                            SubjectIconBadge(
-                                subjectType: notification.subjectType,
-                                state: notification.state,
-                                unread: notification.unread,
-                                monochrome: monochrome,
-                                size: 28
-                            )
+            // Main clickable body (tactile press state + syncs selection + opens).
+            // Timestamp stays in layout (faded when quick actions appear in trailing overlay) so
+            // hovering NEVER shrinks title width or triggers vertical reflow jumps.
+            Button {
+                onSelect()
+                onOpen()
+            } label: {
+                HStack(alignment: .top, spacing: 10) {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(unreadDotColor(isFocusedSelected: isProminentFill))
+                            .frame(width: 6, height: 6)
                             .accessibilityHidden(true)
-                        }
-                        .padding(.top, 1)
 
-                        VStack(alignment: .leading, spacing: 3.5) {
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Text(PresentationMapping.formattedTitle(
-                                    notification.title,
-                                    baseFont: .body.weight(notification.unread ? .semibold : .regular),
-                                    codeFont: .callout.weight(notification.unread ? .semibold : .regular).monospaced()
+                        SubjectIconBadge(
+                            subjectType: notification.subjectType,
+                            state: notification.state,
+                            unread: notification.unread,
+                            monochrome: monochrome,
+                            size: 28
+                        )
+                        .environment(\.backgroundProminence, isProminentFill ? .increased : .standard)
+                        .accessibilityHidden(true)
+                    }
+                    .padding(.top, 1)
+
+                    VStack(alignment: .leading, spacing: 3.5) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(PresentationMapping.formattedTitle(
+                                notification.title,
+                                baseFont: .body.weight(notification.unread ? .semibold : .regular),
+                                codeFont: .callout.weight(notification.unread ? .semibold : .regular).monospaced()
+                            ))
+                            .foregroundStyle(primaryTextStyle(isFocusedSelected: isProminentFill))
+                            .lineSpacing(1.5)
+                            .lineLimit(store.config.ui.wrapNotificationTitle ? nil : 2)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                            if isInFlight {
+                                ProgressView()
+                                    .controlSize(.mini)
+                            } else {
+                                Text(PresentationMapping.compactRelativeTime(
+                                    fromEpochMs: notification.updatedAtEpochMs,
+                                    language: lang,
+                                    now: store.relativeClockDate
                                 ))
-                                .foregroundStyle(primaryTextStyle(isFocusedSelected: isFocusedSelected))
-                                .lineSpacing(1.5)
-                                .lineLimit(store.config.ui.wrapNotificationTitle ? nil : 2)
-                                .multilineTextAlignment(.leading)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-
-                                if isInFlight {
-                                    ProgressView()
-                                        .controlSize(.mini)
-                                } else if !showQuickActions {
-                                    Text(PresentationMapping.compactRelativeTime(
-                                        fromEpochMs: notification.updatedAtEpochMs,
-                                        language: lang,
-                                        now: store.relativeClockDate
-                                    ))
-                                    .font(.subheadline.monospacedDigit())
-                                    .foregroundStyle(secondaryTextStyle(isFocusedSelected: isFocusedSelected))
-                                    .fixedSize()
-                                }
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(secondaryTextStyle(isFocusedSelected: isProminentFill))
+                                .fixedSize()
+                                .opacity(showQuickActions ? 0 : 1)
                             }
+                        }
 
-                            metadataLine(lang: lang, isFocusedSelected: isFocusedSelected)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                        metadataLine(lang: lang, isFocusedSelected: isProminentFill)
+                            .frame(maxWidth: .infinity, alignment: .leading)
 
-                            if let failure = actionFailure {
-                                Label(
-                                    L10n.errorDescription(failure.error.kind, language: lang),
-                                    systemImage: "exclamationmark.circle.fill"
-                                )
-                                .font(.caption)
-                                .foregroundStyle(isFocusedSelected ? Color(nsColor: .alternateSelectedControlTextColor) : Color.red)
-                                .padding(.top, 1)
-                            }
+                        if let failure = actionFailure {
+                            Label(
+                                L10n.errorDescription(failure.error.kind, language: lang),
+                                systemImage: "exclamationmark.circle.fill"
+                            )
+                            .font(.caption)
+                            .foregroundStyle(isProminentFill ? Color(nsColor: .alternateSelectedControlTextColor) : Color.red)
+                            .padding(.top, 1)
                         }
                     }
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(TactilePressButtonStyle())
-                .disabled(isInFlight)
-
-                // Non-overlapping trailing quick-action slot (never occludes metadataLine)
-                if showQuickActions && !isInFlight {
-                    quickActionCluster(lang: lang, isFocusedSelected: isFocusedSelected)
-                        .padding(.top, -3)
-                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(TactilePressButtonStyle())
+            .disabled(isInFlight)
             .padding(.horizontal, 10)
             .padding(.vertical, 10)
+            .overlay(alignment: .topTrailing) {
+                if showQuickActions && !isInFlight {
+                    quickActionCluster(lang: lang, isFocusedSelected: isProminentFill)
+                        .padding(.top, 6)
+                        .padding(.trailing, 8)
+                }
+            }
 
             if isExpanded {
-                expandedDetailTray(lang: lang, isFocusedSelected: isFocusedSelected)
+                expandedDetailTray(lang: lang, isFocusedSelected: false)
                     .padding(.leading, 14)
                     .padding(.trailing, 12)
                     .padding(.bottom, 10)
             }
         }
         .opacity(isInFlight ? 0.65 : 1.0)
-        .background(rowBackground(isFocusedSelected: isFocusedSelected), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(
+            rowBackground(isProminentFill: isProminentFill, isFocusedExpanded: isFocusedSelected && isExpanded),
+            in: rowShape
+        )
+        .overlay {
+            if isFocusedSelected && isExpanded {
+                rowShape.strokeBorder(Color.accentColor.opacity(0.65), lineWidth: 1)
+            }
+        }
         .padding(.horizontal, 4)
         .padding(.vertical, 2)
         .draggable(transferItem)
@@ -196,12 +211,15 @@ public struct MenuBarNotificationCardRow: View {
 
     // MARK: - Focused vs Unfocused Selection Contrast (`focus-and-selection.md`)
 
-    private func rowBackground(isFocusedSelected: Bool) -> Color {
-        if isFocusedSelected {
+    private func rowBackground(isProminentFill: Bool, isFocusedExpanded: Bool) -> Color {
+        if isProminentFill {
             return Color.accentColor
         }
+        if isFocusedExpanded {
+            return Color.accentColor.opacity(colorScheme == .dark ? 0.16 : 0.09)
+        }
         if isSelected {
-            return Color.primary.opacity(colorScheme == .dark ? 0.16 : 0.10)
+            return Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.08)
         }
         if isHovered {
             return Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.045)

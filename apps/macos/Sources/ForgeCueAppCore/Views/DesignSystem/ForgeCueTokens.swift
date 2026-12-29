@@ -48,7 +48,11 @@ public struct MailCategoryCapsuleBar<Option: Identifiable & Hashable>: View {
                     HStack(spacing: 4.5) {
                         Image(systemName: symbol(option))
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                            .foregroundStyle(
+                                isSelected
+                                    ? (colorScheme == .dark ? Color.primary : Color.accentColor)
+                                    : Color.secondary
+                            )
                             .accessibilityHidden(true)
 
                         Text(title(option))
@@ -60,7 +64,7 @@ public struct MailCategoryCapsuleBar<Option: Identifiable & Hashable>: View {
                                 .font(.caption.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(
                                     isSelected
-                                        ? Color.accentColor
+                                        ? (colorScheme == .dark ? Color.primary.opacity(0.84) : Color.accentColor)
                                         : Color.secondary
                                 )
                         }

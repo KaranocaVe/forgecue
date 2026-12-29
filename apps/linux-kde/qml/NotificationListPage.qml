@@ -1018,14 +1018,15 @@ Rectangle {
                         rightPadding: 2
                     }
 
-                    // Hover-only group batch actions over VISIBLE items in this group
+                    // Hover-only group batch actions over VISIBLE items in this group.
+                    // Kept in layout via opacity/enabled so hovering NEVER shifts count label or header height.
                     QQC2.ToolButton {
-                        visible: !DemoMode
-                            && secHover.hovered
-                            && (secHeader.groupMeta.unreadCount || 0) > 0
+                        visible: !DemoMode && (secHeader.groupMeta.unreadCount || 0) > 0
+                        opacity: secHover.hovered ? 1.0 : 0.0
+                        enabled: secHover.hovered
                         icon.name: "mail-mark-read"
                         display: QQC2.AbstractButton.IconOnly
-                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.visible: hovered && enabled
                         QQC2.ToolTip.text: I18n.strings.markGroupRead
                         onClicked: {
                             const items = Core.notifications.unreadItemsForGroup(secHeader.section)
@@ -1037,12 +1038,12 @@ Rectangle {
 
                     QQC2.ToolButton {
                         readonly property bool isLocalDismiss: Boolean(secHeader.groupMeta.allSafeDoneLocalDismiss)
-                        visible: !DemoMode
-                            && secHover.hovered
-                            && (secHeader.groupMeta.safeDoneCount || 0) > 0
+                        visible: !DemoMode && (secHeader.groupMeta.safeDoneCount || 0) > 0
+                        opacity: secHover.hovered ? 1.0 : 0.0
+                        enabled: secHover.hovered
                         icon.name: isLocalDismiss ? "archive-insert-symbolic" : "dialog-ok-apply"
                         display: QQC2.AbstractButton.IconOnly
-                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.visible: hovered && enabled
                         QQC2.ToolTip.text: isLocalDismiss ? I18n.strings.dismissGroup : I18n.strings.markGroupDone
                         onClicked: {
                             const items = Core.notifications.safeDoneItemsForGroup(secHeader.section)

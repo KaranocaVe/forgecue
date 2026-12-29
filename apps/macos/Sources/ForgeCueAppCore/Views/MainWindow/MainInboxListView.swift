@@ -35,7 +35,6 @@ extension MainInboxView {
                         .padding(.vertical, 8)
                     }
                 }
-                .forgeCueScrollEdge(.top)
 
             if let toast = store.transientToast {
                 TransientToastPill(
@@ -166,65 +165,95 @@ extension MainInboxView {
                 )
             }
         } else {
-            ScrollViewReader { proxy in
-                List(selection: $store.selectedNotificationKeys) {
-                    if store.config.ui.groupBy != "DATE" {
-                        ForEach(store.groupedVisibleSections) { section in
-                            Section {
-                                ForEach(section.notifications, id: \.compositeKey) { notif in
-                                    MailNotificationRowView(
-                                        store: store,
-                                        notification: notif,
-                                        account: store.account(for: notif.accountId),
-                                        actionFailure: store.actionFailure(for: notif.compositeKey),
-                                        showInlineRepo: section.groupBy != "REPOSITORY"
-                                    )
-                                    .id(notif.compositeKey)
-                                    .tag(notif.compositeKey)
-                                }
-                            } header: {
-                                mainRepoSectionHeader(section: section, lang: lang)
-                            }
-                            .listSectionSeparator(.hidden)
+            let showGrouped = store.config.ui.groupBy != "DATE"
+            let hideRedundantSingleContainerHeader: Bool = {
+                guard case .container = store.sidebarSelection,
+                      store.groupedVisibleSections.count == 1,
+                      store.groupedVisibleSections.first?.groupBy == "REPOSITORY"
+                else { return false }
+                return true
+            }()
+
+            // Avoid `Section(header:)` inside macOS 26/27 `List(.inset)` because AppKit attaches
+            // floating `NSBannerView` group rows (`floatsGroupRows = true`) whose opaque backdrop
+            // clips rows and collides with the top scroll-edge seam. Non-selectable header rows
+            // preserve full native `NSTableView` selection, keyboard navigation, and swipe actions
+            // with zero overlap or floating-header artifacts.
+            List(selection: $store.selectedNotificationKeys) {
+                if showGrouped {
+                    ForEach(Array(store.groupedVisibleSections.enumerated()), id: \.element.id) { sectionIdx, section in
+                        if !hideRedundantSingleContainerHeader {
+                            mainRepoSectionHeader(
+                                section: section,
+                                isFirstSection: sectionIdx == 0,
+                                lang: lang
+                            )
+                            .id("section:\(section.id)")
+                            .selectionDisabled(true)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(
+                                top: sectionIdx == 0 ? 6 : 16,
+                                leading: 16,
+                                bottom: 2,
+                                trailing: 16
+                            ))
                         }
-                    } else {
-                        ForEach(store.visibleNotifications, id: \.compositeKey) { notif in
+
+                        ForEach(Array(section.notifications.enumerated()), id: \.element.compositeKey) { rowIdx, notif in
                             MailNotificationRowView(
                                 store: store,
                                 notification: notif,
                                 account: store.account(for: notif.accountId),
                                 actionFailure: store.actionFailure(for: notif.compositeKey),
-                                showInlineRepo: true
+                                showInlineRepo: section.groupBy != "REPOSITORY"
                             )
                             .id(notif.compositeKey)
                             .tag(notif.compositeKey)
+                            .listRowSeparator(.hidden, edges: .top)
+                            .listRowSeparator(
+                                rowIdx == section.notifications.count - 1 ? .hidden : .visible,
+                                edges: .bottom
+                            )
                         }
                     }
-                }
-                // Only swap `NSTableView` structure when toggling flat DATE vs sectioned list;
-                // never tear down scroll position or focus on sync, triage, or search typing.
-                .id(store.config.ui.groupBy == "DATE")
-                .listStyle(.inset)
-                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-                .contextMenu(forSelectionType: String.self) { keys in
-                    listSelectionContextMenu(keys: keys, lang: lang)
-                } primaryAction: { keys in
-                    let items = store.notifications(forKeys: keys)
-                    store.openNotifications(items)
-                }
-                .onDeleteCommand {
-                    store.markSelectedAsDone(undoManager: undoManager)
-                }
-                .onKeyPress(.return) {
-                    guard !store.selectedNotifications.isEmpty else { return .ignored }
-                    store.openSelectedNotification()
-                    return .handled
-                }
-                .onChange(of: store.selectedNotificationKeys) { _, newKeys in
-                    if newKeys.count == 1, let key = newKeys.first {
-                        proxy.scrollTo(key)
+                } else {
+                    ForEach(Array(store.visibleNotifications.enumerated()), id: \.element.compositeKey) { rowIdx, notif in
+                        MailNotificationRowView(
+                            store: store,
+                            notification: notif,
+                            account: store.account(for: notif.accountId),
+                            actionFailure: store.actionFailure(for: notif.compositeKey),
+                            showInlineRepo: true
+                        )
+                        .id(notif.compositeKey)
+                        .tag(notif.compositeKey)
+                        .listRowSeparator(.hidden, edges: .top)
+                        .listRowSeparator(
+                            rowIdx == store.visibleNotifications.count - 1 ? .hidden : .visible,
+                            edges: .bottom
+                        )
                     }
                 }
+            }
+            // Only swap `NSTableView` structure when toggling flat DATE vs grouped list;
+            // never tear down scroll position or focus on sync, triage, or search typing.
+            .id(store.config.ui.groupBy == "DATE")
+            .listStyle(.inset)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .forgeCueScrollEdge(.top, soft: true)
+            .contextMenu(forSelectionType: String.self) { keys in
+                listSelectionContextMenu(keys: keys, lang: lang)
+            } primaryAction: { keys in
+                let items = store.notifications(forKeys: keys)
+                store.openNotifications(items)
+            }
+            .onDeleteCommand {
+                store.markSelectedAsDone(undoManager: undoManager)
+            }
+            .onKeyPress(.return) {
+                guard !store.selectedNotifications.isEmpty else { return .ignored }
+                store.openSelectedNotification()
+                return .handled
             }
         }
     }
@@ -356,7 +385,12 @@ extension MainInboxView {
         }
     }
 
-    private func mainRepoSectionHeader(section: RepoNotificationSection, lang: AppLanguage) -> some View {
+    private func mainRepoSectionHeader(
+        section: RepoNotificationSection,
+        isFirstSection: Bool,
+        lang: AppLanguage
+    ) -> some View {
+        let _ = isFirstSection
         let account = section.accountId.flatMap { store.account(for: $0) }
         let hasUnread = section.unreadCount > 0
         let isRevealed = (hoveredRepoSectionId == section.id) || (touchRevealedRepoSectionId == section.id)
@@ -429,9 +463,7 @@ extension MainInboxView {
                 .accessibilityHidden(!isRevealed)
             }
         }
-        .padding(.top, 6)
-        .padding(.bottom, 2)
-        .padding(.horizontal, 2)
+        .padding(.vertical, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .onHover { hovering in

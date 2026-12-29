@@ -550,7 +550,7 @@ fn build_shortcuts_dialog() -> adw::Dialog {
     let dialog = adw::Dialog::builder()
         .title(tr("Keyboard Shortcuts"))
         .content_width(440)
-        .content_height(740)
+        .content_height(460)
         .build();
 
     let toolbar = adw::ToolbarView::new();

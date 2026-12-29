@@ -91,7 +91,7 @@ extension MainInboxView {
                         store.sidebarSelection = .tasks
                     }
                 }
-                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 10, trailing: 0))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
 
@@ -122,7 +122,9 @@ extension MainInboxView {
                                 symbolName: hasIssue
                                     ? "exclamationmark.triangle.fill"
                                     : PresentationMapping.forgeSymbol(account.forge),
-                                tint: hasIssue ? .orange : PresentationMapping.forgeTint(account.forge)
+                                tint: hasIssue
+                                    ? .orange
+                                    : PresentationMapping.adaptiveForgeTint(account.forge, colorScheme: colorScheme)
                             )
                             Text(handle)
                                 .lineLimit(1)

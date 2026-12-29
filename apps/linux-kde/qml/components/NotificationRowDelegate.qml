@@ -257,7 +257,7 @@ QQC2.ItemDelegate {
                     textFormat: Text.PlainText
                     font.pointSize: ThemeCtrl.smallFontPointSize
                     color: rowDelegate.fgMuted
-                    visible: !hoverActions.visible
+                    opacity: hoverActionsOverlay.visible ? 0.0 : 1.0
                     Layout.alignment: Qt.AlignTop
                     Layout.topMargin: 2
                 }
@@ -307,7 +307,8 @@ QQC2.ItemDelegate {
 
                 // Inline Urgent indicator (plain red icon + text, ZERO pink rectangle!)
                 RowLayout {
-                    visible: !hoverActions.visible && model.urgency === "urgent"
+                    visible: model.urgency === "urgent"
+                    opacity: hoverActionsOverlay.visible ? 0.0 : 1.0
                     spacing: 3
 
                     Kirigami.Icon {
@@ -328,7 +329,8 @@ QQC2.ItemDelegate {
 
                 // Inline semantic CI indicator
                 RowLayout {
-                    visible: !hoverActions.visible && (model.checksTotal || 0) > 0
+                    visible: (model.checksTotal || 0) > 0
+                    opacity: hoverActionsOverlay.visible ? 0.0 : 1.0
                     spacing: 2
 
                     Kirigami.Icon {
@@ -357,7 +359,8 @@ QQC2.ItemDelegate {
 
                 // Monochrome comment count
                 RowLayout {
-                    visible: !hoverActions.visible && (model.commentCount || 0) > 0
+                    visible: (model.commentCount || 0) > 0
+                    opacity: hoverActionsOverlay.visible ? 0.0 : 1.0
                     spacing: 2
 
                     Kirigami.Icon {
@@ -404,7 +407,8 @@ QQC2.ItemDelegate {
 
             // Critical-only inline indicator in Compact mode (red Urgent or failing CI only — never noisy pills)
             RowLayout {
-                visible: !hoverActions.visible && model.urgency === "urgent"
+                visible: model.urgency === "urgent"
+                opacity: hoverActionsOverlay.visible ? 0.0 : 1.0
                 spacing: 3
 
                 Kirigami.Icon {
@@ -424,8 +428,9 @@ QQC2.ItemDelegate {
             }
 
             RowLayout {
-                visible: !hoverActions.visible && model.urgency !== "urgent"
+                visible: model.urgency !== "urgent"
                     && (model.checksTotal || 0) > 0 && model.checksStatus === "failure"
+                opacity: hoverActionsOverlay.visible ? 0.0 : 1.0
                 spacing: 2
 
                 Kirigami.Icon {
@@ -445,17 +450,34 @@ QQC2.ItemDelegate {
             }
 
             QQC2.Label {
-                visible: !hoverActions.visible
+                opacity: hoverActionsOverlay.visible ? 0.0 : 1.0
                 text: model.relativeTime
                 font.pointSize: ThemeCtrl.smallFontPointSize
                 color: rowDelegate.fgMuted
             }
         }
+    }
 
-        // Hover quick actions (strictly <= 2 monochrome icons per KDE HIG; hidden in DemoMode & Multi-Select)
+    // Floating trailing overlay for hover quick actions (strictly <= 2 monochrome icons per KDE HIG;
+    // overlaid outside contentItem RowLayout so hovering NEVER shrinks title width or causes row height jumps).
+    Rectangle {
+        id: hoverActionsOverlay
+        visible: rowDelegate.hovered && !DemoMode && !rowDelegate.multiSelectMode
+            && (Boolean(model.unread) || rowDelegate.hasDoneAction)
+        z: 4
+        anchors.right: parent.right
+        anchors.rightMargin: Kirigami.Units.largeSpacing - 2
+        anchors.verticalCenter: parent.verticalCenter
+        width: hoverActions.implicitWidth + 4
+        height: hoverActions.implicitHeight + 2
+        radius: Kirigami.Units.cornerRadius
+        color: rowDelegate.selected
+            ? Qt.alpha(Kirigami.Theme.highlightColor, 0.28)
+            : (rowDelegate.index % 2 === 1 ? rowDelegate.surfaceAltBg : rowDelegate.surfaceBg)
+
         RowLayout {
             id: hoverActions
-            visible: rowDelegate.hovered && !DemoMode && !rowDelegate.multiSelectMode
+            anchors.centerIn: parent
             spacing: 2
 
             QQC2.ToolButton {

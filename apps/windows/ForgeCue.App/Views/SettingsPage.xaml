@@ -732,10 +732,10 @@
                             </controls:SettingsExpander.HeaderIcon>
                             <controls:SettingsExpander.Items>
                                 <controls:SettingsCard x:Name="AddIncludeCard" Header="Add include token">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <TextBox x:Name="IncludeTokenInput" Width="260" PlaceholderText="e.g. org:forgecue or source:sentry" KeyDown="IncludeTokenInput_KeyDown" />
+                                    <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                                        <TextBox x:Name="IncludeTokenInput" MinWidth="180" MaxWidth="260" PlaceholderText="e.g. org:forgecue or source:sentry" KeyDown="IncludeTokenInput_KeyDown" />
                                         <Button x:Name="AddIncludeButton" Content="Add" Style="{StaticResource AccentButtonStyle}" Click="AddIncludeToken_Click" />
-                                    </StackPanel>
+                                    </controls:WrapPanel>
                                 </controls:SettingsCard>
                                 <controls:SettingsCard x:Name="ActiveIncludeCard" Header="Active include tokens">
                                     <controls:WrapPanel x:Name="IncludeTokensPanel" HorizontalSpacing="6" VerticalSpacing="6" MaxWidth="520" />
@@ -753,10 +753,10 @@
                             </controls:SettingsExpander.HeaderIcon>
                             <controls:SettingsExpander.Items>
                                 <controls:SettingsCard x:Name="AddExcludeCard" Header="Add exclude token">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <TextBox x:Name="ExcludeTokenInput" Width="260" PlaceholderText="e.g. author:dependabot[bot]" KeyDown="ExcludeTokenInput_KeyDown" />
+                                    <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                                        <TextBox x:Name="ExcludeTokenInput" MinWidth="180" MaxWidth="260" PlaceholderText="e.g. author:dependabot[bot]" KeyDown="ExcludeTokenInput_KeyDown" />
                                         <Button x:Name="AddExcludeButton" Content="Add" Style="{StaticResource AccentButtonStyle}" Click="AddExcludeToken_Click" />
-                                    </StackPanel>
+                                    </controls:WrapPanel>
                                 </controls:SettingsCard>
                                 <controls:SettingsCard x:Name="ActiveExcludeCard" Header="Active exclude tokens">
                                     <controls:WrapPanel x:Name="ExcludeTokensPanel" HorizontalSpacing="6" VerticalSpacing="6" MaxWidth="520" />
@@ -842,11 +842,11 @@
                             <controls:SettingsCard.HeaderIcon>
                                 <FontIcon Glyph="&#xE8B5;" />
                             </controls:SettingsCard.HeaderIcon>
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <TextBox x:Name="GitifyImportPathBox" Width="200" PlaceholderText="C:\path\to\gitify-config.json" />
+                            <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                                <TextBox x:Name="GitifyImportPathBox" MinWidth="160" MaxWidth="220" PlaceholderText="C:\path\to\gitify-config.json" />
                                 <Button x:Name="BrowseGitifyButton" Content="Browse…" Click="BrowseGitify_Click" />
                                 <Button x:Name="ImportGitifyButton" Content="Import" Click="ImportGitify_Click" />
-                            </StackPanel>
+                            </controls:WrapPanel>
                         </controls:SettingsCard>
 
                         <!-- Collapsed by default: destructive reset actions tucked cleanly inside progressive disclosure -->

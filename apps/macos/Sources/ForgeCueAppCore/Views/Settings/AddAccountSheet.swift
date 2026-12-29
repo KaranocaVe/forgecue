@@ -145,9 +145,7 @@ public struct AddAccountSheet: View {
             .padding(.top, 14)
             .padding(.bottom, 10)
 
-            Rectangle()
-                .fill(Color(nsColor: .separatorColor).opacity(0.55))
-                .frame(height: 1)
+            Divider()
 
             Form {
                 Section {
@@ -250,9 +248,7 @@ public struct AddAccountSheet: View {
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
 
-            Rectangle()
-                .fill(Color(nsColor: .separatorColor).opacity(0.55))
-                .frame(height: 1)
+            Divider()
 
             HStack {
                 Button(L10n.t("action.cancel", language: lang), role: .cancel) {
@@ -275,9 +271,12 @@ public struct AddAccountSheet: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 14)
         }
-        .frame(width: 520)
-        .frame(minHeight: 540, idealHeight: 580)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .frame(width: 500)
+        .frame(
+            minHeight: 460,
+            idealHeight: (selectedProvider?.supportsDeviceFlow == true && githubMethod == "device") ? 560 : 480,
+            maxHeight: 640
+        )
         .onAppear {
             focusPrimaryField()
         }

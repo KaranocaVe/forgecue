@@ -89,7 +89,7 @@ public struct NotificationDetailView: View {
         // Reset vertical scroll offset cleanly whenever the selected notification changes (`scroll-views.md`).
         .id(notification.compositeKey)
         .background(Color(nsColor: .textBackgroundColor))
-        .forgeCueScrollEdge(.top)
+        .forgeCueScrollEdge(.top, soft: true)
     }
 
     // MARK: - Left-Aligned Apple Editorial Reading Header
@@ -225,7 +225,6 @@ public struct NotificationDetailView: View {
         let isDestructive = PresentationMapping.isDestructiveDone(account)
         let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
         let isInFlight = store.inFlightNotificationKeys.contains(notification.compositeKey)
-        let shareUrl = NotificationTransferItem(notification: notification).url
 
         return FlowLayout(spacing: 8, lineSpacing: 8) {
             AppleCapsuleActionButton(prominent: true, isDisabled: isInFlight) {
@@ -298,23 +297,6 @@ public struct NotificationDetailView: View {
                 }
                 .help(L10n.t("tooltip.resolve_remote", language: lang))
             }
-
-            if let shareUrl {
-                ShareLink(item: shareUrl, subject: Text(notification.title)) {
-                    Label(L10n.t("action.share", language: lang), systemImage: "square.and.arrow.up")
-                        .font(.callout.weight(.medium))
-                        .lineLimit(1)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5)
-                        .frame(minHeight: 28)
-                        .background(
-                            Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.068),
-                            in: Capsule()
-                        )
-                }
-                .buttonStyle(.plain)
-                .help(L10n.t("tooltip.share_notification", language: lang))
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -372,7 +354,8 @@ public struct NotificationDetailView: View {
             ? (total - passed)
             : rawFailed
         let pending = max(0, total - passed - failed)
-        let activeSegments = (passed > 0 ? 1 : 0) + (failed > 0 ? 1 : 0) + (pending > 0 ? 1 : 0)
+        let isRunning = pending > 0 && failed == 0 && notification.checksStatus != "failure"
+        let completedSegments = (passed > 0 ? 1 : 0) + (failed > 0 ? 1 : 0)
 
         return NativeStatusBanner(
             symbolName: symbol,
@@ -380,35 +363,42 @@ public struct NotificationDetailView: View {
             title: title,
             subtitle: subtitle
         ) {
-            Text("\(notification.checksPassed)/\(notification.checksTotal)")
-                .font(.body.weight(.semibold).monospacedDigit())
-                .foregroundStyle(colorScheme == .light ? color.mix(with: .black, by: 0.12) : color)
-                .accessibilityLabel(subtitle)
+            HStack(spacing: 6) {
+                if isRunning {
+                    ProgressView()
+                        .controlSize(.mini)
+                }
+                Text("\(notification.checksPassed)/\(notification.checksTotal)")
+                    .font(.body.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(colorScheme == .light ? color.mix(with: .black, by: 0.12) : color)
+                    .accessibilityLabel(subtitle)
+            }
         } bottom: {
             GeometryReader { geo in
-                let gap: CGFloat = activeSegments > 1 ? 1.5 : 0
-                let usableWidth = max(0, geo.size.width - gap * CGFloat(max(0, activeSegments - 1)))
+                let gap: CGFloat = completedSegments > 1 ? 1.5 : 0
+                let usableWidth = max(0, geo.size.width - gap * CGFloat(max(0, completedSegments - 1)))
                 ZStack(alignment: .leading) {
                     Capsule()
-                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.10))
-                    HStack(spacing: gap) {
-                        if passed > 0 {
-                            Rectangle()
-                                .fill(Color.green)
-                                .frame(width: usableWidth * CGFloat(passed) / CGFloat(total))
+                        .fill(
+                            isRunning
+                                ? Color.orange.opacity(colorScheme == .dark ? 0.22 : 0.16)
+                                : Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.10)
+                        )
+                    if passed > 0 || failed > 0 {
+                        HStack(spacing: gap) {
+                            if passed > 0 {
+                                Rectangle()
+                                    .fill(Color.green)
+                                    .frame(width: usableWidth * CGFloat(passed) / CGFloat(total))
+                            }
+                            if failed > 0 {
+                                Rectangle()
+                                    .fill(Color.red)
+                                    .frame(width: usableWidth * CGFloat(failed) / CGFloat(total))
+                            }
                         }
-                        if failed > 0 {
-                            Rectangle()
-                                .fill(Color.red)
-                                .frame(width: usableWidth * CGFloat(failed) / CGFloat(total))
-                        }
-                        if pending > 0 {
-                            Rectangle()
-                                .fill(Color.orange)
-                                .frame(width: usableWidth * CGFloat(pending) / CGFloat(total))
-                        }
+                        .clipShape(Capsule())
                     }
-                    .clipShape(Capsule())
                 }
             }
             .frame(height: 5)
@@ -612,12 +602,12 @@ public struct NotificationDetailView: View {
                                 )
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 14)
                     .padding(.vertical, 10)
 
                     if idx < notification.reviewers.count - 1 {
                         Divider()
-                            .padding(.leading, 52)
+                            .padding(.leading, 50)
                     }
                 }
             }
@@ -668,7 +658,7 @@ public struct NotificationDetailView: View {
                     }
                 }
             }
-            .padding(16)
+            .padding(14)
         }
     }
 
@@ -695,7 +685,7 @@ public struct NotificationDetailView: View {
                         .accessibilityLabel("\(rx.content), \(rx.count)")
                 }
             }
-            .padding(16)
+            .padding(14)
         }
     }
 }

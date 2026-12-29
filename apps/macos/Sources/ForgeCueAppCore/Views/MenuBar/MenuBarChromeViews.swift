@@ -52,6 +52,16 @@ extension MenuBarInboxView {
             }
         }
         .padding(.bottom, 10)
+        .background(
+            reduceTransparency
+                ? AnyShapeStyle(Color(nsColor: .windowBackgroundColor))
+                : AnyShapeStyle(.bar)
+        )
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor).opacity(colorScheme == .dark ? 0.35 : 0.45))
+                .frame(height: 0.5)
+        }
     }
 
     private func headerActionCluster(lang: AppLanguage) -> some View {
@@ -272,7 +282,17 @@ extension MenuBarInboxView {
         }
         .padding(.horizontal, 14)
         .padding(.top, 10)
-        .padding(.bottom, 14)
+        .padding(.bottom, 12)
+        .background(
+            reduceTransparency
+                ? AnyShapeStyle(Color(nsColor: .windowBackgroundColor))
+                : AnyShapeStyle(.bar)
+        )
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor).opacity(colorScheme == .dark ? 0.35 : 0.45))
+                .frame(height: 0.5)
+        }
     }
 
     /// Single unified footer status state machine with context-sensitive tooltips (`offering-help.md`).
