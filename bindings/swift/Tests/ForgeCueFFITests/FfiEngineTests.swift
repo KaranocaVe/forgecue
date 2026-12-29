@@ -37,7 +37,7 @@ private final class RecordingObserver: FfiEventObserver, @unchecked Sendable {
 struct FfiEngineTests {
     @Test("Full Engine lifecycle, config updates, queries, events, power states, errors, and ARC cleanup")
     func fullProductionFfiContract() async throws {
-        #expect(ffiContractVersion() == "0.6.0")
+        #expect(ffiContractVersion() == "0.7.0")
         let baseline = activeFfiEngineCount()
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("forgecue-swift-test-\(UUID().uuidString)")
@@ -66,16 +66,20 @@ struct FfiEngineTests {
             let sentry = providers.first { $0.id == "sentry" }
             #expect(sentry?.readStateOwnership == "local_watermark")
             #expect(sentry?.doneSemantics == "local_dismiss")
+            #expect(sentry?.isDestructiveDone == false)
+            #expect(sentry?.isSafeForAutoDone == true)
             #expect(sentry?.supportsRemoteResolve == true)
             let gotify = providers.first { $0.id == "gotify" }
             #expect(gotify?.doneSemantics == "delete_remote")
+            #expect(gotify?.isDestructiveDone == true)
+            #expect(gotify?.isSafeForAutoDone == false)
             let feed = providers.first { $0.id == "feed" }
             #expect(feed?.credentialRequirement == "optional")
 
             try await engine.start()
             #expect(engine.isRunning())
 
-            // Power & network hooks emit StatusChanged events
+            // Power & network hooks emit StatusChanged events (carrying optional globalError)
             engine.notifyNetworkChange(online: false)
             #expect(engine.snapshot().status == "offline")
             engine.notifyNetworkChange(online: true)
@@ -84,7 +88,7 @@ struct FfiEngineTests {
             engine.notifySystemWake()
             #expect(!engine.snapshot().isPaused)
 
-            // Typed facets & Core-driven generalized group/container queries
+            // Typed facets & Core-driven generalized group/container queries (with offset)
             let facets = engine.facetCounts()
             #expect(facets.reasons.isEmpty)
             #expect(facets.categories.isEmpty)
@@ -93,6 +97,8 @@ struct FfiEngineTests {
             #expect(engine.snapshot().urgentUnreadCount == 0)
             #expect(engine.snapshot().failedAccountCount == 0)
             #expect(engine.snapshot().perAccountUnread.isEmpty)
+            #expect(engine.getNotification(accountId: "missing:acct", notificationId: "1") == nil)
+
             let params = FfiQueryParams(
                 searchQuery: nil,
                 accountIds: [],
@@ -107,7 +113,8 @@ struct FfiEngineTests {
                 sortOrder: "urgency_then_updated",
                 applyAccountFilter: true,
                 deduplicateByUrl: true,
-                limit: 50
+                limit: 50,
+                offset: 10
             )
             let grouped = try engine.queryGroupedNotifications(params: params)
             #expect(grouped.isEmpty)
@@ -142,7 +149,38 @@ struct FfiEngineTests {
                 }
             }
 
-            // Remote resolve & delivery policy reset error cleanly on nonexistent account
+            // addAccountPublic rejects providers requiring tokens cleanly
+            do {
+                _ = try await engine.addAccountPublic(
+                    forge: "github",
+                    hostname: "github.com",
+                    cancel: nil
+                )
+                Issue.record("Expected error when enrolling token-required forge via addAccountPublic")
+            } catch let err as FfiError {
+                switch err {
+                case .InvalidInput, .Core:
+                    break
+                default:
+                    Issue.record("Unexpected FfiError from addAccountPublic: \(err)")
+                    return
+                }
+            }
+
+            // refreshAccount, resolveNotifications & delivery policy reset error cleanly on nonexistent account
+            do {
+                try await engine.refreshAccount(
+                    accountId: "missing:acct",
+                    force: false,
+                    cancel: nil
+                )
+                Issue.record("Expected Core NOT_FOUND error on refreshAccount")
+            } catch let err as FfiError {
+                guard case .Core(let kind, _, _, _, _) = err, kind == "NOT_FOUND" else {
+                    Issue.record("Unexpected FfiError: \(err)")
+                    return
+                }
+            }
             do {
                 _ = try await engine.resolveNotifications(
                     accountId: "missing:acct",
@@ -179,22 +217,37 @@ struct FfiEngineTests {
                 }
             }
 
-            // Config round-trip & strict validation
+            // Config round-trip, RFC 7396 merge patch, JSON schema & strict validation
+            let schema = try engine.configSchemaJson()
+            #expect(schema.contains("\"schemaVersion\""))
+
             let rawConfig = try engine.getConfigJson()
             let updatedJson = rawConfig.replacingOccurrences(
                 of: "\"participating\": false",
                 with: "\"participating\": true"
             )
-            let saved = try engine.updateConfigJson(jsonStr: updatedJson)
+            let saved = try await engine.updateConfigJson(jsonStr: updatedJson)
             #expect(saved.contains("\"participating\": true"))
+
+            let patched = try await engine.patchConfigJson(
+                patchJson: "{\"settings\":{\"participating\":false}}"
+            )
+            #expect(patched.contains("\"participating\": false"))
             #expect(try engine.configCheckJson().contains("\"valid\": true"))
 
-            // Wait briefly for observer events to flush
+            // Wait briefly for observer events to flush and inspect StatusChanged.globalError
             for _ in 0..<50 {
                 if observer.events.count >= 3 { break }
                 try await Task.sleep(for: .milliseconds(10))
             }
             #expect(observer.events.count >= 3)
+            let sawStatusChanged = observer.events.contains { ev in
+                if case .statusChanged(_, _, _, _, let globalError) = ev {
+                    return globalError == nil
+                }
+                return false
+            }
+            #expect(sawStatusChanged)
 
             // Cancellation token check
             let cancelToken = FfiCancelToken()
@@ -247,8 +300,8 @@ struct FfiEngineTests {
         try await engine.shutdown()
     }
 
-    @Test("Supported language metadata and locale resolution match Rust Core")
-    func supportedLanguagesAndResolution() {
+    @Test("Supported language metadata, locale resolution, plural categories, shortcuts, and delivery planner match Rust Core")
+    func sharedPureBridgeHelpers() throws {
         let langs = supportedLanguages()
         #expect(langs.count == 12)
         #expect(langs.first?.code == "en")
@@ -258,5 +311,73 @@ struct FfiEngineTests {
         #expect(resolveLanguage(preference: nil, systemLocales: ["zh-TW", "en-US"]) == "zh-Hant")
         #expect(resolveLanguage(preference: "pt-PT", systemLocales: ["en-US"]) == "pt-BR")
         #expect(resolveLanguage(preference: "system", systemLocales: ["de_DE@euro"]) == "de")
+
+        #expect(ffiPluralCategory(languageCode: "ru", count: 1) == "one")
+        #expect(ffiPluralCategory(languageCode: "ru", count: 2) == "few")
+        #expect(ffiPluralCategory(languageCode: "ru", count: 5) == "many")
+        #expect(ffiPluralCategory(languageCode: "pl", count: 21) == "many")
+        #expect(ffiPluralCategory(languageCode: "fr", count: 0) == "one")
+        #expect(ffiPluralCategory(languageCode: "zh-Hans", count: 1) == "other")
+
+        let shortcut = try ffiValidateShortcut(raw: "Alt+Shift+CommandOrControl+g")
+        #expect(shortcut.canonical == "CommandOrControl+Shift+Alt+G")
+        #expect(shortcut.hasCommandOrControl)
+        #expect(!shortcut.hasControl)
+        #expect(shortcut.hasShift)
+        #expect(shortcut.hasAlt)
+        #expect(shortcut.key == "G")
+
+        do {
+            _ = try ffiValidateShortcut(raw: "Shift+G")
+            Issue.record("Expected InvalidInput for shortcut without CommandOrControl")
+        } catch let err as FfiError {
+            guard case .InvalidInput = err else {
+                Issue.record("Expected InvalidInput, got \(err)")
+                return
+            }
+        }
+
+        let burst = (1...4).map {
+            FfiNotificationKey(accountId: "github:github.com:1:pat", notificationId: "\($0)")
+        }
+        let burstPlan = ffiPlanNotificationDelivery(
+            newItems: burst,
+            activeBatchKeys: [],
+            removedKeys: []
+        )
+        #expect(burstPlan.individualKeys.isEmpty)
+        #expect(burstPlan.summary?.notificationId == "forgecue-batch")
+        #expect(burstPlan.summary?.count == 4)
+        #expect(burstPlan.nextActiveBatchKeys.count == 4)
+
+        let clearedPlan = ffiPlanNotificationDelivery(
+            newItems: [],
+            activeBatchKeys: burstPlan.nextActiveBatchKeys,
+            removedKeys: burstPlan.nextActiveBatchKeys
+        )
+        #expect(clearedPlan.withdrawIds.contains("forgecue-batch"))
+        #expect(clearedPlan.nextActiveBatchKeys.isEmpty)
+    }
+
+    @Test("githubApiBaseOverride fails closed on non-loopback hosts")
+    func githubApiBaseOverrideGuards() {
+        do {
+            _ = try FfiEngine(config: FfiEngineConfig(
+                storageDir: nil,
+                configPath: nil,
+                inMemoryStorage: true,
+                inMemoryCredentials: true,
+                enableBackgroundScheduler: false,
+                githubApiBaseOverride: "https://api.example.com:8443/"
+            ))
+            Issue.record("Expected InvalidInput for non-loopback githubApiBaseOverride")
+        } catch let err as FfiError {
+            guard case .InvalidInput = err else {
+                Issue.record("Expected InvalidInput, got \(err)")
+                return
+            }
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
     }
 }
