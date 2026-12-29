@@ -2,11 +2,14 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Advanced settings pane: updates, portable config file actions, Gitify import, and 3-level resets.
+/// Advanced settings pane: updates, portable config file actions, window-modal Gitify import,
+/// and confirmation-gated resets (`alerts.md`, `sheets.md`).
 public struct AdvancedSettingsPane: View {
     @Bindable var store: AppStore
     @State private var confirmFullReset = false
+    @State private var presentingGitifyImporter = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.undoManager) private var undoManager
 
     public init(store: AppStore) {
         self.store = store
@@ -26,7 +29,7 @@ public struct AdvancedSettingsPane: View {
             Section(L10n.t("settings.section.updates", language: lang)) {
                 Picker(L10n.t("settings.update_policy", language: lang), selection: Binding(
                     get: { store.config.platform.automaticUpdates },
-                    set: { v in store.updateConfig { $0.platform.automaticUpdates = v } }
+                    set: { v in store.updateConfig(undoManager: undoManager) { $0.platform.automaticUpdates = v } }
                 )) {
                     Text(L10n.t("settings.update_policy.default", language: lang)).tag("default")
                     Text(L10n.t("settings.update_policy.auto", language: lang)).tag("enabled")
@@ -36,7 +39,7 @@ public struct AdvancedSettingsPane: View {
 
                 Toggle(L10n.t("settings.update_notifications", language: lang), isOn: Binding(
                     get: { store.config.platform.showUpdateNotifications },
-                    set: { v in store.updateConfig { $0.platform.showUpdateNotifications = v } }
+                    set: { v in store.updateConfig(undoManager: undoManager) { $0.platform.showUpdateNotifications = v } }
                 ))
                 .disabled(readOnly || !updatesAvailable)
 
@@ -90,7 +93,7 @@ public struct AdvancedSettingsPane: View {
                         store.reloadConfig()
                     }
                     Button(L10n.t("settings.import_gitify", language: lang)) {
-                        presentGitifyImportPanel()
+                        presentingGitifyImporter = true
                     }
                     .disabled(readOnly)
                 }
@@ -103,13 +106,13 @@ public struct AdvancedSettingsPane: View {
                     : Color.red
 
                 FlowLayout(spacing: 8, lineSpacing: 8) {
-                    Button(L10n.t("settings.reset_settings", language: lang)) {
-                        store.resetSettings()
+                    Button(L10n.t("settings.reset_settings_ellipsis", language: lang)) {
+                        store.requestResetSettings()
                     }
                     .disabled(readOnly)
 
-                    Button(L10n.t("settings.reset_file", language: lang)) {
-                        store.resetConfigFile()
+                    Button(L10n.t("settings.reset_file_ellipsis", language: lang)) {
+                        store.requestResetConfigFile()
                     }
                     .disabled(readOnly)
 
@@ -125,8 +128,23 @@ public struct AdvancedSettingsPane: View {
         }
         .formStyle(.grouped)
         .forgeCueSettingsScrollChrome()
-        .frame(width: 560)
-        .frame(minHeight: 420, idealHeight: 460)
+        .frame(width: 640)
+        .frame(minHeight: 420, idealHeight: 480)
+        .fileImporter(
+            isPresented: $presentingGitifyImporter,
+            allowedContentTypes: [.json],
+            allowsMultipleSelection: false
+        ) { result in
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                store.importGitifyConfig(path: url.path)
+            case .failure(let error):
+                store.lastErrorMessage = L10n.presentError(error, language: lang)
+            }
+        }
         .alert(L10n.t("alert.full_reset.title", language: lang), isPresented: $confirmFullReset) {
             Button(L10n.t("action.cancel", language: lang), role: .cancel) {}
             Button(L10n.t("alert.full_reset.confirm", language: lang), role: .destructive) {
@@ -134,24 +152,6 @@ public struct AdvancedSettingsPane: View {
             }
         } message: {
             Text(L10n.t("alert.full_reset.message", language: lang))
-        }
-    }
-
-    private func presentGitifyImportPanel() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        if let window = NSApp.keyWindow {
-            panel.beginSheetModal(for: window) { response in
-                if response == .OK, let url = panel.url {
-                    Task { @MainActor in
-                        store.importGitifyConfig(path: url.path)
-                    }
-                }
-            }
-        } else if panel.runModal() == .OK, let url = panel.url {
-            store.importGitifyConfig(path: url.path)
         }
     }
 }

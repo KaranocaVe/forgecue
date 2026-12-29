@@ -1,11 +1,14 @@
+import AppKit
 import ForgeCueFFI
 import SwiftUI
 
 /// Native macOS Settings Accounts pane modeled on Apple Mail, Calendar, and Xcode Settings → Accounts.
 ///
-/// Uses an inset rounded master card (never `.listStyle(.sidebar)`, which bleeds full-height
-/// sidebar vibrancy up behind macOS 26/27's Settings `TabView` toolbar) paired with a grouped
-/// detail form and strict HIG focused/unfocused selection contrast (`focus-and-selection.md`).
+/// Dynamic HIG invariants:
+/// - Uniform `640pt` width across empty and populated states (zero horizontal Settings window jump).
+/// - `ScrollViewReader` keeps arrow-key selections scrolled into view; `Delete`/`Backspace` (`⌫`)
+///   opens Sign Out confirmation (`the-menu-bar.md › Edit menu`).
+/// - Accent-adaptive focused selection contrast (`alternateSelectedControlTextColor`) and clean hover resets.
 public struct AccountsSettingsView: View {
     @Bindable var store: AppStore
     @State private var selectedAccountId: String?
@@ -41,12 +44,12 @@ public struct AccountsSettingsView: View {
                     }
                     .buttonStyle(.borderedProminent)
                 }
-                .frame(width: 560)
-                .frame(minHeight: 480, idealHeight: 540)
+                .frame(width: 640)
+                .frame(minHeight: 520, idealHeight: 580)
             } else {
                 HStack(alignment: .top, spacing: 0) {
                     accountsMasterCard(lang: lang)
-                        .frame(width: 224)
+                        .frame(width: 214)
                         .padding(.leading, 20)
                         .padding(.vertical, 20)
 
@@ -60,7 +63,10 @@ public struct AccountsSettingsView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-                .frame(width: 680)
+                .overlay(alignment: .top) {
+                    Divider().opacity(colorScheme == .dark ? 0.30 : 0.45)
+                }
+                .frame(width: 640)
                 .frame(minHeight: 540, idealHeight: 620)
             }
         }
@@ -68,7 +74,6 @@ public struct AccountsSettingsView: View {
             syncSelection(accounts: store.snapshot.accounts)
         }
         .onChange(of: store.snapshot.accounts) { oldAccounts, newAccounts in
-            // If a new account was just added, automatically focus it
             let oldIds = Set(oldAccounts.map(\.id))
             if let added = newAccounts.first(where: { !oldIds.contains($0.id) }) {
                 selectedAccountId = added.id
@@ -126,30 +131,38 @@ public struct AccountsSettingsView: View {
             ? Color.white.opacity(0.05)
             : Color(nsColor: .controlBackgroundColor)
         let borderOpacity: Double = (contrast == .increased)
-            ? 0.45
+            ? 0.48
             : (colorScheme == .dark ? 0.14 : 0.35)
 
         return VStack(spacing: 0) {
             ScrollView {
-                LazyVStack(spacing: 2) {
-                    ForEach(store.snapshot.accounts, id: \.id) { account in
-                        let bucket = store.bucket(for: account.id)
-                        let needsAttention = bucket?.error != nil || bucket?.ssoRequired == true
-                        let isSelected = selectedAccount?.id == account.id
+                ScrollViewReader { proxy in
+                    LazyVStack(spacing: 2) {
+                        ForEach(store.snapshot.accounts, id: \.id) { account in
+                            let bucket = store.bucket(for: account.id)
+                            let needsAttention = bucket?.error != nil || bucket?.ssoRequired == true
+                            let isSelected = selectedAccount?.id == account.id
 
-                        AccountMasterRow(
-                            account: account,
-                            isSelected: isSelected,
-                            isListFocused: isAccountListFocused,
-                            needsAttention: needsAttention,
-                            lang: lang
-                        ) {
-                            selectedAccountId = account.id
-                            isAccountListFocused = true
+                            AccountMasterRow(
+                                account: account,
+                                isSelected: isSelected,
+                                isListFocused: isAccountListFocused,
+                                needsAttention: needsAttention,
+                                lang: lang
+                            ) {
+                                selectedAccountId = account.id
+                                isAccountListFocused = true
+                            }
+                            .id(account.id)
+                        }
+                    }
+                    .padding(6)
+                    .onChange(of: selectedAccountId) { _, newId in
+                        if let newId {
+                            proxy.scrollTo(newId)
                         }
                     }
                 }
-                .padding(6)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .focusable()
@@ -161,6 +174,11 @@ public struct AccountsSettingsView: View {
             }
             .onKeyPress(.upArrow) {
                 moveAccountSelection(delta: -1)
+                return .handled
+            }
+            .onKeyPress(.delete) {
+                guard let acct = selectedAccount else { return .ignored }
+                confirmRemoveAccount = acct
                 return .handled
             }
 
@@ -181,14 +199,14 @@ public struct AccountsSettingsView: View {
                     }
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.callout.weight(.medium))
                         .foregroundStyle(.primary.opacity(0.85))
                         .frame(width: 28, height: 24)
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help(L10n.t("accounts.add_button", language: lang))
+                .help(L10n.t("tooltip.add_account", language: lang))
                 .accessibilityLabel(L10n.t("accounts.add_button", language: lang))
 
                 Rectangle()
@@ -201,14 +219,14 @@ public struct AccountsSettingsView: View {
                     }
                 } label: {
                     Image(systemName: "minus")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.callout.weight(.medium))
                         .foregroundStyle(.primary.opacity(selectedAccount == nil ? 0.35 : 0.85))
                         .frame(width: 28, height: 24)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .disabled(selectedAccount == nil)
-                .help(L10n.t("accounts.sign_out", language: lang))
+                .help(L10n.t("tooltip.remove_account", language: lang))
                 .accessibilityLabel(L10n.t("accounts.sign_out", language: lang))
 
                 Spacer()
@@ -288,17 +306,19 @@ public struct AccountsSettingsView: View {
 
                         ZStack {
                             Circle()
-                                .fill(badgeTint)
+                                .fill(SidebarSmartTile.accessibleTileColor(for: badgeTint, colorScheme: colorScheme))
                             Image(systemName: PresentationMapping.forgeSymbol(account.forge))
-                                .font(.system(size: 10, weight: .bold))
+                                .font(.caption2.weight(.bold))
                                 .foregroundStyle(.white)
                         }
                         .frame(width: 20, height: 20)
                         .offset(x: 2, y: 2)
+                        .accessibilityHidden(true)
                     }
 
                     Text(headerTitle)
                         .font(.title3.weight(.bold))
+                        .accessibilityAddTraits(.isHeader)
 
                     Text(headerSubtitle)
                         .font(.callout)
@@ -557,14 +577,12 @@ public struct AccountsSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .forgeCueSettingsScrollChrome()
+        .forgeCueSplitInnerScrollChrome()
     }
 }
 
-/// Native macOS Settings → Accounts master row honoring Apple HIG `focus-and-selection.md`:
-/// - Focused selected row: accent-blue pill with crisp white foreground.
-/// - Unfocused selected row: subtle neutral gray pill with full-contrast primary/secondary text
-///   and semantic forge icon tint (never white text on light gray).
+/// Native macOS Settings → Accounts master row honoring Apple HIG `focus-and-selection.md`
+/// and macOS Accent Color contrast (`alternateSelectedControlTextColor`).
 private struct AccountMasterRow: View {
     let account: FfiAccount
     let isSelected: Bool
@@ -579,6 +597,7 @@ private struct AccountMasterRow: View {
 
     var body: some View {
         let isFocusedSelected = isSelected && isListFocused && controlActiveState == .key
+        let prominentFg = Color(nsColor: .alternateSelectedControlTextColor)
         let rowShape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         let titleText: String = {
             if let name = account.displayName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
@@ -590,19 +609,20 @@ private struct AccountMasterRow: View {
         Button(action: onSelect) {
             HStack(spacing: 9) {
                 Image(systemName: PresentationMapping.forgeSymbol(account.forge))
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(isFocusedSelected ? Color.white : PresentationMapping.forgeTint(account.forge))
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(isFocusedSelected ? prominentFg : PresentationMapping.forgeTint(account.forge))
                     .frame(width: 22, height: 22, alignment: .center)
+                    .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 1.5) {
                     Text(titleText)
                         .font(.body.weight(.medium))
-                        .foregroundStyle(isFocusedSelected ? Color.white : Color.primary)
+                        .foregroundStyle(isFocusedSelected ? prominentFg : Color.primary)
                         .lineLimit(1)
 
                     Text(PresentationMapping.displayHost(account.hostname, forge: account.forge))
                         .font(.caption)
-                        .foregroundStyle(isFocusedSelected ? Color.white.opacity(0.86) : Color.secondary)
+                        .foregroundStyle(isFocusedSelected ? prominentFg.opacity(0.86) : Color.secondary)
                         .lineLimit(1)
                 }
 
@@ -611,12 +631,12 @@ private struct AccountMasterRow: View {
                 if needsAttention {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.caption)
-                        .foregroundStyle(isFocusedSelected ? Color.white : Color.orange)
+                        .foregroundStyle(isFocusedSelected ? prominentFg : Color.orange)
                         .help(L10n.t("accounts.status.attention", language: lang))
                 } else if account.isPrimary {
                     Image(systemName: "star.fill")
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(isFocusedSelected ? Color.white.opacity(0.92) : Color.secondary)
+                        .font(.caption2)
+                        .foregroundStyle(isFocusedSelected ? prominentFg.opacity(0.92) : Color.secondary)
                         .help(L10n.t("accounts.primary", language: lang))
                 }
             }
@@ -630,6 +650,10 @@ private struct AccountMasterRow: View {
         .onHover { hovering in
             isHovered = hovering
         }
+        .onChange(of: controlActiveState) { _, state in
+            if state != .key { isHovered = false }
+        }
+        .onDisappear { isHovered = false }
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 

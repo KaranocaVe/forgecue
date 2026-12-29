@@ -2,9 +2,24 @@ import ForgeCueFFI
 import SwiftUI
 
 /// Descriptor-driven macOS sheet for enrolling any of ForgeCue's 15 built-in notification sources.
+///
+/// Dynamic HIG invariants:
+/// - Initial `@FocusState` targets the first empty required field and updates cleanly on picker switches.
+/// - Disables pickers/inputs while submitting so mid-flight changes never enroll the wrong account.
+/// - True `FfiCancelToken` cancellation on Cancel/Esc/Disappear (`sheets.md › Anatomy`).
+/// - Live validation, OAuth Device Flow URI + Copy Code + Open Verification Page + expiry countdown,
+///   and enrollment-specific error copy (`entering-data.md`, `modality.md`).
 public struct AddAccountSheet: View {
+    private enum Field: Hashable {
+        case hostname
+        case username
+        case token
+        case clientId
+    }
+
     @Bindable var store: AppStore
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var focusedField: Field?
 
     @State private var selectedForge: String
     @State private var githubMethod: String = "pat"
@@ -17,6 +32,7 @@ public struct AddAccountSheet: View {
     @State private var isDiscoveringCli: Bool = false
     @State private var isSubmitting: Bool = false
     @State private var errorMessage: String?
+    @State private var copiedCodeRecently: Bool = false
     @State private var pendingTask: Task<Void, Never>?
 
     public init(store: AppStore, initialForge: String = "github", initialHostname: String? = nil) {
@@ -65,6 +81,32 @@ public struct AddAccountSheet: View {
         selectedProvider?.credentialRequirement == "basic_required"
     }
 
+    private var isBusy: Bool {
+        isSubmitting || store.deviceFlowPolling
+    }
+
+    /// Lightweight live validation hint before submission (`entering-data.md › Best practices`).
+    private func liveValidationHint(lang: AppLanguage) -> String? {
+        let trimmedHost = hostname.trimmingCharacters(in: .whitespacesAndNewlines)
+        if (selectedProvider?.hostnameEditable ?? true), !trimmedHost.isEmpty {
+            if trimmedHost.contains(" ") {
+                return L10n.t("login.validation.invalid_host", language: lang)
+            }
+            if (selectedForge == "feed" || selectedForge == "ntfy"),
+               let url = URL(string: trimmedHost),
+               let scheme = url.scheme?.lowercased(),
+               scheme != "http" && scheme != "https"
+            {
+                return L10n.t("login.validation.invalid_url", language: lang)
+            }
+        }
+        let trimmedUser = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        if requiresUsername, !trimmedUser.isEmpty, !trimmedUser.contains("@") {
+            return L10n.t("login.validation.invalid_email", language: lang)
+        }
+        return nil
+    }
+
     private var canSubmitPat: Bool {
         let hasHost = (selectedProvider?.hostnameEditable == false)
             || !hostname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -72,12 +114,13 @@ public struct AddAccountSheet: View {
             || !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let hasUser = !requiresUsername
             || !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return !isSubmitting && hasHost && hasToken && hasUser
+        return !isBusy && hasHost && hasToken && hasUser && liveValidationHint(lang: store.effectiveLanguage) == nil
     }
 
     public var body: some View {
         let lang = store.effectiveLanguage
         let displayedError = errorMessage ?? store.deviceFlowErrorMessage
+        let validationHint = liveValidationHint(lang: lang)
 
         VStack(spacing: 0) {
             VStack(spacing: 6) {
@@ -90,6 +133,7 @@ public struct AddAccountSheet: View {
 
                 Text(L10n.t("accounts.add_title", language: lang))
                     .font(.title2.weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
 
                 Text(L10n.t("accounts.add_subtitle", language: lang))
                     .font(.callout)
@@ -116,6 +160,7 @@ public struct AddAccountSheet: View {
                             }
                         }
                     }
+                    .disabled(isBusy)
                     .onChange(of: selectedForge) { _, newValue in
                         pendingTask?.cancel()
                         isDiscoveringCli = false
@@ -126,6 +171,7 @@ public struct AddAccountSheet: View {
                         errorMessage = nil
                         discoveredCliAccounts = []
                         store.cancelDeviceFlow()
+                        focusPrimaryField()
                     }
 
                     if selectedProvider?.supportsDeviceFlow == true || selectedProvider?.supportsCliAuth == true {
@@ -138,11 +184,13 @@ public struct AddAccountSheet: View {
                                 Text(L10n.t("login.method.cli", language: lang)).tag("cli")
                             }
                         }
+                        .disabled(isBusy)
                         .onChange(of: githubMethod) { _, _ in
                             pendingTask?.cancel()
                             isDiscoveringCli = false
                             errorMessage = nil
                             store.cancelDeviceFlow()
+                            focusPrimaryField()
                         }
                     }
 
@@ -171,6 +219,8 @@ public struct AddAccountSheet: View {
                             text: $hostname,
                             prompt: Text(selectedProvider?.hostnamePlaceholder ?? "")
                         )
+                        .focused($focusedField, equals: .hostname)
+                        .disabled(isBusy)
                     }
                 }
 
@@ -180,6 +230,14 @@ public struct AddAccountSheet: View {
                     githubCliSection(lang: lang)
                 } else {
                     patSection(lang: lang)
+                }
+
+                if let hint = validationHint {
+                    Section {
+                        Label(hint, systemImage: "exclamationmark.triangle")
+                            .font(.callout)
+                            .foregroundStyle(.orange)
+                    }
                 }
 
                 if let err = displayedError {
@@ -220,10 +278,39 @@ public struct AddAccountSheet: View {
         .frame(width: 520)
         .frame(minHeight: 540, idealHeight: 580)
         .background(Color(nsColor: .windowBackgroundColor))
+        .onAppear {
+            focusPrimaryField()
+        }
+        .onChange(of: hostname) { _, _ in errorMessage = nil }
+        .onChange(of: token) { _, _ in errorMessage = nil }
+        .onChange(of: username) { _, _ in errorMessage = nil }
+        .onChange(of: clientId) { _, _ in errorMessage = nil; store.deviceFlowErrorMessage = nil }
         .onDisappear {
             pendingTask?.cancel()
             isDiscoveringCli = false
             store.cancelDeviceFlow()
+        }
+    }
+
+    private func focusPrimaryField() {
+        DispatchQueue.main.async {
+            if selectedProvider?.supportsDeviceFlow == true && githubMethod == "device" {
+                focusedField = .clientId
+                return
+            }
+            if selectedProvider?.supportsCliAuth == true && githubMethod == "cli" {
+                focusedField = hostname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .hostname : nil
+                return
+            }
+            if (selectedProvider?.hostnameEditable ?? true),
+               hostname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            {
+                focusedField = .hostname
+            } else if requiresUsername, username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                focusedField = .username
+            } else {
+                focusedField = .token
+            }
         }
     }
 
@@ -238,6 +325,8 @@ public struct AddAccountSheet: View {
                     text: $username,
                     prompt: Text(requiresUsername ? "name@example.com" : L10n.t("login.optional_placeholder", language: lang))
                 )
+                .focused($focusedField, equals: .username)
+                .disabled(isBusy)
             }
 
             let isGitForge = selectedProvider?.category == "git_forge" || selectedProvider?.category == "code_review"
@@ -252,6 +341,8 @@ public struct AddAccountSheet: View {
                         : L10n.t("login.optional_placeholder", language: lang)
                 )
             )
+            .focused($focusedField, equals: .token)
+            .disabled(isBusy)
         }
     }
 
@@ -263,6 +354,13 @@ public struct AddAccountSheet: View {
                 text: $clientId,
                 prompt: Text("Ov23li...")
             )
+            .focused($focusedField, equals: .clientId)
+            .disabled(isBusy)
+
+            Text(L10n.t("login.client_id_help", language: lang))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
             Toggle(isOn: $fullScopes) {
                 Text(PresentationMapping.formattedTitle(
                     L10n.t("login.full_scopes", language: lang),
@@ -270,17 +368,44 @@ public struct AddAccountSheet: View {
                     codeFont: .body.monospaced()
                 ))
             }
+            .disabled(isBusy)
 
             if let session = store.activeDeviceFlow {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
                     Text(L10n.t("login.device_code_hint", language: lang))
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                    HStack {
+
+                    HStack(spacing: 10) {
                         Text(session.userCode())
                             .font(.title2.monospaced().bold())
                             .textSelection(.enabled)
+
                         Spacer()
+
+                        Button(L10n.t(copiedCodeRecently ? "status.code_copied_short" : "login.copy_code", language: lang)) {
+                            store.copyDeviceFlowCode()
+                            copiedCodeRecently = true
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .seconds(2))
+                                copiedCodeRecently = false
+                            }
+                        }
+                        .controlSize(.small)
+
+                        Button(L10n.t("login.open_verification_page", language: lang)) {
+                            store.openDeviceFlowVerificationPage()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+
+                    Text(session.verificationUri())
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+
+                    HStack(spacing: 6) {
                         if store.deviceFlowPolling {
                             ProgressView()
                                 .controlSize(.small)
@@ -288,11 +413,28 @@ public struct AddAccountSheet: View {
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
                         }
+                        Spacer()
+                        if let expiry = Self.parseIsoDate(session.expiresAtIso()) {
+                            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                                let remaining = max(0, Int(expiry.timeIntervalSince(ctx.date)))
+                                let formattedCountdown = String(format: "%d:%02d", remaining / 60, remaining % 60)
+                                Text(L10n.f("login.device_expires_in", language: lang, formattedCountdown))
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
                     }
                 }
                 .padding(.vertical, 4)
             }
         }
+    }
+
+    private static func parseIsoDate(_ raw: String) -> Date? {
+        let frac = ISO8601DateFormatter()
+        frac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = frac.date(from: raw) { return d }
+        return ISO8601DateFormatter().date(from: raw)
     }
 
     @ViewBuilder
@@ -316,7 +458,7 @@ public struct AddAccountSheet: View {
                                 discoveredCliAccounts = found
                             } catch {
                                 guard !Task.isCancelled else { return }
-                                errorMessage = L10n.presentError(error, language: lang)
+                                errorMessage = L10n.presentEnrollmentError(error, language: lang)
                             }
                         }
                     }
@@ -363,7 +505,9 @@ public struct AddAccountSheet: View {
                             )
                         } catch {
                             guard !Task.isCancelled else { return }
-                            errorMessage = L10n.presentError(error, language: lang)
+                            let msg = L10n.presentEnrollmentError(error, language: lang)
+                            errorMessage = msg
+                            store.postAccessibilityAnnouncement(msg)
                         }
                     }
                 }
@@ -409,7 +553,9 @@ public struct AddAccountSheet: View {
             dismiss()
         } catch {
             guard !Task.isCancelled else { return }
-            errorMessage = L10n.presentError(error, language: lang)
+            let msg = L10n.presentEnrollmentError(error, language: lang)
+            errorMessage = msg
+            store.postAccessibilityAnnouncement(msg)
         }
     }
 
@@ -422,7 +568,9 @@ public struct AddAccountSheet: View {
             dismiss()
         } catch {
             guard !Task.isCancelled else { return }
-            errorMessage = L10n.presentError(error, language: lang)
+            let msg = L10n.presentEnrollmentError(error, language: lang)
+            errorMessage = msg
+            store.postAccessibilityAnnouncement(msg)
         }
     }
 }

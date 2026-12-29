@@ -3,9 +3,8 @@ import SwiftUI
 
 /// Native macOS Settings window with `TabView` as the direct root view (`settings.md › Desktop (macOS)`).
 ///
-/// Using SwiftUI's modern `Tab` API directly at root lets AppKit's `NSTabViewController`
-/// manage the Liquid Glass top tab bar, pane-synced window titles, and smooth height
-/// transitions without ever clipping bottom cards.
+/// All 5 panes share a uniform `640pt` width so tab icons stay anchored under the pointer while
+/// only window height adapts cleanly per pane. Uses `.sheet(item:)` to prevent stale sheet state.
 public struct SettingsWindowView: View {
     @Bindable var store: AppStore
 
@@ -63,17 +62,18 @@ public struct SettingsWindowView: View {
             }
         }
         .sheet(
-            isPresented: Binding(
-                get: { store.presentingAddAccountForge != nil && store.addAccountSheetHost == .settings },
-                set: { if !$0 { store.dismissAddAccountSheet() } }
+            item: Binding(
+                get: { store.addAccountSheetRequest?.host == .settings ? store.addAccountSheetRequest : nil },
+                set: { if $0 == nil { store.dismissAddAccountSheet() } }
             )
-        ) {
+        ) { req in
             AddAccountSheet(
                 store: store,
-                initialForge: store.presentingAddAccountForge ?? "github",
-                initialHostname: store.presentingAddAccountHostname
+                initialForge: req.forge,
+                initialHostname: req.hostname
             )
         }
+        .modifier(HostScopedConfirmationModifier(store: store, host: .settings))
     }
 }
 
@@ -84,26 +84,35 @@ private struct SettingsFeedbackModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if store.lastErrorMessage != nil {
-                    VStack(spacing: 0) {
-                        Divider()
-                        InboxBannerStack(
-                            store: store,
-                            language: language,
-                            includeSso: false,
-                            compact: true
-                        )
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
+                if store.transientToast != nil || store.lastErrorMessage != nil {
+                    VStack(spacing: 8) {
+                        if let toast = store.transientToast {
+                            TransientToastPill(
+                                toast: toast,
+                                language: language,
+                                onGlassSurface: false,
+                                onUndo: { id in store.undoPendingCommit(id: id) },
+                                onDismiss: { store.dismissTransientStatus() }
+                            )
+                            .padding(.top, 6)
+                        }
+
+                        if store.lastErrorMessage != nil {
+                            VStack(spacing: 0) {
+                                Divider()
+                                InboxBannerStack(
+                                    store: store,
+                                    language: language,
+                                    includeSso: false,
+                                    compact: true
+                                )
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 10)
+                            }
+                            .background(.bar)
+                        }
                     }
-                    .background(.bar)
-                }
-            }
-            .overlay(alignment: .bottom) {
-                if let message = store.transientStatusMessage {
-                    TransientToastPill(message: message)
-                        .padding(.bottom, store.lastErrorMessage != nil ? 66 : 14)
-                        .transition(.opacity)
+                    .padding(.bottom, store.lastErrorMessage == nil ? 12 : 0)
                 }
             }
     }

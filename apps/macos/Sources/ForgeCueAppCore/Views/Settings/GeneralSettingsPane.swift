@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// General settings pane: startup, global shortcut, sync cadence, link opening, and language.
+/// General settings pane: startup, customizable global shortcut, sync cadence, link opening, and language.
 public struct GeneralSettingsPane: View {
     @Bindable var store: AppStore
+    @State private var shortcutWarning: String?
+    @Environment(\.undoManager) private var undoManager
 
     public init(store: AppStore) {
         self.store = store
@@ -33,19 +35,45 @@ public struct GeneralSettingsPane: View {
                 }
 
                 Toggle(
-                    L10n.f(
-                        "settings.global_shortcut",
-                        language: lang,
-                        PresentationMapping.formattedShortcut(store.config.platform.openShortcut)
-                    ),
+                    L10n.t("settings.global_shortcut_enable", language: lang),
                     isOn: Binding(
                         get: { store.config.platform.keyboardShortcut },
-                        set: { v in store.updateConfig { $0.platform.keyboardShortcut = v } }
+                        set: { v in
+                            shortcutWarning = nil
+                            store.updateConfig(
+                                undoManager: undoManager,
+                                actionName: L10n.t("settings.global_shortcut_enable", language: lang)
+                            ) { $0.platform.keyboardShortcut = v }
+                        }
                     )
                 )
                 .disabled(readOnly)
 
-                if store.globalShortcutConflict {
+                if store.config.platform.keyboardShortcut {
+                    LabeledContent(L10n.t("settings.global_shortcut_key", language: lang)) {
+                        ShortcutRecorderButton(
+                            accelerator: store.config.platform.openShortcut,
+                            disabled: readOnly,
+                            language: lang,
+                            onChange: { newAccel in
+                                shortcutWarning = nil
+                                store.updateConfig(
+                                    undoManager: undoManager,
+                                    actionName: L10n.t("settings.global_shortcut_key", language: lang)
+                                ) { $0.platform.openShortcut = newAccel }
+                            },
+                            onReservedRejected: { message in
+                                shortcutWarning = message
+                            }
+                        )
+                    }
+                }
+
+                if let warning = shortcutWarning {
+                    Label(warning, systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                } else if store.globalShortcutConflict {
                     Label(L10n.t("settings.shortcut_conflict", language: lang), systemImage: "exclamationmark.triangle")
                         .font(.callout)
                         .foregroundStyle(.orange)
@@ -60,7 +88,9 @@ public struct GeneralSettingsPane: View {
                         get: { pollIntervalMinutes },
                         set: { mins in
                             let clamped = max(1, min(60, mins))
-                            store.updateConfig { $0.settings.fetchIntervalMs = UInt64(clamped) * 60_000 }
+                            store.updateConfig(undoManager: undoManager) {
+                                $0.settings.fetchIntervalMs = UInt64(clamped) * 60_000
+                            }
                         }
                     ),
                     in: 1...60
@@ -68,23 +98,23 @@ public struct GeneralSettingsPane: View {
 
                 Toggle(L10n.t("settings.fetch_all_pages", language: lang), isOn: Binding(
                     get: { store.config.settings.fetchAllNotifications },
-                    set: { v in store.updateConfig { $0.settings.fetchAllNotifications = v } }
+                    set: { v in store.updateConfig(undoManager: undoManager) { $0.settings.fetchAllNotifications = v } }
                 ))
 
                 Toggle(L10n.t("settings.detailed_notifications", language: lang), isOn: Binding(
                     get: { store.config.settings.detailedNotifications },
-                    set: { v in store.updateConfig { $0.settings.detailedNotifications = v } }
+                    set: { v in store.updateConfig(undoManager: undoManager) { $0.settings.detailedNotifications = v } }
                 ))
 
                 Toggle(L10n.t("settings.participating_only", language: lang), isOn: Binding(
                     get: { store.config.settings.participating },
-                    set: { _ in store.toggleParticipating() }
+                    set: { _ in store.toggleParticipating(undoManager: undoManager) }
                 ))
                 .disabled(store.snapshot.accounts.isEmpty)
 
                 Toggle(L10n.t("settings.fetch_read", language: lang), isOn: Binding(
                     get: { store.config.settings.fetchReadNotifications },
-                    set: { v in store.updateConfig { $0.settings.fetchReadNotifications = v } }
+                    set: { v in store.updateConfig(undoManager: undoManager) { $0.settings.fetchReadNotifications = v } }
                 ))
             }
             .disabled(readOnly)
@@ -92,7 +122,7 @@ public struct GeneralSettingsPane: View {
             Section(L10n.t("settings.section.links_language", language: lang)) {
                 Picker(L10n.t("settings.open_links", language: lang), selection: Binding(
                     get: { store.config.platform.openLinks },
-                    set: { v in store.updateConfig { $0.platform.openLinks = v } }
+                    set: { v in store.updateConfig(undoManager: undoManager) { $0.platform.openLinks = v } }
                 )) {
                     Text(L10n.t("settings.open_links.foreground", language: lang)).tag("FOREGROUND")
                     Text(L10n.t("settings.open_links.background", language: lang)).tag("BACKGROUND")
@@ -108,7 +138,9 @@ public struct GeneralSettingsPane: View {
                         }
                         return AppLanguage.resolveEffective(preference: raw).rawValue
                     },
-                    set: { val in store.updateConfig { $0.ui.language = (val == "system") ? nil : val } }
+                    set: { val in
+                        store.updateConfig(undoManager: undoManager) { $0.ui.language = (val == "system") ? nil : val }
+                    }
                 )) {
                     Text(L10n.t("settings.language.system", language: lang)).tag("system")
                     ForEach(AppLanguage.supportedLanguages, id: \.code) { descriptor in
@@ -120,8 +152,8 @@ public struct GeneralSettingsPane: View {
         }
         .formStyle(.grouped)
         .forgeCueSettingsScrollChrome()
-        .frame(width: 560)
-        .frame(minHeight: 500, idealHeight: 560)
+        .frame(width: 640)
+        .frame(minHeight: 500, idealHeight: 580)
         .onAppear {
             store.refreshSystemIntegrationStatuses()
         }

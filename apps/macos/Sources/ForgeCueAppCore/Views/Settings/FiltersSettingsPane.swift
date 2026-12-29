@@ -2,14 +2,16 @@ import SwiftUI
 
 /// Portable & device-local notification filter rules pane (full 8-dimension Gitify parity).
 ///
-/// Organizes secondary facet dimensions into clean collapsible `DisclosureGroup` rows
-/// with active-count badges so the pane stays serene instead of presenting a 45-checkbox wall.
+/// Dynamic HIG invariants:
+/// - Uniform `640pt` Settings width, live token validation & error clearing, auto-commit of valid
+///   uncommitted tokens on `onDisappear`, `UndoManager` (`⌘Z`) support, and >= 20×20pt remove buttons.
 public struct FiltersSettingsPane: View {
     @Bindable var store: AppStore
     @State private var includeTokenInput = ""
     @State private var excludeTokenInput = ""
     @State private var tokenValidationError: String?
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.undoManager) private var undoManager
 
     public init(store: AppStore) {
         self.store = store
@@ -27,8 +29,8 @@ public struct FiltersSettingsPane: View {
             if store.activeFilterCount > 0 {
                 Section {
                     LabeledContent(L10n.plural("filters.active_summary", count: store.activeFilterCount, language: lang)) {
-                        Button(L10n.t("filters.clear_all", language: lang)) {
-                            store.clearAllFilters()
+                        Button(L10n.t("filters.clear_all_ellipsis", language: lang)) {
+                            store.requestClearAllFilters(host: .settings, undoManager: undoManager)
                         }
                         .disabled(readOnly && store.localAccountFilters.isEmpty)
                     }
@@ -47,7 +49,7 @@ public struct FiltersSettingsPane: View {
                                     "\(PresentationMapping.displayAccountHandle(acct)) (\(PresentationMapping.displayHost(acct.hostname, forge: acct.forge)))",
                                     isOn: Binding(
                                         get: { store.localAccountFilters.contains(acct.id) },
-                                        set: { _ in store.toggleLocalAccountFilter(acct.id) }
+                                        set: { _ in store.toggleLocalAccountFilter(acct.id, undoManager: undoManager) }
                                     )
                                 )
                                 .toggleStyle(.checkbox)
@@ -63,13 +65,13 @@ public struct FiltersSettingsPane: View {
                     L10n.t("filters.hide_bots", language: lang),
                     isOn: Binding(
                         get: { store.config.filters.hideBots },
-                        set: { val in store.updateConfig { $0.filters.hideBots = val } }
+                        set: { val in store.updateConfig(undoManager: undoManager) { $0.filters.hideBots = val } }
                     )
                 )
 
                 tokenEditorRow(
                     label: L10n.t("filters.include_tokens", language: lang),
-                    placeholder: "org:name, source:sentry, urgency:high, repo:\"Release notes\"",
+                    placeholder: "org:name  (e.g. source:sentry, urgency:high)",
                     input: $includeTokenInput,
                     tokens: store.config.filters.includeSearchTokens,
                     exclude: false,
@@ -78,7 +80,7 @@ public struct FiltersSettingsPane: View {
 
                 tokenEditorRow(
                     label: L10n.t("filters.exclude_tokens", language: lang),
-                    placeholder: "author:dependabot[bot], source:feed, org:noisy",
+                    placeholder: "author:dependabot[bot]  (e.g. source:feed)",
                     input: $excludeTokenInput,
                     tokens: store.config.filters.excludeSearchTokens,
                     exclude: true,
@@ -235,8 +237,21 @@ public struct FiltersSettingsPane: View {
         }
         .formStyle(.grouped)
         .forgeCueSettingsScrollChrome()
-        .frame(width: 580)
-        .frame(minHeight: 520, idealHeight: 640)
+        .frame(width: 640)
+        .frame(minHeight: 520, idealHeight: 620)
+        .onChange(of: includeTokenInput) { _, _ in tokenValidationError = nil }
+        .onChange(of: excludeTokenInput) { _, _ in tokenValidationError = nil }
+        .onDisappear {
+            // Preserve valid uncommitted tokens if user switches tabs or closes Settings (`entering-data.md`).
+            if !store.snapshot.configStatus.readOnly {
+                if !includeTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    commitToken(input: $includeTokenInput, exclude: false)
+                }
+                if !excludeTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    commitToken(input: $excludeTokenInput, exclude: true)
+                }
+            }
+        }
     }
 
     private func facetDisclosure<Content: View>(
@@ -306,7 +321,7 @@ public struct FiltersSettingsPane: View {
                                 .font(.callout.monospaced())
                                 .lineLimit(1)
                             Button {
-                                store.updateConfig { cfg in
+                                store.updateConfig(undoManager: undoManager) { cfg in
                                     if exclude {
                                         cfg.filters.excludeSearchTokens.removeAll { $0 == tok }
                                     } else {
@@ -316,12 +331,15 @@ public struct FiltersSettingsPane: View {
                             } label: {
                                 Image(systemName: "xmark.circle.fill")
                                     .foregroundStyle(.secondary)
+                                    .frame(minWidth: 20, minHeight: 20)
+                                    .contentShape(Circle())
                             }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(TactilePressButtonStyle())
                             .accessibilityLabel(L10n.f("action.remove_token", language: lang, tok))
                         }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3.5)
+                        .padding(.leading, 9)
+                        .padding(.trailing, 4)
+                        .padding(.vertical, 2)
                         .background(
                             (exclude ? Color.red : Color.accentColor).opacity(colorScheme == .dark ? 0.24 : 0.13),
                             in: Capsule()
@@ -341,8 +359,9 @@ public struct FiltersSettingsPane: View {
     private func commitToken(input: Binding<String>, exclude: Bool) {
         let raw = input.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return }
-        if let err = store.addSearchToken(raw: raw, exclude: exclude) {
+        if let err = store.addSearchToken(raw: raw, exclude: exclude, undoManager: undoManager) {
             tokenValidationError = err
+            store.postAccessibilityAnnouncement(err)
         } else {
             tokenValidationError = nil
             input.wrappedValue = ""
@@ -367,7 +386,7 @@ public struct FiltersSettingsPane: View {
                 Toggle(isOn: Binding(
                     get: { isSelected },
                     set: { _ in
-                        store.updateConfig { cfg in
+                        store.updateConfig(undoManager: undoManager) { cfg in
                             if let idx = cfg[keyPath: keyPath].firstIndex(of: val) {
                                 cfg[keyPath: keyPath].remove(at: idx)
                             } else {
