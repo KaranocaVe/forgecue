@@ -59,6 +59,12 @@ fi
 %{_datadir}/fish/vendor_completions.d/forgecue.fish
 
 %changelog
+* Tue Dec 29 2026 ForgeCue Contributors <forgecue-packages@users.noreply.github.com> - 0.6.4-1
+- Release 0.6.4 (unified workspace, opt-in conflict-free global shortcut default, tokenized URL secret isolation, and Core reliability improvements)
+
+* Sun Dec 27 2026 ForgeCue Contributors <forgecue-packages@users.noreply.github.com> - 0.6.3-1
+- Release 0.6.3 (multi-platform UI/packaging fixes and 12-language localization line)
+
 * Sat Dec 26 2026 ForgeCue Contributors <forgecue-packages@users.noreply.github.com> - 0.6.1-1
 - Release 0.6.1 (macOS UI polish, distribution cleanup, refreshed showcase docs)
 

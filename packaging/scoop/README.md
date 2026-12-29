@@ -20,11 +20,11 @@ scoop install forgecue/forgecue-cli
 Live Scoop manifests are generated deterministically by `just generate-scoop` ([`just/packaging.just`](../../just/packaging.just), backed by `crates/xtask`) from a release `SHA256SUMS.txt` rather than checked in as stale static JSON templates:
 
 ```bash
-just generate-scoop 0.6.4 SHA256SUMS.txt dist/scoop
+just generate-scoop <version> SHA256SUMS.txt dist/scoop
 ```
 
 For local dry-run smoke testing without a release `SHA256SUMS.txt`:
 
 ```bash
-just generate-scoop 0.6.4 "" "" 1 1
+just generate-scoop <version> "" "" 1 1
 ```

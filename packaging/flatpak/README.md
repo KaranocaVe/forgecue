@@ -9,7 +9,7 @@ ForgeCue ships two Flathub-ready Flatpak manifests with GitHub Pages domain-veri
 
 ## 1. Generate Offline Cargo Sources
 
-Both lockfiles (`Cargo.lock` and `apps/linux-gnome/Cargo.lock`) contain zero `git+` dependencies and work cleanly offline via `flatpak-cargo-generator.py`:
+The unified root workspace lockfile (`Cargo.lock`, covering both `apps/linux-gnome` and `crates/forgecue-cabi`) contains zero `git+` dependencies and works cleanly offline via `flatpak-cargo-generator.py`:
 
 ```bash
 just generate-flatpak-sources

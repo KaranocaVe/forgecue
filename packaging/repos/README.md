@@ -36,5 +36,5 @@ just build-apt-repo dist-deb site-apt gh-pages/apt 3
 just build-rpm-repo dist-rpm site-rpm gh-pages/rpm 3
 
 # 3. Assemble unified GitHub Pages root
-just build-pages-site 0.6.1 site-dist gh-pages site-apt site-rpm dist-macos/appcast.xml
+just build-pages-site <version> site-dist gh-pages site-apt site-rpm dist-macos/appcast.xml
 ```

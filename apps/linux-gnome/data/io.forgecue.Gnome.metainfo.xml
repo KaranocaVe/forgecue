@@ -51,6 +51,16 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.6.4" date="2026-12-29">
+      <description>
+        <p>Unified Linux GNOME into the root Cargo workspace, fixed window/sleep/updater resource leaks, adopted async config updates and Core burst notification delivery planning, gated the demo screenshot harness out of production builds, and defaulted the global shortcut to opt-in conflict-free Option+Shift+Cmd+G.</p>
+      </description>
+    </release>
+    <release version="0.6.3" date="2026-12-27">
+      <description>
+        <p>Fixed narrow preferences overflow, reduced sync widget churn, corrected localization precedence, and improved GitHub OAuth Device Flow UX.</p>
+      </description>
+    </release>
     <release version="0.6.2" date="2026-12-27">
       <description>
         <p>Added 12-language native GNU gettext localization and improved narrow adaptive preferences layout, keyboard accessibility, and update controls.</p>

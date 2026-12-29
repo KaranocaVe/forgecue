@@ -57,6 +57,12 @@ fi
 %{_datadir}/locale/*/LC_MESSAGES/forgecue-gnome.mo
 
 %changelog
+* Tue Dec 29 2026 ForgeCue Contributors <forgecue-packages@users.noreply.github.com> - 0.6.4-1
+- Release 0.6.4 (unified root Cargo workspace, resource leak fixes, async config & Core burst delivery planner, gated demo harness)
+
+* Sun Dec 27 2026 ForgeCue Contributors <forgecue-packages@users.noreply.github.com> - 0.6.3-1
+- Release 0.6.3 (12-language GNU gettext localization, narrow preferences fix, sync widget churn and OAuth Device Flow improvements)
+
 * Sat Dec 26 2026 ForgeCue Contributors <forgecue-packages@users.noreply.github.com> - 0.6.1-1
 - Release 0.6.1 (2x HiDPI demo captures, distribution cleanup, updated metainfo)
 

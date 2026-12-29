@@ -17,10 +17,10 @@ ForgeCue builds self-updating Linux AppImages for both native desktop frontends 
 
 ```bash
 # GNOME AppImage
-just package-appimage-gnome 0.6.1 stage-gnome/forgecue-gnome-0.6.1-linux-x86_64 dist-appimage-gnome
+just package-appimage-gnome <version> stage-gnome/forgecue-gnome-<version>-linux-x86_64 dist-appimage-gnome
 
 # KDE AppImage
-just package-appimage-kde 0.6.1 stage-kde/forgecue-kde-0.6.1-linux-x86_64 dist-appimage-kde
+just package-appimage-kde <version> stage-kde/forgecue-kde-<version>-linux-x86_64 dist-appimage-kde
 ```
 
 Pass `x64 1` (dry run) or `x64 1 1` (dry run + keep `.AppDir`) to assemble and verify the `.AppDir` structure without invoking `vpk`.

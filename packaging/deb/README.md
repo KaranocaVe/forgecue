@@ -17,9 +17,9 @@ just package-deb <cli|gnome|kde> <version> <amd64|arm64> <staged-dir-or-binary> 
 ### Examples
 
 ```bash
-just package-deb cli   0.6.1 amd64 target/release/forgecue dist-deb
-just package-deb gnome 0.6.1 amd64 stage-gnome/forgecue-gnome-0.6.1-linux-x86_64 dist-deb
-just package-deb kde   0.6.1 amd64 stage-kde/forgecue-kde-0.6.1-linux-x86_64 dist-deb
+just package-deb cli   <version> amd64 target/release/forgecue dist-deb
+just package-deb gnome <version> amd64 stage-gnome/forgecue-gnome-<version>-linux-x86_64 dist-deb
+just package-deb kde   <version> amd64 stage-kde/forgecue-kde-<version>-linux-x86_64 dist-deb
 ```
 
 ## Technical Notes

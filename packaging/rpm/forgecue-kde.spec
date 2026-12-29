@@ -94,6 +94,12 @@ fi
 %{_datadir}/locale/*/LC_MESSAGES/forgecue-kde.mo
 
 %changelog
+* Tue Dec 29 2026 ForgeCue Contributors <forgecue-packages@users.noreply.github.com> - 0.6.4-1
+- Release 0.6.4 (C99 ABI 0.7.0 via shared forgecue-bridge, removed private QML internals & model resets, gated demo harness, modular QML views)
+
+* Sun Dec 27 2026 ForgeCue Contributors <forgecue-packages@users.noreply.github.com> - 0.6.3-1
+- Release 0.6.3 (12-language KF6::I18n localization, QQuickMenu crash fix, live Breeze theme switching, and Qt SVG/Breeze palette bundling)
+
 * Sat Dec 26 2026 ForgeCue Contributors <forgecue-packages@users.noreply.github.com> - 0.6.1-1
 - Release 0.6.1 (clean loopback display labels, 2x HiDPI demo captures, updated metainfo)
 

@@ -11,7 +11,7 @@ ForgeCue provides three Fedora 44+ RPM spec files under `packaging/rpm/` built v
 ## Usage
 
 ```bash
-just package-rpm <cli|gnome|kde> 0.6.1 <x86_64|aarch64> <staged-dir-or-tarball> dist-rpm
+just package-rpm <cli|gnome|kde> <version> <x86_64|aarch64> <staged-dir-or-tarball> dist-rpm
 ```
 
 ## Technical Notes

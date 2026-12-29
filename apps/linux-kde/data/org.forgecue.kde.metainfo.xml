@@ -51,9 +51,19 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.6.4" date="2026-12-29">
+      <description>
+        <p>Adopted C99 ABI contract 0.7.0 (via shared forgecue-bridge), eliminated private QML internals and full list-model resets, gated the demo screenshot harness out of production builds, modularized CoreBridge and QML settings/detail views, and aligned global shortcut defaults.</p>
+      </description>
+    </release>
+    <release version="0.6.3" date="2026-12-27">
+      <description>
+        <p>Fixed QQuickMenu crash on list updates, live Breeze theme switching, Kirigami i18n context, narrow responsive layout, and Qt SVG/Breeze palette bundling in DEB and AppImage packages.</p>
+      </description>
+    </release>
     <release version="0.6.2" date="2026-12-27">
       <description>
-        <p>Fixed KDE Plasma 6 context-menu crash on list resets, restored KLocalizedContext for About and Settings localization, fixed live Breeze Light/Dark theme switching, eliminated Kirigami fixedWidthFont errors, and polished narrow/German layouts, detail deduplication, and typography.</p>
+        <p>Added 12-language native KF6::I18n localization with live runtime language switching and Slavic plural support, plus improved packaging and cross-platform locale resolution.</p>
       </description>
     </release>
     <release version="0.6.1" date="2026-12-26">

@@ -9,7 +9,7 @@ ForgeCue provides three `-bin` AUR packages generated deterministically from rel
 ## Usage
 
 ```bash
-just generate-aur 0.6.1 release-artifacts/SHA256SUMS.txt dist-aur
+just generate-aur <version> release-artifacts/SHA256SUMS.txt dist-aur
 ```
 
 This creates:
