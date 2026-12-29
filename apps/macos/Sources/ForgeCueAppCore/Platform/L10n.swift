@@ -358,6 +358,43 @@ public enum L10n {
         return error.localizedDescription
     }
 
+    /// Context-aware error presentation for account enrollment (`AddAccountSheet`), avoiding
+    /// misleading "re-authenticate in Settings" copy when a new PAT, Client ID, or Device Flow expires.
+    public static func presentEnrollmentError(_ error: Error, language: AppLanguage) -> String {
+        if let ffi = error as? FfiError {
+            switch ffi {
+            case .Core(let kind, let message, _, _, _):
+                let upper = kind.uppercased()
+                let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+                let lower = trimmed.lowercased()
+                if upper == "BAD_CREDENTIALS" {
+                    if lower.contains("expired") || lower.contains("timed out") {
+                        return t("login.error.device_expired", language: language)
+                    }
+                    if lower.contains("access_denied") || lower.contains("denied") {
+                        return t("login.error.device_denied", language: language)
+                    }
+                    return t("login.error.invalid_credentials", language: language)
+                }
+                if upper == "NOT_FOUND" {
+                    return t("login.error.endpoint_not_found", language: language)
+                }
+                if upper == "VALIDATION" || upper == "CONFIG_INVALID" {
+                    return trimmed.isEmpty ? errorDescription(upper, language: language) : trimmed
+                }
+                return errorDescription(upper, language: language)
+            case .InvalidInput(let message):
+                let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.isEmpty ? errorDescription("VALIDATION", language: language) : trimmed
+            case .Cancelled:
+                return errorDescription("CANCELLED", language: language)
+            case .NotRunning:
+                return errorDescription("NOT_RUNNING", language: language)
+            }
+        }
+        return error.localizedDescription
+    }
+
     public static func reasonTitle(_ code: String, language: AppLanguage) -> String {
         let key = "reason.\(code)"
         let val = t(key, language: language)

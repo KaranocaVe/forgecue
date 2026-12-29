@@ -50,14 +50,14 @@ public struct PlannedNotificationRequest: Equatable, Sendable {
 }
 
 /// Pure delivery decision for a batch of newly arrived notifications.
+///
+/// All alert audio routes strictly through `UNUserNotificationCenter` (`content.sound = .default`)
+/// so macOS Focus / Do Not Disturb, Sound settings, and notification authorization are always respected.
 public struct NotificationDeliveryPlan: Equatable, Sendable {
     public let requests: [PlannedNotificationRequest]
-    /// Non-nil ONLY in explicit sound-only mode (`showSystemAlert == false && playSound && volume > 0`).
-    public let playFallbackSoundVolume: Int?
 
-    public init(requests: [PlannedNotificationRequest], playFallbackSoundVolume: Int?) {
+    public init(requests: [PlannedNotificationRequest]) {
         self.requests = requests
-        self.playFallbackSoundVolume = playFallbackSoundVolume
     }
 }
 
@@ -77,7 +77,7 @@ public enum TestNotificationOutcome: Equatable, Sendable {
     case failed(String)
 }
 
-/// Native macOS `UserNotifications` delivery and quick-action handler.
+/// Native macOS `UserNotifications` delivery, Dock badging, and quick-action handler.
 /// Safely no-ops in headless `swift test` runs without a bundled `.app` identifier.
 @MainActor
 public final class NativeNotificationDelivery: NSObject, UNUserNotificationCenterDelegate {
@@ -87,12 +87,14 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
     public nonisolated static let markReadActionId = "FORGECUE_MARK_AS_READ"
     public nonisolated static let markDoneActionId = "FORGECUE_MARK_AS_DONE"
     public nonisolated static let summaryIdentifier = "forgecue.summary"
+    public nonisolated static let testIdentifierPrefix = "forgecue.test."
     public nonisolated static let individualDeliveryLimit = 3
 
     private var onMarkAsRead: (@MainActor @Sendable (String, String) async -> Void)?
     private var onMarkAsDone: (@MainActor @Sendable (String, String) async -> Void)?
     private var onOpenNotification: (@MainActor @Sendable (String, String) async -> Void)?
     private var onShowInbox: (@MainActor @Sendable () -> Void)?
+    private var shouldSuppressForegroundBanners: (@MainActor @Sendable () -> Bool)?
     private var configuredLanguage: AppLanguage?
 
     public var isBundledApp: Bool {
@@ -112,38 +114,40 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         onMarkAsRead: @escaping @MainActor @Sendable (String, String) async -> Void,
         onMarkAsDone: @escaping @MainActor @Sendable (String, String) async -> Void,
         onOpenNotification: @escaping @MainActor @Sendable (String, String) async -> Void,
-        onShowInbox: @escaping @MainActor @Sendable () -> Void
+        onShowInbox: @escaping @MainActor @Sendable () -> Void,
+        shouldSuppressForegroundBanners: (@MainActor @Sendable () -> Bool)? = nil
     ) {
         self.onMarkAsRead = onMarkAsRead
         self.onMarkAsDone = onMarkAsDone
         self.onOpenNotification = onOpenNotification
         self.onShowInbox = onShowInbox
+        if let shouldSuppressForegroundBanners {
+            self.shouldSuppressForegroundBanners = shouldSuppressForegroundBanners
+        }
     }
 
+    /// Installs callbacks and queries current system authorization WITHOUT prompting at launch
+    /// (`privacy.md › Requesting permission`, `onboarding.md › Additional requests`).
     @discardableResult
     public func configure(
         language: AppLanguage,
-        showNotifications: Bool,
         onMarkAsRead: @escaping @MainActor @Sendable (String, String) async -> Void,
         onMarkAsDone: @escaping @MainActor @Sendable (String, String) async -> Void,
         onOpenNotification: @escaping @MainActor @Sendable (String, String) async -> Void,
-        onShowInbox: @escaping @MainActor @Sendable () -> Void
+        onShowInbox: @escaping @MainActor @Sendable () -> Void,
+        shouldSuppressForegroundBanners: (@MainActor @Sendable () -> Bool)? = nil
     ) async -> OSNotificationAuthorizationStatus {
         installCallbacks(
             onMarkAsRead: onMarkAsRead,
             onMarkAsDone: onMarkAsDone,
             onOpenNotification: onOpenNotification,
-            onShowInbox: onShowInbox
+            onShowInbox: onShowInbox,
+            shouldSuppressForegroundBanners: shouldSuppressForegroundBanners
         )
 
         guard isBundledApp else { return .unbundled }
         installDelegateIfBundled(language: language)
-
-        let status = await currentAuthorizationStatus()
-        if showNotifications && status == .notDetermined {
-            return await requestAuthorization()
-        }
-        return status
+        return await currentAuthorizationStatus()
     }
 
     public func currentAuthorizationStatus() async -> OSNotificationAuthorizationStatus {
@@ -156,6 +160,23 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         guard isBundledApp else { return .unbundled }
         _ = try? await Self.requestSystemAuthorization()
         return await Self.fetchAuthorizationStatusFromSystem()
+    }
+
+    /// Keeps macOS Dock badge synchronized with unread count (`notifications.md › Badging`).
+    public func syncBadgeCount(_ count: Int) {
+        guard isBundledApp else { return }
+        let clamped = max(0, count)
+        Task.detached(priority: .utility) {
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else {
+                return
+            }
+            if settings.badgeSetting == .enabled {
+                try? await UNUserNotificationCenter.current().setBadgeCount(clamped)
+            } else {
+                try? await UNUserNotificationCenter.current().setBadgeCount(0)
+            }
+        }
     }
 
     /// Deep-link straight to ForgeCue's entry in System Settings → Notifications.
@@ -199,29 +220,21 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         language: AppLanguage,
         showSystemAlert: Bool,
         playSound: Bool,
-        volume: Int,
         doneSemanticsForAccount: (String) -> String? = { _ in nil }
     ) -> NotificationDeliveryPlan {
-        guard !notifications.isEmpty else {
-            return NotificationDeliveryPlan(requests: [], playFallbackSoundVolume: nil)
-        }
-
-        let clampedVolume = max(0, min(100, volume))
-        let shouldPlaySound = playSound && clampedVolume > 0
-
-        if !showSystemAlert {
-            return NotificationDeliveryPlan(
-                requests: [],
-                playFallbackSoundVolume: shouldPlaySound ? clampedVolume : nil
-            )
+        guard !notifications.isEmpty, showSystemAlert else {
+            return NotificationDeliveryPlan(requests: [])
         }
 
         if notifications.count <= Self.individualDeliveryLimit {
             let requests = notifications.enumerated().map { index, n -> PlannedNotificationRequest in
                 let reasonText = L10n.reasonTitle(n.reason, language: language)
-                let subtitle = n.actorLogin.map { "\(reasonText) · @\($0)" } ?? reasonText
+                let actorDisplay = n.actorLogin
+                    .map { PresentationMapping.displayActorHandle($0, forge: n.forge) }
+                    .flatMap { $0.isEmpty ? nil : $0 }
+                let subtitle = actorDisplay.map { "\(reasonText) · \($0)" } ?? reasonText
                 let body: String
-                if let ident = n.identifier, !n.title.contains(ident) {
+                if let ident = n.identifier, !ident.isEmpty, !n.title.contains(ident) {
                     body = "\(n.title) (\(ident))"
                 } else {
                     body = n.title
@@ -236,51 +249,64 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
                     // Both `none` and destructive `delete_remote` intentionally restrict banner actions to safe Mark as Read.
                     categoryId = Self.readOnlyCategoryId
                 }
+                let displayContainer = PresentationMapping.displayContainerName(n.repoFullName)
                 return PlannedNotificationRequest(
                     identifier: n.compositeKey,
-                    title: n.repoFullName,
+                    title: displayContainer,
                     subtitle: subtitle,
                     body: body,
-                    threadIdentifier: n.repoFullName,
+                    threadIdentifier: "\(n.accountId):\(n.repoFullName)",
                     categoryIdentifier: categoryId,
-                    playSystemSound: shouldPlaySound && index == 0,
+                    playSystemSound: playSound && index == 0,
                     userInfo: [
                         "accountId": n.accountId,
                         "notificationId": n.id,
                     ]
                 )
             }
-            return NotificationDeliveryPlan(requests: requests, playFallbackSoundVolume: nil)
+            return NotificationDeliveryPlan(requests: requests)
         }
 
         let previewTitles = notifications.prefix(3).compactMap { n -> String? in
             let trimmed = n.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { return nil }
-            if trimmed.count > 44 {
-                return String(trimmed.prefix(43)) + "…"
-            }
-            return trimmed
+            return trimmed.isEmpty ? nil : trimmed
         }
 
         let body: String
         if previewTitles.isEmpty {
             body = L10n.plural("notification.summary_body", count: notifications.count, language: language)
         } else {
-            let preview = previewTitles.joined(separator: " · ") + " · …"
+            // Let macOS truncate naturally rather than manually hard-chopping at a fixed character count (`notifications.md › Content`).
+            let preview = previewTitles.joined(separator: " · ")
             body = L10n.f("notification.summary_body_preview", language: language, notifications.count, preview)
         }
 
         let summary = PlannedNotificationRequest(
             identifier: Self.summaryIdentifier,
-            title: L10n.t("app.name", language: language),
+            title: L10n.t("notification.summary_title", language: language),
             subtitle: nil,
             body: body,
             threadIdentifier: nil,
             categoryIdentifier: nil,
-            playSystemSound: shouldPlaySound,
+            playSystemSound: playSound,
             userInfo: [:]
         )
-        return NotificationDeliveryPlan(requests: [summary], playFallbackSoundVolume: nil)
+        return NotificationDeliveryPlan(requests: [summary])
+    }
+
+    /// Pure foreground presentation policy (`notifications.md › Best practices`).
+    public nonisolated static func foregroundPresentationOptions(
+        identifier: String,
+        hasSound: Bool,
+        isViewingInbox: Bool
+    ) -> UNNotificationPresentationOptions {
+        if identifier.hasPrefix(Self.testIdentifierPrefix) {
+            return hasSound ? [.banner, .list, .sound] : [.banner, .list]
+        }
+        if isViewingInbox {
+            return []
+        }
+        return hasSound ? [.banner, .list, .sound] : [.banner, .list]
     }
 
     /// Pure routing decision for `UNUserNotificationCenterDelegate.didReceive(_:)`.
@@ -313,7 +339,8 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         }
     }
 
-    /// Update quick-action button titles in Notification Center whenever app language changes.
+    /// Update quick-action button titles, SF Symbol icons, and privacy placeholders in Notification Center
+    /// whenever app language changes (`notifications.md › Content`, `notifications.md › Notification actions`).
     public func refreshCategories(language: AppLanguage) {
         guard isBundledApp, configuredLanguage != language else { return }
         configuredLanguage = language
@@ -321,36 +348,44 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         let markRead = UNNotificationAction(
             identifier: Self.markReadActionId,
             title: L10n.t("action.mark_read", language: language),
-            options: []
+            options: [],
+            icon: UNNotificationActionIcon(systemImageName: "envelope.open")
         )
         let markDone = UNNotificationAction(
             identifier: Self.markDoneActionId,
             title: L10n.t("action.mark_done", language: language),
-            options: []
+            options: [],
+            icon: UNNotificationActionIcon(systemImageName: "checkmark")
         )
         let dismissItem = UNNotificationAction(
             identifier: Self.markDoneActionId,
             title: L10n.t("action.dismiss_item", language: language),
-            options: []
+            options: [],
+            icon: UNNotificationActionIcon(systemImageName: "checkmark.circle")
         )
+        let hiddenPlaceholder = L10n.t("notification.hidden_preview_placeholder", language: language)
+
         // Never expose destructive `delete_remote` (e.g., Gotify DELETE) as an unguarded banner action.
         let categories: Set<UNNotificationCategory> = [
             UNNotificationCategory(
                 identifier: Self.archiveCategoryId,
                 actions: [markRead, markDone],
                 intentIdentifiers: [],
+                hiddenPreviewsBodyPlaceholder: hiddenPlaceholder,
                 options: []
             ),
             UNNotificationCategory(
                 identifier: Self.dismissCategoryId,
                 actions: [markRead, dismissItem],
                 intentIdentifiers: [],
+                hiddenPreviewsBodyPlaceholder: hiddenPlaceholder,
                 options: []
             ),
             UNNotificationCategory(
                 identifier: Self.readOnlyCategoryId,
                 actions: [markRead],
                 intentIdentifiers: [],
+                hiddenPreviewsBodyPlaceholder: hiddenPlaceholder,
                 options: []
             ),
         ]
@@ -362,7 +397,6 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         language: AppLanguage,
         showSystemAlert: Bool,
         playSound: Bool,
-        volume: Int,
         doneSemanticsForAccount: (String) -> String? = { _ in nil }
     ) {
         let plan = Self.buildDeliveryPlan(
@@ -370,14 +404,8 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
             language: language,
             showSystemAlert: showSystemAlert,
             playSound: playSound,
-            volume: volume,
             doneSemanticsForAccount: doneSemanticsForAccount
         )
-
-        if let fallbackVolume = plan.playFallbackSoundVolume {
-            playAlertSound(volumePercent: fallbackVolume)
-            return
-        }
 
         guard isBundledApp, !plan.requests.isEmpty else { return }
         let requests = plan.requests
@@ -390,8 +418,7 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
 
     public func sendTestNotification(
         language: AppLanguage,
-        playSound: Bool,
-        volume: Int
+        playSound: Bool
     ) async -> (status: OSNotificationAuthorizationStatus, outcome: TestNotificationOutcome) {
         guard isBundledApp else {
             return (.unbundled, .blocked(.unbundled))
@@ -407,13 +434,13 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         }
 
         let planned = PlannedNotificationRequest(
-            identifier: "forgecue.test.\(UUID().uuidString)",
+            identifier: "\(Self.testIdentifierPrefix)\(UUID().uuidString)",
             title: L10n.t("notification.test_title", language: language),
             subtitle: nil,
             body: L10n.t("notification.test_body", language: language),
             threadIdentifier: nil,
             categoryIdentifier: nil,
-            playSystemSound: playSound && volume > 0,
+            playSystemSound: playSound,
             userInfo: [:]
         )
 
@@ -425,12 +452,11 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         }
     }
 
-    /// Directly remove cleared notification identifiers from Notification Center without
-    /// relying on an in-memory session set so banners delivered prior to an app restart also clear.
+    /// Directly remove cleared notification identifiers (and any stale summary banner) from Notification Center.
     public func removeCleared(compositeKeys: [String], hasRemainingUnread: Bool) {
         guard isBundledApp else { return }
         var toRemove = compositeKeys
-        if !hasRemainingUnread {
+        if !compositeKeys.isEmpty || !hasRemainingUnread {
             toRemove.append(Self.summaryIdentifier)
         }
         guard !toRemove.isEmpty else { return }
@@ -440,26 +466,25 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
     public func removeAll() {
         guard isBundledApp else { return }
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        syncBadgeCount(0)
     }
 
-    public func playAlertSound(volumePercent: Int) {
-        let clamped = max(0, min(100, volumePercent))
-        guard clamped > 0 else { return }
-        // Copy shared system sound before mutating volume to avoid affecting global instances
-        guard let template = NSSound(named: NSSound.Name("Glass")) ?? NSSound(named: NSSound.Name("Pop")),
-              let sound = template.copy() as? NSSound
-        else { return }
-        sound.volume = Float(clamped) / 100.0
-        sound.play()
-    }
-
-    /// Allow banners (and attached Focus-compliant sound) to present even when ForgeCue's
-    /// Inbox or Settings window is frontmost (critical for "Test Notification" and live alerts).
+    /// Suppress intrusive live banners while the user is actively viewing the Inbox, while always
+    /// showing explicit user-initiated Test Notifications (`notifications.md › Best practices`).
     nonisolated public func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        notification.request.content.sound != nil ? [.banner, .list, .sound] : [.banner, .list]
+        let identifier = notification.request.identifier
+        let hasSound = notification.request.content.sound != nil
+        let isViewingInbox = await MainActor.run {
+            self.shouldSuppressForegroundBanners?() ?? false
+        }
+        return Self.foregroundPresentationOptions(
+            identifier: identifier,
+            hasSound: hasSound,
+            isViewingInbox: isViewingInbox
+        )
     }
 
     nonisolated public func userNotificationCenter(
@@ -522,7 +547,6 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         if let categoryId = planned.categoryIdentifier {
             content.categoryIdentifier = categoryId
         }
-        // Honor Apple HIG (`managing-notifications.md`): standard `.active` interruption level.
         content.interruptionLevel = .active
         if planned.playSystemSound {
             content.sound = .default

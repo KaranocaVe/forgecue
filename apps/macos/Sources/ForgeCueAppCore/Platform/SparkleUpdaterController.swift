@@ -73,16 +73,23 @@ public final class SparkleUpdaterController {
     @ObservationIgnored private var delegateBridge: SparkleDelegateBridge?
     @ObservationIgnored private var canCheckCancellable: AnyCancellable?
     @ObservationIgnored private var shouldShowUpdateNotifications: @MainActor () -> Bool = { true }
+    @ObservationIgnored private var onBeforePresentUI: (@MainActor () -> Void)?
     @ObservationIgnored private var hasStarted: Bool = false
 
     public init() {}
 
     /// Inspect bundle metadata and start Sparkle if and only if running inside a Sparkle-configured
-    /// `.app` bundle. Idempotent across repeated calls.
+    /// `.app` bundle. Idempotent across repeated calls. Reconciles explicit `automaticUpdates` policy
+    /// from `config.json` on startup so Settings UI and Sparkle runtime stay synchronized (`launching.md`).
     public func start(
+        initialAutomaticUpdatesPolicy: String? = nil,
+        onBeforePresentUI: (@MainActor () -> Void)? = nil,
         shouldShowUpdateNotifications: @escaping @MainActor () -> Bool
     ) {
         self.shouldShowUpdateNotifications = shouldShowUpdateNotifications
+        if let onBeforePresentUI {
+            self.onBeforePresentUI = onBeforePresentUI
+        }
         guard !hasStarted else { return }
 
         guard UpdateAvailability.isBundledApp(),
@@ -117,6 +124,12 @@ public final class SparkleUpdaterController {
         self.isConfigured = true
         self.canCheckForUpdates = controller.updater.canCheckForUpdates
 
+        if let initialPolicy = initialAutomaticUpdatesPolicy,
+           initialPolicy.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != "default"
+        {
+            applyAutomaticUpdatesPolicy(initialPolicy)
+        }
+
         self.canCheckCancellable = controller.updater
             .publisher(for: \.canCheckForUpdates)
             .receive(on: RunLoop.main)
@@ -127,11 +140,12 @@ public final class SparkleUpdaterController {
             }
     }
 
-    /// Trigger a user-initiated update check and bring Sparkle's window to the foreground.
+    /// Trigger a user-initiated update check, dismissing any open Menu Bar popover and
+    /// promoting the app cleanly to `.regular` foreground so Sparkle never opens beneath a popover.
     public func checkForUpdates() {
         guard let controller = updaterController, canCheckForUpdates else { return }
-        NSRunningApplication.current.activate(options: [.activateAllWindows])
-        NSApp.activate(ignoringOtherApps: true)
+        onBeforePresentUI?()
+        NSApp.activate()
         controller.checkForUpdates(nil)
     }
 

@@ -65,7 +65,8 @@ struct ForgeCueApp: App {
             ForgeCueCommands(
                 store: store,
                 openInboxWindow: { store.onOpenMainWindow?() },
-                openSettingsWindow: { pane in store.openSettings(pane: pane) }
+                openSettingsWindow: { pane in store.openSettings(pane: pane) },
+                openHelpWindow: { store.presentHelpSheet() }
             )
         }
 
@@ -90,11 +91,13 @@ private struct MenuBarStatusLabel: View {
         HStack(spacing: 4) {
             Image(systemName: presentation.symbolName)
                 .symbolRenderingMode(.hierarchical)
+                .accessibilityLabel(presentation.accessibilityDescription)
             if !presentation.titleText.isEmpty {
                 Text(presentation.titleText)
                     .monospacedDigit()
             }
         }
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(presentation.accessibilityDescription)
         .task {
             AppLifecycleDelegate.wireSceneActions(
@@ -136,18 +139,22 @@ private struct SceneActionBinder<Content: View>: View {
 
 /// Minimal AppKit lifecycle adaptor strictly scoped to:
 /// 1. Synchronous `UNUserNotificationCenter` delegate installation before any `await`,
-/// 2. `.accessory` <-> `.regular` Dock/menu bar policy transitions (`LSUIElement = YES`),
-/// 3. Live System Settings status refresh on app activation,
-/// 4. Graceful Rust Core shutdown on app termination,
-/// 5. Reopening/toggling the Inbox window on Dock click and global shortcut (`⇧⌘G`).
+/// 2. `.accessory` <-> `.regular` Dock/menu bar policy transitions honoring minimized/hidden windows,
+/// 3. Dismissing `MenuBarExtra(.window)` whenever opening Inbox, Settings, or Sparkle (`popovers.md`),
+/// 4. Safe full-screen / attached-sheet global shortcut handling & Dock menu (`dock-menus.md`),
+/// 5. Launch state restoration (`launching.md`) & graceful Rust Core shutdown on termination.
 @MainActor
 final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
+    private static let inboxWasOpenDefaultsKey = "forgecue.window.inboxWasOpen"
+
     static weak var sharedStore: AppStore?
     private static var hasBootstrapped = false
     private static var hasPersistentSceneActions = false
     private static var suppressAccessoryRevertUntil: Date?
     private static var postGuardSyncTask: Task<Void, Never>?
-    private var windowObservers: [NSObjectProtocol] = []
+    private static var activationOrderTask: Task<Void, Never>?
+    private static var liveRegularWindowNumbers: Set<Int> = []
+    private var hasRegisteredWindowObservers = false
 
     static func wireSceneActions(
         store: AppStore,
@@ -162,25 +169,35 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
             hasPersistentSceneActions = true
         }
 
+        store.onDismissMenuBarPopover = {
+            dismissMenuBarPopover()
+        }
+
+        store.onBeforePresentUpdaterUI = {
+            dismissMenuBarPopover()
+            promoteToRegularAndActivate()
+        }
+
+        store.isViewingInboxWindow = {
+            guard NSApp.isActive, let keyWin = NSApp.keyWindow else { return false }
+            return isInboxWindow(keyWin)
+        }
+
         store.onOpenMainWindow = {
+            dismissMenuBarPopover()
             promoteToRegularAndActivate()
             openWindow(id: "inbox")
-            DispatchQueue.main.async {
-                activateForeground()
-                NSApp.windows.first(where: isInboxWindow)?.makeKeyAndOrderFront(nil)
-            }
+            bringWindowToFront(matching: isInboxWindow)
         }
 
         store.onOpenSettings = { [weak store] pane in
             if let pane {
                 store?.selectedSettingsPane = pane
             }
+            dismissMenuBarPopover()
             promoteToRegularAndActivate()
             openSettings()
-            DispatchQueue.main.async {
-                activateForeground()
-                NSApp.windows.first(where: isSettingsWindow)?.makeKeyAndOrderFront(nil)
-            }
+            bringWindowToFront(matching: isSettingsWindow)
         }
 
         store.onToggleMenuBarPopover = {
@@ -190,46 +207,70 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
         if store.pendingOpenMainWindow {
             store.pendingOpenMainWindow = false
             store.onOpenMainWindow?()
+        } else if isPersistent, UserDefaults.standard.bool(forKey: inboxWasOpenDefaultsKey) {
+            // Restore main Inbox window if it was open before the previous quit (`launching.md`).
+            store.onOpenMainWindow?()
         }
     }
 
-    /// Global shortcut handler (`⇧⌘G`): orders out ONLY the Inbox window if the Inbox window itself
-    /// is frontmost (keeping Settings visible and cleanly reverting Dock policy if no other window
-    /// remains open); otherwise promotes and brings the Inbox window to the foreground.
+    /// Global shortcut handler: hides/orders out ONLY a non-fullscreen, sheet-free frontmost Inbox
+    /// window; never rips away a Full Screen Space (`going-full-screen.md`) or attached sheet.
     static func togglePrimaryInboxWindow(openWindow: OpenWindowAction) {
+        dismissMenuBarPopover()
         if NSApp.isActive,
            let keyWin = NSApp.keyWindow,
            keyWin.isVisible,
            keyWin.level == .normal,
            isInboxWindow(keyWin)
         {
+            if keyWin.styleMask.contains(.fullScreen) {
+                NSApp.hide(nil)
+                return
+            }
+            if let sheet = keyWin.attachedSheet {
+                sheet.makeKeyAndOrderFront(nil)
+                return
+            }
             suppressAccessoryRevertUntil = nil
             postGuardSyncTask?.cancel()
             postGuardSyncTask = nil
+            liveRegularWindowNumbers.remove(keyWin.windowNumber)
             keyWin.orderOut(nil)
             syncActivationPolicyFromWindows(ignoreGuard: true)
             return
         }
         promoteToRegularAndActivate()
         openWindow(id: "inbox")
-        DispatchQueue.main.async {
-            activateForeground()
-            NSApp.windows.first(where: isInboxWindow)?.makeKeyAndOrderFront(nil)
+        bringWindowToFront(matching: isInboxWindow)
+    }
+
+    /// Dismisses any visible `MenuBarExtra(.window)` panel so app windows, Settings, or Sparkle
+    /// never open underneath a lingering menu bar popover (`popovers.md › Best practices`).
+    static func dismissMenuBarPopover() {
+        for win in NSApp.windows where isMenuBarPopoverWindow(win) {
+            if win.isVisible {
+                win.orderOut(nil)
+            }
         }
+        sharedStore?.isMenuBarPopoverActive = false
+    }
+
+    private static func isMenuBarPopoverWindow(_ window: NSWindow) -> Bool {
+        let cls = NSStringFromClass(type(of: window))
+        if cls.contains("MenuBarExtraWindow") {
+            return true
+        }
+        if cls.contains("Popover") && !isInboxWindow(window) && !isSettingsWindow(window) {
+            return true
+        }
+        return false
     }
 
     private static func isInboxWindow(_ window: NSWindow) -> Bool {
         if let id = window.identifier?.rawValue.lowercased(), id.contains("inbox") {
             return true
         }
-        if isSettingsWindow(window) {
-            return false
-        }
-        let cls = NSStringFromClass(type(of: window))
-        if cls.contains("StatusBar") || cls.contains("MenuBarExtra") || cls.contains("Popover") {
-            return false
-        }
-        return window.canBecomeMain && window.styleMask.contains(.resizable)
+        return false
     }
 
     private static func isSettingsWindow(_ window: NSWindow) -> Bool {
@@ -242,8 +283,8 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
         return cls.contains("Settings") || cls.contains("Preferences")
     }
 
-    private static func isRegularAppWindow(_ win: NSWindow) -> Bool {
-        guard win.isVisible, win.level == .normal else { return false }
+    private static func isRegularCandidateWindow(_ win: NSWindow) -> Bool {
+        guard win.level == .normal else { return false }
         let cls = NSStringFromClass(type(of: win))
         if cls.contains("StatusBar")
             || cls.contains("MenuBarExtra")
@@ -252,7 +293,48 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
         {
             return false
         }
-        return win.canBecomeMain || win.styleMask.contains(.titled)
+        return isInboxWindow(win) || isSettingsWindow(win) || win.canBecomeMain || win.styleMask.contains(.titled)
+    }
+
+    private static func isLiveRegularAppWindow(_ win: NSWindow) -> Bool {
+        guard isRegularCandidateWindow(win) else { return false }
+        if win.isVisible || win.isMiniaturized {
+            return true
+        }
+        // When the user hides ForgeCue (`⌘H`), AppKit sets `isVisible = false` on all windows;
+        // preserve `.regular` policy so the Dock icon and `⌘Tab` entry remain intact (`windows.md`).
+        if NSApp.isHidden && liveRegularWindowNumbers.contains(win.windowNumber) {
+            return true
+        }
+        return false
+    }
+
+    /// Bounded readiness waiter for newly opened SwiftUI scenes so cold-opened Inbox/Settings windows
+    /// unhide, deminiaturize, and reliably become key without dropping behind other apps.
+    private static func bringWindowToFront(matching predicate: @escaping @MainActor (NSWindow) -> Bool) {
+        activationOrderTask?.cancel()
+        activationOrderTask = Task { @MainActor in
+            if NSApp.isHidden {
+                NSApp.unhide(nil)
+            }
+            for _ in 0..<20 {
+                if let win = NSApp.windows.first(where: predicate) {
+                    if win.isMiniaturized {
+                        win.deminiaturize(nil)
+                    }
+                    NSApp.activate()
+                    win.makeKeyAndOrderFront(nil)
+                    if let sheet = win.attachedSheet {
+                        sheet.makeKeyAndOrderFront(nil)
+                    }
+                    liveRegularWindowNumbers.insert(win.windowNumber)
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(20))
+                if Task.isCancelled { return }
+            }
+            NSApp.activate()
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -264,28 +346,13 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
         Self.sharedStore?.refreshSystemIntegrationStatuses()
 
         let nc = NotificationCenter.default
-        windowObservers.append(
-            nc.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { _ in
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(80))
-                    AppLifecycleDelegate.syncActivationPolicyFromWindows()
-                }
-            }
-        )
-        windowObservers.append(
-            nc.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { _ in
-                Task { @MainActor in
-                    AppLifecycleDelegate.syncActivationPolicyFromWindows()
-                }
-            }
-        )
-        windowObservers.append(
-            nc.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-                Task { @MainActor in
-                    Self.sharedStore?.refreshSystemIntegrationStatuses()
-                }
-            }
-        )
+        if !hasRegisteredWindowObservers {
+            hasRegisteredWindowObservers = true
+            nc.addObserver(self, selector: #selector(handleWindowWillClose(_:)), name: NSWindow.willCloseNotification, object: nil)
+            nc.addObserver(self, selector: #selector(handleWindowDidBecomeKey(_:)), name: NSWindow.didBecomeKeyNotification, object: nil)
+            nc.addObserver(self, selector: #selector(handleWindowDidResignKey(_:)), name: NSWindow.didResignKeyNotification, object: nil)
+            nc.addObserver(self, selector: #selector(handleAppDidBecomeActive(_:)), name: NSApplication.didBecomeActiveNotification, object: nil)
+        }
 
         // Guarantee Rust Core starts immediately on launch even before any user interaction
         Task { @MainActor in
@@ -296,19 +363,126 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if NSApp.isHidden {
+            NSApp.unhide(nil)
+        }
+        if let minimizedInbox = NSApp.windows.first(where: { Self.isInboxWindow($0) && $0.isMiniaturized }) {
+            minimizedInbox.deminiaturize(nil)
+            minimizedInbox.makeKeyAndOrderFront(nil)
+            return true
+        }
         if !flag {
             Self.sharedStore?.onOpenMainWindow?()
         }
         return true
     }
 
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        for obs in windowObservers {
-            NotificationCenter.default.removeObserver(obs)
+    /// Native macOS Dock right-click menu when Dock icon is visible (`dock-menus.md`).
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        guard let store = Self.sharedStore else { return nil }
+        let lang = store.effectiveLanguage
+        let menu = NSMenu()
+
+        let openItem = NSMenuItem(
+            title: L10n.t("action.open_window", language: lang),
+            action: #selector(dockOpenInbox),
+            keyEquivalent: ""
+        )
+        openItem.target = self
+        menu.addItem(openItem)
+
+        let refreshItem = NSMenuItem(
+            title: L10n.t("action.refresh", language: lang),
+            action: #selector(dockRefresh),
+            keyEquivalent: ""
+        )
+        refreshItem.target = self
+        refreshItem.isEnabled = !store.snapshot.accounts.isEmpty && !store.syncProgress.inProgress
+        menu.addItem(refreshItem)
+
+        menu.addItem(.separator())
+
+        let settingsItem = NSMenuItem(
+            title: L10n.t("menu.settings", language: lang),
+            action: #selector(dockOpenSettings),
+            keyEquivalent: ""
+        )
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+
+        return menu
+    }
+
+    @objc private func dockOpenInbox() {
+        Self.sharedStore?.onOpenMainWindow?()
+    }
+
+    @objc private func dockRefresh() {
+        guard let store = Self.sharedStore else { return }
+        Task { @MainActor in
+            await store.refreshNow(force: true)
         }
-        windowObservers.removeAll()
+    }
+
+    @objc private func dockOpenSettings() {
+        Self.sharedStore?.openSettings(pane: nil)
+    }
+
+    @objc private func handleWindowWillClose(_ note: Notification) {
+        let win = note.object as? NSWindow
+        let winNumber = win?.windowNumber
+        let wasPopover = win.map(Self.isMenuBarPopoverWindow) ?? false
+        Task { @MainActor in
+            if let winNumber {
+                Self.liveRegularWindowNumbers.remove(winNumber)
+            }
+            if wasPopover {
+                Self.sharedStore?.isMenuBarPopoverActive = false
+            }
+            try? await Task.sleep(for: .milliseconds(80))
+            Self.syncActivationPolicyFromWindows()
+        }
+    }
+
+    @objc private func handleWindowDidBecomeKey(_ note: Notification) {
+        let win = note.object as? NSWindow
+        let winNumber = win?.windowNumber
+        let isPopover = win.map(Self.isMenuBarPopoverWindow) ?? false
+        let isRegular = win.map(Self.isRegularCandidateWindow) ?? false
+        if isPopover {
+            Self.sharedStore?.isMenuBarPopoverActive = true
+        } else if isRegular {
+            if let winNumber {
+                Self.liveRegularWindowNumbers.insert(winNumber)
+            }
+            Self.sharedStore?.isMenuBarPopoverActive = false
+        }
+        Self.syncActivationPolicyFromWindows()
+    }
+
+    @objc private func handleWindowDidResignKey(_ note: Notification) {
+        let wasPopover = (note.object as? NSWindow).map(Self.isMenuBarPopoverWindow) ?? false
+        if wasPopover {
+            Self.sharedStore?.isMenuBarPopoverActive = false
+        }
+    }
+
+    @objc private func handleAppDidBecomeActive(_ note: Notification) {
+        Self.sharedStore?.refreshSystemIntegrationStatuses()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let inboxOpen = NSApp.windows.contains { Self.isInboxWindow($0) && Self.isLiveRegularAppWindow($0) }
+        UserDefaults.standard.set(inboxOpen, forKey: Self.inboxWasOpenDefaultsKey)
+
+        if hasRegisteredWindowObservers {
+            NotificationCenter.default.removeObserver(self)
+            hasRegisteredWindowObservers = false
+        }
         Self.postGuardSyncTask?.cancel()
         Self.postGuardSyncTask = nil
+        Self.activationOrderTask?.cancel()
+        Self.activationOrderTask = nil
 
         guard let store = Self.sharedStore else {
             return .terminateNow
@@ -323,7 +497,7 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
             }
 
             let timeoutTask = Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(1500))
+                try? await Task.sleep(for: .milliseconds(2000))
                 finish()
             }
 
@@ -334,17 +508,12 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
         return .terminateLater
     }
 
-    private static func activateForeground() {
-        NSRunningApplication.current.activate(options: [.activateAllWindows])
-        NSApp.activate(ignoringOtherApps: true)
-    }
-
     static func promoteToRegularAndActivate() {
         suppressAccessoryRevertUntil = Date().addingTimeInterval(0.45)
         if NSApp.activationPolicy() != .regular {
             NSApp.setActivationPolicy(.regular)
         }
-        activateForeground()
+        NSApp.activate()
 
         postGuardSyncTask?.cancel()
         postGuardSyncTask = Task { @MainActor in
@@ -355,7 +524,7 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
     }
 
     static func syncActivationPolicyFromWindows(ignoreGuard: Bool = false) {
-        let hasRegularWindow = NSApp.windows.contains(where: isRegularAppWindow)
+        let hasRegularWindow = NSApp.windows.contains(where: isLiveRegularAppWindow)
         if !hasRegularWindow,
            !ignoreGuard,
            let guardUntil = suppressAccessoryRevertUntil,
