@@ -1,0 +1,161 @@
+name: Install Linux GUI & Packaging Dependencies
+description: Bootstrap Fedora 44 or Debian 13 container packages, Rust toolchain, and optional .NET 10 Velopack CLI.
+
+inputs:
+  distro:
+    description: Target container distribution ('fedora' or 'debian').
+    required: true
+  gnome:
+    description: Install GTK 4 / Libadwaita development dependencies.
+    required: false
+    default: "false"
+  kde:
+    description: Install Qt 6 / KF6 Kirigami / Breeze development dependencies.
+    required: false
+    default: "false"
+  gui-tests:
+    description: Install headless GUI test runtime dependencies (Xvfb, D-Bus, Mesa/GL, UTF-8 locale).
+    required: false
+    default: "false"
+  packaging:
+    description: Extra packaging toolset ('none', 'rpm', 'rpm-repo', 'deb-repo', 'appimage', 'deb-appimage').
+    required: false
+    default: "none"
+  rust-components:
+    description: Optional comma-separated rustup components (e.g. 'clippy,rustfmt').
+    required: false
+    default: ""
+  velopack-version:
+    description: Optional Velopack CLI version; when non-empty, installs .NET 10 and global vpk tool.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Install container packages, Rust toolchain & optional Velopack CLI
+      shell: bash
+      env:
+        INPUT_DISTRO: ${{ inputs.distro }}
+        INPUT_GNOME: ${{ inputs.gnome }}
+        INPUT_KDE: ${{ inputs.kde }}
+        INPUT_GUI_TESTS: ${{ inputs.gui-tests }}
+        INPUT_PACKAGING: ${{ inputs.packaging }}
+        INPUT_RUST_COMPONENTS: ${{ inputs.rust-components }}
+        INPUT_VELOPACK_VERSION: ${{ inputs.velopack-version }}
+      run: |
+        set -euo pipefail
+
+        PKGS=()
+        case "$INPUT_DISTRO" in
+          fedora)
+            PKGS+=(
+              git curl unzip ca-certificates pkgconf-pkg-config gcc mold binutils
+              tar gzip zstd just gettext
+            )
+            if [[ "$INPUT_GNOME" == "true" ]]; then
+              PKGS+=(
+                desktop-file-utils appstream
+                gtk4-devel libadwaita-devel adwaita-icon-theme gsettings-desktop-schemas hicolor-icon-theme
+              )
+            fi
+            if [[ "$INPUT_KDE" == "true" ]]; then
+              PKGS+=(
+                desktop-file-utils appstream
+                gcc-c++ cmake ninja-build ccache patchelf
+                qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qttools-devel qt6-qtsvg-devel
+                extra-cmake-modules
+                kf6-kirigami-devel kf6-kirigami-addons-devel
+                kf6-kstatusnotifieritem-devel kf6-knotifications-devel
+                kf6-kwindowsystem-devel kf6-kiconthemes-devel kf6-kcolorscheme-devel
+                kf6-ki18n-devel kf6-kcoreaddons-devel kf6-kconfig-devel
+                kf6-qqc2-desktop-style plasma-breeze plasma-breeze-qt6
+                breeze-icon-theme plasma-integration
+              )
+            fi
+            if [[ "$INPUT_GUI_TESTS" == "true" ]]; then
+              PKGS+=(glibc-langpack-en xorg-x11-server-Xvfb dbus-daemon mesa-dri-drivers mesa-libGL)
+            fi
+            case "$INPUT_PACKAGING" in
+              none) ;;
+              rpm) PKGS+=(rpm-build) ;;
+              rpm-repo) PKGS+=(rpm-build rpm-sign createrepo_c gnupg2 python3 rpmlint) ;;
+              *) echo "error: unsupported fedora packaging preset: $INPUT_PACKAGING" >&2; exit 1 ;;
+            esac
+            dnf -y install --setopt=install_weak_deps=False "${PKGS[@]}"
+            ;;
+
+          debian)
+            export DEBIAN_FRONTEND=noninteractive
+            PKGS+=(
+              ca-certificates curl unzip git pkg-config build-essential mold binutils patchelf
+              tar gzip zstd just gettext
+            )
+            if [[ "$INPUT_GNOME" == "true" ]]; then
+              PKGS+=(
+                desktop-file-utils appstream
+                libgtk-4-dev libadwaita-1-dev adwaita-icon-theme gsettings-desktop-schemas hicolor-icon-theme
+              )
+            fi
+            if [[ "$INPUT_KDE" == "true" ]]; then
+              PKGS+=(
+                desktop-file-utils appstream
+                cmake ninja-build ccache
+                qt6-base-dev qt6-declarative-dev qt6-tools-dev qt6-svg-dev qt6-svg-plugins
+                extra-cmake-modules
+                libkirigami-dev kirigami-addons-dev
+                libkf6statusnotifieritem-dev libkf6notifications-dev
+                libkf6windowsystem-dev libkf6iconthemes-dev libkf6colorscheme-dev
+                libkf6i18n-dev libkf6coreaddons-dev libkf6config-dev
+                qml6-module-org-kde-kirigami qml6-module-org-kde-kirigamiaddons-components
+                qml6-module-org-kde-kirigamiaddons-formcard qml6-module-org-kde-kirigamiaddons-settings
+                qml6-module-org-kde-kirigamiaddons-delegates qml6-module-org-kde-desktop
+                qml6-module-org-kde-breeze kde-style-breeze breeze-icon-theme
+              )
+            fi
+            if [[ "$INPUT_GUI_TESTS" == "true" ]]; then
+              PKGS+=(locales xvfb xauth dbus libgl1)
+            fi
+            case "$INPUT_PACKAGING" in
+              none) ;;
+              deb-repo) PKGS+=(dpkg-dev apt-utils gnupg python3 lintian xz-utils) ;;
+              appimage) PKGS+=(librsvg2-bin squashfs-tools file libicu-dev) ;;
+              deb-appimage) PKGS+=(dpkg-dev librsvg2-bin squashfs-tools file libicu-dev) ;;
+              *) echo "error: unsupported debian packaging preset: $INPUT_PACKAGING" >&2; exit 1 ;;
+            esac
+            apt-get update
+            apt-get install -y --no-install-recommends "${PKGS[@]}"
+            if [[ "$INPUT_GUI_TESTS" == "true" ]]; then
+              sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen
+              locale-gen en_US.UTF-8
+            fi
+            ;;
+
+          *)
+            echo "error: unsupported distro '$INPUT_DISTRO' (expected fedora or debian)" >&2
+            exit 1
+            ;;
+        esac
+
+        export RUSTUP_HOME=/usr/local/rustup
+        export CARGO_HOME=/usr/local/cargo
+        RUSTUP_ARGS=(-y --default-toolchain stable --profile minimal --no-modify-path)
+        if [[ -n "$INPUT_RUST_COMPONENTS" ]]; then
+          RUSTUP_ARGS+=(--component "$INPUT_RUST_COMPONENTS")
+        fi
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- "${RUSTUP_ARGS[@]}"
+        echo '/usr/local/cargo/bin' >> "$GITHUB_PATH"
+        echo 'CARGO_HOME=/usr/local/cargo' >> "$GITHUB_ENV"
+        echo 'RUSTUP_HOME=/usr/local/rustup' >> "$GITHUB_ENV"
+
+        if [[ -n "$INPUT_VELOPACK_VERSION" ]]; then
+          curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
+          bash /tmp/dotnet-install.sh --channel 10.0 --install-dir /usr/local/dotnet
+          rm -f /tmp/dotnet-install.sh
+          ln -sf /usr/local/dotnet/dotnet /usr/local/bin/dotnet
+          export DOTNET_ROOT=/usr/local/dotnet
+          export PATH="/usr/local/cargo/bin:/usr/local/dotnet/tools:/usr/local/dotnet:$PATH"
+          dotnet tool install --tool-path /usr/local/dotnet/tools vpk --version "$INPUT_VELOPACK_VERSION"
+          printf '%s\n' '/usr/local/dotnet/tools' '/usr/local/dotnet' >> "$GITHUB_PATH"
+          echo 'DOTNET_ROOT=/usr/local/dotnet' >> "$GITHUB_ENV"
+        fi

@@ -33,15 +33,12 @@ jobs:
           persist-credentials: false
 
       - name: Install GTK 4, Libadwaita, just & Rust toolchain
-        run: |
-          dnf -y install --setopt=install_weak_deps=False \
-            git curl ca-certificates pkgconf-pkg-config gcc mold just gettext tar zstd \
-            desktop-file-utils appstream \
-            gtk4-devel libadwaita-devel adwaita-icon-theme gsettings-desktop-schemas \
-            xorg-x11-server-Xvfb dbus-daemon mesa-dri-drivers mesa-libGL
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --default-toolchain stable --profile minimal --component clippy,rustfmt
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+        uses: ./.github/actions/install-linux-gui-deps
+        with:
+          distro: fedora
+          gnome: "true"
+          gui-tests: "true"
+          rust-components: clippy,rustfmt
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -63,22 +60,11 @@ jobs:
           persist-credentials: false
 
       - name: Install Qt 6, KF6 Kirigami, Breeze, just & Rust toolchain
-        run: |
-          dnf -y install --setopt=install_weak_deps=False \
-            git curl unzip ca-certificates pkgconf-pkg-config gcc gcc-c++ cmake ninja-build mold ccache just gettext tar zstd \
-            glibc-langpack-en desktop-file-utils appstream binutils \
-            qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qttools-devel qt6-qtsvg-devel \
-            extra-cmake-modules \
-            kf6-kirigami-devel kf6-kirigami-addons-devel \
-            kf6-kstatusnotifieritem-devel kf6-knotifications-devel \
-            kf6-kwindowsystem-devel kf6-kiconthemes-devel kf6-kcolorscheme-devel \
-            kf6-ki18n-devel kf6-kcoreaddons-devel kf6-kconfig-devel \
-            kf6-qqc2-desktop-style plasma-breeze plasma-breeze-qt6 \
-            breeze-icon-theme plasma-integration \
-            xorg-x11-server-Xvfb dbus-daemon mesa-dri-drivers mesa-libGL
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --default-toolchain stable --profile minimal
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+        uses: ./.github/actions/install-linux-gui-deps
+        with:
+          distro: fedora
+          kde: "true"
+          gui-tests: "true"
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:

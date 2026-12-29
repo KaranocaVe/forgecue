@@ -40,9 +40,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
-        with:
-          just-version: "1.60.0"
+      - uses: ./.github/actions/setup-just
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
         with:
           extra-conf: |
@@ -64,27 +62,12 @@ jobs:
           persist-credentials: false
 
       - name: Install build, GTK 4, Libadwaita, Qt 6, KF6, just & APT repo tooling
-        run: |
-          export DEBIAN_FRONTEND=noninteractive
-          apt-get update
-          apt-get install -y --no-install-recommends \
-            ca-certificates curl git pkg-config build-essential cmake ninja-build mold ccache patchelf just gettext \
-            dpkg-dev apt-utils gnupg python3 lintian xz-utils gzip zstd \
-            desktop-file-utils appstream \
-            libgtk-4-dev libadwaita-1-dev adwaita-icon-theme gsettings-desktop-schemas hicolor-icon-theme \
-            qt6-base-dev qt6-declarative-dev qt6-tools-dev qt6-svg-dev qt6-svg-plugins \
-            extra-cmake-modules \
-            libkirigami-dev kirigami-addons-dev \
-            libkf6statusnotifieritem-dev libkf6notifications-dev \
-            libkf6windowsystem-dev libkf6iconthemes-dev libkf6colorscheme-dev \
-            libkf6i18n-dev libkf6coreaddons-dev libkf6config-dev \
-            qml6-module-org-kde-kirigami qml6-module-org-kde-kirigamiaddons-components \
-            qml6-module-org-kde-kirigamiaddons-formcard qml6-module-org-kde-kirigamiaddons-settings \
-            qml6-module-org-kde-kirigamiaddons-delegates qml6-module-org-kde-desktop \
-            qml6-module-org-kde-breeze kde-style-breeze breeze-icon-theme
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --default-toolchain stable --profile minimal
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+        uses: ./.github/actions/install-linux-gui-deps
+        with:
+          distro: debian
+          gnome: "true"
+          kde: "true"
+          packaging: deb-repo
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -117,23 +100,12 @@ jobs:
           persist-credentials: false
 
       - name: Install build, GTK 4, Libadwaita, Qt 6, KF6, just & RPM repo tooling
-        run: |
-          dnf -y install --setopt=install_weak_deps=False \
-            git curl ca-certificates pkgconf-pkg-config gcc gcc-c++ cmake ninja-build mold ccache patchelf just gettext \
-            rpm-build rpm-sign createrepo_c gnupg2 python3 rpmlint tar gzip zstd \
-            desktop-file-utils appstream \
-            gtk4-devel libadwaita-devel adwaita-icon-theme gsettings-desktop-schemas hicolor-icon-theme \
-            qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qttools-devel qt6-qtsvg-devel \
-            extra-cmake-modules \
-            kf6-kirigami-devel kf6-kirigami-addons-devel \
-            kf6-kstatusnotifieritem-devel kf6-knotifications-devel \
-            kf6-kwindowsystem-devel kf6-kiconthemes-devel kf6-kcolorscheme-devel \
-            kf6-ki18n-devel kf6-kcoreaddons-devel kf6-kconfig-devel \
-            kf6-qqc2-desktop-style plasma-breeze plasma-breeze-qt6 \
-            breeze-icon-theme plasma-integration
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --default-toolchain stable --profile minimal
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+        uses: ./.github/actions/install-linux-gui-deps
+        with:
+          distro: fedora
+          gnome: "true"
+          kde: "true"
+          packaging: rpm-repo
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -166,34 +138,13 @@ jobs:
           persist-credentials: false
 
       - name: Install build, GTK 4, Libadwaita, Qt 6, KF6, squashfs, zstd, just & .NET 10 (vpk)
-        run: |
-          export DEBIAN_FRONTEND=noninteractive
-          apt-get update
-          apt-get install -y --no-install-recommends \
-            ca-certificates curl unzip git pkg-config build-essential cmake ninja-build mold ccache patchelf just gettext \
-            librsvg2-bin squashfs-tools zstd file libicu-dev \
-            desktop-file-utils appstream \
-            libgtk-4-dev libadwaita-1-dev adwaita-icon-theme gsettings-desktop-schemas hicolor-icon-theme \
-            qt6-base-dev qt6-declarative-dev qt6-tools-dev qt6-svg-dev qt6-svg-plugins \
-            extra-cmake-modules \
-            libkirigami-dev kirigami-addons-dev \
-            libkf6statusnotifieritem-dev libkf6notifications-dev \
-            libkf6windowsystem-dev libkf6iconthemes-dev libkf6colorscheme-dev \
-            libkf6i18n-dev libkf6coreaddons-dev libkf6config-dev \
-            qml6-module-org-kde-kirigami qml6-module-org-kde-kirigamiaddons-components \
-            qml6-module-org-kde-kirigamiaddons-formcard qml6-module-org-kde-kirigamiaddons-settings \
-            qml6-module-org-kde-kirigamiaddons-delegates qml6-module-org-kde-desktop \
-            qml6-module-org-kde-breeze kde-style-breeze breeze-icon-theme
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --default-toolchain stable --profile minimal
-          curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
-          bash /tmp/dotnet-install.sh --channel 10.0 --install-dir /usr/local/dotnet
-          ln -sf /usr/local/dotnet/dotnet /usr/local/bin/dotnet
-          export DOTNET_ROOT=/usr/local/dotnet
-          export PATH="$HOME/.cargo/bin:$HOME/.dotnet/tools:/usr/local/dotnet:$PATH"
-          dotnet tool install -g vpk --version "${VELOPACK_VERSION}"
-          printf '%s\n' "$HOME/.cargo/bin" "$HOME/.dotnet/tools" "/usr/local/dotnet" >> "$GITHUB_PATH"
-          echo "DOTNET_ROOT=/usr/local/dotnet" >> "$GITHUB_ENV"
+        uses: ./.github/actions/install-linux-gui-deps
+        with:
+          distro: debian
+          gnome: "true"
+          kde: "true"
+          packaging: appimage
+          velopack-version: ${{ env.VELOPACK_VERSION }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -245,9 +196,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
-        with:
-          just-version: "1.60.0"
+      - uses: ./.github/actions/setup-just
 
       - name: Install flatpak & appstreamcli
         run: |
