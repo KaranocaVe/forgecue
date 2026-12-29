@@ -17,7 +17,7 @@ chrono.workspace = true
 clap.workspace = true
 forgecue-models = { workspace = true, default-features = false }
 hex = "0.4"
-quick-xml = "0.42"
+quick-xml = "0.43"
 regex = "1"
 serde.workspace = true
 serde_json.workspace = true
