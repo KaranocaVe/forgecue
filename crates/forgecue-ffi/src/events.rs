@@ -1,18 +1,17 @@
-//! FFI state events, observer callback trait, cancellation token, and non-blocking dispatch loop.
+//! FFI state events, foreign observer trait, cancellation token, and subscription handle.
 
 use std::sync::Arc;
 
-use forgecue::{
-    CancellationToken, EventStreamItem, EventSubscription, ProgressSubscription, StateEvent,
-};
+use forgecue::CancellationToken;
+use forgecue_bridge::{BridgeObserver, BridgeStateEvent, BridgeSubscription, BridgeSyncProgress};
 
+use crate::error::FfiErrorInfo;
 use crate::types::{
     FfiActionFailure, FfiConfigStatus, FfiNotification, FfiStateSnapshot, FfiSyncProgress,
-    inbox_status_slug,
 };
 
 /// Reliable state-change event delivered to native observers.
-#[derive(Debug, Clone, uniffi::Enum)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum FfiStateEvent {
     EngineStarted {
         revision: u64,
@@ -25,6 +24,7 @@ pub enum FfiStateEvent {
         status: String,
         is_online: bool,
         is_paused: bool,
+        global_error: Option<FfiErrorInfo>,
     },
     AccountsChanged {
         revision: u64,
@@ -54,65 +54,68 @@ pub enum FfiStateEvent {
     },
 }
 
-impl FfiStateEvent {
-    fn try_from_core(e: StateEvent) -> Option<Self> {
-        Some(match e {
-            StateEvent::EngineStarted { revision } => Self::EngineStarted { revision },
-            StateEvent::EngineStopped { revision } => Self::EngineStopped { revision },
-            StateEvent::StatusChanged {
+impl From<BridgeStateEvent> for FfiStateEvent {
+    fn from(e: BridgeStateEvent) -> Self {
+        match e {
+            BridgeStateEvent::EngineStarted { revision } => Self::EngineStarted { revision },
+            BridgeStateEvent::EngineStopped { revision } => Self::EngineStopped { revision },
+            BridgeStateEvent::StatusChanged {
                 revision,
                 status,
                 is_online,
                 is_paused,
-                ..
+                global_error,
             } => Self::StatusChanged {
                 revision,
-                status: inbox_status_slug(status),
+                status,
                 is_online,
                 is_paused,
+                global_error: global_error.map(FfiErrorInfo::from),
             },
-            StateEvent::AccountsChanged {
+            BridgeStateEvent::AccountsChanged {
                 revision,
                 account_ids,
             } => Self::AccountsChanged {
                 revision,
-                account_ids: account_ids.into_iter().map(|id| id.to_string()).collect(),
+                account_ids,
             },
-            StateEvent::NotificationsUpdated {
+            BridgeStateEvent::NotificationsUpdated {
                 revision,
                 account_id,
                 total_count,
                 unread_count,
             } => Self::NotificationsUpdated {
                 revision,
-                account_id: account_id.map(|id| id.to_string()),
-                total_count: total_count as u64,
-                unread_count: unread_count as u64,
+                account_id,
+                total_count,
+                unread_count,
             },
-            StateEvent::NewNotificationsArrived {
+            BridgeStateEvent::NewNotificationsArrived {
                 revision,
                 notifications,
             } => Self::NewNotificationsArrived {
                 revision,
-                notifications: notifications.iter().map(FfiNotification::from).collect(),
+                notifications: notifications
+                    .into_iter()
+                    .map(FfiNotification::from)
+                    .collect(),
             },
-            StateEvent::NotificationsCleared {
+            BridgeStateEvent::NotificationsCleared {
                 revision,
                 composite_keys,
             } => Self::NotificationsCleared {
                 revision,
                 composite_keys,
             },
-            StateEvent::ActionFailed { revision, failure } => Self::ActionFailed {
+            BridgeStateEvent::ActionFailed { revision, failure } => Self::ActionFailed {
                 revision,
-                failure: FfiActionFailure::from(&failure),
+                failure: FfiActionFailure::from(failure),
             },
-            StateEvent::ConfigChanged { revision, status } => Self::ConfigChanged {
+            BridgeStateEvent::ConfigChanged { revision, status } => Self::ConfigChanged {
                 revision,
-                status: FfiConfigStatus::from(&status),
+                status: FfiConfigStatus::from(status),
             },
-            _ => return None,
-        })
+        }
     }
 }
 
@@ -122,6 +125,30 @@ pub trait FfiEventObserver: Send + Sync {
     fn on_event(&self, event: FfiStateEvent);
     fn on_progress(&self, progress: FfiSyncProgress);
     fn on_resync_required(&self, latest_revision: u64);
+}
+
+pub(crate) struct FfiObserverAdapter {
+    observer: Arc<dyn FfiEventObserver>,
+}
+
+impl FfiObserverAdapter {
+    pub(crate) fn new(observer: Arc<dyn FfiEventObserver>) -> Arc<Self> {
+        Arc::new(Self { observer })
+    }
+}
+
+impl BridgeObserver for FfiObserverAdapter {
+    fn on_event(&self, event: BridgeStateEvent) {
+        self.observer.on_event(FfiStateEvent::from(event));
+    }
+
+    fn on_progress(&self, progress: BridgeSyncProgress) {
+        self.observer.on_progress(FfiSyncProgress::from(progress));
+    }
+
+    fn on_resync_required(&self, latest_revision: u64) {
+        self.observer.on_resync_required(latest_revision);
+    }
 }
 
 /// Cooperative cancellation token passed from native code into async Rust calls.
@@ -151,73 +178,16 @@ impl FfiCancelToken {
 /// Subscription handle; cancels listener tasks on explicit `unsubscribe()` or native `deinit`.
 #[derive(uniffi::Object)]
 pub struct FfiSubscription {
-    pub(crate) initial_snapshot: FfiStateSnapshot,
-    pub(crate) cancel: CancellationToken,
+    pub(crate) inner: BridgeSubscription,
 }
 
 #[uniffi::export]
 impl FfiSubscription {
     pub fn initial_snapshot(&self) -> FfiStateSnapshot {
-        self.initial_snapshot.clone()
+        FfiStateSnapshot::from(self.inner.initial_snapshot().clone())
     }
 
     pub fn unsubscribe(&self) {
-        self.cancel.cancel();
-    }
-}
-
-impl Drop for FfiSubscription {
-    fn drop(&mut self) {
-        self.cancel.cancel();
-    }
-}
-
-/// Drive one observer subscription:
-/// - Guards `progress_rx.changed()` with `progress_open` so a closed watch channel never busy-spins.
-/// - Offloads synchronous foreign callbacks via `spawn_blocking` (sequentially per observer to
-///   preserve strict FIFO order) so a slow foreign callback never starves Tokio worker threads.
-pub(crate) async fn run_observer_loop(
-    mut sub: EventSubscription,
-    mut progress_rx: ProgressSubscription,
-    observer: Arc<dyn FfiEventObserver>,
-    child_cancel: CancellationToken,
-    shutdown: CancellationToken,
-) {
-    let mut progress_open = true;
-    loop {
-        tokio::select! {
-            () = child_cancel.cancelled() => break,
-            () = shutdown.cancelled() => break,
-            item = sub.recv() => {
-                match item {
-                    Some(EventStreamItem::Event(ev)) => {
-                        if let Some(ffi_ev) = FfiStateEvent::try_from_core(ev) {
-                            let obs = Arc::clone(&observer);
-                            let _ = tokio::task::spawn_blocking(move || obs.on_event(ffi_ev)).await;
-                        }
-                    }
-                    Some(EventStreamItem::ResyncRequired { latest_revision }) => {
-                        let obs = Arc::clone(&observer);
-                        let _ = tokio::task::spawn_blocking(move || {
-                            obs.on_resync_required(latest_revision);
-                        }).await;
-                    }
-                    Some(_) => {}
-                    None => break,
-                }
-            }
-            changed = progress_rx.changed(), if progress_open => {
-                match changed {
-                    Some(p) => {
-                        let obs = Arc::clone(&observer);
-                        let ffi_p: FfiSyncProgress = p.into();
-                        let _ = tokio::task::spawn_blocking(move || obs.on_progress(ffi_p)).await;
-                    }
-                    None => {
-                        progress_open = false;
-                    }
-                }
-            }
-        }
+        self.inner.unsubscribe();
     }
 }

@@ -264,7 +264,15 @@ impl CoreEngine {
         self.ensure_not_shut_down()?;
         let _ = self.registry.get(&ForgeKind::GitHub)?;
         let c = self.scoped_cancel(cancel);
-        start_device_flow(&self.http, hostname, client_id, preset, None, c.token()).await
+        start_device_flow(
+            &self.http,
+            hostname,
+            client_id,
+            preset,
+            self.github_api_base_override.as_ref(),
+            c.token(),
+        )
+        .await
     }
 
     /// Poll a GitHub OAuth Device Flow session once; returns `Pending` or enrolls and returns `Account`.
@@ -276,7 +284,14 @@ impl CoreEngine {
     ) -> Result<DeviceFlowPollResult, CoreError> {
         self.ensure_not_shut_down()?;
         let c = self.scoped_cancel(cancel);
-        match poll_device_flow_once(&self.http, session, None, c.token()).await? {
+        match poll_device_flow_once(
+            &self.http,
+            session,
+            self.github_api_base_override.as_ref(),
+            c.token(),
+        )
+        .await?
+        {
             DeviceFlowPollOutcome::Pending { next_interval } => {
                 Ok(DeviceFlowPollResult::Pending { next_interval })
             }

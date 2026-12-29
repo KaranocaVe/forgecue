@@ -1,21 +1,22 @@
-//! Thin UniFFI DTO records and pure conversions from `forgecue` public SDK domain models.
+//! Thin UniFFI DTO records delegating all domain projection to `forgecue-bridge`.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-use forgecue::{
-    Account, AccountNotifications, ActionFailure, ActionReport, CheckStatus, ConfigStatus,
-    ContainerSummary, DeviceFlowSession, EngineStateSnapshot, FilterFacetCounts, ForgeCapabilities,
-    InboxStatus, IssueStatusKind, LanguageDescriptor, Notification, NotificationActionKind,
-    NotificationGroup, OAuthScopeStatus, ProviderDescriptor, ReactionContent, RepositoryGroup,
-    ReviewDecision, ReviewRequestType, ReviewState, SubjectState, SyncProgress, UserType,
-    redact_hostname_for_display,
+use forgecue_bridge::{
+    BridgeAccount, BridgeAccountNotifications, BridgeAccountWebUrls, BridgeActionFailure,
+    BridgeActionReport, BridgeCapabilities, BridgeCoalescedBatch, BridgeConfigStatus,
+    BridgeContainerSummary, BridgeDeliveryPlan, BridgeDeviceFlowPollResult,
+    BridgeDeviceFlowSession, BridgeDiscoveredGhCliAccount, BridgeEngineConfig, BridgeFacetCounts,
+    BridgeFacetEntry, BridgeIssueField, BridgeLabel, BridgeLanguageDescriptor, BridgeNotification,
+    BridgeNotificationGroup, BridgeOAuthScopeStatus, BridgeProviderDescriptor, BridgeQueryParams,
+    BridgeReactionGroup, BridgeRepositoryGroup, BridgeReviewer, BridgeShortcut,
+    BridgeStateSnapshot, BridgeSyncProgress, NotificationKey,
 };
 
 use crate::error::FfiErrorInfo;
 
 /// Metadata describing a supported UI localization language.
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiLanguageDescriptor {
     pub code: String,
     pub native_name: String,
@@ -25,30 +26,123 @@ pub struct FfiLanguageDescriptor {
     pub is_rtl: bool,
 }
 
-impl From<LanguageDescriptor> for FfiLanguageDescriptor {
-    fn from(d: LanguageDescriptor) -> Self {
+impl From<BridgeLanguageDescriptor> for FfiLanguageDescriptor {
+    fn from(d: BridgeLanguageDescriptor) -> Self {
         Self {
-            code: d.code.to_string(),
-            native_name: d.native_name.to_string(),
-            english_name: d.english_name.to_string(),
-            posix_locale: d.posix_locale.to_string(),
-            windows_tag: d.windows_tag.to_string(),
+            code: d.code,
+            native_name: d.native_name,
+            english_name: d.english_name,
+            posix_locale: d.posix_locale,
+            windows_tag: d.windows_tag,
             is_rtl: d.is_rtl,
         }
     }
 }
 
+/// Validated, normalized global keyboard shortcut metadata.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiShortcut {
+    pub canonical: String,
+    pub has_command_or_control: bool,
+    pub has_control: bool,
+    pub has_shift: bool,
+    pub has_alt: bool,
+    pub key: String,
+}
+
+impl From<BridgeShortcut> for FfiShortcut {
+    fn from(s: BridgeShortcut) -> Self {
+        Self {
+            canonical: s.canonical,
+            has_command_or_control: s.has_command_or_control,
+            has_control: s.has_control,
+            has_shift: s.has_shift,
+            has_alt: s.has_alt,
+            key: s.key,
+        }
+    }
+}
+
+/// Minimal notification identity passed into [`crate::ffi_plan_notification_delivery`].
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiNotificationKey {
+    pub account_id: String,
+    pub notification_id: String,
+}
+
+impl From<FfiNotificationKey> for NotificationKey {
+    fn from(k: FfiNotificationKey) -> Self {
+        Self {
+            account_id: k.account_id,
+            notification_id: k.notification_id,
+        }
+    }
+}
+
+/// Coalesced summary batch metadata returned inside [`FfiDeliveryPlan`].
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiCoalescedBatch {
+    pub notification_id: String,
+    pub count: u64,
+    pub composite_keys: Vec<String>,
+}
+
+impl From<BridgeCoalescedBatch> for FfiCoalescedBatch {
+    fn from(b: BridgeCoalescedBatch) -> Self {
+        Self {
+            notification_id: b.notification_id,
+            count: b.count,
+            composite_keys: b.composite_keys,
+        }
+    }
+}
+
+/// Deterministic desktop alert delivery & withdrawal plan produced via `BurstNotificationPlanner`.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiDeliveryPlan {
+    pub individual_keys: Vec<String>,
+    pub summary: Option<FfiCoalescedBatch>,
+    pub withdraw_ids: Vec<String>,
+    pub next_active_batch_keys: Vec<String>,
+}
+
+impl From<BridgeDeliveryPlan> for FfiDeliveryPlan {
+    fn from(p: BridgeDeliveryPlan) -> Self {
+        Self {
+            individual_keys: p.individual_keys,
+            summary: p.summary.map(FfiCoalescedBatch::from),
+            withdraw_ids: p.withdraw_ids,
+            next_active_batch_keys: p.next_active_batch_keys,
+        }
+    }
+}
+
 /// Startup configuration passed from native frontends into [`crate::FfiEngine::new`].
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiEngineConfig {
     pub storage_dir: Option<String>,
     pub config_path: Option<String>,
     pub in_memory_storage: bool,
     pub in_memory_credentials: bool,
     pub enable_background_scheduler: bool,
+    #[uniffi(default = None)]
+    pub github_api_base_override: Option<String>,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+impl From<FfiEngineConfig> for BridgeEngineConfig {
+    fn from(c: FfiEngineConfig) -> Self {
+        Self {
+            storage_dir: c.storage_dir,
+            config_path: c.config_path,
+            in_memory_storage: c.in_memory_storage,
+            in_memory_credentials: c.in_memory_credentials,
+            enable_background_scheduler: c.enable_background_scheduler,
+            github_api_base_override: c.github_api_base_override,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiConfigStatus {
     pub path: String,
     pub valid: bool,
@@ -57,19 +151,19 @@ pub struct FfiConfigStatus {
     pub error: Option<String>,
 }
 
-impl From<&ConfigStatus> for FfiConfigStatus {
-    fn from(s: &ConfigStatus) -> Self {
+impl From<BridgeConfigStatus> for FfiConfigStatus {
+    fn from(s: BridgeConfigStatus) -> Self {
         Self {
-            path: s.path.clone(),
+            path: s.path,
             valid: s.valid,
             read_only: s.read_only,
             newer_schema: s.newer_schema,
-            error: s.error.clone(),
+            error: s.error,
         }
     }
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiProviderDescriptor {
     pub id: String,
     pub display_name: String,
@@ -84,39 +178,45 @@ pub struct FfiProviderDescriptor {
     pub supports_cli_auth: bool,
     pub supports_mark_as_done: bool,
     pub done_semantics: String,
+    pub is_destructive_done: bool,
+    pub is_safe_for_auto_done: bool,
     pub supports_remote_resolve: bool,
     pub supports_unsubscribe: bool,
     pub identifier_prefix: Option<String>,
 }
 
-impl From<&ProviderDescriptor> for FfiProviderDescriptor {
-    fn from(d: &ProviderDescriptor) -> Self {
+impl From<BridgeProviderDescriptor> for FfiProviderDescriptor {
+    fn from(d: BridgeProviderDescriptor) -> Self {
         Self {
-            id: d.id.clone(),
-            display_name: d.display_name.clone(),
-            category: d.category.as_str().to_string(),
-            category_display_name: d.category.display_name().to_string(),
-            read_state_ownership: d.read_state_ownership.as_str().to_string(),
-            credential_requirement: d.credential_requirement.as_str().to_string(),
-            default_hostname: d.default_hostname.clone(),
-            hostname_placeholder: d.hostname_placeholder.clone(),
+            id: d.id,
+            display_name: d.display_name,
+            category: d.category,
+            category_display_name: d.category_display_name,
+            read_state_ownership: d.read_state_ownership,
+            credential_requirement: d.credential_requirement,
+            default_hostname: d.default_hostname,
+            hostname_placeholder: d.hostname_placeholder,
             hostname_editable: d.hostname_editable,
             supports_device_flow: d.supports_device_flow,
             supports_cli_auth: d.supports_cli_auth,
             supports_mark_as_done: d.supports_mark_as_done,
-            done_semantics: d.done_semantics.as_str().to_string(),
+            done_semantics: d.done_semantics,
+            is_destructive_done: d.is_destructive_done,
+            is_safe_for_auto_done: d.is_safe_for_auto_done,
             supports_remote_resolve: d.supports_remote_resolve,
             supports_unsubscribe: d.supports_unsubscribe,
-            identifier_prefix: d.identifier_prefix.clone(),
+            identifier_prefix: d.identifier_prefix,
         }
     }
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiCapabilities {
     pub read_state_ownership: String,
     pub mark_as_done: bool,
     pub done_semantics: String,
+    pub is_destructive_done: bool,
+    pub is_safe_for_auto_done: bool,
     pub remote_resolve: bool,
     pub unsubscribe_thread: bool,
     pub detailed_enrichment: bool,
@@ -126,12 +226,14 @@ pub struct FfiCapabilities {
     pub cli_auth: bool,
 }
 
-impl From<ForgeCapabilities> for FfiCapabilities {
-    fn from(c: ForgeCapabilities) -> Self {
+impl From<BridgeCapabilities> for FfiCapabilities {
+    fn from(c: BridgeCapabilities) -> Self {
         Self {
-            read_state_ownership: c.read_state_ownership.as_str().to_string(),
+            read_state_ownership: c.read_state_ownership,
             mark_as_done: c.mark_as_done,
-            done_semantics: c.done_semantics.as_str().to_string(),
+            done_semantics: c.done_semantics,
+            is_destructive_done: c.is_destructive_done,
+            is_safe_for_auto_done: c.is_safe_for_auto_done,
             remote_resolve: c.remote_resolve,
             unsubscribe_thread: c.unsubscribe_thread,
             detailed_enrichment: c.detailed_enrichment,
@@ -143,7 +245,7 @@ impl From<ForgeCapabilities> for FfiCapabilities {
     }
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiScopeStatus {
     pub applicable: bool,
     pub has_required: bool,
@@ -155,8 +257,8 @@ pub struct FfiScopeStatus {
     pub missing_recommended: Vec<String>,
 }
 
-impl From<OAuthScopeStatus> for FfiScopeStatus {
-    fn from(s: OAuthScopeStatus) -> Self {
+impl From<BridgeOAuthScopeStatus> for FfiScopeStatus {
+    fn from(s: BridgeOAuthScopeStatus) -> Self {
         Self {
             applicable: s.applicable,
             has_required: s.has_required,
@@ -170,7 +272,7 @@ impl From<OAuthScopeStatus> for FfiScopeStatus {
     }
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiAccountWebUrls {
     pub profile: Option<String>,
     pub settings: Option<String>,
@@ -180,7 +282,20 @@ pub struct FfiAccountWebUrls {
     pub pat_settings: Option<String>,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+impl From<BridgeAccountWebUrls> for FfiAccountWebUrls {
+    fn from(u: BridgeAccountWebUrls) -> Self {
+        Self {
+            profile: u.profile,
+            settings: u.settings,
+            issues: u.issues,
+            pull_requests: u.pull_requests,
+            notifications: u.notifications,
+            pat_settings: u.pat_settings,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiAccount {
     pub id: String,
     pub forge: String,
@@ -203,46 +318,65 @@ pub struct FfiAccount {
     pub scope_status: FfiScopeStatus,
 }
 
-impl From<&Account> for FfiAccount {
-    fn from(a: &Account) -> Self {
-        let policy = a.effective_delivery_policy();
+impl From<BridgeAccount> for FfiAccount {
+    fn from(a: BridgeAccount) -> Self {
         Self {
-            id: a.id.as_str().to_string(),
-            forge: a.forge.as_str().to_string(),
-            method: a.method.display_name().to_string(),
-            method_compact: a.method.compact_label().to_string(),
-            method_slug: a.method.slug().to_string(),
-            platform: a.platform.display_name().to_string(),
-            hostname: redact_hostname_for_display(&a.hostname),
-            version: a.version.clone(),
-            user_id: a.user.id.clone(),
-            login: a.user.login.clone(),
-            display_name: a.user.name.clone(),
-            avatar_url: a.user.avatar_url.as_ref().map(ToString::to_string),
-            scopes: a.scopes.clone(),
-            is_primary: a.position == 0,
-            include_in_badge: policy.include_in_badge,
-            notify_os: policy.notify_os,
-            min_notify_urgency: policy.min_notify_urgency.map(|u| u.as_str().to_string()),
-            capabilities: a.capabilities().into(),
-            scope_status: a.scope_status().into(),
+            id: a.id,
+            forge: a.forge,
+            method: a.method,
+            method_compact: a.method_compact,
+            method_slug: a.method_slug,
+            platform: a.platform,
+            hostname: a.hostname,
+            version: a.version,
+            user_id: a.user_id,
+            login: a.login,
+            display_name: a.display_name,
+            avatar_url: a.avatar_url,
+            scopes: a.scopes,
+            is_primary: a.is_primary,
+            include_in_badge: a.include_in_badge,
+            notify_os: a.notify_os,
+            min_notify_urgency: a.min_notify_urgency,
+            capabilities: a.capabilities.into(),
+            scope_status: a.scope_status.into(),
         }
     }
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiLabel {
     pub name: String,
     pub color_hex: String,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+impl From<BridgeLabel> for FfiLabel {
+    fn from(l: BridgeLabel) -> Self {
+        Self {
+            name: l.name,
+            color_hex: l.color_hex,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiReaction {
     pub content: String,
+    pub emoji: String,
     pub count: u32,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+impl From<BridgeReactionGroup> for FfiReaction {
+    fn from(r: BridgeReactionGroup) -> Self {
+        Self {
+            content: r.content,
+            emoji: r.emoji,
+            count: r.count,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiReviewer {
     pub user: String,
     pub state: Option<String>,
@@ -250,14 +384,35 @@ pub struct FfiReviewer {
     pub total_threads: u32,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+impl From<BridgeReviewer> for FfiReviewer {
+    fn from(r: BridgeReviewer) -> Self {
+        Self {
+            user: r.user,
+            state: r.state,
+            resolved_threads: r.resolved_threads,
+            total_threads: r.total_threads,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiIssueField {
     pub name: String,
     pub value: String,
     pub fill_color: Option<String>,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+impl From<BridgeIssueField> for FfiIssueField {
+    fn from(f: BridgeIssueField) -> Self {
+        Self {
+            name: f.name,
+            value: f.value,
+            fill_color: f.fill_color,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiNotification {
     pub id: String,
     pub composite_key: String,
@@ -282,10 +437,12 @@ pub struct FfiNotification {
     pub repo_html_url: String,
     pub repo_owner_login: String,
     pub repo_owner_avatar_url: Option<String>,
+    pub display_container_name: String,
     pub actor_login: Option<String>,
     pub actor_name: Option<String>,
     pub actor_avatar_url: Option<String>,
     pub actor_is_bot: bool,
+    pub display_actor_label: Option<String>,
     pub comment_count: Option<u32>,
     pub reactions_count: Option<u32>,
     pub reactions: Vec<FfiReaction>,
@@ -316,142 +473,74 @@ pub struct FfiNotification {
     pub enriched: bool,
 }
 
-impl From<&Notification> for FfiNotification {
-    fn from(n: &Notification) -> Self {
-        let actor = n.subject.user.as_ref().or(n.subject.author.as_ref());
-        let checks_status = n.subject.checks.map(|c| match c.status {
-            CheckStatus::Success => "success".to_string(),
-            CheckStatus::Failure => "failure".to_string(),
-            CheckStatus::Pending => "pending".to_string(),
-            _ => "unknown".to_string(),
-        });
-        let review_decision = n.subject.review_decision.map(|d| match d {
-            ReviewDecision::Approved => "approved".to_string(),
-            ReviewDecision::ChangesRequested => "changes_requested".to_string(),
-            ReviewDecision::ReviewRequired => "review_required".to_string(),
-            _ => "unknown".to_string(),
-        });
-
+impl From<BridgeNotification> for FfiNotification {
+    fn from(n: BridgeNotification) -> Self {
         Self {
-            id: n.id.clone(),
-            composite_key: n.composite_key(),
-            account_id: n.account_id.as_str().to_string(),
-            forge: n.forge.as_str().to_string(),
-            source_category: n.forge.category().as_str().to_string(),
-            container_kind: n.repository.kind.as_str().to_string(),
-            urgency: n.effective_urgency().as_str().to_string(),
-            excerpt: n.subject.excerpt.clone(),
+            id: n.id,
+            composite_key: n.composite_key,
+            account_id: n.account_id,
+            forge: n.forge,
+            source_category: n.source_category,
+            container_kind: n.container_kind,
+            urgency: n.urgency,
+            excerpt: n.excerpt,
             unread: n.unread,
-            updated_at_iso: n.updated_at.to_rfc3339(),
-            updated_at_epoch_ms: n.updated_at.timestamp_millis(),
-            reason: n.reason.as_code().to_string(),
-            title: n.subject.title.clone(),
-            subject_type: n.subject.subject_type.as_str().to_string(),
-            identifier: n.subject.identifier(&n.forge),
-            state: n.subject.state.map(state_slug),
-            html_url: n.default_web_url().to_string(),
-            repo_name: n.repository.name.clone(),
-            repo_full_name: n.repository.full_name.clone(),
-            repo_html_url: n.repository.html_url.to_string(),
-            repo_owner_login: n.repository.owner.login.clone(),
-            repo_owner_avatar_url: n
-                .repository
-                .owner
-                .avatar_url
-                .as_ref()
-                .map(ToString::to_string),
-            actor_login: actor.map(|u| u.login.clone()),
-            actor_name: actor.and_then(|u| u.name.clone()),
-            actor_avatar_url: actor.and_then(|u| u.avatar_url.as_ref().map(ToString::to_string)),
-            actor_is_bot: actor.is_some_and(|u| u.user_type == UserType::Bot),
-            comment_count: n.subject.comment_count,
-            reactions_count: n.subject.reactions_count,
-            reactions: n
-                .subject
-                .reaction_groups
-                .iter()
-                .map(|g| FfiReaction {
-                    content: reaction_slug(g.content),
-                    count: g.count,
-                })
-                .collect(),
-            labels: n
-                .subject
-                .labels
-                .iter()
-                .map(|l| FfiLabel {
-                    name: l.name.clone(),
-                    color_hex: l.color.clone(),
-                })
-                .collect(),
-            label_count: n.subject.label_count,
-            milestone_title: n.subject.milestone.as_ref().map(|m| m.title.clone()),
-            milestone_open: n.subject.milestone.as_ref().map(|m| m.open),
-            checks_status,
-            checks_passed: n.subject.checks.map_or(0, |c| c.passed),
-            checks_failed: n.subject.checks.map_or(0, |c| c.failed),
-            checks_total: n.subject.checks.map_or(0, |c| c.total),
-            review_decision,
-            review_requested: n
-                .subject
-                .review_requested
-                .iter()
-                .map(|r| match r {
-                    ReviewRequestType::Direct => "direct".to_string(),
-                    ReviewRequestType::Team => "team".to_string(),
-                    _ => "unknown".to_string(),
-                })
-                .collect(),
-            reviewers: n
-                .subject
-                .reviewers
-                .iter()
-                .map(|r| FfiReviewer {
-                    user: r.user.clone(),
-                    state: r.state.map(|s| match s {
-                        ReviewState::Approved => "approved".to_string(),
-                        ReviewState::ChangesRequested => "changes_requested".to_string(),
-                        ReviewState::Commented => "commented".to_string(),
-                        ReviewState::Dismissed => "dismissed".to_string(),
-                        ReviewState::Pending => "pending".to_string(),
-                        _ => "unknown".to_string(),
-                    }),
-                    resolved_threads: r.resolved_threads,
-                    total_threads: r.total_threads,
-                })
-                .collect(),
-            issue_type_name: n.subject.issue_type.as_ref().map(|t| t.name.clone()),
-            issue_status_name: n.subject.issue_status.as_ref().map(|s| s.name.clone()),
-            issue_status_kind: n
-                .subject
-                .issue_status
-                .as_ref()
-                .map(|s| issue_status_slug(s.kind)),
+            updated_at_iso: n.updated_at_iso,
+            updated_at_epoch_ms: n.updated_at_epoch_ms,
+            reason: n.reason,
+            title: n.title,
+            subject_type: n.subject_type,
+            identifier: n.identifier,
+            state: n.state,
+            html_url: n.html_url,
+            repo_name: n.repo_name,
+            repo_full_name: n.repo_full_name,
+            repo_html_url: n.repo_html_url,
+            repo_owner_login: n.repo_owner_login,
+            repo_owner_avatar_url: n.repo_owner_avatar_url,
+            display_container_name: n.display_container_name,
+            actor_login: n.actor_login,
+            actor_name: n.actor_name,
+            actor_avatar_url: n.actor_avatar_url,
+            actor_is_bot: n.actor_is_bot,
+            display_actor_label: n.display_actor_label,
+            comment_count: n.comment_count,
+            reactions_count: n.reactions_count,
+            reactions: n.reactions.into_iter().map(FfiReaction::from).collect(),
+            labels: n.labels.into_iter().map(FfiLabel::from).collect(),
+            label_count: n.label_count,
+            milestone_title: n.milestone_title,
+            milestone_open: n.milestone_open,
+            checks_status: n.checks_status,
+            checks_passed: n.checks_passed,
+            checks_failed: n.checks_failed,
+            checks_total: n.checks_total,
+            review_decision: n.review_decision,
+            review_requested: n.review_requested,
+            reviewers: n.reviewers.into_iter().map(FfiReviewer::from).collect(),
+            issue_type_name: n.issue_type_name,
+            issue_status_name: n.issue_status_name,
+            issue_status_kind: n.issue_status_kind,
             issue_fields: n
-                .subject
                 .issue_fields
-                .iter()
-                .map(|f| FfiIssueField {
-                    name: f.name.clone(),
-                    value: f.value.clone(),
-                    fill_color: f.fill_color.clone(),
-                })
+                .into_iter()
+                .map(FfiIssueField::from)
                 .collect(),
-            parent_issue_number: n.subject.parent_issue.as_ref().map(|p| p.number),
-            parent_issue_url: n.subject.parent_issue.as_ref().map(|p| p.url.to_string()),
-            sub_issues_completed: n.subject.sub_issue_progress.map(|s| s.completed),
-            sub_issues_total: n.subject.sub_issue_progress.map(|s| s.total),
-            linked_issues_count: u32::try_from(n.subject.linked_issues.len()).unwrap_or(u32::MAX),
-            is_stacked: n.subject.is_stacked,
-            stack_position: n.subject.stack_position,
-            stack_depth: n.subject.stack_depth,
+            parent_issue_number: n.parent_issue_number,
+            parent_issue_url: n.parent_issue_url,
+            sub_issues_completed: n.sub_issues_completed,
+            sub_issues_total: n.sub_issues_total,
+            linked_issues_count: n.linked_issues_count,
+            is_stacked: n.is_stacked,
+            stack_position: n.stack_position,
+            stack_depth: n.stack_depth,
             order: n.order,
-            enriched: n.subject.enriched,
+            enriched: n.enriched,
         }
     }
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiRepositoryGroup {
     pub account_id: String,
     pub repo_full_name: String,
@@ -459,18 +548,22 @@ pub struct FfiRepositoryGroup {
     pub notifications: Vec<FfiNotification>,
 }
 
-impl From<&RepositoryGroup> for FfiRepositoryGroup {
-    fn from(g: &RepositoryGroup) -> Self {
+impl From<BridgeRepositoryGroup> for FfiRepositoryGroup {
+    fn from(g: BridgeRepositoryGroup) -> Self {
         Self {
-            account_id: g.account_id.as_str().to_string(),
-            repo_full_name: g.repository_full_name.clone(),
-            repo_html_url: g.repository_html_url.clone(),
-            notifications: g.notifications.iter().map(FfiNotification::from).collect(),
+            account_id: g.account_id,
+            repo_full_name: g.repo_full_name,
+            repo_html_url: g.repo_html_url,
+            notifications: g
+                .notifications
+                .into_iter()
+                .map(FfiNotification::from)
+                .collect(),
         }
     }
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiNotificationGroup {
     pub key: String,
     pub group_by: String,
@@ -486,26 +579,30 @@ pub struct FfiNotificationGroup {
     pub notifications: Vec<FfiNotification>,
 }
 
-impl From<&NotificationGroup> for FfiNotificationGroup {
-    fn from(g: &NotificationGroup) -> Self {
+impl From<BridgeNotificationGroup> for FfiNotificationGroup {
+    fn from(g: BridgeNotificationGroup) -> Self {
         Self {
-            key: g.key.clone(),
-            group_by: g.group_by.as_str().to_string(),
-            title: g.title.clone(),
-            subtitle: g.subtitle.clone(),
-            account_id: g.account_id.as_ref().map(|a| a.as_str().to_string()),
-            forge: g.forge.as_ref().map(|f| f.as_str().to_string()),
-            source_category: g.source_category.map(|c| c.as_str().to_string()),
-            container_kind: g.container_kind.map(|k| k.as_str().to_string()),
-            html_url: g.html_url.clone(),
-            unread_count: g.unread_count as u64,
-            latest_updated_at_epoch_ms: g.latest_updated_at.timestamp_millis(),
-            notifications: g.notifications.iter().map(FfiNotification::from).collect(),
+            key: g.key,
+            group_by: g.group_by,
+            title: g.title,
+            subtitle: g.subtitle,
+            account_id: g.account_id,
+            forge: g.forge,
+            source_category: g.source_category,
+            container_kind: g.container_kind,
+            html_url: g.html_url,
+            unread_count: g.unread_count,
+            latest_updated_at_epoch_ms: g.latest_updated_at_epoch_ms,
+            notifications: g
+                .notifications
+                .into_iter()
+                .map(FfiNotification::from)
+                .collect(),
         }
     }
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiContainerSummary {
     pub account_id: String,
     pub forge: String,
@@ -517,22 +614,22 @@ pub struct FfiContainerSummary {
     pub unread_count: u64,
 }
 
-impl From<&ContainerSummary> for FfiContainerSummary {
-    fn from(c: &ContainerSummary) -> Self {
+impl From<BridgeContainerSummary> for FfiContainerSummary {
+    fn from(c: BridgeContainerSummary) -> Self {
         Self {
-            account_id: c.account_id.as_str().to_string(),
-            forge: c.forge.as_str().to_string(),
-            container_kind: c.container_kind.as_str().to_string(),
-            full_name: c.full_name.clone(),
-            display_name: c.display_name.clone(),
-            html_url: c.html_url.clone(),
-            total_count: c.total_count as u64,
-            unread_count: c.unread_count as u64,
+            account_id: c.account_id,
+            forge: c.forge,
+            container_kind: c.container_kind,
+            full_name: c.full_name,
+            display_name: c.display_name,
+            html_url: c.html_url,
+            total_count: c.total_count,
+            unread_count: c.unread_count,
         }
     }
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiAccountNotifications {
     pub account_id: String,
     pub forge: String,
@@ -545,23 +642,27 @@ pub struct FfiAccountNotifications {
     pub synced_at_iso: Option<String>,
 }
 
-impl From<&AccountNotifications> for FfiAccountNotifications {
-    fn from(b: &AccountNotifications) -> Self {
+impl From<BridgeAccountNotifications> for FfiAccountNotifications {
+    fn from(b: BridgeAccountNotifications) -> Self {
         Self {
-            account_id: b.account_id.as_str().to_string(),
-            forge: b.forge.as_str().to_string(),
-            hostname: redact_hostname_for_display(&b.hostname),
-            account_login: b.account_login.clone(),
-            notifications: b.notifications.iter().map(FfiNotification::from).collect(),
-            error: b.error.as_ref().map(FfiErrorInfo::from),
+            account_id: b.account_id,
+            forge: b.forge,
+            hostname: b.hostname,
+            account_login: b.account_login,
+            notifications: b
+                .notifications
+                .into_iter()
+                .map(FfiNotification::from)
+                .collect(),
+            error: b.error.map(FfiErrorInfo::from),
             sso_required: b.sso_required,
             transport_failure: b.transport_failure,
-            synced_at_iso: b.synced_at.map(|d| d.to_rfc3339()),
+            synced_at_iso: b.synced_at_iso,
         }
     }
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiActionFailure {
     pub account_id: String,
     pub notification_id: String,
@@ -569,25 +670,18 @@ pub struct FfiActionFailure {
     pub error: FfiErrorInfo,
 }
 
-impl From<&ActionFailure> for FfiActionFailure {
-    fn from(f: &ActionFailure) -> Self {
-        let action = match f.action {
-            NotificationActionKind::MarkAsRead => "mark_as_read",
-            NotificationActionKind::MarkAsDone => "mark_as_done",
-            NotificationActionKind::Resolve => "resolve",
-            NotificationActionKind::Unsubscribe => "unsubscribe",
-            _ => "unknown",
-        };
+impl From<BridgeActionFailure> for FfiActionFailure {
+    fn from(f: BridgeActionFailure) -> Self {
         Self {
-            account_id: f.account_id.clone(),
-            notification_id: f.notification_id.clone(),
-            action: action.to_string(),
-            error: FfiErrorInfo::from(&f.error),
+            account_id: f.account_id,
+            notification_id: f.notification_id,
+            action: f.action,
+            error: f.error.into(),
         }
     }
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiStateSnapshot {
     pub revision: u64,
     pub status: String,
@@ -608,67 +702,60 @@ pub struct FfiStateSnapshot {
     pub last_sync_at_iso: Option<String>,
 }
 
-impl From<&EngineStateSnapshot> for FfiStateSnapshot {
-    fn from(s: &EngineStateSnapshot) -> Self {
-        let mut per_account_unread: Vec<FfiFacetEntry> = s
-            .per_account_unread
-            .iter()
-            .map(|(aid, &count)| FfiFacetEntry {
-                key: aid.as_str().to_string(),
-                count: count as u64,
-            })
-            .collect();
-        per_account_unread.sort_by(|a, b| a.key.cmp(&b.key));
+impl From<BridgeStateSnapshot> for FfiStateSnapshot {
+    fn from(s: BridgeStateSnapshot) -> Self {
         Self {
             revision: s.revision,
-            status: inbox_status_slug(s.status),
+            status: s.status,
             is_online: s.is_online,
             is_paused: s.is_paused,
             is_recovering: s.is_recovering,
-            global_error: s.global_error.as_ref().map(FfiErrorInfo::from),
-            accounts: s.accounts.iter().map(FfiAccount::from).collect(),
+            global_error: s.global_error.map(FfiErrorInfo::from),
+            accounts: s.accounts.into_iter().map(FfiAccount::from).collect(),
             account_notifications: s
                 .account_notifications
-                .iter()
+                .into_iter()
                 .map(FfiAccountNotifications::from)
                 .collect(),
-            total_count: s.total_count as u64,
-            unread_count: s.unread_count as u64,
-            badge_count: s.badge_count as u64,
-            urgent_unread_count: s.urgent_unread_count as u64,
-            failed_account_count: s.failed_account_count as u64,
-            per_account_unread,
+            total_count: s.total_count,
+            unread_count: s.unread_count,
+            badge_count: s.badge_count,
+            urgent_unread_count: s.urgent_unread_count,
+            failed_account_count: s.failed_account_count,
+            per_account_unread: s
+                .per_account_unread
+                .into_iter()
+                .map(FfiFacetEntry::from)
+                .collect(),
             action_failures: s
                 .action_failures
-                .iter()
+                .into_iter()
                 .map(FfiActionFailure::from)
                 .collect(),
-            config_status: FfiConfigStatus::from(&s.config_status),
-            last_sync_at_iso: s.last_sync_at.map(|d| d.to_rfc3339()),
+            config_status: s.config_status.into(),
+            last_sync_at_iso: s.last_sync_at_iso,
         }
     }
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiBulkActionReport {
     pub succeeded_ids: Vec<String>,
     pub failed_ids: Vec<String>,
     pub first_error: Option<FfiErrorInfo>,
 }
 
-impl From<ActionReport> for FfiBulkActionReport {
-    fn from(r: ActionReport) -> Self {
-        let first_error = r.failed.first().map(|(_, e)| FfiErrorInfo::from(e));
-        let failed_ids = r.failed.into_iter().map(|(id, _)| id).collect();
+impl From<BridgeActionReport> for FfiBulkActionReport {
+    fn from(r: BridgeActionReport) -> Self {
         Self {
             succeeded_ids: r.succeeded_ids,
-            failed_ids,
-            first_error,
+            failed_ids: r.failed_ids,
+            first_error: r.first_error.map(FfiErrorInfo::from),
         }
     }
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiQueryParams {
     pub search_query: Option<String>,
     pub account_ids: Vec<String>,
@@ -691,15 +778,48 @@ pub struct FfiQueryParams {
     pub apply_account_filter: bool,
     pub deduplicate_by_url: bool,
     pub limit: Option<u32>,
+    #[uniffi(default = None)]
+    pub offset: Option<u32>,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+impl From<FfiQueryParams> for BridgeQueryParams {
+    fn from(p: FfiQueryParams) -> Self {
+        Self {
+            search_query: p.search_query,
+            account_ids: p.account_ids,
+            unread_only: p.unread_only,
+            reasons: p.reasons,
+            forges: p.forges,
+            source_categories: p.source_categories,
+            urgencies: p.urgencies,
+            repository: p.repository,
+            category: p.category,
+            group_by: p.group_by,
+            sort_order: p.sort_order,
+            apply_account_filter: p.apply_account_filter,
+            deduplicate_by_url: p.deduplicate_by_url,
+            limit: p.limit,
+            offset: p.offset,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiFacetEntry {
     pub key: String,
     pub count: u64,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+impl From<BridgeFacetEntry> for FfiFacetEntry {
+    fn from(e: BridgeFacetEntry) -> Self {
+        Self {
+            key: e.key,
+            count: e.count,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiFacetCounts {
     pub user_types: Vec<FfiFacetEntry>,
     pub subject_types: Vec<FfiFacetEntry>,
@@ -714,129 +834,85 @@ pub struct FfiFacetCounts {
     pub urgencies: Vec<FfiFacetEntry>,
 }
 
-impl From<&FilterFacetCounts> for FfiFacetCounts {
-    fn from(f: &FilterFacetCounts) -> Self {
-        fn map_entries<K: serde::Serialize>(
-            map: &std::collections::HashMap<K, usize>,
-        ) -> Vec<FfiFacetEntry> {
-            let mut entries: Vec<FfiFacetEntry> = map
-                .iter()
-                .filter_map(|(k, &count)| {
-                    serde_json::to_value(k)
-                        .ok()
-                        .and_then(|v| v.as_str().map(ToString::to_string))
-                        .map(|key| FfiFacetEntry {
-                            key,
-                            count: count as u64,
-                        })
-                })
-                .collect();
-            entries.sort_by(|a, b| a.key.cmp(&b.key));
-            entries
-        }
+impl From<BridgeFacetCounts> for FfiFacetCounts {
+    fn from(f: BridgeFacetCounts) -> Self {
+        let map = |v: Vec<BridgeFacetEntry>| v.into_iter().map(FfiFacetEntry::from).collect();
         Self {
-            user_types: map_entries(&f.user_types),
-            subject_types: map_entries(&f.subject_types),
-            states: map_entries(&f.states),
-            issue_statuses: map_entries(&f.issue_statuses),
-            reasons: map_entries(&f.reasons),
-            review_request_types: map_entries(&f.review_request_types),
-            accounts: map_entries(&f.accounts),
-            categories: map_entries(&f.categories),
-            forges: map_entries(&f.forges),
-            source_categories: map_entries(&f.source_categories),
-            urgencies: map_entries(&f.urgencies),
+            user_types: map(f.user_types),
+            subject_types: map(f.subject_types),
+            states: map(f.states),
+            issue_statuses: map(f.issue_statuses),
+            reasons: map(f.reasons),
+            review_request_types: map(f.review_request_types),
+            accounts: map(f.accounts),
+            categories: map(f.categories),
+            forges: map(f.forges),
+            source_categories: map(f.source_categories),
+            urgencies: map(f.urgencies),
         }
     }
 }
 
-/// Opaque UniFFI handle wrapping a GitHub OAuth Device Flow session.
+/// Opaque UniFFI handle wrapping [`BridgeDeviceFlowSession`].
 ///
 /// The confidential `device_code` stays strictly inside Rust memory and is never exposed
 /// across FFI or formatted in `Debug`.
-#[derive(uniffi::Object)]
+#[derive(Debug, uniffi::Object)]
 pub struct FfiDeviceFlowSession {
-    hostname: String,
-    client_id: String,
-    user_code: String,
-    verification_uri: String,
-    expires_at_iso: String,
-    interval_secs: AtomicU64,
-    pub(crate) inner: tokio::sync::Mutex<DeviceFlowSession>,
-}
-
-impl std::fmt::Debug for FfiDeviceFlowSession {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("FfiDeviceFlowSession")
-            .field("hostname", &self.hostname)
-            .field("client_id", &self.client_id)
-            .field("user_code", &self.user_code)
-            .field("verification_uri", &self.verification_uri)
-            .field("interval_secs", &self.interval_secs.load(Ordering::SeqCst))
-            .field("expires_at_iso", &self.expires_at_iso)
-            .finish_non_exhaustive()
-    }
+    pub(crate) inner: BridgeDeviceFlowSession,
 }
 
 impl FfiDeviceFlowSession {
-    pub(crate) fn from_core(session: DeviceFlowSession) -> Arc<Self> {
-        let hostname = session.hostname.clone();
-        let client_id = session.client_id.clone();
-        let user_code = session.user_code.clone();
-        let verification_uri = session.verification_uri.to_string();
-        let expires_at_iso = session.expires_at.to_rfc3339();
-        let interval_secs = AtomicU64::new(session.interval_secs);
-        Arc::new(Self {
-            hostname,
-            client_id,
-            user_code,
-            verification_uri,
-            expires_at_iso,
-            interval_secs,
-            inner: tokio::sync::Mutex::new(session),
-        })
-    }
-
-    pub(crate) fn update_interval_secs(&self, secs: u64) {
-        self.interval_secs.store(secs, Ordering::SeqCst);
+    pub(crate) fn from_bridge(session: BridgeDeviceFlowSession) -> Arc<Self> {
+        Arc::new(Self { inner: session })
     }
 }
 
 #[uniffi::export]
 impl FfiDeviceFlowSession {
     pub fn hostname(&self) -> String {
-        self.hostname.clone()
+        self.inner.hostname()
     }
 
     pub fn client_id(&self) -> String {
-        self.client_id.clone()
+        self.inner.client_id()
     }
 
     pub fn user_code(&self) -> String {
-        self.user_code.clone()
+        self.inner.user_code()
     }
 
     pub fn verification_uri(&self) -> String {
-        self.verification_uri.clone()
+        self.inner.verification_uri()
     }
 
     pub fn interval_secs(&self) -> u64 {
-        self.interval_secs.load(Ordering::SeqCst)
+        self.inner.interval_secs()
     }
 
     pub fn expires_at_iso(&self) -> String {
-        self.expires_at_iso.clone()
+        self.inner.expires_at_iso()
     }
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiDeviceFlowPollResult {
     pub authorized: bool,
     pub next_interval_secs: u64,
     pub account: Option<FfiAccount>,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+impl From<BridgeDeviceFlowPollResult> for FfiDeviceFlowPollResult {
+    fn from(r: BridgeDeviceFlowPollResult) -> Self {
+        Self {
+            authorized: r.authorized,
+            next_interval_secs: r.next_interval_secs,
+            account: r.account.map(FfiAccount::from),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiGhCliAccount {
     pub kind: String,
     pub login: Option<String>,
@@ -844,92 +920,30 @@ pub struct FfiGhCliAccount {
     pub token_source: Option<String>,
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+impl From<BridgeDiscoveredGhCliAccount> for FfiGhCliAccount {
+    fn from(a: BridgeDiscoveredGhCliAccount) -> Self {
+        Self {
+            kind: a.kind,
+            login: a.login,
+            active: a.active,
+            token_source: a.token_source,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiSyncProgress {
     pub in_progress: bool,
     pub completed_accounts: u64,
     pub total_accounts: u64,
 }
 
-impl From<SyncProgress> for FfiSyncProgress {
-    fn from(p: SyncProgress) -> Self {
+impl From<BridgeSyncProgress> for FfiSyncProgress {
+    fn from(p: BridgeSyncProgress) -> Self {
         Self {
             in_progress: p.in_progress,
-            completed_accounts: p.completed_accounts as u64,
-            total_accounts: p.total_accounts as u64,
+            completed_accounts: p.completed_accounts,
+            total_accounts: p.total_accounts,
         }
     }
-}
-
-pub(crate) fn inbox_status_slug(s: InboxStatus) -> String {
-    match s {
-        InboxStatus::Idle => "idle",
-        InboxStatus::Loading => "loading",
-        InboxStatus::Offline => "offline",
-        InboxStatus::Paused => "paused",
-        InboxStatus::Success => "success",
-        InboxStatus::Error => "error",
-        _ => "unknown",
-    }
-    .to_string()
-}
-
-fn state_slug(s: SubjectState) -> String {
-    match s {
-        SubjectState::Open => "open",
-        SubjectState::Reopened => "reopened",
-        SubjectState::Closed => "closed",
-        SubjectState::Completed => "completed",
-        SubjectState::Duplicate => "duplicate",
-        SubjectState::NotPlanned => "not_planned",
-        SubjectState::Resolved => "resolved",
-        SubjectState::Merged => "merged",
-        SubjectState::Draft => "draft",
-        SubjectState::MergeQueue => "merge_queue",
-        SubjectState::Answered => "answered",
-        SubjectState::Outdated => "outdated",
-        SubjectState::ActionRequired => "action_required",
-        SubjectState::Cancelled => "cancelled",
-        SubjectState::Failure => "failure",
-        SubjectState::InProgress => "in_progress",
-        SubjectState::Pending => "pending",
-        SubjectState::Queued => "queued",
-        SubjectState::Requested => "requested",
-        SubjectState::Skipped => "skipped",
-        SubjectState::Stale => "stale",
-        SubjectState::Success => "success",
-        SubjectState::TimedOut => "timed_out",
-        SubjectState::Waiting => "waiting",
-        _ => "unknown",
-    }
-    .to_string()
-}
-
-fn issue_status_slug(k: IssueStatusKind) -> String {
-    match k {
-        IssueStatusKind::Backlog => "backlog",
-        IssueStatusKind::Todo => "todo",
-        IssueStatusKind::InProgress => "in_progress",
-        IssueStatusKind::InReview => "in_review",
-        IssueStatusKind::Done => "done",
-        IssueStatusKind::NotPlanned => "not_planned",
-        IssueStatusKind::Duplicate => "duplicate",
-        IssueStatusKind::Unknown | _ => "unknown",
-    }
-    .to_string()
-}
-
-fn reaction_slug(c: ReactionContent) -> String {
-    match c {
-        ReactionContent::ThumbsUp => "thumbs_up",
-        ReactionContent::ThumbsDown => "thumbs_down",
-        ReactionContent::Laugh => "laugh",
-        ReactionContent::Hooray => "hooray",
-        ReactionContent::Confused => "confused",
-        ReactionContent::Heart => "heart",
-        ReactionContent::Rocket => "rocket",
-        ReactionContent::Eyes => "eyes",
-        _ => "unknown",
-    }
-    .to_string()
 }

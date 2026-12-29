@@ -17,12 +17,13 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [dependencies]
 forgecue.workspace = true
-serde.workspace = true
-serde_json.workspace = true
+forgecue-bridge.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
-tracing.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 uniffi.workspace = true
 
 [dev-dependencies]
+forgecue-cabi.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

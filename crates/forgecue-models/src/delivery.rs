@@ -96,6 +96,12 @@ impl BurstNotificationPlanner {
         self
     }
 
+    /// Pre-populate tracked active batch keys (used when reconstructing planner state across FFI/C-ABI).
+    pub fn with_active_batch_keys(mut self, keys: impl IntoIterator<Item = String>) -> Self {
+        self.active_batch_keys = keys.into_iter().filter(|k| !k.is_empty()).collect();
+        self
+    }
+
     /// Configured maximum number of individual notifications posted per burst.
     pub const fn max_individual(&self) -> usize {
         self.max_individual
@@ -274,6 +280,66 @@ impl BurstNotificationPlanner {
             summary: arrival.summary,
             withdraw_ids,
         }
+    }
+
+    /// Key-only arrival and withdrawal planning sharing the exact burst threshold, deduplication,
+    /// and batch-withdrawal rules of [`Self::plan`] without requiring full [`Notification`] payloads.
+    pub fn plan_keys(
+        &mut self,
+        incoming_keys: &[String],
+        cleared_keys: &[String],
+        has_remaining_unread: bool,
+    ) -> (Vec<String>, Option<CoalescedBatch>, Vec<String>) {
+        let effective_has_unread = has_remaining_unread || !incoming_keys.is_empty();
+        let withdrawal = self.plan_withdrawal(cleared_keys, effective_has_unread);
+
+        let mut seen = HashSet::with_capacity(incoming_keys.len());
+        let mut unique: Vec<String> = Vec::with_capacity(incoming_keys.len());
+        for key in incoming_keys {
+            if !key.is_empty() && seen.insert(key.clone()) {
+                unique.push(key.clone());
+            }
+        }
+
+        let (individual_keys, summary, arrival_withdraws) = if unique.is_empty() {
+            (Vec::new(), None, Vec::new())
+        } else if unique.len() <= self.max_individual {
+            for key in &unique {
+                self.active_batch_keys.remove(key);
+                self.active_individual_keys.insert(key.clone());
+            }
+            (unique, None, Vec::new())
+        } else {
+            let mut w = Vec::new();
+            for key in &unique {
+                if self.active_individual_keys.remove(key) {
+                    w.push(key.clone());
+                }
+            }
+            self.active_batch_keys.clear();
+            self.active_batch_keys.extend(unique.iter().cloned());
+            let batch = CoalescedBatch {
+                notification_id: self.batch_id.clone(),
+                count: unique.len(),
+                composite_keys: unique,
+            };
+            (Vec::new(), Some(batch), w)
+        };
+
+        let mut posted_ids: HashSet<String> = individual_keys.iter().cloned().collect();
+        if let Some(batch) = &summary {
+            posted_ids.insert(batch.notification_id.clone());
+        }
+
+        let mut withdraw_ids = Vec::new();
+        let mut seen_w = HashSet::new();
+        for id in withdrawal.withdraw_ids.into_iter().chain(arrival_withdraws) {
+            if !posted_ids.contains(&id) && seen_w.insert(id.clone()) {
+                withdraw_ids.push(id);
+            }
+        }
+
+        (individual_keys, summary, withdraw_ids)
     }
 }
 

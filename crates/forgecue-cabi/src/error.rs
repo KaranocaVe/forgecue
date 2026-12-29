@@ -4,7 +4,8 @@ use std::ffi::{CStr, CString, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 
-use forgecue::{ErrorInfo, ErrorKind, ForgeCueError};
+use forgecue::{ErrorKind, ForgeCueError};
+use forgecue_bridge::BridgeError;
 use serde::Serialize;
 
 /// C-ABI result struct returned by synchronous JSON endpoints.
@@ -112,60 +113,47 @@ impl CabiError {
     }
 }
 
-impl From<ForgeCueError> for CabiError {
-    fn from(err: ForgeCueError) -> Self {
-        match err.kind {
-            ErrorKind::Cancelled => Self {
+impl From<BridgeError> for CabiError {
+    fn from(err: BridgeError) -> Self {
+        match err {
+            BridgeError::Core {
+                kind,
+                message,
+                http_status,
+                retry_after_secs,
+                sso_required,
+            } => Self {
+                code: "core",
+                kind,
+                message,
+                http_status,
+                retry_after_secs,
+                sso_required,
+            },
+            BridgeError::InvalidInput { message } => Self::invalid_input(message),
+            BridgeError::Cancelled { message } => Self {
                 code: "cancelled",
                 kind: ErrorKind::Cancelled.to_string(),
-                message: err.message,
+                message,
                 http_status: None,
                 retry_after_secs: None,
                 sso_required: false,
             },
-            ErrorKind::NotRunning => Self {
+            BridgeError::NotRunning { message } => Self {
                 code: "not_running",
                 kind: ErrorKind::NotRunning.to_string(),
-                message: err.message,
+                message,
                 http_status: None,
                 retry_after_secs: None,
                 sso_required: false,
-            },
-            ErrorKind::Validation => Self::invalid_input(err.message),
-            kind => Self {
-                code: "core",
-                kind: kind.to_string(),
-                message: err.message,
-                http_status: err.http_status,
-                retry_after_secs: err.retry_after.map(|d| d.as_secs()),
-                sso_required: err.sso_required,
             },
         }
     }
 }
 
-/// Embedded diagnostic error info inside snapshots and action reports.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct CabiErrorInfo {
-    pub kind: String,
-    pub message: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub http_status: Option<u16>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub retry_after_secs: Option<u64>,
-    pub sso_required: bool,
-}
-
-impl From<&ErrorInfo> for CabiErrorInfo {
-    fn from(e: &ErrorInfo) -> Self {
-        Self {
-            kind: e.kind.to_string(),
-            message: e.message.clone(),
-            http_status: e.http_status,
-            retry_after_secs: e.retry_after_secs,
-            sso_required: e.sso_required,
-        }
+impl From<ForgeCueError> for CabiError {
+    fn from(err: ForgeCueError) -> Self {
+        Self::from(BridgeError::from(err))
     }
 }
 

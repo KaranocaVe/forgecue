@@ -6,6 +6,7 @@ members = [
     "crates/forgecue-adapters",
     "crates/forgecue-core",
     "crates/forgecue",
+    "crates/forgecue-bridge",
     "crates/forgecue-cli",
     "crates/forgecue-ffi",
     "crates/forgecue-bindgen",
@@ -19,6 +20,7 @@ default-members = [
     "crates/forgecue-adapters",
     "crates/forgecue-core",
     "crates/forgecue",
+    "crates/forgecue-bridge",
     "crates/forgecue-cli",
     "crates/forgecue-ffi",
     "crates/forgecue-bindgen",
@@ -67,6 +69,8 @@ forgecue-platform = { path = "crates/forgecue-platform", version = "0.6.4" } # x
 forgecue-adapters = { path = "crates/forgecue-adapters", version = "0.6.4" } # x-release-please-version
 forgecue-core = { path = "crates/forgecue-core", version = "0.6.4" } # x-release-please-version
 forgecue = { path = "crates/forgecue", version = "0.6.4" } # x-release-please-version
+forgecue-bridge = { path = "crates/forgecue-bridge", version = "0.6.4" } # x-release-please-version
+forgecue-cabi = { path = "crates/forgecue-cabi", version = "0.6.4" } # x-release-please-version
 
 # Async & concurrency (minimal base features; crates opt into rt/process/signal as needed)
 tokio = { version = "1.55.0", default-features = false, features = ["sync", "time"] }

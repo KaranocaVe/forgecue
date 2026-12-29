@@ -207,13 +207,13 @@ impl EngineBuilder {
             AdapterRegistry::new()
         };
 
-        if let Some(override_url) = self.github_api_base_override {
+        if let Some(override_url) = &self.github_api_base_override {
             #[cfg(feature = "git-forges")]
             {
                 registry.register(Arc::new(
                     forgecue_adapters::GitHubAdapter::with_base_url_override(
                         http.clone(),
-                        override_url,
+                        override_url.clone(),
                     ),
                 ));
             }
@@ -264,6 +264,7 @@ impl EngineBuilder {
         opts.network_monitor = self.network_monitor;
         opts.event_channel_capacity = self.config.event_channel_capacity;
         opts.enable_background_scheduler = self.config.enable_background_scheduler;
+        opts.github_api_base_override = self.github_api_base_override;
 
         let inner = CoreEngine::build(opts)?;
         Ok(Engine::from_core(inner))

@@ -2,10 +2,11 @@
 #define FORGECUE_CABI_H
 
 /*
- * ForgeCue C99 ABI (Contract Version 0.6.0)
+ * ForgeCue C99 ABI (Contract Version 0.7.0 — 75 exported C99 ABI symbols)
  *
- * Thin, panic-free C ABI wrapping the public `forgecue` Rust SDK for native
- * Windows (C# / WinUI 3) and Linux KDE (C++20 / Qt 6 / Kirigami 6) frontends.
+ * Thin, panic-free C ABI wrapping the public `forgecue` Rust SDK (via shared
+ * `forgecue-bridge`) for native Windows (C# / WinUI 3) and Linux KDE
+ * (C++20 / Qt 6 / Kirigami 6) frontends.
  *
  * Memory & Threading Rules:
  * - All strings are NUL-terminated UTF-8.
@@ -63,7 +64,7 @@ typedef void (*ForgeCueProgressCallback)(void* user_data, const char* progress_j
 typedef void (*ForgeCueResyncCallback)(void* user_data, uint64_t latest_revision);
 typedef void (*ForgeCueUserDataDrop)(void* user_data);
 
-/* ---- Contract & Memory ---- */
+/* ---- Contract & Memory (4) ---- */
 
 /* Returns static NUL-terminated contract version string (do NOT free). */
 const char* forgecue_cabi_contract_version(void);
@@ -77,7 +78,7 @@ void forgecue_string_free(char* ptr);
 /* Free both `data` and `error` inside a `ForgeCueJsonResult` (safe on NULL fields). */
 void forgecue_json_result_free(ForgeCueJsonResult result);
 
-/* ---- Localization Metadata & Locale Resolution ---- */
+/* ---- Localization, Shortcuts & Delivery Helpers (5) ---- */
 
 /* Returns JSON array of canonical LanguageDescriptor objects for all supported UI languages. */
 ForgeCueJsonResult forgecue_supported_languages(void);
@@ -92,17 +93,40 @@ ForgeCueJsonResult forgecue_resolve_language(
     const char* system_locales_json
 );
 
-/* ---- Cancellation Tokens ---- */
+/*
+ * Evaluate the CLDR cardinal plural category ("one", "few", "many", "other") for `count`
+ * in `language_code` (BCP-47 or POSIX tag; falls back to English if unrecognized).
+ * Returns a JSON string (e.g. `"few"`).
+ */
+ForgeCueJsonResult forgecue_plural_category(
+    const char* language_code,
+    uint64_t count
+);
+
+/*
+ * Parse, validate, and normalize a global keyboard shortcut string (e.g. "Alt+CommandOrControl+g").
+ * Returns a JSON `BridgeShortcut` object on success or `invalid_input` CabiError on failure.
+ */
+ForgeCueJsonResult forgecue_validate_shortcut(const char* raw_shortcut);
+
+/*
+ * Plan OS notification delivery & withdrawal via `BurstNotificationPlanner`.
+ * `request_json` is a JSON object `{ "newItems": [...], "activeBatchKeys": [...], "removedKeys": [...] }`
+ * (or NULL/"{}" for empty input). Returns a JSON `BridgeDeliveryPlan` object.
+ */
+ForgeCueJsonResult forgecue_plan_notification_delivery(const char* request_json);
+
+/* ---- Cancellation Tokens (4) ---- */
 
 ForgeCueCancelToken* forgecue_cancel_token_new(void);
 void forgecue_cancel_token_cancel(const ForgeCueCancelToken* token);
 int32_t forgecue_cancel_token_is_cancelled(const ForgeCueCancelToken* token);
 void forgecue_cancel_token_free(ForgeCueCancelToken* token);
 
-/* ---- Engine Lifecycle ---- */
+/* ---- Engine Lifecycle (5) ---- */
 
 /*
- * Construct a new engine from a `CabiEngineConfig` JSON object (or NULL/"{}" for defaults).
+ * Construct a new engine from a `BridgeEngineConfig` JSON object (or NULL/"{}" for defaults).
  * Returns NULL on failure and writes an owned JSON error string to `*out_error_json` (if non-NULL).
  */
 ForgeCueEngine* forgecue_engine_new(const char* config_json, char** out_error_json);
@@ -124,7 +148,7 @@ void forgecue_engine_shutdown(
     void* user_data
 );
 
-/* ---- Event Subscription ---- */
+/* ---- Event Subscription (4) ---- */
 
 /*
  * Subscribe to reliable state events and coalescing sync progress updates.
@@ -145,7 +169,7 @@ ForgeCueJsonResult forgecue_subscription_initial_snapshot(const ForgeCueSubscrip
 void forgecue_subscription_unsubscribe(const ForgeCueSubscription* sub);
 void forgecue_subscription_free(ForgeCueSubscription* sub);
 
-/* ---- Power & Network Hooks ---- */
+/* ---- Power & Network Hooks (4) ---- */
 
 void forgecue_engine_notify_system_sleep(const ForgeCueEngine* engine);
 void forgecue_engine_notify_system_wake(const ForgeCueEngine* engine);
@@ -157,7 +181,7 @@ void forgecue_engine_notify_window_focused(
     void* user_data
 );
 
-/* ---- Synchronous Reads & Configuration ---- */
+/* ---- Synchronous Reads & Configuration (22) ---- */
 
 ForgeCueJsonResult forgecue_engine_snapshot(const ForgeCueEngine* engine);
 ForgeCueJsonResult forgecue_engine_list_providers(const ForgeCueEngine* engine);
@@ -167,6 +191,11 @@ ForgeCueJsonResult forgecue_engine_account_web_urls(
     const char* account_id
 );
 
+ForgeCueJsonResult forgecue_engine_get_notification(
+    const ForgeCueEngine* engine,
+    const char* account_id,
+    const char* notification_id
+);
 ForgeCueJsonResult forgecue_engine_query_notifications(
     const ForgeCueEngine* engine,
     const char* params_json
@@ -187,9 +216,14 @@ ForgeCueJsonResult forgecue_engine_update_config(
     const ForgeCueEngine* engine,
     const char* config_json
 );
+ForgeCueJsonResult forgecue_engine_patch_config_json(
+    const ForgeCueEngine* engine,
+    const char* patch_json
+);
 ForgeCueJsonResult forgecue_engine_reload_config(const ForgeCueEngine* engine);
 ForgeCueJsonResult forgecue_engine_config_path(const ForgeCueEngine* engine);
 ForgeCueJsonResult forgecue_engine_config_check(const ForgeCueEngine* engine);
+ForgeCueJsonResult forgecue_engine_config_schema_json(const ForgeCueEngine* engine);
 ForgeCueJsonResult forgecue_engine_local_account_filters(const ForgeCueEngine* engine);
 ForgeCueJsonResult forgecue_engine_validate_search_token(
     const ForgeCueEngine* engine,
@@ -202,7 +236,7 @@ ForgeCueJsonResult forgecue_engine_import_gitify_config(
 ForgeCueJsonResult forgecue_engine_reset_settings(const ForgeCueEngine* engine);
 ForgeCueJsonResult forgecue_engine_reset_config_file(const ForgeCueEngine* engine);
 
-/* ---- Asynchronous Accounts & Authentication ---- */
+/* ---- Asynchronous Accounts & Authentication (13) ---- */
 
 void forgecue_engine_add_account_pat(
     const ForgeCueEngine* engine,
@@ -294,10 +328,19 @@ void forgecue_engine_refresh_account_metadata(
     void* user_data
 );
 
-/* ---- Asynchronous Notifications & Configuration ---- */
+/* ---- Asynchronous Notifications & Configuration (14) ---- */
 
 void forgecue_engine_refresh(
     const ForgeCueEngine* engine,
+    int32_t force,
+    const ForgeCueCancelToken* cancel,
+    ForgeCueAsyncCallback cb,
+    void* user_data
+);
+
+void forgecue_engine_refresh_account_async(
+    const ForgeCueEngine* engine,
+    const char* account_id,
     int32_t force,
     const ForgeCueCancelToken* cancel,
     ForgeCueAsyncCallback cb,
@@ -375,6 +418,20 @@ void forgecue_engine_open_notification(
 void forgecue_engine_set_local_account_filters(
     const ForgeCueEngine* engine,
     const char* account_ids_json,
+    ForgeCueAsyncCallback cb,
+    void* user_data
+);
+
+void forgecue_engine_update_config_json_async(
+    const ForgeCueEngine* engine,
+    const char* config_json,
+    ForgeCueAsyncCallback cb,
+    void* user_data
+);
+
+void forgecue_engine_patch_config_json_async(
+    const ForgeCueEngine* engine,
+    const char* patch_json,
     ForgeCueAsyncCallback cb,
     void* user_data
 );

@@ -40,6 +40,7 @@ use tokio::sync::{Mutex, Notify};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
+use url::Url;
 
 use crate::config_service::{ConfigCheckReport, ConfigService};
 pub use crate::state::LifecycleState;
@@ -88,6 +89,8 @@ pub struct CoreEngineOptions {
     pub network_monitor: Option<Arc<dyn NetworkMonitor>>,
     pub event_channel_capacity: usize,
     pub enable_background_scheduler: bool,
+    /// Optional loopback-only GitHub API/OAuth base URL override for ephemeral integration tests.
+    pub github_api_base_override: Option<Url>,
 }
 
 impl CoreEngineOptions {
@@ -108,6 +111,7 @@ impl CoreEngineOptions {
             network_monitor: None,
             event_channel_capacity: DEFAULT_EVENT_CHANNEL_CAPACITY,
             enable_background_scheduler: true,
+            github_api_base_override: None,
         }
     }
 }
@@ -216,6 +220,7 @@ pub struct CoreEngine {
     pub(super) scheduler_notify: Arc<Notify>,
     pub(super) in_flight_syncs: StdMutex<HashMap<AccountId, InFlightSyncEntry>>,
     pub(super) power: StdMutex<PowerRecoveryState>,
+    pub(super) github_api_base_override: Option<Url>,
     enable_background_scheduler: bool,
 }
 
@@ -433,6 +438,7 @@ impl CoreEngine {
             scheduler_notify: Arc::new(Notify::new()),
             in_flight_syncs: StdMutex::new(HashMap::new()),
             power: StdMutex::new(power),
+            github_api_base_override: opts.github_api_base_override,
             enable_background_scheduler: opts.enable_background_scheduler,
         }))
     }

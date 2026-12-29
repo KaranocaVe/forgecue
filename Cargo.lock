@@ -1139,16 +1139,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "forgecue-bridge"
+version = "0.6.4"
+dependencies = [
+ "forgecue",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "forgecue-cabi"
 version = "0.6.4"
 dependencies = [
  "forgecue",
- "forgecue-adapters",
+ "forgecue-bridge",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
- "tracing",
- "url",
 ]
 
 [[package]]
@@ -1192,11 +1204,12 @@ name = "forgecue-ffi"
 version = "0.6.4"
 dependencies = [
  "forgecue",
- "serde",
+ "forgecue-bridge",
+ "forgecue-cabi",
  "serde_json",
+ "tempfile",
  "thiserror",
  "tokio",
- "tracing",
  "uniffi",
 ]
 

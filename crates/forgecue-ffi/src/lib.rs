@@ -1,8 +1,8 @@
-//! Thin UniFFI 0.33 adapter layer exposing the public `forgecue` Rust SDK to native frontends.
+//! Thin UniFFI 0.33 adapter layer exposing the public `forgecue` Rust SDK (via shared
+//! `forgecue-bridge`) to native Swift/C#/Kotlin frontends.
 //!
 //! Strict architectural rules:
-//! - Depends ONLY on the public `forgecue` SDK crate.
-//! - Zero notification business logic (filtering, sorting, sync, retries live in Core).
+//! - Depends ONLY on `forgecue` + `forgecue-bridge` (zero duplicated business or projection logic).
 //! - Zero panics across FFI (`#![deny(clippy::panic)]`); every fallible op maps to [`FfiError`].
 //! - Never blocks Swift `MainActor`; async methods execute on Tokio and foreign callbacks run on
 //!   Tokio's blocking pool so slow observers cannot starve workers or deadlock shutdown.
@@ -19,25 +19,26 @@ pub use error::{FfiError, FfiErrorInfo};
 pub use events::{FfiCancelToken, FfiEventObserver, FfiStateEvent, FfiSubscription};
 pub use types::{
     FfiAccount, FfiAccountNotifications, FfiAccountWebUrls, FfiActionFailure, FfiBulkActionReport,
-    FfiCapabilities, FfiConfigStatus, FfiContainerSummary, FfiDeviceFlowPollResult,
-    FfiDeviceFlowSession, FfiEngineConfig, FfiFacetCounts, FfiFacetEntry, FfiGhCliAccount,
-    FfiIssueField, FfiLabel, FfiLanguageDescriptor, FfiNotification, FfiNotificationGroup,
-    FfiProviderDescriptor, FfiQueryParams, FfiReaction, FfiRepositoryGroup, FfiReviewer,
-    FfiScopeStatus, FfiStateSnapshot, FfiSyncProgress,
+    FfiCapabilities, FfiCoalescedBatch, FfiConfigStatus, FfiContainerSummary, FfiDeliveryPlan,
+    FfiDeviceFlowPollResult, FfiDeviceFlowSession, FfiEngineConfig, FfiFacetCounts, FfiFacetEntry,
+    FfiGhCliAccount, FfiIssueField, FfiLabel, FfiLanguageDescriptor, FfiNotification,
+    FfiNotificationGroup, FfiNotificationKey, FfiProviderDescriptor, FfiQueryParams, FfiReaction,
+    FfiRepositoryGroup, FfiReviewer, FfiScopeStatus, FfiShortcut, FfiStateSnapshot,
+    FfiSyncProgress,
 };
 
 uniffi::setup_scaffolding!();
 
-/// Binary FFI contract version (tracked independently from Rust SDK source compatibility).
+/// Binary FFI contract version (shared canonically with `forgecue-cabi` via `forgecue-bridge`).
 #[uniffi::export]
 pub fn ffi_contract_version() -> String {
-    "0.6.0".to_string()
+    forgecue_bridge::BRIDGE_CONTRACT_VERSION.to_string()
 }
 
 /// Canonical list of all UI localization languages supported across ForgeCue frontends.
 #[uniffi::export]
 pub fn supported_languages() -> Vec<FfiLanguageDescriptor> {
-    forgecue::Language::descriptors()
+    forgecue_bridge::supported_languages()
         .into_iter()
         .map(FfiLanguageDescriptor::from)
         .collect()
@@ -47,9 +48,41 @@ pub fn supported_languages() -> Vec<FfiLanguageDescriptor> {
 #[uniffi::export]
 #[allow(clippy::needless_pass_by_value)]
 pub fn resolve_language(preference: Option<String>, system_locales: Vec<String>) -> String {
-    forgecue::Language::resolve_tag(preference.as_deref(), &system_locales)
-        .code()
-        .to_string()
+    forgecue_bridge::resolve_language(preference.as_deref(), &system_locales)
+}
+
+/// Evaluate the CLDR cardinal plural category (`"one"`, `"few"`, `"many"`, `"other"`) for `count`
+/// in `language_code` (BCP-47 or POSIX tag; falls back to English if unrecognized).
+#[uniffi::export]
+#[allow(clippy::needless_pass_by_value)]
+pub fn ffi_plural_category(language_code: String, count: u64) -> String {
+    forgecue_bridge::plural_category(&language_code, count).to_string()
+}
+
+/// Parse, validate, and normalize a global keyboard shortcut accelerator string.
+#[uniffi::export]
+#[allow(clippy::needless_pass_by_value)]
+pub fn ffi_validate_shortcut(raw: String) -> Result<FfiShortcut, FfiError> {
+    forgecue_bridge::parse_and_normalize_shortcut(&raw)
+        .map(FfiShortcut::from)
+        .map_err(|info| FfiError::InvalidInput {
+            message: info.message,
+        })
+}
+
+/// Plan OS notification delivery and withdrawal via Core's `BurstNotificationPlanner`.
+#[uniffi::export]
+#[allow(clippy::needless_pass_by_value)]
+pub fn ffi_plan_notification_delivery(
+    new_items: Vec<FfiNotificationKey>,
+    active_batch_keys: Vec<String>,
+    removed_keys: Vec<String>,
+) -> FfiDeliveryPlan {
+    let keys: Vec<forgecue_bridge::NotificationKey> = new_items
+        .into_iter()
+        .map(forgecue_bridge::NotificationKey::from)
+        .collect();
+    forgecue_bridge::plan_notification_delivery(&keys, &active_batch_keys, &removed_keys).into()
 }
 
 #[cfg(test)]
@@ -85,11 +118,13 @@ mod tests {
             in_memory_storage: true,
             in_memory_credentials: true,
             enable_background_scheduler: false,
+            github_api_base_override: None,
         }
     }
 
     #[tokio::test]
     async fn ffi_engine_ephemeral_lifecycle_and_config_roundtrip() {
+        assert_eq!(ffi_contract_version(), "0.7.0");
         let engine = FfiEngine::new(ephemeral_cfg()).expect("new ffi engine");
 
         engine.start().await.expect("start");
@@ -107,12 +142,20 @@ mod tests {
         let cfg = engine.get_config_json().expect("config json");
         assert!(cfg.contains("\"schemaVersion\""));
 
-        let facets = engine.facet_counts();
-        assert!(facets.reasons.is_empty());
-        assert!(facets.accounts.is_empty());
-        assert!(snap.per_account_unread.is_empty());
+        let schema = engine.config_schema_json().expect("schema json");
+        assert!(schema.contains("\"schemaVersion\""));
 
-        // Strict query validation: unknown filter values must return InvalidInput, never widen silently
+        let patched = engine
+            .patch_config_json(r#"{"settings": {"participating": true}}"#)
+            .await
+            .expect("patch config");
+        assert!(patched.contains("\"participating\": true"));
+
+        let facets = engine.facet_counts();
+        assert_eq!(facets.reasons, Vec::new());
+        assert_eq!(facets.accounts, Vec::new());
+        assert_eq!(snap.per_account_unread, Vec::new());
+
         let bad_query = FfiQueryParams {
             search_query: None,
             account_ids: vec![],
@@ -128,6 +171,7 @@ mod tests {
             apply_account_filter: true,
             deduplicate_by_url: false,
             limit: None,
+            offset: None,
         };
         assert!(matches!(
             engine.query_notifications(bad_query),
@@ -144,10 +188,14 @@ mod tests {
         assert!(providers.iter().any(|p| p.id == "sentry"
             && p.read_state_ownership == "local_watermark"
             && p.done_semantics == "local_dismiss"
+            && !p.is_destructive_done
+            && p.is_safe_for_auto_done
             && p.supports_remote_resolve));
         assert!(providers.iter().any(|p| p.id == "gotify"
             && p.read_state_ownership == "local_watermark"
-            && p.done_semantics == "delete_remote"));
+            && p.done_semantics == "delete_remote"
+            && p.is_destructive_done
+            && !p.is_safe_for_auto_done));
         assert!(
             providers
                 .iter()
@@ -159,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn ffi_language_metadata_and_locale_resolution() {
+    fn ffi_language_plural_shortcut_and_delivery_helpers() {
         let langs = supported_languages();
         assert_eq!(langs.len(), 12);
         assert_eq!(langs[0].code, "en");
@@ -185,6 +233,44 @@ mod tests {
             resolve_language(Some("system".to_string()), vec!["ru_RU.UTF-8".to_string()]),
             "ru"
         );
+
+        assert_eq!(ffi_plural_category("ru".to_string(), 2), "few");
+        assert_eq!(ffi_plural_category("pl".to_string(), 21), "many");
+        assert_eq!(ffi_plural_category("fr".to_string(), 0), "one");
+
+        let sc = ffi_validate_shortcut("Shift+CommandOrControl+k".to_string()).expect("shortcut");
+        assert_eq!(sc.canonical, "CommandOrControl+Shift+K");
+        assert!(matches!(
+            ffi_validate_shortcut("InvalidMod+K".to_string()),
+            Err(FfiError::InvalidInput { .. })
+        ));
+
+        let plan = ffi_plan_notification_delivery(
+            vec![
+                FfiNotificationKey {
+                    account_id: "acct".to_string(),
+                    notification_id: "1".to_string(),
+                },
+                FfiNotificationKey {
+                    account_id: "acct".to_string(),
+                    notification_id: "2".to_string(),
+                },
+                FfiNotificationKey {
+                    account_id: "acct".to_string(),
+                    notification_id: "3".to_string(),
+                },
+                FfiNotificationKey {
+                    account_id: "acct".to_string(),
+                    notification_id: "4".to_string(),
+                },
+            ],
+            vec![],
+            vec![],
+        );
+        assert_eq!(plan.individual_keys, Vec::<String>::new());
+        let summary = plan.summary.expect("coalesced batch");
+        assert_eq!(summary.notification_id, forgecue::BATCH_NOTIFICATION_ID);
+        assert_eq!(summary.count, 4);
     }
 
     #[tokio::test]
@@ -235,7 +321,6 @@ mod tests {
         assert!(active_ffi_engine_count() >= 1);
         drop(engine);
 
-        // Dropping FfiEngine must drop immediately with zero Arc cycles keeping it alive
         assert!(weak.upgrade().is_none());
     }
 

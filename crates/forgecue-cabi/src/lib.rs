@@ -1,8 +1,9 @@
-//! Panic-free C99 ABI adapter exposing the public `forgecue` Rust SDK to native Windows
-//! (C# / WinUI 3) and Linux KDE (C++20 / Qt 6 / Kirigami 6) frontends.
+//! Panic-free C99 ABI adapter exposing the public `forgecue` Rust SDK (via shared
+//! `forgecue-bridge`) to native Windows (C# / WinUI 3) and Linux KDE (C++20 / Qt 6 / Kirigami 6)
+//! frontends.
 //!
 //! Architectural invariants:
-//! - Depends strictly on the public `forgecue` SDK crate; zero notification business logic.
+//! - Depends strictly on `forgecue` + `forgecue-bridge` (never `forgecue-core` or `forgecue-adapters`).
 //! - `#![deny(clippy::panic)]` and `std::panic::catch_unwind` at every `extern "C"` boundary.
 //! - Every `unsafe` block carries an explicit `SAFETY:` justification.
 
@@ -13,14 +14,17 @@
 
 mod engine;
 mod error;
-mod types;
 
 use std::ffi::{CString, c_char, c_void};
 use std::ptr;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use forgecue::AccountId;
+use forgecue_bridge::{
+    BRIDGE_CONTRACT_VERSION_CSTR, BridgeEngineConfig, BridgeEngineInner, BridgeQueryParams,
+    parse_and_normalize_shortcut, plan_notification_delivery, plural_category, resolve_language,
+    supported_languages, validate_search_token,
+};
 
 pub use engine::{
     ForgeCueAsyncCallback, ForgeCueCancelToken, ForgeCueDeviceFlowSession,
@@ -29,20 +33,17 @@ pub use engine::{
 };
 pub use error::ForgeCueJsonResult;
 
-use engine::{ACTIVE_CABI_ENGINE_INSTANCES, deliver_async_result};
+use engine::{
+    ACTIVE_CABI_ENGINE_INSTANCES, AddAccountGhCliRequest, AddAccountPatRequest,
+    AddAccountPublicRequest, MarkRepositoryRequest, NotificationIdsRequest, PlanDeliveryRequest,
+    SetDeliveryPolicyRequest, StartDeviceFlowRequest, deliver_async_result,
+};
 use error::{
     CabiError, guard_json, guard_out_error_ptr, guard_value, guard_void, read_optional_str,
     read_required_str,
 };
-use types::{
-    AddAccountGhCliRequest, AddAccountPatRequest, AddAccountPublicRequest, CabiEngineConfig,
-    CabiQueryParams, MarkRepositoryRequest, NotificationIdsRequest, SetDeliveryPolicyRequest,
-    StartDeviceFlowRequest,
-};
 
-const CONTRACT_VERSION: &[u8] = b"0.6.0\0";
-
-/* ---- Helpers ---- */
+/* ---- Pointer Borrow Helpers ---- */
 
 /// Borrow an immutable reference to `ForgeCueEngine` or return a structured invalid-input error.
 ///
@@ -70,11 +71,235 @@ unsafe fn clone_cancel_token(
     Some(unsafe { &*ptr }.token.clone())
 }
 
-/* ---- Contract & Memory ---- */
+/* ---- Declarative C-ABI Transport Macros ---- */
+
+macro_rules! cabi_sync_read {
+    ($name:ident, |$inner:ident| $body:expr) => {
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn $name(engine: *const ForgeCueEngine) -> ForgeCueJsonResult {
+            guard_json(|| {
+                // SAFETY: Valid engine pointer or NULL per header contract.
+                let res = unsafe { engine_ref(engine) }.map(|e| {
+                    let $inner = e.inner();
+                    $body
+                });
+                ForgeCueJsonResult::from_result(res)
+            })
+        }
+    };
+}
+
+macro_rules! cabi_sync_query {
+    ($name:ident, $method:ident) => {
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn $name(
+            engine: *const ForgeCueEngine,
+            params_json: *const c_char,
+        ) -> ForgeCueJsonResult {
+            guard_json(|| {
+                let res = (|| {
+                    // SAFETY: Valid engine pointer or NULL per header contract.
+                    let e = unsafe { engine_ref(engine) }?;
+                    // SAFETY: Valid C string or NULL per header contract.
+                    let raw = unsafe { read_optional_str(params_json, "params_json") }?;
+                    let params: BridgeQueryParams = match raw.map(str::trim) {
+                        None | Some("") => BridgeQueryParams::default(),
+                        Some(s) => serde_json::from_str(s).map_err(|err| {
+                            CabiError::invalid_input(format!("invalid query JSON: {err}"))
+                        })?,
+                    };
+                    e.inner().$method(params).map_err(CabiError::from)
+                })();
+                ForgeCueJsonResult::from_result(res)
+            })
+        }
+    };
+}
+
+macro_rules! cabi_async_unit {
+    ($name:ident, |$inner:ident| $body:expr) => {
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn $name(
+            engine: *const ForgeCueEngine,
+            cb: ForgeCueAsyncCallback,
+            user_data: *mut c_void,
+        ) {
+            guard_void(|| {
+                // SAFETY: Valid engine pointer or NULL per header contract.
+                match unsafe { engine_ref(engine) } {
+                    Ok(e) => e.spawn_json(cb, user_data, |$inner| async move {
+                        $body.await.map_err(CabiError::from)
+                    }),
+                    Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
+                }
+            });
+        }
+    };
+}
+
+macro_rules! cabi_async_str {
+    ($name:ident, $param:ident, |$inner:ident, $val:ident| $body:expr) => {
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn $name(
+            engine: *const ForgeCueEngine,
+            $param: *const c_char,
+            cb: ForgeCueAsyncCallback,
+            user_data: *mut c_void,
+        ) {
+            guard_void(|| {
+                let parsed = (|| -> Result<(&ForgeCueEngine, String), CabiError> {
+                    // SAFETY: Valid engine pointer or NULL per header contract.
+                    let e = unsafe { engine_ref(engine) }?;
+                    // SAFETY: Valid C string or NULL per header contract.
+                    let s = unsafe { read_required_str($param, stringify!($param)) }?.to_string();
+                    Ok((e, s))
+                })();
+                match parsed {
+                    Ok((e, $val)) => e.spawn_json(cb, user_data, move |$inner| async move {
+                        $body.await.map_err(CabiError::from)
+                    }),
+                    Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
+                }
+            });
+        }
+    };
+    ($name:ident, $param:ident, cancel, |$inner:ident, $val:ident, $tok:ident| $body:expr) => {
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn $name(
+            engine: *const ForgeCueEngine,
+            $param: *const c_char,
+            cancel: *const ForgeCueCancelToken,
+            cb: ForgeCueAsyncCallback,
+            user_data: *mut c_void,
+        ) {
+            guard_void(|| {
+                let parsed = (|| -> Result<(&ForgeCueEngine, String), CabiError> {
+                    // SAFETY: Valid engine pointer or NULL per header contract.
+                    let e = unsafe { engine_ref(engine) }?;
+                    // SAFETY: Valid C string or NULL per header contract.
+                    let s = unsafe { read_required_str($param, stringify!($param)) }?.to_string();
+                    Ok((e, s))
+                })();
+                match parsed {
+                    Ok((e, $val)) => {
+                        // SAFETY: Valid cancel token or NULL per header contract.
+                        let $tok = unsafe { clone_cancel_token(cancel) };
+                        e.spawn_json(cb, user_data, move |$inner| async move {
+                            $body.await.map_err(CabiError::from)
+                        });
+                    }
+                    Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
+                }
+            });
+        }
+    };
+}
+
+macro_rules! cabi_async_json_req {
+    ($name:ident, $param:ident: $req_ty:ty, |$inner:ident, $req:ident| $body:expr) => {
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn $name(
+            engine: *const ForgeCueEngine,
+            $param: *const c_char,
+            cb: ForgeCueAsyncCallback,
+            user_data: *mut c_void,
+        ) {
+            guard_void(|| {
+                let parsed = (|| -> Result<(&ForgeCueEngine, $req_ty), CabiError> {
+                    // SAFETY: Valid engine pointer or NULL per header contract.
+                    let e = unsafe { engine_ref(engine) }?;
+                    // SAFETY: Valid C string or NULL per header contract.
+                    let raw = unsafe { read_required_str($param, stringify!($param)) }?;
+                    let req: $req_ty = serde_json::from_str(raw).map_err(|err| {
+                        CabiError::invalid_input(format!("invalid request JSON: {err}"))
+                    })?;
+                    Ok((e, req))
+                })();
+                match parsed {
+                    Ok((e, $req)) => e.spawn_json(cb, user_data, move |$inner| async move {
+                        $body.await.map_err(CabiError::from)
+                    }),
+                    Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
+                }
+            });
+        }
+    };
+    ($name:ident, $param:ident: $req_ty:ty, cancel, |$inner:ident, $req:ident, $tok:ident| $body:expr) => {
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn $name(
+            engine: *const ForgeCueEngine,
+            $param: *const c_char,
+            cancel: *const ForgeCueCancelToken,
+            cb: ForgeCueAsyncCallback,
+            user_data: *mut c_void,
+        ) {
+            guard_void(|| {
+                let parsed = (|| -> Result<(&ForgeCueEngine, $req_ty), CabiError> {
+                    // SAFETY: Valid engine pointer or NULL per header contract.
+                    let e = unsafe { engine_ref(engine) }?;
+                    // SAFETY: Valid C string or NULL per header contract.
+                    let raw = unsafe { read_required_str($param, stringify!($param)) }?;
+                    let req: $req_ty = serde_json::from_str(raw).map_err(|err| {
+                        CabiError::invalid_input(format!("invalid request JSON: {err}"))
+                    })?;
+                    Ok((e, req))
+                })();
+                match parsed {
+                    Ok((e, $req)) => {
+                        // SAFETY: Valid cancel token or NULL per header contract.
+                        let $tok = unsafe { clone_cancel_token(cancel) };
+                        e.spawn_json(cb, user_data, move |$inner| async move {
+                            $body.await.map_err(CabiError::from)
+                        });
+                    }
+                    Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
+                }
+            });
+        }
+    };
+}
+
+macro_rules! cabi_async_two_str {
+    ($name:ident, $p1:ident, $p2:ident, |$inner:ident, $v1:ident, $v2:ident, $tok:ident| $body:expr) => {
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn $name(
+            engine: *const ForgeCueEngine,
+            $p1: *const c_char,
+            $p2: *const c_char,
+            cancel: *const ForgeCueCancelToken,
+            cb: ForgeCueAsyncCallback,
+            user_data: *mut c_void,
+        ) {
+            guard_void(|| {
+                let parsed = (|| -> Result<(&ForgeCueEngine, String, String), CabiError> {
+                    // SAFETY: Valid engine pointer or NULL per header contract.
+                    let e = unsafe { engine_ref(engine) }?;
+                    // SAFETY: Valid C string or NULL per header contract.
+                    let a = unsafe { read_required_str($p1, stringify!($p1)) }?.to_string();
+                    // SAFETY: Valid C string or NULL per header contract.
+                    let b = unsafe { read_required_str($p2, stringify!($p2)) }?.to_string();
+                    Ok((e, a, b))
+                })();
+                match parsed {
+                    Ok((e, $v1, $v2)) => {
+                        // SAFETY: Valid cancel token or NULL per header contract.
+                        let $tok = unsafe { clone_cancel_token(cancel) };
+                        e.spawn_json(cb, user_data, move |$inner| async move {
+                            $body.await.map_err(CabiError::from)
+                        });
+                    }
+                    Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
+                }
+            });
+        }
+    };
+}
+
+/* ---- Contract & Memory (4) ---- */
 
 #[unsafe(no_mangle)]
 pub extern "C" fn forgecue_cabi_contract_version() -> *const c_char {
-    CONTRACT_VERSION.as_ptr().cast::<c_char>()
+    BRIDGE_CONTRACT_VERSION_CSTR.as_ptr()
 }
 
 #[unsafe(no_mangle)]
@@ -103,14 +328,11 @@ pub unsafe extern "C" fn forgecue_json_result_free(result: ForgeCueJsonResult) {
     });
 }
 
-/* ---- Localization Metadata & Locale Resolution ---- */
+/* ---- Localization, Shortcuts & Delivery Helpers (5) ---- */
 
 #[unsafe(no_mangle)]
 pub extern "C" fn forgecue_supported_languages() -> ForgeCueJsonResult {
-    guard_json(|| {
-        let langs = forgecue::Language::descriptors();
-        ForgeCueJsonResult::from_result(Ok(langs))
-    })
+    guard_json(|| ForgeCueJsonResult::from_result(Ok(supported_languages())))
 }
 
 #[unsafe(no_mangle)]
@@ -131,15 +353,66 @@ pub unsafe extern "C" fn forgecue_resolve_language(
                     CabiError::invalid_input(format!("invalid system_locales_json: {err}"))
                 })?,
             };
-            Ok(forgecue::Language::resolve_tag(pref, &locales)
-                .code()
-                .to_string())
+            Ok(resolve_language(pref, &locales))
         })();
         ForgeCueJsonResult::from_result(res)
     })
 }
 
-/* ---- Cancellation Tokens ---- */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn forgecue_plural_category(
+    language_code: *const c_char,
+    count: u64,
+) -> ForgeCueJsonResult {
+    guard_json(|| {
+        let res = (|| -> Result<&'static str, CabiError> {
+            // SAFETY: Valid C string or NULL per header contract.
+            let code = unsafe { read_required_str(language_code, "language_code") }?;
+            Ok(plural_category(code, count))
+        })();
+        ForgeCueJsonResult::from_result(res)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn forgecue_validate_shortcut(
+    raw_shortcut: *const c_char,
+) -> ForgeCueJsonResult {
+    guard_json(|| {
+        let res = (|| {
+            // SAFETY: Valid C string or NULL per header contract.
+            let raw = unsafe { read_required_str(raw_shortcut, "raw_shortcut") }?;
+            parse_and_normalize_shortcut(raw).map_err(|info| CabiError::invalid_input(info.message))
+        })();
+        ForgeCueJsonResult::from_result(res)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn forgecue_plan_notification_delivery(
+    request_json: *const c_char,
+) -> ForgeCueJsonResult {
+    guard_json(|| {
+        let res = (|| {
+            // SAFETY: Valid C string or NULL per header contract.
+            let raw = unsafe { read_optional_str(request_json, "request_json") }?;
+            let req: PlanDeliveryRequest = match raw.map(str::trim) {
+                None | Some("") => PlanDeliveryRequest::default(),
+                Some(s) => serde_json::from_str(s).map_err(|err| {
+                    CabiError::invalid_input(format!("invalid delivery plan request JSON: {err}"))
+                })?,
+            };
+            Ok(plan_notification_delivery(
+                &req.new_items,
+                &req.active_batch_keys,
+                &req.removed_keys,
+            ))
+        })();
+        ForgeCueJsonResult::from_result(res)
+    })
+}
+
+/* ---- Cancellation Tokens (4) ---- */
 
 #[unsafe(no_mangle)]
 pub extern "C" fn forgecue_cancel_token_new() -> *mut ForgeCueCancelToken {
@@ -181,7 +454,7 @@ pub unsafe extern "C" fn forgecue_cancel_token_free(token: *mut ForgeCueCancelTo
     });
 }
 
-/* ---- Engine Lifecycle ---- */
+/* ---- Engine Lifecycle (5) ---- */
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn forgecue_engine_new(
@@ -192,11 +465,11 @@ pub unsafe extern "C" fn forgecue_engine_new(
         // SAFETY: `config_json` is a valid C string or NULL per header contract.
         let raw = unsafe { read_optional_str(config_json, "config_json") }?;
         let cfg = match raw.map(str::trim) {
-            None | Some("") => CabiEngineConfig::default(),
+            None | Some("") => BridgeEngineConfig::default(),
             Some(s) => serde_json::from_str(s)
                 .map_err(|e| CabiError::invalid_input(format!("invalid engine config: {e}")))?,
         };
-        ForgeCueEngine::new(cfg)
+        ForgeCueEngine::new(&cfg)
     };
     // SAFETY: `out_error_json` is writable when non-null per header contract.
     unsafe { guard_out_error_ptr(out_error_json, init) }
@@ -217,45 +490,16 @@ pub unsafe extern "C" fn forgecue_engine_is_running(engine: *const ForgeCueEngin
     guard_value(0, || {
         // SAFETY: Valid engine pointer or NULL.
         match unsafe { engine_ref(engine) } {
-            Ok(e) => i32::from(e.inner.engine.is_running()),
+            Ok(e) => i32::from(e.inner().is_running()),
             Err(_) => 0,
         }
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_start(
-    engine: *const ForgeCueEngine,
-    cb: ForgeCueAsyncCallback,
-    user_data: *mut c_void,
-) {
-    guard_void(|| {
-        // SAFETY: Valid engine pointer or NULL.
-        match unsafe { engine_ref(engine) } {
-            Ok(e) => e.spawn_json(cb, user_data, |inner| async move {
-                inner.engine.start().await.map_err(CabiError::from)
-            }),
-            Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
-        }
-    });
-}
+cabi_async_unit!(forgecue_engine_start, |inner| inner.start());
+cabi_async_unit!(forgecue_engine_shutdown, |inner| inner.shutdown());
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_shutdown(
-    engine: *const ForgeCueEngine,
-    cb: ForgeCueAsyncCallback,
-    user_data: *mut c_void,
-) {
-    guard_void(|| {
-        // SAFETY: Valid engine pointer or NULL.
-        match unsafe { engine_ref(engine) } {
-            Ok(e) => e.spawn_json(cb, user_data, |inner| async move { inner.shutdown().await }),
-            Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
-        }
-    });
-}
-
-/* ---- Subscriptions ---- */
+/* ---- Subscriptions (4) ---- */
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn forgecue_engine_subscribe(
@@ -287,7 +531,7 @@ pub unsafe extern "C" fn forgecue_subscription_initial_snapshot(
             ));
         }
         // SAFETY: Caller guarantees `sub` is valid when non-null.
-        let snap = &unsafe { &*sub }.initial_snapshot;
+        let snap = unsafe { &*sub }.inner.initial_snapshot();
         ForgeCueJsonResult::from_result(Ok(snap))
     })
 }
@@ -297,7 +541,7 @@ pub unsafe extern "C" fn forgecue_subscription_unsubscribe(sub: *const ForgeCueS
     guard_void(|| {
         if !sub.is_null() {
             // SAFETY: Caller guarantees `sub` is valid when non-null.
-            unsafe { &*sub }.cancel.cancel();
+            unsafe { &*sub }.inner.unsubscribe();
         }
     });
 }
@@ -312,14 +556,14 @@ pub unsafe extern "C" fn forgecue_subscription_free(sub: *mut ForgeCueSubscripti
     });
 }
 
-/* ---- Power & Network Hooks ---- */
+/* ---- Power & Network Hooks (4) ---- */
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn forgecue_engine_notify_system_sleep(engine: *const ForgeCueEngine) {
     guard_void(|| {
         // SAFETY: Valid engine pointer or NULL.
         if let Ok(e) = unsafe { engine_ref(engine) } {
-            e.inner.engine.notify_system_sleep();
+            e.inner().notify_system_sleep();
         }
     });
 }
@@ -329,7 +573,7 @@ pub unsafe extern "C" fn forgecue_engine_notify_system_wake(engine: *const Forge
     guard_void(|| {
         // SAFETY: Valid engine pointer or NULL.
         if let Ok(e) = unsafe { engine_ref(engine) } {
-            e.inner.engine.notify_system_wake();
+            e.inner().notify_system_wake();
         }
     });
 }
@@ -342,67 +586,24 @@ pub unsafe extern "C" fn forgecue_engine_notify_network_change(
     guard_void(|| {
         // SAFETY: Valid engine pointer or NULL.
         if let Ok(e) = unsafe { engine_ref(engine) } {
-            e.inner.engine.notify_network_change(online != 0);
+            e.inner().notify_network_change(online != 0);
         }
     });
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_notify_window_focused(
-    engine: *const ForgeCueEngine,
-    cb: ForgeCueAsyncCallback,
-    user_data: *mut c_void,
-) {
-    guard_void(|| {
-        // SAFETY: Valid engine pointer or NULL.
-        match unsafe { engine_ref(engine) } {
-            Ok(e) => e.spawn_json(cb, user_data, |inner| async move {
-                inner
-                    .engine
-                    .notify_window_focused()
-                    .await
-                    .map_err(CabiError::from)
-            }),
-            Err(err) => deliver_async_result::<bool>(cb, user_data as usize, Err(err)),
-        }
-    });
-}
+cabi_async_unit!(forgecue_engine_notify_window_focused, |inner| {
+    inner.notify_window_focused()
+});
 
-/* ---- Synchronous Reads & Configuration ---- */
+/* ---- Synchronous Reads & Configuration (22) ---- */
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_snapshot(
-    engine: *const ForgeCueEngine,
-) -> ForgeCueJsonResult {
-    guard_json(|| {
-        // SAFETY: Valid engine pointer or NULL.
-        let res =
-            unsafe { engine_ref(engine) }.map(|e| e.inner.map_snapshot(&e.inner.engine.snapshot()));
-        ForgeCueJsonResult::from_result(res)
-    })
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_list_providers(
-    engine: *const ForgeCueEngine,
-) -> ForgeCueJsonResult {
-    guard_json(|| {
-        // SAFETY: Valid engine pointer or NULL.
-        let res = unsafe { engine_ref(engine) }.map(|e| e.inner.list_providers());
-        ForgeCueJsonResult::from_result(res)
-    })
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_list_accounts(
-    engine: *const ForgeCueEngine,
-) -> ForgeCueJsonResult {
-    guard_json(|| {
-        // SAFETY: Valid engine pointer or NULL.
-        let res = unsafe { engine_ref(engine) }.map(|e| e.inner.list_accounts());
-        ForgeCueJsonResult::from_result(res)
-    })
-}
+cabi_sync_read!(forgecue_engine_snapshot, |inner| inner.snapshot());
+cabi_sync_read!(forgecue_engine_list_providers, |inner| {
+    inner.list_providers()
+});
+cabi_sync_read!(forgecue_engine_list_accounts, |inner| {
+    inner.list_accounts()
+});
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn forgecue_engine_account_web_urls(
@@ -415,113 +616,44 @@ pub unsafe extern "C" fn forgecue_engine_account_web_urls(
             let e = unsafe { engine_ref(engine) }?;
             // SAFETY: Valid C string or NULL.
             let id = unsafe { read_required_str(account_id, "account_id") }?;
-            e.inner.account_web_urls(id)
+            e.inner().account_web_urls(id).map_err(CabiError::from)
         })();
         ForgeCueJsonResult::from_result(res)
     })
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_query_notifications(
+pub unsafe extern "C" fn forgecue_engine_get_notification(
     engine: *const ForgeCueEngine,
-    params_json: *const c_char,
+    account_id: *const c_char,
+    notification_id: *const c_char,
 ) -> ForgeCueJsonResult {
     guard_json(|| {
         let res = (|| {
             // SAFETY: Valid pointers per header contract.
             let e = unsafe { engine_ref(engine) }?;
             // SAFETY: Valid C string or NULL.
-            let raw = unsafe { read_optional_str(params_json, "params_json") }?;
-            let params: CabiQueryParams = match raw.map(str::trim) {
-                None | Some("") => CabiQueryParams::default(),
-                Some(s) => serde_json::from_str(s).map_err(|err| {
-                    CabiError::invalid_input(format!("invalid query JSON: {err}"))
-                })?,
-            };
-            e.inner.query_notifications(params)
-        })();
-        ForgeCueJsonResult::from_result(res)
-    })
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_query_grouped_notifications(
-    engine: *const ForgeCueEngine,
-    params_json: *const c_char,
-) -> ForgeCueJsonResult {
-    guard_json(|| {
-        let res = (|| {
-            // SAFETY: Valid pointers per header contract.
-            let e = unsafe { engine_ref(engine) }?;
+            let aid = unsafe { read_required_str(account_id, "account_id") }?;
             // SAFETY: Valid C string or NULL.
-            let raw = unsafe { read_optional_str(params_json, "params_json") }?;
-            let params: CabiQueryParams = match raw.map(str::trim) {
-                None | Some("") => CabiQueryParams::default(),
-                Some(s) => serde_json::from_str(s).map_err(|err| {
-                    CabiError::invalid_input(format!("invalid query JSON: {err}"))
-                })?,
-            };
-            e.inner.query_grouped_notifications(params)
+            let nid = unsafe { read_required_str(notification_id, "notification_id") }?;
+            Ok(e.inner().get_notification(aid, nid))
         })();
         ForgeCueJsonResult::from_result(res)
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_query_groups(
-    engine: *const ForgeCueEngine,
-    params_json: *const c_char,
-) -> ForgeCueJsonResult {
-    guard_json(|| {
-        let res = (|| {
-            // SAFETY: Valid pointers per header contract.
-            let e = unsafe { engine_ref(engine) }?;
-            // SAFETY: Valid C string or NULL.
-            let raw = unsafe { read_optional_str(params_json, "params_json") }?;
-            let params: CabiQueryParams = match raw.map(str::trim) {
-                None | Some("") => CabiQueryParams::default(),
-                Some(s) => serde_json::from_str(s).map_err(|err| {
-                    CabiError::invalid_input(format!("invalid query JSON: {err}"))
-                })?,
-            };
-            e.inner.query_groups(params)
-        })();
-        ForgeCueJsonResult::from_result(res)
-    })
-}
+cabi_sync_query!(forgecue_engine_query_notifications, query_notifications);
+cabi_sync_query!(
+    forgecue_engine_query_grouped_notifications,
+    query_grouped_notifications
+);
+cabi_sync_query!(forgecue_engine_query_groups, query_groups);
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_container_summaries(
-    engine: *const ForgeCueEngine,
-) -> ForgeCueJsonResult {
-    guard_json(|| {
-        // SAFETY: Valid engine pointer or NULL.
-        let res = unsafe { engine_ref(engine) }.map(|e| e.inner.container_summaries());
-        ForgeCueJsonResult::from_result(res)
-    })
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_facet_counts(
-    engine: *const ForgeCueEngine,
-) -> ForgeCueJsonResult {
-    guard_json(|| {
-        // SAFETY: Valid engine pointer or NULL.
-        let res = unsafe { engine_ref(engine) }.map(|e| e.inner.facet_counts());
-        ForgeCueJsonResult::from_result(res)
-    })
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_get_config(
-    engine: *const ForgeCueEngine,
-) -> ForgeCueJsonResult {
-    guard_json(|| {
-        // SAFETY: Valid engine pointer or NULL.
-        let res = unsafe { engine_ref(engine) }.map(|e| e.inner.get_config());
-        ForgeCueJsonResult::from_result(res)
-    })
-}
+cabi_sync_read!(forgecue_engine_container_summaries, |inner| {
+    inner.container_summaries()
+});
+cabi_sync_read!(forgecue_engine_facet_counts, |inner| inner.facet_counts());
+cabi_sync_read!(forgecue_engine_get_config, |inner| inner.get_config());
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn forgecue_engine_update_config(
@@ -534,7 +666,26 @@ pub unsafe extern "C" fn forgecue_engine_update_config(
             let e = unsafe { engine_ref(engine) }?;
             // SAFETY: Valid C string or NULL.
             let raw = unsafe { read_required_str(config_json, "config_json") }?;
-            e.block_on(e.inner.update_config(raw))?
+            e.block_on(e.inner().update_config_json(raw))?
+                .map_err(CabiError::from)
+        })();
+        ForgeCueJsonResult::from_result(res)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn forgecue_engine_patch_config_json(
+    engine: *const ForgeCueEngine,
+    patch_json: *const c_char,
+) -> ForgeCueJsonResult {
+    guard_json(|| {
+        let res = (|| {
+            // SAFETY: Valid pointers per header contract.
+            let e = unsafe { engine_ref(engine) }?;
+            // SAFETY: Valid C string or NULL.
+            let raw = unsafe { read_required_str(patch_json, "patch_json") }?;
+            e.block_on(e.inner().patch_config_json(raw))?
+                .map_err(CabiError::from)
         })();
         ForgeCueJsonResult::from_result(res)
     })
@@ -546,51 +697,19 @@ pub unsafe extern "C" fn forgecue_engine_reload_config(
 ) -> ForgeCueJsonResult {
     guard_json(|| {
         // SAFETY: Valid engine pointer or NULL.
-        let res = unsafe { engine_ref(engine) }.and_then(|e| e.block_on(e.inner.reload_config()));
+        let res = unsafe { engine_ref(engine) }.and_then(|e| e.block_on(e.inner().reload_config()));
         ForgeCueJsonResult::from_result(res)
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_config_path(
-    engine: *const ForgeCueEngine,
-) -> ForgeCueJsonResult {
-    guard_json(|| {
-        // SAFETY: Valid engine pointer or NULL.
-        let res = unsafe { engine_ref(engine) }.map(|e| e.inner.config_path());
-        ForgeCueJsonResult::from_result(res)
-    })
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_config_check(
-    engine: *const ForgeCueEngine,
-) -> ForgeCueJsonResult {
-    guard_json(|| {
-        // SAFETY: Valid engine pointer or NULL.
-        let res = unsafe { engine_ref(engine) }.map(|e| e.inner.engine.config().check_strict());
-        ForgeCueJsonResult::from_result(res)
-    })
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_local_account_filters(
-    engine: *const ForgeCueEngine,
-) -> ForgeCueJsonResult {
-    guard_json(|| {
-        // SAFETY: Valid engine pointer or NULL.
-        let res = unsafe { engine_ref(engine) }.map(|e| {
-            e.inner
-                .engine
-                .config()
-                .local_account_filters()
-                .into_iter()
-                .map(|id| id.to_string())
-                .collect::<Vec<_>>()
-        });
-        ForgeCueJsonResult::from_result(res)
-    })
-}
+cabi_sync_read!(forgecue_engine_config_path, |inner| inner.config_path());
+cabi_sync_read!(forgecue_engine_config_check, |inner| inner.config_check());
+cabi_sync_read!(forgecue_engine_config_schema_json, |inner| {
+    inner.config_schema_value()
+});
+cabi_sync_read!(forgecue_engine_local_account_filters, |inner| {
+    inner.local_account_filters()
+});
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn forgecue_engine_validate_search_token(
@@ -603,7 +722,7 @@ pub unsafe extern "C" fn forgecue_engine_validate_search_token(
             let _ = unsafe { engine_ref(engine) }?;
             // SAFETY: Valid C string or NULL.
             let raw = unsafe { read_required_str(raw_token, "raw_token") }?;
-            engine::EngineInner::validate_search_token(raw)
+            validate_search_token(raw).map_err(CabiError::from)
         })();
         ForgeCueJsonResult::from_result(res)
     })
@@ -620,7 +739,8 @@ pub unsafe extern "C" fn forgecue_engine_import_gitify_config(
             let e = unsafe { engine_ref(engine) }?;
             // SAFETY: Valid C string or NULL.
             let p = unsafe { read_required_str(path, "path") }?;
-            e.block_on(e.inner.import_gitify_config(p))?
+            e.block_on(e.inner().import_gitify_config(p))?
+                .map_err(CabiError::from)
         })();
         ForgeCueJsonResult::from_result(res)
     })
@@ -634,7 +754,7 @@ pub unsafe extern "C" fn forgecue_engine_reset_settings(
         let res = (|| {
             // SAFETY: Valid engine pointer or NULL.
             let e = unsafe { engine_ref(engine) }?;
-            e.block_on(e.inner.engine.config().reset_settings())?
+            e.block_on(e.inner().reset_settings())?
                 .map_err(CabiError::from)
         })();
         ForgeCueJsonResult::from_result(res)
@@ -649,76 +769,34 @@ pub unsafe extern "C" fn forgecue_engine_reset_config_file(
         let res = (|| {
             // SAFETY: Valid engine pointer or NULL.
             let e = unsafe { engine_ref(engine) }?;
-            e.block_on(e.inner.engine.config().reset_file())?
+            e.block_on(e.inner().reset_config_file())?
                 .map_err(CabiError::from)
         })();
         ForgeCueJsonResult::from_result(res)
     })
 }
 
-/* ---- Asynchronous Accounts & Authentication ---- */
+/* ---- Asynchronous Accounts & Authentication (13) ---- */
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_add_account_pat(
-    engine: *const ForgeCueEngine,
-    request_json: *const c_char,
-    cancel: *const ForgeCueCancelToken,
-    cb: ForgeCueAsyncCallback,
-    user_data: *mut c_void,
-) {
-    guard_void(|| {
-        let parsed = (|| -> Result<(&ForgeCueEngine, AddAccountPatRequest), CabiError> {
-            // SAFETY: Valid pointers per header contract.
-            let e = unsafe { engine_ref(engine) }?;
-            // SAFETY: Valid C string or NULL.
-            let raw = unsafe { read_required_str(request_json, "request_json") }?;
-            let req: AddAccountPatRequest = serde_json::from_str(raw)
-                .map_err(|err| CabiError::invalid_input(format!("invalid request JSON: {err}")))?;
-            Ok((e, req))
-        })();
-        match parsed {
-            Ok((e, req)) => {
-                // SAFETY: Valid cancel token or NULL.
-                let tok = unsafe { clone_cancel_token(cancel) };
-                e.spawn_json(cb, user_data, move |inner| async move {
-                    inner.add_account_pat(req, tok.as_ref()).await
-                });
-            }
-            Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
-        }
-    });
-}
+cabi_async_json_req!(
+    forgecue_engine_add_account_pat,
+    request_json: AddAccountPatRequest,
+    cancel,
+    |inner, req, tok| inner.add_account_pat(
+        &req.forge,
+        &req.hostname,
+        req.token,
+        req.username,
+        tok.as_ref(),
+    )
+);
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_add_account_public(
-    engine: *const ForgeCueEngine,
-    request_json: *const c_char,
-    cancel: *const ForgeCueCancelToken,
-    cb: ForgeCueAsyncCallback,
-    user_data: *mut c_void,
-) {
-    guard_void(|| {
-        let parsed = (|| -> Result<(&ForgeCueEngine, AddAccountPublicRequest), CabiError> {
-            // SAFETY: Valid pointers per header contract.
-            let e = unsafe { engine_ref(engine) }?;
-            // SAFETY: Valid C string or NULL.
-            let raw = unsafe { read_required_str(request_json, "request_json") }?;
-            let req: AddAccountPublicRequest = serde_json::from_str(raw)
-                .map_err(|err| CabiError::invalid_input(format!("invalid request JSON: {err}")))?;
-            Ok((e, req))
-        })();
-        match parsed {
-            Ok((e, req)) => {
-                // SAFETY: Valid cancel token or NULL.
-                let tok = unsafe { clone_cancel_token(cancel) };
-                e.spawn_json(cb, user_data, move |inner| async move {
-                    inner.add_account_public(req, tok.as_ref()).await
-                });
-            }
-            Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
-        }
-    });
-}
+cabi_async_json_req!(
+    forgecue_engine_add_account_public,
+    request_json: AddAccountPublicRequest,
+    cancel,
+    |inner, req, tok| inner.add_account_public(&req.forge, &req.hostname, tok.as_ref())
+);
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn forgecue_engine_start_github_device_flow(
@@ -811,228 +889,73 @@ pub unsafe extern "C" fn forgecue_engine_poll_github_device_flow(
         // SAFETY: Valid cancel token or NULL.
         let tok = unsafe { clone_cancel_token(cancel) };
         // SAFETY: Caller guarantees `session` is valid for the synchronous call duration;
-        // cloning its interior `Arc` keeps the session alive across `.await` even if the
-        // caller frees `ForgeCueDeviceFlowSession` before polling completes.
-        let session_inner = Arc::clone(&unsafe { &*session }.inner);
+        // cloning the `Arc`-backed `BridgeDeviceFlowSession` keeps it alive across `.await` even
+        // if the caller frees `ForgeCueDeviceFlowSession` before polling completes.
+        let cloned = unsafe { &*session }.session.clone();
         let custom = is_custom_app != 0;
         e.spawn_json(cb, user_data, move |inner| async move {
             inner
-                .poll_github_device_flow(&session_inner, custom, tok.as_ref())
+                .poll_github_device_flow(&cloned, custom, tok.as_ref())
                 .await
+                .map_err(CabiError::from)
         });
     });
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_discover_github_cli_accounts(
-    engine: *const ForgeCueEngine,
-    hostname: *const c_char,
-    cancel: *const ForgeCueCancelToken,
-    cb: ForgeCueAsyncCallback,
-    user_data: *mut c_void,
-) {
-    guard_void(|| {
-        let parsed = (|| -> Result<(&ForgeCueEngine, String), CabiError> {
-            // SAFETY: Valid pointers per header contract.
-            let e = unsafe { engine_ref(engine) }?;
-            // SAFETY: Valid C string or NULL.
-            let host = unsafe { read_required_str(hostname, "hostname") }?.to_string();
-            Ok((e, host))
-        })();
-        match parsed {
-            Ok((e, host)) => {
-                // SAFETY: Valid cancel token or NULL.
-                let tok = unsafe { clone_cancel_token(cancel) };
-                e.spawn_json(cb, user_data, move |inner| async move {
-                    inner
-                        .discover_github_cli_accounts(&host, tok.as_ref())
-                        .await
-                });
-            }
-            Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
-        }
-    });
-}
+cabi_async_str!(
+    forgecue_engine_discover_github_cli_accounts,
+    hostname,
+    cancel,
+    |inner, host, tok| inner.discover_github_cli_accounts(&host, tok.as_ref())
+);
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_add_account_github_cli(
-    engine: *const ForgeCueEngine,
-    request_json: *const c_char,
-    cancel: *const ForgeCueCancelToken,
-    cb: ForgeCueAsyncCallback,
-    user_data: *mut c_void,
-) {
-    guard_void(|| {
-        let parsed = (|| -> Result<(&ForgeCueEngine, AddAccountGhCliRequest), CabiError> {
-            // SAFETY: Valid pointers per header contract.
-            let e = unsafe { engine_ref(engine) }?;
-            // SAFETY: Valid C string or NULL.
-            let raw = unsafe { read_required_str(request_json, "request_json") }?;
-            let req: AddAccountGhCliRequest = serde_json::from_str(raw)
-                .map_err(|err| CabiError::invalid_input(format!("invalid request JSON: {err}")))?;
-            Ok((e, req))
-        })();
-        match parsed {
-            Ok((e, req)) => {
-                // SAFETY: Valid cancel token or NULL.
-                let tok = unsafe { clone_cancel_token(cancel) };
-                e.spawn_json(cb, user_data, move |inner| async move {
-                    inner.add_account_github_cli(req, tok.as_ref()).await
-                });
-            }
-            Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
-        }
-    });
-}
+cabi_async_json_req!(
+    forgecue_engine_add_account_github_cli,
+    request_json: AddAccountGhCliRequest,
+    cancel,
+    |inner, req, tok| inner.add_account_github_cli(
+        &req.hostname,
+        req.identity_kind.as_deref(),
+        req.cli_login,
+        tok.as_ref(),
+    )
+);
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_remove_account(
-    engine: *const ForgeCueEngine,
-    account_id: *const c_char,
-    cb: ForgeCueAsyncCallback,
-    user_data: *mut c_void,
-) {
-    guard_void(|| {
-        let parsed = (|| -> Result<(&ForgeCueEngine, String), CabiError> {
-            // SAFETY: Valid pointers per header contract.
-            let e = unsafe { engine_ref(engine) }?;
-            // SAFETY: Valid C string or NULL.
-            let id = unsafe { read_required_str(account_id, "account_id") }?.to_string();
-            Ok((e, id))
-        })();
-        match parsed {
-            Ok((e, id)) => e.spawn_json(cb, user_data, move |inner| async move {
-                inner
-                    .engine
-                    .accounts()
-                    .remove(&AccountId::from_raw(id))
-                    .await
-                    .map_err(CabiError::from)
-            }),
-            Err(err) => deliver_async_result::<bool>(cb, user_data as usize, Err(err)),
-        }
-    });
-}
+cabi_async_str!(forgecue_engine_remove_account, account_id, |inner, id| {
+    inner.remove_account(&id)
+});
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_set_primary_account(
-    engine: *const ForgeCueEngine,
-    account_id: *const c_char,
-    cb: ForgeCueAsyncCallback,
-    user_data: *mut c_void,
-) {
-    guard_void(|| {
-        let parsed = (|| -> Result<(&ForgeCueEngine, String), CabiError> {
-            // SAFETY: Valid pointers per header contract.
-            let e = unsafe { engine_ref(engine) }?;
-            // SAFETY: Valid C string or NULL.
-            let id = unsafe { read_required_str(account_id, "account_id") }?.to_string();
-            Ok((e, id))
-        })();
-        match parsed {
-            Ok((e, id)) => e.spawn_json(cb, user_data, move |inner| async move {
-                inner
-                    .engine
-                    .accounts()
-                    .set_primary(&AccountId::from_raw(id))
-                    .await
-                    .map_err(CabiError::from)
-            }),
-            Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
-        }
-    });
-}
+cabi_async_str!(
+    forgecue_engine_set_primary_account,
+    account_id,
+    |inner, id| inner.set_primary_account(&id)
+);
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_set_account_delivery_policy(
-    engine: *const ForgeCueEngine,
-    request_json: *const c_char,
-    cb: ForgeCueAsyncCallback,
-    user_data: *mut c_void,
-) {
-    guard_void(|| {
-        let parsed = (|| -> Result<(&ForgeCueEngine, SetDeliveryPolicyRequest), CabiError> {
-            // SAFETY: Valid pointers per header contract.
-            let e = unsafe { engine_ref(engine) }?;
-            // SAFETY: Valid C string or NULL.
-            let raw = unsafe { read_required_str(request_json, "request_json") }?;
-            let req: SetDeliveryPolicyRequest = serde_json::from_str(raw)
-                .map_err(|err| CabiError::invalid_input(format!("invalid request JSON: {err}")))?;
-            Ok((e, req))
-        })();
-        match parsed {
-            Ok((e, req)) => e.spawn_json(cb, user_data, move |inner| async move {
-                inner.set_account_delivery_policy(req).await
-            }),
-            Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
-        }
-    });
-}
+cabi_async_json_req!(
+    forgecue_engine_set_account_delivery_policy,
+    request_json: SetDeliveryPolicyRequest,
+    |inner, req| inner.set_account_delivery_policy(
+        &req.account_id,
+        req.include_in_badge,
+        req.notify_os,
+        req.min_notify_urgency.as_deref(),
+    )
+);
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_reset_account_delivery_policy(
-    engine: *const ForgeCueEngine,
-    account_id: *const c_char,
-    cb: ForgeCueAsyncCallback,
-    user_data: *mut c_void,
-) {
-    guard_void(|| {
-        let parsed = (|| -> Result<(&ForgeCueEngine, String), CabiError> {
-            // SAFETY: Valid pointers per header contract.
-            let e = unsafe { engine_ref(engine) }?;
-            // SAFETY: Valid C string or NULL.
-            let id = unsafe { read_required_str(account_id, "account_id") }?.to_string();
-            Ok((e, id))
-        })();
-        match parsed {
-            Ok((e, id)) => e.spawn_json(cb, user_data, move |inner| async move {
-                let acct = inner
-                    .engine
-                    .accounts()
-                    .set_delivery_policy(&AccountId::from_raw(id), None)
-                    .await?;
-                Ok(inner.map_account(&acct))
-            }),
-            Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
-        }
-    });
-}
+cabi_async_str!(
+    forgecue_engine_reset_account_delivery_policy,
+    account_id,
+    |inner, id| inner.reset_account_delivery_policy(&id)
+);
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_refresh_account_metadata(
-    engine: *const ForgeCueEngine,
-    account_id: *const c_char,
-    cancel: *const ForgeCueCancelToken,
-    cb: ForgeCueAsyncCallback,
-    user_data: *mut c_void,
-) {
-    guard_void(|| {
-        let parsed = (|| -> Result<(&ForgeCueEngine, String), CabiError> {
-            // SAFETY: Valid pointers per header contract.
-            let e = unsafe { engine_ref(engine) }?;
-            // SAFETY: Valid C string or NULL.
-            let id = unsafe { read_required_str(account_id, "account_id") }?.to_string();
-            Ok((e, id))
-        })();
-        match parsed {
-            Ok((e, id)) => {
-                // SAFETY: Valid cancel token or NULL.
-                let tok = unsafe { clone_cancel_token(cancel) };
-                e.spawn_json(cb, user_data, move |inner| async move {
-                    let acct = inner
-                        .engine
-                        .accounts()
-                        .refresh_metadata(&AccountId::from_raw(id), tok.as_ref())
-                        .await?;
-                    Ok(inner.map_account(&acct))
-                });
-            }
-            Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
-        }
-    });
-}
+cabi_async_str!(
+    forgecue_engine_refresh_account_metadata,
+    account_id,
+    cancel,
+    |inner, id, tok| inner.refresh_account_metadata(&id, tok.as_ref())
+);
 
-/* ---- Asynchronous Notifications & Configuration ---- */
+/* ---- Asynchronous Notifications & Configuration (14) ---- */
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn forgecue_engine_refresh(
@@ -1050,12 +973,10 @@ pub unsafe extern "C" fn forgecue_engine_refresh(
                 let tok = unsafe { clone_cancel_token(cancel) };
                 let force_flag = force != 0;
                 e.spawn_json(cb, user_data, move |inner| async move {
-                    let snap = inner
-                        .engine
-                        .notifications()
+                    inner
                         .refresh(force_flag, tok.as_ref())
-                        .await?;
-                    Ok(inner.map_snapshot(&snap))
+                        .await
+                        .map_err(CabiError::from)
                 });
             }
             Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
@@ -1064,29 +985,32 @@ pub unsafe extern "C" fn forgecue_engine_refresh(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_mark_as_read(
+pub unsafe extern "C" fn forgecue_engine_refresh_account_async(
     engine: *const ForgeCueEngine,
-    request_json: *const c_char,
+    account_id: *const c_char,
+    force: i32,
     cancel: *const ForgeCueCancelToken,
     cb: ForgeCueAsyncCallback,
     user_data: *mut c_void,
 ) {
     guard_void(|| {
-        let parsed = (|| -> Result<(&ForgeCueEngine, NotificationIdsRequest), CabiError> {
-            // SAFETY: Valid pointers per header contract.
+        let parsed = (|| -> Result<(&ForgeCueEngine, String), CabiError> {
+            // SAFETY: Valid engine pointer or NULL.
             let e = unsafe { engine_ref(engine) }?;
             // SAFETY: Valid C string or NULL.
-            let raw = unsafe { read_required_str(request_json, "request_json") }?;
-            let req: NotificationIdsRequest = serde_json::from_str(raw)
-                .map_err(|err| CabiError::invalid_input(format!("invalid request JSON: {err}")))?;
-            Ok((e, req))
+            let id = unsafe { read_required_str(account_id, "account_id") }?.to_string();
+            Ok((e, id))
         })();
         match parsed {
-            Ok((e, req)) => {
+            Ok((e, id)) => {
                 // SAFETY: Valid cancel token or NULL.
                 let tok = unsafe { clone_cancel_token(cancel) };
+                let force_flag = force != 0;
                 e.spawn_json(cb, user_data, move |inner| async move {
-                    inner.mark_as_read(req, tok.as_ref()).await
+                    inner
+                        .refresh_account(&id, force_flag, tok.as_ref())
+                        .await
+                        .map_err(CabiError::from)
                 });
             }
             Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
@@ -1094,98 +1018,42 @@ pub unsafe extern "C" fn forgecue_engine_mark_as_read(
     });
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_mark_as_done(
-    engine: *const ForgeCueEngine,
-    request_json: *const c_char,
-    cancel: *const ForgeCueCancelToken,
-    cb: ForgeCueAsyncCallback,
-    user_data: *mut c_void,
-) {
-    guard_void(|| {
-        let parsed = (|| -> Result<(&ForgeCueEngine, NotificationIdsRequest), CabiError> {
-            // SAFETY: Valid pointers per header contract.
-            let e = unsafe { engine_ref(engine) }?;
-            // SAFETY: Valid C string or NULL.
-            let raw = unsafe { read_required_str(request_json, "request_json") }?;
-            let req: NotificationIdsRequest = serde_json::from_str(raw)
-                .map_err(|err| CabiError::invalid_input(format!("invalid request JSON: {err}")))?;
-            Ok((e, req))
-        })();
-        match parsed {
-            Ok((e, req)) => {
-                // SAFETY: Valid cancel token or NULL.
-                let tok = unsafe { clone_cancel_token(cancel) };
-                e.spawn_json(cb, user_data, move |inner| async move {
-                    inner.mark_as_done(req, tok.as_ref()).await
-                });
-            }
-            Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
-        }
-    });
-}
+cabi_async_json_req!(
+    forgecue_engine_mark_as_read,
+    request_json: NotificationIdsRequest,
+    cancel,
+    |inner, req, tok| inner.mark_as_read(&req.account_id, &req.notification_ids, tok.as_ref())
+);
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_resolve_notifications(
-    engine: *const ForgeCueEngine,
-    request_json: *const c_char,
-    cancel: *const ForgeCueCancelToken,
-    cb: ForgeCueAsyncCallback,
-    user_data: *mut c_void,
-) {
-    guard_void(|| {
-        let parsed = (|| -> Result<(&ForgeCueEngine, NotificationIdsRequest), CabiError> {
-            // SAFETY: Valid pointers per header contract.
-            let e = unsafe { engine_ref(engine) }?;
-            // SAFETY: Valid C string or NULL.
-            let raw = unsafe { read_required_str(request_json, "request_json") }?;
-            let req: NotificationIdsRequest = serde_json::from_str(raw)
-                .map_err(|err| CabiError::invalid_input(format!("invalid request JSON: {err}")))?;
-            Ok((e, req))
-        })();
-        match parsed {
-            Ok((e, req)) => {
-                // SAFETY: Valid cancel token or NULL.
-                let tok = unsafe { clone_cancel_token(cancel) };
-                e.spawn_json(cb, user_data, move |inner| async move {
-                    inner.resolve_notifications(req, tok.as_ref()).await
-                });
-            }
-            Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
-        }
-    });
-}
+cabi_async_json_req!(
+    forgecue_engine_mark_as_done,
+    request_json: NotificationIdsRequest,
+    cancel,
+    |inner, req, tok| inner.mark_as_done(&req.account_id, &req.notification_ids, tok.as_ref())
+);
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_mark_repository(
-    engine: *const ForgeCueEngine,
-    request_json: *const c_char,
-    cancel: *const ForgeCueCancelToken,
-    cb: ForgeCueAsyncCallback,
-    user_data: *mut c_void,
-) {
-    guard_void(|| {
-        let parsed = (|| -> Result<(&ForgeCueEngine, MarkRepositoryRequest), CabiError> {
-            // SAFETY: Valid pointers per header contract.
-            let e = unsafe { engine_ref(engine) }?;
-            // SAFETY: Valid C string or NULL.
-            let raw = unsafe { read_required_str(request_json, "request_json") }?;
-            let req: MarkRepositoryRequest = serde_json::from_str(raw)
-                .map_err(|err| CabiError::invalid_input(format!("invalid request JSON: {err}")))?;
-            Ok((e, req))
-        })();
-        match parsed {
-            Ok((e, req)) => {
-                // SAFETY: Valid cancel token or NULL.
-                let tok = unsafe { clone_cancel_token(cancel) };
-                e.spawn_json(cb, user_data, move |inner| async move {
-                    inner.mark_repository(req, tok.as_ref()).await
-                });
-            }
-            Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
-        }
-    });
-}
+cabi_async_json_req!(
+    forgecue_engine_resolve_notifications,
+    request_json: NotificationIdsRequest,
+    cancel,
+    |inner, req, tok| inner.resolve_notifications(
+        &req.account_id,
+        &req.notification_ids,
+        tok.as_ref(),
+    )
+);
+
+cabi_async_json_req!(
+    forgecue_engine_mark_repository,
+    request_json: MarkRepositoryRequest,
+    cancel,
+    |inner, req, tok| inner.mark_repository(
+        &req.account_id,
+        &req.repository_full_name,
+        req.as_done,
+        tok.as_ref(),
+    )
+);
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn forgecue_engine_mark_all(
@@ -1203,47 +1071,8 @@ pub unsafe extern "C" fn forgecue_engine_mark_all(
                 let tok = unsafe { clone_cancel_token(cancel) };
                 let done_flag = as_done != 0;
                 e.spawn_json(cb, user_data, move |inner| async move {
-                    let report = inner
-                        .engine
-                        .notifications()
-                        .mark_all(done_flag, tok.as_ref())
-                        .await?;
-                    Ok(types::CabiBulkActionReport::from(report))
-                });
-            }
-            Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
-        }
-    });
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_unsubscribe(
-    engine: *const ForgeCueEngine,
-    account_id: *const c_char,
-    notification_id: *const c_char,
-    cancel: *const ForgeCueCancelToken,
-    cb: ForgeCueAsyncCallback,
-    user_data: *mut c_void,
-) {
-    guard_void(|| {
-        let parsed = (|| -> Result<(&ForgeCueEngine, String, String), CabiError> {
-            // SAFETY: Valid pointers per header contract.
-            let e = unsafe { engine_ref(engine) }?;
-            // SAFETY: Valid C strings or NULL.
-            let aid = unsafe { read_required_str(account_id, "account_id") }?.to_string();
-            // SAFETY: Valid C strings or NULL.
-            let nid = unsafe { read_required_str(notification_id, "notification_id") }?.to_string();
-            Ok((e, aid, nid))
-        })();
-        match parsed {
-            Ok((e, aid, nid)) => {
-                // SAFETY: Valid cancel token or NULL.
-                let tok = unsafe { clone_cancel_token(cancel) };
-                e.spawn_json(cb, user_data, move |inner| async move {
                     inner
-                        .engine
-                        .notifications()
-                        .unsubscribe(&AccountId::from_raw(aid), &nid, tok.as_ref())
+                        .mark_all(done_flag, tok.as_ref())
                         .await
                         .map_err(CabiError::from)
                 });
@@ -1252,6 +1081,13 @@ pub unsafe extern "C" fn forgecue_engine_unsubscribe(
         }
     });
 }
+
+cabi_async_two_str!(
+    forgecue_engine_unsubscribe,
+    account_id,
+    notification_id,
+    |inner, aid, nid, tok| inner.unsubscribe(&aid, &nid, tok.as_ref())
+);
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn forgecue_engine_resolve_notification_url(
@@ -1282,6 +1118,7 @@ pub unsafe extern "C" fn forgecue_engine_resolve_notification_url(
                     inner
                         .resolve_notification_url(&aid, &nid, share, tok.as_ref())
                         .await
+                        .map_err(CabiError::from)
                 });
             }
             Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
@@ -1289,104 +1126,37 @@ pub unsafe extern "C" fn forgecue_engine_resolve_notification_url(
     });
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_open_notification(
-    engine: *const ForgeCueEngine,
-    account_id: *const c_char,
-    notification_id: *const c_char,
-    cancel: *const ForgeCueCancelToken,
-    cb: ForgeCueAsyncCallback,
-    user_data: *mut c_void,
-) {
-    guard_void(|| {
-        let parsed = (|| -> Result<(&ForgeCueEngine, String, String), CabiError> {
-            // SAFETY: Valid pointers per header contract.
-            let e = unsafe { engine_ref(engine) }?;
-            // SAFETY: Valid C string or NULL.
-            let aid = unsafe { read_required_str(account_id, "account_id") }?.to_string();
-            // SAFETY: Valid C string or NULL.
-            let nid = unsafe { read_required_str(notification_id, "notification_id") }?.to_string();
-            Ok((e, aid, nid))
-        })();
-        match parsed {
-            Ok((e, aid, nid)) => {
-                // SAFETY: Valid cancel token or NULL.
-                let tok = unsafe { clone_cancel_token(cancel) };
-                e.spawn_json(cb, user_data, move |inner| async move {
-                    let url = inner
-                        .engine
-                        .notifications()
-                        .open(&AccountId::from_raw(aid), &nid, tok.as_ref())
-                        .await?;
-                    Ok(url.to_string())
-                });
-            }
-            Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
-        }
-    });
-}
+cabi_async_two_str!(
+    forgecue_engine_open_notification,
+    account_id,
+    notification_id,
+    |inner, aid, nid, tok| inner.open_notification(&aid, &nid, tok.as_ref())
+);
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_set_local_account_filters(
-    engine: *const ForgeCueEngine,
-    account_ids_json: *const c_char,
-    cb: ForgeCueAsyncCallback,
-    user_data: *mut c_void,
-) {
-    guard_void(|| {
-        let parsed = (|| -> Result<(&ForgeCueEngine, Vec<String>), CabiError> {
-            // SAFETY: Valid pointers per header contract.
-            let e = unsafe { engine_ref(engine) }?;
-            // SAFETY: Valid C string or NULL.
-            let raw = unsafe { read_required_str(account_ids_json, "account_ids_json") }?;
-            let ids: Vec<String> = serde_json::from_str(raw).map_err(|err| {
-                CabiError::invalid_input(format!("invalid account IDs JSON: {err}"))
-            })?;
-            Ok((e, ids))
-        })();
-        match parsed {
-            Ok((e, ids)) => e.spawn_json(cb, user_data, move |inner| async move {
-                let mapped = ids.into_iter().map(AccountId::from_raw).collect();
-                inner
-                    .engine
-                    .config()
-                    .set_local_account_filters(mapped)
-                    .await
-                    .map_err(CabiError::from)
-            }),
-            Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
-        }
-    });
-}
+cabi_async_json_req!(
+    forgecue_engine_set_local_account_filters,
+    account_ids_json: Vec<String>,
+    |inner, ids| inner.set_local_account_filters(ids)
+);
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn forgecue_engine_full_reset(
-    engine: *const ForgeCueEngine,
-    cb: ForgeCueAsyncCallback,
-    user_data: *mut c_void,
-) {
-    guard_void(|| {
-        // SAFETY: Valid engine pointer or NULL.
-        match unsafe { engine_ref(engine) } {
-            Ok(e) => e.spawn_json(cb, user_data, |inner| async move {
-                inner
-                    .engine
-                    .config()
-                    .full_reset()
-                    .await
-                    .map_err(CabiError::from)
-            }),
-            Err(err) => deliver_async_result::<()>(cb, user_data as usize, Err(err)),
-        }
-    });
-}
+cabi_async_str!(
+    forgecue_engine_update_config_json_async,
+    config_json,
+    |inner, raw| inner.update_config_json(&raw)
+);
 
-// Keep `Arc` imported even if future refactors drop direct use at root.
-#[allow(dead_code)]
-fn _assert_send_sync() {
-    fn assert_send<T: Send>() {}
-    assert_send::<Arc<engine::EngineInner>>();
-}
+cabi_async_str!(
+    forgecue_engine_patch_config_json_async,
+    patch_json,
+    |inner, raw| inner.patch_config_json(&raw)
+);
+
+cabi_async_unit!(forgecue_engine_full_reset, |inner| inner.full_reset());
+
+const _: fn() = || {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<Arc<BridgeEngineInner>>();
+};
 
 #[cfg(test)]
 mod tests {
@@ -1394,6 +1164,8 @@ mod tests {
     use std::ptr;
     use std::sync::{Arc, Condvar, Mutex};
     use std::time::Duration;
+
+    use forgecue_bridge::BridgeDeviceFlowSession;
 
     use super::*;
 
@@ -1548,7 +1320,7 @@ mod tests {
         let ver = unsafe { CStr::from_ptr(forgecue_cabi_contract_version()) }
             .to_str()
             .expect("utf8");
-        assert_eq!(ver, "0.6.0");
+        assert_eq!(ver, "0.7.0");
 
         let cfg = CString::new(
             r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"enableBackgroundScheduler":false}"#,
@@ -1589,11 +1361,10 @@ mod tests {
                 .iter()
                 .any(|p| p["id"] == "sentry" && p["supportsRemoteResolve"] == true)
         );
-        assert!(
-            providers
-                .iter()
-                .any(|p| p["id"] == "gotify" && p["doneSemantics"] == "delete_remote")
-        );
+        assert!(providers.iter().any(|p| p["id"] == "gotify"
+            && p["doneSemantics"] == "delete_remote"
+            && p["isDestructiveDone"] == true
+            && p["isSafeForAutoDone"] == false));
 
         // Strict query validation
         let bad_q = CString::new(r#"{"forges":["nonexistent_forge"]}"#).expect("cstr");
@@ -1696,31 +1467,19 @@ mod tests {
     #[test]
     fn cabi_github_api_base_override_is_strictly_ephemeral_loopback_only() {
         let rejected_cases = [
-            // Non-ephemeral storage must fail closed.
             r#"{"inMemoryStorage":false,"inMemoryCredentials":true,"githubApiBaseOverride":"http://127.0.0.1:18080/"}"#,
-            // Non-ephemeral credentials must fail closed.
             r#"{"inMemoryStorage":true,"inMemoryCredentials":false,"githubApiBaseOverride":"http://127.0.0.1:18080/"}"#,
-            // Persistent storageDir must fail closed.
             r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"storageDir":"/tmp/fc-test","githubApiBaseOverride":"http://127.0.0.1:18080/"}"#,
-            // Persistent configPath must fail closed.
             r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"configPath":"/tmp/fc-cfg.json","githubApiBaseOverride":"http://127.0.0.1:18080/"}"#,
-            // Remote host must fail closed.
             r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"https://api.example.com:8443/"}"#,
-            // Private LAN IP must fail closed.
             r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://192.168.1.5:8080/"}"#,
-            // DNS hostname must fail closed (strict numeric loopback only).
             r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://localhost:18080/"}"#,
-            // Credentials embedded in URL must fail closed.
             r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://user:pass@127.0.0.1:18080/"}"#,
-            // Query parameters must fail closed.
             r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://127.0.0.1:18080/?foo=bar"}"#,
-            // Fragments must fail closed.
             r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://127.0.0.1:18080/#frag"}"#,
-            // Missing explicit port (or implicit port 80) must fail closed.
             r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://127.0.0.1/"}"#,
             r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://127.0.0.1:80/"}"#,
             r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://[::1]/"}"#,
-            // Port 0 must fail closed.
             r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://127.0.0.1:0/"}"#,
             r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"githubApiBaseOverride":"http://[::1]:0/"}"#,
         ];
@@ -1744,7 +1503,6 @@ mod tests {
             );
         }
 
-        // Valid ephemeral IPv4 & IPv6 loopback overrides succeed and stay strictly in-memory.
         for valid_raw in [
             r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"enableBackgroundScheduler":false,"githubApiBaseOverride":"http://127.0.0.1:18080/"}"#,
             r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"enableBackgroundScheduler":false,"githubApiBaseOverride":"http://[::1]:18080/"}"#,
@@ -1779,9 +1537,8 @@ mod tests {
             r#"{"inMemoryStorage":true,"inMemoryCredentials":true,"enableBackgroundScheduler":false}"#,
         )
         .expect("cstr");
-        // Sentinel non-null pointer simulates uninitialized C stack memory.
         let mut err_ptr: *mut c_char = ptr::dangling_mut();
-        // SAFETY: Valid C string and writable out pointer (never dereferenced before overwrite).
+        // SAFETY: Valid C string and writable out pointer.
         let engine = unsafe { forgecue_engine_new(cfg.as_ptr(), &raw mut err_ptr) };
         assert!(!engine.is_null());
         assert!(
@@ -1813,7 +1570,6 @@ mod tests {
             forgecue_engine_free(engine);
         }
 
-        // Verify panic population via guard_out_error_ptr writes internal_panic JSON.
         let mut panic_err: *mut c_char = ptr::dangling_mut();
         // SAFETY: Writable out pointer.
         let res = unsafe { error::guard_out_error_ptr::<u8, _>(&raw mut panic_err, trigger_panic) };
@@ -1835,9 +1591,8 @@ mod tests {
         use std::io::{Read, Write};
         use std::net::TcpListener;
 
-        // 1. CabiEngineConfig::default() matches "{}" and EngineConfig::default().
-        let default_cfg = CabiEngineConfig::default();
-        let empty_obj_cfg: CabiEngineConfig = serde_json::from_str("{}").expect("empty obj");
+        let default_cfg = BridgeEngineConfig::default();
+        let empty_obj_cfg: BridgeEngineConfig = serde_json::from_str("{}").expect("empty obj");
         assert!(default_cfg.enable_background_scheduler);
         assert_eq!(
             default_cfg.enable_background_scheduler,
@@ -1848,16 +1603,14 @@ mod tests {
             forgecue::EngineConfig::default().enable_background_scheduler
         );
 
-        // 2. CabiQueryParams::default() matches "{}" with apply_account_filter = true.
-        let default_q = CabiQueryParams::default();
-        let empty_obj_q: CabiQueryParams = serde_json::from_str("{}").expect("empty obj");
+        let default_q = BridgeQueryParams::default();
+        let empty_obj_q: BridgeQueryParams = serde_json::from_str("{}").expect("empty obj");
         assert!(default_q.apply_account_filter);
         assert_eq!(
             default_q.apply_account_filter,
             empty_obj_q.apply_account_filter
         );
 
-        // 3. End-to-end verification: NULL params_json applies local account filters!
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let addr = listener.local_addr().expect("addr");
         listener.set_nonblocking(true).expect("nonblocking");
@@ -1982,7 +1735,6 @@ mod tests {
         }
         assert!(ref_latch.wait().0);
 
-        // Pin local account filters to feed2 (which has 0 entries), excluding feed1's entry.
         let filter_ids =
             CString::new(serde_json::to_string(&[acct2_id]).expect("json")).expect("cstr");
         let filt_latch = CallbackLatch::new();
@@ -1998,7 +1750,6 @@ mod tests {
         let (filt_ok, _, filt_err) = filt_latch.wait();
         assert!(filt_ok, "set_local_account_filters failed: {filt_err:?}");
 
-        // NULL params_json must enforce apply_account_filter = true (returns 0 items).
         // SAFETY: Valid engine pointer and NULL params_json.
         let (ok, null_data, _) =
             take_json_result(unsafe { forgecue_engine_query_notifications(engine, ptr::null()) });
@@ -2010,7 +1761,6 @@ mod tests {
             "NULL params_json must respect apply_account_filter = true"
         );
 
-        // Explicit applyAccountFilter=false returns the item.
         let bypass_q = CString::new(r#"{"applyAccountFilter":false}"#).expect("cstr");
         // SAFETY: Valid engine and query JSON.
         let (ok, bypass_data, _) = take_json_result(unsafe {
@@ -2049,10 +1799,7 @@ mod tests {
         }
         assert!(start_latch.wait().0);
 
-        // Construct an already-expired session (so polling never hits external network once
-        // the mutex unlocks) and hold its interior async mutex so `poll_github_device_flow`
-        // deterministically suspends across `.await` while the C handle is freed.
-        let session_obj = ForgeCueDeviceFlowSession::from_core(forgecue::DeviceFlowSession::new(
+        let bridge_session = BridgeDeviceFlowSession::from_core(forgecue::DeviceFlowSession::new(
             "github.com",
             "Ov23liTestClientId1",
             forgecue::SecretToken::from("dev_secret_123".to_string()),
@@ -2061,14 +1808,14 @@ mod tests {
             5,
             forgecue::Utc::now() - forgecue::chrono::Duration::seconds(60),
         ));
-        let session_inner = Arc::clone(&session_obj.inner);
-        let held_guard = session_inner
-            .session
-            .try_lock()
+        let session_handle = bridge_session.clone();
+        let held_guard = session_handle
+            .try_lock_session()
             .expect("uncontended session mutex");
-        let session = Box::into_raw(Box::new(session_obj));
+        let session = Box::into_raw(Box::new(ForgeCueDeviceFlowSession::from_bridge(
+            bridge_session,
+        )));
 
-        // Start poll and IMMEDIATELY free `session` while the async task is parked on `.await`!
         let poll_latch = CallbackLatch::new();
         // SAFETY: Valid engine, live session, and latch.
         unsafe {
@@ -2083,7 +1830,6 @@ mod tests {
             forgecue_device_flow_session_free(session);
         }
 
-        // Let the spawned task park on `session.session.lock().await` after the C handle is freed.
         std::thread::sleep(Duration::from_millis(30));
         drop(held_guard);
 
@@ -2148,7 +1894,6 @@ mod tests {
                     *lock.lock().expect("lock") = true;
                     cv.notify_all();
                 }
-                // Hold the socket open without writing a response until the test finishes.
                 let (lock, cv) = &*release_srv;
                 let mut done = lock.lock().expect("lock");
                 while !*done {
@@ -2203,7 +1948,6 @@ mod tests {
             );
         }
 
-        // Wait until the HTTP request has reached our loopback server (genuinely in-flight).
         {
             let (lock, cv) = &*accepted;
             let mut g = lock.lock().expect("lock");
@@ -2214,11 +1958,9 @@ mod tests {
             }
         }
 
-        // Free the engine while the async call is still in-flight!
         // SAFETY: Releases engine handle and shuts down its private runtime.
         unsafe { forgecue_engine_free(engine) };
 
-        // Release server thread.
         {
             let (lock, cv) = &*release;
             *lock.lock().expect("lock") = true;
@@ -2281,7 +2023,6 @@ mod tests {
                 dropped: std::sync::atomic::AtomicUsize::new(0),
             });
             let mut sub_err: *mut c_char = ptr::null_mut();
-            // Subscribe and IMMEDIATELY call shutdown with zero delay.
             let stop_latch = CallbackLatch::new();
             // SAFETY: Valid engine, callbacks, and owned Arcs.
             let sub = unsafe {
