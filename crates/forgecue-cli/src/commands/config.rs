@@ -46,7 +46,7 @@ pub(super) async fn handle(
                 .ok_or_else(|| {
                     ForgeCueError::validation("could not locate Gitify config.json; pass a path")
                 })?;
-            let (cfg, warnings) = engine.config().import_gitify(&src)?;
+            let (cfg, warnings) = engine.config().import_gitify(&src).await?;
             if as_json {
                 print_json(&serde_json::json!({
                     "imported": true,
@@ -90,7 +90,7 @@ pub(super) async fn handle(
             Ok(ExitCode::SUCCESS)
         }
         ConfigCmd::ResetSettings => {
-            let cfg = engine.config().reset_settings()?;
+            let cfg = engine.config().reset_settings().await?;
             if as_json {
                 print_json(&cfg)?;
             } else {
@@ -99,7 +99,7 @@ pub(super) async fn handle(
             Ok(ExitCode::SUCCESS)
         }
         ConfigCmd::ResetFile => {
-            let cfg = engine.config().reset_file()?;
+            let cfg = engine.config().reset_file().await?;
             if as_json {
                 print_json(&cfg)?;
             } else {

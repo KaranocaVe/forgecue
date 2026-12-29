@@ -534,7 +534,7 @@ pub unsafe extern "C" fn forgecue_engine_update_config(
             let e = unsafe { engine_ref(engine) }?;
             // SAFETY: Valid C string or NULL.
             let raw = unsafe { read_required_str(config_json, "config_json") }?;
-            e.inner.update_config(raw)
+            e.block_on(e.inner.update_config(raw))?
         })();
         ForgeCueJsonResult::from_result(res)
     })
@@ -546,7 +546,7 @@ pub unsafe extern "C" fn forgecue_engine_reload_config(
 ) -> ForgeCueJsonResult {
     guard_json(|| {
         // SAFETY: Valid engine pointer or NULL.
-        let res = unsafe { engine_ref(engine) }.map(|e| e.inner.reload_config());
+        let res = unsafe { engine_ref(engine) }.and_then(|e| e.block_on(e.inner.reload_config()));
         ForgeCueJsonResult::from_result(res)
     })
 }
@@ -620,7 +620,7 @@ pub unsafe extern "C" fn forgecue_engine_import_gitify_config(
             let e = unsafe { engine_ref(engine) }?;
             // SAFETY: Valid C string or NULL.
             let p = unsafe { read_required_str(path, "path") }?;
-            e.inner.import_gitify_config(p)
+            e.block_on(e.inner.import_gitify_config(p))?
         })();
         ForgeCueJsonResult::from_result(res)
     })
@@ -634,10 +634,7 @@ pub unsafe extern "C" fn forgecue_engine_reset_settings(
         let res = (|| {
             // SAFETY: Valid engine pointer or NULL.
             let e = unsafe { engine_ref(engine) }?;
-            e.inner
-                .engine
-                .config()
-                .reset_settings()
+            e.block_on(e.inner.engine.config().reset_settings())?
                 .map_err(CabiError::from)
         })();
         ForgeCueJsonResult::from_result(res)
@@ -652,10 +649,7 @@ pub unsafe extern "C" fn forgecue_engine_reset_config_file(
         let res = (|| {
             // SAFETY: Valid engine pointer or NULL.
             let e = unsafe { engine_ref(engine) }?;
-            e.inner
-                .engine
-                .config()
-                .reset_file()
+            e.block_on(e.inner.engine.config().reset_file())?
                 .map_err(CabiError::from)
         })();
         ForgeCueJsonResult::from_result(res)

@@ -6,7 +6,7 @@ use std::str::FromStr;
 use forgecue::{
     AccountDeliveryPolicy, AccountId, CancellationToken, CredentialRequirement,
     DeviceFlowPollResult, Engine, ForgeCueError, ForgeKind, GitHubCliIdentity, GitHubScopePreset,
-    Urgency, redact_hostname_for_display,
+    Urgency,
 };
 
 use crate::cli::AccountsCmd;
@@ -45,10 +45,7 @@ pub(super) async fn handle(
             if as_json {
                 let sanitized: Vec<_> = accounts
                     .into_iter()
-                    .map(|mut a| {
-                        a.hostname = redact_hostname_for_display(&a.hostname);
-                        a
-                    })
+                    .map(|a| a.redacted_for_display())
                     .collect();
                 print_json(&sanitized)?;
             } else if accounts.is_empty() {
@@ -60,7 +57,7 @@ pub(super) async fn handle(
                         "{primary} {} | {} ({}) | {} | {}",
                         acct.id,
                         acct.forge.display_name(),
-                        redact_hostname_for_display(&acct.hostname),
+                        acct.display_hostname(),
                         acct.display_handle(),
                         acct.method.compact_label()
                     );
@@ -129,12 +126,11 @@ pub(super) async fn handle(
             };
             let mut refreshed = Vec::new();
             for id in ids {
-                let mut acct = engine
+                let acct = engine
                     .accounts()
                     .refresh_metadata(&id, Some(cancel))
                     .await?;
-                acct.hostname = redact_hostname_for_display(&acct.hostname);
-                refreshed.push(acct);
+                refreshed.push(acct.redacted_for_display());
             }
             if as_json {
                 print_json(&refreshed)?;
@@ -290,9 +286,7 @@ async fn handle_add(
     };
 
     if args.as_json {
-        let mut sanitized = acct;
-        sanitized.hostname = redact_hostname_for_display(&sanitized.hostname);
-        print_json(&sanitized)?;
+        print_json(&acct.redacted_for_display())?;
     } else {
         println!(
             "Enrolled {} account {} ({}) [id: {}]",
@@ -451,8 +445,7 @@ async fn handle_login_github(
             .await?
         {
             DeviceFlowPollResult::Authorized(acct) => {
-                let mut sanitized = *acct;
-                sanitized.hostname = redact_hostname_for_display(&sanitized.hostname);
+                let sanitized = acct.redacted_for_display();
                 if args.as_json {
                     print_json(&sanitized)?;
                 } else {

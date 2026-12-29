@@ -296,7 +296,7 @@ async fn handle_refresh(
     let mut snap = engine.snapshot();
     if as_json {
         for acct in &mut snap.accounts {
-            acct.hostname = redact_hostname_for_display(&acct.hostname);
+            *acct = acct.redacted_for_display();
         }
         for bucket in &mut snap.account_notifications {
             bucket.hostname = redact_hostname_for_display(&bucket.hostname);

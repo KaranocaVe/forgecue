@@ -75,13 +75,30 @@ fn generate_workload(count: usize, account_count: usize) -> Vec<Notification> {
                 subject_types[i % subject_types.len()],
                 Some(
                     Url::parse(&format!(
-                        "https://example.com/{org}/{repo}/items/{}",
+                        "https://api.example.com/{org}/{repo}/items/{}",
                         i % 500
                     ))
-                    .expect("static item url"),
+                    .expect("static api url"),
                 ),
                 None,
             );
+            // Populate realistic external HTML URLs with tracking params and intentional
+            // cross-source canonical duplicates (~25% overlap) so `deduplicate_canonical_url`
+            // benchmarks URL normalization, tracking-param stripping, and richness ranking.
+            let canonical_item_id = if i % 4 == 0 { i / 4 } else { i };
+            let html_url_str = match i % 4 {
+                0 => format!(
+                    "https://EXAMPLE.COM/{org}/{repo}/items/{canonical_item_id}/?utm_source=rss&utm_medium=feed#top"
+                ),
+                1 => format!(
+                    "https://example.com/{org}/{repo}/items/{canonical_item_id}?utm_campaign=digest"
+                ),
+                2 => format!(
+                    "https://example.com/{org}/{repo}/items/{canonical_item_id}/?ref=notifications"
+                ),
+                _ => format!("https://example.com/{org}/{repo}/items/{canonical_item_id}"),
+            };
+            subject.html_url = Some(Url::parse(&html_url_str).expect("static html url"));
             subject.number = Some(i as u64 + 1);
             subject.state = Some(states[i % states.len()]);
             subject.urgency = Some(urgencies[i % urgencies.len()]);
@@ -380,7 +397,8 @@ fn bench_state_reconciliation(c: &mut Criterion) {
                         .with_synced_at(Some(Utc::now()))
                     },
                     |bucket| {
-                        let out = store.commit_account_sync(acct.credential_generation, 0, bucket);
+                        let out =
+                            store.commit_account_sync(acct.credential_generation, 0, 0, bucket);
                         assert!(out.is_some());
                         std::hint::black_box(out)
                     },

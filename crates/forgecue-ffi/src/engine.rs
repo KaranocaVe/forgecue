@@ -629,17 +629,17 @@ impl FfiEngine {
         encode_json(&self.engine.config().get(), true, "config")
     }
 
-    pub fn update_config_json(&self, json_str: &str) -> Result<String, FfiError> {
+    pub async fn update_config_json(&self, json_str: &str) -> Result<String, FfiError> {
         let parsed: ForgeCueConfig =
             serde_json::from_str(json_str).map_err(|e| FfiError::InvalidInput {
                 message: format!("invalid configuration JSON: {e}"),
             })?;
-        let saved = self.engine.config().update(&parsed)?;
+        let saved = self.engine.config().update(&parsed).await?;
         encode_json(&saved, true, "config")
     }
 
-    pub fn reload_config_json(&self) -> Result<String, FfiError> {
-        let (cfg, _) = self.engine.config().reload();
+    pub async fn reload_config_json(&self) -> Result<String, FfiError> {
+        let (cfg, _) = self.engine.config().reload().await;
         encode_json(&cfg, true, "config")
     }
 
@@ -678,18 +678,22 @@ impl FfiEngine {
             .map_err(|msg| FfiError::InvalidInput { message: msg })
     }
 
-    pub fn import_gitify_config(&self, path: String) -> Result<Vec<String>, FfiError> {
-        let (_, warnings) = self.engine.config().import_gitify(&PathBuf::from(path))?;
+    pub async fn import_gitify_config(&self, path: String) -> Result<Vec<String>, FfiError> {
+        let (_, warnings) = self
+            .engine
+            .config()
+            .import_gitify(&PathBuf::from(path))
+            .await?;
         Ok(warnings)
     }
 
-    pub fn reset_settings(&self) -> Result<String, FfiError> {
-        let cfg = self.engine.config().reset_settings()?;
+    pub async fn reset_settings(&self) -> Result<String, FfiError> {
+        let cfg = self.engine.config().reset_settings().await?;
         encode_json(&cfg, true, "config")
     }
 
-    pub fn reset_config_file(&self) -> Result<String, FfiError> {
-        let cfg = self.engine.config().reset_file()?;
+    pub async fn reset_config_file(&self) -> Result<String, FfiError> {
+        let cfg = self.engine.config().reset_file().await?;
         encode_json(&cfg, true, "config")
     }
 

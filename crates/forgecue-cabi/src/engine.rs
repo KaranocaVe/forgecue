@@ -224,6 +224,13 @@ impl ForgeCueEngine {
         })
     }
 
+    pub(crate) fn block_on<F: Future>(&self, fut: F) -> Result<F::Output, CabiError> {
+        let Some(rt) = &self.runtime else {
+            return Err(CabiError::not_running());
+        };
+        Ok(rt.block_on(fut))
+    }
+
     pub(crate) fn spawn_json<F, Fut, T>(
         &self,
         cb: ForgeCueAsyncCallback,
@@ -542,17 +549,18 @@ impl EngineInner {
         self.engine.config().get()
     }
 
-    pub(crate) fn update_config(&self, raw_json: &str) -> Result<ForgeCueConfig, CabiError> {
+    pub(crate) async fn update_config(&self, raw_json: &str) -> Result<ForgeCueConfig, CabiError> {
         let parsed: ForgeCueConfig = serde_json::from_str(raw_json)
             .map_err(|e| CabiError::invalid_input(format!("invalid configuration JSON: {e}")))?;
         self.engine
             .config()
             .update(&parsed)
+            .await
             .map_err(CabiError::from)
     }
 
-    pub(crate) fn reload_config(&self) -> ForgeCueConfig {
-        let (cfg, _) = self.engine.config().reload();
+    pub(crate) async fn reload_config(&self) -> ForgeCueConfig {
+        let (cfg, _) = self.engine.config().reload().await;
         cfg
     }
 
@@ -566,8 +574,12 @@ impl EngineInner {
             .map_err(CabiError::invalid_input)
     }
 
-    pub(crate) fn import_gitify_config(&self, path: &str) -> Result<Vec<String>, CabiError> {
-        let (_, warnings) = self.engine.config().import_gitify(&PathBuf::from(path))?;
+    pub(crate) async fn import_gitify_config(&self, path: &str) -> Result<Vec<String>, CabiError> {
+        let (_, warnings) = self
+            .engine
+            .config()
+            .import_gitify(&PathBuf::from(path))
+            .await?;
         Ok(warnings)
     }
 
