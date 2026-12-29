@@ -12,7 +12,7 @@ workspace = true
 
 [features]
 default = ["os-keyring", "browser-open"]
-os-keyring = ["dep:keyring"]
+os-keyring = ["dep:keyring", "dep:secret-service"]
 browser-open = ["dep:open"]
 
 [dependencies]
@@ -35,4 +35,4 @@ keyring = { workspace = true, features = ["apple-native"], optional = true }
 keyring = { workspace = true, features = ["windows-native"], optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-keyring = { workspace = true, features = ["async-secret-service", "crypto-rust", "tokio"], optional = true }
+secret-service = { workspace = true, features = ["rt-tokio", "crypto-rust"], optional = true }

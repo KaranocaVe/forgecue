@@ -8,7 +8,7 @@ use std::sync::RwLock;
 
 use async_trait::async_trait;
 use forgecue_models::{CoreError, ErrorKind};
-#[cfg(feature = "os-keyring")]
+#[cfg(all(feature = "os-keyring", not(target_os = "linux")))]
 use secrecy::ExposeSecret;
 use secrecy::SecretString;
 
@@ -131,10 +131,10 @@ impl CredentialStore for UnavailableCredentialStore {
     }
 }
 
-/// Native OS credential vault backed by `keyring`:
-/// - macOS: Keychain Services (`security-framework`)
-/// - Windows: Windows Credential Manager
-/// - Linux: Secret Service (D-Bus)
+/// Native OS credential vault:
+/// - macOS: Keychain Services (`keyring` `apple-native` / `security-framework`)
+/// - Windows: Windows Credential Manager (`keyring` `windows-native`)
+/// - Linux: freedesktop.org Secret Service (`secret-service` 6.x over `zbus` 6.x + pure-Rust crypto)
 ///
 /// Fails closed with `ErrorKind::CredentialStoreUnavailable` if the OS keyring
 /// is inaccessible (e.g., headless servers without D-Bus/Secret Service).
@@ -171,7 +171,7 @@ impl Default for OsCredentialStore {
     }
 }
 
-#[cfg(feature = "os-keyring")]
+#[cfg(all(feature = "os-keyring", not(target_os = "linux")))]
 fn map_keyring_error(err: &keyring::Error) -> CoreError {
     match err {
         keyring::Error::NoStorageAccess(detail) | keyring::Error::PlatformFailure(detail) => {
@@ -193,49 +193,193 @@ fn map_keyring_error(err: &keyring::Error) -> CoreError {
     }
 }
 
+#[cfg(all(feature = "os-keyring", target_os = "linux"))]
+mod linux_secret_service {
+    use std::collections::HashMap;
+
+    use forgecue_models::{CoreError, ErrorKind};
+    use secrecy::{ExposeSecret, SecretString};
+    use secret_service::{EncryptionType, Error as SsError, SecretService};
+
+    /// Attribute schema identical to `keyring` 3.x so existing Linux credentials migrate seamlessly.
+    const DEFAULT_COLLECTION_ALIAS: &str = "default";
+    const LEGACY_APP_ATTRIBUTE: &str = "rust-keyring";
+
+    fn map_ss_error(err: &SsError) -> CoreError {
+        CoreError::new(
+            ErrorKind::CredentialStoreUnavailable,
+            format!(
+                "OS credential store is unavailable ({err}); configure an explicit CredentialStore for headless environments"
+            ),
+        )
+    }
+
+    pub(super) fn item_attributes<'a>(service: &'a str, key: &'a str) -> HashMap<&'a str, &'a str> {
+        HashMap::from([
+            ("service", service),
+            ("username", key),
+            ("target", DEFAULT_COLLECTION_ALIAS),
+            ("application", LEGACY_APP_ATTRIBUTE),
+        ])
+    }
+
+    async fn connect() -> Result<SecretService<'static>, CoreError> {
+        SecretService::connect(EncryptionType::Dh)
+            .await
+            .map_err(|e| map_ss_error(&e))
+    }
+
+    pub(super) async fn set_secret(
+        service: &str,
+        key: &str,
+        secret: SecretString,
+    ) -> Result<(), CoreError> {
+        let ss = connect().await?;
+        let collection = match ss.get_default_collection().await {
+            Ok(col) => col,
+            Err(SsError::NoResult) => ss
+                .create_collection(DEFAULT_COLLECTION_ALIAS, DEFAULT_COLLECTION_ALIAS)
+                .await
+                .map_err(|e| map_ss_error(&e))?,
+            Err(err) => return Err(map_ss_error(&err)),
+        };
+        collection
+            .ensure_unlocked()
+            .await
+            .map_err(|e| map_ss_error(&e))?;
+
+        let attrs = item_attributes(service, key);
+        let label = format!("{key}@{service} (ForgeCue)");
+        collection
+            .create_item(
+                &label,
+                attrs,
+                secret.expose_secret().as_bytes(),
+                true,
+                "text/plain",
+            )
+            .await
+            .map_err(|e| map_ss_error(&e))?;
+        Ok(())
+    }
+
+    pub(super) async fn get_secret(
+        service: &str,
+        key: &str,
+    ) -> Result<Option<SecretString>, CoreError> {
+        let ss = connect().await?;
+        let results = ss
+            .search_items(item_attributes(service, key))
+            .await
+            .map_err(|e| map_ss_error(&e))?;
+
+        let item = if let Some(item) = results.unlocked.into_iter().next() {
+            item
+        } else if let Some(item) = results.locked.into_iter().next() {
+            item.ensure_unlocked().await.map_err(|e| map_ss_error(&e))?;
+            item
+        } else {
+            return Ok(None);
+        };
+
+        let bytes = item.get_secret().await.map_err(|e| map_ss_error(&e))?;
+        let text = String::from_utf8(bytes).map_err(|_| {
+            CoreError::new(
+                ErrorKind::BadCredentials,
+                "stored credential could not be decoded",
+            )
+        })?;
+        Ok(Some(SecretString::from(text)))
+    }
+
+    pub(super) async fn delete_secret(service: &str, key: &str) -> Result<(), CoreError> {
+        let ss = connect().await?;
+        let results = ss
+            .search_items(item_attributes(service, key))
+            .await
+            .map_err(|e| map_ss_error(&e))?;
+
+        for item in results.unlocked.into_iter().chain(results.locked) {
+            item.ensure_unlocked().await.map_err(|e| map_ss_error(&e))?;
+            item.delete().await.map_err(|e| map_ss_error(&e))?;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(feature = "os-keyring")]
 #[async_trait]
 impl CredentialStore for OsCredentialStore {
     async fn set_secret(&self, key: &str, secret: SecretString) -> Result<(), CoreError> {
-        let service = self.service.clone();
-        let key = key.to_string();
-        tokio::task::spawn_blocking(move || {
-            let entry = keyring::Entry::new(&service, &key).map_err(|e| map_keyring_error(&e))?;
-            entry
-                .set_password(secret.expose_secret())
-                .map_err(|e| map_keyring_error(&e))
-        })
-        .await
-        .map_err(|e| CoreError::new(ErrorKind::Unknown, format!("credential task failed: {e}")))?
+        #[cfg(target_os = "linux")]
+        {
+            linux_secret_service::set_secret(&self.service, key, secret).await
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let service = self.service.clone();
+            let key = key.to_string();
+            tokio::task::spawn_blocking(move || {
+                let entry =
+                    keyring::Entry::new(&service, &key).map_err(|e| map_keyring_error(&e))?;
+                entry
+                    .set_password(secret.expose_secret())
+                    .map_err(|e| map_keyring_error(&e))
+            })
+            .await
+            .map_err(|e| {
+                CoreError::new(ErrorKind::Unknown, format!("credential task failed: {e}"))
+            })?
+        }
     }
 
     async fn get_secret(&self, key: &str) -> Result<Option<SecretString>, CoreError> {
-        let service = self.service.clone();
-        let key = key.to_string();
-        tokio::task::spawn_blocking(move || {
-            let entry = keyring::Entry::new(&service, &key).map_err(|e| map_keyring_error(&e))?;
-            match entry.get_password() {
-                Ok(val) => Ok(Some(SecretString::from(val))),
-                Err(keyring::Error::NoEntry) => Ok(None),
-                Err(e) => Err(map_keyring_error(&e)),
-            }
-        })
-        .await
-        .map_err(|e| CoreError::new(ErrorKind::Unknown, format!("credential task failed: {e}")))?
+        #[cfg(target_os = "linux")]
+        {
+            linux_secret_service::get_secret(&self.service, key).await
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let service = self.service.clone();
+            let key = key.to_string();
+            tokio::task::spawn_blocking(move || {
+                let entry =
+                    keyring::Entry::new(&service, &key).map_err(|e| map_keyring_error(&e))?;
+                match entry.get_password() {
+                    Ok(val) => Ok(Some(SecretString::from(val))),
+                    Err(keyring::Error::NoEntry) => Ok(None),
+                    Err(e) => Err(map_keyring_error(&e)),
+                }
+            })
+            .await
+            .map_err(|e| {
+                CoreError::new(ErrorKind::Unknown, format!("credential task failed: {e}"))
+            })?
+        }
     }
 
     async fn delete_secret(&self, key: &str) -> Result<(), CoreError> {
-        let service = self.service.clone();
-        let key = key.to_string();
-        tokio::task::spawn_blocking(move || {
-            let entry = keyring::Entry::new(&service, &key).map_err(|e| map_keyring_error(&e))?;
-            match entry.delete_credential() {
-                Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-                Err(e) => Err(map_keyring_error(&e)),
-            }
-        })
-        .await
-        .map_err(|e| CoreError::new(ErrorKind::Unknown, format!("credential task failed: {e}")))?
+        #[cfg(target_os = "linux")]
+        {
+            linux_secret_service::delete_secret(&self.service, key).await
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let service = self.service.clone();
+            let key = key.to_string();
+            tokio::task::spawn_blocking(move || {
+                let entry =
+                    keyring::Entry::new(&service, &key).map_err(|e| map_keyring_error(&e))?;
+                match entry.delete_credential() {
+                    Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+                    Err(e) => Err(map_keyring_error(&e)),
+                }
+            })
+            .await
+            .map_err(|e| {
+                CoreError::new(ErrorKind::Unknown, format!("credential task failed: {e}"))
+            })?
+        }
     }
 
     fn backend_name(&self) -> &'static str {
@@ -364,5 +508,15 @@ mod tests {
             before_create, after_create,
             "derived OS keyring namespace must stay identical across Run 1 (pre-create) and Run 2 (post-create)"
         );
+    }
+
+    #[cfg(all(feature = "os-keyring", target_os = "linux"))]
+    #[test]
+    fn secret_service_attributes_match_keyring_v3_schema() {
+        let attrs = linux_secret_service::item_attributes("io.forgecue.credentials", "acct-1");
+        assert_eq!(attrs.get("service"), Some(&"io.forgecue.credentials"));
+        assert_eq!(attrs.get("username"), Some(&"acct-1"));
+        assert_eq!(attrs.get("target"), Some(&"default"));
+        assert_eq!(attrs.get("application"), Some(&"rust-keyring"));
     }
 }

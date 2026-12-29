@@ -75,6 +75,7 @@ feed-rs = "3.1"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 directories = "6.0.0"
 keyring = { version = "3.6.3", default-features = false }
+secret-service = { version = "6.0.0", default-features = false }
 open = "5.4.5"
 tempfile = "3"
 
