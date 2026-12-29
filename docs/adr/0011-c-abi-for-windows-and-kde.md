@@ -1,6 +1,6 @@
 # ADR-0011: Panic-Free C99 ABI (`forgecue-cabi`) for Windows (WinUI 3) and Linux KDE (Qt 6 / Kirigami)
 
-- **Status:** Accepted
+- **Status:** Accepted (Updated 2026-12-29; see also [ADR-0013](0013-bridge-unification-and-xtask.md))
 - **Date:** 2026-12-25
 
 ## Context
@@ -19,19 +19,19 @@ We evaluated reusing third-party UniFFI generators (`uniffi-bindgen-cs` and `uni
 
 ## Decision
 
-Introduce a thin, dedicated workspace crate **`crates/forgecue-cabi`** (`cdylib` + `staticlib` + `rlib`) with a hand-maintained, versioned C99 header (`crates/forgecue-cabi/include/forgecue_cabi.h`) to power both the Windows C# (`[LibraryImport]`) and Linux KDE C++20 (`CoreBridge`) frontends. Keep `crates/forgecue-ffi` (UniFFI 0.33) exclusively for macOS Swift bindings, and consume `forgecue` directly in Rust for GNOME.
+Introduce a thin, dedicated workspace crate **`crates/forgecue-cabi`** (`cdylib` + `staticlib` + `rlib`) with a hand-maintained, versioned C99 header (`crates/forgecue-cabi/include/forgecue_cabi.h`, **75 exported symbols**) delegating to the shared **`crates/forgecue-bridge`** crate ([ADR-0013](0013-bridge-unification-and-xtask.md)) to power both the Windows C# (`[LibraryImport]`) and Linux KDE C++20 (`CoreBridge`) frontends. Keep `crates/forgecue-ffi` (UniFFI 0.33, also delegating to `forgecue-bridge`) exclusively for macOS Swift bindings, and consume `forgecue` directly in Rust for GNOME.
 
 ### Contract & Safety Guarantees
 
-1. **Public SDK boundary:** `forgecue-cabi` drives all business operations exclusively through the public `forgecue` SDK crate — zero duplicated business logic. The sole exception is an ephemeral-only (`inMemoryStorage && inMemoryCredentials`), numeric-loopback-only (`http://127.0.0.1:<port>/` or `http://[::1]:<port>/`) `githubApiBaseOverride` startup field wired via `EngineBuilder::with_adapter_factory` to `forgecue_adapters::GitHubAdapter::with_base_url_override` so non-Rust frontends can run full real-engine GitHub GraphQL enrichment tests and visual QA harnesses without mocking core logic.
-2. **Zero panics across FFI:** `#![deny(clippy::panic)]` and `std::panic::catch_unwind` guard every `#[unsafe(no_mangle)] pub extern "C"` entry point. Null pointers return structured JSON errors instead of UB.
-3. **Self-contained async runtime:** Each `ForgeCueEngine` handle owns a bounded 2-thread Tokio runtime, cleanly shut down on `forgecue_engine_free`, avoiding global runtime races on DLL unload.
+1. **Strict public SDK boundary (zero `forgecue-adapters` dependency):** `forgecue-cabi` depends strictly on `forgecue` + `forgecue-bridge` — zero direct dependency on `forgecue-core` or `forgecue-adapters` and zero duplicated business logic. The ephemeral-only (`inMemoryStorage && inMemoryCredentials`), numeric-loopback-only (`http://127.0.0.1:<port>/` or `http://[::1]:<port>/`) `githubApiBaseOverride` startup field now flows cleanly through the public `EngineBuilder::with_github_api_base_override` API (removing the earlier `forgecue-adapters` exception completely), allowing non-Rust frontends to run full real-engine GitHub GraphQL enrichment tests and visual QA harnesses without mocking core logic.
+2. **Zero panics across FFI:** `#![deny(clippy::panic)]` and `std::panic::catch_unwind` guard every `#[unsafe(no_mangle)] pub extern "C"` entry point. Null pointers and invalid UTF-8 return structured JSON errors instead of UB.
+3. **Self-contained async runtime:** Each `ForgeCueEngine` handle owns a bounded 2-thread Tokio runtime stored outside the task-shared `Arc<BridgeEngineInner>`, cleanly shut down on `forgecue_engine_free`, avoiding global runtime races on DLL unload.
 4. **Leak-free ownership:**
    - Synchronous calls return `ForgeCueJsonResult` (`ok`, `data`, `error`), released via `forgecue_json_result_free`.
    - Asynchronous calls invoke a C function pointer `(user_data, ok, data_json, error_json)` with **borrowed** UTF-8 JSON strings valid for the callback duration — callers copy into managed `string`/`QString` and can never leak async buffers.
    - Subscriptions accept `on_event`, `on_progress`, `on_resync`, and a mandatory-safe `on_drop(user_data)` finalizer executed once after all observer tasks drain, eliminating dangling pointers and GC handle leaks on teardown.
 5. **Confidentiality:** OAuth Device Flow `device_code` stays encapsulated inside an opaque `ForgeCueDeviceFlowSession*` handle and never crosses the C ABI.
-6. **JSON DTO schema (`camelCase`, contract `0.6.0`):** Exact semantic parity with `forgecue-ffi` (`0.6.0`), plus `add_account_public` for unauthenticated sources (Atom/RSS/JSON feeds, public ntfy topics).
+6. **JSON DTO schema (`camelCase`, contract `0.7.0`, 75 symbols):** Exact 100% semantic parity with `forgecue-ffi` (`0.7.0`), verified mechanically by `crates/forgecue-cabi/tests/full_surface.rs` (all 75 symbols) and `crates/forgecue-ffi/tests/full_surface_and_parity.rs` (side-by-side FFI ↔ C-ABI parity), including `add_account_public`, RFC 7396 `patch_config_json`, `is_destructive_done`/`is_safe_for_auto_done`, `display_container_name`/`display_actor_label`, `plural_category`, `validate_shortcut`, and `plan_notification_delivery`.
 
 ## Consequences
 

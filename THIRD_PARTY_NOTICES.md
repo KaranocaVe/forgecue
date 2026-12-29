@@ -52,8 +52,8 @@ Self-contained Windows 11 distributions (`ForgeCue-win-{x64,arm64}-Setup.exe` an
 
 - **Velopack (`1.3.39-g8d2844f`)** — Installer and in-app auto-updater runtime (`Velopack` NuGet package, channels `win-x64` and `win-arm64`) — Copyright (c) Velopack Ltd, Caelan Sayler — **MIT License** (see full notice below) — https://github.com/velopack/velopack
 - **.NET 8 Runtime & Base Class Libraries** — Copyright (c) .NET Foundation and Contributors — **MIT License** — https://github.com/dotnet/runtime
-- **Windows App SDK (`Microsoft.WindowsAppSDK` `1.8.x`) & WinUI 3** — Copyright (c) Microsoft Corporation — Open-source bindings/headers under **MIT License**; redistributable Windows App SDK runtime components subject to the Microsoft Software License Terms — https://github.com/microsoft/WindowsAppSDK
-- **Windows Community Toolkit (`CommunityToolkit.WinUI.Controls.SettingsControls`, `CommunityToolkit.WinUI.Controls.Primitives` `8.2.x`)** — Copyright (c) .NET Foundation and Contributors — **MIT License** — https://github.com/CommunityToolkit/Windows
+- **Windows App SDK (`Microsoft.WindowsAppSDK` `2.7.2`) & WinUI 3** — Copyright (c) Microsoft Corporation — Open-source bindings/headers under **MIT License**; redistributable Windows App SDK runtime components subject to the Microsoft Software License Terms — https://github.com/microsoft/WindowsAppSDK
+- **Windows Community Toolkit (`CommunityToolkit.WinUI.Controls.SettingsControls`, `CommunityToolkit.WinUI.Controls.Primitives` `8.3.x`)** — Copyright (c) .NET Foundation and Contributors — **MIT License** — https://github.com/CommunityToolkit/Windows
 - **CsWin32 (`Microsoft.Windows.CsWin32` `0.3.x`)** — Build-time Win32 P/Invoke source generator (no runtime binary redistributed) — Copyright (c) Microsoft Corporation — **MIT License** — https://github.com/microsoft/CsWin32
 
 ### Linux GNOME 48 Native App (`apps/linux-gnome/`)
@@ -139,8 +139,14 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Build & Repository Automation Dependencies (`crates/xtask`, Not Redistributed)
+
+The internal `crates/xtask` workspace binary (`publish = false`, invoked via `just` during CI, governance checks, and release packaging; never shipped inside end-user release binaries) uses permissively licensed Rust crates including:
+
+- **`quick-xml` (`0.42.x`)** — XML parser/validator for `.csproj`, `.resw`, AppStream `.metainfo.xml`, and Sparkle `appcast.xml` — **MIT License** — https://github.com/tafia/quick-xml
+- **`yaml-rust2` (`0.13.x`)** — YAML parser/validator for GitHub workflow/template governance and WinGet manifest verification — **MIT OR Apache-2.0** — https://github.com/Ethiraric/yaml-rust2
+
 ## Dependency Lockfiles & Audits
 
-- Workspace Rust crate dependencies are tracked in `Cargo.lock` and audited via `deny.toml` (`cargo deny check`) and `cargo audit` in CI.
-- Standalone Linux GNOME Rust crate dependencies are tracked in `apps/linux-gnome/Cargo.lock` and audited via `cargo audit --file apps/linux-gnome/Cargo.lock` in CI.
-- Complete machine-readable Cargo dependency inventories (`cargo-metadata-sbom.json` and `cargo-metadata-gnome-sbom.json`) are attached to every GitHub Release.
+- All Rust workspace crates — including the Linux GNOME frontend (`apps/linux-gnome`), shared bridge (`crates/forgecue-bridge`), and internal automation (`crates/xtask`) — are tracked in a single unified root `Cargo.lock` and audited via `deny.toml` (`cargo deny check`) and `cargo audit` in CI (`security.yml`).
+- Complete machine-readable Cargo workspace dependency inventory (`cargo-metadata-sbom.json`) is attached to every GitHub Release.

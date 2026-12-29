@@ -5,8 +5,8 @@ ForgeCue is designed around **Shared Core, Native Frontends**. First-party deskt
 ## Integration Options
 
 1. **Rust frontends (CLI / TUI / GTK-rs):** Depend directly on the public `forgecue` Rust SDK crate (`Engine::builder()...`) with zero FFI boundary (see `apps/linux-gnome/` and `crates/forgecue-cli/`).
-2. **Swift / Kotlin frontends (macOS / iOS / Android):** Consume `crates/forgecue-ffi` via UniFFI 0.33 (contract `0.6.0`; see `bindings/swift/` and `apps/macos/`).
-3. **C# / C++ / C / Zig / Python frontends:** Consume the existing panic-free C99 ABI in `crates/forgecue-cabi` (`include/forgecue_cabi.h`, contract `0.6.0`, see [ADR-0011](adr/0011-c-abi-for-windows-and-kde.md)) without writing a new Rust wrapper crate.
+2. **Swift / Kotlin frontends (macOS / iOS / Android):** Consume `crates/forgecue-ffi` via UniFFI 0.33 (backed by `forgecue-bridge`, contract `0.7.0`; see `bindings/swift/` and `apps/macos/`).
+3. **C# / C++ / C / Zig / Python frontends:** Consume the existing panic-free C99 ABI in `crates/forgecue-cabi` (`include/forgecue_cabi.h`, 75 exported symbols, contract `0.7.0`, backed by `forgecue-bridge`; see [ADR-0011](adr/0011-c-abi-for-windows-and-kde.md) and [ADR-0013](adr/0013-bridge-unification-and-xtask.md)) without writing a new Rust wrapper crate.
 
 ## Frontend Responsibilities Contract
 

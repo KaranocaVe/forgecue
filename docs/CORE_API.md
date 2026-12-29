@@ -1,6 +1,6 @@
 # ForgeCue Public Rust SDK (`forgecue`)
 
-The `forgecue` crate is the single public entry point for Rust applications, CLI clients, and language binding layers. Internal workspace crates (`forgecue-core`, `forgecue-adapters`, `forgecue-models`, `forgecue-platform`, `forgecue-ffi`) are implementation modules and must not be depended upon directly.
+The `forgecue` crate is the single public entry point for Rust applications, CLI clients, and language binding layers. Internal workspace crates (`forgecue-core`, `forgecue-adapters`, `forgecue-models`, `forgecue-platform`, `forgecue-bridge`, `forgecue-ffi`, `forgecue-cabi`, `xtask`) are implementation modules and must not be depended upon directly.
 
 Every third-party type appearing in public method signatures or traits (`Url`, `DateTime`, `Utc`, `JsonValue`, `SecretToken`, `ExposeSecret`, `CancellationToken`, `watch`, `async_trait`) is re-exported at the root of `forgecue`, so downstream crates need **zero** additional dependencies to embed the engine or author custom adapters.
 
@@ -33,11 +33,11 @@ async fn main() -> Result<(), forgecue::ForgeCueError> {
 
 | Sub-API | Accessor | Responsibilities |
 | --- | --- | --- |
-| Builder & Config | `EngineBuilder`, `EngineConfig`, `HttpClientConfig` | Fluent storage/memory/namespace/scheduler/HTTP-TLS-proxy config, `paths()`, `without_default_adapters()`, `with_adapter()`, `with_adapter_factory(\|http\| ...)`, custom `Clock` / `CredentialStore` / `UrlOpener` / `NetworkMonitor` |
+| Builder & Config | `EngineBuilder`, `EngineConfig`, `HttpClientConfig` | Fluent storage/memory/namespace/scheduler/HTTP-TLS-proxy config, `paths()`, `without_default_adapters()`, `with_adapter()`, `with_adapter_factory(\|http\| ...)`, fail-closed `with_github_api_base_override()`, custom `Clock` / `CredentialStore` / `UrlOpener` / `NetworkMonitor` |
 | Lifecycle & State | `Engine` | `start()`, `shutdown()`, `request_shutdown()`, `is_running()`, `lifecycle_state()`, `credential_backend_name()`, `snapshot()`, OS sleep/wake/network/focus hooks |
 | Accounts | `engine.accounts()` | `list()`, `get()`, `add_personal_access_token()`, `add_public()`, `start_github_device_flow()`, `poll_github_device_flow() -> DeviceFlowPollResult`, `discover_github_cli_accounts()`, `add_github_cli()`, `remove()`, `set_primary()`, `set_delivery_policy()`, `refresh_metadata()` |
 | Notifications | `engine.notifications()` | `get()`, `list()`, `query()`, `query_grouped()`, `query_groups()`, `container_summaries()`, `facet_counts()`, `refresh()`, `refresh_account()`, `mark_as_read()`, `mark_as_done()`, `resolve()`, `unsubscribe()`, `mark_repository()`, `mark_all()`, `resolve_url()`, `open()` |
-| Configuration | `engine.config()` | `get()`, `path()`, `schema_json()` *(feature `schema`)*, `check_strict() -> ConfigCheck`, `update()`, `modify(\|cfg\| ...)`, `reload()`, `local_account_filters()`, `set_local_account_filters()`, `import_gitify()`, `reset_settings()`, `reset_file()`, `full_reset()` |
+| Configuration | `engine.config()` | `get()`, `path()`, `schema_json()` *(feature `schema`)*, `check_strict() -> ConfigCheck`, `update()`, `patch_json()` *(RFC 7396)*, `modify(\|cfg\| ...)`, `reload()`, `local_account_filters()`, `set_local_account_filters()`, `import_gitify()`, `reset_settings()`, `reset_file()`, `full_reset()` |
 | Events | `engine.events()` | `subscribe_with_snapshot() -> (EngineStateSnapshot, EventSubscription)`, `subscribe_progress() -> ProgressSubscription` |
 | Capabilities | `engine.capabilities()` | `providers()`, `provider(&ForgeKind)`, `for_account()`, `scope_status()`, `web_urls()` |
 | Custom Adapters | `forgecue::adapter_kit` | Open third-party `ForgeKind::custom("slug")` / `PlatformKind::custom("slug")` support with HTTP client, re-exported HTTP types (`Method`, `Response`, `StatusCode`, `header`, `HeaderMap`, `HeaderName`, `HeaderValue`), SSRF same-origin guards, URL normalizers, and HTTP error classifiers |
