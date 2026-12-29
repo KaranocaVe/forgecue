@@ -31,6 +31,7 @@ public sealed partial class MainWindow : Window
     private bool _isDarkDimmed;
     private bool _suppressThemeRefresh;
     private bool _isClosed;
+    private string? _lastLocalizedLanguage;
     private DateTimeOffset _lastFocusNotifyUtc = DateTimeOffset.MinValue;
 
     public UIElement CaptureRoot => ShellRootGrid;
@@ -254,6 +255,7 @@ public sealed partial class MainWindow : Window
         bool isDark = theme == ElementTheme.Dark ||
             (theme == ElementTheme.Default && ShellRootGrid.ActualTheme == ElementTheme.Dark);
         _controller.SetEffectiveDarkTheme(isDark, _isDarkDimmed);
+        DialogService.UpdateAppModalSmokeResources(isDark);
 
         ShellRootGrid.UpdateLayout();
         UpdateTitleBarCaptionColors(theme);
@@ -301,6 +303,7 @@ public sealed partial class MainWindow : Window
 
         bool isDark = sender.ActualTheme == ElementTheme.Dark;
         _controller.SetEffectiveDarkTheme(isDark, _isDarkDimmed);
+        DialogService.UpdateAppModalSmokeResources(isDark);
         UpdateTitleBarCaptionColors(sender.RequestedTheme);
         UpdateSyncStatusIndicator(_controller.Snapshot, _controller.SyncProgress);
         RefreshActivePage();
@@ -501,16 +504,11 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async void OnPageAddAccountRequested()
+    private void OnPageAddAccountRequested()
     {
-        try
-        {
-            await OpenAddAccountDialogAsync();
-        }
-        catch (Exception ex)
-        {
-            _controller.ReportError(ex.Message);
-        }
+        AsyncHelper.SafeFireAndForget(
+            OpenAddAccountDialogAsync,
+            ex => _controller.ReportError(ex.Message));
     }
 
     private void OnInboxOpenSettingsRequested()
@@ -526,7 +524,12 @@ public sealed partial class MainWindow : Window
     public AddAccountDialog CreateAddAccountDialog()
     {
         var dialog = new AddAccountDialog(_controller);
-        _controller.PrepareDialog(dialog, ShellRootGrid.XamlRoot, ShellRootGrid.RequestedTheme);
+        DialogService.PrepareDialog(
+            dialog,
+            ShellRootGrid.XamlRoot,
+            ShellRootGrid.RequestedTheme,
+            _controller.IsDarkTheme,
+            _controller.IsDarkDimmed);
         dialog.UpdateResponsiveLayout();
         return dialog;
     }
@@ -541,7 +544,7 @@ public sealed partial class MainWindow : Window
         try
         {
             AddAccountDialog dialog = CreateAddAccountDialog();
-            ContentDialogResult? result = await _controller.TryShowContentDialogAsync(dialog);
+            ContentDialogResult? result = await DialogService.TryShowContentDialogAsync(dialog);
             if (result is not null && dialog.AddedAccount is not null)
             {
                 await _controller.RefreshAsync(force: true);
@@ -559,7 +562,29 @@ public sealed partial class MainWindow : Window
         CabiStateSnapshot snap = _controller.Snapshot;
         LocalizationService loc = _controller.Loc;
 
-        // Localized labels, tooltips, and explicit UIA AutomationProperties.Name
+        string activeLanguage = loc.ActiveLanguageCode;
+        if (!string.Equals(_lastLocalizedLanguage, activeLanguage, StringComparison.Ordinal))
+        {
+            _lastLocalizedLanguage = activeLanguage;
+            ApplyLocalizedShellChrome(loc);
+        }
+
+        // Restrained count policy: quiet right-aligned numbers on secondary views,
+        // InfoBadge strictly reserved for Unread (Attention) & Alerts (Critical)
+        SetQuietCount(NavAllCount, _controller.GetCategoryCount("all"));
+        SetInfoBadge(BadgeUnread, snap.UnreadCount);
+        SetQuietCount(NavReviewsCount, _controller.GetCategoryCount("reviews"));
+        SetQuietCount(NavMentionsCount, _controller.GetCategoryCount("mentions"));
+        SetInfoBadge(BadgeAlerts, _controller.GetCategoryCount("alerts"));
+        SetQuietCount(NavTasksCount, _controller.GetCategoryCount("tasks"));
+        SetQuietCount(NavFeedsCount, _controller.GetCategoryCount("feeds"));
+
+        UpdateSyncStatusIndicator(snap, _controller.SyncProgress);
+        RebuildHierarchicalNavGroups(snap);
+    }
+
+    private void ApplyLocalizedShellChrome(LocalizationService loc)
+    {
         string navAll = loc.Get("Nav_All");
         NavAllLabel.Text = navAll;
         ToolTipService.SetToolTip(NavAllItem, navAll);
@@ -619,19 +644,6 @@ public sealed partial class MainWindow : Window
         string refreshTooltip = loc.Get("Action_RefreshTooltip");
         ToolTipService.SetToolTip(TitleRefreshButton, refreshTooltip);
         AutomationProperties.SetName(TitleRefreshButton, refreshTooltip);
-
-        // Restrained count policy: quiet right-aligned numbers on secondary views,
-        // InfoBadge strictly reserved for Unread (Attention) & Alerts (Critical)
-        SetQuietCount(NavAllCount, _controller.GetCategoryCount("all"));
-        SetInfoBadge(BadgeUnread, snap.UnreadCount);
-        SetQuietCount(NavReviewsCount, _controller.GetCategoryCount("reviews"));
-        SetQuietCount(NavMentionsCount, _controller.GetCategoryCount("mentions"));
-        SetInfoBadge(BadgeAlerts, _controller.GetCategoryCount("alerts"));
-        SetQuietCount(NavTasksCount, _controller.GetCategoryCount("tasks"));
-        SetQuietCount(NavFeedsCount, _controller.GetCategoryCount("feeds"));
-
-        UpdateSyncStatusIndicator(snap, _controller.SyncProgress);
-        RebuildHierarchicalNavGroups(snap);
     }
 
     private static void SetQuietCount(TextBlock target, ulong count)
@@ -717,7 +729,7 @@ public sealed partial class MainWindow : Window
 
             foreach (CabiAccount acct in snap.Accounts)
             {
-                string providerName = NotificationItemViewModel.FormatProviderName(acct.Forge, _controller.Loc);
+                string providerName = _controller.GetProviderDisplayName(acct.Forge);
                 ulong unread = _controller.GetAccountUnreadCount(acct.Id);
                 bool hasErr = _controller.AccountHasError(acct.Id);
                 string cleanHost = FluentIconHelper.SanitizeHostnameForDisplay(acct.Hostname, acct.Forge);
@@ -951,17 +963,9 @@ public sealed partial class MainWindow : Window
             return acct.Login;
         }
 
-        string shortProvider = acct.Forge.ToLowerInvariant() switch
-        {
-            "bitbucket_dc" or "bitbucket_data_center" => "Bitbucket DC",
-            "gitea" => "Gitea",
-            "huggingface" => "Hugging Face",
-            _ => providerName,
-        };
-
         return sameForgeCount > 1
-            ? $"{shortProvider} · {acct.Login}"
-            : shortProvider;
+            ? $"{providerName} · {acct.Login}"
+            : providerName;
     }
 
     private void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
@@ -999,18 +1003,13 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async void NavView_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    private void NavView_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
-        try
+        if (args.InvokedItemContainer is NavigationViewItem { Tag: "action:add_account" })
         {
-            if (args.InvokedItemContainer is NavigationViewItem { Tag: "action:add_account" })
-            {
-                await OpenAddAccountDialogAsync();
-            }
-        }
-        catch (Exception ex)
-        {
-            _controller.ReportError(ex.Message);
+            AsyncHelper.SafeFireAndForget(
+                OpenAddAccountDialogAsync,
+                ex => _controller.ReportError(ex.Message));
         }
     }
 
@@ -1035,16 +1034,11 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async void TitleRefreshButton_Click(object sender, RoutedEventArgs e)
+    private void TitleRefreshButton_Click(object sender, RoutedEventArgs e)
     {
-        try
-        {
-            await _controller.RefreshAsync(force: true);
-        }
-        catch (Exception ex)
-        {
-            _controller.ReportError(ex.Message);
-        }
+        AsyncHelper.SafeFireAndForget(
+            () => _controller.RefreshAsync(force: true),
+            ex => _controller.ReportError(ex.Message));
     }
 
     private void SearchAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
@@ -1053,20 +1047,15 @@ public sealed partial class MainWindow : Window
         args.Handled = true;
     }
 
-    private async void RefreshAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    private void RefreshAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
         args.Handled = true;
-        try
-        {
-            await _controller.RefreshAsync(force: true);
-        }
-        catch (Exception ex)
-        {
-            _controller.ReportError(ex.Message);
-        }
+        AsyncHelper.SafeFireAndForget(
+            () => _controller.RefreshAsync(force: true),
+            ex => _controller.ReportError(ex.Message));
     }
 
-    private async void MainWindow_Activated(object sender, WindowActivatedEventArgs args)
+    private void MainWindow_Activated(object sender, WindowActivatedEventArgs args)
     {
         bool deactivated = args.WindowActivationState == WindowActivationState.Deactivated;
         SyncStatusPanel.Opacity = deactivated ? 0.5 : 1.0;
@@ -1083,16 +1072,12 @@ public sealed partial class MainWindow : Window
         }
         _lastFocusNotifyUtc = now;
 
-        try
+        AsyncHelper.SafeFireAndForget(async () =>
         {
             if (_controller.Client.IsRunning)
             {
                 await _controller.Client.NotifyWindowFocusedAsync();
             }
-        }
-        catch
-        {
-            // Ignore transient shutdown race.
-        }
+        });
     }
 }

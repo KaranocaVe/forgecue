@@ -25,7 +25,15 @@
     <DefaultLanguage>en-US</DefaultLanguage>
     <EnableDefaultPageItems>true</EnableDefaultPageItems>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <!-- Opt-in screenshot & loopback mock harness; excluded from production Release builds unless explicitly enabled. -->
+    <ForgeCueEnableDemoHarness Condition="'$(ForgeCueEnableDemoHarness)' == ''">false</ForgeCueEnableDemoHarness>
+    <DefineConstants Condition="'$(ForgeCueEnableDemoHarness)' == 'true'">$(DefineConstants);FORGECUE_DEMO_HARNESS</DefineConstants>
   </PropertyGroup>
+
+  <ItemGroup Condition="'$(ForgeCueEnableDemoHarness)' != 'true'">
+    <Compile Remove="Services\DemoMockServer.cs" />
+    <Compile Remove="Services\ScreenshotCaptureService.cs" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />

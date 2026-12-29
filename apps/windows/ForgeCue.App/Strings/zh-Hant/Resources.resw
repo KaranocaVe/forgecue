@@ -68,7 +68,6 @@
   <data name="Action_Retry" xml:space="preserve"><value>重試</value></data>
   <data name="Action_OpenSettings" xml:space="preserve"><value>開啟設定</value></data>
   <data name="Action_OpenForgeCue" xml:space="preserve"><value>開啟 ForgeCue</value></data>
-  <data name="Action_OpenFullWindow" xml:space="preserve"><value>開啟完整視窗</value></data>
   <data name="Action_Exit" xml:space="preserve"><value>結束</value></data>
   <data name="Action_Add" xml:space="preserve"><value>新增</value></data>
   <data name="Action_Apply" xml:space="preserve"><value>套用</value></data>
@@ -101,9 +100,7 @@
   <data name="Status_Paused" xml:space="preserve"><value>已暫停</value></data>
   <data name="Status_Error" xml:space="preserve"><value>同步錯誤</value></data>
   <data name="Status_LinkCopied" xml:space="preserve"><value>已將連結複製到剪貼簿</value></data>
-  <data name="Tray_TooltipWithCount" xml:space="preserve"><value>ForgeCue — {0} 則未讀（{1}）</value></data>
   <data name="Tray_TooltipNoCount" xml:space="preserve"><value>ForgeCue — {0}</value></data>
-  <data name="Toast_BatchTitle" xml:space="preserve"><value>ForgeCue — {0} 則新通知</value></data>
   <data name="Toast_TestTitle" xml:space="preserve"><value>ForgeCue — 測試通知</value></data>
   <data name="Toast_TestBody" xml:space="preserve"><value>Windows 通知已依您目前的 ForgeCue 設定正常運作。</value></data>
   <data name="Badge_Bot" xml:space="preserve"><value>機器人</value></data>
@@ -111,7 +108,6 @@
   <data name="Banner_OfflineMessage" xml:space="preserve"><value>目前顯示已快取的通知。連線恢復後，ForgeCue 將自動同步。</value></data>
   <data name="Banner_SsoTitle" xml:space="preserve"><value>需要 SSO 授權</value></data>
   <data name="Banner_SsoMessage" xml:space="preserve"><value>請為 @{0}（{1}）授權 SAML SSO 以恢復同步。</value></data>
-  <data name="Banner_SyncFailedFallback" xml:space="preserve"><value>上次同步時有 {0} 個帳號失敗。</value></data>
   <data name="Banner_ConfigWarningTitle" xml:space="preserve"><value>設定檔警告</value></data>
   <data name="Banner_ConfigNewerSchema" xml:space="preserve"><value>設定檔使用較新的結構描述版本，目前為唯讀狀態。</value></data>
   <data name="Empty_NoAccountsTitle" xml:space="preserve"><value>連結您的第一個來源</value></data>
@@ -193,7 +189,6 @@
   <data name="Review_Pending" xml:space="preserve"><value>待審查</value></data>
   <data name="Review_Commented" xml:space="preserve"><value>已留言</value></data>
   <data name="Review_Dismissed" xml:space="preserve"><value>已撤銷</value></data>
-  <data name="Review_ThreadsResolved" xml:space="preserve"><value>已解決 {0}/{1} 個討論串</value></data>
   <data name="Time_Now" xml:space="preserve"><value>剛剛</value></data>
   <data name="Time_MinutesAgo" xml:space="preserve"><value>{0} 分鐘前</value></data>
   <data name="Time_HoursAgo" xml:space="preserve"><value>{0} 小時前</value></data>
@@ -201,28 +196,18 @@
   <data name="Time_RelativeAgo" xml:space="preserve"><value>{0}</value></data>
   <data name="Date_ShortFormat" xml:space="preserve"><value>M月d日</value></data>
   <data name="Date_FullFormat" xml:space="preserve"><value>yyyy年M月d日 HH:mm</value></data>
-  <data name="Comments_Format" xml:space="preserve"><value>{0} 則留言</value></data>
-  <data name="Comments_Single" xml:space="preserve"><value>1 則留言</value></data>
   <data name="Checks_SummaryFormat" xml:space="preserve"><value>{0} 通過 · {1} 失敗 · 共 {2} 項</value></data>
   <data name="Checks_PassedInline" xml:space="preserve"><value>{0} 通過</value></data>
   <data name="Checks_FailedInline" xml:space="preserve"><value>{0} 失敗</value></data>
   <data name="Checks_PendingInline" xml:space="preserve"><value>{0} 等待中</value></data>
   <data name="Checks_TotalInline" xml:space="preserve"><value>共 {0} 項</value></data>
-  <data name="Checks_PassedLabel" xml:space="preserve"><value>通過</value></data>
-  <data name="Checks_FailedLabel" xml:space="preserve"><value>失敗</value></data>
-  <data name="Checks_PendingLabel" xml:space="preserve"><value>等待中</value></data>
-  <data name="Checks_TotalLabel" xml:space="preserve"><value>總計</value></data>
-  <data name="Tray_ChecksPassed" xml:space="preserve"><value>{0}/{1} 項檢查通過</value></data>
-  <data name="Tray_ChecksFailed" xml:space="preserve"><value>{0} 項檢查失敗 ({1}/{2})</value></data>
   <data name="Tooltip_FilterAndGroup" xml:space="preserve"><value>篩選與分組</value></data>
   <data name="Tooltip_MoreActions" xml:space="preserve"><value>更多操作</value></data>
-  <data name="SubIssues_Format" xml:space="preserve"><value>已完成 {0} / {1} 個子議題</value></data>
   <data name="StackedPr_Format" xml:space="preserve"><value>堆疊 PR {0}/{1}</value></data>
   <data name="Detail_Summary" xml:space="preserve"><value>摘要</value></data>
   <data name="Detail_Checks" xml:space="preserve"><value>CI 檢查</value></data>
   <data name="Detail_Reviewers" xml:space="preserve"><value>審查者</value></data>
   <data name="Detail_Metadata" xml:space="preserve"><value>詳細資料與討論串資訊</value></data>
-  <data name="Detail_ThreadContext" xml:space="preserve"><value>討論串資訊</value></data>
   <data name="Detail_Labels" xml:space="preserve"><value>標籤</value></data>
   <data name="Detail_Reactions" xml:space="preserve"><value>表情回應</value></data>
   <data name="Detail_BackToList" xml:space="preserve"><value>返回清單</value></data>
@@ -240,8 +225,6 @@
   <data name="Detail_ReadStateLocal" xml:space="preserve"><value>本機水位標記（遠端更新時自動重新顯示）</value></data>
   <data name="LocalWatermark_Tooltip" xml:space="preserve"><value>透過 ForgeCue 本機已讀水位追蹤（遠端有新動態時自動重新顯示）。</value></data>
   <data name="Detail_LinkedIssuesFormat" xml:space="preserve"><value>已關聯 {0} 項</value></data>
-  <data name="Flyout_UnreadCountFormat" xml:space="preserve"><value>{0} 則未讀</value></data>
-  <data name="Flyout_SourcesFormat" xml:space="preserve"><value>{0} 個來源</value></data>
   <data name="Flyout_ShowMoreFormat" xml:space="preserve"><value>在 ForgeCue 中顯示其餘 {0} 則</value></data>
   <data name="Flyout_AllTab" xml:space="preserve"><value>全部</value></data>
   <data name="Settings_Title" xml:space="preserve"><value>設定</value></data>
@@ -301,14 +284,10 @@
   <data name="Settings_ShowToasts_Desc" xml:space="preserve"><value>收到新通知時傳送原生互動式 Windows 11 快顯通知。</value></data>
   <data name="Settings_Sound_Header" xml:space="preserve"><value>通知音效</value></data>
   <data name="Settings_Sound_Desc" xml:space="preserve"><value>收到新通知時播放提示音效。</value></data>
-  <data name="Settings_Volume_Header" xml:space="preserve"><value>音效音量</value></data>
   <data name="Settings_TestNotif_Header" xml:space="preserve"><value>測試通知</value></data>
   <data name="Settings_TestNotif_Desc" xml:space="preserve"><value>使用目前的音效設定傳送一則 Windows 11 範例通知。</value></data>
   <data name="Settings_TrayCount_Header" xml:space="preserve"><value>在系統匣工具提示中顯示未讀數</value></data>
   <data name="Settings_TrayCount_Desc" xml:space="preserve"><value>在 Windows 通知區域顯示未讀徽章摘要。</value></data>
-  <data name="Settings_TrayAppearance_Header" xml:space="preserve"><value>系統匣圖示外觀</value></data>
-  <data name="Settings_TrayAppearance_Desc" xml:space="preserve"><value>自動配合 Windows 工作列主題，或強制使用淺色/深色圖示。</value></data>
-  <data name="TrayAppearance_Auto" xml:space="preserve"><value>自動（配合工作列）</value></data>
   <data name="Settings_HotKey_Header" xml:space="preserve"><value>全域快速鍵</value></data>
   <data name="Settings_HotKey_Desc" xml:space="preserve"><value>從任意 Windows 應用程式切換顯示 ForgeCue。</value></data>
   <data name="Settings_HotKeyAccel_Header" xml:space="preserve"><value>快速鍵組合</value></data>
@@ -332,7 +311,6 @@
   <data name="Settings_RemoveTokenTooltip" xml:space="preserve"><value>移除 {0}</value></data>
   <data name="Settings_Sec_Accounts" xml:space="preserve"><value>已連結的帳號與來源</value></data>
   <data name="Settings_Accounts_Empty" xml:space="preserve"><value>尚未連結任何帳號。</value></data>
-  <data name="Settings_Accounts_Summary" xml:space="preserve"><value>已連結 {0} 個來源，涵蓋 {1} 個服務提供者。</value></data>
   <data name="Settings_Account_PrimaryTag" xml:space="preserve"><value> · 主要</value></data>
   <data name="Settings_Account_MissingScopes" xml:space="preserve"><value>缺少權限範圍：{0}</value></data>
   <data name="Settings_Account_IncludeBadge" xml:space="preserve"><value>計入未讀徽章計數</value></data>
@@ -463,7 +441,6 @@
   <data name="Toast_UpdateReadyTitle" xml:space="preserve"><value>ForgeCue v{0} 已準備好安裝</value></data>
   <data name="Toast_UpdateReadyBody" xml:space="preserve"><value>開啟設定並重新啟動 ForgeCue 以完成更新。</value></data>
   <data name="Settings_About_VersionFormat" xml:space="preserve"><value>版本 {0}</value></data>
-  <data name="Provider_Feed" xml:space="preserve"><value>訂閱源</value></data>
   <data name="Action_Browse" xml:space="preserve"><value>瀏覽…</value></data>
   <data name="Detail_Field_Priority" xml:space="preserve"><value>優先順序</value></data>
   <data name="Detail_Field_Level" xml:space="preserve"><value>層級</value></data>
@@ -473,4 +450,54 @@
   <data name="Detail_Field_Category" xml:space="preserve"><value>分類</value></data>
   <data name="Detail_Field_Message" xml:space="preserve"><value>訊息</value></data>
   <data name="Detail_Field_Culprit" xml:space="preserve"><value>來源位置</value></data>
+  <data name="Fallback_User" xml:space="preserve"><value>使用者</value></data>
+  <data name="Settings_Accounts_SummaryFormat" xml:space="preserve"><value>{0}，涵蓋 {1}。</value></data>
+  <data name="Tray_TooltipWithCount_One" xml:space="preserve"><value>ForgeCue — {0} 則未讀（{1}）</value></data>
+  <data name="Tray_TooltipWithCount_Few" xml:space="preserve"><value>ForgeCue — {0} 則未讀（{1}）</value></data>
+  <data name="Tray_TooltipWithCount_Many" xml:space="preserve"><value>ForgeCue — {0} 則未讀（{1}）</value></data>
+  <data name="Tray_TooltipWithCount_Other" xml:space="preserve"><value>ForgeCue — {0} 則未讀（{1}）</value></data>
+  <data name="Toast_BatchTitle_One" xml:space="preserve"><value>ForgeCue — {0} 則新通知</value></data>
+  <data name="Toast_BatchTitle_Few" xml:space="preserve"><value>ForgeCue — {0} 則新通知</value></data>
+  <data name="Toast_BatchTitle_Many" xml:space="preserve"><value>ForgeCue — {0} 則新通知</value></data>
+  <data name="Toast_BatchTitle_Other" xml:space="preserve"><value>ForgeCue — {0} 則新通知</value></data>
+  <data name="Banner_SyncFailedFallback_One" xml:space="preserve"><value>上次同步時有 {0} 個帳號失敗。</value></data>
+  <data name="Banner_SyncFailedFallback_Few" xml:space="preserve"><value>上次同步時有 {0} 個帳號失敗。</value></data>
+  <data name="Banner_SyncFailedFallback_Many" xml:space="preserve"><value>上次同步時有 {0} 個帳號失敗。</value></data>
+  <data name="Banner_SyncFailedFallback_Other" xml:space="preserve"><value>上次同步時有 {0} 個帳號失敗。</value></data>
+  <data name="Review_ThreadsResolved_One" xml:space="preserve"><value>已解決 {0}/{1} 個討論串</value></data>
+  <data name="Review_ThreadsResolved_Few" xml:space="preserve"><value>已解決 {0}/{1} 個討論串</value></data>
+  <data name="Review_ThreadsResolved_Many" xml:space="preserve"><value>已解決 {0}/{1} 個討論串</value></data>
+  <data name="Review_ThreadsResolved_Other" xml:space="preserve"><value>已解決 {0}/{1} 個討論串</value></data>
+  <data name="Comments_Count_One" xml:space="preserve"><value>{0} 則留言</value></data>
+  <data name="Comments_Count_Few" xml:space="preserve"><value>{0} 則留言</value></data>
+  <data name="Comments_Count_Many" xml:space="preserve"><value>{0} 則留言</value></data>
+  <data name="Comments_Count_Other" xml:space="preserve"><value>{0} 則留言</value></data>
+  <data name="Tray_ChecksPassed_One" xml:space="preserve"><value>{0}/{1} 項檢查通過</value></data>
+  <data name="Tray_ChecksPassed_Few" xml:space="preserve"><value>{0}/{1} 項檢查通過</value></data>
+  <data name="Tray_ChecksPassed_Many" xml:space="preserve"><value>{0}/{1} 項檢查通過</value></data>
+  <data name="Tray_ChecksPassed_Other" xml:space="preserve"><value>{0}/{1} 項檢查通過</value></data>
+  <data name="Tray_ChecksFailed_One" xml:space="preserve"><value>{0} 項檢查失敗 ({1}/{2})</value></data>
+  <data name="Tray_ChecksFailed_Few" xml:space="preserve"><value>{0} 項檢查失敗 ({1}/{2})</value></data>
+  <data name="Tray_ChecksFailed_Many" xml:space="preserve"><value>{0} 項檢查失敗 ({1}/{2})</value></data>
+  <data name="Tray_ChecksFailed_Other" xml:space="preserve"><value>{0} 項檢查失敗 ({1}/{2})</value></data>
+  <data name="SubIssues_Format_One" xml:space="preserve"><value>已完成 {0} / {1} 個子議題</value></data>
+  <data name="SubIssues_Format_Few" xml:space="preserve"><value>已完成 {0} / {1} 個子議題</value></data>
+  <data name="SubIssues_Format_Many" xml:space="preserve"><value>已完成 {0} / {1} 個子議題</value></data>
+  <data name="SubIssues_Format_Other" xml:space="preserve"><value>已完成 {0} / {1} 個子議題</value></data>
+  <data name="Flyout_UnreadCountFormat_One" xml:space="preserve"><value>{0} 則未讀</value></data>
+  <data name="Flyout_UnreadCountFormat_Few" xml:space="preserve"><value>{0} 則未讀</value></data>
+  <data name="Flyout_UnreadCountFormat_Many" xml:space="preserve"><value>{0} 則未讀</value></data>
+  <data name="Flyout_UnreadCountFormat_Other" xml:space="preserve"><value>{0} 則未讀</value></data>
+  <data name="Flyout_SourcesFormat_One" xml:space="preserve"><value>{0} 個來源</value></data>
+  <data name="Flyout_SourcesFormat_Few" xml:space="preserve"><value>{0} 個來源</value></data>
+  <data name="Flyout_SourcesFormat_Many" xml:space="preserve"><value>{0} 個來源</value></data>
+  <data name="Flyout_SourcesFormat_Other" xml:space="preserve"><value>{0} 個來源</value></data>
+  <data name="Settings_Accounts_SourceCount_One" xml:space="preserve"><value>已連結 {0} 個來源</value></data>
+  <data name="Settings_Accounts_SourceCount_Few" xml:space="preserve"><value>已連結 {0} 個來源</value></data>
+  <data name="Settings_Accounts_SourceCount_Many" xml:space="preserve"><value>已連結 {0} 個來源</value></data>
+  <data name="Settings_Accounts_SourceCount_Other" xml:space="preserve"><value>已連結 {0} 個來源</value></data>
+  <data name="Settings_Accounts_ProviderCount_One" xml:space="preserve"><value>{0} 個服務提供者</value></data>
+  <data name="Settings_Accounts_ProviderCount_Few" xml:space="preserve"><value>{0} 個服務提供者</value></data>
+  <data name="Settings_Accounts_ProviderCount_Many" xml:space="preserve"><value>{0} 個服務提供者</value></data>
+  <data name="Settings_Accounts_ProviderCount_Other" xml:space="preserve"><value>{0} 個服務提供者</value></data>
 </root>

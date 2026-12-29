@@ -1,5 +1,7 @@
 using System.Globalization;
+#if FORGECUE_DEMO_HARNESS
 using System.Text.RegularExpressions;
+#endif
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
@@ -636,16 +638,19 @@ public static partial class FluentIconHelper
         return Color.FromArgb(255, 0x00, 0x78, 0xD4);
     }
 
+#if FORGECUE_DEMO_HARNESS
     /// <summary>
     /// Enables display-only loopback hostname rewriting strictly during <c>--screenshot-demo</c> runs.
-    /// Always <c>false</c> in production so real self-hosted <c>localhost</c>/<c>127.0.0.1</c> services keep their true hostnames.
+    /// Compiled out of production Release builds.
     /// </summary>
     public static bool IsDemoMode { get; set; }
 
+    [GeneratedRegex(@"^(?:https?://)?(?:127\.0\.0\.1|\[::1\]|localhost)(?::\d+)?(?:/gotify|/bbdc)?/", RegexOptions.IgnoreCase)]
+    private static partial Regex LoopbackPrefixRegex();
+#endif
+
     /// <summary>
-    /// In <c>--screenshot-demo</c> mode, strips ephemeral loopback host prefixes
-    /// (e.g. <c>127.0.0.1/Release Pipeline</c> -&gt; <c>Release Pipeline</c>).
-    /// Outside demo mode, returns the trimmed container name verbatim.
+    /// Trims container display names (and strips ephemeral loopback prefixes strictly in demo harness builds).
     /// </summary>
     public static string SanitizeContainerDisplayName(string? raw)
     {
@@ -655,6 +660,7 @@ public static partial class FluentIconHelper
         }
 
         string trimmed = raw.Trim();
+#if FORGECUE_DEMO_HARNESS
         if (!IsDemoMode)
         {
             return trimmed;
@@ -662,6 +668,9 @@ public static partial class FluentIconHelper
 
         string stripped = LoopbackPrefixRegex().Replace(trimmed, string.Empty);
         return string.IsNullOrWhiteSpace(stripped) ? trimmed : stripped;
+#else
+        return trimmed;
+#endif
     }
 
     public static string SanitizeHostnameForDisplay(string? hostname, string forge)
@@ -672,6 +681,7 @@ public static partial class FluentIconHelper
         }
 
         string h = hostname.Trim();
+#if FORGECUE_DEMO_HARNESS
         if (!IsDemoMode)
         {
             return h;
@@ -690,11 +700,9 @@ public static partial class FluentIconHelper
                 _ => "local.forgecue.dev",
             };
         }
+#endif
         return h;
     }
-
-    [GeneratedRegex(@"^(?:https?://)?(?:127\.0\.0\.1|\[::1\]|localhost)(?::\d+)?(?:/gotify|/bbdc)?/", RegexOptions.IgnoreCase)]
-    private static partial Regex LoopbackPrefixRegex();
 
     private static void RgbToHsl(byte rByte, byte gByte, byte bByte, out double h, out double s, out double l)
     {

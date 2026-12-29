@@ -68,7 +68,6 @@
   <data name="Action_Retry" xml:space="preserve"><value>Riprova</value></data>
   <data name="Action_OpenSettings" xml:space="preserve"><value>Apri impostazioni</value></data>
   <data name="Action_OpenForgeCue" xml:space="preserve"><value>Apri ForgeCue</value></data>
-  <data name="Action_OpenFullWindow" xml:space="preserve"><value>Apri finestra completa</value></data>
   <data name="Action_Exit" xml:space="preserve"><value>Esci</value></data>
   <data name="Action_Add" xml:space="preserve"><value>Aggiungi</value></data>
   <data name="Action_Apply" xml:space="preserve"><value>Applica</value></data>
@@ -101,9 +100,7 @@
   <data name="Status_Paused" xml:space="preserve"><value>In pausa</value></data>
   <data name="Status_Error" xml:space="preserve"><value>Errore di sincronizzazione</value></data>
   <data name="Status_LinkCopied" xml:space="preserve"><value>Link copiato negli appunti</value></data>
-  <data name="Tray_TooltipWithCount" xml:space="preserve"><value>ForgeCue — {0} non lette ({1})</value></data>
   <data name="Tray_TooltipNoCount" xml:space="preserve"><value>ForgeCue — {0}</value></data>
-  <data name="Toast_BatchTitle" xml:space="preserve"><value>ForgeCue — {0} nuove notifiche</value></data>
   <data name="Toast_TestTitle" xml:space="preserve"><value>ForgeCue — Notifica di prova</value></data>
   <data name="Toast_TestBody" xml:space="preserve"><value>Le notifiche di Windows funzionano con le attuali impostazioni di ForgeCue.</value></data>
   <data name="Badge_Bot" xml:space="preserve"><value>BOT</value></data>
@@ -111,7 +108,6 @@
   <data name="Banner_OfflineMessage" xml:space="preserve"><value>Visualizzazione delle notifiche in cache. ForgeCue si sincronizzerà automaticamente al ripristino della connessione.</value></data>
   <data name="Banner_SsoTitle" xml:space="preserve"><value>Autorizzazione SSO richiesta</value></data>
   <data name="Banner_SsoMessage" xml:space="preserve"><value>Autorizza SAML SSO per @{0} ({1}) per riprendere la sincronizzazione.</value></data>
-  <data name="Banner_SyncFailedFallback" xml:space="preserve"><value>Ultima sincronizzazione non riuscita per {0} account.</value></data>
   <data name="Banner_ConfigWarningTitle" xml:space="preserve"><value>Avviso di configurazione</value></data>
   <data name="Banner_ConfigNewerSchema" xml:space="preserve"><value>Il file di configurazione ha una versione dello schema più recente ed è attualmente in sola lettura.</value></data>
   <data name="Empty_NoAccountsTitle" xml:space="preserve"><value>Connetti la tua prima origine</value></data>
@@ -193,7 +189,6 @@
   <data name="Review_Pending" xml:space="preserve"><value>Revisione in sospeso</value></data>
   <data name="Review_Commented" xml:space="preserve"><value>Commentata</value></data>
   <data name="Review_Dismissed" xml:space="preserve"><value>Ignorata</value></data>
-  <data name="Review_ThreadsResolved" xml:space="preserve"><value>{0}/{1} thread risolti</value></data>
   <data name="Time_Now" xml:space="preserve"><value>ora</value></data>
   <data name="Time_MinutesAgo" xml:space="preserve"><value>{0} min</value></data>
   <data name="Time_HoursAgo" xml:space="preserve"><value>{0} h</value></data>
@@ -201,28 +196,18 @@
   <data name="Time_RelativeAgo" xml:space="preserve"><value>{0} fa</value></data>
   <data name="Date_ShortFormat" xml:space="preserve"><value>d MMM</value></data>
   <data name="Date_FullFormat" xml:space="preserve"><value>d MMM yyyy, HH:mm</value></data>
-  <data name="Comments_Format" xml:space="preserve"><value>{0} commenti</value></data>
-  <data name="Comments_Single" xml:space="preserve"><value>1 commento</value></data>
   <data name="Checks_SummaryFormat" xml:space="preserve"><value>{0} superati · {1} falliti · {2} totali</value></data>
   <data name="Checks_PassedInline" xml:space="preserve"><value>{0} superati</value></data>
   <data name="Checks_FailedInline" xml:space="preserve"><value>{0} falliti</value></data>
   <data name="Checks_PendingInline" xml:space="preserve"><value>{0} in sospeso</value></data>
   <data name="Checks_TotalInline" xml:space="preserve"><value>{0} totali</value></data>
-  <data name="Checks_PassedLabel" xml:space="preserve"><value>Superati</value></data>
-  <data name="Checks_FailedLabel" xml:space="preserve"><value>Falliti</value></data>
-  <data name="Checks_PendingLabel" xml:space="preserve"><value>In sospeso</value></data>
-  <data name="Checks_TotalLabel" xml:space="preserve"><value>Totali</value></data>
-  <data name="Tray_ChecksPassed" xml:space="preserve"><value>{0}/{1} controlli superati</value></data>
-  <data name="Tray_ChecksFailed" xml:space="preserve"><value>Controlli falliti: {0} ({1}/{2})</value></data>
   <data name="Tooltip_FilterAndGroup" xml:space="preserve"><value>Filtra e raggruppa</value></data>
   <data name="Tooltip_MoreActions" xml:space="preserve"><value>Altre azioni</value></data>
-  <data name="SubIssues_Format" xml:space="preserve"><value>{0} di {1} sub-issue completate</value></data>
   <data name="StackedPr_Format" xml:space="preserve"><value>PR in stack {0}/{1}</value></data>
   <data name="Detail_Summary" xml:space="preserve"><value>Riepilogo</value></data>
   <data name="Detail_Checks" xml:space="preserve"><value>Controlli CI</value></data>
   <data name="Detail_Reviewers" xml:space="preserve"><value>Revisori</value></data>
   <data name="Detail_Metadata" xml:space="preserve"><value>Dettagli e contesto del thread</value></data>
-  <data name="Detail_ThreadContext" xml:space="preserve"><value>Contesto del thread</value></data>
   <data name="Detail_Labels" xml:space="preserve"><value>Etichette</value></data>
   <data name="Detail_Reactions" xml:space="preserve"><value>Reazioni</value></data>
   <data name="Detail_BackToList" xml:space="preserve"><value>Torna all'elenco</value></data>
@@ -240,8 +225,6 @@
   <data name="Detail_ReadStateLocal" xml:space="preserve"><value>Marcatore locale (riappare in caso di aggiornamento remoto)</value></data>
   <data name="LocalWatermark_Tooltip" xml:space="preserve"><value>Tracciato localmente tramite marcatore di lettura ForgeCue (riappare automaticamente con nuove attività remote).</value></data>
   <data name="Detail_LinkedIssuesFormat" xml:space="preserve"><value>{0} collegate</value></data>
-  <data name="Flyout_UnreadCountFormat" xml:space="preserve"><value>{0} non lette</value></data>
-  <data name="Flyout_SourcesFormat" xml:space="preserve"><value>{0} origini</value></data>
   <data name="Flyout_ShowMoreFormat" xml:space="preserve"><value>Mostra altre {0} in ForgeCue</value></data>
   <data name="Flyout_AllTab" xml:space="preserve"><value>Tutte</value></data>
   <data name="Settings_Title" xml:space="preserve"><value>Impostazioni</value></data>
@@ -301,14 +284,10 @@
   <data name="Settings_ShowToasts_Desc" xml:space="preserve"><value>Invia notifiche native interattive di Windows 11 all'arrivo di nuove notifiche.</value></data>
   <data name="Settings_Sound_Header" xml:space="preserve"><value>Suono di notifica</value></data>
   <data name="Settings_Sound_Desc" xml:space="preserve"><value>Riproduci un avviso sonoro all'arrivo di nuove notifiche.</value></data>
-  <data name="Settings_Volume_Header" xml:space="preserve"><value>Volume suono</value></data>
   <data name="Settings_TestNotif_Header" xml:space="preserve"><value>Notifica di prova</value></data>
   <data name="Settings_TestNotif_Desc" xml:space="preserve"><value>Invia una notifica di esempio di Windows 11 usando le attuali impostazioni audio.</value></data>
   <data name="Settings_TrayCount_Header" xml:space="preserve"><value>Mostra conteggio non lette nel tooltip della barra</value></data>
   <data name="Settings_TrayCount_Desc" xml:space="preserve"><value>Mostra il riepilogo delle notifiche non lette nell'area di notifica di Windows.</value></data>
-  <data name="Settings_TrayAppearance_Header" xml:space="preserve"><value>Aspetto icona nell'area di notifica</value></data>
-  <data name="Settings_TrayAppearance_Desc" xml:space="preserve"><value>Adatta automaticamente al tema della barra delle applicazioni di Windows o forza icone chiare/scure.</value></data>
-  <data name="TrayAppearance_Auto" xml:space="preserve"><value>Automatico (segui barra delle applicazioni)</value></data>
   <data name="Settings_HotKey_Header" xml:space="preserve"><value>Scorciatoia da tastiera globale</value></data>
   <data name="Settings_HotKey_Desc" xml:space="preserve"><value>Mostra o nascondi ForgeCue da qualsiasi app Windows.</value></data>
   <data name="Settings_HotKeyAccel_Header" xml:space="preserve"><value>Combinazione di tasti</value></data>
@@ -332,7 +311,6 @@
   <data name="Settings_RemoveTokenTooltip" xml:space="preserve"><value>Rimuovi {0}</value></data>
   <data name="Settings_Sec_Accounts" xml:space="preserve"><value>Account e origini connessi</value></data>
   <data name="Settings_Accounts_Empty" xml:space="preserve"><value>Nessun account ancora connesso.</value></data>
-  <data name="Settings_Accounts_Summary" xml:space="preserve"><value>Origini connesse: {0} su {1} provider.</value></data>
   <data name="Settings_Account_PrimaryTag" xml:space="preserve"><value> · Principale</value></data>
   <data name="Settings_Account_MissingScopes" xml:space="preserve"><value>Scope mancanti: {0}</value></data>
   <data name="Settings_Account_IncludeBadge" xml:space="preserve"><value>Includi nel conteggio del badge non lette</value></data>
@@ -463,7 +441,6 @@
   <data name="Toast_UpdateReadyTitle" xml:space="preserve"><value>ForgeCue v{0} è pronto per l'installazione</value></data>
   <data name="Toast_UpdateReadyBody" xml:space="preserve"><value>Apri le Impostazioni e riavvia ForgeCue per completare l'aggiornamento.</value></data>
   <data name="Settings_About_VersionFormat" xml:space="preserve"><value>Versione {0}</value></data>
-  <data name="Provider_Feed" xml:space="preserve"><value>Feed</value></data>
   <data name="Action_Browse" xml:space="preserve"><value>Sfoglia…</value></data>
   <data name="Detail_Field_Priority" xml:space="preserve"><value>Priorità</value></data>
   <data name="Detail_Field_Level" xml:space="preserve"><value>Livello</value></data>
@@ -473,4 +450,54 @@
   <data name="Detail_Field_Category" xml:space="preserve"><value>Categoria</value></data>
   <data name="Detail_Field_Message" xml:space="preserve"><value>Messaggio</value></data>
   <data name="Detail_Field_Culprit" xml:space="preserve"><value>Origine</value></data>
+  <data name="Fallback_User" xml:space="preserve"><value>Utente</value></data>
+  <data name="Settings_Accounts_SummaryFormat" xml:space="preserve"><value>{0} su {1}.</value></data>
+  <data name="Tray_TooltipWithCount_One" xml:space="preserve"><value>ForgeCue — {0} non letta ({1})</value></data>
+  <data name="Tray_TooltipWithCount_Few" xml:space="preserve"><value>ForgeCue — {0} non lette ({1})</value></data>
+  <data name="Tray_TooltipWithCount_Many" xml:space="preserve"><value>ForgeCue — {0} non lette ({1})</value></data>
+  <data name="Tray_TooltipWithCount_Other" xml:space="preserve"><value>ForgeCue — {0} non lette ({1})</value></data>
+  <data name="Toast_BatchTitle_One" xml:space="preserve"><value>ForgeCue — {0} nuova notifica</value></data>
+  <data name="Toast_BatchTitle_Few" xml:space="preserve"><value>ForgeCue — {0} nuove notifiche</value></data>
+  <data name="Toast_BatchTitle_Many" xml:space="preserve"><value>ForgeCue — {0} nuove notifiche</value></data>
+  <data name="Toast_BatchTitle_Other" xml:space="preserve"><value>ForgeCue — {0} nuove notifiche</value></data>
+  <data name="Banner_SyncFailedFallback_One" xml:space="preserve"><value>Ultima sincronizzazione non riuscita per {0} account.</value></data>
+  <data name="Banner_SyncFailedFallback_Few" xml:space="preserve"><value>Ultima sincronizzazione non riuscita per {0} account.</value></data>
+  <data name="Banner_SyncFailedFallback_Many" xml:space="preserve"><value>Ultima sincronizzazione non riuscita per {0} account.</value></data>
+  <data name="Banner_SyncFailedFallback_Other" xml:space="preserve"><value>Ultima sincronizzazione non riuscita per {0} account.</value></data>
+  <data name="Review_ThreadsResolved_One" xml:space="preserve"><value>{0}/{1} thread risolto</value></data>
+  <data name="Review_ThreadsResolved_Few" xml:space="preserve"><value>{0}/{1} thread risolti</value></data>
+  <data name="Review_ThreadsResolved_Many" xml:space="preserve"><value>{0}/{1} thread risolti</value></data>
+  <data name="Review_ThreadsResolved_Other" xml:space="preserve"><value>{0}/{1} thread risolti</value></data>
+  <data name="Comments_Count_One" xml:space="preserve"><value>{0} commento</value></data>
+  <data name="Comments_Count_Few" xml:space="preserve"><value>{0} commenti</value></data>
+  <data name="Comments_Count_Many" xml:space="preserve"><value>{0} commenti</value></data>
+  <data name="Comments_Count_Other" xml:space="preserve"><value>{0} commenti</value></data>
+  <data name="Tray_ChecksPassed_One" xml:space="preserve"><value>{0}/{1} controllo superato</value></data>
+  <data name="Tray_ChecksPassed_Few" xml:space="preserve"><value>{0}/{1} controlli superati</value></data>
+  <data name="Tray_ChecksPassed_Many" xml:space="preserve"><value>{0}/{1} controlli superati</value></data>
+  <data name="Tray_ChecksPassed_Other" xml:space="preserve"><value>{0}/{1} controlli superati</value></data>
+  <data name="Tray_ChecksFailed_One" xml:space="preserve"><value>{0} controllo fallito ({1}/{2})</value></data>
+  <data name="Tray_ChecksFailed_Few" xml:space="preserve"><value>{0} controlli falliti ({1}/{2})</value></data>
+  <data name="Tray_ChecksFailed_Many" xml:space="preserve"><value>{0} controlli falliti ({1}/{2})</value></data>
+  <data name="Tray_ChecksFailed_Other" xml:space="preserve"><value>{0} controlli falliti ({1}/{2})</value></data>
+  <data name="SubIssues_Format_One" xml:space="preserve"><value>{0} di {1} sub-issue completata</value></data>
+  <data name="SubIssues_Format_Few" xml:space="preserve"><value>{0} di {1} sub-issue completate</value></data>
+  <data name="SubIssues_Format_Many" xml:space="preserve"><value>{0} di {1} sub-issue completate</value></data>
+  <data name="SubIssues_Format_Other" xml:space="preserve"><value>{0} di {1} sub-issue completate</value></data>
+  <data name="Flyout_UnreadCountFormat_One" xml:space="preserve"><value>{0} non letta</value></data>
+  <data name="Flyout_UnreadCountFormat_Few" xml:space="preserve"><value>{0} non lette</value></data>
+  <data name="Flyout_UnreadCountFormat_Many" xml:space="preserve"><value>{0} non lette</value></data>
+  <data name="Flyout_UnreadCountFormat_Other" xml:space="preserve"><value>{0} non lette</value></data>
+  <data name="Flyout_SourcesFormat_One" xml:space="preserve"><value>{0} origine</value></data>
+  <data name="Flyout_SourcesFormat_Few" xml:space="preserve"><value>{0} origini</value></data>
+  <data name="Flyout_SourcesFormat_Many" xml:space="preserve"><value>{0} origini</value></data>
+  <data name="Flyout_SourcesFormat_Other" xml:space="preserve"><value>{0} origini</value></data>
+  <data name="Settings_Accounts_SourceCount_One" xml:space="preserve"><value>{0} origine connessa</value></data>
+  <data name="Settings_Accounts_SourceCount_Few" xml:space="preserve"><value>{0} origini connesse</value></data>
+  <data name="Settings_Accounts_SourceCount_Many" xml:space="preserve"><value>{0} origini connesse</value></data>
+  <data name="Settings_Accounts_SourceCount_Other" xml:space="preserve"><value>{0} origini connesse</value></data>
+  <data name="Settings_Accounts_ProviderCount_One" xml:space="preserve"><value>{0} provider</value></data>
+  <data name="Settings_Accounts_ProviderCount_Few" xml:space="preserve"><value>{0} provider</value></data>
+  <data name="Settings_Accounts_ProviderCount_Many" xml:space="preserve"><value>{0} provider</value></data>
+  <data name="Settings_Accounts_ProviderCount_Other" xml:space="preserve"><value>{0} provider</value></data>
 </root>

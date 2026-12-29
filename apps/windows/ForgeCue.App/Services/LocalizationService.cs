@@ -78,6 +78,8 @@ public sealed class LocalizationService
         }
     }
 
+    public string ActiveLanguageCode => ActiveLanguage;
+
     public string ActiveWindowsTag
     {
         get
@@ -169,6 +171,62 @@ public sealed class LocalizationService
             return string.Empty;
         }
 
+        return TryGet(key) ?? key;
+    }
+
+    public string Format(string key, params object[] args)
+    {
+        return string.Format(Culture, Get(key), args);
+    }
+
+    /// <summary>
+    /// Formats a CLDR-pluralized resource string using Rust Core's canonical cardinal plural
+    /// rules (<c>_One</c>, <c>_Few</c>, <c>_Many</c>, <c>_Other</c> with fallback to <c>_Other</c>).
+    /// </summary>
+    public string GetPlural(string baseKey, long count, params object[] args)
+    {
+        ulong absCount = count == long.MinValue
+            ? (ulong)long.MaxValue + 1UL
+            : (ulong)Math.Abs(count);
+        return GetPlural(baseKey, absCount, args);
+    }
+
+    /// <summary>
+    /// Formats a CLDR-pluralized resource string for an unsigned count using Rust Core's
+    /// canonical cardinal plural rules.
+    /// </summary>
+    public string GetPlural(string baseKey, ulong count, params object[] args)
+    {
+        if (string.IsNullOrEmpty(baseKey))
+        {
+            return string.Empty;
+        }
+
+        string category = ResolvePluralCategory(ActiveLanguageCode, count);
+        string suffix = category switch
+        {
+            "one" => "_One",
+            "few" => "_Few",
+            "many" => "_Many",
+            _ => "_Other",
+        };
+
+        string template = TryGet(baseKey + suffix)
+            ?? TryGet(baseKey + "_Other")
+            ?? Get(baseKey);
+
+        return args.Length == 0
+            ? template
+            : string.Format(Culture, template, args);
+    }
+
+    private string? TryGet(string key)
+    {
+        if (string.IsNullOrEmpty(key))
+        {
+            return null;
+        }
+
         string windowsTag;
         ResourceContext? activeContext;
         lock (_gate)
@@ -213,12 +271,25 @@ public sealed class LocalizationService
             }
         }
 
-        return key;
+        return null;
     }
 
-    public string Format(string key, params object[] args)
+    private static string ResolvePluralCategory(string languageCode, ulong count)
     {
-        return string.Format(Culture, Get(key), args);
+        try
+        {
+            string category = ForgeCueClient.PluralCategory(languageCode, count);
+            if (!string.IsNullOrWhiteSpace(category))
+            {
+                return category;
+            }
+        }
+        catch
+        {
+            // Fall back safely to English cardinal rule if native library is unavailable.
+        }
+
+        return count == 1 ? "one" : "other";
     }
 
     private void ApplyActiveLanguageLocked(string canonicalCode)

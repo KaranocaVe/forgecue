@@ -28,7 +28,7 @@ public sealed class ClientIntegrationTests
     [Fact]
     public void ContractVersion_And_ActiveEngineCount_Lifecycle()
     {
-        Assert.Equal("0.6.0", ForgeCueClient.ContractVersion);
+        Assert.Equal("0.7.0", ForgeCueClient.ContractVersion);
 
         ulong baseline = ForgeCueClient.ActiveEngineCount;
         using (var client = CreateInMemoryClient())
@@ -38,6 +38,128 @@ public sealed class ClientIntegrationTests
         }
 
         Assert.Equal(baseline, ForgeCueClient.ActiveEngineCount);
+    }
+
+    [Fact]
+    public async Task SyncDispose_OnRunningEngine_TriggersGracefulShutdownAndStopsEngine()
+    {
+        ulong baseline = ForgeCueClient.ActiveEngineCount;
+        var sawStopped = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var client = CreateInMemoryClient();
+        await client.StartAsync();
+        Assert.True(client.IsRunning);
+
+        using ForgeCueSubscriptionHandle sub = client.Subscribe(onEvent: ev =>
+        {
+            if (string.Equals(ev.Type, "engineStopped", StringComparison.Ordinal))
+            {
+                sawStopped.TrySetResult(true);
+            }
+        });
+
+        // Synchronous Dispose() must trigger forgecue_engine_shutdown before freeing the handle.
+        client.Dispose();
+        client.Dispose(); // idempotent
+
+        Task completedStop = await Task.WhenAny(sawStopped.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+        Assert.Same(sawStopped.Task, completedStop);
+        Assert.False(client.IsRunning);
+        Assert.Throws<ObjectDisposedException>(() => client.GetSnapshot());
+        Assert.Equal(baseline, ForgeCueClient.ActiveEngineCount);
+    }
+
+    [Fact]
+    public void StatelessHelpers_PluralCategory_ValidateShortcut_And_PlanNotificationDelivery()
+    {
+        // CLDR cardinal plural categories across Western, French, CJK, and Slavic rules
+        Assert.Equal("one", ForgeCueClient.PluralCategory("en", 1));
+        Assert.Equal("other", ForgeCueClient.PluralCategory("en", 0));
+        Assert.Equal("other", ForgeCueClient.PluralCategory("en", 2));
+        Assert.Equal("one", ForgeCueClient.PluralCategory("fr", 0));
+        Assert.Equal("one", ForgeCueClient.PluralCategory("fr", 1));
+        Assert.Equal("other", ForgeCueClient.PluralCategory("fr", 2));
+        Assert.Equal("other", ForgeCueClient.PluralCategory("zh-Hans", 1));
+        Assert.Equal("other", ForgeCueClient.PluralCategory("ja-JP", 1));
+        Assert.Equal("other", ForgeCueClient.PluralCategory("ko-KR", 5));
+        Assert.Equal("one", ForgeCueClient.PluralCategory("ru", 1));
+        Assert.Equal("one", ForgeCueClient.PluralCategory("ru-RU", 21));
+        Assert.Equal("few", ForgeCueClient.PluralCategory("ru", 2));
+        Assert.Equal("few", ForgeCueClient.PluralCategory("ru", 24));
+        Assert.Equal("many", ForgeCueClient.PluralCategory("ru", 5));
+        Assert.Equal("many", ForgeCueClient.PluralCategory("ru", 11));
+        Assert.Equal("many", ForgeCueClient.PluralCategory("ru", 14));
+        Assert.Equal("one", ForgeCueClient.PluralCategory("pl", 1));
+        Assert.Equal("few", ForgeCueClient.PluralCategory("pl-PL", 3));
+        Assert.Equal("many", ForgeCueClient.PluralCategory("pl", 0));
+        Assert.Equal("many", ForgeCueClient.PluralCategory("pl", 12));
+        Assert.Equal("many", ForgeCueClient.PluralCategory("pl", 21));
+
+        // Canonical shortcut validation & cross-platform macOS CommandOrControl+Control support
+        CabiShortcut normalized = ForgeCueClient.ValidateShortcut("alt+shift+commandorcontrol+g");
+        Assert.Equal("CommandOrControl+Shift+Alt+G", normalized.Canonical);
+        Assert.True(normalized.HasCommandOrControl);
+        Assert.False(normalized.HasControl);
+        Assert.True(normalized.HasShift);
+        Assert.True(normalized.HasAlt);
+        Assert.Equal("G", normalized.Key);
+
+        CabiShortcut macShortcut = ForgeCueClient.ValidateShortcut("CommandOrControl+Control+Shift+K");
+        Assert.Equal("CommandOrControl+Control+Shift+K", macShortcut.Canonical);
+        Assert.True(macShortcut.HasCommandOrControl);
+        Assert.True(macShortcut.HasControl);
+        Assert.True(macShortcut.HasShift);
+        Assert.False(macShortcut.HasAlt);
+        Assert.Equal("K", macShortcut.Key);
+
+        ForgeCueException badShortcut = Assert.Throws<ForgeCueException>(() =>
+            ForgeCueClient.ValidateShortcut("Ctrl+Shift+G"));
+        Assert.Equal("invalid_input", badShortcut.Code);
+
+        // BurstNotificationPlanner delivery planning & withdrawal
+        CabiDeliveryPlan smallPlan = ForgeCueClient.PlanNotificationDelivery(new PlanNotificationDeliveryRequest
+        {
+            NewItems =
+            [
+                new CabiNotificationKey { AccountId = "acc1", NotificationId = "1" },
+                new CabiNotificationKey { AccountId = "acc1", NotificationId = "2" },
+            ],
+        });
+        Assert.Equal(["acc1:1", "acc1:2"], smallPlan.IndividualKeys);
+        Assert.Null(smallPlan.Summary);
+        Assert.Empty(smallPlan.NextActiveBatchKeys);
+
+        CabiDeliveryPlan burstPlan = ForgeCueClient.PlanNotificationDelivery(new PlanNotificationDeliveryRequest
+        {
+            NewItems =
+            [
+                new CabiNotificationKey { AccountId = "acc1", NotificationId = "1" },
+                new CabiNotificationKey { AccountId = "acc1", NotificationId = "2" },
+                new CabiNotificationKey { AccountId = "acc1", NotificationId = "3" },
+                new CabiNotificationKey { AccountId = "acc1", NotificationId = "4" },
+            ],
+        });
+        Assert.Empty(burstPlan.IndividualKeys);
+        Assert.NotNull(burstPlan.Summary);
+        Assert.Equal(4UL, burstPlan.Summary!.Count);
+        Assert.Equal("forgecue-batch", burstPlan.Summary.NotificationId);
+        Assert.Equal(["acc1:1", "acc1:2", "acc1:3", "acc1:4"], burstPlan.NextActiveBatchKeys);
+
+        CabiDeliveryPlan partialWithdraw = ForgeCueClient.PlanNotificationDelivery(new PlanNotificationDeliveryRequest
+        {
+            ActiveBatchKeys = burstPlan.NextActiveBatchKeys,
+            RemovedKeys = ["acc1:1", "acc1:2"],
+        });
+        Assert.DoesNotContain("forgecue-batch", partialWithdraw.WithdrawIds);
+        Assert.Equal(["acc1:3", "acc1:4"], partialWithdraw.NextActiveBatchKeys);
+
+        CabiDeliveryPlan finalWithdraw = ForgeCueClient.PlanNotificationDelivery(new PlanNotificationDeliveryRequest
+        {
+            ActiveBatchKeys = partialWithdraw.NextActiveBatchKeys,
+            RemovedKeys = ["acc1:3", "acc1:4"],
+        });
+        Assert.Contains("forgecue-batch", finalWithdraw.WithdrawIds);
+        Assert.Empty(finalWithdraw.NextActiveBatchKeys);
     }
 
     [Fact]
@@ -204,19 +326,27 @@ public sealed class ClientIntegrationTests
         CabiProviderDescriptor github = Assert.Single(providers, p => p.Id == "github");
         Assert.True(github.SupportsDeviceFlow);
         Assert.Equal("archive_inbox", github.DoneSemantics);
+        Assert.False(github.IsDestructiveDone);
+        Assert.True(github.IsSafeForAutoDone);
 
         CabiProviderDescriptor gotify = Assert.Single(providers, p => p.Id == "gotify");
         Assert.Equal("delete_remote", gotify.DoneSemantics);
         Assert.True(gotify.SupportsMarkAsDone);
+        Assert.True(gotify.IsDestructiveDone);
+        Assert.False(gotify.IsSafeForAutoDone);
 
         CabiProviderDescriptor sentry = Assert.Single(providers, p => p.Id == "sentry");
         Assert.Equal("local_dismiss", sentry.DoneSemantics);
         Assert.True(sentry.SupportsRemoteResolve);
         Assert.Equal("local_watermark", sentry.ReadStateOwnership);
+        Assert.False(sentry.IsDestructiveDone);
+        Assert.True(sentry.IsSafeForAutoDone);
 
         CabiProviderDescriptor feed = Assert.Single(providers, p => p.Id == "feed");
         Assert.Equal("optional", feed.CredentialRequirement);
         Assert.Equal("local_dismiss", feed.DoneSemantics);
+        Assert.False(feed.IsDestructiveDone);
+        Assert.True(feed.IsSafeForAutoDone);
     }
 
     [Fact]
@@ -318,6 +448,207 @@ public sealed class ClientIntegrationTests
         Assert.Equal(42UL, ev.Revision);
         Assert.NotNull(ev.CompositeKeys);
         Assert.Equal(["acc1:101", "acc1:102"], ev.CompositeKeys);
+
+        const string statusJson = """
+            {"type":"statusChanged","revision":43,"status":"error","isOnline":true,"isPaused":false,"globalError":{"kind":"network","message":"offline"}}
+            """;
+        CabiStateEvent? statusEv = JsonSerializer.Deserialize<CabiStateEvent>(statusJson, ForgeCueJson.ReadOptions);
+        Assert.NotNull(statusEv);
+        Assert.Equal("error", statusEv.StatusSlug);
+        Assert.NotNull(statusEv.GlobalError);
+        Assert.Equal("network", statusEv.GlobalError!.Kind);
+        Assert.Equal("offline", statusEv.GlobalError.Message);
+    }
+
+    [Fact]
+    public async Task ConfigPatchAsync_Schema_ImportGitify_LocalFilters_And_FullReset()
+    {
+        await using var client = CreateInMemoryClient();
+        await client.StartAsync();
+
+        // Schema JSON check
+        string schemaJson = client.GetConfigSchemaJson();
+        Assert.Contains("schemaVersion", schemaJson);
+        Assert.Contains("properties", schemaJson);
+
+        // RFC 7396 merge patch async preserves unrelated fields and supports explicit null reset
+        string patchedJson = await client.PatchConfigJsonAsync("""{"ui":{"language":"ja","wrapNotificationTitle":true},"settings":{"fetchIntervalMs":180000}}""");
+        Assert.Contains("180000", patchedJson);
+
+        ForgeCueConfigDocument afterPatch = client.GetConfig();
+        Assert.Equal("ja", afterPatch.Ui.Language);
+        Assert.True(afterPatch.Ui.WrapNotificationTitle);
+        Assert.Equal(180_000UL, afterPatch.Settings.FetchIntervalMs);
+
+        // Patching another nested field must NOT clobber previously patched fields
+        ForgeCueConfigDocument secondPatch = await client.PatchConfigAsync(new
+        {
+            filters = new { hideBots = true },
+            ui = new { language = (string?)null },
+        });
+        Assert.True(secondPatch.Filters.HideBots);
+        Assert.Null(secondPatch.Ui.Language);
+        Assert.True(secondPatch.Ui.WrapNotificationTitle);
+        Assert.Equal(180_000UL, secondPatch.Settings.FetchIntervalMs);
+
+        // Async full-document update
+        secondPatch.Platform.KeepWindowOnBlur = true;
+        ForgeCueConfigDocument asyncUpdated = await client.UpdateConfigAsync(secondPatch);
+        Assert.True(asyncUpdated.Platform.KeepWindowOnBlur);
+
+        // ImportGitifyConfig using an ephemeral temp file
+        string tempPath = Path.Combine(Path.GetTempPath(), $"forgecue-gitify-test-{Guid.NewGuid():N}.json");
+        try
+        {
+            await File.WriteAllTextAsync(tempPath, """
+                {
+                  "settings": {
+                    "participating": true,
+                    "fetchInterval": 300000,
+                    "playSound": false
+                  }
+                }
+                """);
+            List<string> warnings = client.ImportGitifyConfig(tempPath);
+            Assert.NotNull(warnings);
+            ForgeCueConfigDocument imported = client.GetConfig();
+            Assert.True(imported.Settings.Participating);
+            Assert.False(imported.Platform.PlaySound);
+        }
+        finally
+        {
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
+        }
+
+        // DiscoverGitHubCliAccountsAsync cancellation path exercises full C-ABI wrapper cleanly
+        using (var preCancelled = new CancellationTokenSource())
+        {
+            preCancelled.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                client.DiscoverGitHubCliAccountsAsync("github.com", preCancelled.Token));
+        }
+
+        // FullResetAsync clears accounts, filters, and restores default settings
+        await client.FullResetAsync();
+        ForgeCueConfigDocument resetCfg = client.GetConfig();
+        Assert.False(resetCfg.Filters.HideBots);
+        Assert.False(resetCfg.Platform.KeepWindowOnBlur);
+        Assert.Empty(client.ListAccounts());
+    }
+
+    [Fact]
+    public async Task NotificationActions_GetRefreshAccountMarkRepoMarkAllUnsubscribeDeliveryPolicyAndRemove()
+    {
+        using var server = new LoopbackMockForgeServer();
+        await using var client = new ForgeCueClient(new CabiEngineConfig
+        {
+            InMemoryStorage = true,
+            InMemoryCredentials = true,
+            EnableBackgroundScheduler = false,
+            GithubApiBaseOverride = $"{server.BaseUrl}/",
+        });
+        await client.StartAsync();
+
+        CabiAccount gh = await client.AddAccountPatAsync(new AddAccountPatRequest
+        {
+            Forge = "github",
+            Hostname = "github.com",
+            Token = "ghp_forgecueIntegrationTestToken0123456789",
+        });
+        CabiAccount feed = await client.AddAccountPublicAsync(new AddAccountPublicRequest
+        {
+            Forge = "feed",
+            Hostname = $"{server.BaseUrl}/feed.atom",
+        });
+
+        // Per-account delivery policy roundtrip
+        CabiAccount updatedPolicy = await client.SetAccountDeliveryPolicyAsync(new SetDeliveryPolicyRequest
+        {
+            AccountId = gh.Id,
+            IncludeInBadge = false,
+            NotifyOs = false,
+            MinNotifyUrgency = "high",
+        });
+        Assert.False(updatedPolicy.IncludeInBadge);
+        Assert.False(updatedPolicy.NotifyOs);
+        Assert.Equal("high", updatedPolicy.MinNotifyUrgency);
+
+        CabiAccount resetPolicy = await client.ResetAccountDeliveryPolicyAsync(gh.Id);
+        Assert.True(resetPolicy.IncludeInBadge);
+        Assert.True(resetPolicy.NotifyOs);
+        Assert.Null(resetPolicy.MinNotifyUrgency);
+
+        // Single-account refresh
+        await client.RefreshAccountAsync(gh.Id, force: true);
+        await client.RefreshAccountAsync(feed.Id, force: true);
+
+        // GetNotification (hit + miss) and new 0.7.0 DTO properties
+        CabiNotification? ghNotif = client.GetNotification(gh.Id, "gh-1186");
+        Assert.NotNull(ghNotif);
+        Assert.Equal("forgecue/forgecue-windows", ghNotif!.DisplayContainerName);
+        Assert.Equal("@elena", ghNotif.DisplayActorLabel);
+        Assert.Contains(ghNotif.Reactions, r => r.Content == "rocket" && !string.IsNullOrEmpty(r.Emoji));
+        Assert.Null(client.GetNotification(gh.Id, "nonexistent-id-xyz"));
+
+        // Local account filters roundtrip against enrolled accounts
+        await client.SetLocalAccountFiltersAsync([gh.Id]);
+        Assert.Equal([gh.Id], client.GetLocalAccountFilters());
+        List<CabiNotification> filteredOnlyGh = client.QueryNotifications(new CabiQueryParams
+        {
+            ApplyAccountFilter = true,
+        });
+        Assert.NotEmpty(filteredOnlyGh);
+        Assert.All(filteredOnlyGh, n => Assert.Equal(gh.Id, n.AccountId));
+        await client.SetLocalAccountFiltersAsync([]);
+        Assert.Empty(client.GetLocalAccountFilters());
+
+        // Offset pagination on QueryNotifications
+        List<CabiNotification> allItems = client.QueryNotifications(new CabiQueryParams
+        {
+            SortOrder = "updated_desc",
+        });
+        Assert.True(allItems.Count >= 2);
+        List<CabiNotification> paged = client.QueryNotifications(new CabiQueryParams
+        {
+            SortOrder = "updated_desc",
+            Offset = 1,
+            Limit = 1,
+        });
+        Assert.Single(paged);
+        Assert.Equal(allItems[1].CompositeKey, paged[0].CompositeKey);
+
+        // OpenNotificationAsync: verify pre-cancelled / missing item maps cleanly without launching host browser
+        using (var preCancelled = new CancellationTokenSource())
+        {
+            preCancelled.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                client.OpenNotificationAsync(gh.Id, "gh-1186", preCancelled.Token));
+        }
+        await Assert.ThrowsAsync<ForgeCueException>(() =>
+            client.OpenNotificationAsync(gh.Id, "nonexistent-id-xyz"));
+
+        // UnsubscribeAsync against real loopback mock GitHub endpoint
+        await client.UnsubscribeAsync(gh.Id, "gh-1186");
+        Assert.Contains("gh-1186", server.UnsubscribedGitHubIds);
+
+        // MarkRepositoryAsync & MarkAllAsync
+        CabiBulkActionReport repoReport = await client.MarkRepositoryAsync(
+            feed.Id,
+            client.QueryNotifications(new CabiQueryParams { AccountIds = [feed.Id] })[0].RepoFullName,
+            asDone: false);
+        Assert.Null(repoReport.FirstError);
+
+        await client.RefreshAsync(force: true);
+        CabiBulkActionReport allReport = await client.MarkAllAsync(asDone: false);
+        Assert.Null(allReport.FirstError);
+
+        // RemoveAccountAsync
+        bool removed = await client.RemoveAccountAsync(feed.Id);
+        Assert.True(removed);
+        Assert.DoesNotContain(client.ListAccounts(), a => a.Id == feed.Id);
     }
 
     [Fact]
@@ -758,6 +1089,8 @@ public sealed class ClientIntegrationTests
         private readonly HashSet<string> _doneGitLabIds = new(StringComparer.Ordinal);
         public HashSet<string> ResolvedSentryIds { get; } = new(StringComparer.Ordinal);
         public HashSet<string> DeletedGotifyIds { get; } = new(StringComparer.Ordinal);
+        public HashSet<string> UnsubscribedGitHubIds { get; } = new(StringComparer.Ordinal);
+        public HashSet<string> ReadGitHubIds { get; } = new(StringComparer.Ordinal);
         public TaskCompletionSource<bool> SlowRequestArrived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public string BaseUrl { get; }
 
@@ -929,6 +1262,18 @@ public sealed class ClientIntegrationTests
                     },
                 };
                 return (200, "application/json; charset=utf-8", JsonSerializer.Serialize(ghItems), string.Empty);
+            }
+            if (method == "PUT" && path.StartsWith("/notifications/threads/", StringComparison.Ordinal) && path.EndsWith("/subscription", StringComparison.Ordinal))
+            {
+                string id = path["/notifications/threads/".Length..^"/subscription".Length];
+                lock (UnsubscribedGitHubIds) { UnsubscribedGitHubIds.Add(id); }
+                return (200, "application/json; charset=utf-8", """{"subscribed":false,"ignored":true}""", string.Empty);
+            }
+            if (method == "PATCH" && path.StartsWith("/notifications/threads/", StringComparison.Ordinal))
+            {
+                string id = path["/notifications/threads/".Length..].TrimEnd('/');
+                lock (ReadGitHubIds) { ReadGitHubIds.Add(id); }
+                return (205, "application/json; charset=utf-8", string.Empty, string.Empty);
             }
             if (method == "POST" && path == "/graphql")
             {

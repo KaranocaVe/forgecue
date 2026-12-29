@@ -16,7 +16,7 @@ internal struct ForgeCueJsonResult
 
 /// <summary>
 /// Source-generated P/Invoke declarations matching every exported symbol in
-/// <c>crates/forgecue-cabi/include/forgecue_cabi.h</c> (Contract Version 0.6.0).
+/// <c>crates/forgecue-cabi/include/forgecue_cabi.h</c> (Contract Version 0.7.0 — 75 symbols).
 /// </summary>
 internal static unsafe partial class NativeMethods
 {
@@ -36,7 +36,7 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(LibraryName)]
     internal static partial void forgecue_json_result_free(ForgeCueJsonResult result);
 
-    /* ---- Localization Metadata & Locale Resolution ---- */
+    /* ---- Localization, Shortcuts & Delivery Helpers (5) ---- */
 
     [LibraryImport(LibraryName)]
     internal static partial ForgeCueJsonResult forgecue_supported_languages();
@@ -45,6 +45,19 @@ internal static unsafe partial class NativeMethods
     internal static partial ForgeCueJsonResult forgecue_resolve_language(
         string? preference,
         string? systemLocalesJson);
+
+    [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial ForgeCueJsonResult forgecue_plural_category(
+        string languageCode,
+        ulong count);
+
+    [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial ForgeCueJsonResult forgecue_validate_shortcut(
+        string rawShortcut);
+
+    [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial ForgeCueJsonResult forgecue_plan_notification_delivery(
+        string? requestJson);
 
     /* ---- Cancellation Tokens ---- */
 
@@ -138,6 +151,12 @@ internal static unsafe partial class NativeMethods
         string accountId);
 
     [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial ForgeCueJsonResult forgecue_engine_get_notification(
+        nint engine,
+        string accountId,
+        string notificationId);
+
+    [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial ForgeCueJsonResult forgecue_engine_query_notifications(
         nint engine,
         string? paramsJson);
@@ -166,6 +185,11 @@ internal static unsafe partial class NativeMethods
         nint engine,
         string configJson);
 
+    [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial ForgeCueJsonResult forgecue_engine_patch_config_json(
+        nint engine,
+        string patchJson);
+
     [LibraryImport(LibraryName)]
     internal static partial ForgeCueJsonResult forgecue_engine_reload_config(nint engine);
 
@@ -174,6 +198,9 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(LibraryName)]
     internal static partial ForgeCueJsonResult forgecue_engine_config_check(nint engine);
+
+    [LibraryImport(LibraryName)]
+    internal static partial ForgeCueJsonResult forgecue_engine_config_schema_json(nint engine);
 
     [LibraryImport(LibraryName)]
     internal static partial ForgeCueJsonResult forgecue_engine_local_account_filters(nint engine);
@@ -298,6 +325,15 @@ internal static unsafe partial class NativeMethods
         nint userData);
 
     [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial void forgecue_engine_refresh_account_async(
+        nint engine,
+        string accountId,
+        int force,
+        nint cancel,
+        delegate* unmanaged[Cdecl]<nint, int, byte*, byte*, void> cb,
+        nint userData);
+
+    [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial void forgecue_engine_mark_as_read(
         nint engine,
         string requestJson,
@@ -369,6 +405,20 @@ internal static unsafe partial class NativeMethods
     internal static partial void forgecue_engine_set_local_account_filters(
         nint engine,
         string accountIdsJson,
+        delegate* unmanaged[Cdecl]<nint, int, byte*, byte*, void> cb,
+        nint userData);
+
+    [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial void forgecue_engine_update_config_json_async(
+        nint engine,
+        string configJson,
+        delegate* unmanaged[Cdecl]<nint, int, byte*, byte*, void> cb,
+        nint userData);
+
+    [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial void forgecue_engine_patch_config_json_async(
+        nint engine,
+        string patchJson,
         delegate* unmanaged[Cdecl]<nint, int, byte*, byte*, void> cb,
         nint userData);
 

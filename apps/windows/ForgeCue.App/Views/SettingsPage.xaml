@@ -613,7 +613,7 @@
                                     Description="All sync, capability enforcement, and query semantics execute inside forgecue_cabi.dll.">
                                     <TextBlock
                                         x:Name="AboutCoreVersionText"
-                                        Text="v0.6.0"
+                                        Text="v0.7.0"
                                         FontFamily="Cascadia Mono, Consolas"
                                         Style="{StaticResource CaptionTextBlockStyle}"
                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}" />

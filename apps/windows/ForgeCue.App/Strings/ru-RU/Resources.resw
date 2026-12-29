@@ -68,7 +68,6 @@
   <data name="Action_Retry" xml:space="preserve"><value>Повторить</value></data>
   <data name="Action_OpenSettings" xml:space="preserve"><value>Открыть параметры</value></data>
   <data name="Action_OpenForgeCue" xml:space="preserve"><value>Открыть ForgeCue</value></data>
-  <data name="Action_OpenFullWindow" xml:space="preserve"><value>Открыть полное окно</value></data>
   <data name="Action_Exit" xml:space="preserve"><value>Выход</value></data>
   <data name="Action_Add" xml:space="preserve"><value>Добавить</value></data>
   <data name="Action_Apply" xml:space="preserve"><value>Применить</value></data>
@@ -101,9 +100,7 @@
   <data name="Status_Paused" xml:space="preserve"><value>Приостановлено</value></data>
   <data name="Status_Error" xml:space="preserve"><value>Ошибка синхронизации</value></data>
   <data name="Status_LinkCopied" xml:space="preserve"><value>Ссылка скопирована в буфер обмена</value></data>
-  <data name="Tray_TooltipWithCount" xml:space="preserve"><value>ForgeCue — непрочитанных: {0} ({1})</value></data>
   <data name="Tray_TooltipNoCount" xml:space="preserve"><value>ForgeCue — {0}</value></data>
-  <data name="Toast_BatchTitle" xml:space="preserve"><value>ForgeCue — новых уведомлений: {0}</value></data>
   <data name="Toast_TestTitle" xml:space="preserve"><value>ForgeCue — Тестовое уведомление</value></data>
   <data name="Toast_TestBody" xml:space="preserve"><value>Уведомления Windows работают с вашими текущими параметрами ForgeCue.</value></data>
   <data name="Badge_Bot" xml:space="preserve"><value>БОТ</value></data>
@@ -111,7 +108,6 @@
   <data name="Banner_OfflineMessage" xml:space="preserve"><value>Показаны кэшированные уведомления. ForgeCue автоматически выполнит синхронизацию при восстановлении соединения.</value></data>
   <data name="Banner_SsoTitle" xml:space="preserve"><value>Требуется авторизация SSO</value></data>
   <data name="Banner_SsoMessage" xml:space="preserve"><value>Выполните авторизацию SAML SSO для @{0} ({1}), чтобы возобновить синхронизацию.</value></data>
-  <data name="Banner_SyncFailedFallback" xml:space="preserve"><value>Сбой последней синхронизации для учётных записей: {0}.</value></data>
   <data name="Banner_ConfigWarningTitle" xml:space="preserve"><value>Предупреждение конфигурации</value></data>
   <data name="Banner_ConfigNewerSchema" xml:space="preserve"><value>Файл конфигурации имеет более новую версию схемы и сейчас доступен только для чтения.</value></data>
   <data name="Empty_NoAccountsTitle" xml:space="preserve"><value>Подключите первый источник</value></data>
@@ -193,7 +189,6 @@
   <data name="Review_Pending" xml:space="preserve"><value>Ожидает ревью</value></data>
   <data name="Review_Commented" xml:space="preserve"><value>С комментариями</value></data>
   <data name="Review_Dismissed" xml:space="preserve"><value>Отклонено</value></data>
-  <data name="Review_ThreadsResolved" xml:space="preserve"><value>Решено веток: {0}/{1}</value></data>
   <data name="Time_Now" xml:space="preserve"><value>сейчас</value></data>
   <data name="Time_MinutesAgo" xml:space="preserve"><value>{0} мин</value></data>
   <data name="Time_HoursAgo" xml:space="preserve"><value>{0} ч</value></data>
@@ -201,28 +196,18 @@
   <data name="Time_RelativeAgo" xml:space="preserve"><value>{0} назад</value></data>
   <data name="Date_ShortFormat" xml:space="preserve"><value>d MMM</value></data>
   <data name="Date_FullFormat" xml:space="preserve"><value>d MMM yyyy, HH:mm</value></data>
-  <data name="Comments_Format" xml:space="preserve"><value>Комментариев: {0}</value></data>
-  <data name="Comments_Single" xml:space="preserve"><value>1 комментарий</value></data>
   <data name="Checks_SummaryFormat" xml:space="preserve"><value>Пройдено: {0} · Сбой: {1} · Всего: {2}</value></data>
   <data name="Checks_PassedInline" xml:space="preserve"><value>Пройдено: {0}</value></data>
   <data name="Checks_FailedInline" xml:space="preserve"><value>Сбой: {0}</value></data>
   <data name="Checks_PendingInline" xml:space="preserve"><value>Ожидание: {0}</value></data>
   <data name="Checks_TotalInline" xml:space="preserve"><value>Всего: {0}</value></data>
-  <data name="Checks_PassedLabel" xml:space="preserve"><value>Пройдено</value></data>
-  <data name="Checks_FailedLabel" xml:space="preserve"><value>Сбой</value></data>
-  <data name="Checks_PendingLabel" xml:space="preserve"><value>Ожидание</value></data>
-  <data name="Checks_TotalLabel" xml:space="preserve"><value>Всего</value></data>
-  <data name="Tray_ChecksPassed" xml:space="preserve"><value>Пройдено проверок: {0}/{1}</value></data>
-  <data name="Tray_ChecksFailed" xml:space="preserve"><value>Сбой проверок: {0} ({1}/{2})</value></data>
   <data name="Tooltip_FilterAndGroup" xml:space="preserve"><value>Фильтр и группировка</value></data>
   <data name="Tooltip_MoreActions" xml:space="preserve"><value>Другие действия</value></data>
-  <data name="SubIssues_Format" xml:space="preserve"><value>Выполнено подзадач: {0} из {1}</value></data>
   <data name="StackedPr_Format" xml:space="preserve"><value>PR в стеке {0}/{1}</value></data>
   <data name="Detail_Summary" xml:space="preserve"><value>Сводка</value></data>
   <data name="Detail_Checks" xml:space="preserve"><value>Проверки CI</value></data>
   <data name="Detail_Reviewers" xml:space="preserve"><value>Ревьюеры</value></data>
   <data name="Detail_Metadata" xml:space="preserve"><value>Подробности и контекст ветки</value></data>
-  <data name="Detail_ThreadContext" xml:space="preserve"><value>Контекст ветки</value></data>
   <data name="Detail_Labels" xml:space="preserve"><value>Метки</value></data>
   <data name="Detail_Reactions" xml:space="preserve"><value>Реакции</value></data>
   <data name="Detail_BackToList" xml:space="preserve"><value>Назад к списку</value></data>
@@ -240,8 +225,6 @@
   <data name="Detail_ReadStateLocal" xml:space="preserve"><value>Локальная метка (всплывёт при обновлении)</value></data>
   <data name="LocalWatermark_Tooltip" xml:space="preserve"><value>Отслеживается локально по метке прочтения ForgeCue (автоматически вернётся при новой удалённой активности).</value></data>
   <data name="Detail_LinkedIssuesFormat" xml:space="preserve"><value>Связано: {0}</value></data>
-  <data name="Flyout_UnreadCountFormat" xml:space="preserve"><value>Непрочитанных: {0}</value></data>
-  <data name="Flyout_SourcesFormat" xml:space="preserve"><value>Источников: {0}</value></data>
   <data name="Flyout_ShowMoreFormat" xml:space="preserve"><value>Показать ещё {0} в ForgeCue</value></data>
   <data name="Flyout_AllTab" xml:space="preserve"><value>Все</value></data>
   <data name="Settings_Title" xml:space="preserve"><value>Параметры</value></data>
@@ -301,14 +284,10 @@
   <data name="Settings_ShowToasts_Desc" xml:space="preserve"><value>Отправлять нативные интерактивные уведомления Windows 11 при поступлении новых событий.</value></data>
   <data name="Settings_Sound_Header" xml:space="preserve"><value>Звук уведомления</value></data>
   <data name="Settings_Sound_Desc" xml:space="preserve"><value>Воспроизводить звуковой сигнал при получении новых уведомлений.</value></data>
-  <data name="Settings_Volume_Header" xml:space="preserve"><value>Громкость звука</value></data>
   <data name="Settings_TestNotif_Header" xml:space="preserve"><value>Тестовое уведомление</value></data>
   <data name="Settings_TestNotif_Desc" xml:space="preserve"><value>Отправить пробное уведомление Windows 11 с текущими настройками звука.</value></data>
   <data name="Settings_TrayCount_Header" xml:space="preserve"><value>Показывать счётчик непрочитанных в подсказке трея</value></data>
   <data name="Settings_TrayCount_Desc" xml:space="preserve"><value>Отображать число непрочитанных в области уведомлений Windows.</value></data>
-  <data name="Settings_TrayAppearance_Header" xml:space="preserve"><value>Вид значка в трее</value></data>
-  <data name="Settings_TrayAppearance_Desc" xml:space="preserve"><value>Автоматически подстраиваться под тему панели задач Windows или принудительно использовать светлый/тёмный значок.</value></data>
-  <data name="TrayAppearance_Auto" xml:space="preserve"><value>Авто (как панель задач)</value></data>
   <data name="Settings_HotKey_Header" xml:space="preserve"><value>Глобальное сочетание клавиш</value></data>
   <data name="Settings_HotKey_Desc" xml:space="preserve"><value>Открывать и скрывать ForgeCue из любого приложения Windows.</value></data>
   <data name="Settings_HotKeyAccel_Header" xml:space="preserve"><value>Комбинация клавиш</value></data>
@@ -332,7 +311,6 @@
   <data name="Settings_RemoveTokenTooltip" xml:space="preserve"><value>Удалить {0}</value></data>
   <data name="Settings_Sec_Accounts" xml:space="preserve"><value>Подключённые учётные записи и источники</value></data>
   <data name="Settings_Accounts_Empty" xml:space="preserve"><value>Подключённых учётных записей пока нет.</value></data>
-  <data name="Settings_Accounts_Summary" xml:space="preserve"><value>Подключённых источников: {0} (провайдеров: {1}).</value></data>
   <data name="Settings_Account_PrimaryTag" xml:space="preserve"><value> · Основная</value></data>
   <data name="Settings_Account_MissingScopes" xml:space="preserve"><value>Недостающие права доступа: {0}</value></data>
   <data name="Settings_Account_IncludeBadge" xml:space="preserve"><value>Учитывать в счётчике непрочитанных</value></data>
@@ -463,7 +441,6 @@
   <data name="Toast_UpdateReadyTitle" xml:space="preserve"><value>Версия ForgeCue v{0} готова к установке</value></data>
   <data name="Toast_UpdateReadyBody" xml:space="preserve"><value>Откройте «Параметры» и перезапустите ForgeCue для завершения обновления.</value></data>
   <data name="Settings_About_VersionFormat" xml:space="preserve"><value>Версия {0}</value></data>
-  <data name="Provider_Feed" xml:space="preserve"><value>Лента</value></data>
   <data name="Action_Browse" xml:space="preserve"><value>Обзор…</value></data>
   <data name="Detail_Field_Priority" xml:space="preserve"><value>Приоритет</value></data>
   <data name="Detail_Field_Level" xml:space="preserve"><value>Уровень</value></data>
@@ -473,4 +450,54 @@
   <data name="Detail_Field_Category" xml:space="preserve"><value>Категория</value></data>
   <data name="Detail_Field_Message" xml:space="preserve"><value>Сообщение</value></data>
   <data name="Detail_Field_Culprit" xml:space="preserve"><value>Источник</value></data>
+  <data name="Fallback_User" xml:space="preserve"><value>Пользователь</value></data>
+  <data name="Settings_Accounts_SummaryFormat" xml:space="preserve"><value>{0} ({1}).</value></data>
+  <data name="Tray_TooltipWithCount_One" xml:space="preserve"><value>ForgeCue — {0} непрочитанное ({1})</value></data>
+  <data name="Tray_TooltipWithCount_Few" xml:space="preserve"><value>ForgeCue — {0} непрочитанных ({1})</value></data>
+  <data name="Tray_TooltipWithCount_Many" xml:space="preserve"><value>ForgeCue — {0} непрочитанных ({1})</value></data>
+  <data name="Tray_TooltipWithCount_Other" xml:space="preserve"><value>ForgeCue — {0} непрочитанных ({1})</value></data>
+  <data name="Toast_BatchTitle_One" xml:space="preserve"><value>ForgeCue — {0} новое уведомление</value></data>
+  <data name="Toast_BatchTitle_Few" xml:space="preserve"><value>ForgeCue — {0} новых уведомления</value></data>
+  <data name="Toast_BatchTitle_Many" xml:space="preserve"><value>ForgeCue — {0} новых уведомлений</value></data>
+  <data name="Toast_BatchTitle_Other" xml:space="preserve"><value>ForgeCue — {0} новых уведомлений</value></data>
+  <data name="Banner_SyncFailedFallback_One" xml:space="preserve"><value>Не удалось синхронизировать {0} учётную запись.</value></data>
+  <data name="Banner_SyncFailedFallback_Few" xml:space="preserve"><value>Не удалось синхронизировать {0} учётные записи.</value></data>
+  <data name="Banner_SyncFailedFallback_Many" xml:space="preserve"><value>Не удалось синхронизировать {0} учётных записей.</value></data>
+  <data name="Banner_SyncFailedFallback_Other" xml:space="preserve"><value>Не удалось синхронизировать {0} учётных записей.</value></data>
+  <data name="Review_ThreadsResolved_One" xml:space="preserve"><value>Решена {0}/{1} ветка</value></data>
+  <data name="Review_ThreadsResolved_Few" xml:space="preserve"><value>Решено {0}/{1} ветки</value></data>
+  <data name="Review_ThreadsResolved_Many" xml:space="preserve"><value>Решено {0}/{1} веток</value></data>
+  <data name="Review_ThreadsResolved_Other" xml:space="preserve"><value>Решено {0}/{1} веток</value></data>
+  <data name="Comments_Count_One" xml:space="preserve"><value>{0} комментарий</value></data>
+  <data name="Comments_Count_Few" xml:space="preserve"><value>{0} комментария</value></data>
+  <data name="Comments_Count_Many" xml:space="preserve"><value>{0} комментариев</value></data>
+  <data name="Comments_Count_Other" xml:space="preserve"><value>{0} комментариев</value></data>
+  <data name="Tray_ChecksPassed_One" xml:space="preserve"><value>Пройдена {0}/{1} проверка</value></data>
+  <data name="Tray_ChecksPassed_Few" xml:space="preserve"><value>Пройдено {0}/{1} проверки</value></data>
+  <data name="Tray_ChecksPassed_Many" xml:space="preserve"><value>Пройдено {0}/{1} проверок</value></data>
+  <data name="Tray_ChecksPassed_Other" xml:space="preserve"><value>Пройдено {0}/{1} проверок</value></data>
+  <data name="Tray_ChecksFailed_One" xml:space="preserve"><value>Не пройдена {0} проверка ({1}/{2})</value></data>
+  <data name="Tray_ChecksFailed_Few" xml:space="preserve"><value>Не пройдены {0} проверки ({1}/{2})</value></data>
+  <data name="Tray_ChecksFailed_Many" xml:space="preserve"><value>Не пройдено {0} проверок ({1}/{2})</value></data>
+  <data name="Tray_ChecksFailed_Other" xml:space="preserve"><value>Не пройдено {0} проверок ({1}/{2})</value></data>
+  <data name="SubIssues_Format_One" xml:space="preserve"><value>Завершена {0} из {1} подзадачи</value></data>
+  <data name="SubIssues_Format_Few" xml:space="preserve"><value>Завершено {0} из {1} подзадач</value></data>
+  <data name="SubIssues_Format_Many" xml:space="preserve"><value>Завершено {0} из {1} подзадач</value></data>
+  <data name="SubIssues_Format_Other" xml:space="preserve"><value>Завершено {0} из {1} подзадач</value></data>
+  <data name="Flyout_UnreadCountFormat_One" xml:space="preserve"><value>{0} непрочитанное</value></data>
+  <data name="Flyout_UnreadCountFormat_Few" xml:space="preserve"><value>{0} непрочитанных</value></data>
+  <data name="Flyout_UnreadCountFormat_Many" xml:space="preserve"><value>{0} непрочитанных</value></data>
+  <data name="Flyout_UnreadCountFormat_Other" xml:space="preserve"><value>{0} непрочитанных</value></data>
+  <data name="Flyout_SourcesFormat_One" xml:space="preserve"><value>{0} источник</value></data>
+  <data name="Flyout_SourcesFormat_Few" xml:space="preserve"><value>{0} источника</value></data>
+  <data name="Flyout_SourcesFormat_Many" xml:space="preserve"><value>{0} источников</value></data>
+  <data name="Flyout_SourcesFormat_Other" xml:space="preserve"><value>{0} источников</value></data>
+  <data name="Settings_Accounts_SourceCount_One" xml:space="preserve"><value>{0} подключённый источник</value></data>
+  <data name="Settings_Accounts_SourceCount_Few" xml:space="preserve"><value>{0} подключённых источника</value></data>
+  <data name="Settings_Accounts_SourceCount_Many" xml:space="preserve"><value>{0} подключённых источников</value></data>
+  <data name="Settings_Accounts_SourceCount_Other" xml:space="preserve"><value>{0} подключённых источников</value></data>
+  <data name="Settings_Accounts_ProviderCount_One" xml:space="preserve"><value>{0} провайдер</value></data>
+  <data name="Settings_Accounts_ProviderCount_Few" xml:space="preserve"><value>{0} провайдера</value></data>
+  <data name="Settings_Accounts_ProviderCount_Many" xml:space="preserve"><value>{0} провайдеров</value></data>
+  <data name="Settings_Accounts_ProviderCount_Other" xml:space="preserve"><value>{0} провайдеров</value></data>
 </root>

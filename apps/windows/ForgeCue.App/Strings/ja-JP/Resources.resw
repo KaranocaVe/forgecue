@@ -68,7 +68,6 @@
   <data name="Action_Retry" xml:space="preserve"><value>再試行</value></data>
   <data name="Action_OpenSettings" xml:space="preserve"><value>設定を開く</value></data>
   <data name="Action_OpenForgeCue" xml:space="preserve"><value>ForgeCue を開く</value></data>
-  <data name="Action_OpenFullWindow" xml:space="preserve"><value>メインウィンドウを開く</value></data>
   <data name="Action_Exit" xml:space="preserve"><value>終了</value></data>
   <data name="Action_Add" xml:space="preserve"><value>追加</value></data>
   <data name="Action_Apply" xml:space="preserve"><value>適用</value></data>
@@ -101,9 +100,7 @@
   <data name="Status_Paused" xml:space="preserve"><value>一時停止中</value></data>
   <data name="Status_Error" xml:space="preserve"><value>同期エラー</value></data>
   <data name="Status_LinkCopied" xml:space="preserve"><value>リンクをクリップボードにコピーしました</value></data>
-  <data name="Tray_TooltipWithCount" xml:space="preserve"><value>ForgeCue — 未読 {0} 件 ({1})</value></data>
   <data name="Tray_TooltipNoCount" xml:space="preserve"><value>ForgeCue — {0}</value></data>
-  <data name="Toast_BatchTitle" xml:space="preserve"><value>ForgeCue — 新着通知 {0} 件</value></data>
   <data name="Toast_TestTitle" xml:space="preserve"><value>ForgeCue — テスト通知</value></data>
   <data name="Toast_TestBody" xml:space="preserve"><value>現在の ForgeCue 設定で Windows 通知が正常に動作しています。</value></data>
   <data name="Badge_Bot" xml:space="preserve"><value>BOT</value></data>
@@ -111,7 +108,6 @@
   <data name="Banner_OfflineMessage" xml:space="preserve"><value>キャッシュされた通知を表示しています。接続が回復すると ForgeCue が自動で同期します。</value></data>
   <data name="Banner_SsoTitle" xml:space="preserve"><value>SSO 認証が必要です</value></data>
   <data name="Banner_SsoMessage" xml:space="preserve"><value>同期を再開するには、@{0} ({1}) の SAML SSO を承認してください。</value></data>
-  <data name="Banner_SyncFailedFallback" xml:space="preserve"><value>前回の同期で {0} 件のアカウントが失敗しました。</value></data>
   <data name="Banner_ConfigWarningTitle" xml:space="preserve"><value>設定の警告</value></data>
   <data name="Banner_ConfigNewerSchema" xml:space="preserve"><value>設定ファイルは新しいスキーマバージョンを使用しているため、現在読み取り専用です。</value></data>
   <data name="Empty_NoAccountsTitle" xml:space="preserve"><value>最初のソースを接続</value></data>
@@ -193,7 +189,6 @@
   <data name="Review_Pending" xml:space="preserve"><value>レビュー待ち</value></data>
   <data name="Review_Commented" xml:space="preserve"><value>コメント済み</value></data>
   <data name="Review_Dismissed" xml:space="preserve"><value>却下済み</value></data>
-  <data name="Review_ThreadsResolved" xml:space="preserve"><value>{0}/{1} 件のスレッドが解決済み</value></data>
   <data name="Time_Now" xml:space="preserve"><value>たった今</value></data>
   <data name="Time_MinutesAgo" xml:space="preserve"><value>{0}分</value></data>
   <data name="Time_HoursAgo" xml:space="preserve"><value>{0}時間</value></data>
@@ -201,28 +196,18 @@
   <data name="Time_RelativeAgo" xml:space="preserve"><value>{0}前</value></data>
   <data name="Date_ShortFormat" xml:space="preserve"><value>M月d日</value></data>
   <data name="Date_FullFormat" xml:space="preserve"><value>yyyy年M月d日 HH:mm</value></data>
-  <data name="Comments_Format" xml:space="preserve"><value>{0} 件のコメント</value></data>
-  <data name="Comments_Single" xml:space="preserve"><value>1 件のコメント</value></data>
   <data name="Checks_SummaryFormat" xml:space="preserve"><value>{0} 成功 · {1} 失敗 · 計 {2}</value></data>
   <data name="Checks_PassedInline" xml:space="preserve"><value>{0} 成功</value></data>
   <data name="Checks_FailedInline" xml:space="preserve"><value>{0} 失敗</value></data>
   <data name="Checks_PendingInline" xml:space="preserve"><value>{0} 保留中</value></data>
   <data name="Checks_TotalInline" xml:space="preserve"><value>計 {0}</value></data>
-  <data name="Checks_PassedLabel" xml:space="preserve"><value>成功</value></data>
-  <data name="Checks_FailedLabel" xml:space="preserve"><value>失敗</value></data>
-  <data name="Checks_PendingLabel" xml:space="preserve"><value>保留中</value></data>
-  <data name="Checks_TotalLabel" xml:space="preserve"><value>合計</value></data>
-  <data name="Tray_ChecksPassed" xml:space="preserve"><value>{0}/{1} 件のチェックが成功</value></data>
-  <data name="Tray_ChecksFailed" xml:space="preserve"><value>{0} 件のチェックが失敗 ({1}/{2})</value></data>
   <data name="Tooltip_FilterAndGroup" xml:space="preserve"><value>フィルターとグループ化</value></data>
   <data name="Tooltip_MoreActions" xml:space="preserve"><value>その他の操作</value></data>
-  <data name="SubIssues_Format" xml:space="preserve"><value>サブイシュー {0}/{1} 件完了</value></data>
   <data name="StackedPr_Format" xml:space="preserve"><value>スタック PR {0}/{1}</value></data>
   <data name="Detail_Summary" xml:space="preserve"><value>概要</value></data>
   <data name="Detail_Checks" xml:space="preserve"><value>CI チェック</value></data>
   <data name="Detail_Reviewers" xml:space="preserve"><value>レビュアー</value></data>
   <data name="Detail_Metadata" xml:space="preserve"><value>詳細とスレッド情報</value></data>
-  <data name="Detail_ThreadContext" xml:space="preserve"><value>スレッド情報</value></data>
   <data name="Detail_Labels" xml:space="preserve"><value>ラベル</value></data>
   <data name="Detail_Reactions" xml:space="preserve"><value>リアクション</value></data>
   <data name="Detail_BackToList" xml:space="preserve"><value>一覧に戻る</value></data>
@@ -240,8 +225,6 @@
   <data name="Detail_ReadStateLocal" xml:space="preserve"><value>ローカルウォーターマーク（リモート更新時に再表示）</value></data>
   <data name="LocalWatermark_Tooltip" xml:space="preserve"><value>ForgeCue のローカル既読ウォーターマークで追跡されます（リモートに新しい動きがあると自動で再表示されます）。</value></data>
   <data name="Detail_LinkedIssuesFormat" xml:space="preserve"><value>{0} 件の関連付け</value></data>
-  <data name="Flyout_UnreadCountFormat" xml:space="preserve"><value>未読 {0} 件</value></data>
-  <data name="Flyout_SourcesFormat" xml:space="preserve"><value>{0} 件のソース</value></data>
   <data name="Flyout_ShowMoreFormat" xml:space="preserve"><value>ForgeCue で残り {0} 件を表示</value></data>
   <data name="Flyout_AllTab" xml:space="preserve"><value>すべて</value></data>
   <data name="Settings_Title" xml:space="preserve"><value>設定</value></data>
@@ -301,14 +284,10 @@
   <data name="Settings_ShowToasts_Desc" xml:space="preserve"><value>新しい通知が届いたときにネイティブの Windows 11 トースト通知を表示します。</value></data>
   <data name="Settings_Sound_Header" xml:space="preserve"><value>通知音</value></data>
   <data name="Settings_Sound_Desc" xml:space="preserve"><value>新しい通知が届いたときにサウンドを再生します。</value></data>
-  <data name="Settings_Volume_Header" xml:space="preserve"><value>音量</value></data>
   <data name="Settings_TestNotif_Header" xml:space="preserve"><value>テスト通知</value></data>
   <data name="Settings_TestNotif_Desc" xml:space="preserve"><value>現在のサウンド設定で Windows 11 のサンプル通知を送信します。</value></data>
   <data name="Settings_TrayCount_Header" xml:space="preserve"><value>トレイのツールチップに未読数を表示</value></data>
   <data name="Settings_TrayCount_Desc" xml:space="preserve"><value>Windows の通知領域に未読件数の概要を表示します。</value></data>
-  <data name="Settings_TrayAppearance_Header" xml:space="preserve"><value>トレイアイコンの外観</value></data>
-  <data name="Settings_TrayAppearance_Desc" xml:space="preserve"><value>Windows タスクバーのテーマに自動で合わせるか、ライト/ダークアイコンを固定します。</value></data>
-  <data name="TrayAppearance_Auto" xml:space="preserve"><value>自動（タスクバーに合わせる）</value></data>
   <data name="Settings_HotKey_Header" xml:space="preserve"><value>グローバルショートカット</value></data>
   <data name="Settings_HotKey_Desc" xml:space="preserve"><value>どの Windows アプリからでも ForgeCue の表示を切り替えます。</value></data>
   <data name="Settings_HotKeyAccel_Header" xml:space="preserve"><value>ショートカットキー</value></data>
@@ -332,7 +311,6 @@
   <data name="Settings_RemoveTokenTooltip" xml:space="preserve"><value>{0} を削除</value></data>
   <data name="Settings_Sec_Accounts" xml:space="preserve"><value>接続済みのアカウントとソース</value></data>
   <data name="Settings_Accounts_Empty" xml:space="preserve"><value>接続済みのアカウントはまだありません。</value></data>
-  <data name="Settings_Accounts_Summary" xml:space="preserve"><value>{1} 種類のプロバイダーに {0} 件のソースを接続済み。</value></data>
   <data name="Settings_Account_PrimaryTag" xml:space="preserve"><value> · プライマリ</value></data>
   <data name="Settings_Account_MissingScopes" xml:space="preserve"><value>不足しているスコープ: {0}</value></data>
   <data name="Settings_Account_IncludeBadge" xml:space="preserve"><value>未読バッジ件数に含める</value></data>
@@ -463,7 +441,6 @@
   <data name="Toast_UpdateReadyTitle" xml:space="preserve"><value>ForgeCue v{0} のインストール準備完了</value></data>
   <data name="Toast_UpdateReadyBody" xml:space="preserve"><value>設定を開き、ForgeCue を再起動して更新を完了してください。</value></data>
   <data name="Settings_About_VersionFormat" xml:space="preserve"><value>バージョン {0}</value></data>
-  <data name="Provider_Feed" xml:space="preserve"><value>フィード</value></data>
   <data name="Action_Browse" xml:space="preserve"><value>参照…</value></data>
   <data name="Detail_Field_Priority" xml:space="preserve"><value>優先度</value></data>
   <data name="Detail_Field_Level" xml:space="preserve"><value>レベル</value></data>
@@ -473,4 +450,54 @@
   <data name="Detail_Field_Category" xml:space="preserve"><value>カテゴリ</value></data>
   <data name="Detail_Field_Message" xml:space="preserve"><value>メッセージ</value></data>
   <data name="Detail_Field_Culprit" xml:space="preserve"><value>発生元</value></data>
+  <data name="Fallback_User" xml:space="preserve"><value>ユーザー</value></data>
+  <data name="Settings_Accounts_SummaryFormat" xml:space="preserve"><value>{1}に {0}。</value></data>
+  <data name="Tray_TooltipWithCount_One" xml:space="preserve"><value>ForgeCue — 未読 {0} 件 ({1})</value></data>
+  <data name="Tray_TooltipWithCount_Few" xml:space="preserve"><value>ForgeCue — 未読 {0} 件 ({1})</value></data>
+  <data name="Tray_TooltipWithCount_Many" xml:space="preserve"><value>ForgeCue — 未読 {0} 件 ({1})</value></data>
+  <data name="Tray_TooltipWithCount_Other" xml:space="preserve"><value>ForgeCue — 未読 {0} 件 ({1})</value></data>
+  <data name="Toast_BatchTitle_One" xml:space="preserve"><value>ForgeCue — 新着通知 {0} 件</value></data>
+  <data name="Toast_BatchTitle_Few" xml:space="preserve"><value>ForgeCue — 新着通知 {0} 件</value></data>
+  <data name="Toast_BatchTitle_Many" xml:space="preserve"><value>ForgeCue — 新着通知 {0} 件</value></data>
+  <data name="Toast_BatchTitle_Other" xml:space="preserve"><value>ForgeCue — 新着通知 {0} 件</value></data>
+  <data name="Banner_SyncFailedFallback_One" xml:space="preserve"><value>前回の同期で {0} 件のアカウントが失敗しました。</value></data>
+  <data name="Banner_SyncFailedFallback_Few" xml:space="preserve"><value>前回の同期で {0} 件のアカウントが失敗しました。</value></data>
+  <data name="Banner_SyncFailedFallback_Many" xml:space="preserve"><value>前回の同期で {0} 件のアカウントが失敗しました。</value></data>
+  <data name="Banner_SyncFailedFallback_Other" xml:space="preserve"><value>前回の同期で {0} 件のアカウントが失敗しました。</value></data>
+  <data name="Review_ThreadsResolved_One" xml:space="preserve"><value>{0}/{1} 件のスレッドが解決済み</value></data>
+  <data name="Review_ThreadsResolved_Few" xml:space="preserve"><value>{0}/{1} 件のスレッドが解決済み</value></data>
+  <data name="Review_ThreadsResolved_Many" xml:space="preserve"><value>{0}/{1} 件のスレッドが解決済み</value></data>
+  <data name="Review_ThreadsResolved_Other" xml:space="preserve"><value>{0}/{1} 件のスレッドが解決済み</value></data>
+  <data name="Comments_Count_One" xml:space="preserve"><value>{0} 件のコメント</value></data>
+  <data name="Comments_Count_Few" xml:space="preserve"><value>{0} 件のコメント</value></data>
+  <data name="Comments_Count_Many" xml:space="preserve"><value>{0} 件のコメント</value></data>
+  <data name="Comments_Count_Other" xml:space="preserve"><value>{0} 件のコメント</value></data>
+  <data name="Tray_ChecksPassed_One" xml:space="preserve"><value>{0}/{1} 件のチェックが成功</value></data>
+  <data name="Tray_ChecksPassed_Few" xml:space="preserve"><value>{0}/{1} 件のチェックが成功</value></data>
+  <data name="Tray_ChecksPassed_Many" xml:space="preserve"><value>{0}/{1} 件のチェックが成功</value></data>
+  <data name="Tray_ChecksPassed_Other" xml:space="preserve"><value>{0}/{1} 件のチェックが成功</value></data>
+  <data name="Tray_ChecksFailed_One" xml:space="preserve"><value>{0} 件のチェックが失敗 ({1}/{2})</value></data>
+  <data name="Tray_ChecksFailed_Few" xml:space="preserve"><value>{0} 件のチェックが失敗 ({1}/{2})</value></data>
+  <data name="Tray_ChecksFailed_Many" xml:space="preserve"><value>{0} 件のチェックが失敗 ({1}/{2})</value></data>
+  <data name="Tray_ChecksFailed_Other" xml:space="preserve"><value>{0} 件のチェックが失敗 ({1}/{2})</value></data>
+  <data name="SubIssues_Format_One" xml:space="preserve"><value>サブイシュー {0}/{1} 件完了</value></data>
+  <data name="SubIssues_Format_Few" xml:space="preserve"><value>サブイシュー {0}/{1} 件完了</value></data>
+  <data name="SubIssues_Format_Many" xml:space="preserve"><value>サブイシュー {0}/{1} 件完了</value></data>
+  <data name="SubIssues_Format_Other" xml:space="preserve"><value>サブイシュー {0}/{1} 件完了</value></data>
+  <data name="Flyout_UnreadCountFormat_One" xml:space="preserve"><value>未読 {0} 件</value></data>
+  <data name="Flyout_UnreadCountFormat_Few" xml:space="preserve"><value>未読 {0} 件</value></data>
+  <data name="Flyout_UnreadCountFormat_Many" xml:space="preserve"><value>未読 {0} 件</value></data>
+  <data name="Flyout_UnreadCountFormat_Other" xml:space="preserve"><value>未読 {0} 件</value></data>
+  <data name="Flyout_SourcesFormat_One" xml:space="preserve"><value>{0} 件のソース</value></data>
+  <data name="Flyout_SourcesFormat_Few" xml:space="preserve"><value>{0} 件のソース</value></data>
+  <data name="Flyout_SourcesFormat_Many" xml:space="preserve"><value>{0} 件のソース</value></data>
+  <data name="Flyout_SourcesFormat_Other" xml:space="preserve"><value>{0} 件のソース</value></data>
+  <data name="Settings_Accounts_SourceCount_One" xml:space="preserve"><value>{0} 件のソースを接続済み</value></data>
+  <data name="Settings_Accounts_SourceCount_Few" xml:space="preserve"><value>{0} 件のソースを接続済み</value></data>
+  <data name="Settings_Accounts_SourceCount_Many" xml:space="preserve"><value>{0} 件のソースを接続済み</value></data>
+  <data name="Settings_Accounts_SourceCount_Other" xml:space="preserve"><value>{0} 件のソースを接続済み</value></data>
+  <data name="Settings_Accounts_ProviderCount_One" xml:space="preserve"><value>{0} 種類のプロバイダー</value></data>
+  <data name="Settings_Accounts_ProviderCount_Few" xml:space="preserve"><value>{0} 種類のプロバイダー</value></data>
+  <data name="Settings_Accounts_ProviderCount_Many" xml:space="preserve"><value>{0} 種類のプロバイダー</value></data>
+  <data name="Settings_Accounts_ProviderCount_Other" xml:space="preserve"><value>{0} 種類のプロバイダー</value></data>
 </root>

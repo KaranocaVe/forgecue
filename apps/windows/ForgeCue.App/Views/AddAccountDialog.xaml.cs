@@ -360,7 +360,7 @@ public sealed partial class AddAccountDialog : ContentDialog
         SelectedProviderMeta.Text = sub == subKey ? provider.CategoryDisplayName : sub;
 
         // Capability & read-state semantics InfoBar
-        if (string.Equals(provider.DoneSemantics, "delete_remote", StringComparison.OrdinalIgnoreCase))
+        if (provider.IsDestructiveDone)
         {
             ProviderSemanticsInfoBar.Severity = InfoBarSeverity.Warning;
             ProviderSemanticsInfoBar.Message = loc.Get("Semantics_DeleteRemoteWarn");
@@ -523,7 +523,7 @@ public sealed partial class AddAccountDialog : ContentDialog
         DefaultButton = hidePrimary ? ContentDialogButton.None : ContentDialogButton.Primary;
     }
 
-    private async void ContentDialog_PrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
+    private void ContentDialog_PrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {
         if (!_isOnStep2 || _selectedProvider is null)
         {
@@ -534,6 +534,28 @@ public sealed partial class AddAccountDialog : ContentDialog
         ContentDialogButtonClickDeferral deferral = args.GetDeferral();
         SetDialogInfoBar(false);
         IsPrimaryButtonEnabled = false;
+
+        AsyncHelper.SafeFireAndForget(
+            () => ExecuteConnectPrimaryAsync(args),
+            ex =>
+            {
+                args.Cancel = true;
+                SetDialogInfoBar(true, InfoBarSeverity.Error, ex.Message);
+            },
+            onFinally: () =>
+            {
+                IsPrimaryButtonEnabled = _isOnStep2 && _activeAuthMode != "device_flow";
+                deferral.Complete();
+            });
+    }
+
+    private async Task ExecuteConnectPrimaryAsync(ContentDialogButtonClickEventArgs args)
+    {
+        if (_selectedProvider is null)
+        {
+            args.Cancel = true;
+            return;
+        }
 
         try
         {
@@ -590,19 +612,9 @@ public sealed partial class AddAccountDialog : ContentDialog
         {
             args.Cancel = true;
         }
-        catch (Exception ex)
-        {
-            args.Cancel = true;
-            SetDialogInfoBar(true, InfoBarSeverity.Error, ex.Message);
-        }
-        finally
-        {
-            IsPrimaryButtonEnabled = _isOnStep2 && _activeAuthMode != "device_flow";
-            deferral.Complete();
-        }
     }
 
-    private async void StartDeviceFlow_Click(object sender, RoutedEventArgs e)
+    private void StartDeviceFlow_Click(object sender, RoutedEventArgs e)
     {
         LocalizationService loc = _controller.Loc;
         SetDialogInfoBar(false);
@@ -614,6 +626,14 @@ public sealed partial class AddAccountDialog : ContentDialog
             return;
         }
 
+        AsyncHelper.SafeFireAndForget(
+            () => RunDeviceFlowAsync(host, clientId),
+            ex => SetDialogInfoBar(true, InfoBarSeverity.Error, ex.Message));
+    }
+
+    private async Task RunDeviceFlowAsync(string host, string clientId)
+    {
+        LocalizationService loc = _controller.Loc;
         CancelActiveOperation();
         var localCts = new CancellationTokenSource();
         _activeCts = localCts;
@@ -671,10 +691,6 @@ public sealed partial class AddAccountDialog : ContentDialog
         {
             DeviceFlowStatusText.Text = loc.Get("AddAccount_DeviceCancelled");
         }
-        catch (Exception ex)
-        {
-            SetDialogInfoBar(true, InfoBarSeverity.Error, ex.Message);
-        }
         finally
         {
             if (ReferenceEquals(_deviceSession, session))
@@ -715,7 +731,14 @@ public sealed partial class AddAccountDialog : ContentDialog
         AppStateController.OpenExternalUrl(_verificationUri);
     }
 
-    private async void DiscoverGhCli_Click(object sender, RoutedEventArgs e)
+    private void DiscoverGhCli_Click(object sender, RoutedEventArgs e)
+    {
+        AsyncHelper.SafeFireAndForget(
+            DiscoverGhCliCoreAsync,
+            ex => SetDialogInfoBar(true, InfoBarSeverity.Error, ex.Message));
+    }
+
+    private async Task DiscoverGhCliCoreAsync()
     {
         LocalizationService loc = _controller.Loc;
         SetDialogInfoBar(false);
@@ -746,14 +769,6 @@ public sealed partial class AddAccountDialog : ContentDialog
             {
                 SetDialogInfoBar(true, InfoBarSeverity.Informational, loc.Format("AddAccount_GhCliNone", host));
             }
-        }
-        catch (OperationCanceledException)
-        {
-            // Cancelled due to mode switch or dialog close.
-        }
-        catch (Exception ex)
-        {
-            SetDialogInfoBar(true, InfoBarSeverity.Error, ex.Message);
         }
         finally
         {

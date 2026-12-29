@@ -1,28 +1,21 @@
 using System.Diagnostics;
 using ForgeCue.App.Services;
 using ForgeCue.Core;
-using Microsoft.UI;
 using Microsoft.UI.Dispatching;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Shapes;
 using Windows.ApplicationModel.DataTransfer;
-using Windows.Foundation;
-using Windows.UI;
 
 namespace ForgeCue.App.ViewModels;
 
 /// <summary>
 /// Central UI-thread coordinator wrapping <see cref="ForgeCueClient"/>.
-/// Delegates 100% of query, filter, grouping, capability, and sync execution to Rust Core.
+/// Delegates 100% of query, filter, grouping, capability, and sync execution to Rust Core
+/// and maintains zero WinUI visual-tree / dialog styling coupling.
 /// </summary>
 public sealed class AppStateController : IAsyncDisposable
 {
     private readonly DispatcherQueue _dispatcher;
     private ForgeCueSubscriptionHandle? _subscription;
-    private int _isDialogOpen;
+    private Dictionary<string, CabiProviderDescriptor> _providersById = new(StringComparer.OrdinalIgnoreCase);
     private bool _lastConfigFetchRead;
     private bool _disposed;
 
@@ -31,6 +24,7 @@ public sealed class AppStateController : IAsyncDisposable
 
     public CabiStateSnapshot Snapshot { get; private set; } = new();
     public List<CabiProviderDescriptor> Providers { get; private set; } = [];
+    public IReadOnlyDictionary<string, CabiProviderDescriptor> ProvidersById => _providersById;
     public ForgeCueConfigDocument Config { get; private set; } = new();
     public CabiFacetCounts FacetCounts { get; private set; } = new();
     public List<CabiContainerSummary> Containers { get; private set; } = [];
@@ -49,11 +43,8 @@ public sealed class AppStateController : IAsyncDisposable
     public bool IsDarkDimmed { get; private set; }
     public bool LastHotKeyRegistrationSucceeded { get; private set; } = true;
 
-    public bool HasAnyNonDestructiveDoneAccount => Snapshot.Accounts.Any(a =>
-        a.Capabilities.MarkAsDone &&
-        !string.Equals(a.Capabilities.DoneSemantics, "delete_remote", StringComparison.OrdinalIgnoreCase) &&
-        !string.Equals(a.Capabilities.DoneSemantics, "none", StringComparison.OrdinalIgnoreCase) &&
-        !string.Equals(a.Capabilities.DoneSemantics, "unsupported", StringComparison.OrdinalIgnoreCase));
+    public bool HasAnyNonDestructiveDoneAccount => Snapshot.Accounts.Any(static a =>
+        a.Capabilities.IsSafeForAutoDone);
 
     public event Action? StateChanged;
     public event Action<CabiSyncProgress>? SyncProgressUpdated;
@@ -72,6 +63,22 @@ public sealed class AppStateController : IAsyncDisposable
         _dispatcher = dispatcher;
     }
 
+    public string GetProviderDisplayName(string? forge)
+    {
+        if (string.IsNullOrWhiteSpace(forge))
+        {
+            return string.Empty;
+        }
+
+        if (_providersById.TryGetValue(forge, out CabiProviderDescriptor? desc) &&
+            !string.IsNullOrWhiteSpace(desc.DisplayName))
+        {
+            return desc.DisplayName;
+        }
+
+        return forge;
+    }
+
     /// <summary>
     /// Loads initial providers, configuration, and snapshot and subscribes to Rust Core
     /// events BEFORE starting background sync so host event hooks (tray, toast, UI) can be
@@ -85,6 +92,11 @@ public sealed class AppStateController : IAsyncDisposable
         }
 
         Providers = Client.ListProviders();
+        _providersById = Providers.ToDictionary(
+            static p => p.Id,
+            static p => p,
+            StringComparer.OrdinalIgnoreCase);
+
         Config = Client.GetConfig();
         GroupBy = string.IsNullOrWhiteSpace(Config.Ui.GroupBy) ? "REPOSITORY" : Config.Ui.GroupBy;
         _lastConfigFetchRead = Config.Settings.FetchReadNotifications;
@@ -131,155 +143,6 @@ public sealed class AppStateController : IAsyncDisposable
     {
         IsDarkTheme = isDark;
         IsDarkDimmed = isDark && isDarkDimmed;
-        UpdateAppModalSmokeResources(isDark);
-    }
-
-    public static void UpdateAppModalSmokeResources(bool isDarkEffective)
-    {
-        try
-        {
-            if (Application.Current?.Resources is not ResourceDictionary appRes)
-            {
-                return;
-            }
-
-            if (FluentIconHelper.IsHighContrast())
-            {
-                appRes.Remove("ContentDialogSmokeFill");
-                appRes.Remove("SmokeFillColorDefaultBrush");
-                appRes.Remove("ContentDialogLightDismissOverlayBackground");
-                appRes.Remove("PopupLightDismissOverlayBackground");
-                return;
-            }
-
-            Color smokeColor = isDarkEffective
-                ? Color.FromArgb(0x73, 0x00, 0x00, 0x00)
-                : Color.FromArgb(0x4D, 0x00, 0x00, 0x00);
-            var smokeBrush = new SolidColorBrush(smokeColor);
-            var transparentBrush = new SolidColorBrush(Colors.Transparent);
-
-            appRes["ContentDialogSmokeFill"] = smokeBrush;
-            appRes["SmokeFillColorDefaultBrush"] = smokeBrush;
-            appRes["ContentDialogLightDismissOverlayBackground"] = transparentBrush;
-            appRes["PopupLightDismissOverlayBackground"] = smokeBrush;
-        }
-        catch
-        {
-            // Ignore resource update failures during shutdown.
-        }
-    }
-
-    /// <summary>
-    /// Prepares every <see cref="ContentDialog"/> with explicit XamlRoot, theme, dark-safe modal smoke
-    /// scrim (preventing bright milky Light-OS scrims over Dark windows), Dark Dimmed surface cohesion,
-    /// and destructive primary button styling while preserving <see cref="ContentDialogButton.Close"/>
-    /// as the safe default for destructive confirmations.
-    /// </summary>
-    public void PrepareDialog(
-        ContentDialog dialog,
-        XamlRoot xamlRoot,
-        ElementTheme requestedTheme,
-        bool isDestructive = false)
-    {
-        dialog.XamlRoot = xamlRoot;
-        dialog.RequestedTheme = requestedTheme;
-        dialog.CornerRadius = new CornerRadius(8);
-
-        bool isDarkEffective = requestedTheme == ElementTheme.Dark ||
-            (requestedTheme == ElementTheme.Default && IsDarkTheme);
-
-        UpdateAppModalSmokeResources(isDarkEffective);
-
-        if (!FluentIconHelper.IsHighContrast())
-        {
-            Color smokeColor = isDarkEffective
-                ? Color.FromArgb(0x73, 0x00, 0x00, 0x00)
-                : Color.FromArgb(0x4D, 0x00, 0x00, 0x00);
-            var smokeBrush = new SolidColorBrush(smokeColor);
-            var transparentBrush = new SolidColorBrush(Colors.Transparent);
-
-            dialog.Resources["ContentDialogSmokeFill"] = smokeBrush;
-            dialog.Resources["SmokeFillColorDefaultBrush"] = smokeBrush;
-            dialog.Resources["ContentDialogLightDismissOverlayBackground"] = transparentBrush;
-            dialog.Resources["PopupLightDismissOverlayBackground"] = smokeBrush;
-
-            if (IsDarkDimmed && isDarkEffective)
-            {
-                dialog.Resources["ContentDialogBackground"] = new SolidColorBrush(Color.FromArgb(255, 0x22, 0x27, 0x2E));
-                dialog.Resources["ContentDialogTopOverlay"] = new SolidColorBrush(Color.FromArgb(255, 0x2D, 0x33, 0x3B));
-                dialog.Resources["ContentDialogBorderBrush"] = new SolidColorBrush(Color.FromArgb(255, 0x44, 0x4C, 0x56));
-                dialog.Resources["ContentDialogSeparatorBorderBrush"] = new SolidColorBrush(Color.FromArgb(255, 0x37, 0x3E, 0x47));
-                foreach ((string key, Color color) in FluentIconHelper.DarkDimmedSurfaceResources)
-                {
-                    dialog.Resources[key] = new SolidColorBrush(color);
-                }
-            }
-
-            // Ensure PopupRoot never paints a milky Light-OS LightDismissOverlay when ForgeCue is Dark,
-            // and enforce the exact SmokeLayerBackground fill directly on the realized dialog template.
-            TypedEventHandler<ContentDialog, ContentDialogOpenedEventArgs>? onOpened = null;
-            onOpened = (sender, _) =>
-            {
-                sender.Opened -= onOpened;
-                try
-                {
-                    if (sender.XamlRoot is not null)
-                    {
-                        foreach (Popup popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(sender.XamlRoot))
-                        {
-                            if (ReferenceEquals(popup.Child, sender) || !popup.IsLightDismissEnabled)
-                            {
-                                popup.RequestedTheme = requestedTheme;
-                                popup.LightDismissOverlayMode = LightDismissOverlayMode.Off;
-                            }
-                        }
-                    }
-
-                    if (!FluentIconHelper.IsHighContrast())
-                    {
-                        Rectangle? smokeRect = FindNamedVisualChild<Rectangle>(sender, "SmokeLayerBackground");
-                        if (smokeRect is not null)
-                        {
-                            smokeRect.Fill = new SolidColorBrush(smokeColor);
-                        }
-                    }
-                }
-                catch
-                {
-                    // Ignore transient visual tree teardown races.
-                }
-            };
-            dialog.Opened += onOpened;
-        }
-
-        if (isDestructive)
-        {
-            if (Application.Current?.Resources.TryGetValue("DestructiveButtonStyle", out object? res) == true &&
-                res is Style destructiveStyle)
-            {
-                dialog.PrimaryButtonStyle = destructiveStyle;
-            }
-            dialog.DefaultButton = ContentDialogButton.Close;
-        }
-    }
-
-    private static T? FindNamedVisualChild<T>(DependencyObject root, string name) where T : FrameworkElement
-    {
-        int count = VisualTreeHelper.GetChildrenCount(root);
-        for (int i = 0; i < count; i++)
-        {
-            DependencyObject child = VisualTreeHelper.GetChild(root, i);
-            if (child is T typed && string.Equals(typed.Name, name, StringComparison.Ordinal))
-            {
-                return typed;
-            }
-            T? nested = FindNamedVisualChild<T>(child, name);
-            if (nested is not null)
-            {
-                return nested;
-            }
-        }
-        return null;
     }
 
     public void SetHotKeyRegistrationState(bool succeeded)
@@ -292,23 +155,6 @@ public sealed class AppStateController : IAsyncDisposable
         if (_disposed || string.IsNullOrWhiteSpace(message)) return;
         LastBannerError = message;
         StateChanged?.Invoke();
-    }
-
-    public async Task<ContentDialogResult?> TryShowContentDialogAsync(ContentDialog dialog)
-    {
-        if (_disposed || Interlocked.CompareExchange(ref _isDialogOpen, 1, 0) != 0)
-        {
-            return null;
-        }
-
-        try
-        {
-            return await dialog.ShowAsync();
-        }
-        finally
-        {
-            Interlocked.Exchange(ref _isDialogOpen, 0);
-        }
     }
 
     public void ReloadFromEngine()
@@ -465,17 +311,10 @@ public sealed class AppStateController : IAsyncDisposable
 
         if (!string.Equals(Config.Ui.GroupBy, groupBy, StringComparison.OrdinalIgnoreCase))
         {
-            try
-            {
-                ForgeCueConfigDocument cfg = Client.GetConfig();
-                cfg.Ui.GroupBy = groupBy;
-                SaveConfig(cfg);
-                return;
-            }
-            catch (Exception ex)
-            {
-                LastBannerError = ex.Message;
-            }
+            AsyncHelper.SafeFireAndForget(
+                () => PatchConfigAsync(new { ui = new { groupBy } }),
+                ex => ReportError(ex.Message));
+            return;
         }
 
         StateChanged?.Invoke();
@@ -529,12 +368,12 @@ public sealed class AppStateController : IAsyncDisposable
 
         List<CabiNotificationGroup> rawGroups = Client.QueryGroups(query);
         IReadOnlyDictionary<string, CabiAccount> accounts = AccountsById();
-        return rawGroups.Select(g => new NotificationGroupViewModel(g, accounts, Loc, dark, wrapTitle)).ToList();
+        return rawGroups.Select(g => new NotificationGroupViewModel(g, accounts, _providersById, Loc, dark, wrapTitle)).ToList();
     }
 
-    public List<NotificationItemViewModel> QueryFlatForFlyout(
+    public (List<TrayProviderGroupViewModel> Groups, int RemainingCount) QueryGroupsForFlyout(
         string categorySlug,
-        uint limit = 30,
+        int maxVisibleCards = 3,
         bool? isDarkOverride = null)
     {
         bool dark = isDarkOverride ?? IsDarkTheme;
@@ -543,20 +382,53 @@ public sealed class AppStateController : IAsyncDisposable
         {
             Category = isAllTab ? null : categorySlug,
             UnreadOnly = string.Equals(categorySlug, "unread", StringComparison.OrdinalIgnoreCase) ? true : null,
+            GroupBy = "ACCOUNT",
             SortOrder = "updated_desc",
             ApplyAccountFilter = true,
-            Limit = limit,
         };
 
-        List<CabiNotification> items = Client.QueryNotifications(query);
+        List<CabiNotificationGroup> rawGroups = Client.QueryGroups(query);
         IReadOnlyDictionary<string, CabiAccount> accounts = AccountsById();
-        return items.Select(n => new NotificationItemViewModel(
-            n,
-            accounts.TryGetValue(n.AccountId, out CabiAccount? a) ? a : null,
-            Loc,
-            dark,
-            activeGroupBy: null,
-            showTrayUnreadDot: isAllTab)).ToList();
+
+        int totalCount = rawGroups.Sum(static g => g.Notifications.Count);
+        int remainingBudget = Math.Max(0, maxVisibleCards);
+        var result = new List<TrayProviderGroupViewModel>();
+
+        foreach (CabiNotificationGroup group in rawGroups)
+        {
+            if (remainingBudget <= 0)
+            {
+                break;
+            }
+
+            List<CabiNotification> slice = group.Notifications.Take(remainingBudget).ToList();
+            if (slice.Count == 0)
+            {
+                continue;
+            }
+
+            remainingBudget -= slice.Count;
+            string forge = group.Forge ?? slice[0].Forge;
+            string sourceCategory = group.SourceCategory ?? slice[0].SourceCategory;
+            string providerName = !string.IsNullOrWhiteSpace(group.Subtitle)
+                ? group.Subtitle
+                : GetProviderDisplayName(forge);
+            string iconPathData = FluentIconHelper.ResolveProviderPathData(forge, sourceCategory);
+
+            List<NotificationItemViewModel> vms = slice.Select(n => new NotificationItemViewModel(
+                n,
+                accounts.TryGetValue(n.AccountId, out CabiAccount? a) ? a : null,
+                Loc,
+                dark,
+                activeGroupBy: null,
+                showTrayUnreadDot: isAllTab,
+                providerDisplayName: GetProviderDisplayName(n.Forge))).ToList();
+
+            result.Add(new TrayProviderGroupViewModel(forge, providerName, iconPathData, vms));
+        }
+
+        int shownCount = result.Sum(static g => g.Items.Count);
+        return (result, Math.Max(0, totalCount - shownCount));
     }
 
     public ulong GetCategoryCount(string categorySlug)
@@ -628,24 +500,9 @@ public sealed class AppStateController : IAsyncDisposable
         }
     }
 
-    public ContentDialog CreateGotifyDeleteConfirmDialog(XamlRoot xamlRoot, ElementTheme theme)
-    {
-        var dialog = new ContentDialog
-        {
-            Title = Loc.Get("Confirm_DeleteGotifyTitle"),
-            Content = Loc.Get("Confirm_DeleteGotifyBody"),
-            PrimaryButtonText = Loc.Get("Action_DeleteMessage"),
-            CloseButtonText = Loc.Get("Action_Cancel"),
-            DefaultButton = ContentDialogButton.Close,
-        };
-        PrepareDialog(dialog, xamlRoot, theme, isDestructive: true);
-        return dialog;
-    }
-
     public async Task<bool> MarkAsDoneAsync(
         NotificationItemViewModel item,
-        XamlRoot? xamlRoot,
-        ElementTheme theme)
+        Func<Task<bool>>? confirmDestructiveAsync = null)
     {
         if (!item.SupportsDone)
         {
@@ -654,14 +511,7 @@ public sealed class AppStateController : IAsyncDisposable
 
         if (item.IsDestructiveDone)
         {
-            if (xamlRoot is null)
-            {
-                return false;
-            }
-
-            ContentDialog dialog = CreateGotifyDeleteConfirmDialog(xamlRoot, theme);
-            ContentDialogResult? result = await TryShowContentDialogAsync(dialog);
-            if (result != ContentDialogResult.Primary)
+            if (confirmDestructiveAsync is null || !await confirmDestructiveAsync())
             {
                 return false;
             }
@@ -794,15 +644,29 @@ public sealed class AppStateController : IAsyncDisposable
         }
     }
 
-    public ForgeCueConfigDocument SaveConfig(ForgeCueConfigDocument config)
+    public async Task<ForgeCueConfigDocument> PatchConfigAsync(object patch)
     {
-        Config = Client.UpdateConfig(config);
+        ForgeCueConfigDocument updated = await Client.PatchConfigAsync(patch);
+        ApplyUpdatedConfig(updated);
+        return updated;
+    }
+
+    public ForgeCueConfigDocument PatchConfig(object patch)
+    {
+        ForgeCueConfigDocument updated = Client.PatchConfig(patch);
+        ApplyUpdatedConfig(updated);
+        return updated;
+    }
+
+    private void ApplyUpdatedConfig(ForgeCueConfigDocument updated)
+    {
+        if (_disposed) return;
+        Config = updated;
         GroupBy = string.IsNullOrWhiteSpace(Config.Ui.GroupBy) ? GroupBy : Config.Ui.GroupBy;
         SyncShowReadFromConfig(Config);
         Loc.SetLanguage(Config.Ui.Language);
         ConfigUpdated?.Invoke(Config);
         StateChanged?.Invoke();
-        return Config;
     }
 
     public static void OpenExternalUrl(string? url)

@@ -127,7 +127,7 @@ public sealed class TrayIconService : IDisposable
         };
 
         _tooltip = badgeCount > 0
-            ? _loc.Format("Tray_TooltipWithCount", badgeCount, localizedStatus)
+            ? _loc.GetPlural("Tray_TooltipWithCount", badgeCount, badgeCount, localizedStatus)
             : _loc.Format("Tray_TooltipNoCount", localizedStatus);
 
         var nid = CreateBaseNotifyIconData();

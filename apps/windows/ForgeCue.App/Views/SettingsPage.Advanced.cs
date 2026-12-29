@@ -1,0 +1,160 @@
+using ForgeCue.App.Services;
+using ForgeCue.Core;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Windows.Storage;
+using Windows.Storage.Pickers;
+
+namespace ForgeCue.App.Views;
+
+public sealed partial class SettingsPage
+{
+    private void ReloadConfig_Click(object sender, RoutedEventArgs e)
+    {
+        if (_controller is null) return;
+        try
+        {
+            _controller.Client.ReloadConfig();
+            _controller.ReloadFromEngine();
+            PopulateAll(forceRebuild: true);
+            ShowInfo(InfoBarSeverity.Success, _controller.Loc.Get("Settings_Msg_ConfigReloaded"));
+        }
+        catch (Exception ex)
+        {
+            ShowInfo(InfoBarSeverity.Error, ex.Message);
+        }
+    }
+
+    private void RunConfigCheck_Click(object sender, RoutedEventArgs e)
+    {
+        if (_controller is null) return;
+        try
+        {
+            CabiConfigCheckReport report = _controller.Client.CheckConfigStrict();
+            if (report.Valid)
+            {
+                ShowInfo(InfoBarSeverity.Success, _controller.Loc.Format("Settings_Msg_ConfigValid", report.Path));
+            }
+            else
+            {
+                string detail = string.IsNullOrWhiteSpace(report.Detail)
+                    ? (report.Error ?? _controller.Loc.Get("Banner_ConfigWarningTitle"))
+                    : $"{report.Error}: {report.Detail}";
+                ShowInfo(InfoBarSeverity.Warning, detail);
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowInfo(InfoBarSeverity.Error, ex.Message);
+        }
+    }
+
+    private void BrowseGitify_Click(object sender, RoutedEventArgs e)
+    {
+        if (_controller is null || _ownerHwnd == 0) return;
+
+        AsyncHelper.SafeFireAndForget(async () =>
+        {
+            var picker = new FileOpenPicker
+            {
+                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                ViewMode = PickerViewMode.List,
+            };
+            picker.FileTypeFilter.Add(".json");
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, _ownerHwnd);
+            StorageFile? file = await picker.PickSingleFileAsync();
+            if (file is not null && !string.IsNullOrWhiteSpace(file.Path))
+            {
+                GitifyImportPathBox.Text = file.Path;
+            }
+        }, ex => ShowInfo(InfoBarSeverity.Error, ex.Message));
+    }
+
+    private void ImportGitify_Click(object sender, RoutedEventArgs e)
+    {
+        if (_controller is null) return;
+        string path = GitifyImportPathBox.Text.Trim();
+        if (string.IsNullOrEmpty(path)) return;
+
+        try
+        {
+            List<string> warnings = _controller.Client.ImportGitifyConfig(path);
+            _controller.ReloadFromEngine();
+            PopulateAll(forceRebuild: true);
+            string summary = warnings.Count == 0
+                ? _controller.Loc.Get("Settings_Msg_GitifyImported")
+                : _controller.Loc.Format("Settings_Msg_GitifyImportedNotes", string.Join("; ", warnings));
+            ShowInfo(InfoBarSeverity.Success, summary);
+        }
+        catch (Exception ex)
+        {
+            ShowInfo(InfoBarSeverity.Error, ex.Message);
+        }
+    }
+
+    private void ResetSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if (_controller is null) return;
+        try
+        {
+            _controller.Client.ResetSettings();
+            _controller.ReloadFromEngine();
+            PopulateAll(forceRebuild: true);
+            ShowInfo(InfoBarSeverity.Success, _controller.Loc.Get("Settings_Msg_SettingsReset"));
+        }
+        catch (Exception ex)
+        {
+            ShowInfo(InfoBarSeverity.Error, ex.Message);
+        }
+    }
+
+    private void ResetConfigFile_Click(object sender, RoutedEventArgs e)
+    {
+        if (_controller is null) return;
+        try
+        {
+            _controller.Client.ResetConfigFile();
+            _controller.ReloadFromEngine();
+            PopulateAll(forceRebuild: true);
+            ShowInfo(InfoBarSeverity.Success, _controller.Loc.Get("Settings_Msg_ConfigReset"));
+        }
+        catch (Exception ex)
+        {
+            ShowInfo(InfoBarSeverity.Error, ex.Message);
+        }
+    }
+
+    private void FullReset_Click(object sender, RoutedEventArgs e)
+    {
+        if (_controller is null || XamlRoot is null) return;
+
+        AsyncHelper.SafeFireAndForget(async () =>
+        {
+            if (_controller is null || XamlRoot is null) return;
+            var dialog = new ContentDialog
+            {
+                Title = _controller.Loc.Get("Confirm_FullResetTitle"),
+                Content = _controller.Loc.Get("Confirm_FullResetBody"),
+                PrimaryButtonText = _controller.Loc.Get("Action_FullResetConfirm"),
+                CloseButtonText = _controller.Loc.Get("Action_Cancel"),
+                DefaultButton = ContentDialogButton.Close,
+            };
+            DialogService.PrepareDialog(
+                dialog,
+                XamlRoot,
+                ActualTheme,
+                _controller.IsDarkTheme,
+                _controller.IsDarkDimmed,
+                isDestructive: true);
+
+            ContentDialogResult? res = await DialogService.TryShowContentDialogAsync(dialog);
+            if (res == ContentDialogResult.Primary)
+            {
+                await _controller.Client.FullResetAsync();
+                _controller.ReloadFromEngine();
+                PopulateAll(forceRebuild: true);
+                ShowInfo(InfoBarSeverity.Informational, _controller.Loc.Get("Settings_Msg_FullResetDone"));
+            }
+        }, ex => ShowInfo(InfoBarSeverity.Error, ex.Message));
+    }
+}

@@ -14,7 +14,9 @@ public partial class App : Application
 
     private DispatcherQueue? _uiDispatcher;
     private AppInstance? _mainInstance;
+#if FORGECUE_DEMO_HARNESS
     private DemoMockServer? _demoServer;
+#endif
     private AppStateController? _controller;
     private MainWindow? _mainWindow;
     private TrayIconService? _trayIconService;
@@ -29,47 +31,9 @@ public partial class App : Application
         InitializeComponent();
     }
 
-    protected override async void OnLaunched(LaunchActivatedEventArgs args)
+    protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        try
-        {
-            _uiDispatcher = DispatcherQueue.GetForCurrentThread();
-            string[] cliArgs = Environment.GetCommandLineArgs();
-            string? screenshotDir = ParseCliValueArg(cliArgs, "--screenshot-demo");
-            string? showcaseDir = ParseCliValueArg(cliArgs, "--screenshot-showcase");
-            bool startMinimized = cliArgs.Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
-
-            if (!string.IsNullOrWhiteSpace(showcaseDir))
-            {
-                FluentIconHelper.IsDemoMode = true;
-                await RunScreenshotShowcaseAsync(showcaseDir);
-                return;
-            }
-
-            if (!string.IsNullOrWhiteSpace(screenshotDir))
-            {
-                FluentIconHelper.IsDemoMode = true;
-                await RunScreenshotDemoAsync(screenshotDir);
-                return;
-            }
-
-            FluentIconHelper.IsDemoMode = false;
-
-            AppInstance mainInstance = AppInstance.FindOrRegisterForKey(SingleInstanceKey);
-            if (!mainInstance.IsCurrent)
-            {
-                AppActivationArguments activationArgs = AppInstance.GetCurrent().GetActivatedEventArgs();
-                await mainInstance.RedirectActivationToAsync(activationArgs);
-                Exit();
-                return;
-            }
-
-            _mainInstance = mainInstance;
-            _mainInstance.Activated += OnMainInstanceActivated;
-
-            await RunNormalApplicationAsync(startMinimized);
-        }
-        catch (Exception ex)
+        AsyncHelper.SafeFireAndForget(LaunchAsync, ex =>
         {
             System.Diagnostics.Debug.WriteLine($"ForgeCue launch failed: {ex}");
             if (_controller is not null)
@@ -78,9 +42,51 @@ public partial class App : Application
             }
             else
             {
-                await ShutdownAndExitAsync();
+                AsyncHelper.SafeFireAndForget(ShutdownAndExitAsync);
             }
+        });
+    }
+
+    private async Task LaunchAsync()
+    {
+        _uiDispatcher = DispatcherQueue.GetForCurrentThread();
+        string[] cliArgs = Environment.GetCommandLineArgs();
+        bool startMinimized = cliArgs.Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
+
+#if FORGECUE_DEMO_HARNESS
+        string? screenshotDir = ParseCliValueArg(cliArgs, "--screenshot-demo");
+        string? showcaseDir = ParseCliValueArg(cliArgs, "--screenshot-showcase");
+
+        if (!string.IsNullOrWhiteSpace(showcaseDir))
+        {
+            FluentIconHelper.IsDemoMode = true;
+            await RunScreenshotShowcaseAsync(showcaseDir);
+            return;
         }
+
+        if (!string.IsNullOrWhiteSpace(screenshotDir))
+        {
+            FluentIconHelper.IsDemoMode = true;
+            await RunScreenshotDemoAsync(screenshotDir);
+            return;
+        }
+
+        FluentIconHelper.IsDemoMode = false;
+#endif
+
+        AppInstance mainInstance = AppInstance.FindOrRegisterForKey(SingleInstanceKey);
+        if (!mainInstance.IsCurrent)
+        {
+            AppActivationArguments activationArgs = AppInstance.GetCurrent().GetActivatedEventArgs();
+            await mainInstance.RedirectActivationToAsync(activationArgs);
+            Exit();
+            return;
+        }
+
+        _mainInstance = mainInstance;
+        _mainInstance.Activated += OnMainInstanceActivated;
+
+        await RunNormalApplicationAsync(startMinimized);
     }
 
     private void OnMainInstanceActivated(object? sender, AppActivationArguments e)
@@ -107,6 +113,7 @@ public partial class App : Application
         });
     }
 
+#if FORGECUE_DEMO_HARNESS
     private static string? ParseCliValueArg(string[] cliArgs, string flagName)
     {
         string prefix = flagName + "=";
@@ -125,6 +132,7 @@ public partial class App : Application
         }
         return null;
     }
+#endif
 
     private async Task RunNormalApplicationAsync(bool startMinimized)
     {
@@ -184,51 +192,30 @@ public partial class App : Application
                 _mainWindow?.BringToForeground();
             }
         });
-        _trayIconService.RefreshRequested += () => dispatcher.TryEnqueue(async () =>
-        {
-            try
+        _trayIconService.RefreshRequested += () => dispatcher.TryEnqueue(() =>
+            AsyncHelper.SafeFireAndForget(async () =>
             {
                 if (!_exiting && _controller is not null)
                 {
                     await _controller.RefreshAsync(force: true);
                 }
-            }
-            catch (Exception ex)
-            {
-                _controller?.ReportError(ex.Message);
-            }
-        });
-        _trayIconService.MarkAllReadRequested += () => dispatcher.TryEnqueue(async () =>
-        {
-            try
+            }, ex => _controller?.ReportError(ex.Message)));
+        _trayIconService.MarkAllReadRequested += () => dispatcher.TryEnqueue(() =>
+            AsyncHelper.SafeFireAndForget(async () =>
             {
                 if (!_exiting && _controller is not null)
                 {
                     await _controller.MarkAllAsync(asDone: false);
                 }
-            }
-            catch (Exception ex)
-            {
-                _controller?.ReportError(ex.Message);
-            }
-        });
+            }, ex => _controller?.ReportError(ex.Message)));
         _trayIconService.SettingsRequested += () => dispatcher.TryEnqueue(() =>
         {
             if (_exiting || _mainWindow is null) return;
             _mainWindow.BringToForeground();
             _mainWindow.ShowSettings();
         });
-        _trayIconService.ExitRequested += () => dispatcher.TryEnqueue(async () =>
-        {
-            try
-            {
-                await ShutdownAndExitAsync();
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"ForgeCue exit failed: {ex}");
-            }
-        });
+        _trayIconService.ExitRequested += () => dispatcher.TryEnqueue(() =>
+            AsyncHelper.SafeFireAndForget(ShutdownAndExitAsync));
 
         _powerService = new PowerAndNetworkService(client, hwnd, _trayIconService);
         bool initialHotKeyOk = _powerService.UpdateGlobalHotKey(
@@ -247,47 +234,40 @@ public partial class App : Application
         // Subscribe BEFORE Initialize() so cold-start toast activations are never dropped.
         _toastService.ActionInvoked += (action, accountId, notificationId) =>
         {
-            dispatcher.TryEnqueue(async () =>
+            dispatcher.TryEnqueue(() => AsyncHelper.SafeFireAndForget(async () =>
             {
-                try
-                {
-                    if (_exiting || _controller is null) return;
+                if (_exiting || _controller is null) return;
 
-                    if (!client.IsRunning)
-                    {
-                        await _controller.StartEngineAsync();
-                    }
-
-                    if (action == "mark_read" && !string.IsNullOrEmpty(accountId) && !string.IsNullOrEmpty(notificationId))
-                    {
-                        CabiBulkActionReport report = await client.MarkAsReadAsync(accountId, [notificationId]);
-                        if (report.FirstError is not null)
-                        {
-                            _controller.ReportError(report.FirstError.Message);
-                        }
-                        _controller.ReloadFromEngine();
-                    }
-                    else if (action == "open" && !string.IsNullOrEmpty(accountId) && !string.IsNullOrEmpty(notificationId))
-                    {
-                        // Rust Core `open` already launches the resolved URL in the system browser.
-                        _ = await client.OpenNotificationAsync(accountId, notificationId);
-                        _controller.ReloadFromEngine();
-                    }
-                    else if (action == "open_updates")
-                    {
-                        _mainWindow?.BringToForeground();
-                        _mainWindow?.ShowSettings("general");
-                    }
-                    else
-                    {
-                        _mainWindow?.BringToForeground();
-                    }
-                }
-                catch (Exception ex)
+                if (!client.IsRunning)
                 {
-                    _controller?.ReportError(ex.Message);
+                    await _controller.StartEngineAsync();
                 }
-            });
+
+                if (action == "mark_read" && !string.IsNullOrEmpty(accountId) && !string.IsNullOrEmpty(notificationId))
+                {
+                    CabiBulkActionReport report = await client.MarkAsReadAsync(accountId, [notificationId]);
+                    if (report.FirstError is not null)
+                    {
+                        _controller.ReportError(report.FirstError.Message);
+                    }
+                    _controller.ReloadFromEngine();
+                }
+                else if (action == "open" && !string.IsNullOrEmpty(accountId) && !string.IsNullOrEmpty(notificationId))
+                {
+                    // Rust Core `open` already launches the resolved URL in the system browser.
+                    _ = await client.OpenNotificationAsync(accountId, notificationId);
+                    _controller.ReloadFromEngine();
+                }
+                else if (action == "open_updates")
+                {
+                    _mainWindow?.BringToForeground();
+                    _mainWindow?.ShowSettings("general");
+                }
+                else
+                {
+                    _mainWindow?.BringToForeground();
+                }
+            }, ex => _controller?.ReportError(ex.Message)));
         };
         _toastService.Initialize();
 
@@ -307,18 +287,11 @@ public partial class App : Application
             }
         };
 
-        _mainWindow.Closed += async (_, _) =>
+        _mainWindow.Closed += (_, _) =>
         {
-            try
+            if (!_exiting)
             {
-                if (!_exiting)
-                {
-                    await ShutdownAndExitAsync();
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"ForgeCue window close cleanup failed: {ex}");
+                AsyncHelper.SafeFireAndForget(ShutdownAndExitAsync);
             }
         };
 
@@ -333,7 +306,7 @@ public partial class App : Application
         }
 
         // Run background Velopack update policy check in normal (non-demo) mode after engine startup.
-        _ = RunStartupUpdateCheckAsync();
+        AsyncHelper.SafeFireAndForget(RunStartupUpdateCheckAsync);
     }
 
     private async Task RunStartupUpdateCheckAsync()
@@ -398,21 +371,15 @@ public partial class App : Application
         }
     }
 
-    private async void OnNotificationsCleared(IReadOnlyList<string> compositeKeys, bool hasRemainingUnread)
+    private void OnNotificationsCleared(IReadOnlyList<string> compositeKeys, bool hasRemainingUnread)
     {
         if (_exiting || _toastService is null)
         {
             return;
         }
 
-        try
-        {
-            await _toastService.WithdrawNotificationsAsync(compositeKeys, hasRemainingUnread);
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"ForgeCue toast withdrawal failed: {ex}");
-        }
+        AsyncHelper.SafeFireAndForget(() =>
+            _toastService.WithdrawNotificationsAsync(compositeKeys, hasRemainingUnread));
     }
 
     private bool OnTestNotificationRequested(bool playSound, int volume)
@@ -469,6 +436,7 @@ public partial class App : Application
         _trayIconService.UpdateBadge(count, effectiveStatus);
     }
 
+#if FORGECUE_DEMO_HARNESS
     private async Task RunScreenshotShowcaseAsync(string outDir)
     {
         int exitCode = 0;
@@ -512,9 +480,7 @@ public partial class App : Application
 
             void SetDemoConfigTheme(string themeSlug, ElementTheme visualTheme)
             {
-                ForgeCueConfigDocument cfg = _controller!.Client.GetConfig();
-                cfg.Ui.Theme = themeSlug;
-                _controller.SaveConfig(cfg);
+                _controller!.PatchConfig(new { ui = new { theme = themeSlug } });
                 _mainWindow!.ApplyTheme(visualTheme);
             }
 
@@ -659,9 +625,7 @@ public partial class App : Application
 
             void SetDemoConfigTheme(string themeSlug, ElementTheme visualTheme)
             {
-                ForgeCueConfigDocument cfg = _controller!.Client.GetConfig();
-                cfg.Ui.Theme = themeSlug;
-                _controller.SaveConfig(cfg);
+                _controller!.PatchConfig(new { ui = new { theme = themeSlug } });
                 _mainWindow!.ApplyTheme(visualTheme);
             }
 
@@ -707,9 +671,12 @@ public partial class App : Application
             // 6. win-inbox-gotify-confirm-dark.png (1280x820, en-US, Dark Mica, Gotify delete confirmation dialog)
             _mainWindow.SelectInboxNotificationByForge("gotify");
             await Task.Delay(300);
-            Microsoft.UI.Xaml.Controls.ContentDialog gotifyConfirm = _controller.CreateGotifyDeleteConfirmDialog(
+            Microsoft.UI.Xaml.Controls.ContentDialog gotifyConfirm = DialogService.CreateGotifyDeleteConfirmDialog(
+                _controller.Loc,
                 _mainWindow.CaptureRoot.XamlRoot,
-                ElementTheme.Dark);
+                ElementTheme.Dark,
+                _controller.IsDarkTheme,
+                _controller.IsDarkDimmed);
             var gotifyDialogTask = gotifyConfirm.ShowAsync();
             await Task.Delay(450);
             await CaptureMainAsync("win-inbox-gotify-confirm-dark.png", isDark: true);
@@ -745,22 +712,26 @@ public partial class App : Application
             await CaptureMainAsync("win-settings-light.png", isDark: false);
 
             // 10. win-settings-filters-light.png (1280x820, en-US, Filters tab with active include/exclude tokens)
+            _controller.PatchConfig(new
             {
-                ForgeCueConfigDocument filterCfg = _controller.Client.GetConfig();
-                filterCfg.Filters.IncludeSearchTokens = ["org:compiler-club"];
-                filterCfg.Filters.ExcludeSearchTokens = ["author:dependabot[bot]"];
-                _controller.SaveConfig(filterCfg);
-                _mainWindow.ApplyTheme(ElementTheme.Light);
-            }
+                filters = new
+                {
+                    includeSearchTokens = new[] { "org:compiler-club" },
+                    excludeSearchTokens = new[] { "author:dependabot[bot]" },
+                },
+            });
+            _mainWindow.ApplyTheme(ElementTheme.Light);
             _mainWindow.ShowSettings("filters");
             await Task.Delay(400);
             await CaptureMainAsync("win-settings-filters-light.png", isDark: false);
+            _controller.PatchConfig(new
             {
-                ForgeCueConfigDocument cleanCfg = _controller.Client.GetConfig();
-                cleanCfg.Filters.IncludeSearchTokens = [];
-                cleanCfg.Filters.ExcludeSearchTokens = [];
-                _controller.SaveConfig(cleanCfg);
-            }
+                filters = new
+                {
+                    includeSearchTokens = Array.Empty<string>(),
+                    excludeSearchTokens = Array.Empty<string>(),
+                },
+            });
 
             // 11. win-settings-dark.png (1280x820, en-US, Dark Mica, General tab)
             SetDemoConfigTheme("DARK", ElementTheme.Dark);
@@ -963,6 +934,7 @@ public partial class App : Application
             Environment.Exit(exitCode);
         }
     }
+#endif
 
     private async Task ShutdownAndExitAsync()
     {
@@ -1023,7 +995,9 @@ public partial class App : Application
             _controller = null;
         }
 
+#if FORGECUE_DEMO_HARNESS
         try { _demoServer?.Dispose(); } catch { }
         _demoServer = null;
+#endif
     }
 }

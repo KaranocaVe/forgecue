@@ -31,10 +31,12 @@ public sealed partial class TrayFlyoutWindow : Window
     private readonly AppStateController _controller;
     private readonly TrayIconService? _trayService;
     private string _activeTab = "unread";
+    private string? _lastLocalizedLanguage;
     private bool _isDarkTheme;
     private bool _isDarkDimmed;
     private bool _suppressThemeRefresh;
     private bool _isClosed;
+    private bool _needsRefresh = true;
     private int _activeModalDialogCount;
     public bool SuppressAutoHide { get; set; }
 
@@ -49,7 +51,7 @@ public sealed partial class TrayFlyoutWindow : Window
         InitializeComponent();
         ConfigureWindowChrome();
 
-        _controller.StateChanged += RefreshItems;
+        _controller.StateChanged += OnControllerStateChanged;
         _controller.SyncProgressUpdated += OnSyncProgressUpdated;
         FlyoutRootGrid.ActualThemeChanged += FlyoutRootGrid_ActualThemeChanged;
         Activated += TrayFlyoutWindow_Activated;
@@ -99,8 +101,16 @@ public sealed partial class TrayFlyoutWindow : Window
 
         _isDarkTheme = theme == ElementTheme.Dark ||
             (theme == ElementTheme.Default && FlyoutRootGrid.ActualTheme == ElementTheme.Dark);
-        RefreshItems();
-        FlyoutRootGrid.UpdateLayout();
+
+        if (AppWindow.IsVisible)
+        {
+            RefreshItems(force: true);
+            FlyoutRootGrid.UpdateLayout();
+        }
+        else
+        {
+            _needsRefresh = true;
+        }
     }
 
     private void ApplyDarkDimmedOverrides(bool enabled)
@@ -131,14 +141,21 @@ public sealed partial class TrayFlyoutWindow : Window
         if (_isClosed || _suppressThemeRefresh) return;
 
         _isDarkTheme = sender.ActualTheme == ElementTheme.Dark;
-        RefreshItems();
+        if (AppWindow.IsVisible)
+        {
+            RefreshItems(force: true);
+        }
+        else
+        {
+            _needsRefresh = true;
+        }
     }
 
     public void ShowAnchored()
     {
         if (_isClosed) return;
 
-        RefreshItems();
+        RefreshItems(force: true);
         PositionAboveTray();
         AppWindow.Show();
         Activate();
@@ -236,36 +253,28 @@ public sealed partial class TrayFlyoutWindow : Window
         AppWindow.MoveAndResize(new RectInt32(x, y, widthPx, heightPx));
     }
 
-    public void RefreshItems()
+    public void RefreshItems(bool force = false)
     {
         if (_isClosed) return;
+
+        // Avoid hidden-window query & layout churn while minimized/closed in the system tray.
+        if (!force && !AppWindow.IsVisible)
+        {
+            _needsRefresh = true;
+            return;
+        }
+
+        _needsRefresh = false;
 
         LocalizationService loc = _controller.Loc;
         CabiStateSnapshot snap = _controller.Snapshot;
 
-        FlyoutUnreadTab.Text = loc.Get("Nav_Unread");
-        FlyoutReviewsTab.Text = loc.Get("Nav_Reviews");
-        FlyoutAllTab.Text = loc.Get("Flyout_AllTab");
-        FlyoutOpenLink.Content = loc.Get("Action_OpenForgeCue");
-        FlyoutEmptyTitle.Text = loc.Get("Empty_AllCaughtUpTitle");
-        FlyoutEmptySubtitle.Text = loc.Get("Empty_FlyoutSubtitle");
-
-        string refreshLabel = loc.Get("Action_Refresh");
-        ToolTipService.SetToolTip(FlyoutRefreshButton, refreshLabel);
-        AutomationProperties.SetName(FlyoutRefreshButton, refreshLabel);
-
-        string markAllReadLabel = loc.Get("Action_MarkAllRead");
-        ToolTipService.SetToolTip(FlyoutMarkAllReadButton, markAllReadLabel);
-        AutomationProperties.SetName(FlyoutMarkAllReadButton, markAllReadLabel);
-
-        string settingsLabel = loc.Get("Nav_Settings");
-        ToolTipService.SetToolTip(FlyoutSettingsButton, settingsLabel);
-        AutomationProperties.SetName(FlyoutSettingsButton, settingsLabel);
+        ApplyLocalizedChromeIfNeeded(loc);
 
         ulong unread = snap.UnreadCount;
         if (unread > 0)
         {
-            FlyoutUnreadCountText.Text = loc.Format("Flyout_UnreadCountFormat", unread);
+            FlyoutUnreadCountText.Text = loc.GetPlural("Flyout_UnreadCountFormat", unread, unread);
             FlyoutUnreadCountText.Visibility = Visibility.Visible;
             FlyoutMarkAllReadButton.IsEnabled = true;
         }
@@ -276,7 +285,7 @@ public sealed partial class TrayFlyoutWindow : Window
             FlyoutMarkAllReadButton.IsEnabled = false;
         }
 
-        string sourcesLabel = loc.Format("Flyout_SourcesFormat", snap.Accounts.Count);
+        string sourcesLabel = loc.GetPlural("Flyout_SourcesFormat", (long)snap.Accounts.Count, snap.Accounts.Count);
 
         bool syncing = _controller.SyncProgress.InProgress ||
             string.Equals(snap.Status, "loading", StringComparison.OrdinalIgnoreCase);
@@ -309,40 +318,14 @@ public sealed partial class TrayFlyoutWindow : Window
             FlyoutStatusDot.Fill = FluentIconHelper.SemanticSuccess(_isDarkTheme).Foreground;
         }
 
-        List<NotificationItemViewModel> allTabItems = _controller.QueryFlatForFlyout(_activeTab, limit: 30, isDarkOverride: _isDarkTheme);
-        List<NotificationItemViewModel> visibleItems = allTabItems.Take(VisibleCardCap).ToList();
-        int remaining = Math.Max(0, allTabItems.Count - visibleItems.Count);
-
-        // Group visible cards by provider while preserving recency order of each provider's newest item
-        var groupsByForge = new Dictionary<string, List<NotificationItemViewModel>>(StringComparer.OrdinalIgnoreCase);
-        var forgeOrder = new List<string>();
-        foreach (NotificationItemViewModel item in visibleItems)
-        {
-            string key = string.IsNullOrWhiteSpace(item.Model.Forge) ? item.ProviderBadge : item.Model.Forge;
-            if (!groupsByForge.TryGetValue(key, out List<NotificationItemViewModel>? bucket))
-            {
-                bucket = [];
-                groupsByForge[key] = bucket;
-                forgeOrder.Add(key);
-            }
-            bucket.Add(item);
-        }
-
-        var providerGroups = new List<TrayProviderGroupViewModel>(forgeOrder.Count);
-        foreach (string forgeKey in forgeOrder)
-        {
-            List<NotificationItemViewModel> bucket = groupsByForge[forgeKey];
-            NotificationItemViewModel first = bucket[0];
-            providerGroups.Add(new TrayProviderGroupViewModel(
-                first.Model.Forge,
-                first.ProviderBadge,
-                first.ProviderIconPathData,
-                bucket));
-        }
+        // Delegate grouping and ordering directly to Rust Core `query_groups` (no manual C# LINQ re-grouping).
+        (List<TrayProviderGroupViewModel> providerGroups, int remaining) =
+            _controller.QueryGroupsForFlyout(_activeTab, VisibleCardCap, isDarkOverride: _isDarkTheme);
+        bool hasVisible = providerGroups.Count > 0;
 
         FlyoutGroupsControl.ItemsSource = providerGroups;
-        FlyoutEmptyPanel.Visibility = visibleItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        FlyoutListContainer.Visibility = visibleItems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        FlyoutEmptyPanel.Visibility = hasVisible ? Visibility.Collapsed : Visibility.Visible;
+        FlyoutListContainer.Visibility = hasVisible ? Visibility.Visible : Visibility.Collapsed;
 
         if (remaining > 0)
         {
@@ -353,6 +336,42 @@ public sealed partial class TrayFlyoutWindow : Window
         {
             FlyoutShowMoreButton.Visibility = Visibility.Collapsed;
         }
+    }
+
+    private void ApplyLocalizedChromeIfNeeded(LocalizationService loc)
+    {
+        string activeLang = loc.ActiveLanguageCode;
+        if (string.Equals(_lastLocalizedLanguage, activeLang, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastLocalizedLanguage = activeLang;
+
+        FlyoutUnreadTab.Text = loc.Get("Nav_Unread");
+        FlyoutReviewsTab.Text = loc.Get("Nav_Reviews");
+        FlyoutAllTab.Text = loc.Get("Flyout_AllTab");
+        FlyoutOpenLink.Content = loc.Get("Action_OpenForgeCue");
+        FlyoutEmptyTitle.Text = loc.Get("Empty_AllCaughtUpTitle");
+        FlyoutEmptySubtitle.Text = loc.Get("Empty_FlyoutSubtitle");
+
+        string refreshLabel = loc.Get("Action_Refresh");
+        ToolTipService.SetToolTip(FlyoutRefreshButton, refreshLabel);
+        AutomationProperties.SetName(FlyoutRefreshButton, refreshLabel);
+
+        string markAllReadLabel = loc.Get("Action_MarkAllRead");
+        ToolTipService.SetToolTip(FlyoutMarkAllReadButton, markAllReadLabel);
+        AutomationProperties.SetName(FlyoutMarkAllReadButton, markAllReadLabel);
+
+        string settingsLabel = loc.Get("Nav_Settings");
+        ToolTipService.SetToolTip(FlyoutSettingsButton, settingsLabel);
+        AutomationProperties.SetName(FlyoutSettingsButton, settingsLabel);
+    }
+
+    private void OnControllerStateChanged()
+    {
+        if (_isClosed) return;
+        RefreshItems(force: false);
     }
 
     private void TrayRow_PointerEntered(object sender, PointerRoutedEventArgs e)
@@ -409,26 +428,32 @@ public sealed partial class TrayFlyoutWindow : Window
     private void OnSyncProgressUpdated(CabiSyncProgress progress)
     {
         if (_isClosed) return;
-        RefreshItems();
+        RefreshItems(force: false);
     }
 
     private void TrayFlyoutWindow_Activated(object sender, WindowActivatedEventArgs args)
     {
         if (_isClosed) return;
 
-        if (args.WindowActivationState == WindowActivationState.Deactivated &&
-            !SuppressAutoHide &&
-            _activeModalDialogCount == 0 &&
-            !_controller.Config.Platform.KeepWindowOnBlur)
+        if (args.WindowActivationState == WindowActivationState.Deactivated)
         {
-            AppWindow.Hide();
+            if (!SuppressAutoHide &&
+                _activeModalDialogCount == 0 &&
+                !_controller.Config.Platform.KeepWindowOnBlur)
+            {
+                AppWindow.Hide();
+            }
+        }
+        else if (_needsRefresh)
+        {
+            RefreshItems(force: true);
         }
     }
 
     private void TrayFlyoutWindow_Closed(object sender, WindowEventArgs args)
     {
         _isClosed = true;
-        _controller.StateChanged -= RefreshItems;
+        _controller.StateChanged -= OnControllerStateChanged;
         _controller.SyncProgressUpdated -= OnSyncProgressUpdated;
         FlyoutRootGrid.ActualThemeChanged -= FlyoutRootGrid_ActualThemeChanged;
         Activated -= TrayFlyoutWindow_Activated;
@@ -439,45 +464,36 @@ public sealed partial class TrayFlyoutWindow : Window
         if (sender.SelectedItem is SelectorBarItem { Tag: string tab })
         {
             _activeTab = tab;
-            RefreshItems();
+            RefreshItems(force: false);
         }
     }
 
-    private async void TrayCard_Tapped(object sender, TappedRoutedEventArgs e)
+    private void TrayCard_Tapped(object sender, TappedRoutedEventArgs e)
     {
-        try
+        if (IsOriginatedInsideButton(e.OriginalSource as DependencyObject, sender as DependencyObject))
         {
-            if (IsOriginatedInsideButton(e.OriginalSource as DependencyObject, sender as DependencyObject))
-            {
-                return;
-            }
-            if (sender is FrameworkElement { Tag: NotificationItemViewModel item })
-            {
-                await _controller.OpenNotificationAsync(item);
-            }
+            return;
         }
-        catch (Exception ex)
+
+        if (sender is FrameworkElement { Tag: NotificationItemViewModel item })
         {
-            _controller.ReportError(ex.Message);
+            AsyncHelper.SafeFireAndForget(
+                () => _controller.OpenNotificationAsync(item),
+                ex => _controller.ReportError(ex.Message));
         }
     }
 
-    private async void RowMarkRead_Click(object sender, RoutedEventArgs e)
+    private void RowMarkRead_Click(object sender, RoutedEventArgs e)
     {
-        try
+        if (sender is FrameworkElement { Tag: NotificationItemViewModel item })
         {
-            if (sender is FrameworkElement { Tag: NotificationItemViewModel item })
-            {
-                await _controller.MarkAsReadAsync(item);
-            }
-        }
-        catch (Exception ex)
-        {
-            _controller.ReportError(ex.Message);
+            AsyncHelper.SafeFireAndForget(
+                () => _controller.MarkAsReadAsync(item),
+                ex => _controller.ReportError(ex.Message));
         }
     }
 
-    private async void RowMarkDone_Click(object sender, RoutedEventArgs e)
+    private void RowMarkDone_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { Tag: NotificationItemViewModel item })
         {
@@ -485,57 +501,41 @@ public sealed partial class TrayFlyoutWindow : Window
         }
 
         _activeModalDialogCount++;
-        try
+        AsyncHelper.SafeFireAndForget(
+            () => _controller.MarkAsDoneAsync(
+                item,
+                () => DialogService.ConfirmDestructiveDoneAsync(
+                    _controller.Loc,
+                    FlyoutRootGrid.XamlRoot,
+                    FlyoutRootGrid.RequestedTheme,
+                    _controller.IsDarkTheme,
+                    _controller.IsDarkDimmed)),
+            ex => _controller.ReportError(ex.Message),
+            onFinally: () => _activeModalDialogCount = Math.Max(0, _activeModalDialogCount - 1));
+    }
+
+    private void RowOpen_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: NotificationItemViewModel item })
         {
-            await _controller.MarkAsDoneAsync(item, FlyoutRootGrid.XamlRoot, FlyoutRootGrid.RequestedTheme);
-        }
-        catch (Exception ex)
-        {
-            _controller.ReportError(ex.Message);
-        }
-        finally
-        {
-            _activeModalDialogCount = Math.Max(0, _activeModalDialogCount - 1);
+            AsyncHelper.SafeFireAndForget(
+                () => _controller.OpenNotificationAsync(item),
+                ex => _controller.ReportError(ex.Message));
         }
     }
 
-    private async void RowOpen_Click(object sender, RoutedEventArgs e)
+    private void MarkAllRead_Click(object sender, RoutedEventArgs e)
     {
-        try
-        {
-            if (sender is FrameworkElement { Tag: NotificationItemViewModel item })
-            {
-                await _controller.OpenNotificationAsync(item);
-            }
-        }
-        catch (Exception ex)
-        {
-            _controller.ReportError(ex.Message);
-        }
+        AsyncHelper.SafeFireAndForget(
+            () => _controller.MarkAllAsync(asDone: false),
+            ex => _controller.ReportError(ex.Message));
     }
 
-    private async void MarkAllRead_Click(object sender, RoutedEventArgs e)
+    private void Refresh_Click(object sender, RoutedEventArgs e)
     {
-        try
-        {
-            await _controller.MarkAllAsync(asDone: false);
-        }
-        catch (Exception ex)
-        {
-            _controller.ReportError(ex.Message);
-        }
-    }
-
-    private async void Refresh_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            await _controller.RefreshAsync(force: true);
-        }
-        catch (Exception ex)
-        {
-            _controller.ReportError(ex.Message);
-        }
+        AsyncHelper.SafeFireAndForget(
+            () => _controller.RefreshAsync(force: true),
+            ex => _controller.ReportError(ex.Message));
     }
 
     private void OpenMainWindow_Click(object sender, RoutedEventArgs e)

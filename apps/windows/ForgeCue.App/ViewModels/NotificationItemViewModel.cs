@@ -41,7 +41,7 @@ public sealed class ReviewerViewModel
     public ReviewerViewModel(CabiReviewer r, LocalizationService loc, bool isDark)
     {
         User = $"@{r.User}";
-        DisplayName = FormatReviewerDisplayName(r.User);
+        DisplayName = FormatReviewerDisplayName(r.User, loc);
         StateLabel = (r.State ?? "pending").ToLowerInvariant() switch
         {
             "approved" => loc.Get("Review_Approved"),
@@ -55,14 +55,14 @@ public sealed class ReviewerViewModel
             FluentIconHelper.ResolveReviewerVerdictVisual(r.State, isDark);
 
         ThreadSummary = r.TotalThreads > 0
-            ? loc.Format("Review_ThreadsResolved", r.ResolvedThreads, r.TotalThreads)
+            ? loc.GetPlural("Review_ThreadsResolved", (ulong)r.TotalThreads, r.ResolvedThreads, r.TotalThreads)
             : string.Empty;
     }
 
-    private static string FormatReviewerDisplayName(string rawUser)
+    private static string FormatReviewerDisplayName(string rawUser, LocalizationService loc)
     {
         string clean = rawUser.Trim().TrimStart('@');
-        if (string.IsNullOrEmpty(clean)) return "User";
+        if (string.IsNullOrEmpty(clean)) return loc.Get("Fallback_User");
         string[] parts = clean.Split(['.', '-', '_'], StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length >= 2)
         {
@@ -84,18 +84,7 @@ public sealed class ReactionViewModel
 
     public ReactionViewModel(CabiReaction r)
     {
-        string emoji = r.Content switch
-        {
-            "thumbs_up" => "\uD83D\uDC4D",
-            "thumbs_down" => "\uD83D\uDC4E",
-            "laugh" => "\uD83D\uDE04",
-            "hooray" => "\uD83C\uDF89",
-            "confused" => "\uD83D\uDE15",
-            "heart" => "\u2764\uFE0F",
-            "rocket" => "\uD83D\uDE80",
-            "eyes" => "\uD83D\uDC40",
-            _ => r.Content,
-        };
+        string emoji = string.IsNullOrWhiteSpace(r.Emoji) ? r.Content : r.Emoji;
         Display = $"{emoji} {r.Count}";
     }
 }
@@ -271,11 +260,9 @@ public sealed class NotificationItemViewModel
     public string DoneSemantics => Capabilities.DoneSemantics;
     public bool SupportsDone =>
         Capabilities.MarkAsDone &&
-        !string.Equals(Capabilities.DoneSemantics, "none", StringComparison.OrdinalIgnoreCase) &&
-        !string.Equals(Capabilities.DoneSemantics, "unsupported", StringComparison.OrdinalIgnoreCase);
+        (Capabilities.IsSafeForAutoDone || Capabilities.IsDestructiveDone);
 
-    public bool IsDestructiveDone =>
-        string.Equals(Capabilities.DoneSemantics, "delete_remote", StringComparison.OrdinalIgnoreCase);
+    public bool IsDestructiveDone => Capabilities.IsDestructiveDone;
 
     public string DoneActionLabel { get; }
     public string? DoneActionPathData => _donePathData;
@@ -357,7 +344,8 @@ public sealed class NotificationItemViewModel
         bool isDark = false,
         string? activeGroupBy = null,
         bool showTrayUnreadDot = false,
-        bool wrapNotificationTitle = false)
+        bool wrapNotificationTitle = false,
+        string? providerDisplayName = null)
     {
         Model = model;
         Account = account;
@@ -366,7 +354,10 @@ public sealed class NotificationItemViewModel
         TitleTextWrapping = TextWrapping.Wrap;
         TitleMaxLines = wrapNotificationTitle ? 0 : 2;
 
-        CleanRepoFullName = FluentIconHelper.SanitizeContainerDisplayName(model.RepoFullName);
+        string rawContainer = !string.IsNullOrWhiteSpace(model.DisplayContainerName)
+            ? model.DisplayContainerName
+            : (!string.IsNullOrWhiteSpace(model.RepoFullName) ? model.RepoFullName : model.RepoName);
+        CleanRepoFullName = FluentIconHelper.SanitizeContainerDisplayName(rawContainer);
         if (string.IsNullOrWhiteSpace(CleanRepoFullName))
         {
             CleanRepoFullName = model.RepoName;
@@ -377,12 +368,15 @@ public sealed class NotificationItemViewModel
 
         _providerPathData = FluentIconHelper.ResolveProviderPathData(model.Forge, model.SourceCategory);
 
-        ProviderBadge = FormatProviderName(model.Forge, loc);
+        ProviderBadge = !string.IsNullOrWhiteSpace(providerDisplayName)
+            ? providerDisplayName
+            : model.Forge;
         (RelativeTime, RelativeTimeWithAgo) = FormatRelativeTimes(model.UpdatedAtEpochMs, loc);
         FullUpdatedTimeDisplay = FormatFullTimestamp(model.UpdatedAtEpochMs, RelativeTimeWithAgo, loc);
 
-        RepoAndActorLine = !string.IsNullOrWhiteSpace(model.ActorLogin)
-            ? $"{CleanRepoFullName} · @{model.ActorLogin}"
+        string? actorLabel = model.DisplayActorLabel;
+        RepoAndActorLine = !string.IsNullOrWhiteSpace(actorLabel)
+            ? $"{CleanRepoFullName} · {actorLabel}"
             : CleanRepoFullName;
 
         ReasonBadge = FormatReason(model.Reason, loc);
@@ -401,9 +395,9 @@ public sealed class NotificationItemViewModel
             {
                 metaParts.Add(model.Identifier.Trim());
             }
-            if (!string.IsNullOrWhiteSpace(model.ActorLogin))
+            if (!string.IsNullOrWhiteSpace(actorLabel))
             {
-                metaParts.Add($"@{model.ActorLogin.Trim()}");
+                metaParts.Add(actorLabel);
             }
             if (metaParts.Count == 0 && !string.IsNullOrWhiteSpace(ProviderBadge))
             {
@@ -420,9 +414,9 @@ public sealed class NotificationItemViewModel
             {
                 metaParts.Add(CleanRepoFullName);
             }
-            if (!string.IsNullOrWhiteSpace(model.ActorLogin))
+            if (!string.IsNullOrWhiteSpace(actorLabel))
             {
-                metaParts.Add($"@{model.ActorLogin.Trim()}");
+                metaParts.Add(actorLabel);
             }
             if (!string.IsNullOrWhiteSpace(ReasonBadge))
             {
@@ -434,14 +428,14 @@ public sealed class NotificationItemViewModel
         if (!string.IsNullOrWhiteSpace(model.ActorName))
         {
             ActorNameDisplay = model.ActorName;
-            ActorHandleDisplay = !string.IsNullOrWhiteSpace(model.ActorLogin) ? $"@{model.ActorLogin}" : string.Empty;
+            ActorHandleDisplay = actorLabel ?? string.Empty;
             PersonPictureDisplayName = model.ActorName;
         }
-        else if (!string.IsNullOrWhiteSpace(model.ActorLogin))
+        else if (!string.IsNullOrWhiteSpace(actorLabel))
         {
-            ActorNameDisplay = $"@{model.ActorLogin}";
+            ActorNameDisplay = actorLabel;
             ActorHandleDisplay = string.Empty;
-            PersonPictureDisplayName = model.ActorLogin;
+            PersonPictureDisplayName = !string.IsNullOrWhiteSpace(model.ActorLogin) ? model.ActorLogin : actorLabel;
         }
         else
         {
@@ -464,12 +458,11 @@ public sealed class NotificationItemViewModel
             ? loc.Get("Detail_ReadStateLocal")
             : loc.Get("Detail_ReadStateServer");
 
-        (DoneActionLabel, _donePathData, DoneActionGlyph) = Capabilities.DoneSemantics.ToLowerInvariant() switch
-        {
-            "delete_remote" => (loc.Get("Action_DeleteMessage"), null, FluentIconHelper.GlyphDelete),
-            "local_dismiss" => (loc.Get("Action_Dismiss"), null, FluentIconHelper.GlyphHide),
-            _ => (loc.Get("Action_MarkDone"), FluentIconHelper.Archive16, string.Empty),
-        };
+        (DoneActionLabel, _donePathData, DoneActionGlyph) = Capabilities.IsDestructiveDone
+            ? (loc.Get("Action_DeleteMessage"), null, FluentIconHelper.GlyphDelete)
+            : string.Equals(Capabilities.DoneSemantics, "local_dismiss", StringComparison.OrdinalIgnoreCase)
+                ? (loc.Get("Action_Dismiss"), null, FluentIconHelper.GlyphHide)
+                : (loc.Get("Action_MarkDone"), FluentIconHelper.Archive16, string.Empty);
 
         MarkReadLabel = loc.Get("Action_MarkRead");
         OpenInBrowserLabel = loc.Get("Action_OpenInBrowser");
@@ -493,8 +486,8 @@ public sealed class NotificationItemViewModel
         if (Model.ChecksTotal > 0)
         {
             string checkSnippet = Model.ChecksFailed > 0
-                ? loc.Format("Tray_ChecksFailed", Model.ChecksFailed, Model.ChecksPassed, Model.ChecksTotal)
-                : loc.Format("Tray_ChecksPassed", Model.ChecksPassed, Model.ChecksTotal);
+                ? loc.GetPlural("Tray_ChecksFailed", (ulong)Model.ChecksFailed, Model.ChecksFailed, Model.ChecksPassed, Model.ChecksTotal)
+                : loc.GetPlural("Tray_ChecksPassed", (ulong)Model.ChecksTotal, Model.ChecksPassed, Model.ChecksTotal);
             TrayContextLine = string.IsNullOrWhiteSpace(ReasonBadge)
                 ? checkSnippet
                 : $"{ReasonBadge} · {checkSnippet}";
@@ -503,9 +496,9 @@ public sealed class NotificationItemViewModel
         {
             TrayContextLine = model.Excerpt.Replace('\r', ' ').Replace('\n', ' ').Trim();
         }
-        else if (!string.IsNullOrWhiteSpace(model.ActorLogin))
+        else if (!string.IsNullOrWhiteSpace(actorLabel))
         {
-            TrayContextLine = $"{ReasonBadge} · @{model.ActorLogin}";
+            TrayContextLine = $"{ReasonBadge} · {actorLabel}";
         }
         else
         {
@@ -523,45 +516,23 @@ public sealed class NotificationItemViewModel
             FluentIconHelper.ResolveReviewerVerdictVisual(Model.ReviewDecision, isDark);
 
         SubIssueSummary = Model.SubIssuesTotal is > 0
-            ? loc.Format("SubIssues_Format", Model.SubIssuesCompleted ?? 0, Model.SubIssuesTotal.Value)
+            ? loc.GetPlural("SubIssues_Format", (ulong)Model.SubIssuesTotal.Value, Model.SubIssuesCompleted ?? 0, Model.SubIssuesTotal.Value)
             : string.Empty;
 
         StackSummary = HasStackInfo
             ? loc.Format("StackedPr_Format", Model.StackPosition!.Value, Model.StackDepth!.Value)
             : string.Empty;
 
-        CommentCountText = Model.CommentCount switch
-        {
-            1 => loc.Get("Comments_Single"),
-            > 1 => loc.Format("Comments_Format", Model.CommentCount.Value),
-            _ => string.Empty,
-        };
+        CommentCountText = Model.CommentCount is > 0
+            ? loc.GetPlural("Comments_Count", (ulong)Model.CommentCount.Value, Model.CommentCount.Value)
+            : string.Empty;
 
         Labels = model.Labels.Select(l => new LabelBadgeViewModel(l, isDark)).ToList();
         Reviewers = model.Reviewers.Select(r => new ReviewerViewModel(r, loc, isDark)).ToList();
-        Reactions = model.Reactions.Select(r => new ReactionViewModel(r)).ToList();
-
-        string trimmedExcerpt = (model.Excerpt ?? string.Empty).Trim();
+        Reactions = model.Reactions.Select(static r => new ReactionViewModel(r)).ToList();
         IssueFields = model.IssueFields
-            .Where(f => !IsDuplicateExcerptField(f, trimmedExcerpt))
             .Select(f => new IssueFieldViewModel(f, isDark, loc.IsCompactScript, loc))
             .ToList();
-    }
-
-    private static bool IsDuplicateExcerptField(CabiIssueField field, string trimmedExcerpt)
-    {
-        if (string.IsNullOrEmpty(trimmedExcerpt))
-        {
-            return false;
-        }
-
-        string normalizedName = (field.Name ?? string.Empty).Trim().ToLowerInvariant();
-        if (normalizedName is not ("summary" or "message" or "culprit"))
-        {
-            return false;
-        }
-
-        return string.Equals((field.Value ?? string.Empty).Trim(), trimmedExcerpt, StringComparison.OrdinalIgnoreCase);
     }
 
     public static string FormatAccountHandle(CabiAccount account)
@@ -569,29 +540,6 @@ public sealed class NotificationItemViewModel
         return string.Equals(account.Forge, "feed", StringComparison.OrdinalIgnoreCase)
             ? account.Login
             : $"@{account.Login}";
-    }
-
-    public static string FormatProviderName(string forge, LocalizationService? loc = null)
-    {
-        return forge.ToLowerInvariant() switch
-        {
-            "github" => "GitHub",
-            "gitlab" => "GitLab",
-            "gitea" => "Gitea / Forgejo",
-            "bitbucket" => "Bitbucket",
-            "bitbucket_dc" or "bitbucket_data_center" => "Bitbucket DC",
-            "gitee" => "Gitee",
-            "gitcode" => "GitCode",
-            "huggingface" => "Hugging Face",
-            "gerrit" => "Gerrit",
-            "linear" => "Linear",
-            "discourse" => "Discourse",
-            "sentry" => "Sentry",
-            "gotify" => "Gotify",
-            "ntfy" => "ntfy",
-            "feed" => loc is not null ? loc.Get("Provider_Feed") : "Feed",
-            _ => forge,
-        };
     }
 
     private static string FormatReason(string reason, LocalizationService loc)
@@ -768,6 +716,7 @@ public sealed class NotificationGroupViewModel : ObservableCollection<Notificati
     public NotificationGroupViewModel(
         CabiNotificationGroup group,
         IReadOnlyDictionary<string, CabiAccount> accountsById,
+        IReadOnlyDictionary<string, CabiProviderDescriptor> providersById,
         LocalizationService loc,
         bool isDark = false,
         bool wrapNotificationTitle = false)
@@ -778,7 +727,10 @@ public sealed class NotificationGroupViewModel : ObservableCollection<Notificati
                 loc,
                 isDark,
                 activeGroupBy: group.GroupBy,
-                wrapNotificationTitle: wrapNotificationTitle)))
+                wrapNotificationTitle: wrapNotificationTitle,
+                providerDisplayName: providersById.TryGetValue(n.Forge, out CabiProviderDescriptor? desc)
+                    ? desc.DisplayName
+                    : n.Forge)))
     {
         Key = group.Key;
         GroupBy = group.GroupBy;
@@ -798,10 +750,7 @@ public sealed class NotificationGroupViewModel : ObservableCollection<Notificati
 
         bool supportsNonDestructiveDone = !string.IsNullOrWhiteSpace(group.AccountId)
             && accountsById.TryGetValue(group.AccountId, out CabiAccount? owner)
-            && owner.Capabilities.MarkAsDone
-            && !string.Equals(owner.Capabilities.DoneSemantics, "delete_remote", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(owner.Capabilities.DoneSemantics, "none", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(owner.Capabilities.DoneSemantics, "unsupported", StringComparison.OrdinalIgnoreCase);
+            && owner.Capabilities.IsSafeForAutoDone;
         BulkDoneVisibility = CanBulkAct && supportsNonDestructiveDone ? Visibility.Visible : Visibility.Collapsed;
     }
 }
