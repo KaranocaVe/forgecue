@@ -1,0 +1,24 @@
+# Static security audit policy for GitHub Actions workflows (https://docs.zizmor.sh)
+rules:
+  # release.yml runs strictly on protected `v*.*.*` tags or `release-please.yml` on protected `main`,
+  # and all CI workflows gate rust-cache writes to `refs/heads/main`, so untrusted PRs cannot write
+  # into release-visible caches.
+  cache-poisoning:
+    ignore:
+      - release.yml
+
+  # actionlint 1.7.12 does not yet accept GitHub's `$/...` self-repository syntax;
+  # keep `./.github/workflows/...` for universal compatibility.
+  self-repository:
+    disable: true
+
+  # release-please.yml invokes our own local release.yml; GitHub Actions requires `secrets: inherit`
+  # so release.yml jobs targeting `environment: release` receive BOTH environment-scoped secrets
+  # (e.g. HOMEBREW_TAP_TOKEN) and repository signing secrets without caller shadowing.
+  secrets-inherit:
+    ignore:
+      - release-please.yml
+
+  # softprops/action-gh-release handles idempotent draft-release uploads and globs cleanly.
+  superfluous-actions:
+    disable: true
