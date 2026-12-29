@@ -3,20 +3,17 @@ import SwiftUI
 
 /// Native Apple Passwords + System Settings Detail Reader for Column 3 of the Main Window.
 ///
-/// Modeled directly on macOS 26/27 Apple Passwords (`passwords_2.png`) and System Settings (`settings_0.png`):
-/// - Pure calm macOS canvas (`Color(nsColor: .textBackgroundColor)`), zero decorative gradient washes.
-/// - Centered Apple Passwords Hero Summary Card (`16pt` borderless soft surface) featuring a `48pt`
-///   solid Apple rounded-square status badge, bold subject title, state & identifier subtitle,
-///   actor/repository context, and native capsule action pills — ensuring even brief CI alerts feel
-///   balanced and immediately actionable without a barren bottom void.
-/// - Borderless soft grouped surfaces (`AppleDetailGroupSurface`, `14pt` corners) for contextual
-///   status banners, Passwords-style `Information` rows, Reviewers, Labels, and Reactions.
+/// Dynamic HIG invariants:
+/// - Resets scroll position cleanly when switching notifications (`.id(notification.compositeKey)` on `ScrollView`).
+/// - Semantic typography (`.title2.monospaced()` inline code) & live relative timestamp updates (`store.relativeClockDate`).
+/// - Full `ShareLink`, VoiceOver headings (`.isHeader`), hidden decorative symbols/dots, and descriptive pill labels.
 public struct NotificationDetailView: View {
     let store: AppStore
     let notification: FfiNotification
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.undoManager) private var undoManager
 
     public init(store: AppStore, notification: FfiNotification) {
         self.store = store
@@ -31,12 +28,10 @@ public struct NotificationDetailView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                // 1. Calm Left-Aligned Editorial Document Header (zero centered sticker box)
                 heroSummaryCard(account: account, monochrome: monochrome, lang: lang)
 
                 Divider()
 
-                // 2. Excerpt Summary (Sentry culprits, Gotify/ntfy bodies, Gerrit reasons, Feed summaries)
                 if let excerpt = notification.excerpt?.trimmingCharacters(in: .whitespacesAndNewlines),
                    !excerpt.isEmpty
                 {
@@ -55,7 +50,6 @@ public struct NotificationDetailView: View {
                     }
                 }
 
-                // 3. Contextual Status Cards (Error / CI Checks / PR Review Decision)
                 if let failure {
                     NativeStatusBanner(
                         symbolName: "exclamationmark.triangle.fill",
@@ -73,15 +67,12 @@ public struct NotificationDetailView: View {
                     reviewBanner(lang: lang)
                 }
 
-                // 4. Structured Thread Context Card
                 informationCard(account: account, lang: lang)
 
-                // 5. Reviewers Card
                 if !notification.reviewers.isEmpty {
                     reviewersCard(lang: lang)
                 }
 
-                // 6. Labels & Reactions Cards
                 if !notification.labels.isEmpty {
                     labelsCard(lang: lang)
                 }
@@ -95,6 +86,8 @@ public struct NotificationDetailView: View {
             .padding(.vertical, 22)
             .frame(maxWidth: .infinity, alignment: .center)
         }
+        // Reset vertical scroll offset cleanly whenever the selected notification changes (`scroll-views.md`).
+        .id(notification.compositeKey)
         .background(Color(nsColor: .textBackgroundColor))
         .forgeCueScrollEdge(.top)
     }
@@ -140,11 +133,11 @@ public struct NotificationDetailView: View {
         }()
 
         return VStack(alignment: .leading, spacing: 12) {
-            // Eyebrow row: compact semantic state pill + subject identifier + relative timestamp
             HStack(alignment: .center, spacing: 8) {
                 HStack(spacing: 5) {
                     Image(systemName: symbol)
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.caption.weight(.semibold))
+                        .accessibilityHidden(true)
                     Text(stateText ?? kindLabel)
                         .font(.caption.weight(.semibold))
                         .lineLimit(1)
@@ -175,26 +168,27 @@ public struct NotificationDetailView: View {
 
                 Text(PresentationMapping.compactRelativeTime(
                     fromEpochMs: notification.updatedAtEpochMs,
-                    language: lang
+                    language: lang,
+                    now: store.relativeClockDate
                 ))
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.tertiary)
                 .fixedSize()
+                .accessibilityLabel(PresentationMapping.relativeTime(fromEpochMs: notification.updatedAtEpochMs, language: lang))
             }
 
-            // Left-aligned bold subject title
             Text(PresentationMapping.formattedTitle(
                 notification.title,
                 baseFont: .title2.weight(.bold),
-                codeFont: .system(size: 16, weight: .semibold, design: .monospaced)
+                codeFont: .title3.weight(.semibold).monospaced()
             ))
             .foregroundStyle(.primary)
             .multilineTextAlignment(.leading)
             .lineSpacing(2)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
 
-            // Compact author + repository bar
             HStack(spacing: 6) {
                 CircularAvatarView(
                     urlString: notification.actorAvatarUrl ?? notification.repoOwnerAvatarUrl,
@@ -211,6 +205,7 @@ public struct NotificationDetailView: View {
 
                 Text("·")
                     .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
 
                 Text(PresentationMapping.displayContainerName(notification.repoFullName))
                     .lineLimit(1)
@@ -220,7 +215,6 @@ public struct NotificationDetailView: View {
             .font(.callout)
             .foregroundStyle(.secondary)
 
-            // Left-aligned wrapping action strip so localized multi-button rows never clip or push columns
             heroActionPills(account: account, lang: lang)
                 .padding(.top, 2)
         }
@@ -230,9 +224,11 @@ public struct NotificationDetailView: View {
     private func heroActionPills(account: FfiAccount?, lang: AppLanguage) -> some View {
         let isDestructive = PresentationMapping.isDestructiveDone(account)
         let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
+        let isInFlight = store.inFlightNotificationKeys.contains(notification.compositeKey)
+        let shareUrl = NotificationTransferItem(notification: notification).url
 
         return FlowLayout(spacing: 8, lineSpacing: 8) {
-            AppleCapsuleActionButton(prominent: true) {
+            AppleCapsuleActionButton(prominent: true, isDisabled: isInFlight) {
                 Task {
                     await store.openNotification(
                         accountId: notification.accountId,
@@ -245,11 +241,13 @@ public struct NotificationDetailView: View {
             }
 
             if !isDestructive && canDone {
-                AppleCapsuleActionButton(prominent: false) {
+                AppleCapsuleActionButton(prominent: false, isDisabled: isInFlight) {
                     store.requestMarkAsDone(
                         accountId: notification.accountId,
                         ids: [notification.id],
-                        title: notification.title
+                        title: notification.title,
+                        host: .mainWindow,
+                        undoManager: undoManager
                     )
                 } label: {
                     Label(
@@ -259,7 +257,7 @@ public struct NotificationDetailView: View {
                     .lineLimit(1)
                 }
             } else if notification.unread {
-                AppleCapsuleActionButton(prominent: false) {
+                AppleCapsuleActionButton(prominent: false, isDisabled: isInFlight) {
                     Task {
                         await store.markAsRead(
                             accountId: notification.accountId,
@@ -273,11 +271,13 @@ public struct NotificationDetailView: View {
             }
 
             if isDestructive {
-                AppleCapsuleActionButton(prominent: false, destructive: true) {
+                AppleCapsuleActionButton(prominent: false, destructive: true, isDisabled: isInFlight) {
                     store.requestMarkAsDone(
                         accountId: notification.accountId,
                         ids: [notification.id],
-                        title: notification.title
+                        title: notification.title,
+                        host: .mainWindow,
+                        undoManager: undoManager
                     )
                 } label: {
                     Label(
@@ -286,22 +286,34 @@ public struct NotificationDetailView: View {
                     )
                     .lineLimit(1)
                 }
-                .help(L10n.doneActionLabel(doneSemantics: "delete_remote", language: lang))
+                .help(L10n.t("tooltip.delete_remote", language: lang))
             }
 
             if account?.capabilities.remoteResolve == true {
-                AppleCapsuleActionButton(prominent: false) {
-                    Task {
-                        await store.resolveNotifications(
-                            accountId: notification.accountId,
-                            ids: [notification.id]
-                        )
-                    }
+                AppleCapsuleActionButton(prominent: false, isDisabled: isInFlight) {
+                    store.requestResolveNotifications([notification], undoManager: undoManager)
                 } label: {
                     Label(L10n.t("action.resolve_remote_short", language: lang), systemImage: "checkmark.shield")
                         .lineLimit(1)
                 }
-                .help(L10n.t("action.resolve_remote", language: lang))
+                .help(L10n.t("tooltip.resolve_remote", language: lang))
+            }
+
+            if let shareUrl {
+                ShareLink(item: shareUrl, subject: Text(notification.title)) {
+                    Label(L10n.t("action.share", language: lang), systemImage: "square.and.arrow.up")
+                        .font(.callout.weight(.medium))
+                        .lineLimit(1)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .frame(minHeight: 28)
+                        .background(
+                            Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.068),
+                            in: Capsule()
+                        )
+                }
+                .buttonStyle(.plain)
+                .help(L10n.t("tooltip.share_notification", language: lang))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -315,7 +327,8 @@ public struct NotificationDetailView: View {
 
         return HStack(spacing: 4) {
             Image(systemName: PresentationMapping.urgencySymbol(notification.urgency))
-                .font(.system(size: 10, weight: .bold))
+                .font(.caption2.weight(.bold))
+                .accessibilityHidden(true)
             Text(L10n.urgencyLabel(notification.urgency, language: lang))
                 .font(.caption.weight(.semibold))
         }
@@ -370,6 +383,7 @@ public struct NotificationDetailView: View {
             Text("\(notification.checksPassed)/\(notification.checksTotal)")
                 .font(.body.weight(.semibold).monospacedDigit())
                 .foregroundStyle(colorScheme == .light ? color.mix(with: .black, by: 0.12) : color)
+                .accessibilityLabel(subtitle)
         } bottom: {
             GeometryReader { geo in
                 let gap: CGFloat = activeSegments > 1 ? 1.5 : 0
@@ -405,8 +419,6 @@ public struct NotificationDetailView: View {
     }
 
     private var shouldShowReviewBanner: Bool {
-        // Only render a dedicated review banner when an explicit review decision exists
-        // (Approved / Changes requested); plain "Review requested" is already surfaced in Details.
         notification.reviewDecision != nil
     }
 
@@ -462,6 +474,7 @@ public struct NotificationDetailView: View {
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
+                    .accessibilityAddTraits(.isHeader)
             }
 
             AppleDetailGroupSurface(cornerRadius: 14) {
@@ -589,6 +602,14 @@ public struct NotificationDetailView: View {
                                     Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.07),
                                     in: Capsule()
                                 )
+                                .accessibilityLabel(
+                                    L10n.f(
+                                        "a11y.resolved_threads",
+                                        language: lang,
+                                        Int(reviewer.resolvedThreads),
+                                        Int(reviewer.totalThreads)
+                                    )
+                                )
                         }
                     }
                     .padding(.horizontal, 16)
@@ -626,6 +647,7 @@ public struct NotificationDetailView: View {
                                 )
                             )
                             .frame(width: 8, height: 8)
+                            .accessibilityHidden(true)
                         Text(label.name)
                             .font(.callout.weight(.medium))
                             .foregroundStyle(.primary)
@@ -670,9 +692,84 @@ public struct NotificationDetailView: View {
                                 Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
                             }
                         }
+                        .accessibilityLabel("\(rx.content), \(rx.count)")
                 }
             }
             .padding(16)
         }
+    }
+}
+
+/// Apple Mail-style Column 3 multi-selection summary when 2+ notifications are selected.
+public struct MultiSelectionDetailView: View {
+    let store: AppStore
+    let items: [FfiNotification]
+    @Environment(\.undoManager) private var undoManager
+
+    public init(store: AppStore, items: [FfiNotification]) {
+        self.store = store
+        self.items = items
+    }
+
+    public var body: some View {
+        let lang = store.effectiveLanguage
+        let unreadCount = items.filter(\.unread).count
+        let canDoneCount = items.filter {
+            PresentationMapping.canMarkAsDone($0, account: store.account(for: $0.accountId))
+        }.count
+        let canUnsubCount = items.filter {
+            store.account(for: $0.accountId)?.capabilities.unsubscribeThread == true
+        }.count
+
+        ContentUnavailableView {
+            Label(
+                L10n.plural("detail.multi_selection.title", count: items.count, language: lang),
+                systemImage: "bell.badge"
+            )
+        } description: {
+            Text(
+                unreadCount > 0
+                    ? L10n.plural("detail.multi_selection.unread_subtitle", count: unreadCount, language: lang)
+                    : L10n.t("detail.multi_selection.all_read_subtitle", language: lang)
+            )
+        } actions: {
+            FlowLayout(spacing: 8, lineSpacing: 8) {
+                if canDoneCount > 0 {
+                    AppleCapsuleActionButton(prominent: true) {
+                        store.requestMarkNotificationsAsDone(items, host: .mainWindow, undoManager: undoManager)
+                    } label: {
+                        Label(
+                            L10n.plural("action.mark_done_count", count: canDoneCount, language: lang),
+                            systemImage: "checkmark"
+                        )
+                    }
+                }
+                if unreadCount > 0 {
+                    AppleCapsuleActionButton(prominent: false) {
+                        store.markNotificationsAsRead(items)
+                    } label: {
+                        Label(
+                            L10n.plural("action.mark_read_count", count: unreadCount, language: lang),
+                            systemImage: "envelope.open"
+                        )
+                    }
+                }
+                AppleCapsuleActionButton(prominent: false) {
+                    store.copyShareableLinks(items)
+                } label: {
+                    Label(L10n.t("action.copy_links", language: lang), systemImage: "link")
+                }
+                if canUnsubCount > 0 {
+                    AppleCapsuleActionButton(prominent: false, destructive: true) {
+                        store.requestUnsubscribeNotifications(items, undoManager: undoManager)
+                    } label: {
+                        Label(L10n.t("action.unsubscribe", language: lang), systemImage: "bell.slash")
+                    }
+                }
+            }
+            .frame(maxWidth: 420)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .textBackgroundColor))
     }
 }

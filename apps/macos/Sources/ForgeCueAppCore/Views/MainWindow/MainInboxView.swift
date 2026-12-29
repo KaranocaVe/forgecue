@@ -1,21 +1,35 @@
+import AppKit
 import ForgeCueFFI
 import SwiftUI
 
 /// Native macOS 26/27 3-column Main Inbox Window modeled directly on Apple Reminders,
-/// Apple Passwords, and Apple Mail:
-/// - Column 1: 2×3 Reminders/Passwords Smart Tile Grid (`Inbox`, `Unread`, `Reviews`, `Mentions`,
-///   `Assigned`, `Alerts`) above Reminders-style `Accounts` and `Repositories` lists with solid
-///   circular icons.
-/// - Column 2: Clean Apple Mail list with bold Reminders-style repository section headers,
-///   separated floating Liquid Glass toolbar, and zero metadata truncation.
-/// - Column 3: Apple Passwords-style centered Hero Detail Reader with borderless soft grouped cards.
+/// Apple Passwords, and Apple Mail.
+///
+/// Dynamic HIG invariants:
+/// - Stable `List` identity (zero `NSTableView` teardown on background sync, triage, or search typing).
+/// - Full multi-selection (`Set<String>`), double-click-to-open, `.contextMenu(forSelectionType:)`,
+///   `⌫` delete, `⌘C` copy, `.draggable`, `ShareLink`, and `UndoManager` (`⌘Z`) forgiveness.
+/// - Focused `@FocusedSceneValue(\.inboxCommandContext)` preventing background command leakage.
+/// - Dynamic search scopes, suggestions, real `NSSearchToolbarItem` `⌘F`/`⌥⌘F` re-focus, and Split View support (`minWidth: 700`).
 public struct MainInboxView: View {
+    private static let splitVisibilityDefaultsKey = "forgecue.window.splitVisibility"
+
     @Bindable var store: AppStore
+    @State private var columnVisibility: NavigationSplitViewVisibility = {
+        switch UserDefaults.standard.string(forKey: MainInboxView.splitVisibilityDefaultsKey) {
+        case "doubleColumn": return .doubleColumn
+        case "detailOnly": return .detailOnly
+        default: return .all
+        }
+    }()
     @State private var isSearchPresented: Bool = false
     @State private var hoveredRepoSectionId: String?
+    @State private var touchRevealedRepoSectionId: String?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.controlActiveState) private var controlActiveState
+    @Environment(\.undoManager) private var undoManager
 
     public init(store: AppStore) {
         self.store = store
@@ -23,197 +37,375 @@ public struct MainInboxView: View {
 
     public var body: some View {
         let lang = store.effectiveLanguage
+        let selectedItems = store.selectedNotifications
+        let hasActiveModal = (store.addAccountSheetRequest?.host == .mainWindow) || store.presentingHelpSheet
 
-        NavigationSplitView {
+        searchableSplitView(lang: lang, selectedItems: selectedItems)
+            .focusedSceneValue(\.focusSearchAction, hasActiveModal ? nil : activateMainToolbarSearch)
+            .focusedSceneValue(\.inboxCommandContext, hasActiveModal ? nil : buildCommandContext(lang: lang))
+            .sheet(
+                item: Binding<AddAccountSheetRequest?>(
+                    get: { store.addAccountSheetRequest?.host == .mainWindow ? store.addAccountSheetRequest : nil },
+                    set: { if $0 == nil { store.dismissAddAccountSheet() } }
+                )
+            ) { req in
+                AddAccountSheet(
+                    store: store,
+                    initialForge: req.forge,
+                    initialHostname: req.hostname
+                )
+            }
+            .sheet(isPresented: $store.presentingHelpSheet) {
+                HelpShortcutsSheet(language: lang)
+            }
+            .modifier(HostScopedConfirmationModifier(store: store, host: .mainWindow))
+            .onChange(of: columnVisibility) { _, newValue in
+                let encoded: String = switch newValue {
+                case .doubleColumn: "doubleColumn"
+                case .detailOnly: "detailOnly"
+                default: "all"
+                }
+                UserDefaults.standard.set(encoded, forKey: Self.splitVisibilityDefaultsKey)
+            }
+            .onChange(of: controlActiveState) { _, state in
+                if state != .key {
+                    hoveredRepoSectionId = nil
+                    touchRevealedRepoSectionId = nil
+                }
+            }
+            .onAppear {
+                store.handleSurfaceFocused()
+                if store.selectedNotificationKeys.isEmpty, let first = store.visibleNotifications.first {
+                    store.selectedNotificationKeys = [first.compositeKey]
+                }
+            }
+            .frame(minWidth: 700, minHeight: 520)
+    }
+
+    @ViewBuilder
+    private func searchableSplitView(lang: AppLanguage, selectedItems: [FfiNotification]) -> some View {
+        splitViewContent(lang: lang, selectedItems: selectedItems)
+            .navigationTitle(currentWindowTitle(lang: lang))
+            .navigationSubtitle(store.currentWindowSubtitle(language: lang))
+            .searchable(
+                text: $store.mainSearchText,
+                isPresented: $isSearchPresented,
+                placement: .toolbar,
+                prompt: searchPrompt(lang: lang)
+            )
+            .searchScopes($store.mainSearchScope) {
+                if store.sidebarSelection != .inbox {
+                    Text(currentWindowTitle(lang: lang)).tag(InboxSearchScope.currentView)
+                    Text(L10n.t("search.scope.all_notifications", language: lang)).tag(InboxSearchScope.allNotifications)
+                }
+            }
+            .searchSuggestions {
+                if store.mainSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text("urgency:high").searchCompletion("urgency:high ")
+                    Text("reason:review_requested").searchCompletion("reason:review_requested ")
+                    Text("reason:mention").searchCompletion("reason:mention ")
+                    Text("source:github").searchCompletion("source:github ")
+                }
+            }
+            .onSubmit(of: .search) {
+                if let first = store.visibleNotifications.first {
+                    store.selectedNotificationKeys = [first.compositeKey]
+                }
+                NSApp.keyWindow?.makeFirstResponder(nil)
+            }
+    }
+
+    @ViewBuilder
+    private func splitViewContent(lang: AppLanguage, selectedItems: [FfiNotification]) -> some View {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             sidebar(lang: lang)
-                .navigationSplitViewColumnWidth(min: 220, ideal: 246, max: 296)
+                .navigationSplitViewColumnWidth(min: 210, ideal: 244, max: 296)
         } content: {
             contentColumn(lang: lang)
-                .navigationSplitViewColumnWidth(min: 318, ideal: 388, max: 520)
+                .navigationSplitViewColumnWidth(min: 290, ideal: 382, max: 520)
                 .toolbar {
-                    ToolbarItemGroup(placement: .primaryAction) {
-                        Button {
-                            Task { await store.refreshNow(force: true) }
-                        } label: {
-                            Label(L10n.t("action.refresh", language: lang), systemImage: "arrow.clockwise")
-                        }
-                        .disabled(store.syncProgress.inProgress || store.snapshot.accounts.isEmpty)
-                        .help(L10n.t("action.refresh", language: lang))
-
-                        Menu {
-                            InboxFilterMenuContent(store: store, language: lang)
-                        } label: {
-                            let filterActive = store.activeFilterCount > 0 || store.config.settings.participating
-                            Label(
-                                L10n.t("nav.filters", language: lang),
-                                systemImage: filterActive
-                                    ? "line.3.horizontal.decrease.circle.fill"
-                                    : "line.3.horizontal.decrease"
-                            )
-                        }
-                        .menuIndicator(.hidden)
-                        .help(L10n.t("nav.filters", language: lang))
-                    }
+                    contentToolbar(lang: lang)
                 }
         } detail: {
             detailColumn(lang: lang)
-                .navigationSplitViewColumnWidth(min: 382, ideal: 526)
+                .navigationSplitViewColumnWidth(min: 340, ideal: 520)
                 .toolbar {
-                    ToolbarItemGroup(placement: .primaryAction) {
-                        let selected = store.selectedNotification
-                        let selectedAccount = selected.flatMap { store.account(for: $0.accountId) }
-                        let canDone = selected.map { PresentationMapping.canMarkAsDone($0, account: selectedAccount) } ?? false
-                        let doneLabel = L10n.doneActionLabel(doneSemantics: selectedAccount?.capabilities.doneSemantics, language: lang)
-                        let doneSymbol = L10n.doneActionSymbol(doneSemantics: selectedAccount?.capabilities.doneSemantics)
-
-                        Button {
-                            store.markSelectedAsDone()
-                        } label: {
-                            Label(doneLabel, systemImage: doneSymbol)
-                        }
-                        .disabled(!canDone)
-                        .help(doneLabel)
-
-                        Button {
-                            store.markSelectedAsRead()
-                        } label: {
-                            Label(L10n.t("action.mark_read", language: lang), systemImage: "envelope.open")
-                        }
-                        .disabled(selected?.unread != true)
-                        .help(L10n.t("action.mark_read", language: lang))
-
-                        Button {
-                            store.unsubscribeSelected()
-                        } label: {
-                            Label(L10n.t("action.unsubscribe", language: lang), systemImage: "bell.slash")
-                        }
-                        .disabled(selected == nil || selectedAccount?.capabilities.unsubscribeThread != true)
-                        .help(L10n.t("action.unsubscribe", language: lang))
-                    }
-
-                    #if compiler(>=6.2)
-                    if #available(macOS 26.0, *) {
-                        ToolbarSpacer(.fixed)
-                    }
-                    #endif
-
-                    ToolbarItemGroup(placement: .primaryAction) {
-                        Button {
-                            store.openSelectedNotification()
-                        } label: {
-                            Label(L10n.t("action.open_in_browser", language: lang), systemImage: "arrow.up.right.square")
-                        }
-                        .disabled(store.selectedNotification == nil)
-                        .help(L10n.t("action.open_in_browser", language: lang))
-
-                        Menu {
-                            if let selected = store.selectedNotification,
-                               store.account(for: selected.accountId)?.capabilities.remoteResolve == true
-                            {
-                                Button {
-                                    store.resolveSelectedNotification()
-                                } label: {
-                                    Label(L10n.t("action.resolve_remote", language: lang), systemImage: "checkmark.shield")
-                                }
-                                Divider()
-                            }
-
-                            Button {
-                                store.copySelectedNotificationLink()
-                            } label: {
-                                Label(L10n.t("action.copy_link", language: lang), systemImage: "link")
-                            }
-                            .disabled(store.selectedNotification == nil)
-
-                            Button {
-                                Task { await store.markAllRead() }
-                            } label: {
-                                Label(L10n.t("action.mark_all_read", language: lang), systemImage: "envelope.open")
-                            }
-                            .disabled(store.snapshot.unreadCount == 0)
-
-                            if !store.snapshot.accounts.isEmpty {
-                                Button {
-                                    store.openAccountWebShortcut("notifications")
-                                } label: {
-                                    Label(L10n.t("menu.open_web_notifications", language: lang), systemImage: "globe")
-                                }
-                            }
-
-                            Divider()
-
-                            Button {
-                                store.presentAddAccountSheet(forge: "github", host: .settings)
-                            } label: {
-                                Label(L10n.t("accounts.add_button", language: lang), systemImage: "person.badge.plus")
-                            }
-
-                            Button {
-                                store.openSettings(pane: nil)
-                            } label: {
-                                Label(L10n.t("menu.settings", language: lang), systemImage: "gearshape")
-                            }
-                        } label: {
-                            Label(L10n.t("menu.more", language: lang), systemImage: "ellipsis")
-                        }
-                        .menuIndicator(.hidden)
-                        .help(L10n.t("menu.more", language: lang))
-                    }
+                    detailToolbar(lang: lang, selectedItems: selectedItems)
                 }
         }
-        .navigationTitle(currentWindowTitle(lang: lang))
-        .navigationSubtitle(store.currentWindowSubtitle(language: lang))
-        .searchable(
-            text: $store.searchText,
-            isPresented: $isSearchPresented,
-            placement: .toolbar,
-            prompt: L10n.t("search.placeholder", language: lang)
-        )
-        .focusedSceneValue(\.focusSearchAction) {
-            isSearchPresented = true
-        }
-        .onChange(of: store.searchFocusRequestToken) { _, _ in
-            isSearchPresented = true
-        }
-        .sheet(
-            isPresented: Binding(
-                get: { store.presentingAddAccountForge != nil && store.addAccountSheetHost == .mainWindow },
-                set: { if !$0 { store.dismissAddAccountSheet() } }
-            )
-        ) {
-            AddAccountSheet(
-                store: store,
-                initialForge: store.presentingAddAccountForge ?? "github",
-                initialHostname: store.presentingAddAccountHostname
-            )
-        }
-        .alert(
-            L10n.t("alert.delete_remote.title", language: lang),
-            isPresented: Binding(
-                get: { store.pendingRemoteDelete != nil },
-                set: { if !$0 { store.pendingRemoteDelete = nil } }
-            ),
-            presenting: store.pendingRemoteDelete
-        ) { _ in
-            Button(L10n.t("action.cancel", language: lang), role: .cancel) {
-                store.pendingRemoteDelete = nil
-            }
-            Button(L10n.t("alert.delete_remote.confirm", language: lang), role: .destructive) {
-                Task { await store.confirmPendingRemoteDelete() }
-            }
-        } message: { pending in
-            Text(L10n.f("alert.delete_remote.message", language: lang, pending.displayTitle))
-        }
-        .onAppear {
-            store.handleSurfaceFocused()
-            if store.selectedNotificationKey == nil {
-                store.selectedNotificationKey = store.visibleNotifications.first?.compositeKey
-            }
-        }
-        .frame(minWidth: 960, minHeight: 560)
     }
 
-    // MARK: - Dynamic Window Title
+    @ToolbarContentBuilder
+    private func contentToolbar(lang: AppLanguage) -> some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            if store.syncProgress.inProgress {
+                ForgeCueSyncProgressIndicator(progress: store.syncProgress, language: lang)
+            }
+
+            Button {
+                Task { await store.refreshNow(force: true) }
+            } label: {
+                Label(L10n.t("action.refresh", language: lang), systemImage: "arrow.clockwise")
+            }
+            .disabled(store.syncProgress.inProgress || store.snapshot.accounts.isEmpty)
+            .help(L10n.t("tooltip.refresh", language: lang))
+
+            Menu {
+                InboxFilterMenuContent(store: store, language: lang, host: .mainWindow)
+            } label: {
+                let filterActive = store.activeFilterCount > 0 || store.config.settings.participating
+                Label(
+                    L10n.t("nav.filters", language: lang),
+                    systemImage: filterActive
+                        ? "line.3.horizontal.decrease.circle.fill"
+                        : "line.3.horizontal.decrease"
+                )
+            }
+            .menuIndicator(.hidden)
+            .help(L10n.t("tooltip.filters", language: lang))
+            .accessibilityValue(
+                store.activeFilterCount > 0
+                    ? L10n.plural("filters.active_summary", count: store.activeFilterCount, language: lang)
+                    : ""
+            )
+        }
+    }
+
+    @ToolbarContentBuilder
+    private func detailToolbar(lang: AppLanguage, selectedItems: [FfiNotification]) -> some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            let single = store.selectedNotification
+            let singleAccount = single.flatMap { store.account(for: $0.accountId) }
+            let canDone = selectedItems.contains {
+                PresentationMapping.canMarkAsDone($0, account: store.account(for: $0.accountId))
+            }
+            let canRead = selectedItems.contains(where: \.unread)
+            let canUnsub = selectedItems.contains {
+                store.account(for: $0.accountId)?.capabilities.unsubscribeThread == true
+            }
+            let doneLabel = L10n.doneActionLabel(
+                doneSemantics: singleAccount?.capabilities.doneSemantics,
+                language: lang
+            )
+            let doneSymbol = L10n.doneActionSymbol(doneSemantics: singleAccount?.capabilities.doneSemantics)
+
+            Button {
+                store.markSelectedAsDone(undoManager: undoManager)
+            } label: {
+                Label(doneLabel, systemImage: doneSymbol)
+            }
+            .disabled(!canDone)
+            .help(L10n.t("tooltip.mark_done", language: lang))
+
+            Button {
+                store.markSelectedAsRead()
+            } label: {
+                Label(L10n.t("action.mark_read", language: lang), systemImage: "envelope.open")
+            }
+            .disabled(!canRead)
+            .help(L10n.t("tooltip.mark_read", language: lang))
+
+            Button {
+                store.unsubscribeSelected(undoManager: undoManager)
+            } label: {
+                Label(L10n.t("action.unsubscribe", language: lang), systemImage: "bell.slash")
+            }
+            .disabled(!canUnsub)
+            .help(L10n.t("tooltip.unsubscribe", language: lang))
+        }
+
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            ToolbarSpacer(.fixed)
+        }
+        #endif
+
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button {
+                store.openSelectedNotification()
+            } label: {
+                Label(L10n.t("action.open_in_browser", language: lang), systemImage: "arrow.up.right.square")
+            }
+            .disabled(selectedItems.isEmpty)
+            .help(L10n.t("tooltip.open_in_browser", language: lang))
+
+            if let single = store.selectedNotification,
+               let shareUrl = NotificationTransferItem(notification: single).url
+            {
+                ShareLink(item: shareUrl, subject: Text(single.title)) {
+                    Label(L10n.t("action.share", language: lang), systemImage: "square.and.arrow.up")
+                }
+                .help(L10n.t("tooltip.share_notification", language: lang))
+            }
+
+            Menu {
+                let canResolve = selectedItems.contains {
+                    store.account(for: $0.accountId)?.capabilities.remoteResolve == true
+                }
+                if canResolve {
+                    Button {
+                        store.resolveSelectedNotification(undoManager: undoManager)
+                    } label: {
+                        Label(L10n.t("action.resolve_remote", language: lang), systemImage: "checkmark.shield")
+                    }
+                    Divider()
+                }
+
+                Button {
+                    store.copySelectedNotificationLink()
+                } label: {
+                    Label(
+                        L10n.t(selectedItems.count > 1 ? "action.copy_links" : "action.copy_link", language: lang),
+                        systemImage: "link"
+                    )
+                }
+                .disabled(selectedItems.isEmpty)
+
+                Button {
+                    store.requestMarkAllRead(host: .mainWindow)
+                } label: {
+                    Label(L10n.t("action.mark_all_read_ellipsis", language: lang), systemImage: "envelope.open")
+                }
+                .disabled(store.snapshot.unreadCount == 0 || store.isMarkingAllRead)
+
+                if !store.snapshot.accounts.isEmpty {
+                    Button {
+                        store.openAccountWebShortcut("notifications")
+                    } label: {
+                        Label(L10n.t("menu.open_web_notifications", language: lang), systemImage: "globe")
+                    }
+                }
+
+                Divider()
+
+                Button {
+                    store.presentAddAccountSheet(forge: "github", host: .settings)
+                } label: {
+                    Label(L10n.t("accounts.add_button", language: lang), systemImage: "person.badge.plus")
+                }
+
+                Button {
+                    store.openSettings(pane: nil)
+                } label: {
+                    Label(L10n.t("menu.settings", language: lang), systemImage: "gearshape")
+                }
+            } label: {
+                Label(L10n.t("menu.more", language: lang), systemImage: "ellipsis")
+            }
+            .menuIndicator(.hidden)
+            .help(L10n.t("tooltip.more_actions", language: lang))
+        }
+    }
+
+    // MARK: - Scoped Command Context & Real Search Re-Focus
+
+    private func activateMainToolbarSearch() {
+        isSearchPresented = true
+        // When `.searchable` is already presented, toggling `isSearchPresented = true` is a SwiftUI no-op;
+        // explicitly ask AppKit's `NSSearchToolbarItem` to focus the search field (`keyboards.md`).
+        DispatchQueue.main.async {
+            if let toolbar = NSApp.keyWindow?.toolbar,
+               let searchItem = toolbar.items.compactMap({ $0 as? NSSearchToolbarItem }).first
+            {
+                searchItem.beginSearchInteraction()
+            }
+        }
+    }
+
+    private func isEditingTextField() -> Bool {
+        guard let responder = NSApp.keyWindow?.firstResponder else { return false }
+        return responder is NSTextView || responder is NSTextField
+    }
+
+    private func buildCommandContext(lang: AppLanguage) -> InboxCommandContext {
+        let items = store.selectedNotifications
+        let first = items.first
+        let firstAccount = first.flatMap { store.account(for: $0.accountId) }
+        let canDone = items.contains { PresentationMapping.canMarkAsDone($0, account: store.account(for: $0.accountId)) }
+        let canRead = items.contains(where: \.unread)
+        let canUnsub = items.contains { store.account(for: $0.accountId)?.capabilities.unsubscribeThread == true }
+        let canResolve = items.contains { store.account(for: $0.accountId)?.capabilities.remoteResolve == true }
+        let doneLabel = L10n.doneActionLabel(doneSemantics: firstAccount?.capabilities.doneSemantics, language: lang)
+        let doneSymbol = L10n.doneActionSymbol(doneSemantics: firstAccount?.capabilities.doneSemantics)
+
+        let repoUnread = first.map { item in
+            store.visibleNotifications.contains {
+                $0.accountId == item.accountId && $0.repoFullName == item.repoFullName && $0.unread
+            }
+        } ?? false
+        let repoAllowSafeDone = repoUnread
+            && firstAccount?.capabilities.markAsDone == true
+            && !PresentationMapping.isDestructiveDone(firstAccount)
+
+        return InboxCommandContext(
+            host: .mainWindow,
+            selectedCount: items.count,
+            canOpen: !items.isEmpty,
+            canCopy: !items.isEmpty,
+            canMarkRead: canRead,
+            canMarkDone: canDone,
+            doneLabel: doneLabel,
+            doneSymbol: doneSymbol,
+            canUnsubscribe: canUnsub,
+            canResolve: canResolve,
+            canMarkRepoRead: repoUnread,
+            canMarkRepoDone: repoAllowSafeDone,
+            selectedRepoLabel: first.map { PresentationMapping.displayContainerName($0.repoFullName) },
+            canSelectAll: !store.visibleNotifications.isEmpty,
+            openSelected: {
+                guard !isEditingTextField() else { return }
+                store.openSelectedNotification()
+            },
+            copySelected: {
+                store.copySelectedNotificationLink()
+            },
+            markSelectedRead: {
+                guard !isEditingTextField() else { return }
+                store.markSelectedAsRead()
+            },
+            markSelectedDone: {
+                guard !isEditingTextField() else { return }
+                store.markSelectedAsDone(undoManager: undoManager)
+            },
+            unsubscribeSelected: {
+                guard !isEditingTextField() else { return }
+                store.unsubscribeSelected(undoManager: undoManager)
+            },
+            resolveSelected: {
+                guard !isEditingTextField() else { return }
+                store.resolveSelectedNotification(undoManager: undoManager)
+            },
+            markRepoRead: {
+                guard let first else { return }
+                store.requestMarkRepository(
+                    accountId: first.accountId,
+                    repoFullName: first.repoFullName,
+                    asDone: false,
+                    undoManager: undoManager
+                )
+            },
+            markRepoDone: {
+                guard let first else { return }
+                store.requestMarkRepository(
+                    accountId: first.accountId,
+                    repoFullName: first.repoFullName,
+                    asDone: true,
+                    undoManager: undoManager
+                )
+            },
+            selectAll: {
+                store.selectedNotificationKeys = Set(store.visibleNotifications.map(\.compositeKey))
+            },
+            requestMarkAllRead: {
+                store.requestMarkAllRead(host: .mainWindow)
+            },
+            focusSearch: {
+                activateMainToolbarSearch()
+            }
+        )
+    }
+
+    // MARK: - Dynamic Window Title & Scoped Search Prompt
 
     private func currentWindowTitle(lang: AppLanguage) -> String {
         switch store.sidebarSelection {
@@ -230,6 +422,13 @@ public struct MainInboxView: View {
         case .container(_, let fullName):
             return PresentationMapping.displayContainerName(fullName)
         }
+    }
+
+    private func searchPrompt(lang: AppLanguage) -> String {
+        if store.sidebarSelection == .inbox || store.mainSearchScope == .allNotifications {
+            return L10n.t("search.placeholder", language: lang)
+        }
+        return L10n.f("search.placeholder_scoped", language: lang, currentWindowTitle(lang: lang))
     }
 
     // MARK: - Column 1: Apple Reminders / Passwords Smart Tile Sidebar
@@ -252,7 +451,6 @@ public struct MainInboxView: View {
             }
         )
         return List(selection: selectionBinding) {
-            // 2×3 Smart Tile Grid modeled directly on macOS 26/27 Reminders & Passwords
             Section {
                 LazyVGrid(
                     columns: [
@@ -384,10 +582,7 @@ public struct MainInboxView: View {
                 }
             }
         }
-        .id(SidebarStructureIdentity(
-            accountIds: store.snapshot.accounts.map(\.id),
-            containerIds: store.availableContainers.map(\.stableId)
-        ))
+        // Stable sidebar `List` identity (never torn down when containers update during sync).
         .listStyle(.sidebar)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .forgeCueScrollEdge(.top, soft: true)
@@ -427,10 +622,15 @@ public struct MainInboxView: View {
                 }
                 .forgeCueScrollEdge(.top)
 
-            if let message = store.transientStatusMessage {
-                TransientToastPill(message: message)
-                    .padding(.bottom, 14)
-                    .transition(.opacity)
+            if let toast = store.transientToast {
+                TransientToastPill(
+                    toast: toast,
+                    language: lang,
+                    onGlassSurface: false,
+                    onUndo: { id in store.undoPendingCommit(id: id) },
+                    onDismiss: { store.dismissTransientStatus() }
+                )
+                .padding(.bottom, 14)
             }
         }
     }
@@ -439,12 +639,13 @@ public struct MainInboxView: View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         return HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.callout.weight(.semibold))
                 .foregroundStyle(
                     colorScheme == .light
                         ? Color.orange.mix(with: .black, by: 0.12)
                         : Color.orange.mix(with: .white, by: 0.14)
                 )
+                .accessibilityHidden(true)
             Text("\(L10n.errorTitle(error.kind, language: lang)): \(L10n.errorDescription(error.kind, language: lang))")
                 .font(.callout)
                 .foregroundStyle(.primary)
@@ -477,26 +678,35 @@ public struct MainInboxView: View {
         )
     }
 
+    /// Standard inline material ribbon (avoids stacking a Liquid Glass capsule right under the toolbar).
     private func activeFilterRibbon(lang: AppLanguage) -> some View {
-        HStack(spacing: 8) {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return HStack(spacing: 8) {
             Image(systemName: "line.3.horizontal.decrease.circle.fill")
                 .foregroundStyle(Color.accentColor)
+                .accessibilityHidden(true)
             Text(L10n.plural("filters.active_summary", count: store.activeFilterCount, language: lang))
                 .font(.callout.weight(.medium))
                 .foregroundStyle(.primary)
             Spacer()
-            Button(L10n.t("filters.clear_all", language: lang)) {
-                store.clearAllFilters()
+            Button(L10n.t("filters.clear_all_ellipsis", language: lang)) {
+                store.requestClearAllFilters(host: .mainWindow, undoManager: undoManager)
             }
             .controlSize(.small)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .forgeCueGlassCapsule(
-            interactive: false,
-            reduceTransparency: reduceTransparency,
-            increasedContrast: contrast == .increased,
-            colorScheme: colorScheme
+        .background(
+            reduceTransparency
+                ? AnyShapeStyle(Color(nsColor: .controlBackgroundColor))
+                : AnyShapeStyle(.regularMaterial),
+            in: shape
+        )
+        .overlay(
+            shape.strokeBorder(
+                Color.primary.opacity(contrast == .increased ? 0.42 : (colorScheme == .dark ? 0.14 : 0.10)),
+                lineWidth: contrast == .increased ? 1 : 0.5
+            )
         )
     }
 
@@ -528,76 +738,182 @@ public struct MainInboxView: View {
                 InboxEmptyStateView(
                     store: store,
                     language: lang,
-                    isFiltered: store.hasActiveFilters,
-                    addAccountHost: .mainWindow
+                    searchQuery: store.mainSearchText,
+                    isFiltered: store.activeFilterCount > 0 || store.activeCategory != .all,
+                    addAccountHost: .mainWindow,
+                    confirmationHost: .mainWindow,
+                    emptyDestinationTitle: store.sidebarSelection == .inbox ? nil : currentWindowTitle(lang: lang),
+                    onClearSearch: { store.clearMainSearchOnly() }
                 )
             }
         } else {
-            let currentListId = MainListQueryIdentity(
-                groupBy: store.config.ui.groupBy,
-                sidebar: store.sidebarSelection,
-                category: store.activeCategory,
-                search: store.searchText.trimmingCharacters(in: .whitespacesAndNewlines),
-                localAccountFilters: store.localAccountFilters,
-                portableFilters: store.config.filters,
-                sectionKeys: store.groupedVisibleSections.map(\.id)
-            )
-            let notifSelectionBinding = Binding<String?>(
-                get: { store.selectedNotificationKey },
-                set: { newVal in
-                    guard newVal != store.selectedNotificationKey else { return }
-                    // Ignore spurious `nil` selection callbacks emitted by AppKit while tearing down
-                    // a previous `List` instance on `currentListId` transitions.
-                    if newVal == nil,
-                       let existing = store.selectedNotificationKey,
-                       store.visibleNotifications.contains(where: { $0.compositeKey == existing })
-                    {
-                        return
-                    }
-                    store.selectedNotificationKey = newVal
-                }
-            )
-            List(selection: notifSelectionBinding) {
-                if store.config.ui.groupBy != "DATE" {
-                    ForEach(store.groupedVisibleSections) { section in
-                        Section {
-                            ForEach(section.notifications, id: \.compositeKey) { notif in
-                                MailNotificationRowView(
-                                    store: store,
-                                    notification: notif,
-                                    account: store.account(for: notif.accountId),
-                                    actionFailure: store.actionFailure(for: notif.compositeKey),
-                                    showInlineRepo: section.groupBy != "REPOSITORY"
-                                )
-                                .tag(notif.compositeKey)
+            ScrollViewReader { proxy in
+                List(selection: $store.selectedNotificationKeys) {
+                    if store.config.ui.groupBy != "DATE" {
+                        ForEach(store.groupedVisibleSections) { section in
+                            Section {
+                                ForEach(section.notifications, id: \.compositeKey) { notif in
+                                    MailNotificationRowView(
+                                        store: store,
+                                        notification: notif,
+                                        account: store.account(for: notif.accountId),
+                                        actionFailure: store.actionFailure(for: notif.compositeKey),
+                                        showInlineRepo: section.groupBy != "REPOSITORY"
+                                    )
+                                    .id(notif.compositeKey)
+                                    .tag(notif.compositeKey)
+                                }
+                            } header: {
+                                mainRepoSectionHeader(section: section, lang: lang)
                             }
-                        } header: {
-                            mainRepoSectionHeader(section: section, lang: lang)
+                            .listSectionSeparator(.hidden)
                         }
-                        .listSectionSeparator(.hidden)
-                    }
-                } else {
-                    ForEach(store.visibleNotifications, id: \.compositeKey) { notif in
-                        MailNotificationRowView(
-                            store: store,
-                            notification: notif,
-                            account: store.account(for: notif.accountId),
-                            actionFailure: store.actionFailure(for: notif.compositeKey),
-                            showInlineRepo: true
-                        )
-                        .tag(notif.compositeKey)
+                    } else {
+                        ForEach(store.visibleNotifications, id: \.compositeKey) { notif in
+                            MailNotificationRowView(
+                                store: store,
+                                notification: notif,
+                                account: store.account(for: notif.accountId),
+                                actionFailure: store.actionFailure(for: notif.compositeKey),
+                                showInlineRepo: true
+                            )
+                            .id(notif.compositeKey)
+                            .tag(notif.compositeKey)
+                        }
                     }
                 }
-            }
-            .id(currentListId)
-            .listStyle(.inset)
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            .onKeyPress(.return) {
-                if store.selectedNotification != nil {
+                // Only swap `NSTableView` structure when toggling flat DATE vs sectioned list;
+                // never tear down scroll position or focus on sync, triage, or search typing.
+                .id(store.config.ui.groupBy == "DATE")
+                .listStyle(.inset)
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                .contextMenu(forSelectionType: String.self) { keys in
+                    listSelectionContextMenu(keys: keys, lang: lang)
+                } primaryAction: { keys in
+                    let items = store.notifications(forKeys: keys)
+                    store.openNotifications(items)
+                }
+                .onDeleteCommand {
+                    store.markSelectedAsDone(undoManager: undoManager)
+                }
+                .onKeyPress(.return) {
+                    guard !store.selectedNotifications.isEmpty else { return .ignored }
                     store.openSelectedNotification()
                     return .handled
                 }
-                return .ignored
+                .onChange(of: store.selectedNotificationKeys) { _, newKeys in
+                    if newKeys.count == 1, let key = newKeys.first {
+                        proxy.scrollTo(key)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func listSelectionContextMenu(keys: Set<String>, lang: AppLanguage) -> some View {
+        let items = store.notifications(forKeys: keys)
+        if !items.isEmpty {
+            let isBatch = items.count > 1
+            let single = items.count == 1 ? items[0] : nil
+            let singleAccount = single.flatMap { store.account(for: $0.accountId) }
+            let unreadItems = items.filter(\.unread)
+            let safeDoneItems = items.filter {
+                let acct = store.account(for: $0.accountId)
+                return PresentationMapping.canMarkAsDone($0, account: acct) && !PresentationMapping.isDestructiveDone(acct)
+            }
+            let destructiveItems = items.filter {
+                let acct = store.account(for: $0.accountId)
+                return PresentationMapping.canMarkAsDone($0, account: acct) && PresentationMapping.isDestructiveDone(acct)
+            }
+            let unsubItems = items.filter { store.account(for: $0.accountId)?.capabilities.unsubscribeThread == true }
+            let resolveItems = items.filter { store.account(for: $0.accountId)?.capabilities.remoteResolve == true }
+
+            Button {
+                store.openNotifications(items)
+            } label: {
+                Label(
+                    isBatch
+                        ? L10n.plural("action.open_count_in_browser", count: items.count, language: lang)
+                        : L10n.t("action.open_in_browser", language: lang),
+                    systemImage: "arrow.up.right.square"
+                )
+            }
+
+            Button {
+                store.copyShareableLinks(items)
+            } label: {
+                Label(
+                    L10n.t(isBatch ? "action.copy_links" : "action.copy_link", language: lang),
+                    systemImage: "link"
+                )
+            }
+
+            if let single, let shareUrl = NotificationTransferItem(notification: single).url {
+                ShareLink(item: shareUrl, subject: Text(single.title)) {
+                    Label(L10n.t("action.share", language: lang), systemImage: "square.and.arrow.up")
+                }
+            }
+
+            if !unreadItems.isEmpty || !safeDoneItems.isEmpty || !resolveItems.isEmpty {
+                Divider()
+            }
+
+            if !unreadItems.isEmpty {
+                Button {
+                    store.markNotificationsAsRead(unreadItems)
+                } label: {
+                    Label(
+                        isBatch
+                            ? L10n.plural("action.mark_read_count", count: unreadItems.count, language: lang)
+                            : L10n.t("action.mark_read", language: lang),
+                        systemImage: "envelope.open"
+                    )
+                }
+            }
+
+            if !safeDoneItems.isEmpty {
+                Button {
+                    store.requestMarkNotificationsAsDone(safeDoneItems, host: .mainWindow, undoManager: undoManager)
+                } label: {
+                    Label(
+                        isBatch
+                            ? L10n.plural("action.mark_done_count", count: safeDoneItems.count, language: lang)
+                            : L10n.doneActionLabel(doneSemantics: singleAccount?.capabilities.doneSemantics, language: lang),
+                        systemImage: L10n.doneActionSymbol(doneSemantics: singleAccount?.capabilities.doneSemantics)
+                    )
+                }
+            }
+
+            if !resolveItems.isEmpty {
+                Button {
+                    store.requestResolveNotifications(resolveItems, undoManager: undoManager)
+                } label: {
+                    Label(L10n.t("action.resolve_remote", language: lang), systemImage: "checkmark.shield")
+                }
+            }
+
+            if !unsubItems.isEmpty || !destructiveItems.isEmpty {
+                Divider()
+
+                if !unsubItems.isEmpty {
+                    Button(role: .destructive) {
+                        store.requestUnsubscribeNotifications(unsubItems, undoManager: undoManager)
+                    } label: {
+                        Label(L10n.t("action.unsubscribe", language: lang), systemImage: "bell.slash")
+                    }
+                }
+
+                if !destructiveItems.isEmpty {
+                    Button(role: .destructive) {
+                        store.requestMarkNotificationsAsDone(destructiveItems, host: .mainWindow, undoManager: undoManager)
+                    } label: {
+                        Label(
+                            L10n.doneActionLabel(doneSemantics: "delete_remote", language: lang),
+                            systemImage: "trash"
+                        )
+                    }
+                }
             }
         }
     }
@@ -624,17 +940,18 @@ public struct MainInboxView: View {
     private func mainRepoSectionHeader(section: RepoNotificationSection, lang: AppLanguage) -> some View {
         let account = section.accountId.flatMap { store.account(for: $0) }
         let hasUnread = section.unreadCount > 0
-        let isHovered = (hoveredRepoSectionId == section.id)
+        let isRevealed = (hoveredRepoSectionId == section.id) || (touchRevealedRepoSectionId == section.id)
         let supportsRepoActions = (section.groupBy == "REPOSITORY" && section.accountId != nil)
         let allowSafeBulkDone = account?.capabilities.markAsDone == true && !PresentationMapping.isDestructiveDone(account)
         let bulkDoneKey = account?.capabilities.doneSemantics == "local_dismiss"
             ? "action.mark_group_dismiss"
             : "action.mark_group_done"
         let bulkDoneSymbol = L10n.doneActionSymbol(doneSemantics: account?.capabilities.doneSemantics)
+        let repoInFlight = section.accountId.map { store.inFlightRepoKeys.contains("\($0):\(section.repoFullName)") } ?? false
 
         return HStack(spacing: 6) {
             Text(sectionDisplayTitle(section, lang: lang))
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(.callout.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -653,39 +970,44 @@ public struct MainInboxView: View {
             Spacer(minLength: 6)
 
             if hasUnread, supportsRepoActions, let aid = section.accountId {
-                HStack(spacing: 1) {
+                HStack(spacing: 2) {
                     if allowSafeBulkDone {
                         CompactHoverIconButton(
                             systemImage: bulkDoneSymbol,
-                            helpText: L10n.t(bulkDoneKey, language: lang),
+                            helpText: L10n.t("tooltip.mark_group_done", language: lang),
+                            accessibilityLabel: L10n.t(bulkDoneKey, language: lang),
                             symbolSize: 11.5,
-                            symbolWeight: .semibold
+                            symbolWeight: .semibold,
+                            isDisabled: repoInFlight
                         ) {
-                            Task {
-                                await store.markRepository(
-                                    accountId: aid,
-                                    repoFullName: section.repoFullName,
-                                    asDone: true
-                                )
-                            }
+                            store.requestMarkRepository(
+                                accountId: aid,
+                                repoFullName: section.repoFullName,
+                                asDone: true,
+                                undoManager: undoManager
+                            )
                         }
                     }
 
                     CompactHoverIconButton(
                         systemImage: "envelope.open",
-                        helpText: L10n.t("action.mark_group_read", language: lang),
-                        symbolSize: 11.5
+                        helpText: L10n.t("tooltip.mark_group_read", language: lang),
+                        accessibilityLabel: L10n.t("action.mark_group_read", language: lang),
+                        symbolSize: 11.5,
+                        isDisabled: repoInFlight
                     ) {
-                        Task {
-                            await store.markRepository(
-                                accountId: aid,
-                                repoFullName: section.repoFullName,
-                                asDone: false
-                            )
-                        }
+                        store.requestMarkRepository(
+                            accountId: aid,
+                            repoFullName: section.repoFullName,
+                            asDone: false,
+                            undoManager: undoManager
+                        )
                     }
                 }
-                .opacity(isHovered ? 1.0 : 0.0)
+                .opacity(isRevealed ? 1.0 : 0.0)
+                // Critical touch & pointer safety: invisible buttons must NEVER be hit-testable (`pointing-devices.md`).
+                .allowsHitTesting(isRevealed)
+                .accessibilityHidden(!isRevealed)
             }
         }
         .padding(.top, 6)
@@ -696,42 +1018,53 @@ public struct MainInboxView: View {
         .onHover { hovering in
             hoveredRepoSectionId = hovering ? section.id : (hoveredRepoSectionId == section.id ? nil : hoveredRepoSectionId)
         }
+        .onTapGesture {
+            guard hasUnread, supportsRepoActions else { return }
+            touchRevealedRepoSectionId = (touchRevealedRepoSectionId == section.id) ? nil : section.id
+        }
         .contextMenu {
             if hasUnread, supportsRepoActions, let aid = section.accountId {
                 if allowSafeBulkDone {
                     Button {
-                        Task {
-                            await store.markRepository(
-                                accountId: aid,
-                                repoFullName: section.repoFullName,
-                                asDone: true
-                            )
-                        }
+                        store.requestMarkRepository(
+                            accountId: aid,
+                            repoFullName: section.repoFullName,
+                            asDone: true,
+                            undoManager: undoManager
+                        )
                     } label: {
                         Label(L10n.t(bulkDoneKey, language: lang), systemImage: bulkDoneSymbol)
                     }
                 }
 
                 Button {
-                    Task {
-                        await store.markRepository(
-                            accountId: aid,
-                            repoFullName: section.repoFullName,
-                            asDone: false
-                        )
-                    }
+                    store.requestMarkRepository(
+                        accountId: aid,
+                        repoFullName: section.repoFullName,
+                        asDone: false,
+                        undoManager: undoManager
+                    )
                 } label: {
                     Label(L10n.t("action.mark_group_read", language: lang), systemImage: "envelope.open")
                 }
             }
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityAction(named: Text(L10n.t("action.mark_group_read", language: lang))) {
+            guard hasUnread, supportsRepoActions, let aid = section.accountId else { return }
+            store.requestMarkRepository(accountId: aid, repoFullName: section.repoFullName, asDone: false, undoManager: undoManager)
+        }
     }
 
-    // MARK: - Column 3: Detail Reader
+    // MARK: - Column 3: Detail Reader / Multi-Selection Summary
 
     @ViewBuilder
     private func detailColumn(lang: AppLanguage) -> some View {
-        if let selected = store.selectedNotification {
+        let items = store.selectedNotifications
+        if items.count > 1 {
+            MultiSelectionDetailView(store: store, items: items)
+        } else if let selected = items.first {
             NotificationDetailView(store: store, notification: selected)
         } else {
             ContentUnavailableView {
@@ -745,24 +1078,6 @@ public struct MainInboxView: View {
     }
 }
 
-private struct SidebarStructureIdentity: Hashable {
-    let accountIds: [String]
-    let containerIds: [String]
-}
-
-/// Query-context identity for the Main Window notification `List` so switching grouping modes,
-/// sidebar destinations, search queries, or filters mounts a clean `NSTableView` instead of
-/// triggering AppKit's `OutlineListCoordinator.diffRows` `_cacheRowSpansInRange:` reentrancy.
-private struct MainListQueryIdentity: Hashable {
-    let groupBy: String
-    let sidebar: SidebarDestination
-    let category: InboxCategory
-    let search: String
-    let localAccountFilters: [String]
-    let portableFilters: PortableFiltersModel
-    let sectionKeys: [String]
-}
-
 /// Calm native macOS sidebar SF Symbol (18pt aligned column, zero heavy color blocks).
 private struct SidebarSymbolIcon: View {
     let symbolName: String
@@ -774,8 +1089,12 @@ private struct SidebarSymbolIcon: View {
         let isProminent = (backgroundProminence == .increased)
 
         Image(systemName: symbolName)
-            .font(.system(size: 13.5, weight: .medium))
-            .foregroundStyle(isProminent ? AnyShapeStyle(.primary) : (tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary)))
+            .font(.callout.weight(.medium))
+            .foregroundStyle(
+                isProminent
+                    ? AnyShapeStyle(Color(nsColor: .alternateSelectedControlTextColor))
+                    : (tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
+            )
             .frame(width: 18, height: 18, alignment: .center)
             .accessibilityHidden(true)
     }

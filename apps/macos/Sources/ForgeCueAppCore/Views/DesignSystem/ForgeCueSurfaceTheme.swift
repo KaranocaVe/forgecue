@@ -5,7 +5,8 @@ import SwiftUI
 // MARK: - macOS 26/27 Liquid Glass & Scroll Edge Primitives
 
 public extension View {
-    /// Applies Apple's native macOS 26/27 scroll edge effect to scroll views adjacent to chrome.
+    /// Applies Apple's native macOS 26/27 scroll edge effect strictly where content scrolls
+    /// beneath floating chrome (`scroll-views.md › Scroll edge effects`).
     @ViewBuilder
     func forgeCueScrollEdge(_ edges: Edge.Set = .top, soft: Bool = false) -> some View {
         #if compiler(>=6.2)
@@ -19,15 +20,32 @@ public extension View {
         #endif
     }
 
-    /// Prevents scrolled Settings forms from bleeding blurred content or vertical split seams
-    /// behind the macOS 26/27 Settings `TabView` toolbar while keeping soft bottom edge fading.
+    /// Preserves native macOS 26/27 top scroll-edge separation under the Settings `TabView` toolbar
+    /// without adding decorative bottom fades where no floating bottom bar exists.
     @ViewBuilder
     func forgeCueSettingsScrollChrome() -> some View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             self
-                .scrollEdgeEffectHidden(true, for: .top)
-                .scrollEdgeEffectStyle(.soft, for: .bottom)
+                .scrollEdgeEffectStyle(.hard, for: .top)
+                .scrollEdgeEffectHidden(true, for: .bottom)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+
+    /// Suppresses per-pane top/bottom scroll-edge hairlines inside horizontal master-detail Settings
+    /// layouts (such as Accounts) so the full-width top divider spans both columns uniformly without
+    /// a dangling half-width toolbar seam.
+    @ViewBuilder
+    func forgeCueSplitInnerScrollChrome() -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            self
+                .scrollEdgeEffectHidden(true, for: .all)
                 .clipped()
         } else {
             self
@@ -38,37 +56,49 @@ public extension View {
     }
 
     /// Applies genuine macOS 26+ Liquid Glass `.regular` capsule material strictly to
-    /// standalone floating functional overlays (toasts, active filter ribbons), with opaque/material
-    /// fallbacks for Reduce Transparency and macOS 15 (`liquid-glass.md`).
+    /// standalone floating functional overlays over content surfaces (never nested on glass),
+    /// with opaque/high-contrast fallbacks for Reduce Transparency, Increase Contrast, and macOS 15.
     @ViewBuilder
     func forgeCueGlassCapsule(
         interactive: Bool = false,
+        onGlassSurface: Bool = false,
         reduceTransparency: Bool = false,
         increasedContrast: Bool = false,
         colorScheme: ColorScheme = .light
     ) -> some View {
-        if reduceTransparency {
+        if reduceTransparency || onGlassSurface {
             self
-                .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
+                .background(
+                    reduceTransparency
+                        ? AnyShapeStyle(Color(nsColor: .controlBackgroundColor))
+                        : AnyShapeStyle(.regularMaterial),
+                    in: Capsule()
+                )
                 .overlay(
                     Capsule()
                         .strokeBorder(
-                            Color.primary.opacity(increasedContrast ? 0.42 : 0.16),
+                            Color.primary.opacity(increasedContrast ? 0.48 : (colorScheme == .dark ? 0.16 : 0.12)),
                             lineWidth: increasedContrast ? 1 : 0.5
                         )
                 )
         } else {
             #if compiler(>=6.2)
             if #available(macOS 26.0, *) {
-                self.glassEffect(interactive ? .regular.interactive() : .regular, in: .capsule)
+                self
+                    .glassEffect(interactive ? .regular.interactive() : .regular, in: .capsule)
+                    .overlay {
+                        if increasedContrast {
+                            Capsule().strokeBorder(Color.primary.opacity(0.45), lineWidth: 1)
+                        }
+                    }
             } else {
                 self
                     .background(.regularMaterial, in: Capsule())
                     .overlay(
                         Capsule()
                             .strokeBorder(
-                                Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.10),
-                                lineWidth: 0.5
+                                Color.primary.opacity(increasedContrast ? 0.45 : (colorScheme == .dark ? 0.14 : 0.10)),
+                                lineWidth: increasedContrast ? 1 : 0.5
                             )
                     )
             }
@@ -78,8 +108,8 @@ public extension View {
                 .overlay(
                     Capsule()
                         .strokeBorder(
-                            Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.10),
-                            lineWidth: 0.5
+                            Color.primary.opacity(increasedContrast ? 0.45 : (colorScheme == .dark ? 0.14 : 0.10)),
+                            lineWidth: increasedContrast ? 1 : 0.5
                         )
                 )
             #endif
@@ -87,13 +117,46 @@ public extension View {
     }
 }
 
+// MARK: - Consistent Sync Progress Indicator (`progress-indicators.md`)
+
+/// Determinate when syncing multiple accounts (`completedAccounts / totalAccounts`),
+/// circular indeterminate for single-account syncs; never carries redundant text labels.
+public struct ForgeCueSyncProgressIndicator: View {
+    let progress: FfiSyncProgress
+    let language: AppLanguage
+
+    public init(progress: FfiSyncProgress, language: AppLanguage) {
+        self.progress = progress
+        self.language = language
+    }
+
+    public var body: some View {
+        Group {
+            if progress.totalAccounts > 1 {
+                ProgressView(
+                    value: Double(min(progress.completedAccounts, progress.totalAccounts)),
+                    total: Double(progress.totalAccounts)
+                )
+                .progressViewStyle(.circular)
+                .controlSize(.small)
+                .accessibilityLabel(L10n.t("status.syncing", language: language))
+                .accessibilityValue("\(progress.completedAccounts) / \(progress.totalAccounts)")
+            } else {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel(L10n.t("status.syncing", language: language))
+            }
+        }
+    }
+}
+
 // MARK: - Native Menu Bar Popover Shell & Borderless Soft Apple Modules
 
 /// Preserves macOS 26/27 `MenuBarExtra(.window)`'s native Liquid Glass popover surface while
-/// applying a subtle adaptive translucent wash so text and chrome remain legible over strongly
-/// contrasting light or dark desktop wallpapers.
+/// honoring Reduce Transparency and Increase Contrast live (`liquid-glass.md`, `dark-mode.md`).
 public struct MenuBarShellBackground: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init() {}
@@ -104,9 +167,8 @@ public struct MenuBarShellBackground: View {
         } else {
             #if compiler(>=6.2)
             if #available(macOS 26.0, *) {
-                colorScheme == .dark
-                    ? Color.black.opacity(0.24)
-                    : Color.white.opacity(0.24)
+                let washOpacity: Double = (contrast == .increased) ? 0.42 : 0.22
+                (colorScheme == .dark ? Color.black : Color.white).opacity(washOpacity)
             } else {
                 Rectangle().fill(.regularMaterial)
             }
@@ -118,8 +180,8 @@ public struct MenuBarShellBackground: View {
 }
 
 /// Borderless translucent Apple module surface modeled on macOS 26/27 Calendar Info Popover
-/// and Control Center (`16pt` concentric corners, luminous soft fill, zero grey outline box,
-/// zero heavy drop shadow; reveals crisp border only under Increase Contrast).
+/// and Control Center, using semantic AppKit surfaces and adapting cleanly to Reduce Transparency
+/// and Increase Contrast (`dark-mode.md`, `liquid-glass.md`).
 public struct InsetSurfaceCard<Content: View>: View {
     private let cornerRadius: CGFloat
     private let content: Content
@@ -141,7 +203,7 @@ public struct InsetSurfaceCard<Content: View>: View {
             .background(cardFill, in: shape)
             .overlay {
                 if increased {
-                    shape.strokeBorder(Color.primary.opacity(0.38), lineWidth: 1)
+                    shape.strokeBorder(Color.primary.opacity(0.42), lineWidth: 1)
                 } else if colorScheme == .dark && !reduceTransparency {
                     shape.strokeBorder(Color.white.opacity(0.11), lineWidth: 0.5)
                 }
@@ -153,19 +215,19 @@ public struct InsetSurfaceCard<Content: View>: View {
             return Color(nsColor: .controlBackgroundColor)
         }
         return colorScheme == .light
-            ? Color.white.opacity(0.76)
-            : Color(red: 0.13, green: 0.135, blue: 0.15, opacity: 0.62)
+            ? Color(nsColor: .controlBackgroundColor).opacity(0.78)
+            : Color(nsColor: .controlBackgroundColor).opacity(0.66)
     }
 }
 
-/// Borderless soft grouped surface modeled on macOS 26/27 Apple Passwords and System Settings
-/// (`#F5F5F7` soft fill on `#FFFFFF` canvas in Light Mode; subtle elevated slate in Dark Mode).
+/// Borderless soft grouped surface modeled on macOS 26/27 Apple Passwords and System Settings.
 public struct AppleDetailGroupSurface<Content: View>: View {
     private let cornerRadius: CGFloat
     private let content: Content
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init(cornerRadius: CGFloat = 14, @ViewBuilder content: () -> Content) {
         self.cornerRadius = cornerRadius
@@ -181,7 +243,7 @@ public struct AppleDetailGroupSurface<Content: View>: View {
             .background(surfaceFill, in: shape)
             .overlay {
                 if increased {
-                    shape.strokeBorder(Color.primary.opacity(0.32), lineWidth: 1)
+                    shape.strokeBorder(Color.primary.opacity(0.38), lineWidth: 1)
                 } else if colorScheme == .dark {
                     shape.strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5)
                 }
@@ -189,7 +251,10 @@ public struct AppleDetailGroupSurface<Content: View>: View {
     }
 
     private var surfaceFill: Color {
-        colorScheme == .light
+        if reduceTransparency {
+            return Color(nsColor: .controlBackgroundColor)
+        }
+        return colorScheme == .light
             ? Color.primary.opacity(0.036)
             : Color.white.opacity(0.055)
     }
@@ -197,9 +262,9 @@ public struct AppleDetailGroupSurface<Content: View>: View {
 
 // MARK: - Apple Mail macOS 26/27 Unified Capsule Segmented Control
 
-/// Unified macOS segmented pill bar inside a single translucent capsule track:
-/// active segment glides as an elevated crisp pill (white in Light Mode, luminous
-/// translucent glass in Dark Mode) instead of disconnected flat color blocks.
+/// Unified macOS segmented pill bar inside a single translucent capsule track.
+/// Adapts dynamically to Dynamic Type (`minHeight` + vertical padding), Reduce Transparency,
+/// Increase Contrast, and window deactivation (`onHover` reset).
 public struct MailCategoryCapsuleBar<Option: Identifiable & Hashable>: View {
     let options: [Option]
     @Binding var selection: Option
@@ -210,6 +275,8 @@ public struct MailCategoryCapsuleBar<Option: Identifiable & Hashable>: View {
     @State private var hoveredOption: Option?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.controlActiveState) private var controlActiveState
 
     public init(
         options: [Option],
@@ -239,8 +306,9 @@ public struct MailCategoryCapsuleBar<Option: Identifiable & Hashable>: View {
                 } label: {
                     HStack(spacing: 4.5) {
                         Image(systemName: symbol(option))
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.caption.weight(.semibold))
                             .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                            .accessibilityHidden(true)
 
                         Text(title(option))
                             .font(.callout.weight(isSelected ? .semibold : .medium))
@@ -251,15 +319,15 @@ public struct MailCategoryCapsuleBar<Option: Identifiable & Hashable>: View {
                                 .font(.caption.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(
                                     isSelected
-                                        ? Color.accentColor.opacity(0.90)
+                                        ? Color.accentColor
                                         : Color.secondary
                                 )
                         }
                     }
-                    .foregroundStyle(isSelected ? Color.primary : (isHovered ? Color.primary : Color.primary.opacity(0.74)))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 26)
+                    .foregroundStyle(isSelected ? Color.primary : (isHovered ? Color.primary : Color.primary.opacity(0.78)))
+                    .frame(maxWidth: .infinity, minHeight: 26)
                     .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
                     .background(
                         segmentFill(isSelected: isSelected, isHovered: isHovered),
                         in: Capsule()
@@ -269,8 +337,8 @@ public struct MailCategoryCapsuleBar<Option: Identifiable & Hashable>: View {
                             Capsule()
                                 .strokeBorder(
                                     colorScheme == .dark
-                                        ? Color.white.opacity(0.16)
-                                        : Color.black.opacity(increased ? 0.20 : 0.06),
+                                        ? Color.white.opacity(increased ? 0.42 : 0.16)
+                                        : Color.black.opacity(increased ? 0.36 : 0.06),
                                     lineWidth: increased ? 1 : 0.5
                                 )
                         }
@@ -288,30 +356,38 @@ public struct MailCategoryCapsuleBar<Option: Identifiable & Hashable>: View {
                 .onHover { hovering in
                     hoveredOption = hovering ? option : (hoveredOption == option ? nil : hoveredOption)
                 }
+                .accessibilityLabel(itemCount > 0 ? "\(title(option)), \(itemCount)" : title(option))
                 .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             }
         }
         .padding(3)
         .background(
-            colorScheme == .dark
-                ? Color.white.opacity(0.07)
-                : Color.primary.opacity(0.06),
+            reduceTransparency
+                ? Color(nsColor: .underPageBackgroundColor)
+                : (colorScheme == .dark ? Color.white.opacity(0.07) : Color.primary.opacity(0.06)),
             in: Capsule()
         )
         .overlay {
             if increased {
-                Capsule().strokeBorder(Color.primary.opacity(0.28), lineWidth: 1)
+                Capsule().strokeBorder(Color.primary.opacity(0.38), lineWidth: 1)
             } else if colorScheme == .dark {
                 Capsule().strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5)
             }
         }
+        .onChange(of: controlActiveState) { _, state in
+            if state != .key { hoveredOption = nil }
+        }
+        .onDisappear { hoveredOption = nil }
     }
 
     private func segmentFill(isSelected: Bool, isHovered: Bool) -> Color {
         if isSelected {
+            if reduceTransparency {
+                return Color(nsColor: .controlBackgroundColor)
+            }
             return colorScheme == .dark
-                ? Color(red: 0.24, green: 0.25, blue: 0.29, opacity: 0.92)
-                : Color.white
+                ? Color(nsColor: .controlColor).opacity(0.92)
+                : Color(nsColor: .controlBackgroundColor)
         }
         if isHovered {
             return Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.04)
@@ -324,9 +400,9 @@ public struct MailCategoryCapsuleBar<Option: Identifiable & Hashable>: View {
 
 /// Signature macOS 26/27 Reminders & Passwords sidebar smart tile (`14pt` continuous corners).
 ///
-/// Unselected: soft surface tile with solid system-color icon circle + bold rounded count + label.
-/// Selected: full tile illuminates in the tile's Apple system color while the leading circle
-/// inverts to crisp white with a tinted glyph (matching Apple Passwords `Security` & Reminders).
+/// Avoids `@Environment(\.self)` and `.drawingGroup()` so window focus changes never re-rasterize
+/// Metal layers across the sidebar; calibrates WCAG white-text contrast for BOTH selected tiles
+/// and unselected icon circles, and uses semantic typography so Dynamic Type scales naturally.
 public struct SidebarSmartTile: View {
     let title: String
     let symbolName: String
@@ -336,9 +412,10 @@ public struct SidebarSmartTile: View {
     let action: () -> Void
 
     @State private var isHovered: Bool = false
-    @Environment(\.self) private var environment
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.controlActiveState) private var controlActiveState
 
     public init(
         title: String,
@@ -359,69 +436,36 @@ public struct SidebarSmartTile: View {
     public var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         let increased = (contrast == .increased)
-        let resolved = tint.resolve(in: environment)
-        let r = Double(resolved.red)
-        let g = Double(resolved.green)
-        let b = Double(resolved.blue)
-        let topRgb = PresentationMapping.accessibleWhiteTextRgb(
-            red: r,
-            green: g,
-            blue: b,
-            targetContrast: 4.7
-        )
-        let concreteTint = Color(
-            .sRGB,
-            red: r,
-            green: g,
-            blue: b,
-            opacity: Double(resolved.opacity)
-        )
-        let selectedTop = Color(
-            .sRGB,
-            red: topRgb.red,
-            green: topRgb.green,
-            blue: topRgb.blue,
-            opacity: 1.0
-        )
-        let selectedBottom = Color(
-            .sRGB,
-            red: topRgb.red * 0.88,
-            green: topRgb.green * 0.88,
-            blue: topRgb.blue * 0.88,
-            opacity: 1.0
-        )
-        let pureWhite = Color(.sRGB, white: 1.0, opacity: 1.0)
+        let accessibleTint = Self.accessibleTileColor(for: tint, colorScheme: colorScheme)
+        let selectedBottom = accessibleTint.mix(with: .black, by: 0.12)
 
         Button(action: action) {
             VStack(alignment: .leading, spacing: 7) {
                 HStack(alignment: .center) {
-                    // Isolated offscreen badge with concrete non-vibrant sRGB colors so
-                    // List(.sidebar) NSVisualEffectView vibrancy in Dark Mode never washes
-                    // out the selected glyph inside the white circle.
                     ZStack {
                         Circle()
-                            .fill(isSelected ? pureWhite : concreteTint)
+                            .fill(isSelected ? Color.white : accessibleTint)
                         Image(systemName: symbolName)
                             .symbolRenderingMode(.monochrome)
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(isSelected ? selectedTop : pureWhite)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(isSelected ? accessibleTint : Color.white)
                     }
                     .frame(width: 24, height: 24)
-                    .drawingGroup()
+                    .accessibilityHidden(true)
 
                     Spacer(minLength: 4)
 
                     Text("\(count)")
-                        .font(.system(size: 17, weight: .bold, design: .rounded).monospacedDigit())
+                        .font(.headline.weight(.bold).monospacedDigit())
                         .foregroundStyle(countColor)
                         .lineLimit(1)
                 }
 
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.78))
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.82))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.74)
+                    .minimumScaleFactor(0.76)
                     .allowsTightening(true)
             }
             .padding(.horizontal, 8.5)
@@ -431,7 +475,7 @@ public struct SidebarSmartTile: View {
                 if isSelected {
                     shape.fill(
                         LinearGradient(
-                            colors: [selectedTop, selectedBottom],
+                            colors: [accessibleTint, selectedBottom],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -442,7 +486,7 @@ public struct SidebarSmartTile: View {
             }
             .overlay {
                 if increased && !isSelected {
-                    shape.strokeBorder(Color.primary.opacity(0.32), lineWidth: 1)
+                    shape.strokeBorder(Color.primary.opacity(0.40), lineWidth: 1)
                 } else if colorScheme == .dark && !isSelected {
                     shape.strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5)
                 }
@@ -453,11 +497,20 @@ public struct SidebarSmartTile: View {
         .onHover { hovering in
             isHovered = hovering
         }
+        .onChange(of: controlActiveState) { _, state in
+            if state != .key { isHovered = false }
+        }
+        .onDisappear { isHovered = false }
         .accessibilityLabel("\(title), \(count)")
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 
     private var unselectedFill: Color {
+        if reduceTransparency {
+            return isHovered
+                ? Color(nsColor: .selectedControlColor).opacity(0.22)
+                : Color(nsColor: .controlBackgroundColor)
+        }
         if isHovered {
             return Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.09)
         }
@@ -466,7 +519,30 @@ public struct SidebarSmartTile: View {
 
     private var countColor: Color {
         if isSelected { return .white }
-        return count > 0 ? .primary : Color.primary.opacity(colorScheme == .dark ? 0.38 : 0.30)
+        return count > 0 ? .primary : Color.primary.opacity(colorScheme == .dark ? 0.44 : 0.36)
+    }
+
+    /// Deterministic WCAG >= 4.7:1 white-foreground tile colors matching Apple system hues
+    /// without subscribing the sidebar to `@Environment(\.self)`.
+    static func accessibleTileColor(for tint: Color, colorScheme: ColorScheme) -> Color {
+        let baseRgb: (Double, Double, Double) = switch tint {
+        case .blue: (0.0, 112.0 / 255.0, 240.0 / 255.0)
+        case .cyan: (0.0, 146.0 / 255.0, 206.0 / 255.0)
+        case .orange: (224.0 / 255.0, 112.0 / 255.0, 0.0)
+        case .indigo: (88.0 / 255.0, 86.0 / 255.0, 214.0 / 255.0)
+        case .red: (218.0 / 255.0, 44.0 / 255.0, 38.0 / 255.0)
+        case .teal: (0.0, 134.0 / 255.0, 152.0 / 255.0)
+        case .green: (26.0 / 255.0, 146.0 / 255.0, 62.0 / 255.0)
+        case .purple: (146.0 / 255.0, 64.0 / 255.0, 204.0 / 255.0)
+        default: (0.0, 112.0 / 255.0, 240.0 / 255.0)
+        }
+        let adjusted = PresentationMapping.accessibleWhiteTextRgb(
+            red: baseRgb.0,
+            green: baseRgb.1,
+            blue: baseRgb.2,
+            targetContrast: 4.7
+        )
+        return Color(.sRGB, red: adjusted.red, green: adjusted.green, blue: adjusted.blue, opacity: 1.0)
     }
 }
 
@@ -482,41 +558,54 @@ public struct TactilePressButtonStyle: ButtonStyle {
     }
 }
 
-/// Circular macOS 26/27 popover icon button (`28×28pt`) with a soft translucent circle plate
-/// matching Control Center & Calendar popovers (zero bare hairline floating glyphs).
+/// Circular macOS 26/27 popover icon button (`28×28pt`) honoring Reduce Transparency,
+/// Increase Contrast, accent-color text legibility, and live hover cleanup.
 public struct PopoverCircleActionButton: View {
     let systemImage: String
     let isActive: Bool
     let isDisabled: Bool
     let helpText: String
+    let accessibilityLabelText: String
+    let accessibilityValueText: String?
     let action: () -> Void
 
     @State private var isHovered: Bool = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.controlActiveState) private var controlActiveState
 
     public init(
         systemImage: String,
         isActive: Bool = false,
         isDisabled: Bool = false,
         helpText: String,
+        accessibilityLabel: String? = nil,
+        accessibilityValue: String? = nil,
         action: @escaping () -> Void
     ) {
         self.systemImage = systemImage
         self.isActive = isActive
         self.isDisabled = isDisabled
         self.helpText = helpText
+        self.accessibilityLabelText = accessibilityLabel ?? helpText
+        self.accessibilityValueText = accessibilityValue
         self.action = action
     }
 
     public var body: some View {
+        let increased = (contrast == .increased)
+
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(.callout.weight(.semibold))
                 .foregroundStyle(foregroundStyle)
                 .frame(width: 28, height: 28)
                 .background(circleFill, in: Circle())
                 .overlay {
-                    if colorScheme == .dark && !isActive {
+                    if increased && !isActive {
+                        Circle().strokeBorder(Color.primary.opacity(0.42), lineWidth: 1)
+                    } else if colorScheme == .dark && !isActive {
                         Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
                     }
                 }
@@ -528,53 +617,73 @@ public struct PopoverCircleActionButton: View {
         .onHover { hovering in
             isHovered = hovering
         }
+        .onChange(of: controlActiveState) { _, state in
+            if state != .key { isHovered = false }
+        }
+        .onDisappear { isHovered = false }
         .help(helpText)
-        .accessibilityLabel(helpText)
+        .accessibilityLabel(accessibilityLabelText)
+        .accessibilityValue(accessibilityValueText ?? "")
     }
 
     private var foregroundStyle: Color {
-        if isActive { return .white }
-        return isHovered ? .primary : Color.primary.opacity(0.82)
+        if isActive { return Color(nsColor: .alternateSelectedControlTextColor) }
+        return isHovered ? .primary : Color.primary.opacity(0.84)
     }
 
     private var circleFill: Color {
         if isActive { return .accentColor }
+        if reduceTransparency {
+            return isHovered && !isDisabled
+                ? Color(nsColor: .selectedControlColor).opacity(0.24)
+                : Color(nsColor: .controlColor)
+        }
         if isHovered && !isDisabled {
             return colorScheme == .dark
-                ? Color(red: 0.22, green: 0.23, blue: 0.26, opacity: 0.80)
+                ? Color(nsColor: .controlColor).opacity(0.88)
                 : Color.primary.opacity(0.12)
         }
         return colorScheme == .dark
-            ? Color(red: 0.14, green: 0.15, blue: 0.17, opacity: 0.62)
+            ? Color(nsColor: .controlBackgroundColor).opacity(0.72)
             : Color.primary.opacity(0.065)
     }
 }
 
-/// Wrapper around borderless `Menu` so the `28×28pt` soft circular macOS 26/27 popover button
-/// plate sits *outside* the `Menu` label (AppKit `.borderlessButton` strips backgrounds placed
-/// inside `Menu`'s label view).
+/// Wrapper around borderless `Menu` with accessible labeling (`voiceover.md`), hidden overlay glyph,
+/// Reduce Transparency & Increase Contrast adaptation, and automatic hover reset on menu close.
 public struct PopoverCircleMenuButton<MenuContent: View>: View {
     let systemImage: String
     let isActive: Bool
     let helpText: String
+    let accessibilityLabelText: String
+    let accessibilityValueText: String?
     private let menuContent: MenuContent
 
     @State private var isHovered: Bool = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.controlActiveState) private var controlActiveState
 
     public init(
         systemImage: String,
         isActive: Bool = false,
         helpText: String,
+        accessibilityLabel: String? = nil,
+        accessibilityValue: String? = nil,
         @ViewBuilder content: () -> MenuContent
     ) {
         self.systemImage = systemImage
         self.isActive = isActive
         self.helpText = helpText
+        self.accessibilityLabelText = accessibilityLabel ?? helpText
+        self.accessibilityValueText = accessibilityValue
         self.menuContent = content()
     }
 
     public var body: some View {
+        let increased = (contrast == .increased)
+
         Menu {
             menuContent
         } label: {
@@ -583,17 +692,26 @@ public struct PopoverCircleMenuButton<MenuContent: View>: View {
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
+        .accessibilityLabel(accessibilityLabelText)
+        .accessibilityValue(accessibilityValueText ?? "")
         .frame(width: 28, height: 28)
         .clipped()
         .background(circleFill, in: Circle())
         .overlay {
             Image(systemName: systemImage)
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(isActive ? Color.white : (isHovered ? Color.primary : Color.primary.opacity(0.76)))
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(
+                    isActive
+                        ? Color(nsColor: .alternateSelectedControlTextColor)
+                        : (isHovered ? Color.primary : Color.primary.opacity(0.80))
+                )
                 .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         .overlay {
-            if colorScheme == .dark && !isActive {
+            if increased && !isActive {
+                Circle().strokeBorder(Color.primary.opacity(0.42), lineWidth: 1)
+            } else if colorScheme == .dark && !isActive {
                 Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
             }
         }
@@ -601,25 +719,33 @@ public struct PopoverCircleMenuButton<MenuContent: View>: View {
         .onHover { hovering in
             isHovered = hovering
         }
+        .onChange(of: controlActiveState) { _, state in
+            if state != .key { isHovered = false }
+        }
+        .onDisappear { isHovered = false }
         .help(helpText)
-        .accessibilityLabel(helpText)
     }
 
     private var circleFill: Color {
         if isActive { return .accentColor }
+        if reduceTransparency {
+            return isHovered
+                ? Color(nsColor: .selectedControlColor).opacity(0.24)
+                : Color(nsColor: .controlColor)
+        }
         if isHovered {
             return colorScheme == .dark
-                ? Color(red: 0.22, green: 0.23, blue: 0.26, opacity: 0.80)
+                ? Color(nsColor: .controlColor).opacity(0.88)
                 : Color.primary.opacity(0.12)
         }
         return colorScheme == .dark
-            ? Color(red: 0.14, green: 0.15, blue: 0.17, opacity: 0.62)
+            ? Color(nsColor: .controlBackgroundColor).opacity(0.72)
             : Color.primary.opacity(0.065)
     }
 }
 
-/// Soft capsule button modeled on macOS 26/27 Calendar Info Popover (`Show` / `Send`)
-/// and Apple Passwords action pills (`Change Password on Website…`).
+/// Soft capsule button adapting dynamically to Dynamic Type (`minHeight`), Reduce Transparency,
+/// Increase Contrast, and macOS Accent Color contrast (`alternateSelectedControlTextColor`).
 public struct AppleCapsuleActionButton<LabelContent: View>: View {
     let prominent: Bool
     let destructive: Bool
@@ -630,6 +756,9 @@ public struct AppleCapsuleActionButton<LabelContent: View>: View {
 
     @State private var isHovered: Bool = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.controlActiveState) private var controlActiveState
 
     public init(
         prominent: Bool = false,
@@ -648,15 +777,23 @@ public struct AppleCapsuleActionButton<LabelContent: View>: View {
     }
 
     public var body: some View {
+        let increased = (contrast == .increased)
+
         Button(action: action) {
             label
-                .font(compact ? .system(size: 11.5, weight: .medium) : .callout.weight(.medium))
+                .font(compact ? .caption.weight(.medium) : .callout.weight(.medium))
                 .foregroundStyle(foregroundStyle)
-                .padding(.horizontal, compact ? 8 : 11)
-                .frame(height: compact ? 24 : 28)
+                .padding(.horizontal, compact ? 9 : 12)
+                .padding(.vertical, compact ? 4 : 5)
+                .frame(minHeight: compact ? 24 : 28)
                 .background(backgroundFill, in: Capsule())
                 .overlay {
-                    if !prominent && colorScheme == .dark {
+                    if increased && !prominent {
+                        Capsule().strokeBorder(
+                            destructive ? Color.red.opacity(0.65) : Color.primary.opacity(0.42),
+                            lineWidth: 1
+                        )
+                    } else if !prominent && colorScheme == .dark {
                         Capsule().strokeBorder(
                             destructive ? Color.red.opacity(0.32) : Color.white.opacity(0.10),
                             lineWidth: 0.5
@@ -671,14 +808,18 @@ public struct AppleCapsuleActionButton<LabelContent: View>: View {
         .onHover { hovering in
             isHovered = hovering
         }
+        .onChange(of: controlActiveState) { _, state in
+            if state != .key { isHovered = false }
+        }
+        .onDisappear { isHovered = false }
     }
 
     private var foregroundStyle: Color {
-        if prominent { return .white }
+        if prominent { return Color(nsColor: .alternateSelectedControlTextColor) }
         if destructive {
             return colorScheme == .dark
-                ? Color.red.mix(with: .white, by: 0.22)
-                : Color.red.mix(with: .black, by: 0.08)
+                ? Color.red.mix(with: .white, by: 0.24)
+                : Color.red.mix(with: .black, by: 0.10)
         }
         return isHovered ? .primary : Color.primary.opacity(0.88)
     }
@@ -688,48 +829,62 @@ public struct AppleCapsuleActionButton<LabelContent: View>: View {
             return isHovered ? Color.accentColor.opacity(0.88) : Color.accentColor
         }
         if destructive {
+            if reduceTransparency {
+                return Color.red.opacity(colorScheme == .dark ? 0.30 : 0.16)
+            }
             if isHovered && !isDisabled {
                 return Color.red.opacity(colorScheme == .dark ? 0.28 : 0.16)
             }
             return Color.red.opacity(colorScheme == .dark ? 0.18 : 0.10)
         }
+        if reduceTransparency {
+            return isHovered && !isDisabled
+                ? Color(nsColor: .selectedControlColor).opacity(0.24)
+                : Color(nsColor: .controlColor)
+        }
         if isHovered && !isDisabled {
             return colorScheme == .dark
-                ? Color(red: 0.22, green: 0.23, blue: 0.26, opacity: 0.84)
+                ? Color(nsColor: .controlColor).opacity(0.88)
                 : Color.primary.opacity(0.12)
         }
         return colorScheme == .dark
-            ? Color(red: 0.15, green: 0.16, blue: 0.19, opacity: 0.68)
+            ? Color(nsColor: .controlBackgroundColor).opacity(0.76)
             : Color.primary.opacity(0.068)
     }
 }
 
-/// Compact 24×24pt hover-circle icon button for inline row quick actions and repo batch headers.
-/// Instant hover feedback (zero animation) + crisp press state (`motion.md`, `buttons.md`).
+/// Compact hover-circle icon button (`24×24pt` visual plate, `28×28pt` hit target per `gestures.md`).
 public struct CompactHoverIconButton: View {
     let systemImage: String
     let helpText: String
+    let accessibilityLabelText: String
     var symbolSize: CGFloat = 11.5
     var symbolWeight: Font.Weight = .medium
     var tint: Color? = nil
+    var isDisabled: Bool = false
     let action: () -> Void
 
     @State private var isHovered: Bool = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.controlActiveState) private var controlActiveState
 
     public init(
         systemImage: String,
         helpText: String,
+        accessibilityLabel: String? = nil,
         symbolSize: CGFloat = 11.5,
         symbolWeight: Font.Weight = .medium,
         tint: Color? = nil,
+        isDisabled: Bool = false,
         action: @escaping () -> Void
     ) {
         self.systemImage = systemImage
         self.helpText = helpText
+        self.accessibilityLabelText = accessibilityLabel ?? helpText
         self.symbolSize = symbolSize
         self.symbolWeight = symbolWeight
         self.tint = tint
+        self.isDisabled = isDisabled
         self.action = action
     }
 
@@ -740,24 +895,31 @@ public struct CompactHoverIconButton: View {
                 .foregroundStyle(resolvedForeground)
                 .frame(width: 24, height: 24)
                 .background(
-                    isHovered
+                    isHovered && !isDisabled
                         ? (tint ?? Color.primary).opacity(colorScheme == .dark ? 0.18 : 0.10)
                         : Color.clear,
                     in: Circle()
                 )
+                .frame(width: 28, height: 28)
                 .contentShape(Circle())
         }
         .buttonStyle(TactilePressButtonStyle())
+        .disabled(isDisabled)
+        .opacity(isDisabled ? 0.42 : 1.0)
         .onHover { hovering in
             isHovered = hovering
         }
+        .onChange(of: controlActiveState) { _, state in
+            if state != .key { isHovered = false }
+        }
+        .onDisappear { isHovered = false }
         .help(helpText)
-        .accessibilityLabel(helpText)
+        .accessibilityLabel(accessibilityLabelText)
     }
 
     private var resolvedForeground: Color {
         if let tint {
-            return colorScheme == .dark ? tint.mix(with: .white, by: 0.18) : tint
+            return colorScheme == .dark ? tint.mix(with: .white, by: 0.20) : tint
         }
         return isHovered ? .primary : .secondary
     }
@@ -765,12 +927,8 @@ public struct CompactHoverIconButton: View {
 
 // MARK: - Apple Control Center / Reminders Solid Circular Subject Badge
 
-/// Authentic Apple first-party circular icon badge matching Control Center and Reminders:
-/// solid Apple system color fill with a crisp white SF Symbol for active unread items, and
-/// a quiet muted circular fill for read or monochrome items.
-///
-/// Adapts automatically when placed inside a focused blue `List` row via
-/// `@Environment(\.backgroundProminence)` without breaking unfocused grey selection.
+/// Authentic Apple first-party circular icon badge with WCAG-calibrated fill so white glyphs
+/// remain readable across green, orange, cyan, and accent-colored focused selections.
 public struct SubjectIconBadge: View {
     let subjectType: String
     let state: String?
@@ -829,16 +987,19 @@ public struct SubjectIconBadge: View {
         semanticTint: Color
     ) -> Color {
         if isProminentSelection {
-            return Color.white.opacity(0.24)
+            return Color(nsColor: .alternateSelectedControlTextColor).opacity(0.22)
         }
         if isActiveColored {
-            return semanticTint
+            return SidebarSmartTile.accessibleTileColor(for: semanticTint, colorScheme: colorScheme)
         }
         return Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.09)
     }
 
     private func glyphColor(isProminentSelection: Bool, isActiveColored: Bool) -> Color {
-        if isProminentSelection || isActiveColored {
+        if isProminentSelection {
+            return Color(nsColor: .alternateSelectedControlTextColor)
+        }
+        if isActiveColored {
             return .white
         }
         return .secondary
@@ -893,12 +1054,13 @@ public struct CategoryIconBadge: View {
                     .font(.system(size: size * iconScale, weight: .semibold))
                     .foregroundStyle(.secondary)
             } else {
+                let calibrated = SidebarSmartTile.accessibleTileColor(for: tint, colorScheme: colorScheme)
                 shape
                     .fill(
                         LinearGradient(
                             colors: [
-                                tint.mix(with: .white, by: colorScheme == .dark ? 0.12 : 0.14),
-                                tint,
+                                calibrated.mix(with: .white, by: colorScheme == .dark ? 0.10 : 0.12),
+                                calibrated,
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -917,7 +1079,7 @@ public struct CategoryIconBadge: View {
 
 // MARK: - Cached Circular Avatar
 
-/// Circular actor / account avatar backed by bounded `AvatarImageCache` with instant monogram fallback.
+/// Circular actor / account avatar backed by bounded `AvatarImageCache` with >=10pt monogram floor.
 public struct CircularAvatarView: View {
     let urlString: String?
     let seed: String
@@ -1007,15 +1169,20 @@ public struct CircularAvatarView: View {
 
             if let fallbackSymbol {
                 Image(systemName: fallbackSymbol)
-                    .font(.system(size: size * 0.44, weight: .semibold))
+                    .font(.system(size: max(10, size * 0.44), weight: .semibold))
                     .foregroundStyle(.white)
             } else if PresentationMapping.isIpOrHostAddress(seed) {
                 Image(systemName: "server.rack")
-                    .font(.system(size: size * 0.44, weight: .semibold))
+                    .font(.system(size: max(10, size * 0.44), weight: .semibold))
+                    .foregroundStyle(.white)
+            } else if size <= 24 {
+                // Never draw sub-10pt monogram text inside tiny 20–24pt inline avatars (`typography.md`).
+                Image(systemName: "person.fill")
+                    .font(.system(size: max(10, size * 0.48), weight: .semibold))
                     .foregroundStyle(.white)
             } else {
                 Text(PresentationMapping.initials(for: seed))
-                    .font(.system(size: size * 0.37, weight: .semibold, design: .rounded))
+                    .font(.system(size: max(10, size * 0.38), weight: .semibold, design: .rounded))
                     .foregroundStyle(.white)
             }
         }
@@ -1054,9 +1221,10 @@ public struct NativeStatusBanner<TrailingContent: View, BottomContent: View>: Vi
             VStack(alignment: .leading, spacing: 9) {
                 HStack(alignment: .center, spacing: 10) {
                     Image(systemName: symbolName)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.title3.weight(.semibold))
                         .foregroundStyle(tint)
                         .frame(width: 22, height: 22)
+                        .accessibilityHidden(true)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title)
