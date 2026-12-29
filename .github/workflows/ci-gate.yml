@@ -1,0 +1,183 @@
+name: "CI Gate"
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-gate-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  changes:
+    name: Detect Changed Areas
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      macos: ${{ steps.filter.outputs.macos }}
+      windows: ${{ steps.filter.outputs.windows }}
+      linux_gui: ${{ steps.filter.outputs.linux_gui }}
+      packaging: ${{ steps.filter.outputs.packaging }}
+      security: ${{ steps.filter.outputs.security }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: |
+            rust:
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'rust-toolchain.toml'
+              - 'rustfmt.toml'
+              - 'clippy.toml'
+              - 'crates/**'
+              - 'benchmarks/**'
+              - 'apps/linux-gnome/Cargo.*'
+              - 'apps/linux-gnome/src/**'
+              - 'justfile'
+              - 'just/rust.just'
+              - '.github/workflows/ci-rust.yml'
+              - '.github/workflows/ci-gate.yml'
+            macos:
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'crates/**'
+              - 'bindings/swift/**'
+              - 'apps/macos/**'
+              - 'assets/ForgeCue.icns'
+              - 'justfile'
+              - 'just/macos.just'
+              - '.github/workflows/ci-macos.yml'
+              - '.github/workflows/ci-gate.yml'
+            windows:
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'crates/**'
+              - 'apps/windows/**'
+              - 'justfile'
+              - 'just/windows.just'
+              - 'just/packaging.just'
+              - '.github/workflows/ci-windows.yml'
+              - '.github/workflows/ci-gate.yml'
+            linux_gui:
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'crates/**'
+              - 'apps/linux-gnome/**'
+              - 'apps/linux-kde/**'
+              - 'justfile'
+              - 'just/linux.just'
+              - 'just/rust.just'
+              - '.github/workflows/ci-linux-gui.yml'
+              - '.github/workflows/ci-gate.yml'
+            packaging:
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'flake.nix'
+              - 'crates/**'
+              - 'apps/linux-gnome/**'
+              - 'apps/linux-kde/**'
+              - 'packaging/**'
+              - 'justfile'
+              - 'just/linux.just'
+              - 'just/packaging.just'
+              - 'just/release.just'
+              - '.github/workflows/ci-packaging.yml'
+              - '.github/workflows/ci-gate.yml'
+            security:
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'deny.toml'
+              - 'apps/linux-gnome/Cargo.toml'
+              - 'apps/linux-gnome/Cargo.lock'
+              - 'justfile'
+              - 'just/rust.just'
+              - '.github/workflows/security.yml'
+              - '.github/workflows/ci-gate.yml'
+
+  governance:
+    name: Governance
+    uses: ./.github/workflows/ci-governance.yml
+
+  rust:
+    name: Rust Core, SDK & CLI
+    needs: [changes]
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.rust == 'true' }}
+    uses: ./.github/workflows/ci-rust.yml
+
+  macos:
+    name: macOS Swift FFI & App
+    needs: [changes]
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.macos == 'true' }}
+    uses: ./.github/workflows/ci-macos.yml
+
+  windows:
+    name: Windows 11 WinUI 3 & Velopack
+    needs: [changes]
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.windows == 'true' }}
+    uses: ./.github/workflows/ci-windows.yml
+
+  linux-gui:
+    name: Linux Native Apps (GNOME & KDE)
+    needs: [changes]
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.linux_gui == 'true' }}
+    uses: ./.github/workflows/ci-linux-gui.yml
+
+  packaging:
+    name: Linux Packaging & Repositories
+    needs: [changes]
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.packaging == 'true' }}
+    uses: ./.github/workflows/ci-packaging.yml
+
+  security:
+    name: Security & License Audit
+    needs: [changes]
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || needs.changes.outputs.security == 'true' }}
+    uses: ./.github/workflows/security.yml
+    with:
+      run_cargo_audit: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.security == 'true' }}
+
+  ci-gate:
+    name: CI Gate
+    needs:
+      - changes
+      - governance
+      - rust
+      - macos
+      - windows
+      - linux-gui
+      - packaging
+      - security
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all triggered CI suites passed
+        env:
+          RESULTS_JSON: ${{ toJson(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+
+          needs = json.loads(os.environ["RESULTS_JSON"])
+          failed = []
+          for name, info in sorted(needs.items()):
+              res = info.get("result", "unknown")
+              print(f"  - {name}: {res}")
+              if res not in ("success", "skipped"):
+                  failed.append(f"{name}={res}")
+          if failed:
+              print(f"::error::CI Gate failed: {', '.join(failed)}", file=sys.stderr)
+              sys.exit(1)
+          print("All triggered CI suites passed.")
+          PY

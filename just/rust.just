@@ -106,6 +106,11 @@ security:
     cargo audit
     cargo audit --file apps/linux-gnome/Cargo.lock
 
+# Verify Criterion microbenchmarks compile cleanly (prevents API bit-rot)
+[group('core')]
+check-benches:
+    cargo check -p forgecue-benchmarks --benches
+
 # Run Criterion microbenchmarks
 [group('core')]
 benchmark:
@@ -113,4 +118,4 @@ benchmark:
 
 # Run complete local Rust verification suite
 [group('core')]
-verify-rust: fmt-check lint test test-features examples docs security
+verify-rust: fmt-check lint test test-features check-benches examples docs security

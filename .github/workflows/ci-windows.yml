@@ -1,27 +1,7 @@
 name: "CI: Windows 11 WinUI 3, Velopack & Package Managers"
 
 on:
-  push:
-    branches: ["main"]
-    paths:
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "crates/**"
-      - "apps/windows/**"
-      - "justfile"
-      - "just/windows.just"
-      - "just/packaging.just"
-      - ".github/workflows/ci-windows.yml"
-  pull_request:
-    paths:
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "crates/**"
-      - "apps/windows/**"
-      - "justfile"
-      - "just/windows.just"
-      - "just/packaging.just"
-      - ".github/workflows/ci-windows.yml"
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -64,14 +44,19 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: extractions/setup-just@v4
-
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          just-version: "1.60.0"
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
           targets: ${{ matrix.rust_target }}
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: ci-windows-${{ matrix.rust_target }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -79,7 +64,7 @@ jobs:
           workspaces: ${{ matrix.rust_workspaces }}
 
       - name: Setup .NET 8 (WinUI 3) & .NET 10 (Velopack vpk)
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           check-latest: false
           dotnet-version: |
@@ -87,7 +72,7 @@ jobs:
             10.0.x
 
       - name: Cache NuGet packages
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('apps/windows/**/*.csproj') }}
@@ -96,7 +81,7 @@ jobs:
 
       - name: Install Velopack CLI (vpk)
         shell: pwsh
-        run: dotnet tool install -g vpk --version ${{ env.VELOPACK_VERSION }}
+        run: dotnet tool install -g vpk --version $env:VELOPACK_VERSION
 
       - name: Build forgecue_cabi.dll (${{ matrix.rust_target }})
         shell: pwsh
@@ -137,7 +122,7 @@ jobs:
         run: just windows-verify-pkg-managers "target-cli/${{ matrix.rust_target }}/release/forgecue.exe"
 
       - name: Upload Windows Velopack artifacts (${{ matrix.rid }})
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ForgeCue-${{ matrix.rid }}
           path: |

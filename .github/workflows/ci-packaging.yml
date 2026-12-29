@@ -1,35 +1,10 @@
 name: "CI: Linux Packaging & Repositories"
 
 on:
-  push:
-    branches: ["main"]
-    paths:
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "flake.nix"
-      - "crates/**"
-      - "apps/linux-gnome/**"
-      - "apps/linux-kde/**"
-      - "packaging/**"
-      - "justfile"
-      - "just/linux.just"
-      - "just/packaging.just"
-      - "just/release.just"
-      - ".github/workflows/ci-packaging.yml"
-  pull_request:
-    paths:
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "flake.nix"
-      - "crates/**"
-      - "apps/linux-gnome/**"
-      - "apps/linux-kde/**"
-      - "packaging/**"
-      - "justfile"
-      - "just/linux.just"
-      - "just/packaging.just"
-      - "just/release.just"
-      - ".github/workflows/ci-packaging.yml"
+  workflow_call:
+  schedule:
+    # Weekly Sunday canary to detect rolling distro / packaging drift (Arch, Fedora, Debian, Nix, Flathub)
+    - cron: "0 4 * * 0"
   workflow_dispatch:
 
 permissions:
@@ -62,9 +37,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: extractions/setup-just@v4
-      - uses: DeterminateSystems/nix-installer-action@main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          just-version: "1.60.0"
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
         with:
           extra-conf: |
             eval-cache = false
@@ -80,7 +59,9 @@ jobs:
     env:
       RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install build, GTK 4, Libadwaita, Qt 6, KF6, just & APT repo tooling
         run: |
@@ -105,7 +86,7 @@ jobs:
             | sh -s -- -y --default-toolchain stable --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: ci-debian-trixie
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -115,7 +96,7 @@ jobs:
             apps/linux-gnome -> target
 
       - name: Cache KDE ccache (Debian 13)
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ccache
           key: ccache-debian-trixie-${{ hashFiles('apps/linux-kde/**') }}
@@ -134,7 +115,9 @@ jobs:
     env:
       RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install build, GTK 4, Libadwaita, Qt 6, KF6, just & RPM repo tooling
         run: |
@@ -155,7 +138,7 @@ jobs:
             | sh -s -- -y --default-toolchain stable --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: ci-fedora-44
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -165,7 +148,7 @@ jobs:
             apps/linux-gnome -> target
 
       - name: Cache KDE ccache (Fedora 44)
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ccache
           key: ccache-fedora-44-${{ hashFiles('apps/linux-kde/**') }}
@@ -184,7 +167,9 @@ jobs:
     env:
       RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install build, GTK 4, Libadwaita, Qt 6, KF6, squashfs, zstd, just & .NET 10 (vpk)
         run: |
@@ -216,7 +201,7 @@ jobs:
           printf '%s\n' "$HOME/.cargo/bin" "$HOME/.dotnet/tools" "/usr/local/dotnet" >> "$GITHUB_PATH"
           echo "DOTNET_ROOT=/usr/local/dotnet" >> "$GITHUB_ENV"
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: ci-debian-trixie
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -226,7 +211,7 @@ jobs:
             apps/linux-gnome -> target
 
       - name: Cache KDE ccache (Debian 13)
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ccache
           key: ccache-debian-trixie-${{ hashFiles('apps/linux-kde/**') }}
@@ -240,17 +225,19 @@ jobs:
     name: Arch Linux AUR (PKGBUILD + .SRCINFO + makepkg + namcap)
     runs-on: ubuntu-latest
     container:
-      image: archlinux:latest
+      image: archlinux:base-devel
     timeout-minutes: 25
     env:
       RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - name: Install base-devel, namcap, just, mold & rust
+      - name: Install namcap, just, mold & rust
         run: pacman -Syu --noconfirm --needed base-devel namcap rust cargo git python sudo just mold
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: ci-archlinux
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -264,8 +251,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: extractions/setup-just@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          just-version: "1.60.0"
 
       - name: Install flatpak & appstreamcli
         run: |
