@@ -1872,3 +1872,7 @@ msgstr "分类"
 #: src/i18n.rs
 msgid "Message"
 msgstr "消息"
+
+#: src/i18n/domain_labels.rs
+msgid "gh CLI"
+msgstr "gh CLI"

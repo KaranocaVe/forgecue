@@ -1,12 +1,14 @@
 //! Native GNOME / Libadwaita views for ForgeCue.
 
-pub mod add_account;
-pub mod detail_view;
-pub mod inbox_list;
-pub mod preferences;
-pub mod sidebar;
+pub(crate) mod add_account;
+pub(crate) mod detail_view;
+pub(crate) mod inbox_list;
+pub(crate) mod preferences;
+pub(crate) mod sidebar;
 
-use forgecue::{AccountId, CheckStatus, ContainerKind, SubjectState, SubjectType, Urgency};
+use forgecue::{
+    AccountId, CheckStatus, ContainerKind, Notification, SubjectState, SubjectType, Urgency,
+};
 use gtk4::gio;
 use gtk4::prelude::*;
 use libadwaita as adw;
@@ -18,7 +20,7 @@ use crate::style;
 
 /// Present a native Libadwaita destructive confirmation `adw::AlertDialog` before
 /// permanently deleting a remote Gotify message. Cancel is strictly the default & close response.
-pub fn confirm_destructive_delete(
+pub(crate) fn confirm_destructive_delete(
     parent: &impl IsA<gtk4::Widget>,
     controller: AppController,
     account_id: AccountId,
@@ -54,7 +56,7 @@ pub fn confirm_destructive_delete(
 }
 
 /// Build a pill-free typographic semantic status indicator (`● Open`, `● Urgent`).
-pub fn make_status_indicator(text: &str, dot_class: &str, text_class: &str) -> gtk4::Box {
+pub(crate) fn make_status_indicator(text: &str, dot_class: &str, text_class: &str) -> gtk4::Box {
     let hbox = gtk4::Box::new(gtk4::Orientation::Horizontal, 5);
     hbox.set_valign(gtk4::Align::Center);
 
@@ -76,7 +78,7 @@ pub fn make_status_indicator(text: &str, dot_class: &str, text_class: &str) -> g
 }
 
 /// Semantic `(dot_css_class, text_css_class)` pair for a `SubjectState` (zero pill box).
-pub fn state_semantic_classes(state: SubjectState) -> (&'static str, &'static str) {
+pub(crate) fn state_semantic_classes(state: SubjectState) -> (&'static str, &'static str) {
     match state {
         SubjectState::Open | SubjectState::Reopened | SubjectState::Success => {
             ("fc-status-dot-success", "fc-icon-success")
@@ -101,7 +103,7 @@ pub fn state_semantic_classes(state: SubjectState) -> (&'static str, &'static st
 
 /// Guard extreme label dot luminance so `#000000` in Dark Mode and `#ffffff` in Light Mode
 /// stay visibly distinct alongside their adaptive stroke border.
-pub fn guard_label_dot_luminance(rgb: (f64, f64, f64), is_dark: bool) -> (f64, f64, f64) {
+pub(crate) fn guard_label_dot_luminance(rgb: (f64, f64, f64), is_dark: bool) -> (f64, f64, f64) {
     let (r, g, b) = rgb;
     let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
     if is_dark && luma < 0.14 {
@@ -125,7 +127,7 @@ pub fn guard_label_dot_luminance(rgb: (f64, f64, f64), is_dark: bool) -> (f64, f
 
 /// Build a forge label chip with a crisp 8×8 color dot drawn from the upstream label hex color,
 /// keeping foreground/background text strictly Adwaita-semantic in both Light and Dark themes.
-pub fn make_colored_label_chip(name: &str, hex_color: &str) -> gtk4::Box {
+pub(crate) fn make_colored_label_chip(name: &str, hex_color: &str) -> gtk4::Box {
     let chip = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     chip.add_css_class("fc-label-chip");
     chip.set_valign(gtk4::Align::Center);
@@ -164,7 +166,7 @@ pub fn make_colored_label_chip(name: &str, hex_color: &str) -> gtk4::Box {
 
 /// Restrained semantic CSS icon class: keeps routine items monochrome while tinting
 /// high-signal states (urgent/failure, open/merged PRs, pending checks).
-pub fn subject_icon_class(
+pub(crate) fn subject_icon_class(
     subject_type: SubjectType,
     state: Option<SubjectState>,
     checks: Option<CheckStatus>,
@@ -202,9 +204,63 @@ pub fn subject_icon_class(
     None
 }
 
-/// Clean a container display label by hiding loopback hosts (`127.0.0.1/`, `localhost/`, `[::1]/`)
-/// and host prefixes on push applications (`ContainerKind::Application`, e.g. Gotify `Prod Cluster`).
-pub fn clean_container_label(raw: &str, kind: Option<ContainerKind>) -> &str {
+/// Format a notification's container name via Core's [`Notification::display_container_name`].
+///
+/// Loopback host prefixes are NEVER stripped in production builds; demo-only cleanup runs
+/// strictly when compiled with `feature = "screenshot-demo"` AND `demo_mode` is active.
+pub(crate) fn notification_container_label(notif: &Notification, demo_mode: bool) -> String {
+    let base = notif.display_container_name();
+    apply_demo_loopback_cleanup(&base, demo_mode).to_string()
+}
+
+/// Fallback container display formatter when only a raw container name and optional
+/// [`ContainerKind`] are available (e.g., sidebar `ContainerSummary` without a notification).
+///
+/// Matches Core's [`Notification::display_container_name`] semantics: strips scheme + host
+/// prefixes only for [`ContainerKind::Application`], and applies loopback stripping strictly
+/// under `feature = "screenshot-demo"` when `demo_mode` is active.
+pub(crate) fn container_display_label(
+    raw: &str,
+    kind: Option<ContainerKind>,
+    demo_mode: bool,
+) -> &str {
+    let trimmed = raw.trim();
+    if kind == Some(ContainerKind::Application) {
+        let without_scheme = strip_http_scheme(trimmed);
+        if let Some((_, rest)) = without_scheme.split_once('/') {
+            let app_name = rest.trim();
+            if !app_name.is_empty() {
+                return app_name;
+            }
+        }
+        return without_scheme;
+    }
+    apply_demo_loopback_cleanup(trimmed, demo_mode)
+}
+
+/// Apply demo-only loopback hostname cleanup (`127.0.0.1/`, `localhost/`, `[::1]/`) strictly when
+/// compiled with `screenshot-demo` and running in demo mode.
+pub(crate) fn apply_demo_loopback_cleanup(raw: &str, demo_mode: bool) -> &str {
+    #[cfg(feature = "screenshot-demo")]
+    if demo_mode {
+        return strip_demo_loopback_prefix(raw);
+    }
+    let _ = demo_mode;
+    raw.trim()
+}
+
+fn strip_http_scheme(raw: &str) -> &str {
+    if raw.len() >= 8 && raw[..8].eq_ignore_ascii_case("https://") {
+        &raw[8..]
+    } else if raw.len() >= 7 && raw[..7].eq_ignore_ascii_case("http://") {
+        &raw[7..]
+    } else {
+        raw
+    }
+}
+
+#[cfg(feature = "screenshot-demo")]
+fn strip_demo_loopback_prefix(raw: &str) -> &str {
     let trimmed = raw.trim();
     if let Some((prefix, rest)) = trimmed.split_once('/')
         && !rest.is_empty()
@@ -213,7 +269,7 @@ pub fn clean_container_label(raw: &str, kind: Option<ContainerKind>) -> &str {
         let is_loopback = prefix.starts_with("[::1]")
             || host.eq_ignore_ascii_case("localhost")
             || host == "127.0.0.1";
-        if is_loopback || kind == Some(ContainerKind::Application) {
+        if is_loopback {
             return rest;
         }
     }
@@ -222,7 +278,45 @@ pub fn clean_container_label(raw: &str, kind: Option<ContainerKind>) -> &str {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used)]
+
+    use chrono::Utc;
+    use forgecue::{
+        AuthMethod, ForgeKind, NotificationReason, Repository, RepositoryOwner, Subject, Url,
+        UserType,
+    };
+
     use super::*;
+
+    fn sample_notification(full_name: &str, kind: ContainerKind) -> Notification {
+        Notification {
+            id: "1".to_string(),
+            account_id: AccountId::generate(
+                &ForgeKind::GitHub,
+                "github.com",
+                "1",
+                AuthMethod::PersonalAccessToken,
+            ),
+            forge: ForgeKind::GitHub,
+            unread: true,
+            updated_at: Utc::now(),
+            reason: NotificationReason::Mention,
+            subject: Subject::base("Test", SubjectType::Issue, None, None),
+            repository: Repository {
+                name: "repo".to_string(),
+                full_name: full_name.to_string(),
+                html_url: Url::parse("https://example.com/repo").expect("url"),
+                owner: RepositoryOwner {
+                    login: "org".to_string(),
+                    avatar_url: None,
+                    user_type: UserType::Organization,
+                },
+                kind,
+            },
+            order: 0,
+            forge_metadata: None,
+        }
+    }
 
     #[test]
     fn label_dot_luminance_guard_protects_extremes_and_preserves_midtones() {
@@ -238,33 +332,46 @@ mod tests {
     }
 
     #[test]
-    fn clean_container_label_strips_loopback_and_push_app_hosts() {
-        assert_eq!(
-            clean_container_label("127.0.0.1/Prod Cluster", Some(ContainerKind::Application)),
-            "Prod Cluster"
+    fn production_container_label_preserves_loopback_and_strips_application_hosts() {
+        let gotify = sample_notification("127.0.0.1/Prod Cluster", ContainerKind::Application);
+        assert_eq!(notification_container_label(&gotify, false), "Prod Cluster");
+
+        let gotify_remote = sample_notification(
+            "gotify.example.com/Prod Cluster",
+            ContainerKind::Application,
         );
         assert_eq!(
-            clean_container_label("127.0.0.1:8080/Prod Cluster", None),
+            notification_container_label(&gotify_remote, false),
             "Prod Cluster"
         );
+
+        // Production mode MUST NOT strip loopback hostnames on non-Application containers!
+        let local_repo = sample_notification("localhost/Ops Alerts", ContainerKind::Repository);
         assert_eq!(
-            clean_container_label("localhost/Ops Alerts", None),
+            notification_container_label(&local_repo, false),
+            "localhost/Ops Alerts"
+        );
+        assert_eq!(
+            container_display_label("127.0.0.1:8080/org", Some(ContainerKind::Project), false),
+            "127.0.0.1:8080/org"
+        );
+        assert_eq!(
+            container_display_label("forgecue/forgecue", Some(ContainerKind::Repository), false),
+            "forgecue/forgecue"
+        );
+    }
+
+    #[cfg(feature = "screenshot-demo")]
+    #[test]
+    fn demo_mode_strips_loopback_prefix_only_when_active() {
+        let local_repo = sample_notification("localhost/Ops Alerts", ContainerKind::Repository);
+        assert_eq!(
+            notification_container_label(&local_repo, true),
             "Ops Alerts"
         );
         assert_eq!(
-            clean_container_label(
-                "gotify.example.com/Prod Cluster",
-                Some(ContainerKind::Application)
-            ),
-            "Prod Cluster"
-        );
-        assert_eq!(
-            clean_container_label("forgecue/forgecue", Some(ContainerKind::Repository)),
-            "forgecue/forgecue"
-        );
-        assert_eq!(
-            clean_container_label("forgecue-cloud/sync-api", Some(ContainerKind::Project)),
-            "forgecue-cloud/sync-api"
+            notification_container_label(&local_repo, false),
+            "localhost/Ops Alerts"
         );
     }
 }

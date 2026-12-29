@@ -2,8 +2,10 @@
 //!
 //! Zero business logic is duplicated here: every query, grouping, facet count, capability
 //! lookup, and notification mutation calls `forgecue::Engine` directly.
+//! All disk-persisting `ConfigApi` mutations execute asynchronously on the Tokio runtime and
+//! deliver results back onto the GLib main loop without blocking UI frames.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use forgecue::{
@@ -21,10 +23,11 @@ use crate::i18n::{self, tr, tr_fmt, trn};
 use crate::platform;
 use crate::runtime;
 use crate::style;
+use crate::views;
 
 /// Build an `adw::Toast` with Pango markup disabled so raw strings containing `&`, `<`, or `>`
 /// render literally without Pango markup warnings or injection.
-pub fn plain_toast(message: &str) -> adw::Toast {
+pub(crate) fn plain_toast(message: &str) -> adw::Toast {
     let toast = adw::Toast::new(message);
     toast.set_use_markup(false);
     toast
@@ -33,7 +36,7 @@ pub fn plain_toast(message: &str) -> adw::Toast {
 /// Reconcile active sidebar navigation against the current enrolled accounts.
 /// Falls back to `NavSelection::SmartView(InboxCategory::All)` whenever the referenced account
 /// no longer exists.
-pub fn reconcile_nav(nav: &NavSelection, accounts: &[Account]) -> NavSelection {
+pub(crate) fn reconcile_nav(nav: &NavSelection, accounts: &[Account]) -> NavSelection {
     match nav {
         NavSelection::SmartView(_) => nav.clone(),
         NavSelection::Account(aid)
@@ -51,21 +54,24 @@ pub fn reconcile_nav(nav: &NavSelection, accounts: &[Account]) -> NavSelection {
 
 /// Reconcile the selected notification composite key against currently visible filtered items.
 /// Clears selection when the selected item is no longer visible.
-pub fn reconcile_selected_key(
+pub(crate) fn reconcile_selected_key(
     selected_key: Option<&str>,
     visible_keys: &[String],
 ) -> Option<String> {
     let key = selected_key?;
-    if visible_keys.iter().any(|k| k == key) {
-        Some(key.to_string())
-    } else {
-        None
-    }
+    visible_keys
+        .iter()
+        .any(|k| k == key)
+        .then(|| key.to_string())
 }
+
+/// Opaque handle returned when subscribing a UI listener, used to unregister cleanly on window destroy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct ListenerId(u64);
 
 /// Active left-sidebar navigation target.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum NavSelection {
+pub(crate) enum NavSelection {
     SmartView(InboxCategory),
     Account(AccountId),
     Container {
@@ -82,14 +88,14 @@ impl Default for NavSelection {
 
 /// Active view-level query and selection state.
 #[derive(Debug, Clone)]
-pub struct UiState {
-    pub nav: NavSelection,
-    pub search_query: String,
-    pub sort_order: SortOrder,
-    pub show_read: bool,
-    pub selected_key: Option<String>,
+pub(crate) struct UiState {
+    pub(crate) nav: NavSelection,
+    pub(crate) search_query: String,
+    pub(crate) sort_order: SortOrder,
+    pub(crate) show_read: bool,
+    pub(crate) selected_key: Option<String>,
     /// True when the narrow inner NavigationSplitView should navigate to detail content.
-    pub detail_requested: bool,
+    pub(crate) detail_requested: bool,
 }
 
 impl Default for UiState {
@@ -105,29 +111,58 @@ impl Default for UiState {
     }
 }
 
-type Listener = Rc<dyn Fn()>;
+/// Single pre-fetched query snapshot computed once inside `AppController::notify_listeners()`
+/// and shared across `SidebarView`, `InboxListView`, and `DetailView`.
+#[derive(Debug, Clone)]
+pub(crate) struct UiRefreshBundle {
+    pub(crate) config: ForgeCueConfig,
+    pub(crate) snapshot: EngineStateSnapshot,
+    pub(crate) ui: UiState,
+    pub(crate) groups: Vec<NotificationGroup>,
+    pub(crate) facets: FilterFacetCounts,
+    pub(crate) containers: Vec<ContainerSummary>,
+    pub(crate) selected_notification: Option<Notification>,
+    pub(crate) has_visible_notifications: bool,
+    pub(crate) active_view_title: String,
+}
+
+type ChangeListener = Rc<dyn Fn(&UiRefreshBundle)>;
+type ProgressListener = Rc<dyn Fn()>;
 
 struct Inner {
     engine: Engine,
     app: adw::Application,
+    #[cfg(feature = "screenshot-demo")]
     demo_mode: bool,
-    toast_overlay: RefCell<Option<adw::ToastOverlay>>,
+    toast_overlay: RefCell<Option<glib::WeakRef<adw::ToastOverlay>>>,
     ui: RefCell<UiState>,
     snapshot: RefCell<EngineStateSnapshot>,
+    latest_bundle: RefCell<Option<Rc<UiRefreshBundle>>>,
     progress: RefCell<SyncProgress>,
-    listeners: RefCell<Vec<Listener>>,
-    progress_listeners: RefCell<Vec<Listener>>,
+    next_listener_id: Cell<u64>,
+    listeners: RefCell<Vec<(ListenerId, ChangeListener)>>,
+    progress_listeners: RefCell<Vec<(ListenerId, ProgressListener)>>,
 }
 
 /// Cheaply cloneable main-thread handle to ForgeCue's UI state and Engine bridge.
 #[derive(Clone)]
-pub struct AppController {
+pub(crate) struct AppController {
     inner: Rc<Inner>,
 }
 
 impl AppController {
-    /// Construct a controller bound to `engine` and `app`.
-    pub fn new(engine: Engine, app: adw::Application, demo_mode: bool) -> Self {
+    /// Construct a production controller bound to `engine` and `app`.
+    pub(crate) fn new(engine: Engine, app: adw::Application) -> Self {
+        Self::new_inner(engine, app, false)
+    }
+
+    /// Construct a demo controller bound to an ephemeral `--screenshot-demo` engine.
+    #[cfg(feature = "screenshot-demo")]
+    pub(crate) fn new_for_demo(engine: Engine, app: adw::Application) -> Self {
+        Self::new_inner(engine, app, true)
+    }
+
+    fn new_inner(engine: Engine, app: adw::Application, demo_mode: bool) -> Self {
         let cfg = engine.config().get();
         i18n::set_language(cfg.ui.language);
         style::apply_theme(cfg.ui.theme);
@@ -137,39 +172,71 @@ impl AppController {
             show_read: cfg.settings.fetch_read_notifications,
             ..UiState::default()
         };
+        #[cfg(not(feature = "screenshot-demo"))]
+        let _ = demo_mode;
         Self {
             inner: Rc::new(Inner {
                 engine,
                 app,
+                #[cfg(feature = "screenshot-demo")]
                 demo_mode,
                 toast_overlay: RefCell::new(None),
                 ui: RefCell::new(initial_ui),
                 snapshot: RefCell::new(snapshot),
+                latest_bundle: RefCell::new(None),
                 progress: RefCell::new(SyncProgress::default()),
+                next_listener_id: Cell::new(1),
                 listeners: RefCell::new(Vec::new()),
                 progress_listeners: RefCell::new(Vec::new()),
             }),
         }
     }
 
-    pub fn engine(&self) -> &Engine {
+    pub(crate) fn engine(&self) -> &Engine {
         &self.inner.engine
     }
 
-    pub fn app(&self) -> &adw::Application {
+    pub(crate) fn app(&self) -> &adw::Application {
         &self.inner.app
     }
 
-    pub fn is_demo_mode(&self) -> bool {
-        self.inner.demo_mode
+    #[cfg_attr(not(feature = "screenshot-demo"), allow(clippy::unused_self))]
+    pub(crate) fn is_demo_mode(&self) -> bool {
+        #[cfg(feature = "screenshot-demo")]
+        {
+            self.inner.demo_mode
+        }
+        #[cfg(not(feature = "screenshot-demo"))]
+        {
+            false
+        }
     }
 
-    pub fn set_toast_overlay(&self, overlay: adw::ToastOverlay) {
-        *self.inner.toast_overlay.borrow_mut() = Some(overlay);
+    /// Store a weak reference to the active window's `adw::ToastOverlay` so `AppController`
+    /// never retains the GTK widget tree past window destruction.
+    pub(crate) fn set_toast_overlay(&self, overlay: &adw::ToastOverlay) {
+        *self.inner.toast_overlay.borrow_mut() = Some(overlay.downgrade());
     }
 
-    pub fn show_toast(&self, message: &str) {
-        let overlay = self.inner.toast_overlay.borrow().clone();
+    /// Clear the stored toast overlay reference if it belongs to the destroyed window (or is dead).
+    pub(crate) fn clear_toast_overlay(&self, overlay: &adw::ToastOverlay) {
+        let mut slot = self.inner.toast_overlay.borrow_mut();
+        let should_clear = match slot.as_ref().and_then(glib::WeakRef::upgrade) {
+            None => true,
+            Some(current) => &current == overlay,
+        };
+        if should_clear {
+            *slot = None;
+        }
+    }
+
+    pub(crate) fn show_toast(&self, message: &str) {
+        let overlay = self
+            .inner
+            .toast_overlay
+            .borrow()
+            .as_ref()
+            .and_then(glib::WeakRef::upgrade);
         if let Some(overlay) = overlay {
             let toast = plain_toast(message);
             toast.set_timeout(3);
@@ -177,88 +244,176 @@ impl AppController {
         }
     }
 
-    /// Subscribe a UI refresh callback executed on the GLib main thread on every state update.
-    pub fn on_change<F: Fn() + 'static>(&self, callback: F) {
-        self.inner.listeners.borrow_mut().push(Rc::new(callback));
+    fn alloc_listener_id(&self) -> ListenerId {
+        let id = self.inner.next_listener_id.get();
+        self.inner.next_listener_id.set(id.wrapping_add(1));
+        ListenerId(id)
+    }
+
+    /// Subscribe a UI refresh callback executed on the GLib main thread with a shared
+    /// pre-fetched [`UiRefreshBundle`].
+    pub(crate) fn on_change<F: Fn(&UiRefreshBundle) + 'static>(&self, callback: F) -> ListenerId {
+        let id = self.alloc_listener_id();
+        self.inner
+            .listeners
+            .borrow_mut()
+            .push((id, Rc::new(callback)));
+        id
     }
 
     /// Subscribe a lightweight UI callback executed only when `SyncProgress` ticks.
-    pub fn on_progress_change<F: Fn() + 'static>(&self, callback: F) {
+    pub(crate) fn on_progress_change<F: Fn() + 'static>(&self, callback: F) -> ListenerId {
+        let id = self.alloc_listener_id();
         self.inner
             .progress_listeners
             .borrow_mut()
-            .push(Rc::new(callback));
+            .push((id, Rc::new(callback)));
+        id
     }
 
-    /// Drop all subscribed window listeners (used before re-creating the window on re-activation
-    /// or during application shutdown).
-    pub fn clear_listeners(&self) {
+    /// Unregister a previously registered change listener.
+    pub(crate) fn remove_change_listener(&self, id: ListenerId) {
+        self.inner
+            .listeners
+            .borrow_mut()
+            .retain(|(lid, _)| *lid != id);
+    }
+
+    /// Unregister a previously registered progress listener.
+    pub(crate) fn remove_progress_listener(&self, id: ListenerId) {
+        self.inner
+            .progress_listeners
+            .borrow_mut()
+            .retain(|(lid, _)| *lid != id);
+    }
+
+    /// Drop all subscribed window listeners and toast references (called during app shutdown).
+    pub(crate) fn clear_listeners(&self) {
         self.inner.listeners.borrow_mut().clear();
         self.inner.progress_listeners.borrow_mut().clear();
+        *self.inner.toast_overlay.borrow_mut() = None;
+        *self.inner.latest_bundle.borrow_mut() = None;
     }
 
-    /// Reconcile `ui.nav` and `ui.selected_key` against the latest snapshot and visible items.
-    pub fn reconcile_ui_state(&self) {
-        let accounts = self.inner.snapshot.borrow().accounts.clone();
+    /// Return the most recently computed [`UiRefreshBundle`] (if any) without re-querying Core.
+    pub(crate) fn latest_bundle(&self) -> Option<Rc<UiRefreshBundle>> {
+        self.inner.latest_bundle.borrow().clone()
+    }
+
+    /// Build a single coherent [`UiRefreshBundle`], reconciling navigation & selection once
+    /// without redundant Core queries.
+    pub(crate) fn build_refresh_bundle(&self) -> Rc<UiRefreshBundle> {
+        let snapshot = self.inner.engine.snapshot();
+        *self.inner.snapshot.borrow_mut() = snapshot.clone();
+        let config = self.inner.engine.config().get();
+
+        // 1. Reconcile sidebar navigation against current accounts.
         {
             let mut ui = self.inner.ui.borrow_mut();
-            let next_nav = reconcile_nav(&ui.nav, &accounts);
+            let next_nav = reconcile_nav(&ui.nav, &snapshot.accounts);
             if next_nav != ui.nav {
                 ui.nav = next_nav;
                 ui.detail_requested = false;
             }
         }
 
-        let has_selection = self.inner.ui.borrow().selected_key.is_some();
-        if has_selection {
-            let visible_keys: Vec<String> = self
-                .query_groups()
-                .into_iter()
-                .flat_map(|g| g.notifications.into_iter().map(|n| n.composite_key()))
-                .collect();
+        // 2. Single grouped notification query for this refresh cycle.
+        let pre_ui = self.inner.ui.borrow().clone();
+        let query = self.build_query_with(&config, &pre_ui);
+        let groups = self.inner.engine.notifications().query_groups(&query);
+
+        // 3. Reconcile selected notification key against the already-computed visible groups.
+        let visible_keys: Vec<String> = groups
+            .iter()
+            .flat_map(|g| g.notifications.iter().map(Notification::composite_key))
+            .collect();
+        let has_visible_notifications = !snapshot.accounts.is_empty() && !visible_keys.is_empty();
+
+        {
             let mut ui = self.inner.ui.borrow_mut();
-            let next_key = reconcile_selected_key(ui.selected_key.as_deref(), &visible_keys);
-            if next_key != ui.selected_key {
-                ui.selected_key = next_key;
-                if ui.selected_key.is_none() {
-                    ui.detail_requested = false;
+            if ui.selected_key.is_some() {
+                let next_key = reconcile_selected_key(ui.selected_key.as_deref(), &visible_keys);
+                if next_key != ui.selected_key {
+                    ui.selected_key = next_key;
+                    if ui.selected_key.is_none() {
+                        ui.detail_requested = false;
+                    }
                 }
             }
         }
+
+        let ui = self.inner.ui.borrow().clone();
+        let selected_notification = ui.selected_key.as_deref().and_then(|sel_key| {
+            groups
+                .iter()
+                .flat_map(|g| g.notifications.iter())
+                .find(|n| n.composite_key() == sel_key)
+                .cloned()
+        });
+
+        // 4. Single facet & container summary fetch for sidebar and header title.
+        let facets = self.inner.engine.notifications().facet_counts();
+        let containers = self.inner.engine.notifications().container_summaries();
+        let active_view_title =
+            compute_active_view_title(&snapshot, &containers, &ui.nav, self.is_demo_mode());
+
+        let bundle = Rc::new(UiRefreshBundle {
+            config,
+            snapshot,
+            ui,
+            groups,
+            facets,
+            containers,
+            selected_notification,
+            has_visible_notifications,
+            active_view_title,
+        });
+        *self.inner.latest_bundle.borrow_mut() = Some(Rc::clone(&bundle));
+        bundle
     }
 
-    /// Notify all subscribed UI components to re-render from current state.
-    pub fn notify_listeners(&self) {
-        let snapshot = self.inner.engine.snapshot();
-        *self.inner.snapshot.borrow_mut() = snapshot;
-        self.reconcile_ui_state();
-        let listeners: Vec<Listener> = self.inner.listeners.borrow().clone();
+    /// Notify all subscribed UI components using a single pre-fetched [`UiRefreshBundle`].
+    pub(crate) fn notify_listeners(&self) {
+        let bundle = self.build_refresh_bundle();
+        let listeners: Vec<ChangeListener> = self
+            .inner
+            .listeners
+            .borrow()
+            .iter()
+            .map(|(_, cb)| Rc::clone(cb))
+            .collect();
         for cb in listeners {
-            cb();
+            cb(&bundle);
         }
     }
 
     /// Notify lightweight sync-progress listeners without triggering full snapshot/view rebuilds.
-    pub fn notify_progress_listeners(&self) {
-        let listeners: Vec<Listener> = self.inner.progress_listeners.borrow().clone();
+    pub(crate) fn notify_progress_listeners(&self) {
+        let listeners: Vec<ProgressListener> = self
+            .inner
+            .progress_listeners
+            .borrow()
+            .iter()
+            .map(|(_, cb)| Rc::clone(cb))
+            .collect();
         for cb in listeners {
             cb();
         }
     }
 
-    pub fn snapshot(&self) -> EngineStateSnapshot {
+    pub(crate) fn snapshot(&self) -> EngineStateSnapshot {
         self.inner.snapshot.borrow().clone()
     }
 
-    pub fn progress(&self) -> SyncProgress {
+    pub(crate) fn progress(&self) -> SyncProgress {
         self.inner.progress.borrow().clone()
     }
 
-    pub fn ui_state(&self) -> UiState {
+    pub(crate) fn ui_state(&self) -> UiState {
         self.inner.ui.borrow().clone()
     }
 
-    pub fn set_nav(&self, nav: NavSelection) {
+    pub(crate) fn set_nav(&self, nav: NavSelection) {
         {
             let mut ui = self.inner.ui.borrow_mut();
             if ui.nav == nav {
@@ -270,7 +425,7 @@ impl AppController {
         self.notify_listeners();
     }
 
-    pub fn set_search_query(&self, query: String) {
+    pub(crate) fn set_search_query(&self, query: String) {
         {
             let mut ui = self.inner.ui.borrow_mut();
             if ui.search_query == query {
@@ -281,7 +436,7 @@ impl AppController {
         self.notify_listeners();
     }
 
-    pub fn set_sort_order(&self, sort_order: SortOrder) {
+    pub(crate) fn set_sort_order(&self, sort_order: SortOrder) {
         {
             let mut ui = self.inner.ui.borrow_mut();
             if ui.sort_order == sort_order {
@@ -292,31 +447,51 @@ impl AppController {
         self.notify_listeners();
     }
 
-    pub fn set_show_read(&self, show_read: bool) -> Result<(), ForgeCueError> {
+    /// Persist a configuration mutation asynchronously on the Tokio runtime and invoke
+    /// `on_complete` back on the GLib main loop.
+    pub(crate) fn modify_config<F, C>(&self, mutate: F, on_complete: C)
+    where
+        F: FnOnce(&mut ForgeCueConfig) + Send + 'static,
+        C: FnOnce(Result<ForgeCueConfig, ForgeCueError>) + 'static,
+    {
+        let engine = self.inner.engine.clone();
+        runtime::run_on_tokio_then_glib(
+            async move { engine.config().modify(mutate).await },
+            on_complete,
+        );
+    }
+
+    /// Persist `fetch_read_notifications` asynchronously on Tokio without blocking the GLib main thread.
+    pub(crate) fn set_show_read<C>(&self, show_read: bool, on_error: C)
+    where
+        C: FnOnce(ForgeCueError) + 'static,
+    {
         let cfg = self.inner.engine.config().get();
         let current_ui_show_read = self.inner.ui.borrow().show_read;
         if cfg.settings.fetch_read_notifications == show_read && current_ui_show_read == show_read {
-            return Ok(());
+            return;
         }
-        self.inner
-            .engine
-            .config()
-            .modify(|c| c.settings.fetch_read_notifications = show_read)?;
-        {
-            let mut ui = self.inner.ui.borrow_mut();
-            ui.show_read = show_read;
-        }
-        self.notify_listeners();
-        Ok(())
+        let ctrl = self.clone();
+        self.modify_config(
+            move |c| c.settings.fetch_read_notifications = show_read,
+            move |res| match res {
+                Ok(updated) => {
+                    ctrl.inner.ui.borrow_mut().show_read =
+                        updated.settings.fetch_read_notifications;
+                    ctrl.notify_listeners();
+                }
+                Err(err) => on_error(err),
+            },
+        );
     }
 
     /// Synchronize ephemeral UI fields driven by `ForgeCueConfig` after config reload/reset.
-    pub fn sync_ui_from_config(&self, cfg: &ForgeCueConfig) {
+    pub(crate) fn sync_ui_from_config(&self, cfg: &ForgeCueConfig) {
         self.inner.ui.borrow_mut().show_read = cfg.settings.fetch_read_notifications;
     }
 
     /// Reset UI view state (navigation, search, selection, sort, and read visibility) to defaults.
-    pub fn reset_ui_state(&self) {
+    pub(crate) fn reset_ui_state(&self) {
         let cfg = self.inner.engine.config().get();
         {
             let mut ui = self.inner.ui.borrow_mut();
@@ -330,12 +505,21 @@ impl AppController {
 
     /// Focus a notification invoked from an external surface (e.g., GNOME desktop notification).
     /// Resets view/search filters to `All` only if the notification is not currently visible.
-    pub fn focus_notification_by_key(&self, composite_key: String) {
-        let visible_now = self.query_groups().into_iter().any(|g| {
-            g.notifications
-                .iter()
-                .any(|n| n.composite_key() == composite_key)
-        });
+    pub(crate) fn focus_notification_by_key(&self, composite_key: String) {
+        let cfg = self.inner.engine.config().get();
+        let pre_ui = self.inner.ui.borrow().clone();
+        let query = self.build_query_with(&cfg, &pre_ui);
+        let visible_now = self
+            .inner
+            .engine
+            .notifications()
+            .query_groups(&query)
+            .into_iter()
+            .any(|g| {
+                g.notifications
+                    .iter()
+                    .any(|n| n.composite_key() == composite_key)
+            });
         {
             let mut ui = self.inner.ui.borrow_mut();
             if !visible_now {
@@ -348,7 +532,7 @@ impl AppController {
         self.notify_listeners();
     }
 
-    pub fn select_notification(&self, composite_key: Option<String>, navigate_detail: bool) {
+    pub(crate) fn select_notification(&self, composite_key: Option<String>, navigate_detail: bool) {
         {
             let mut ui = self.inner.ui.borrow_mut();
             ui.selected_key = composite_key;
@@ -359,44 +543,40 @@ impl AppController {
         self.notify_listeners();
     }
 
-    pub fn clear_detail_request(&self) {
+    pub(crate) fn clear_detail_request(&self) {
         self.inner.ui.borrow_mut().detail_requested = false;
     }
 
-    /// Build a `forgecue::NotificationQuery` strictly combining portable config filters with active UI controls.
-    pub fn build_query(&self) -> NotificationQuery {
-        let cfg = self.inner.engine.config().get();
-        let ui = self.inner.ui.borrow().clone();
-
+    fn build_query_with(&self, cfg: &ForgeCueConfig, ui: &UiState) -> NotificationQuery {
         let mut filters = FilterSet {
-            portable: cfg.filters,
+            portable: cfg.filters.clone(),
             accounts: self.inner.engine.config().local_account_filters(),
             ..FilterSet::default()
         };
 
         if !ui.search_query.trim().is_empty() {
-            filters.search_query = Some(ui.search_query);
+            filters.search_query = Some(ui.search_query.clone());
         }
 
         if !ui.show_read && !cfg.settings.delay_notification_state {
             filters.unread_only = Some(true);
         }
 
-        match ui.nav {
+        match &ui.nav {
             NavSelection::SmartView(cat) => {
-                if cat != InboxCategory::All {
-                    filters.category = Some(cat);
+                if *cat != InboxCategory::All {
+                    filters.category = Some(*cat);
                 }
             }
             NavSelection::Account(aid) => {
-                filters.accounts = vec![aid];
+                filters.accounts = vec![aid.clone()];
             }
             NavSelection::Container {
                 account_id,
                 full_name,
             } => {
-                filters.accounts = vec![account_id];
-                filters.repository = Some(full_name);
+                filters.accounts = vec![account_id.clone()];
+                filters.repository = Some(full_name.clone());
             }
         }
 
@@ -411,36 +591,12 @@ impl AppController {
         }
     }
 
-    /// Query grouped notifications directly from `forgecue::Engine`.
-    pub fn query_groups(&self) -> Vec<NotificationGroup> {
-        let query = self.build_query();
-        self.inner.engine.notifications().query_groups(&query)
-    }
-
-    /// Return `true` if at least one notification is visible under the active view & filters.
-    pub fn has_visible_notifications(&self) -> bool {
-        if self.inner.snapshot.borrow().accounts.is_empty() {
-            return false;
+    /// Resolve the currently selected notification from the latest refresh bundle or snapshot.
+    pub(crate) fn selected_notification(&self) -> Option<Notification> {
+        if let Some(bundle) = self.inner.latest_bundle.borrow().as_ref() {
+            return bundle.selected_notification.clone();
         }
-        self.query_groups()
-            .iter()
-            .any(|g| !g.notifications.is_empty())
-    }
-
-    /// Query authoritative facet counts directly from `forgecue::Engine`.
-    pub fn facet_counts(&self) -> FilterFacetCounts {
-        self.inner.engine.notifications().facet_counts()
-    }
-
-    /// Query account-scoped container summaries directly from `forgecue::Engine`.
-    pub fn container_summaries(&self) -> Vec<ContainerSummary> {
-        self.inner.engine.notifications().container_summaries()
-    }
-
-    /// Resolve the currently selected notification, if present in the cache.
-    pub fn selected_notification(&self) -> Option<Notification> {
         let key = self.inner.ui.borrow().selected_key.clone()?;
-        // Find matching notification across current snapshot buckets (avoiding ambiguity on colons in AccountId).
         let snap = self.inner.snapshot.borrow();
         for bucket in &snap.account_notifications {
             for notif in &bucket.notifications {
@@ -453,7 +609,7 @@ impl AppController {
     }
 
     /// Look up live capabilities for an enrolled account directly from `forgecue::Engine`.
-    pub fn capabilities_for(&self, account_id: &AccountId) -> ForgeCapabilities {
+    pub(crate) fn capabilities_for(&self, account_id: &AccountId) -> ForgeCapabilities {
         self.inner
             .engine
             .capabilities()
@@ -461,36 +617,8 @@ impl AppController {
             .unwrap_or_else(|_| ForgeCapabilities::for_server())
     }
 
-    /// Active header title for the currently selected sidebar item.
-    pub fn active_view_title(&self) -> String {
-        let nav = self.inner.ui.borrow().nav.clone();
-        match &nav {
-            NavSelection::SmartView(cat) => i18n::smart_view_label(*cat).to_string(),
-            NavSelection::Account(aid) => self
-                .inner
-                .engine
-                .accounts()
-                .get(aid)
-                .map_or_else(|| tr("Account").to_string(), |a| a.display_handle()),
-            NavSelection::Container {
-                account_id,
-                full_name,
-            } => {
-                let kind = self
-                    .inner
-                    .engine
-                    .notifications()
-                    .container_summaries()
-                    .into_iter()
-                    .find(|c| &c.account_id == account_id && &c.full_name == full_name)
-                    .map(|c| c.container_kind);
-                crate::views::clean_container_label(full_name, kind).to_string()
-            }
-        }
-    }
-
     /// Start forwarding `Engine` state events and sync progress streams onto the GLib main loop.
-    pub fn start_event_bridge(&self) {
+    pub(crate) fn start_event_bridge(&self) {
         let (initial_snapshot, mut event_sub) =
             self.inner.engine.events().subscribe_with_snapshot();
         *self.inner.snapshot.borrow_mut() = initial_snapshot;
@@ -517,55 +645,7 @@ impl AppController {
         let ctrl_ev = self.clone();
         glib::spawn_future_local(async move {
             while let Ok(item) = ev_rx.recv().await {
-                match item {
-                    EventStreamItem::Event(event) => {
-                        match &event {
-                            StateEvent::NewNotificationsArrived { notifications, .. } => {
-                                if !ctrl_ev.is_demo_mode() {
-                                    let cfg = ctrl_ev.engine().config().get();
-                                    if cfg.platform.show_notifications {
-                                        platform::send_desktop_notifications(
-                                            ctrl_ev.app(),
-                                            notifications,
-                                        );
-                                    }
-                                }
-                            }
-                            StateEvent::NotificationsCleared { composite_keys, .. } => {
-                                if !ctrl_ev.is_demo_mode() {
-                                    let has_remaining_unread =
-                                        ctrl_ev.engine().snapshot().unread_count > 0;
-                                    platform::withdraw_desktop_notifications(
-                                        ctrl_ev.app(),
-                                        composite_keys,
-                                        has_remaining_unread,
-                                    );
-                                }
-                            }
-                            StateEvent::ConfigChanged { .. } => {
-                                let cfg = ctrl_ev.engine().config().get();
-                                i18n::set_language(cfg.ui.language);
-                                if !ctrl_ev.is_demo_mode() {
-                                    style::apply_theme(cfg.ui.theme);
-                                }
-                                ctrl_ev.sync_ui_from_config(&cfg);
-                            }
-                            StateEvent::ActionFailed { failure, .. } => {
-                                ctrl_ev.show_toast(&failure.error.message);
-                            }
-                            _ => {}
-                        }
-                        debug!(revision = event.revision(), "received ForgeCue StateEvent");
-                        ctrl_ev.notify_listeners();
-                    }
-                    EventStreamItem::ResyncRequired { latest_revision } => {
-                        debug!(latest_revision, "event stream resync required");
-                        ctrl_ev.notify_listeners();
-                    }
-                    _ => {
-                        ctrl_ev.notify_listeners();
-                    }
-                }
+                handle_event_stream_item(&ctrl_ev, item);
             }
         });
 
@@ -580,7 +660,7 @@ impl AppController {
 
     // ---- Async engine commands ----
 
-    pub fn refresh(&self, force: bool) {
+    pub(crate) fn refresh(&self, force: bool) {
         let engine = self.inner.engine.clone();
         let ctrl = self.clone();
         runtime::run_on_tokio_then_glib(
@@ -605,16 +685,18 @@ impl AppController {
         );
     }
 
-    pub fn set_group_by(&self, group_by: GroupBy) {
-        match self.inner.engine.config().modify(|cfg| {
-            cfg.ui.group_by = group_by;
-        }) {
-            Ok(_) => self.notify_listeners(),
-            Err(err) => self.show_toast(err.message()),
-        }
+    pub(crate) fn set_group_by(&self, group_by: GroupBy) {
+        let ctrl = self.clone();
+        self.modify_config(
+            move |cfg| cfg.ui.group_by = group_by,
+            move |res| match res {
+                Ok(_) => ctrl.notify_listeners(),
+                Err(err) => ctrl.show_toast(err.message()),
+            },
+        );
     }
 
-    pub fn mark_as_read(&self, account_id: AccountId, ids: Vec<String>) {
+    pub(crate) fn mark_as_read(&self, account_id: AccountId, ids: Vec<String>) {
         if ids.is_empty() {
             return;
         }
@@ -641,7 +723,12 @@ impl AppController {
         );
     }
 
-    pub fn mark_as_done(&self, account_id: AccountId, ids: Vec<String>, toast_ok: &'static str) {
+    pub(crate) fn mark_as_done(
+        &self,
+        account_id: AccountId,
+        ids: Vec<String>,
+        toast_ok: &'static str,
+    ) {
         if ids.is_empty() {
             return;
         }
@@ -668,7 +755,7 @@ impl AppController {
         );
     }
 
-    pub fn resolve_notifications(&self, account_id: AccountId, ids: Vec<String>) {
+    pub(crate) fn resolve_notifications(&self, account_id: AccountId, ids: Vec<String>) {
         if ids.is_empty() {
             return;
         }
@@ -695,7 +782,7 @@ impl AppController {
         );
     }
 
-    pub fn unsubscribe(&self, account_id: AccountId, notification_id: String) {
+    pub(crate) fn unsubscribe(&self, account_id: AccountId, notification_id: String) {
         let engine = self.inner.engine.clone();
         let ctrl = self.clone();
         runtime::run_on_tokio_then_glib(
@@ -715,7 +802,7 @@ impl AppController {
         );
     }
 
-    pub fn open_notification(&self, account_id: AccountId, notification_id: String) {
+    pub(crate) fn open_notification(&self, account_id: AccountId, notification_id: String) {
         let engine = self.inner.engine.clone();
         let ctrl = self.clone();
         runtime::run_on_tokio_then_glib(
@@ -732,7 +819,12 @@ impl AppController {
         );
     }
 
-    pub fn copy_link(&self, account_id: AccountId, notification_id: String, widget: gtk4::Widget) {
+    pub(crate) fn copy_link(
+        &self,
+        account_id: AccountId,
+        notification_id: String,
+        widget: gtk4::Widget,
+    ) {
         let engine = self.inner.engine.clone();
         let ctrl = self.clone();
         runtime::run_on_tokio_then_glib(
@@ -752,41 +844,14 @@ impl AppController {
         );
     }
 
-    pub fn mark_batch(&self, batches: Vec<(AccountId, Vec<String>)>, as_done: bool) {
+    pub(crate) fn mark_batch(&self, batches: Vec<(AccountId, Vec<String>)>, as_done: bool) {
         if batches.is_empty() {
             return;
         }
         let engine = self.inner.engine.clone();
         let ctrl = self.clone();
         runtime::run_on_tokio_then_glib(
-            async move {
-                let mut any_err: Option<String> = None;
-                for (aid, ids) in batches {
-                    if ids.is_empty() {
-                        continue;
-                    }
-                    let res = if as_done {
-                        engine.notifications().mark_as_done(&aid, &ids, None).await
-                    } else {
-                        engine.notifications().mark_as_read(&aid, &ids, None).await
-                    };
-                    match res {
-                        Ok(report) => {
-                            if any_err.is_none()
-                                && let Some((_, e)) = report.failed.first()
-                            {
-                                any_err = Some(e.message.clone());
-                            }
-                        }
-                        Err(e) => {
-                            if any_err.is_none() {
-                                any_err = Some(e.message().to_string());
-                            }
-                        }
-                    }
-                }
-                any_err
-            },
+            async move { run_mark_batch(&engine, batches, as_done).await },
             move |maybe_err| {
                 ctrl.notify_listeners();
                 if let Some(msg) = maybe_err {
@@ -800,7 +865,7 @@ impl AppController {
         );
     }
 
-    pub fn mark_all(&self, as_done: bool) {
+    pub(crate) fn mark_all(&self, as_done: bool) {
         let engine = self.inner.engine.clone();
         let ctrl = self.clone();
         runtime::run_on_tokio_then_glib(
@@ -822,7 +887,7 @@ impl AppController {
     }
 
     /// Find notification by composite key (used by `gio::Notification` desktop action callbacks).
-    pub fn find_account_and_id_by_composite_key(
+    pub(crate) fn find_account_and_id_by_composite_key(
         &self,
         composite_key: &str,
     ) -> Option<(AccountId, String)> {
@@ -836,6 +901,129 @@ impl AppController {
         }
         None
     }
+}
+
+fn compute_active_view_title(
+    snapshot: &EngineStateSnapshot,
+    containers: &[ContainerSummary],
+    nav: &NavSelection,
+    demo_mode: bool,
+) -> String {
+    match nav {
+        NavSelection::SmartView(cat) => i18n::smart_view_label(*cat).to_string(),
+        NavSelection::Account(aid) => snapshot
+            .accounts
+            .iter()
+            .find(|a| &a.id == aid)
+            .map_or_else(|| tr("Account").to_string(), Account::display_handle),
+        NavSelection::Container {
+            account_id,
+            full_name,
+        } => {
+            if let Some(notif) = snapshot
+                .account_notifications
+                .iter()
+                .find(|b| &b.account_id == account_id)
+                .and_then(|b| {
+                    b.notifications
+                        .iter()
+                        .find(|n| &n.repository.full_name == full_name)
+                })
+            {
+                return views::notification_container_label(notif, demo_mode);
+            }
+            let kind = containers
+                .iter()
+                .find(|c| &c.account_id == account_id && &c.full_name == full_name)
+                .map(|c| c.container_kind);
+            views::container_display_label(full_name, kind, demo_mode).to_string()
+        }
+    }
+}
+
+fn handle_event_stream_item(ctrl: &AppController, item: EventStreamItem) {
+    match item {
+        EventStreamItem::Event(event) => {
+            handle_state_event(ctrl, &event);
+            debug!(revision = event.revision(), "received ForgeCue StateEvent");
+            ctrl.notify_listeners();
+        }
+        EventStreamItem::ResyncRequired { latest_revision } => {
+            debug!(latest_revision, "event stream resync required");
+            ctrl.notify_listeners();
+        }
+        _ => {
+            ctrl.notify_listeners();
+        }
+    }
+}
+
+fn handle_state_event(ctrl: &AppController, event: &StateEvent) {
+    match event {
+        StateEvent::NewNotificationsArrived { notifications, .. } => {
+            if !ctrl.is_demo_mode() {
+                let cfg = ctrl.engine().config().get();
+                if cfg.platform.show_notifications {
+                    platform::send_desktop_notifications(ctrl.app(), notifications);
+                }
+            }
+        }
+        StateEvent::NotificationsCleared { composite_keys, .. } => {
+            if !ctrl.is_demo_mode() {
+                let has_remaining_unread = ctrl.engine().snapshot().unread_count > 0;
+                platform::withdraw_desktop_notifications(
+                    ctrl.app(),
+                    composite_keys,
+                    has_remaining_unread,
+                );
+            }
+        }
+        StateEvent::ConfigChanged { .. } => {
+            let cfg = ctrl.engine().config().get();
+            i18n::set_language(cfg.ui.language);
+            if !ctrl.is_demo_mode() {
+                style::apply_theme(cfg.ui.theme);
+            }
+            ctrl.sync_ui_from_config(&cfg);
+        }
+        StateEvent::ActionFailed { failure, .. } => {
+            ctrl.show_toast(&failure.error.message);
+        }
+        _ => {}
+    }
+}
+
+async fn run_mark_batch(
+    engine: &Engine,
+    batches: Vec<(AccountId, Vec<String>)>,
+    as_done: bool,
+) -> Option<String> {
+    let mut any_err: Option<String> = None;
+    for (aid, ids) in batches {
+        if ids.is_empty() {
+            continue;
+        }
+        let res = if as_done {
+            engine.notifications().mark_as_done(&aid, &ids, None).await
+        } else {
+            engine.notifications().mark_as_read(&aid, &ids, None).await
+        };
+        match res {
+            Ok(report) => {
+                if any_err.is_none()
+                    && let Some((_, e)) = report.failed.first()
+                {
+                    any_err = Some(e.message.clone());
+                }
+            }
+            Err(e) => {
+                if any_err.is_none() {
+                    any_err = Some(e.message().to_string());
+                }
+            }
+        }
+    }
+    any_err
 }
 
 #[cfg(test)]

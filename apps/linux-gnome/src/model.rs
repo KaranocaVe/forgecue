@@ -6,27 +6,29 @@ use forgecue::{
 
 /// Payload for a flattened group header row.
 #[derive(Debug, Clone)]
-pub struct GroupHeaderData {
-    pub key: String,
-    pub group_by: GroupBy,
-    pub title: String,
-    pub account_id: Option<AccountId>,
-    pub has_duplicate_title: bool,
-    pub forge: Option<ForgeKind>,
-    pub source_category: Option<SourceCategory>,
-    pub container_kind: Option<ContainerKind>,
-    pub unread_count: usize,
-    pub total_count: usize,
-    pub is_first: bool,
+pub(crate) struct GroupHeaderData {
+    pub(crate) key: String,
+    pub(crate) group_by: GroupBy,
+    pub(crate) title: String,
+    /// Core-computed display name for container/repository groups (`Notification::display_container_name`).
+    pub(crate) container_display_name: Option<String>,
+    pub(crate) account_id: Option<AccountId>,
+    pub(crate) has_duplicate_title: bool,
+    pub(crate) forge: Option<ForgeKind>,
+    pub(crate) source_category: Option<SourceCategory>,
+    pub(crate) container_kind: Option<ContainerKind>,
+    pub(crate) unread_count: usize,
+    pub(crate) total_count: usize,
+    pub(crate) is_first: bool,
     /// Visible unread notification IDs in this group, bucketed by account.
-    pub unread_by_account: Vec<(AccountId, Vec<String>)>,
+    pub(crate) unread_by_account: Vec<(AccountId, Vec<String>)>,
     /// All visible notification IDs in this group, bucketed by account.
-    pub all_by_account: Vec<(AccountId, Vec<String>)>,
+    pub(crate) all_by_account: Vec<(AccountId, Vec<String>)>,
 }
 
 /// Filter visible per-account notification batches to only accounts whose `DoneSemantics`
 /// allow safe non-destructive batch Done actions (excluding e.g. Gotify `DeleteRemote`).
-pub fn filter_safe_done_batches<F>(
+pub(crate) fn filter_safe_done_batches<F>(
     all_by_account: &[(AccountId, Vec<String>)],
     mut is_safe_for_auto_done: F,
 ) -> Vec<(AccountId, Vec<String>)>
@@ -42,16 +44,16 @@ where
 
 /// A single flattened row inside the inbox `gtk4::ListView` (`GroupHeader` or `Notification`).
 #[derive(Debug, Clone)]
-pub enum InboxRow {
+pub(crate) enum InboxRow {
     GroupHeader(Box<GroupHeaderData>),
     Item(Box<Notification>),
 }
 
 /// Flatten `forgecue::NotificationGroup`s into alternating header and notification rows.
-pub fn flatten_groups(groups: Vec<NotificationGroup>) -> Vec<InboxRow> {
+pub(crate) fn flatten_groups(groups: &[NotificationGroup]) -> Vec<InboxRow> {
     let mut account_title_counts: std::collections::HashMap<String, usize> =
         std::collections::HashMap::new();
-    for g in &groups {
+    for g in groups {
         if g.group_by == GroupBy::Account {
             *account_title_counts
                 .entry(g.title.trim().to_ascii_lowercase())
@@ -60,7 +62,7 @@ pub fn flatten_groups(groups: Vec<NotificationGroup>) -> Vec<InboxRow> {
     }
 
     let mut rows = Vec::new();
-    for (idx, group) in groups.into_iter().enumerate() {
+    for (idx, group) in groups.iter().enumerate() {
         let mut unread_map: std::collections::BTreeMap<AccountId, Vec<String>> =
             std::collections::BTreeMap::new();
         let mut all_map: std::collections::BTreeMap<AccountId, Vec<String>> =
@@ -80,7 +82,9 @@ pub fn flatten_groups(groups: Vec<NotificationGroup>) -> Vec<InboxRow> {
         }
 
         let total_count = group.notifications.len();
-        let container_kind = group.notifications.first().map(|n| n.repository.kind);
+        let first_notif = group.notifications.first();
+        let container_kind = first_notif.map(|n| n.repository.kind);
+        let container_display_name = first_notif.map(Notification::display_container_name);
         let has_duplicate_title = group.group_by == GroupBy::Account
             && account_title_counts
                 .get(&group.title.trim().to_ascii_lowercase())
@@ -88,12 +92,13 @@ pub fn flatten_groups(groups: Vec<NotificationGroup>) -> Vec<InboxRow> {
                 .unwrap_or(0)
                 > 1;
         rows.push(InboxRow::GroupHeader(Box::new(GroupHeaderData {
-            key: group.key,
+            key: group.key.clone(),
             group_by: group.group_by,
-            title: group.title,
-            account_id: group.account_id,
+            title: group.title.clone(),
+            container_display_name,
+            account_id: group.account_id.clone(),
             has_duplicate_title,
-            forge: group.forge,
+            forge: group.forge.clone(),
             source_category: group.source_category,
             container_kind,
             unread_count: group.unread_count,
@@ -103,8 +108,8 @@ pub fn flatten_groups(groups: Vec<NotificationGroup>) -> Vec<InboxRow> {
             all_by_account: all_map.into_iter().collect(),
         })));
 
-        for notif in group.notifications {
-            rows.push(InboxRow::Item(Box::new(notif)));
+        for notif in &group.notifications {
+            rows.push(InboxRow::Item(Box::new(notif.clone())));
         }
     }
     rows
@@ -112,6 +117,8 @@ pub fn flatten_groups(groups: Vec<NotificationGroup>) -> Vec<InboxRow> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used)]
+
     use super::*;
     use chrono::Utc;
     use forgecue::{
@@ -149,7 +156,7 @@ mod tests {
             order: 0,
             forge_metadata: None,
         };
-        assert!(flatten_groups(Vec::new()).is_empty());
+        assert!(flatten_groups(&[]).is_empty());
         assert_eq!(n.composite_key(), format!("{}:101", aid.as_str()));
     }
 
@@ -186,6 +193,6 @@ mod tests {
         assert_eq!(safe[0].1, vec!["1".to_string(), "2".to_string()]);
 
         let none_safe = filter_safe_done_batches(&batches, |_| false);
-        assert!(none_safe.is_empty());
+        assert_eq!(none_safe.len(), 0);
     }
 }

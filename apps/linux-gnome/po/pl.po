@@ -1900,3 +1900,7 @@ msgstr "Kategoria"
 #: src/i18n.rs
 msgid "Message"
 msgstr "Wiadomość"
+
+#: src/i18n/domain_labels.rs
+msgid "gh CLI"
+msgstr "gh CLI"

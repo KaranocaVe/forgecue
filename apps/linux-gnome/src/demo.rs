@@ -47,7 +47,7 @@ use crate::views::preferences::push_account_detail_for_demo;
 use crate::window::ForgeCueWindow;
 
 /// Execute `--screenshot-demo <out_dir>` inside an active `adw::Application`.
-pub fn run_screenshot_demo(app: &adw::Application, out_dir: PathBuf) {
+pub(crate) fn run_screenshot_demo(app: &adw::Application, out_dir: PathBuf) {
     if let Err(err) = fs::create_dir_all(&out_dir) {
         error!(error = %err, dir = %out_dir.display(), "failed to create screenshot output directory");
         app.quit();
@@ -97,6 +97,14 @@ pub fn run_screenshot_demo(app: &adw::Application, out_dir: PathBuf) {
     });
 }
 
+async fn modify_demo_config<F>(engine: &Engine, mutate: F)
+where
+    F: FnOnce(&mut forgecue::ForgeCueConfig) + Send + 'static,
+{
+    let eng = engine.clone();
+    let _ = runtime::run_on_tokio(async move { eng.config().modify(mutate).await }).await;
+}
+
 async fn capture_all_screenshots(
     app: &adw::Application,
     engine: Engine,
@@ -107,17 +115,43 @@ async fn capture_all_screenshots(
     let style_mgr = adw::StyleManager::default();
 
     // Ensure deterministic English locale for primary captures regardless of host $LANG.
-    let _ = engine
-        .config()
-        .modify(|c| c.ui.language = Some(Language::En));
+    modify_demo_config(&engine, |c| c.ui.language = Some(Language::En)).await;
     i18n::set_language(Some(Language::En));
 
-    // ---- 1. Desktop Inbox Light & Dark (1280x820) with rich PR selected ----
     style_mgr.set_color_scheme(adw::ColorScheme::ForceLight);
-    let controller = AppController::new(engine.clone(), app.clone(), true);
+    let controller = AppController::new_for_demo(engine.clone(), app.clone());
     controller.select_notification(Some(pr_composite_key.to_string()), false);
-    let main_win = ForgeCueWindow::build(controller.clone(), 1280, 820);
+    let main_win = ForgeCueWindow::build(&controller, 1280, 820);
     main_win.window.present();
+
+    capture_desktop_inbox_and_gotify(
+        &style_mgr,
+        &controller,
+        &main_win,
+        out_dir,
+        pr_composite_key,
+        gotify_composite_key,
+    )
+    .await?;
+    capture_preferences_dialogs(&style_mgr, &engine, &controller, &main_win, out_dir).await?;
+    capture_add_account_dialogs(&style_mgr, &main_win, out_dir).await?;
+    main_win.window.close();
+    settle_ui(140).await;
+
+    capture_narrow_screenshots(&style_mgr, app, &engine, out_dir, pr_composite_key).await?;
+    capture_zh_hans_screenshots(&style_mgr, app, engine, out_dir, pr_composite_key).await?;
+
+    Ok(())
+}
+
+async fn capture_desktop_inbox_and_gotify(
+    style_mgr: &adw::StyleManager,
+    controller: &AppController,
+    main_win: &ForgeCueWindow,
+    out_dir: &Path,
+    pr_composite_key: &str,
+    gotify_composite_key: &str,
+) -> Result<(), String> {
     settle_ui(380).await;
     capture_window_png(&main_win.window, &out_dir.join("gnome-inbox-light.png"))?;
     info!("saved gnome-inbox-light.png");
@@ -127,7 +161,6 @@ async fn capture_all_screenshots(
     capture_window_png(&main_win.window, &out_dir.join("gnome-inbox-dark.png"))?;
     info!("saved gnome-inbox-dark.png");
 
-    // ---- 2. Gotify capability-driven destructive CTA Light & Dark ----
     style_mgr.set_color_scheme(adw::ColorScheme::ForceLight);
     controller.select_notification(Some(gotify_composite_key.to_string()), false);
     settle_ui(300).await;
@@ -139,12 +172,10 @@ async fn capture_all_screenshots(
     capture_window_png(&main_win.window, &out_dir.join("gnome-gotify-dark.png"))?;
     info!("saved gnome-gotify-dark.png");
 
-    // Restore PR selection for popover & dialog sheet backdrops
     controller.select_notification(Some(pr_composite_key.to_string()), false);
     style_mgr.set_color_scheme(adw::ColorScheme::ForceLight);
     settle_ui(220).await;
 
-    // ---- 3. View Options Popover (Light) ----
     main_win.show_view_options();
     settle_ui(260).await;
     capture_window_with_popover_png(
@@ -157,7 +188,6 @@ async fn capture_all_screenshots(
     main_win.hide_view_options();
     settle_ui(160).await;
 
-    // ---- 4. Keyboard Shortcuts Dialog (Dark) ----
     style_mgr.set_color_scheme(adw::ColorScheme::ForceDark);
     let shortcuts_dlg = main_win.present_shortcuts();
     settle_ui(300).await;
@@ -165,8 +195,16 @@ async fn capture_all_screenshots(
     info!("saved gnome-shortcuts-dark.png");
     shortcuts_dlg.close();
     settle_ui(160).await;
+    Ok(())
+}
 
-    // ---- 5. PreferencesDialog: General (Light & Dark), Accounts (Light), Account Detail (Dark), Advanced (Light) ----
+async fn capture_preferences_dialogs(
+    style_mgr: &adw::StyleManager,
+    engine: &Engine,
+    controller: &AppController,
+    main_win: &ForgeCueWindow,
+    out_dir: &Path,
+) -> Result<(), String> {
     style_mgr.set_color_scheme(adw::ColorScheme::ForceLight);
     let prefs_dlg = main_win.present_preferences();
     settle_ui(340).await;
@@ -222,15 +260,15 @@ async fn capture_all_screenshots(
     prefs_dlg.close();
     settle_ui(180).await;
 
-    // ---- 6. PreferencesDialog Filters (Light & Dark) with 2 seeded include/exclude filter chips ----
-    let _ = engine.config().modify(|c| {
+    modify_demo_config(engine, |c| {
         if let Ok(tok) = SearchToken::parse("org:academia") {
             c.filters.include_search_tokens.push(tok);
         }
         if let Ok(tok) = SearchToken::parse("author:dependabot") {
             c.filters.exclude_search_tokens.push(tok);
         }
-    });
+    })
+    .await;
     style_mgr.set_color_scheme(adw::ColorScheme::ForceLight);
     let filters_dlg = main_win.present_preferences();
     filters_dlg.set_visible_page_name("filters");
@@ -251,15 +289,21 @@ async fn capture_all_screenshots(
     filters_dlg.close();
     settle_ui(160).await;
 
-    // Clear temporary filter tokens so subsequent captures show full inbox
-    let _ = engine.config().modify(|c| {
+    modify_demo_config(engine, |c| {
         c.filters.include_search_tokens.clear();
         c.filters.exclude_search_tokens.clear();
-    });
+    })
+    .await;
     controller.notify_listeners();
     settle_ui(160).await;
+    Ok(())
+}
 
-    // ---- 7. AddAccountDialog Step 1 (Light & Dark) + Step 2 (GitHub Dark, Device Light, Bitbucket Light) ----
+async fn capture_add_account_dialogs(
+    style_mgr: &adw::StyleManager,
+    main_win: &ForgeCueWindow,
+    out_dir: &Path,
+) -> Result<(), String> {
     style_mgr.set_color_scheme(adw::ColorScheme::ForceLight);
     let add_dlg = main_win.present_add_account();
     settle_ui(340).await;
@@ -314,13 +358,19 @@ async fn capture_all_screenshots(
     info!("saved gnome-add-account-step2-bitbucket-light.png");
     bb_step2.close();
     settle_ui(160).await;
-    main_win.window.close();
-    settle_ui(140).await;
+    Ok(())
+}
 
-    // ---- 8. Narrow / Mobile Adaptive Mode (420x800): Light, Dark, Detail Light ----
+async fn capture_narrow_screenshots(
+    style_mgr: &adw::StyleManager,
+    app: &adw::Application,
+    engine: &Engine,
+    out_dir: &Path,
+    pr_composite_key: &str,
+) -> Result<(), String> {
     style_mgr.set_color_scheme(adw::ColorScheme::ForceLight);
-    let narrow_ctrl = AppController::new(engine.clone(), app.clone(), true);
-    let narrow_win = ForgeCueWindow::build(narrow_ctrl.clone(), 420, 800);
+    let narrow_ctrl = AppController::new_for_demo(engine.clone(), app.clone());
+    let narrow_win = ForgeCueWindow::build(&narrow_ctrl, 420, 800);
     narrow_win.outer_split.set_show_sidebar(false);
     narrow_win.inner_split.set_show_content(false);
     narrow_win.window.present();
@@ -344,17 +394,23 @@ async fn capture_all_screenshots(
     info!("saved gnome-narrow-detail-light.png");
     narrow_win.window.close();
     settle_ui(140).await;
+    Ok(())
+}
 
-    // ---- 9. Simplified Chinese (`zh-Hans`) Localization Captures ----
-    let _ = engine
-        .config()
-        .modify(|c| c.ui.language = Some(Language::ZhHans));
+async fn capture_zh_hans_screenshots(
+    style_mgr: &adw::StyleManager,
+    app: &adw::Application,
+    engine: Engine,
+    out_dir: &Path,
+    pr_composite_key: &str,
+) -> Result<(), String> {
+    modify_demo_config(&engine, |c| c.ui.language = Some(Language::ZhHans)).await;
     i18n::set_language(Some(Language::ZhHans));
     style_mgr.set_color_scheme(adw::ColorScheme::ForceLight);
 
-    let zh_ctrl = AppController::new(engine.clone(), app.clone(), true);
+    let zh_ctrl = AppController::new_for_demo(engine.clone(), app.clone());
     zh_ctrl.select_notification(Some(pr_composite_key.to_string()), false);
-    let zh_win = ForgeCueWindow::build(zh_ctrl, 1280, 820);
+    let zh_win = ForgeCueWindow::build(&zh_ctrl, 1280, 820);
     zh_win.window.present();
     settle_ui(380).await;
     capture_window_png(
@@ -385,8 +441,8 @@ async fn capture_all_screenshots(
     zh_win.window.close();
     settle_ui(140).await;
 
-    let zh_narrow_ctrl = AppController::new(engine, app.clone(), true);
-    let zh_narrow_win = ForgeCueWindow::build(zh_narrow_ctrl, 420, 800);
+    let zh_narrow_ctrl = AppController::new_for_demo(engine, app.clone());
+    let zh_narrow_win = ForgeCueWindow::build(&zh_narrow_ctrl, 420, 800);
     zh_narrow_win.outer_split.set_show_sidebar(false);
     zh_narrow_win.inner_split.set_show_content(false);
     zh_narrow_win.window.present();
@@ -600,7 +656,7 @@ async fn bootstrap_demo_engine() -> Result<(Engine, CancellationToken, String, S
         .iter()
         .flat_map(|b| &b.notifications)
         .find(|n| n.forge == ForgeKind::Gotify)
-        .map(|n| n.composite_key())
+        .map(Notification::composite_key)
         .ok_or_else(|| "missing synced Gotify notification in demo snapshot".to_string())?;
     Ok((engine, server_cancel, pr_key, gotify_key))
 }
@@ -644,10 +700,9 @@ async fn start_mock_http_server() -> Result<(u16, CancellationToken), String> {
                         let path = raw_target.split('?').next().unwrap_or(raw_target);
 
                         let (status, content_type, body) = route_mock_request(method, path, port);
+                        let content_len = body.len();
                         let resp = format!(
-                            "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                            body.len(),
-                            body
+                            "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {content_len}\r\nConnection: close\r\n\r\n{body}"
                         );
                         let _ = stream.write_all(resp.as_bytes()).await;
                     });
@@ -853,7 +908,7 @@ fn build_demo_github_payload(now: DateTime<Utc>) -> Vec<DemoGhNotificationWire> 
         html_url: None,
         user_type: UserType::User,
     });
-    pr_subject.user = pr_subject.author.clone();
+    pr_subject.user.clone_from(&pr_subject.author);
     pr_subject.review_requested = vec![ReviewRequestType::Direct];
     pr_subject.review_decision = Some(ReviewDecision::Approved);
     pr_subject.reviewers = vec![
@@ -951,7 +1006,7 @@ fn build_demo_github_payload(now: DateTime<Utc>) -> Vec<DemoGhNotificationWire> 
         html_url: None,
         user_type: UserType::Bot,
     });
-    ci_subject.user = ci_subject.author.clone();
+    ci_subject.user.clone_from(&ci_subject.author);
     ci_subject.checks = Some(CheckSummary {
         status: CheckStatus::Failure,
         passed: 5,
@@ -980,7 +1035,7 @@ fn build_demo_github_payload(now: DateTime<Utc>) -> Vec<DemoGhNotificationWire> 
         html_url: None,
         user_type: UserType::User,
     });
-    issue_subject.user = issue_subject.author.clone();
+    issue_subject.user.clone_from(&issue_subject.author);
     issue_subject.comment_count = Some(4);
     issue_subject.labels = vec![
         Label {
@@ -1234,6 +1289,8 @@ impl ForgeAdapter for DemoGitHubAdapter {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used)]
+
     use super::*;
 
     #[test]
@@ -1246,7 +1303,7 @@ mod tests {
             assert_eq!(snap.accounts.len(), 4);
             assert!(snap.total_count >= 6, "expected >= 6 synced demo items");
             assert!(pr_key.ends_with(":gh-pr-1936"));
-            assert!(!gotify_key.is_empty());
+            assert_ne!(gotify_key, "");
 
             // Verify Sentry remote_resolve and Gotify delete_remote capabilities from real Engine!
             let sentry = snap

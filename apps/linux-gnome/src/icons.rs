@@ -291,7 +291,7 @@ const SYMBOLIC_ICONS: &[(&str, &str)] = &[
 
 /// RAII guard owning the ephemeral `0700` runtime icon theme directory so temporary files are
 /// always cleaned up on exit.
-pub struct IconThemeGuard {
+pub(crate) struct IconThemeGuard {
     _temp_dir: Option<tempfile::TempDir>,
 }
 
@@ -337,7 +337,7 @@ fn materialize_icon_theme(root: &Path) -> io::Result<()> {
 
 /// Materialize all bundled symbolic SVGs and the app logo into a runtime `hicolor` theme tree
 /// and register it with GTK 4's `IconTheme` for the active display.
-pub fn install_icon_theme() -> IconThemeGuard {
+pub(crate) fn install_icon_theme() -> IconThemeGuard {
     let xdg = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
     let temp_dir = match create_secure_icon_dir(xdg.as_deref()) {
         Ok(dir) => dir,
@@ -363,21 +363,21 @@ pub fn install_icon_theme() -> IconThemeGuard {
 }
 
 /// Symbolic icon name for a Smart View (`InboxCategory`).
-pub fn smart_view_icon(cat: InboxCategory) -> &'static str {
+pub(crate) fn smart_view_icon(cat: InboxCategory) -> &'static str {
     match cat {
-        InboxCategory::All => "fc-inbox-symbolic",
         InboxCategory::Unread => "fc-unread-symbolic",
         InboxCategory::Reviews => "fc-review-symbolic",
         InboxCategory::Mentions => "fc-mention-symbolic",
         InboxCategory::Alerts => "fc-alert-symbolic",
         InboxCategory::Tasks => "fc-task-symbolic",
         InboxCategory::Feeds => "fc-feed-symbolic",
+        // `InboxCategory::All` and any future category use the inbox icon.
         _ => "fc-inbox-symbolic",
     }
 }
 
 /// Symbolic icon name for a `SourceCategory`.
-pub fn source_category_icon(cat: SourceCategory) -> &'static str {
+pub(crate) fn source_category_icon(cat: SourceCategory) -> &'static str {
     match cat {
         SourceCategory::GitForge => "fc-forge-symbolic",
         SourceCategory::CodeReview => "fc-review-symbolic",
@@ -391,7 +391,7 @@ pub fn source_category_icon(cat: SourceCategory) -> &'static str {
 }
 
 /// Bespoke per-provider 16×16 GNOME symbolic icon name for every `ForgeKind`.
-pub fn forge_icon(forge: &ForgeKind) -> &'static str {
+pub(crate) fn forge_icon(forge: &ForgeKind) -> &'static str {
     match forge {
         ForgeKind::GitHub => "fc-provider-github-symbolic",
         ForgeKind::GitLab => "fc-provider-gitlab-symbolic",
@@ -408,13 +408,12 @@ pub fn forge_icon(forge: &ForgeKind) -> &'static str {
         ForgeKind::Gotify => "fc-provider-gotify-symbolic",
         ForgeKind::Ntfy => "fc-provider-ntfy-symbolic",
         ForgeKind::Feed => "fc-provider-feed-symbolic",
-        ForgeKind::Custom(_) => source_category_icon(forge.category()),
         _ => source_category_icon(forge.category()),
     }
 }
 
 /// Symbolic icon name for a notification's subject type and optional state.
-pub fn subject_icon(subject_type: SubjectType, state: Option<SubjectState>) -> &'static str {
+pub(crate) fn subject_icon(subject_type: SubjectType, state: Option<SubjectState>) -> &'static str {
     match subject_type {
         SubjectType::PullRequest => match state {
             Some(SubjectState::Merged) => "fc-pr-merged-symbolic",
@@ -451,6 +450,8 @@ pub fn subject_icon(subject_type: SubjectType, state: Option<SubjectState>) -> &
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used)]
+
     use std::collections::HashSet;
 
     use super::*;

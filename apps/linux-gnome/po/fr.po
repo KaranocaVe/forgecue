@@ -1886,3 +1886,7 @@ msgstr "Catégorie"
 #: src/i18n.rs
 msgid "Message"
 msgstr "Message"
+
+#: src/i18n/domain_labels.rs
+msgid "gh CLI"
+msgstr "gh CLI"

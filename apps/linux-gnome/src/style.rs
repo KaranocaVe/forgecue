@@ -7,7 +7,7 @@ use forgecue::Theme;
 use gtk4::gdk;
 use libadwaita as adw;
 
-const APP_CSS: &str = r#"
+const APP_CSS: &str = r"
 /* ---- Sidebar: Unified Manuals/Newsflash navigation tree ---- */
 list.navigation-sidebar > row.fc-sidebar-section-row {
     min-height: 26px;
@@ -424,10 +424,10 @@ button.pill.fc-device-pill {
 .fc-high-contrast button.fc-style-preview-btn:checked {
     outline-width: 3px;
 }
-"#;
+";
 
 /// Register the application semantic CSS provider on the default display.
-pub fn load_css() {
+pub(crate) fn load_css() {
     if let Some(display) = gdk::Display::default() {
         let provider = gtk4::CssProvider::new();
         provider.load_from_string(APP_CSS);
@@ -440,23 +440,23 @@ pub fn load_css() {
 }
 
 /// Synchronize `adw::StyleManager` color scheme with `ForgeCueConfig::ui.theme`.
-pub fn apply_theme(theme: Theme) {
+pub(crate) fn apply_theme(theme: Theme) {
     let manager = adw::StyleManager::default();
     let scheme = match theme {
-        Theme::System => adw::ColorScheme::Default,
         Theme::Light | Theme::LightColorblind | Theme::LightTritanopia => {
             adw::ColorScheme::ForceLight
         }
         Theme::Dark | Theme::DarkColorblind | Theme::DarkTritanopia | Theme::DarkDimmed => {
             adw::ColorScheme::ForceDark
         }
+        // `Theme::System` and any future variants follow the desktop color scheme.
         _ => adw::ColorScheme::Default,
     };
     manager.set_color_scheme(scheme);
 }
 
 /// Parse an upstream hex label color (e.g. `"1d76db"` or `"#d73a4a"`) into `(r, g, b)` floats in `0.0..=1.0`.
-pub fn parse_label_hex_rgb(raw: &str) -> (f64, f64, f64) {
+pub(crate) fn parse_label_hex_rgb(raw: &str) -> (f64, f64, f64) {
     let hex = raw.trim().trim_start_matches('#');
     if hex.len() == 6
         && let (Ok(r), Ok(g), Ok(b)) = (

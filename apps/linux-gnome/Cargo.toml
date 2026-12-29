@@ -8,6 +8,10 @@ license.workspace = true
 description = "Native GNOME (GTK 4 + Libadwaita) frontend for ForgeCue"
 repository.workspace = true
 
+[features]
+default = []
+screenshot-demo = []
+
 [lints]
 workspace = true
 

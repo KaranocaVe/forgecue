@@ -1872,3 +1872,7 @@ msgstr "카테고리"
 #: src/i18n.rs
 msgid "Message"
 msgstr "메시지"
+
+#: src/i18n/domain_labels.rs
+msgid "gh CLI"
+msgstr "gh CLI"

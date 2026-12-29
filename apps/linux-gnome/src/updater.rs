@@ -2,13 +2,14 @@
 //!
 //! Strictly enforces `#![forbid(unsafe_code)]`. All synchronous network I/O (`ureq` inside
 //! `velopack`) executes on Tokio's blocking thread pool via `tokio::task::spawn_blocking`,
-//! and UI callbacks are marshaled back onto the GLib main loop.
+//! `forgecue::Engine::shutdown` flushes SQLite WAL cleanly before restart, and UI callbacks
+//! are marshaled back onto the GLib main loop.
 
 use std::cell::RefCell;
 use std::path::Path;
 use std::sync::mpsc;
 
-use forgecue::AutomaticUpdates;
+use forgecue::{AutomaticUpdates, Engine};
 use gtk4::glib;
 use tracing::{debug, info, warn};
 
@@ -20,7 +21,7 @@ const GITHUB_REPO_URL: &str = "https://github.com/KaranocaVe/forgecue";
 
 /// Detected distribution / packaging source for the running ForgeCue GNOME binary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InstallSource {
+pub(crate) enum InstallSource {
     VelopackAppImage,
     Flatpak,
     Nix,
@@ -30,12 +31,12 @@ pub enum InstallSource {
 
 impl InstallSource {
     /// Returns `true` only when running from a Velopack-managed AppImage capable of self-updates.
-    pub fn supports_self_update(self) -> bool {
+    pub(crate) fn supports_self_update(self) -> bool {
         matches!(self, Self::VelopackAppImage)
     }
 
     /// Honest, user-facing label describing how this copy of ForgeCue was installed.
-    pub fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::VelopackAppImage => "AppImage (Velopack)",
             Self::Flatpak => "Flatpak",
@@ -46,7 +47,7 @@ impl InstallSource {
     }
 
     /// Secondary guidance explaining where updates come from for this install source.
-    pub fn description(self) -> &'static str {
+    pub(crate) fn description(self) -> &'static str {
         match self {
             Self::VelopackAppImage => tr("Ready to check for AppImage updates via GitHub Releases"),
             Self::Flatpak => tr("Updates are managed by Flatpak"),
@@ -59,9 +60,14 @@ impl InstallSource {
 
 /// Cached update metadata discovered during startup or manual checks on the GLib main thread.
 #[derive(Debug, Clone)]
-pub struct CachedUpdate {
-    pub info: velopack::UpdateInfo,
-    pub downloaded: bool,
+pub(crate) struct CachedUpdate {
+    pub(crate) info: velopack::UpdateInfo,
+    pub(crate) downloaded: bool,
+}
+
+enum PreparedUpdate {
+    PendingAsset(Box<velopack::VelopackAsset>),
+    DownloadedInfo(Box<velopack::UpdateInfo>),
 }
 
 thread_local! {
@@ -89,7 +95,7 @@ fn classify_non_velopack_source(has_flatpak_info: bool, exe_path: Option<&Path>)
 }
 
 /// Detect the active installation source for this running binary.
-pub fn detect_install_source() -> InstallSource {
+pub(crate) fn detect_install_source() -> InstallSource {
     if create_update_manager().is_ok() {
         return InstallSource::VelopackAppImage;
     }
@@ -99,12 +105,12 @@ pub fn detect_install_source() -> InstallSource {
 }
 
 /// Return the currently cached update (if any) discovered in this session.
-pub fn cached_update() -> Option<CachedUpdate> {
+pub(crate) fn cached_update() -> Option<CachedUpdate> {
     CACHED_UPDATE.with(|slot| slot.borrow().clone())
 }
 
 /// Format a version tag cleanly with a single leading `v`.
-pub fn format_version_tag(version: &str) -> String {
+pub(crate) fn format_version_tag(version: &str) -> String {
     format!("v{}", version.trim_start_matches('v'))
 }
 
@@ -112,7 +118,7 @@ pub fn format_version_tag(version: &str) -> String {
 ///
 /// Delivers `Ok(Some(version))` when a newer version is available, `Ok(None)` when already up to
 /// date, or `Err(message)` on failure, strictly on the GLib main loop.
-pub fn check_for_updates<F>(on_done: F)
+pub(crate) fn check_for_updates<F>(on_done: F)
 where
     F: FnOnce(Result<Option<String>, String>) + 'static,
 {
@@ -167,13 +173,56 @@ where
     );
 }
 
-/// Download the pending (or freshly checked) Velopack update on a background thread and invoke
-/// `apply_updates_and_restart`.
+fn prepare_update_blocking(
+    cached: Option<CachedUpdate>,
+    std_tx: mpsc::Sender<i16>,
+) -> Result<PreparedUpdate, String> {
+    let um = create_update_manager().map_err(|err| err.to_string())?;
+    let (info, already_downloaded) = if let Some(cached) = cached {
+        (cached.info, cached.downloaded)
+    } else {
+        if let Some(asset) = um.get_update_pending_restart() {
+            let _ = std_tx.send(100);
+            drop(std_tx);
+            return Ok(PreparedUpdate::PendingAsset(Box::new(asset)));
+        }
+        match um.check_for_updates().map_err(|err| err.to_string())? {
+            velopack::UpdateCheck::UpdateAvailable(info) => (*info, false),
+            velopack::UpdateCheck::NoUpdateAvailable | velopack::UpdateCheck::RemoteIsEmpty => {
+                return Err(tr("No update available").to_string());
+            }
+        }
+    };
+
+    if !already_downloaded {
+        um.download_updates(&info, Some(std_tx.clone()))
+            .map_err(|err| err.to_string())?;
+    }
+    let _ = std_tx.send(100);
+    drop(std_tx);
+    Ok(PreparedUpdate::DownloadedInfo(Box::new(info)))
+}
+
+fn apply_prepared_update_blocking(prepared: PreparedUpdate) -> Result<(), String> {
+    let um = create_update_manager().map_err(|err| err.to_string())?;
+    match prepared {
+        PreparedUpdate::PendingAsset(asset) => um
+            .apply_updates_and_restart(&*asset)
+            .map_err(|err| err.to_string()),
+        PreparedUpdate::DownloadedInfo(info) => um
+            .apply_updates_and_restart(&*info)
+            .map_err(|err| err.to_string()),
+    }
+}
+
+/// Download the pending (or freshly checked) Velopack update on a background thread,
+/// gracefully shut down `engine` so SQLite WAL flushes and in-flight syncs terminate cleanly,
+/// and then invoke `apply_updates_and_restart`.
 ///
 /// `on_progress` receives download percentage updates (`0..=100`) on the GLib main loop.
 /// `on_error` is called on the GLib main loop if checking, downloading, or launching the updater
 /// fails.
-pub fn download_and_apply_update<P, E>(on_progress: P, on_error: E)
+pub(crate) fn download_and_apply_update<P, E>(engine: Engine, on_progress: P, on_error: E)
 where
     P: Fn(i16) + 'static,
     E: FnOnce(String) + 'static,
@@ -202,40 +251,31 @@ where
 
     runtime::run_on_tokio_then_glib(
         async move {
-            let join = tokio::task::spawn_blocking(move || -> Result<(), String> {
-                let um = create_update_manager().map_err(|err| err.to_string())?;
-                let (info, already_downloaded) = match cached {
-                    Some(cached) => (cached.info, cached.downloaded),
-                    None => {
-                        if let Some(asset) = um.get_update_pending_restart() {
-                            let _ = std_tx.send(100);
-                            drop(std_tx);
-                            return um
-                                .apply_updates_and_restart(&asset)
-                                .map_err(|err| err.to_string());
-                        }
-                        match um.check_for_updates().map_err(|err| err.to_string())? {
-                            velopack::UpdateCheck::UpdateAvailable(info) => (*info, false),
-                            velopack::UpdateCheck::NoUpdateAvailable
-                            | velopack::UpdateCheck::RemoteIsEmpty => {
-                                return Err(tr("No update available").to_string());
-                            }
-                        }
+            let prepared =
+                match tokio::task::spawn_blocking(move || prepare_update_blocking(cached, std_tx))
+                    .await
+                {
+                    Ok(Ok(prepared)) => prepared,
+                    Ok(Err(err)) => return Err(err),
+                    Err(err) => {
+                        return Err(tr_fmt(
+                            tr("Update download task failed: {error}"),
+                            &[("error", &err.to_string())],
+                        ));
                     }
                 };
 
-                if !already_downloaded {
-                    um.download_updates(&info, Some(std_tx.clone()))
-                        .map_err(|err| err.to_string())?;
-                }
-                let _ = std_tx.send(100);
-                drop(std_tx);
-                um.apply_updates_and_restart(&info)
-                    .map_err(|err| err.to_string())
-            })
-            .await;
+            // Gracefully flush SQLite WAL and stop active syncs before Velopack restarts the app.
+            if let Err(err) = engine.shutdown().await {
+                warn!(
+                    error = %err,
+                    "failed to shut down ForgeCue Engine cleanly before updater restart"
+                );
+            }
 
-            match join {
+            match tokio::task::spawn_blocking(move || apply_prepared_update_blocking(prepared))
+                .await
+            {
                 Ok(res) => res,
                 Err(err) => Err(tr_fmt(
                     tr("Update download task failed: {error}"),
@@ -254,12 +294,7 @@ where
 
 /// Run the startup auto-update check respecting `config.platform.automatic_updates` and
 /// `config.platform.show_update_notifications`.
-///
-/// - `Disabled`: skips update checks completely.
-/// - `Default`: checks in the background and shows a toast if an update is available.
-/// - `Enabled`: checks and downloads the update in the background, then shows a toast when ready
-///   to restart (Velopack also auto-applies downloaded packages on next launch).
-pub fn run_startup_check(controller: AppController) {
+pub(crate) fn run_startup_check(controller: AppController) {
     if controller.is_demo_mode() {
         return;
     }
@@ -279,88 +314,91 @@ pub fn run_startup_check(controller: AppController) {
     }
 
     match policy {
-        AutomaticUpdates::Default => {
-            check_for_updates(move |res| match res {
-                Ok(Some(version)) => {
-                    info!(version = %version, "ForgeCue update available");
-                    if show_notifications {
-                        let tag = format_version_tag(&version);
-                        let msg = tr_fmt(
-                            tr(
-                                "ForgeCue {version} is available — update in Preferences → Advanced",
-                            ),
-                            &[("version", &tag)],
-                        );
-                        controller.show_toast(&msg);
-                    }
-                }
-                Ok(None) => {
-                    debug!("ForgeCue is up to date");
-                }
-                Err(err) => {
-                    debug!(error = %err, "startup Velopack update check failed");
-                }
-            });
-        }
+        AutomaticUpdates::Default => run_default_startup_check(controller, show_notifications),
         AutomaticUpdates::Enabled => {
-            runtime::run_on_tokio_then_glib(
-                async move {
-                    let join = tokio::task::spawn_blocking(
-                        || -> Result<Option<velopack::UpdateInfo>, String> {
-                            let um = create_update_manager().map_err(|err| err.to_string())?;
-                            match um.check_for_updates().map_err(|err| err.to_string())? {
-                                velopack::UpdateCheck::UpdateAvailable(info) => {
-                                    um.download_updates(&info, None)
-                                        .map_err(|err| err.to_string())?;
-                                    Ok(Some(*info))
-                                }
-                                velopack::UpdateCheck::NoUpdateAvailable
-                                | velopack::UpdateCheck::RemoteIsEmpty => Ok(None),
-                            }
-                        },
-                    )
-                    .await;
-
-                    match join {
-                        Ok(res) => res,
-                        Err(err) => Err(tr_fmt(
-                            tr("Automatic update task failed: {error}"),
-                            &[("error", &err.to_string())],
-                        )),
-                    }
-                },
-                move |res| match res {
-                    Ok(Some(info)) => {
-                        let version = info.TargetFullRelease.Version.clone();
-                        info!(version = %version, "ForgeCue update downloaded and staged");
-                        CACHED_UPDATE.with(|slot| {
-                            *slot.borrow_mut() = Some(CachedUpdate {
-                                info,
-                                downloaded: true,
-                            });
-                        });
-                        if show_notifications {
-                            let tag = format_version_tag(&version);
-                            let msg = tr_fmt(
-                                tr(
-                                    "ForgeCue {version} downloaded — restart in Preferences → Advanced to apply",
-                                ),
-                                &[("version", &tag)],
-                            );
-                            controller.show_toast(&msg);
-                        }
-                    }
-                    Ok(None) => {
-                        debug!("ForgeCue is up to date");
-                    }
-                    Err(err) => {
-                        debug!(error = %err, "automatic Velopack update check/download failed");
-                    }
-                },
-            );
+            run_auto_download_startup_check(controller, show_notifications);
         }
         _ => {}
     }
+}
+
+fn run_default_startup_check(controller: AppController, show_notifications: bool) {
+    check_for_updates(move |res| match res {
+        Ok(Some(version)) => {
+            info!(version = %version, "ForgeCue update available");
+            if show_notifications {
+                let tag = format_version_tag(&version);
+                let msg = tr_fmt(
+                    tr("ForgeCue {version} is available — update in Preferences → Advanced"),
+                    &[("version", &tag)],
+                );
+                controller.show_toast(&msg);
+            }
+        }
+        Ok(None) => {
+            debug!("ForgeCue is up to date");
+        }
+        Err(err) => {
+            debug!(error = %err, "startup Velopack update check failed");
+        }
+    });
+}
+
+fn run_auto_download_startup_check(controller: AppController, show_notifications: bool) {
+    runtime::run_on_tokio_then_glib(
+        async move {
+            let join =
+                tokio::task::spawn_blocking(|| -> Result<Option<velopack::UpdateInfo>, String> {
+                    let um = create_update_manager().map_err(|err| err.to_string())?;
+                    match um.check_for_updates().map_err(|err| err.to_string())? {
+                        velopack::UpdateCheck::UpdateAvailable(info) => {
+                            um.download_updates(&info, None)
+                                .map_err(|err| err.to_string())?;
+                            Ok(Some(*info))
+                        }
+                        velopack::UpdateCheck::NoUpdateAvailable
+                        | velopack::UpdateCheck::RemoteIsEmpty => Ok(None),
+                    }
+                })
+                .await;
+
+            match join {
+                Ok(res) => res,
+                Err(err) => Err(tr_fmt(
+                    tr("Automatic update task failed: {error}"),
+                    &[("error", &err.to_string())],
+                )),
+            }
+        },
+        move |res| match res {
+            Ok(Some(info)) => {
+                let version = info.TargetFullRelease.Version.clone();
+                info!(version = %version, "ForgeCue update downloaded and staged");
+                CACHED_UPDATE.with(|slot| {
+                    *slot.borrow_mut() = Some(CachedUpdate {
+                        info,
+                        downloaded: true,
+                    });
+                });
+                if show_notifications {
+                    let tag = format_version_tag(&version);
+                    let msg = tr_fmt(
+                        tr(
+                            "ForgeCue {version} downloaded — restart in Preferences → Advanced to apply",
+                        ),
+                        &[("version", &tag)],
+                    );
+                    controller.show_toast(&msg);
+                }
+            }
+            Ok(None) => {
+                debug!("ForgeCue is up to date");
+            }
+            Err(err) => {
+                debug!(error = %err, "automatic Velopack update check/download failed");
+            }
+        },
+    );
 }
 
 #[cfg(test)]
