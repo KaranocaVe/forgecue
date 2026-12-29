@@ -191,18 +191,25 @@ windows-smoke-velopack rid setup_dir="":
 [group('windows')]
 [windows]
 [extension('.ps1')]
-windows-verify-pkg-managers:
+windows-verify-pkg-managers cli_exe="":
     #!/usr/bin/env pwsh
     $ErrorActionPreference = "Stop"
     $PSNativeCommandUseErrorActionPreference = $true
     $ver = (& "{{just_executable()}}" version).Trim()
 
-    cargo build --release --locked -p forgecue-cli --target x86_64-pc-windows-msvc
+    $cliPath = "{{cli_exe}}"
+    if (-not $cliPath) {
+      & "{{just_executable()}}" build-cli x86_64-pc-windows-msvc
+      $targetRoot = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "target" }
+      $cliPath = Join-Path $targetRoot "x86_64-pc-windows-msvc/release/forgecue.exe"
+    }
+    if (-not (Test-Path $cliPath)) { throw "Expected CLI binary not found at $cliPath" }
+
     $staging = "dist/pkg-stage"
     New-Item -ItemType Directory -Force -Path $staging | Out-Null
     $cliZip = Join-Path $staging "forgecue-v$ver-x86_64-pc-windows-msvc.zip"
     Compress-Archive -Force `
-      -Path "target/x86_64-pc-windows-msvc/release/forgecue.exe", "LICENSE", "THIRD_PARTY_NOTICES.md" `
+      -Path $cliPath, "LICENSE", "THIRD_PARTY_NOTICES.md" `
       -DestinationPath $cliZip
     Copy-Item -Force "dist/vpk-win-x64/ForgeCue-win-x64-Setup.exe" "$staging/ForgeCue-win-x64-Setup.exe"
     Copy-Item -Force "dist/vpk-win-x64/ForgeCue-win-x64-Portable.zip" "$staging/ForgeCue-win-x64-Portable.zip"

@@ -40,8 +40,10 @@ swift-bindings profile=env("FORGECUE_BUILD_PROFILE", "debug") universal=env("FOR
 
     if [[ "$UNIVERSAL" == "1" ]]; then
       echo "==> Building universal forgecue-ffi ($PROFILE, arm64 + x86_64, MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET)..."
-      cargo build -p forgecue-ffi --target aarch64-apple-darwin ${CARGO_PROFILE_ARGS[@]+"${CARGO_PROFILE_ARGS[@]}"}
-      cargo build -p forgecue-ffi --target x86_64-apple-darwin ${CARGO_PROFILE_ARGS[@]+"${CARGO_PROFILE_ARGS[@]}"}
+      cargo build --locked -p forgecue-ffi \
+        --target aarch64-apple-darwin \
+        --target x86_64-apple-darwin \
+        ${CARGO_PROFILE_ARGS[@]+"${CARGO_PROFILE_ARGS[@]}"}
 
       UNIVERSAL_DIR="$ROOT_DIR/target/universal-$TARGET_SUBDIR"
       mkdir -p "$UNIVERSAL_DIR"
@@ -58,7 +60,7 @@ swift-bindings profile=env("FORGECUE_BUILD_PROFILE", "debug") universal=env("FOR
       fi
     else
       echo "==> Building forgecue-ffi ($PROFILE, MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET)..."
-      cargo build -p forgecue-ffi ${CARGO_PROFILE_ARGS[@]+"${CARGO_PROFILE_ARGS[@]}"}
+      cargo build --locked -p forgecue-ffi ${CARGO_PROFILE_ARGS[@]+"${CARGO_PROFILE_ARGS[@]}"}
 
       LIB_DIR="$ROOT_DIR/target/$TARGET_SUBDIR"
       STATIC_LIB="$LIB_DIR/libforgecue_ffi.a"
@@ -71,7 +73,7 @@ swift-bindings profile=env("FORGECUE_BUILD_PROFILE", "debug") universal=env("FOR
     trap 'rm -rf "$TMP_GEN"' EXIT
 
     echo "==> Generating Swift bindings via uniffi-bindgen..."
-    cargo run -p forgecue-ffi --features bindgen-cli --bin uniffi-bindgen -- \
+    cargo run --locked -p forgecue-ffi --features bindgen-cli --bin uniffi-bindgen -- \
       generate \
       --library "$DYLIB" \
       --language swift \
@@ -148,7 +150,7 @@ test-macos:
 
 # Build native macOS application bundle (dist/ForgeCue.app) and optional DMG
 [group('macos')]
-build-macos profile=env("FORGECUE_BUILD_PROFILE", "release") universal=env("FORGECUE_UNIVERSAL", "0") create_dmg=env("FORGECUE_CREATE_DMG", "0") version=env("FORGECUE_VERSION", ""):
+build-macos profile=env("FORGECUE_BUILD_PROFILE", "release") universal=env("FORGECUE_UNIVERSAL", "0") create_dmg=env("FORGECUE_CREATE_DMG", "0") version=env("FORGECUE_VERSION", "") skip_bindings="0":
     #!/usr/bin/env bash
     set -euo pipefail
     shopt -s nullglob
@@ -163,6 +165,7 @@ build-macos profile=env("FORGECUE_BUILD_PROFILE", "release") universal=env("FORG
     BUILD_PROFILE="{{profile}}"
     UNIVERSAL="{{universal}}"
     CREATE_DMG="{{create_dmg}}"
+    SKIP_BINDINGS="{{skip_bindings}}"
     DEPLOY_TARGET="${MACOSX_DEPLOYMENT_TARGET:-15.0}"
 
     DISABLE_SPARKLE="${FORGECUE_DISABLE_SPARKLE:-0}"
@@ -188,8 +191,12 @@ build-macos profile=env("FORGECUE_BUILD_PROFILE", "release") universal=env("FORG
     TMP_WORK="$(mktemp -d "${TMPDIR:-/tmp}/forgecue-build.XXXXXX")"
     trap 'rm -rf "$TMP_WORK"' EXIT
 
-    echo "==> Step 1: Build Rust FFI & XCFramework ($BUILD_PROFILE, universal=$UNIVERSAL, target=$DEPLOY_TARGET)..."
-    MACOSX_DEPLOYMENT_TARGET="$DEPLOY_TARGET" "$JUST_BIN" swift-bindings "$BUILD_PROFILE" "$UNIVERSAL"
+    if [[ "$SKIP_BINDINGS" == "1" && -d "$ROOT_DIR/bindings/swift/Frameworks/ForgeCueFFI.xcframework" ]]; then
+      echo "==> Step 1: Reusing prebuilt ForgeCueFFI.xcframework (skip_bindings=1)..."
+    else
+      echo "==> Step 1: Build Rust FFI & XCFramework ($BUILD_PROFILE, universal=$UNIVERSAL, target=$DEPLOY_TARGET)..."
+      MACOSX_DEPLOYMENT_TARGET="$DEPLOY_TARGET" "$JUST_BIN" swift-bindings "$BUILD_PROFILE" "$UNIVERSAL"
+    fi
 
     echo "==> Step 2: Build native Swift macOS app ($BUILD_PROFILE, universal=$UNIVERSAL)..."
     cd "$ROOT_DIR/apps/macos"

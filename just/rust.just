@@ -51,17 +51,15 @@ build-cabi target="":
 test-cabi:
     cargo test -p forgecue-cabi
 
-# Run Rust Core, Adapter, SDK, and CLI tests (no Xcode required)
+# Run Rust Core, Adapter, SDK, and CLI tests (no Xcode required; includes crate doctests)
 [group('core')]
 test-core:
     cargo test --workspace --exclude forgecue-ffi --exclude forgecue-benchmarks
-    cargo test --doc -p forgecue
 
 # Run all workspace Rust tests including FFI Rust tests and doctests
 [group('core')]
 test:
     cargo test --workspace --exclude forgecue-benchmarks
-    cargo test --doc -p forgecue
 
 # Verify Cargo feature isolation (--no-default-features and subset builds)
 [group('core')]

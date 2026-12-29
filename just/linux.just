@@ -88,6 +88,13 @@ kde-build mode="distro" build_dir="build-kde" stage_dir="stage-kde" run_tests="1
       CMAKE_ARGS+=(-DFORGECUE_ENABLE_VELOPACK=OFF)
     fi
 
+    if command -v ccache >/dev/null 2>&1; then
+      CMAKE_ARGS+=(
+        -DCMAKE_C_COMPILER_LAUNCHER=ccache
+        -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      )
+    fi
+
     if [[ "{{run_tests}}" != "1" ]]; then
       CMAKE_ARGS+=(-DBUILD_TESTING=OFF)
     fi
@@ -126,14 +133,25 @@ kde-build mode="distro" build_dir="build-kde" stage_dir="stage-kde" run_tests="1
 [group('linux')]
 test-kde: build-cabi kde-check-metadata (kde-build "distro" "build-kde" "stage-kde" "1")
 
-# Verify Nix flake checks and build CLI, GNOME, and KDE derivations
+# Verify Nix flake checks and build CLI, GNOME, and KDE derivations in parallel
 [group('linux')]
 nix-verify:
+    #!/usr/bin/env bash
+    set -euo pipefail
     nix flake check --no-build --no-eval-cache --print-build-logs
-    nix build --no-eval-cache .#checks.x86_64-linux.metadata-validation --print-build-logs
-    nix build --no-eval-cache .#forgecue-cli --print-build-logs
-    ./result/bin/forgecue --version
-    nix build --no-eval-cache .#forgecue-gnome --print-build-logs
-    test -x ./result/bin/forgecue-gnome
-    nix build --no-eval-cache .#forgecue-kde --print-build-logs
-    test -x ./result/bin/forgecue-kde
+    NIX_BUILD_ARGS=(--no-eval-cache --print-build-logs --no-link)
+    if [[ -n "${CI:-}" ]]; then
+      # Cap concurrent heavy Rust derivations on 16 GiB CI runners to avoid OOM while saturating cores
+      NIX_BUILD_ARGS+=(--max-jobs 2 --cores 2)
+    fi
+    nix build "${NIX_BUILD_ARGS[@]}" \
+      .#checks.x86_64-linux.metadata-validation \
+      .#forgecue-cli \
+      .#forgecue-gnome \
+      .#forgecue-kde
+    CLI_OUT="$(nix path-info --no-eval-cache .#forgecue-cli)"
+    GNOME_OUT="$(nix path-info --no-eval-cache .#forgecue-gnome)"
+    KDE_OUT="$(nix path-info --no-eval-cache .#forgecue-kde)"
+    "$CLI_OUT/bin/forgecue" --version
+    test -x "$GNOME_OUT/bin/forgecue-gnome"
+    test -x "$KDE_OUT/bin/forgecue-kde"
