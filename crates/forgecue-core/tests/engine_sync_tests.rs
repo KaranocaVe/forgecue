@@ -1185,11 +1185,14 @@ async fn tokenized_url_secret_is_isolated_from_sqlite_and_snapshots_and_migrated
             .expect("rows");
         assert_eq!(rows.len(), 1);
         for (id, host, payload) in rows {
-            assert!(!id.contains(secret), "accounts.id leaked {secret}");
-            assert!(!host.contains(secret), "accounts.hostname leaked {secret}");
+            assert!(!id.contains(secret), "accounts.id leaked URL query secret");
+            assert!(
+                !host.contains(secret),
+                "accounts.hostname leaked URL query secret"
+            );
             assert!(
                 !payload.contains(secret),
-                "accounts.payload_json leaked {secret}: {payload}"
+                "accounts.payload_json leaked URL query secret"
             );
         }
     };

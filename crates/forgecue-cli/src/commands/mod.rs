@@ -218,7 +218,7 @@ mod tests {
         let cancel = CancellationToken::new();
 
         // 1. Add GitHub & Sentry accounts via CLI dispatch
-        dispatch(
+        let add_gh_code = dispatch(
             &engine,
             Commands::Accounts {
                 action: AccountsCmd::Add {
@@ -238,8 +238,9 @@ mod tests {
         )
         .await
         .expect("add github");
+        assert_eq!(add_gh_code, ExitCode::SUCCESS);
 
-        dispatch(
+        let add_sentry_code = dispatch(
             &engine,
             Commands::Accounts {
                 action: AccountsCmd::Add {
@@ -259,6 +260,7 @@ mod tests {
         )
         .await
         .expect("add sentry");
+        assert_eq!(add_sentry_code, ExitCode::SUCCESS);
 
         let accounts = engine.accounts().list();
         assert_eq!(accounts.len(), 2);
@@ -266,7 +268,7 @@ mod tests {
         let sentry_id = accounts[1].id.to_string();
 
         // 2. Promote Sentry to primary and list accounts
-        dispatch(
+        let set_primary_code = dispatch(
             &engine,
             Commands::Accounts {
                 action: AccountsCmd::SetPrimary {
@@ -279,9 +281,10 @@ mod tests {
         )
         .await
         .expect("set primary");
+        assert_eq!(set_primary_code, ExitCode::SUCCESS);
         assert_eq!(engine.accounts().list()[0].id.as_str(), sentry_id);
 
-        dispatch(
+        let list_code = dispatch(
             &engine,
             Commands::Accounts {
                 action: AccountsCmd::List,
@@ -292,9 +295,10 @@ mod tests {
         )
         .await
         .expect("list accounts");
+        assert_eq!(list_code, ExitCode::SUCCESS);
 
         // 3. Refresh all accounts
-        dispatch(
+        let refresh_code = dispatch(
             &engine,
             Commands::Notifications {
                 action: NotificationsCmd::Refresh {
@@ -308,6 +312,7 @@ mod tests {
         )
         .await
         .expect("refresh");
+        assert_eq!(refresh_code, ExitCode::SUCCESS);
         assert_eq!(engine.snapshot().total_count, 4);
 
         // 4. notifications read, done, unsubscribe (GitHub) and resolve (Sentry)
@@ -382,7 +387,7 @@ mod tests {
         assert_eq!(engine.snapshot().total_count, 0);
 
         // 5. Remove both accounts
-        dispatch(
+        let remove_gh_code = dispatch(
             &engine,
             Commands::Accounts {
                 action: AccountsCmd::Remove { account_id: gh_id },
@@ -393,7 +398,8 @@ mod tests {
         )
         .await
         .expect("remove gh");
-        dispatch(
+        assert_eq!(remove_gh_code, ExitCode::SUCCESS);
+        let remove_sentry_code = dispatch(
             &engine,
             Commands::Accounts {
                 action: AccountsCmd::Remove {
@@ -406,6 +412,7 @@ mod tests {
         )
         .await
         .expect("remove sentry");
+        assert_eq!(remove_sentry_code, ExitCode::SUCCESS);
         assert_eq!(engine.accounts().list().len(), 0);
 
         engine.shutdown().await.expect("shutdown");
