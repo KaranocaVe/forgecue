@@ -1003,6 +1003,8 @@ public final class AppStore {
             } else {
                 selectedNotificationKeys = []
             }
+        } else if previousItems.isEmpty, !results.isEmpty {
+            restoreOrSelectInitialMainItem()
         }
     }
 
@@ -1204,11 +1206,28 @@ public final class AppStore {
         entry.task.cancel()
         pendingOptimisticHiddenKeys.subtract(entry.hiddenKeys)
         requeryAllSurfaces()
+        restoreSelectionAfterUndo(restoredHiddenKeys: entry.hiddenKeys)
         showTransientStatus(
             L10n.f("status.undone", language: effectiveLanguage, entry.actionName),
             undoActionId: nil,
             durationSeconds: 2.5
         )
+    }
+
+    func restoreSelectionAfterUndo(restoredHiddenKeys: Set<String>) {
+        let restoredMainKeys = Set(
+            visibleNotifications
+                .map(\.compositeKey)
+                .filter { restoredHiddenKeys.contains($0) }
+        )
+        if !restoredMainKeys.isEmpty {
+            selectedNotificationKeys = restoredMainKeys
+        }
+        if let firstRestoredPopover = visiblePopoverItems.first(where: {
+            restoredHiddenKeys.contains($0.compositeKey)
+        }) {
+            popoverSelectedKey = firstRestoredPopover.compositeKey
+        }
     }
 
     public func flushPendingUndoCommits() async {

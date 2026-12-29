@@ -199,12 +199,19 @@ public extension AppStore {
         }
     }
 
-    /// Clears ONLY the active Main Window search text without touching persistent `config.json` filter rules.
+    /// Clears ONLY the active Main Window search text without touching persistent `config.json` filter rules,
+    /// immediately re-querying and restoring selection to the first visible notification when empty.
     func clearMainSearchOnly() {
         mainSearchDebounceTask?.cancel()
         mainSearchDebounceTask = nil
+        suppressRequery = true
         mainSearchText = ""
         mainSearchScope = .currentView
+        suppressRequery = false
+        requeryVisibleNotifications(preserveAdjacentSelection: false)
+        if selectedNotificationKeys.isEmpty {
+            restoreOrSelectInitialMainItem()
+        }
     }
 
     /// Clears ONLY the active Menu Bar Popover search text without touching persistent `config.json` filter rules.

@@ -107,7 +107,7 @@ public struct MailNotificationRowView: View {
         .accessibilityLabel(composedAccessibilityLabel(lang: lang))
         .accessibilityValue(L10n.t(notification.unread ? "a11y.unread" : "a11y.read", language: lang))
         .accessibilityAction {
-            Task { await store.openNotification(accountId: notification.accountId, notificationId: notification.id) }
+            store.selectedNotificationKeys = [notification.compositeKey]
         }
         .accessibilityAction(named: Text(L10n.t("action.open_in_browser", language: lang))) {
             Task { await store.openNotification(accountId: notification.accountId, notificationId: notification.id) }

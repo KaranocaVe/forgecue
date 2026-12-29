@@ -1435,6 +1435,23 @@ struct ForgeCueAppTests {
         #expect(remoteCommitted == false)
         #expect(store.transientToast?.undoActionId == nil)
         #expect(store.transientToast?.message.contains("Mark as Done") == true)
+
+        // Selection restoration focuses the undone notification(s) across both Main Window and Menu Bar Popover
+        let restored = Self.makeTestNotification(id: "notif-42", accountId: "acct-1")
+        let neighbor = Self.makeTestNotification(id: "notif-99", accountId: "acct-1")
+        store.updateConfig { $0.ui.groupBy = "DATE" }
+        store.visibleNotifications = [restored, neighbor]
+        store.popoverItems = [restored, neighbor]
+        store.selectedNotificationKeys = [neighbor.compositeKey]
+        store.popoverSelectedKey = neighbor.compositeKey
+        store.restoreSelectionAfterUndo(restoredHiddenKeys: [hiddenKey])
+        #expect(store.selectedNotificationKeys == [hiddenKey])
+        #expect(store.popoverSelectedKey == hiddenKey)
+
+        // Empty-to-populated initial selection picks cached destination selection or first visible row
+        store.selectedNotificationKeys = []
+        store.restoreOrSelectInitialMainItem()
+        #expect(store.selectedNotificationKeys == [restored.compositeKey])
     }
 
     @Test("Main Window and Menu Bar search queries stay isolated and Clear Search preserves active portable filters")

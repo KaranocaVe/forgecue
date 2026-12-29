@@ -743,7 +743,11 @@ public struct MainInboxView: View {
                     addAccountHost: .mainWindow,
                     confirmationHost: .mainWindow,
                     emptyDestinationTitle: store.sidebarSelection == .inbox ? nil : currentWindowTitle(lang: lang),
-                    onClearSearch: { store.clearMainSearchOnly() }
+                    onClearSearch: {
+                        store.clearMainSearchOnly()
+                        isSearchPresented = false
+                        NSApp.keyWindow?.makeFirstResponder(nil)
+                    }
                 )
             }
         } else {
