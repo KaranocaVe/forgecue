@@ -108,6 +108,8 @@ jobs:
     container:
       image: fedora:44
     timeout-minutes: 30
+    env:
+      RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -116,10 +118,14 @@ jobs:
       - name: Install Rust, just & RPM build tools
         run: |
           dnf -y install --setopt=install_weak_deps=False \
-            git curl ca-certificates gcc rpm-build tar gzip just
+            git curl ca-certificates gcc mold rpm-build tar gzip zstd just
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
             | sh -s -- -y --default-toolchain stable --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-fedora-44-cli-${{ matrix.rpm_arch }}
 
       - name: Build & package forgecue-cli RPM
         run: |
@@ -151,6 +157,16 @@ jobs:
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-macos-universal
+
+      - name: Cache SwiftPM package & Sparkle binary downloads
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: macos-swiftpm-${{ runner.arch }}-${{ hashFiles('apps/macos/Package.resolved') }}
+          restore-keys: |
+            macos-swiftpm-${{ runner.arch }}-
 
       - name: Import Developer ID certificate into ephemeral keychain (when configured)
         id: signing
@@ -235,9 +251,18 @@ jobs:
       - name: Setup .NET 8 (WinUI 3) & .NET 10 (Velopack vpk)
         uses: actions/setup-dotnet@v6
         with:
+          check-latest: false
           dotnet-version: |
             8.0.x
             10.0.x
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ matrix.rid }}-${{ hashFiles('apps/windows/**/*.csproj') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-${{ matrix.rid }}-
 
       - name: Install Velopack CLI (vpk)
         shell: pwsh
@@ -269,6 +294,8 @@ jobs:
     container:
       image: debian:trixie
     timeout-minutes: 45
+    env:
+      RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -279,7 +306,7 @@ jobs:
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates curl git pkg-config build-essential binutils patchelf just gettext \
+            ca-certificates curl git pkg-config build-essential mold binutils patchelf just gettext \
             dpkg-dev librsvg2-bin squashfs-tools zstd libicu-dev tar gzip \
             desktop-file-utils appstream \
             libgtk-4-dev libadwaita-1-dev adwaita-icon-theme gsettings-desktop-schemas hicolor-icon-theme
@@ -293,6 +320,11 @@ jobs:
           dotnet tool install -g vpk --version "${VELOPACK_VERSION}"
           printf '%s\n' "$HOME/.cargo/bin" "$HOME/.dotnet/tools" "/usr/local/dotnet" >> "$GITHUB_PATH"
           echo "DOTNET_ROOT=/usr/local/dotnet" >> "$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-debian-trixie-gnome
+          workspaces: apps/linux-gnome -> target
 
       - name: Build, test & package GNOME (.tar.gz, .deb & Velopack AppImage)
         env:
@@ -315,6 +347,8 @@ jobs:
     container:
       image: fedora:44
     timeout-minutes: 35
+    env:
+      RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -323,12 +357,17 @@ jobs:
       - name: Install GTK 4, Libadwaita, RPM tools, just & Rust
         run: |
           dnf -y install --setopt=install_weak_deps=False \
-            git curl ca-certificates pkgconf-pkg-config gcc binutils rpm-build tar gzip just gettext \
+            git curl ca-certificates pkgconf-pkg-config gcc mold binutils rpm-build tar gzip zstd just gettext \
             desktop-file-utils appstream \
             gtk4-devel libadwaita-devel adwaita-icon-theme gsettings-desktop-schemas hicolor-icon-theme
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
             | sh -s -- -y --default-toolchain stable --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-fedora-44-gnome
+          workspaces: apps/linux-gnome -> target
 
       - name: Build & package forgecue-gnome RPM
         run: |
@@ -351,6 +390,8 @@ jobs:
     container:
       image: debian:trixie
     timeout-minutes: 45
+    env:
+      RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -361,7 +402,7 @@ jobs:
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates curl unzip git pkg-config build-essential binutils cmake ninja-build patchelf just gettext locales \
+            ca-certificates curl unzip git pkg-config build-essential mold ccache binutils cmake ninja-build patchelf just gettext locales \
             dpkg-dev librsvg2-bin squashfs-tools zstd libicu-dev tar gzip \
             desktop-file-utils appstream \
             qt6-base-dev qt6-declarative-dev qt6-tools-dev qt6-svg-dev qt6-svg-plugins \
@@ -388,6 +429,10 @@ jobs:
           printf '%s\n' "$HOME/.cargo/bin" "$HOME/.dotnet/tools" "/usr/local/dotnet" >> "$GITHUB_PATH"
           echo "DOTNET_ROOT=/usr/local/dotnet" >> "$GITHUB_ENV"
 
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-debian-trixie-kde
+
       - name: Build, test & package KDE Plasma 6 (distro + Velopack AppImage)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -409,6 +454,8 @@ jobs:
     container:
       image: fedora:44
     timeout-minutes: 35
+    env:
+      RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -417,8 +464,8 @@ jobs:
       - name: Install Qt 6, KF6 Kirigami, Breeze, RPM tools, just & Rust
         run: |
           dnf -y install --setopt=install_weak_deps=False \
-            git curl ca-certificates pkgconf-pkg-config gcc gcc-c++ binutils patchelf cmake ninja-build just gettext \
-            rpm-build tar gzip desktop-file-utils appstream \
+            git curl ca-certificates pkgconf-pkg-config gcc gcc-c++ mold ccache binutils patchelf cmake ninja-build just gettext \
+            rpm-build tar gzip zstd desktop-file-utils appstream \
             qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qttools-devel qt6-qtsvg-devel \
             extra-cmake-modules \
             kf6-kirigami-devel kf6-kirigami-addons-devel \
@@ -430,6 +477,10 @@ jobs:
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
             | sh -s -- -y --default-toolchain stable --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-fedora-44-kde
 
       - name: Build & package forgecue-kde RPM
         run: |
