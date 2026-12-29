@@ -5,6 +5,7 @@
 
 pub mod account;
 pub mod config;
+pub mod delivery;
 pub mod error;
 pub mod events;
 pub mod filter;
@@ -14,13 +15,19 @@ pub mod query;
 
 pub use account::{
     Account, AccountDeliveryPolicy, AccountId, AuthenticatedUser, GitHubCliIdentity,
-    OAuthScopeStatus, redact_hostname_for_display, redacted_url_identity,
+    OAuthScopeStatus, has_http_scheme_ignore_ascii_case, has_url_query_secret,
+    redact_hostname_for_display, redacted_url_identity, strip_url_secret_for_storage,
 };
 pub use config::{
     AutomaticUpdates, CONFIG_SCHEMA_VERSION, CrossPlatformSettings, DEFAULT_FETCH_INTERVAL_MS,
     DesignLanguage, FETCH_INTERVAL_STEP_MS, ForgeCueConfig, Language, LanguageDescriptor,
     MAX_CONFIG_FILE_BYTES, MAX_FETCH_INTERVAL_MS, MIN_FETCH_INTERVAL_MS, OpenPreference,
-    PlatformSettings, Theme, TrayIconAppearance, UiPreferences,
+    PlatformSettings, PluralCategory, Shortcut, Theme, TrayIconAppearance, UiPreferences,
+    is_valid_shortcut,
+};
+pub use delivery::{
+    BATCH_NOTIFICATION_ID, BurstNotificationPlanner, CoalescedBatch, DeliveryPlan,
+    MAX_INDIVIDUAL_NOTIFICATIONS,
 };
 pub use error::{ActionFailure, CoreError, ErrorInfo, ErrorKind, NotificationActionKind};
 pub use events::{
@@ -52,7 +59,8 @@ pub use query::{
     deduplicate_by_canonical_url_with_providers, deduplicate_notifications, derive_global_error,
     derive_inbox_status, diff_cleared_notification_keys, diff_new_notifications,
     group_by_repository, group_by_repository_with_providers, group_notifications,
-    group_notifications_with_providers, sort_notifications, stabilize_order,
+    group_notifications_with_providers, sort_notifications, sort_notifications_with_providers,
+    stabilize_order, stabilize_order_with_providers,
 };
 
 /// Domain schema version constant.

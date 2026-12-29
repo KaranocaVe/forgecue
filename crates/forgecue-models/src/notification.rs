@@ -590,6 +590,22 @@ pub enum ReactionContent {
     Eyes,
 }
 
+impl ReactionContent {
+    /// Canonical Unicode emoji glyph for this reaction kind (shared across all frontends).
+    pub const fn emoji(self) -> &'static str {
+        match self {
+            Self::ThumbsUp => "👍",
+            Self::ThumbsDown => "👎",
+            Self::Laugh => "😄",
+            Self::Hooray => "🎉",
+            Self::Confused => "😕",
+            Self::Heart => "❤️",
+            Self::Rocket => "🚀",
+            Self::Eyes => "👀",
+        }
+    }
+}
+
 /// Grouped reaction count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ReactionGroup {
@@ -797,6 +813,57 @@ impl Notification {
         self.subject.author.as_ref().or(self.subject.user.as_ref())
     }
 
+    /// Clean container display label for UI rows and desktop alerts.
+    ///
+    /// - For [`ContainerKind::Application`] (e.g. Gotify applications formatted as
+    ///   `host/AppName` or `https://host/AppName`), strips the leading scheme and host prefix.
+    /// - For all other container kinds (repositories, projects, teams, forums, topics, feeds),
+    ///   preserves `repository.full_name` verbatim without stripping loopback hostnames.
+    pub fn display_container_name(&self) -> String {
+        let trimmed = self.repository.full_name.trim();
+        if trimmed.is_empty() {
+            let name = self.repository.name.trim();
+            return if name.is_empty() {
+                self.forge.display_name().to_string()
+            } else {
+                name.to_string()
+            };
+        }
+        if self.repository.kind == ContainerKind::Application {
+            let without_scheme = strip_http_scheme_ignore_ascii_case(trimmed);
+            if let Some((_, rest)) = without_scheme.split_once('/') {
+                let app_name = rest.trim();
+                if !app_name.is_empty() {
+                    return app_name.to_string();
+                }
+            }
+            return without_scheme.to_string();
+        }
+        trimmed.to_string()
+    }
+
+    /// Canonical actor label for UI display.
+    ///
+    /// Suppresses the leading `@` prefix for [`ForgeKind::Feed`], email addresses, handles
+    /// already prefixed with `@`, and multi-word display names containing whitespace; prefixes
+    /// `@` for single-token handles.
+    pub fn display_actor_label(&self) -> Option<String> {
+        let actor = self.effective_actor()?;
+        let trimmed = actor.login.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        if self.forge == ForgeKind::Feed
+            || trimmed.starts_with('@')
+            || trimmed.contains('@')
+            || trimmed.chars().any(char::is_whitespace)
+        {
+            Some(trimmed.to_string())
+        } else {
+            Some(format!("@{trimmed}"))
+        }
+    }
+
     /// Effective urgency tier for sorting, filtering, and OS alert thresholds.
     ///
     /// Uses the adapter's explicit [`Subject::urgency`] when supplied, otherwise infers a
@@ -1000,5 +1067,143 @@ impl AccountNotifications {
     pub const fn with_synced_at(mut self, synced_at: Option<DateTime<Utc>>) -> Self {
         self.synced_at = synced_at;
         self
+    }
+}
+
+fn strip_http_scheme_ignore_ascii_case(s: &str) -> &str {
+    let bytes = s.as_bytes();
+    if bytes.len() >= 8 && bytes[..8].eq_ignore_ascii_case(b"https://") {
+        &s[8..]
+    } else if bytes.len() >= 7 && bytes[..7].eq_ignore_ascii_case(b"http://") {
+        &s[7..]
+    } else {
+        s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mk_notif(forge: ForgeKind, kind: ContainerKind, full_name: &str) -> Notification {
+        Notification {
+            id: "1".to_string(),
+            account_id: AccountId::from_raw("test:1"),
+            forge,
+            unread: true,
+            updated_at: Utc::now(),
+            reason: NotificationReason::Mention,
+            subject: Subject::base("Hello", SubjectType::Issue, None, None),
+            repository: Repository {
+                name: "repo".to_string(),
+                full_name: full_name.to_string(),
+                html_url: Url::parse("https://example.com/repo").expect("url"),
+                owner: RepositoryOwner {
+                    login: "org".to_string(),
+                    avatar_url: None,
+                    user_type: UserType::Organization,
+                },
+                kind,
+            },
+            order: 0,
+            forge_metadata: None,
+        }
+    }
+
+    #[test]
+    fn display_container_name_strips_host_only_for_application_containers() {
+        let gotify = mk_notif(
+            ForgeKind::Gotify,
+            ContainerKind::Application,
+            "push.example.com/Prod Cluster",
+        );
+        assert_eq!(gotify.display_container_name(), "Prod Cluster");
+
+        let gotify_scheme = mk_notif(
+            ForgeKind::Gotify,
+            ContainerKind::Application,
+            "HTTPS://push.example.com/Alert Manager",
+        );
+        assert_eq!(gotify_scheme.display_container_name(), "Alert Manager");
+
+        let repo_loopback = mk_notif(
+            ForgeKind::Gitea,
+            ContainerKind::Repository,
+            "localhost/my-repo",
+        );
+        assert_eq!(repo_loopback.display_container_name(), "localhost/my-repo");
+
+        let repo_normal = mk_notif(
+            ForgeKind::GitHub,
+            ContainerKind::Repository,
+            "forgecue/forgecue",
+        );
+        assert_eq!(repo_normal.display_container_name(), "forgecue/forgecue");
+    }
+
+    #[test]
+    fn display_actor_label_applies_canonical_at_prefix_rules() {
+        let mut gh = mk_notif(ForgeKind::GitHub, ContainerKind::Repository, "org/repo");
+        assert_eq!(gh.display_actor_label(), None);
+
+        gh.subject.author = Some(NotificationUser {
+            login: "octocat".to_string(),
+            name: None,
+            avatar_url: None,
+            html_url: None,
+            user_type: UserType::User,
+        });
+        assert_eq!(gh.display_actor_label().as_deref(), Some("@octocat"));
+
+        // Multi-word display name suppresses `@`
+        let mut bb = mk_notif(ForgeKind::Bitbucket, ContainerKind::Repository, "ws/repo");
+        bb.subject.author = Some(NotificationUser {
+            login: "Ada Lovelace".to_string(),
+            name: Some("Ada Lovelace".to_string()),
+            avatar_url: None,
+            html_url: None,
+            user_type: UserType::User,
+        });
+        assert_eq!(bb.display_actor_label().as_deref(), Some("Ada Lovelace"));
+
+        // Feed suppresses `@` even for single-token author names
+        let mut feed = mk_notif(ForgeKind::Feed, ContainerKind::Feed, "Rust Blog");
+        feed.subject.author = Some(NotificationUser {
+            login: "rust-release-bot".to_string(),
+            name: None,
+            avatar_url: None,
+            html_url: None,
+            user_type: UserType::Bot,
+        });
+        assert_eq!(
+            feed.display_actor_label().as_deref(),
+            Some("rust-release-bot")
+        );
+
+        // Email addresses and already-prefixed handles never gain a second `@`
+        let mut gerrit = mk_notif(ForgeKind::Gerrit, ContainerKind::Project, "platform/core");
+        gerrit.subject.author = Some(NotificationUser {
+            login: "alice@example.com".to_string(),
+            name: None,
+            avatar_url: None,
+            html_url: None,
+            user_type: UserType::User,
+        });
+        assert_eq!(
+            gerrit.display_actor_label().as_deref(),
+            Some("alice@example.com")
+        );
+    }
+
+    #[test]
+    fn reaction_content_emoji_covers_all_variants() {
+        assert_eq!(ReactionContent::ThumbsUp.emoji(), "👍");
+        assert_eq!(ReactionContent::ThumbsDown.emoji(), "👎");
+        assert_eq!(ReactionContent::Laugh.emoji(), "😄");
+        assert_eq!(ReactionContent::Hooray.emoji(), "🎉");
+        assert_eq!(ReactionContent::Confused.emoji(), "😕");
+        assert_eq!(ReactionContent::Heart.emoji(), "❤️");
+        assert_eq!(ReactionContent::Rocket.emoji(), "🚀");
+        assert_eq!(ReactionContent::Eyes.emoji(), "👀");
     }
 }

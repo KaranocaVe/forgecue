@@ -5,8 +5,8 @@ use serde_json::{Map, Value};
 
 use super::{
     AutomaticUpdates, DesignLanguage, FETCH_INTERVAL_STEP_MS, ForgeCueConfig, Language,
-    MAX_CONFIG_FILE_BYTES, MAX_FETCH_INTERVAL_MS, MIN_FETCH_INTERVAL_MS, OpenPreference, Theme,
-    TrayIconAppearance, is_valid_shortcut,
+    MAX_CONFIG_FILE_BYTES, MAX_FETCH_INTERVAL_MS, MIN_FETCH_INTERVAL_MS, OpenPreference, Shortcut,
+    Theme, TrayIconAppearance,
 };
 use crate::error::{CoreError, ErrorKind};
 use crate::filter::{
@@ -216,8 +216,8 @@ fn import_platform_settings(
     }
     apply_bool(map, "keyboardShortcut", &mut cfg.platform.keyboard_shortcut);
     if let Some(s) = map.get("openGitifyShortcut").and_then(Value::as_str) {
-        if is_valid_shortcut(s) {
-            cfg.platform.open_shortcut = s.to_string();
+        if let Ok(parsed) = Shortcut::parse(s) {
+            cfg.platform.open_shortcut = parsed.canonical();
         } else {
             warnings.push(format!("ignored invalid openGitifyShortcut '{s}'"));
         }

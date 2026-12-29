@@ -389,7 +389,7 @@ fn notification_richness_rank<S: std::hash::BuildHasher>(
     let unread_score = u8::from(n.unread);
     (
         ownership_score,
-        n.effective_urgency(),
+        n.effective_urgency_with_providers(providers),
         n.updated_at,
         unread_score,
     )
@@ -522,7 +522,7 @@ pub fn group_notifications_with_providers<S: std::hash::BuildHasher>(
                 )
             }
             GroupBy::Urgency => {
-                let u = n.effective_urgency();
+                let u = n.effective_urgency_with_providers(providers);
                 let label = match u {
                     Urgency::Urgent => "Urgent",
                     Urgency::High => "High",
@@ -624,6 +624,20 @@ pub fn compute_container_summaries(notifications: &[Notification]) -> Vec<Contai
 
 /// Sort notifications deterministically according to `SortOrder`.
 pub fn sort_notifications(notifications: &mut [Notification], order: SortOrder) {
+    sort_notifications_with_providers::<std::collections::hash_map::RandomState>(
+        notifications,
+        order,
+        None,
+    );
+}
+
+/// Sort notifications deterministically according to `SortOrder`, honoring registered custom
+/// [`ProviderDescriptor`](crate::ProviderDescriptor) urgency metadata.
+pub fn sort_notifications_with_providers<S: std::hash::BuildHasher>(
+    notifications: &mut [Notification],
+    order: SortOrder,
+    providers: Option<&HashMap<ForgeKind, crate::forge::ProviderDescriptor, S>>,
+) {
     match order {
         SortOrder::Stabilized => {
             notifications.sort_by(|a, b| {
@@ -667,8 +681,8 @@ pub fn sort_notifications(notifications: &mut [Notification], order: SortOrder) 
         }
         SortOrder::UrgencyThenUpdated => {
             notifications.sort_by(|a, b| {
-                b.effective_urgency()
-                    .cmp(&a.effective_urgency())
+                b.effective_urgency_with_providers(providers)
+                    .cmp(&a.effective_urgency_with_providers(providers))
                     .then_with(|| b.updated_at.cmp(&a.updated_at))
                     .then_with(|| a.account_id.cmp(&b.account_id))
                     .then_with(|| a.id.cmp(&b.id))
@@ -685,12 +699,30 @@ pub fn sort_notifications(notifications: &mut [Notification], order: SortOrder) 
 ///   assigns global `order` across all accounts by recency (or urgency-then-recency) so newer or
 ///   higher-urgency notifications in later accounts are never buried beneath older items in Account 0.
 pub fn stabilize_order(accounts: &mut [AccountNotifications], group_by: GroupBy) {
+    stabilize_order_with_providers::<std::collections::hash_map::RandomState>(
+        accounts, group_by, None,
+    );
+}
+
+/// Like [`stabilize_order`], honoring registered custom
+/// [`ProviderDescriptor`](crate::ProviderDescriptor) urgency metadata under [`GroupBy::Urgency`].
+pub fn stabilize_order_with_providers<S: std::hash::BuildHasher>(
+    accounts: &mut [AccountNotifications],
+    group_by: GroupBy,
+    providers: Option<&HashMap<ForgeKind, crate::forge::ProviderDescriptor, S>>,
+) {
     match group_by {
         GroupBy::Date | GroupBy::SourceCategory | GroupBy::Urgency => {
             let mut refs: Vec<(usize, usize, Urgency, DateTime<Utc>, &str)> = Vec::new();
             for (ai, acct) in accounts.iter().enumerate() {
                 for (ni, n) in acct.notifications.iter().enumerate() {
-                    refs.push((ai, ni, n.effective_urgency(), n.updated_at, n.id.as_str()));
+                    refs.push((
+                        ai,
+                        ni,
+                        n.effective_urgency_with_providers(providers),
+                        n.updated_at,
+                        n.id.as_str(),
+                    ));
                 }
             }
             if group_by == GroupBy::Urgency {
@@ -1088,5 +1120,80 @@ mod tests {
             serde_json::from_str::<SortOrder>("\"urgency_desc\"").expect("alias"),
             SortOrder::UrgencyThenUpdated
         );
+    }
+
+    #[test]
+    fn custom_provider_urgency_propagates_across_dedup_group_sort_and_stabilize() {
+        let custom_feed = ForgeKind::custom("custom-rss").expect("custom feed");
+        let desc = crate::forge::ProviderDescriptor::custom(
+            custom_feed.clone(),
+            "Custom RSS",
+            SourceCategory::Feed,
+        );
+        let mut providers = HashMap::new();
+        providers.insert(custom_feed.clone(), desc);
+
+        let shared_url = Url::parse("https://example.com/posts/1").expect("url");
+
+        let mut custom_item = mk_notif("custom-1", "news", 100, true);
+        custom_item.account_id = AccountId::from_raw("custom-rss:example.com:1:public");
+        custom_item.forge = custom_feed.clone();
+        custom_item.reason = NotificationReason::Subscribed;
+        custom_item.subject.subject_type = SubjectType::Other;
+        custom_item.subject.html_url = Some(shared_url.clone());
+
+        let mut github_item = mk_notif("gh-1", "repo", 50, true);
+        github_item.subject.html_url = Some(shared_url);
+
+        // 1. Dedup richness rank uses provider urgency: both are Server-owned here, but
+        //    custom-rss resolves to Low urgency while GitHub resolves to Normal urgency -> GitHub wins!
+        let deduped = deduplicate_by_canonical_url_with_providers(
+            vec![custom_item.clone(), github_item.clone()],
+            Some(&providers),
+        );
+        assert_eq!(deduped.len(), 1);
+        assert_eq!(deduped[0].forge, ForgeKind::GitHub);
+
+        // 2. Grouping by Urgency classifies custom-rss as Low rather than Normal
+        let groups = group_notifications_with_providers(
+            &[custom_item.clone(), github_item.clone()],
+            GroupBy::Urgency,
+            Some(&providers),
+        );
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].key, "urgency:normal");
+        assert_eq!(groups[1].key, "urgency:low");
+        assert_eq!(groups[1].notifications[0].id, "custom-1");
+
+        // 3. Sorting by UrgencyThenUpdated places Normal GitHub item ahead of newer Low custom-rss item
+        let mut to_sort = vec![custom_item.clone(), github_item.clone()];
+        sort_notifications_with_providers(
+            &mut to_sort,
+            SortOrder::UrgencyThenUpdated,
+            Some(&providers),
+        );
+        assert_eq!(to_sort[0].id, "gh-1");
+        assert_eq!(to_sort[1].id, "custom-1");
+
+        // 4. Stabilize order under GroupBy::Urgency assigns order 0 to Normal GitHub over newer Low custom-rss
+        let mut buckets = vec![
+            AccountNotifications::new(
+                custom_item.account_id.clone(),
+                custom_feed,
+                "example.com",
+                "rss",
+            )
+            .with_notifications(vec![custom_item]),
+            AccountNotifications::new(
+                github_item.account_id.clone(),
+                ForgeKind::GitHub,
+                "github.com",
+                "octo",
+            )
+            .with_notifications(vec![github_item]),
+        ];
+        stabilize_order_with_providers(&mut buckets, GroupBy::Urgency, Some(&providers));
+        assert_eq!(buckets[1].notifications[0].order, 0);
+        assert_eq!(buckets[0].notifications[0].order, 1);
     }
 }

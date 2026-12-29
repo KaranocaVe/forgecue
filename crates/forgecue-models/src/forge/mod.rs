@@ -1,15 +1,22 @@
 //! Source/forge identifiers, deployment platforms, authentication methods, provider descriptors,
 //! and capability discovery.
 
+mod capabilities;
+mod specs;
+
 use std::fmt;
 use std::str::FromStr;
 
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
-use semver::Version;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::error::CoreError;
+
+pub use capabilities::{
+    CredentialRequirement, DoneSemantics, ForgeCapabilities, GitHubGraphQlCapabilities,
+    ReadStateOwnership, compute_capabilities, parse_semver_lenient,
+};
 
 /// High-level functional domain of a notification source.
 #[non_exhaustive]
@@ -86,114 +93,6 @@ impl FromStr for SourceCategory {
     }
 }
 
-/// Side-effect classification of the `mark_as_done` action for a provider.
-///
-/// Separates non-destructive inbox triage from irreversible remote business-state mutations
-/// so automatic actions (`mark_as_done_on_open`, `mark_all --done`) never accidentally
-/// resolve production alerts or permanently destroy messages on self-hosted relays.
-#[non_exhaustive]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum DoneSemantics {
-    /// Provider has no distinct done/dismiss action beyond mark-as-read.
-    #[default]
-    None,
-    /// Non-destructive remote inbox archive (GitHub Done, Linear Archive, HuggingFace Delete notification, Gerrit remove from attention set).
-    ArchiveInbox,
-    /// Non-destructive local SQLite watermark dismiss (Bitbucket DC, Sentry default Done, ntfy, Feed).
-    LocalDismiss,
-    /// Irreversible remote deletion of the underlying message payload (Gotify `DELETE /message/{id}`).
-    DeleteRemote,
-}
-
-impl DoneSemantics {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::ArchiveInbox => "archive_inbox",
-            Self::LocalDismiss => "local_dismiss",
-            Self::DeleteRemote => "delete_remote",
-        }
-    }
-
-    /// True when triggering `mark_as_done` destroys remote payloads or mutates external state.
-    pub const fn is_destructive(self) -> bool {
-        matches!(self, Self::DeleteRemote)
-    }
-
-    /// True when `mark_as_done` is safe for implicit/bulk flows (`mark_as_done_on_open`, `mark_all`).
-    pub const fn is_safe_for_auto_done(self) -> bool {
-        matches!(self, Self::ArchiveInbox | Self::LocalDismiss)
-    }
-}
-
-impl fmt::Display for DoneSemantics {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-/// Ownership model for notification read/dismiss state.
-#[non_exhaustive]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum ReadStateOwnership {
-    /// Remote server owns unread/read state and accepts mark-read write-backs.
-    #[default]
-    Server,
-    /// Remote source exposes a native inbox/queue/feed without server-side read bits;
-    /// ForgeCue tracks per-item `(read_updated_at, dismissed_updated_at)` locally in SQLite
-    /// and automatically resurfaces items whenever remote `updated_at` advances.
-    LocalWatermark,
-}
-
-impl ReadStateOwnership {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Server => "server",
-            Self::LocalWatermark => "local_watermark",
-        }
-    }
-}
-
-impl fmt::Display for ReadStateOwnership {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-/// Credential inputs accepted when enrolling an account for a provider.
-#[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum CredentialRequirement {
-    /// Access token or API key only (e.g., Bearer, Private-Token, X-Gotify-Key, Linear key).
-    TokenRequired,
-    /// Username/email + secret token/password (HTTP Basic Auth, e.g., Bitbucket Cloud).
-    BasicRequired,
-    /// Token required; optional username selects Basic Auth or admin header mode
-    /// (e.g., Discourse `Api-Key`+`Api-Username` vs `User-Api-Key`; Gerrit Basic vs 3.13+ OAuth Bearer;
-    /// Bitbucket Data Center Bearer PAT vs Basic).
-    TokenWithOptionalUsername,
-    /// Credentials optional (public feeds / public ntfy topics work unauthenticated;
-    /// supplying a token enables Bearer auth, or Basic Auth if username is also set).
-    Optional,
-}
-
-impl CredentialRequirement {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::TokenRequired => "token_required",
-            Self::BasicRequired => "basic_required",
-            Self::TokenWithOptionalUsername => "token_with_optional_username",
-            Self::Optional => "optional",
-        }
-    }
-}
-
 /// Supported notification source ecosystems (15 built-in providers plus open [`ForgeKind::Custom`]).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -243,7 +142,7 @@ impl ForgeKind {
     /// `[a-z0-9_-]`, and must not collide with any built-in provider slug or alias.
     pub fn custom(slug: impl AsRef<str>) -> Result<Self, CoreError> {
         let norm = validate_custom_slug(slug.as_ref())?;
-        if parse_builtin_forge(&norm).is_some() {
+        if specs::parse_builtin_forge(&norm).is_some() {
             return Err(CoreError::validation(format!(
                 "provider slug '{norm}' is reserved for a built-in provider"
             )));
@@ -259,128 +158,48 @@ impl ForgeKind {
     /// Canonical lowercase identifier.
     pub fn as_str(&self) -> &str {
         match self {
-            Self::GitHub => "github",
-            Self::GitLab => "gitlab",
-            Self::Gitea => "gitea",
-            Self::Bitbucket => "bitbucket",
-            Self::BitbucketDataCenter => "bitbucket_dc",
-            Self::Gitee => "gitee",
-            Self::GitCode => "gitcode",
-            Self::HuggingFace => "huggingface",
-            Self::Gerrit => "gerrit",
-            Self::Linear => "linear",
-            Self::Discourse => "discourse",
-            Self::Sentry => "sentry",
-            Self::Gotify => "gotify",
-            Self::Ntfy => "ntfy",
-            Self::Feed => "feed",
             Self::Custom(slug) => slug.as_str(),
+            other => specs::builtin_spec(other).map_or("", |s| s.id),
         }
     }
 
     /// Human-readable brand name.
     pub fn display_name(&self) -> &str {
         match self {
-            Self::GitHub => "GitHub",
-            Self::GitLab => "GitLab",
-            Self::Gitea => "Gitea / Forgejo",
-            Self::Bitbucket => "Bitbucket Cloud",
-            Self::BitbucketDataCenter => "Bitbucket Data Center",
-            Self::Gitee => "Gitee",
-            Self::GitCode => "GitCode",
-            Self::HuggingFace => "Hugging Face Hub",
-            Self::Gerrit => "Gerrit",
-            Self::Linear => "Linear",
-            Self::Discourse => "Discourse",
-            Self::Sentry => "Sentry",
-            Self::Gotify => "Gotify",
-            Self::Ntfy => "ntfy",
-            Self::Feed => "Atom / RSS Feed",
             Self::Custom(slug) => slug.as_str(),
+            other => specs::builtin_spec(other).map_or("", |s| s.display_name),
         }
     }
 
     /// High-level functional domain category (custom adapters should override `ForgeAdapter::descriptor()`).
     pub const fn category(&self) -> SourceCategory {
-        match self {
-            Self::GitHub
-            | Self::GitLab
-            | Self::Gitea
-            | Self::Bitbucket
-            | Self::BitbucketDataCenter
-            | Self::Gitee
-            | Self::GitCode
-            | Self::HuggingFace
-            | Self::Custom(_) => SourceCategory::GitForge,
-            Self::Gerrit => SourceCategory::CodeReview,
-            Self::Linear => SourceCategory::IssueTracker,
-            Self::Discourse => SourceCategory::Community,
-            Self::Sentry => SourceCategory::Observability,
-            Self::Gotify | Self::Ntfy => SourceCategory::PushRelay,
-            Self::Feed => SourceCategory::Feed,
+        match specs::builtin_spec(self) {
+            Some(spec) => spec.category,
+            None => SourceCategory::GitForge,
         }
     }
 
     /// Default public cloud hostname if applicable.
     pub const fn default_hostname(&self) -> Option<&'static str> {
-        match self {
-            Self::GitHub => Some("github.com"),
-            Self::GitLab => Some("gitlab.com"),
-            Self::Bitbucket => Some("bitbucket.org"),
-            Self::Gitee => Some("gitee.com"),
-            Self::GitCode => Some("gitcode.com"),
-            Self::HuggingFace => Some("huggingface.co"),
-            Self::Linear => Some("linear.app"),
-            Self::Sentry => Some("sentry.io"),
-            Self::Gitea
-            | Self::BitbucketDataCenter
-            | Self::Gerrit
-            | Self::Discourse
-            | Self::Gotify
-            | Self::Ntfy
-            | Self::Feed
-            | Self::Custom(_) => None,
+        match specs::builtin_spec(self) {
+            Some(spec) => spec.default_hostname,
+            None => None,
         }
     }
 
     /// Credential input policy for enrollment UI and CLI validation.
     pub const fn credential_requirement(&self) -> CredentialRequirement {
-        match self {
-            Self::Bitbucket => CredentialRequirement::BasicRequired,
-            Self::BitbucketDataCenter | Self::Gerrit | Self::Discourse => {
-                CredentialRequirement::TokenWithOptionalUsername
-            }
-            Self::Ntfy | Self::Feed => CredentialRequirement::Optional,
-            Self::GitHub
-            | Self::GitLab
-            | Self::Gitea
-            | Self::Gitee
-            | Self::GitCode
-            | Self::HuggingFace
-            | Self::Linear
-            | Self::Sentry
-            | Self::Gotify
-            | Self::Custom(_) => CredentialRequirement::TokenRequired,
+        match specs::builtin_spec(self) {
+            Some(spec) => spec.credential_requirement,
+            None => CredentialRequirement::TokenRequired,
         }
     }
 
     /// Default read-state ownership model for this provider.
     pub const fn read_state_ownership(&self) -> ReadStateOwnership {
-        match self {
-            Self::BitbucketDataCenter | Self::Sentry | Self::Gotify | Self::Ntfy | Self::Feed => {
-                ReadStateOwnership::LocalWatermark
-            }
-            Self::GitHub
-            | Self::GitLab
-            | Self::Gitea
-            | Self::Bitbucket
-            | Self::Gitee
-            | Self::GitCode
-            | Self::HuggingFace
-            | Self::Gerrit
-            | Self::Linear
-            | Self::Discourse
-            | Self::Custom(_) => ReadStateOwnership::Server,
+        match specs::builtin_spec(self) {
+            Some(spec) => spec.read_state_ownership,
+            None => ReadStateOwnership::Server,
         }
     }
 
@@ -388,42 +207,15 @@ impl ForgeKind {
     pub fn descriptor(&self) -> ProviderDescriptor {
         let detected = PlatformKind::detect(self, self.default_hostname().unwrap_or(""));
         let caps = compute_capabilities(self, &detected, None);
-        let (hostname_placeholder, hostname_editable) = match self {
-            Self::GitHub => ("github.com", true),
-            Self::GitLab => ("gitlab.com", true),
-            Self::Gitea => ("https://codeberg.org", true),
-            Self::Bitbucket => ("bitbucket.org", false),
-            Self::BitbucketDataCenter => ("https://bitbucket.example.com", true),
-            Self::Gitee => ("gitee.com", true),
-            Self::GitCode => ("gitcode.com", true),
-            Self::HuggingFace => ("huggingface.co", false),
-            Self::Gerrit => ("https://gerrit-review.googlesource.com", true),
-            Self::Linear => ("linear.app", false),
-            Self::Discourse => ("https://users.rust-lang.org", true),
-            Self::Sentry => ("sentry.io", true),
-            Self::Gotify => ("https://gotify.example.com", true),
-            Self::Ntfy => ("https://ntfy.sh/my-topic", true),
-            Self::Feed => ("https://github.com/rust-lang/rust/releases.atom", true),
-            Self::Custom(_) => ("https://example.com", true),
-        };
-        let identifier_prefix = match self {
-            Self::GitLab => Some("!".to_string()),
-            Self::Gerrit => Some("CL ".to_string()),
-            Self::GitHub
-            | Self::Gitea
-            | Self::Bitbucket
-            | Self::BitbucketDataCenter
-            | Self::Gitee
-            | Self::GitCode
-            | Self::HuggingFace => Some("#".to_string()),
-            Self::Linear
-            | Self::Discourse
-            | Self::Sentry
-            | Self::Gotify
-            | Self::Ntfy
-            | Self::Feed
-            | Self::Custom(_) => None,
-        };
+        let (hostname_placeholder, hostname_editable, identifier_prefix) =
+            match specs::builtin_spec(self) {
+                Some(spec) => (
+                    spec.hostname_placeholder,
+                    spec.hostname_editable,
+                    spec.identifier_prefix.map(ToString::to_string),
+                ),
+                None => ("https://example.com", true, None),
+            };
 
         ProviderDescriptor {
             forge: self.clone(),
@@ -470,29 +262,6 @@ fn validate_custom_slug(raw: &str) -> Result<String, CoreError> {
     Ok(norm)
 }
 
-fn parse_builtin_forge(lower: &str) -> Option<ForgeKind> {
-    match lower {
-        "github" | "gh" => Some(ForgeKind::GitHub),
-        "gitlab" | "gl" => Some(ForgeKind::GitLab),
-        "gitea" | "forgejo" | "codeberg" => Some(ForgeKind::Gitea),
-        "bitbucket" | "bb" | "bitbucket-cloud" | "bitbucket_cloud" => Some(ForgeKind::Bitbucket),
-        "bitbucket_dc" | "bitbucket-dc" | "bitbucket-server" | "bitbucket_server" | "bbdc" => {
-            Some(ForgeKind::BitbucketDataCenter)
-        }
-        "gitee" => Some(ForgeKind::Gitee),
-        "gitcode" => Some(ForgeKind::GitCode),
-        "huggingface" | "hf" | "hugging-face" | "hugging_face" => Some(ForgeKind::HuggingFace),
-        "gerrit" => Some(ForgeKind::Gerrit),
-        "linear" => Some(ForgeKind::Linear),
-        "discourse" => Some(ForgeKind::Discourse),
-        "sentry" => Some(ForgeKind::Sentry),
-        "gotify" => Some(ForgeKind::Gotify),
-        "ntfy" => Some(ForgeKind::Ntfy),
-        "feed" | "rss" | "atom" | "jsonfeed" => Some(ForgeKind::Feed),
-        _ => None,
-    }
-}
-
 impl Serialize for ForgeKind {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
@@ -503,7 +272,7 @@ impl<'de> Deserialize<'de> for ForgeKind {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let raw = String::deserialize(deserializer)?;
         let lower = raw.trim().to_ascii_lowercase();
-        if let Some(builtin) = parse_builtin_forge(&lower) {
+        if let Some(builtin) = specs::parse_builtin_forge(&lower) {
             return Ok(builtin);
         }
         validate_custom_slug(&lower)
@@ -518,8 +287,23 @@ impl JsonSchema for ForgeKind {
         std::borrow::Cow::Borrowed("ForgeKind")
     }
 
-    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        String::json_schema(generator)
+    fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        let builtins: Vec<serde_json::Value> = specs::BUILTIN_PROVIDER_SPECS
+            .iter()
+            .map(|spec| serde_json::Value::String(spec.id.to_string()))
+            .collect();
+        schemars::json_schema!({
+            "anyOf": [
+                {
+                    "type": "string",
+                    "enum": builtins
+                },
+                {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                }
+            ]
+        })
     }
 }
 
@@ -575,6 +359,16 @@ impl ProviderDescriptor {
             supports_unsubscribe: false,
             identifier_prefix: None,
         }
+    }
+
+    /// True when triggering `mark_as_done` destroys remote payloads or mutates external state.
+    pub const fn is_destructive_done(&self) -> bool {
+        self.done_semantics.is_destructive()
+    }
+
+    /// True when `mark_as_done` is safe for implicit/bulk flows (`mark_as_done_on_open`, `mark_all`).
+    pub const fn is_safe_for_auto_done(&self) -> bool {
+        self.done_semantics.is_safe_for_auto_done()
     }
 
     /// Configure read-state ownership (`Server` vs `LocalWatermark`).
@@ -659,7 +453,7 @@ impl FromStr for ForgeKind {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let lower = s.trim().to_ascii_lowercase();
-        if let Some(builtin) = parse_builtin_forge(&lower) {
+        if let Some(builtin) = specs::parse_builtin_forge(&lower) {
             return Ok(builtin);
         }
         Err(format!("unknown source provider '{lower}'"))
@@ -700,10 +494,10 @@ impl PlatformKind {
     /// Construct a validated custom platform identifier (e.g. `"jira-cloud"`).
     ///
     /// Accepts non-empty ASCII alphanumeric strings with `-` or `_` separators (1..=64 chars).
-    pub fn custom(slug: impl AsRef<str>) -> Result<Self, crate::CoreError> {
+    pub fn custom(slug: impl AsRef<str>) -> Result<Self, CoreError> {
         let normalized = slug.as_ref().trim().to_ascii_lowercase();
         if normalized.is_empty() || normalized.len() > 64 {
-            return Err(crate::CoreError::validation(
+            return Err(CoreError::validation(
                 "custom platform slug must be between 1 and 64 characters",
             ));
         }
@@ -711,7 +505,7 @@ impl PlatformKind {
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_');
         if !valid || !normalized.as_bytes()[0].is_ascii_alphanumeric() {
-            return Err(crate::CoreError::validation(
+            return Err(CoreError::validation(
                 "custom platform slug must start with an ASCII alphanumeric character and contain only [a-z0-9_-]",
             ));
         }
@@ -960,288 +754,22 @@ impl fmt::Display for AuthMethod {
     }
 }
 
-/// Unified provider capabilities exposed per account for CLI, SDK, and GUI gating.
-#[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ForgeCapabilities {
-    /// Whether read/dismiss state is owned by the remote server or local SQLite watermarks.
-    #[serde(default)]
-    pub read_state_ownership: ReadStateOwnership,
-    /// Supports a distinct done/archive/dismiss/delete action beyond mark-as-read.
-    pub mark_as_done: bool,
-    /// Side-effect classification of `mark_as_done` (safe archive/dismiss vs destructive delete).
-    #[serde(default)]
-    pub done_semantics: DoneSemantics,
-    /// Supports an explicit remote resolve action on external issues/alerts (e.g., Sentry Resolve).
-    #[serde(default)]
-    pub remote_resolve: bool,
-    /// Supports ignoring/unsubscribing from a notification thread.
-    pub unsubscribe_thread: bool,
-    /// Supports secondary enrichment pass (GraphQL / REST details).
-    pub detailed_enrichment: bool,
-    /// Supports `participating=true` server-side filtering.
-    pub participating_filter: bool,
-    /// Supports OAuth scope inspection & validation.
-    pub oauth_scopes: bool,
-    /// Supports OAuth Device Flow sign-in.
-    pub device_flow_auth: bool,
-    /// Supports `gh` CLI authentication.
-    pub cli_auth: bool,
-    /// Supports native batch mark-as-read in a single API request.
-    pub batch_mark_as_read: bool,
-    /// GitHub-specific GraphQL schema feature gates (populated for GitHub accounts).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub github_graphql: Option<GitHubGraphQlCapabilities>,
-}
-
-impl ForgeCapabilities {
-    /// Baseline capabilities for a server-backed provider supporting only mark-as-read.
-    pub const fn for_server() -> Self {
-        Self {
-            read_state_ownership: ReadStateOwnership::Server,
-            mark_as_done: false,
-            done_semantics: DoneSemantics::None,
-            remote_resolve: false,
-            unsubscribe_thread: false,
-            detailed_enrichment: false,
-            participating_filter: false,
-            oauth_scopes: false,
-            device_flow_auth: false,
-            cli_auth: false,
-            batch_mark_as_read: false,
-            github_graphql: None,
-        }
-    }
-
-    /// Baseline capabilities for a local-watermark provider supporting local read + local dismiss.
-    pub const fn for_local_watermark() -> Self {
-        Self {
-            read_state_ownership: ReadStateOwnership::LocalWatermark,
-            mark_as_done: true,
-            done_semantics: DoneSemantics::LocalDismiss,
-            remote_resolve: false,
-            unsubscribe_thread: false,
-            detailed_enrichment: false,
-            participating_filter: false,
-            oauth_scopes: false,
-            device_flow_auth: false,
-            cli_auth: false,
-            batch_mark_as_read: false,
-            github_graphql: None,
-        }
-    }
-
-    /// Enable or configure `mark_as_done` semantics.
-    pub const fn with_done_semantics(mut self, semantics: DoneSemantics) -> Self {
-        self.mark_as_done = !matches!(semantics, DoneSemantics::None);
-        self.done_semantics = semantics;
-        self
-    }
-
-    /// Enable explicit remote issue/alert resolution (`resolve_notifications`).
-    pub const fn with_remote_resolve(mut self, enabled: bool) -> Self {
-        self.remote_resolve = enabled;
-        self
-    }
-
-    /// Enable thread unsubscription.
-    pub const fn with_unsubscribe(mut self, enabled: bool) -> Self {
-        self.unsubscribe_thread = enabled;
-        self
-    }
-
-    /// Enable secondary notification enrichment via `ForgeAdapter::enrich_notifications`.
-    pub const fn with_detailed_enrichment(mut self, enabled: bool) -> Self {
-        self.detailed_enrichment = enabled;
-        self
-    }
-
-    /// Enable server-side `participating` filtering.
-    pub const fn with_participating_filter(mut self, enabled: bool) -> Self {
-        self.participating_filter = enabled;
-        self
-    }
-
-    /// Enable native batch mark-as-read reporting.
-    pub const fn with_batch_mark_as_read(mut self, enabled: bool) -> Self {
-        self.batch_mark_as_read = enabled;
-        self
-    }
-}
-
-/// Version-gated GitHub GraphQL schema capabilities matching Gitify v8.4.0.
-#[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct GitHubGraphQlCapabilities {
-    pub stacked_pull_requests: bool,
-    pub answered_discussion: bool,
-    pub sub_issues: bool,
-    pub issue_fields: bool,
-    pub issue_statuses: bool,
-}
-
-impl GitHubGraphQlCapabilities {
-    /// Compute gated GraphQL capabilities for a GitHub platform and optional GHES version.
-    pub fn for_github(platform: &PlatformKind, version: Option<&str>) -> Self {
-        match platform {
-            PlatformKind::GitHubCloud => Self {
-                stacked_pull_requests: true,
-                answered_discussion: true,
-                sub_issues: true,
-                issue_fields: true,
-                issue_statuses: true,
-            },
-            PlatformKind::GitHubEnterpriseCloudDataResidency => Self {
-                stacked_pull_requests: false,
-                answered_discussion: true,
-                sub_issues: true,
-                issue_fields: true,
-                issue_statuses: true,
-            },
-            _ => {
-                let parsed = version.and_then(parse_semver_lenient);
-                let gte = |major: u64, minor: u64, patch: u64| {
-                    parsed
-                        .as_ref()
-                        .is_some_and(|v| *v >= Version::new(major, minor, patch))
-                };
-                Self {
-                    stacked_pull_requests: false,
-                    answered_discussion: gte(3, 12, 0),
-                    sub_issues: gte(3, 17, 0),
-                    issue_fields: gte(3, 23, 0),
-                    issue_statuses: false,
-                }
-            }
-        }
-    }
-}
-
-/// Compute unified `ForgeCapabilities` for a provider/platform/version combination.
-pub fn compute_capabilities(
-    forge: &ForgeKind,
-    platform: &PlatformKind,
-    version: Option<&str>,
-) -> ForgeCapabilities {
-    let base = ForgeCapabilities {
-        read_state_ownership: forge.read_state_ownership(),
-        mark_as_done: false,
-        done_semantics: DoneSemantics::None,
-        remote_resolve: false,
-        unsubscribe_thread: false,
-        detailed_enrichment: false,
-        participating_filter: false,
-        oauth_scopes: false,
-        device_flow_auth: false,
-        cli_auth: false,
-        batch_mark_as_read: false,
-        github_graphql: None,
-    };
-
-    match forge {
-        ForgeKind::GitHub => {
-            let mark_as_done = match platform {
-                PlatformKind::GitHubCloud | PlatformKind::GitHubEnterpriseCloudDataResidency => {
-                    true
-                }
-                _ => version
-                    .and_then(parse_semver_lenient)
-                    .is_some_and(|v| v >= Version::new(3, 13, 0)),
-            };
-            ForgeCapabilities {
-                mark_as_done,
-                done_semantics: if mark_as_done {
-                    DoneSemantics::ArchiveInbox
-                } else {
-                    DoneSemantics::None
-                },
-                unsubscribe_thread: true,
-                detailed_enrichment: true,
-                participating_filter: true,
-                oauth_scopes: true,
-                device_flow_auth: true,
-                cli_auth: true,
-                github_graphql: Some(GitHubGraphQlCapabilities::for_github(platform, version)),
-                ..base
-            }
-        }
-        ForgeKind::GitLab => ForgeCapabilities {
-            oauth_scopes: true,
-            ..base
-        },
-        ForgeKind::Gitea | ForgeKind::Discourse | ForgeKind::Custom(_) => base,
-        ForgeKind::Bitbucket | ForgeKind::GitCode => ForgeCapabilities {
-            batch_mark_as_read: true,
-            ..base
-        },
-        ForgeKind::Gitee => ForgeCapabilities {
-            participating_filter: true,
-            batch_mark_as_read: true,
-            ..base
-        },
-        ForgeKind::HuggingFace => ForgeCapabilities {
-            mark_as_done: true,
-            done_semantics: DoneSemantics::ArchiveInbox,
-            participating_filter: true,
-            batch_mark_as_read: true,
-            ..base
-        },
-        ForgeKind::Gerrit | ForgeKind::Linear => ForgeCapabilities {
-            mark_as_done: true,
-            done_semantics: DoneSemantics::ArchiveInbox,
-            ..base
-        },
-        ForgeKind::BitbucketDataCenter | ForgeKind::Ntfy | ForgeKind::Feed => ForgeCapabilities {
-            mark_as_done: true,
-            done_semantics: DoneSemantics::LocalDismiss,
-            ..base
-        },
-        ForgeKind::Sentry => ForgeCapabilities {
-            mark_as_done: true,
-            done_semantics: DoneSemantics::LocalDismiss,
-            remote_resolve: true,
-            ..base
-        },
-        ForgeKind::Gotify => ForgeCapabilities {
-            mark_as_done: true,
-            done_semantics: DoneSemantics::DeleteRemote,
-            ..base
-        },
-    }
-}
-
-/// Leniently parse versions such as `"3.13"`, `"3.13.4"`, `"v3.17.0-rc1"`, or `"latest"`.
-pub fn parse_semver_lenient(raw: &str) -> Option<Version> {
-    let trimmed = raw
-        .trim()
-        .strip_prefix(['v', 'V'])
-        .unwrap_or_else(|| raw.trim());
-    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("latest") {
-        return None;
-    }
-    if let Ok(v) = Version::parse(trimmed) {
-        return Some(v);
-    }
-    let numeric_part = trimmed.split(['-', '+']).next().unwrap_or(trimmed);
-    let segments: Vec<&str> = numeric_part.split('.').collect();
-    if segments.is_empty() || segments.len() > 3 {
-        return None;
-    }
-    let major = segments[0].parse::<u64>().ok()?;
-    let minor = match segments.get(1) {
-        Some(s) => s.parse::<u64>().ok()?,
-        None => 0,
-    };
-    let patch = match segments.get(2) {
-        Some(s) => s.parse::<u64>().ok()?,
-        None => 0,
-    };
-    Some(Version::new(major, minor, patch))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn builtin_spec_table_matches_forge_kind_all_in_order() {
+        assert_eq!(specs::BUILTIN_PROVIDER_SPECS.len(), ForgeKind::ALL.len());
+        for (spec, kind) in specs::BUILTIN_PROVIDER_SPECS
+            .iter()
+            .zip(ForgeKind::ALL.iter())
+        {
+            assert_eq!(&spec.kind, kind);
+            let resolved = specs::builtin_spec(kind).expect("built-in spec");
+            assert_eq!(resolved.id, spec.id);
+        }
+    }
 
     #[test]
     fn github_ghes_version_gates_match_upstream() {
@@ -1251,6 +779,8 @@ mod tests {
             Some("3.11.9"),
         );
         assert!(!caps_311.mark_as_done);
+        assert_eq!(caps_311.done_semantics, DoneSemantics::None);
+        assert!(!caps_311.is_safe_for_auto_done());
         let gql_311 = caps_311.github_graphql.as_ref();
         assert!(gql_311.is_some_and(|g| !g.answered_discussion && !g.sub_issues));
 
@@ -1260,6 +790,8 @@ mod tests {
             Some("3.13.0"),
         );
         assert!(caps_313.mark_as_done);
+        assert_eq!(caps_313.done_semantics, DoneSemantics::ArchiveInbox);
+        assert!(caps_313.is_safe_for_auto_done());
         let gql_313 = caps_313.github_graphql.as_ref();
         assert!(gql_313.is_some_and(|g| g.answered_discussion && !g.sub_issues));
 
@@ -1328,6 +860,14 @@ mod tests {
             assert_eq!(&desc.forge, kind);
             assert_eq!(desc.id, kind.as_str());
             assert_eq!(&ForgeKind::from_str(&desc.id).expect("parse"), kind);
+            assert_eq!(
+                desc.is_destructive_done(),
+                desc.done_semantics.is_destructive()
+            );
+            assert_eq!(
+                desc.is_safe_for_auto_done(),
+                desc.done_semantics.is_safe_for_auto_done()
+            );
         }
         assert_eq!(
             ForgeKind::from_str("bbdc").expect("alias"),
@@ -1362,7 +902,8 @@ mod tests {
         assert!(sentry_caps.mark_as_done);
         assert_eq!(sentry_caps.done_semantics, DoneSemantics::LocalDismiss);
         assert!(sentry_caps.remote_resolve);
-        assert!(!sentry_caps.done_semantics.is_destructive());
+        assert!(!sentry_caps.is_destructive_done());
+        assert!(sentry_caps.is_safe_for_auto_done());
 
         let gotify_caps = compute_capabilities(&ForgeKind::Gotify, &PlatformKind::Gotify, None);
         assert_eq!(
@@ -1371,8 +912,12 @@ mod tests {
         );
         assert!(gotify_caps.mark_as_done);
         assert_eq!(gotify_caps.done_semantics, DoneSemantics::DeleteRemote);
-        assert!(gotify_caps.done_semantics.is_destructive());
-        assert!(!gotify_caps.done_semantics.is_safe_for_auto_done());
+        assert!(gotify_caps.is_destructive_done());
+        assert!(!gotify_caps.is_safe_for_auto_done());
+
+        let gotify_desc = ForgeKind::Gotify.descriptor();
+        assert!(gotify_desc.is_destructive_done());
+        assert!(!gotify_desc.is_safe_for_auto_done());
 
         let bbdc_caps = compute_capabilities(
             &ForgeKind::BitbucketDataCenter,
@@ -1390,5 +935,47 @@ mod tests {
         assert_eq!(linear_caps.read_state_ownership, ReadStateOwnership::Server);
         assert!(linear_caps.mark_as_done);
         assert_eq!(linear_caps.done_semantics, DoneSemantics::ArchiveInbox);
+        assert!(linear_caps.is_safe_for_auto_done());
+        assert!(!linear_caps.is_destructive_done());
+
+        // `with_done_semantics` keeps `mark_as_done` strictly aligned
+        let toggled = linear_caps.with_done_semantics(DoneSemantics::None);
+        assert!(!toggled.mark_as_done);
+        assert_eq!(toggled.done_semantics, DoneSemantics::None);
+    }
+
+    #[cfg(feature = "schema")]
+    #[test]
+    fn forge_kind_json_schema_constrains_builtins_and_custom_slugs() {
+        let schema_val = serde_json::to_value(schemars::schema_for!(ForgeKind)).expect("schema");
+        let validator = jsonschema::validator_for(&schema_val).expect("valid json schema");
+
+        for kind in ForgeKind::ALL {
+            assert!(
+                validator.is_valid(&serde_json::json!(kind.as_str())),
+                "built-in '{}' must validate",
+                kind.as_str()
+            );
+        }
+        for valid_custom in ["jira", "jira_cloud", "my-source-1", "a", &"a".repeat(64)] {
+            assert!(
+                validator.is_valid(&serde_json::json!(valid_custom)),
+                "custom slug '{valid_custom}' must validate"
+            );
+        }
+        for invalid in [
+            "",
+            "UPPER",
+            "bad slug",
+            "-leading-dash",
+            "_leading_underscore",
+            "bad!char",
+            &"a".repeat(65),
+        ] {
+            assert!(
+                !validator.is_valid(&serde_json::json!(invalid)),
+                "invalid slug '{invalid}' must be rejected by schema"
+            );
+        }
     }
 }

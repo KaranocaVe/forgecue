@@ -12,49 +12,87 @@ use url::Url;
 use crate::forge::{AuthMethod, ForgeCapabilities, ForgeKind, PlatformKind, compute_capabilities};
 use crate::notification::Urgency;
 
+/// Returns `true` when `raw` begins with an ASCII case-insensitive `http://` or `https://` scheme.
+pub fn has_http_scheme_ignore_ascii_case(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    (bytes.len() >= 7 && bytes[..7].eq_ignore_ascii_case(b"http://"))
+        || (bytes.len() >= 8 && bytes[..8].eq_ignore_ascii_case(b"https://"))
+}
+
+/// Returns `true` when an HTTP(S) URL contains a `?query` string or embedded `user[:pass]@`
+/// credentials that should be stored in the credential vault instead of plain-text config/SQLite.
+pub fn has_url_query_secret(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if !has_http_scheme_ignore_ascii_case(trimmed) {
+        return false;
+    }
+    if let Ok(parsed) = Url::parse(trimmed) {
+        return parsed.query().is_some()
+            || !parsed.username().is_empty()
+            || parsed.password().is_some();
+    }
+    if trimmed.contains('?') {
+        return true;
+    }
+    if let Some(scheme_end) = trimmed.find("://") {
+        let rest = &trimmed[scheme_end + 3..];
+        let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        return rest[..authority_end].contains('@');
+    }
+    false
+}
+
+/// Strip embedded userinfo credentials, `?query` parameters, and `#fragment` from an HTTP(S) URL
+/// so `Account.hostname` stores ONLY the secret-free base URL.
+pub fn strip_url_secret_for_storage(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if !has_http_scheme_ignore_ascii_case(trimmed) {
+        return trimmed.to_string();
+    }
+    if let Ok(mut parsed) = Url::parse(trimmed) {
+        let _ = parsed.set_username("");
+        let _ = parsed.set_password(None);
+        parsed.set_query(None);
+        parsed.set_fragment(None);
+        let mut out = parsed.to_string();
+        // Avoid adding a trailing slash when the original URL had none and path was empty.
+        if !trimmed.ends_with('/') && out.ends_with('/') && parsed.path() == "/" {
+            let without_scheme = trimmed.split_once("://").map_or("", |(_, rest)| rest);
+            let host_part = without_scheme
+                .split(['/', '?', '#'])
+                .next()
+                .unwrap_or(without_scheme);
+            if !without_scheme[host_part.len()..].starts_with('/') {
+                out.pop();
+            }
+        }
+        return out;
+    }
+    let base_end = trimmed.find(['?', '#']).unwrap_or(trimmed.len());
+    let mut prefix = trimmed[..base_end].to_string();
+    if let Some(scheme_end) = prefix.find("://") {
+        let auth_start = scheme_end + 3;
+        let rest = &prefix[auth_start..];
+        let authority_end = rest.find('/').unwrap_or(rest.len());
+        if let Some(at_rel) = rest[..authority_end].rfind('@') {
+            prefix.replace_range(auth_start..=auth_start + at_rel, "");
+        }
+    }
+    prefix
+}
+
 /// Strip embedded credentials, query strings, and fragments from HTTP(S) URLs so private
 /// feed/topic tokens or basic-auth passwords are never displayed in logs, debug dumps, or CLI summaries.
 pub fn redact_hostname_for_display(raw: &str) -> String {
     let trimmed = raw.trim();
-    if is_http_or_https(trimmed) {
-        if let Ok(mut parsed) = Url::parse(trimmed) {
-            let had_query = parsed.query().is_some();
-            let _ = parsed.set_username("");
-            let _ = parsed.set_password(None);
-            parsed.set_query(None);
-            parsed.set_fragment(None);
-            let mut out = parsed.to_string();
-            // Avoid adding a trailing slash when the original URL had none and path was empty.
-            if !trimmed.ends_with('/') && out.ends_with('/') && parsed.path() == "/" {
-                let without_scheme = trimmed.split_once("://").map_or("", |(_, rest)| rest);
-                let host_part = without_scheme
-                    .split(['/', '?', '#'])
-                    .next()
-                    .unwrap_or(without_scheme);
-                if !without_scheme[host_part.len()..].starts_with('/') {
-                    out.pop();
-                }
-            }
-            if had_query {
-                return format!("{out}?[REDACTED]");
-            }
-            return out;
-        }
-        let base_end = trimmed.find(['?', '#']).unwrap_or(trimmed.len());
-        let had_query = trimmed.contains('?');
-        let mut prefix = trimmed[..base_end].to_string();
-        if let Some(scheme_end) = prefix.find("://") {
-            let auth_start = scheme_end + 3;
-            let rest = &prefix[auth_start..];
-            let authority_end = rest.find('/').unwrap_or(rest.len());
-            if let Some(at_rel) = rest[..authority_end].rfind('@') {
-                prefix.replace_range(auth_start..=auth_start + at_rel, "");
-            }
-        }
+    if has_http_scheme_ignore_ascii_case(trimmed) {
+        let had_query =
+            Url::parse(trimmed).map_or_else(|_| trimmed.contains('?'), |u| u.query().is_some());
+        let clean = strip_url_secret_for_storage(trimmed);
         if had_query {
-            return format!("{prefix}?[REDACTED]");
+            return format!("{clean}?[REDACTED]");
         }
-        return prefix;
+        return clean;
     }
     trimmed.to_string()
 }
@@ -63,12 +101,6 @@ pub fn redact_hostname_for_display(raw: &str) -> String {
 /// (strips embedded credentials and replaces `?query`/`#fragment` with an FNV-1a hash).
 pub fn redacted_url_identity(raw: &str) -> String {
     sanitize_id_url_component(raw, false)
-}
-
-fn is_http_or_https(s: &str) -> bool {
-    let bytes = s.as_bytes();
-    (bytes.len() >= 7 && bytes[..7].eq_ignore_ascii_case(b"http://"))
-        || (bytes.len() >= 8 && bytes[..8].eq_ignore_ascii_case(b"https://"))
 }
 
 fn fnv1a_64_hex(input: &str) -> String {
@@ -82,7 +114,7 @@ fn fnv1a_64_hex(input: &str) -> String {
 
 fn sanitize_id_url_component(raw: &str, lowercase_base: bool) -> String {
     let trimmed = raw.trim().trim_end_matches('/');
-    if is_http_or_https(trimmed) {
+    if has_http_scheme_ignore_ascii_case(trimmed) {
         let base_end = trimmed.find(['?', '#']).unwrap_or(trimmed.len());
         let suffix = &trimmed[base_end..];
         let mut base_raw = trimmed[..base_end].trim_end_matches('/').to_string();
@@ -367,6 +399,13 @@ impl Account {
         redact_hostname_for_display(&self.hostname)
     }
 
+    /// Return a display-safe clone with `hostname` redacted via [`Self::display_hostname`].
+    pub fn redacted_for_display(&self) -> Self {
+        let mut cloned = self.clone();
+        cloned.hostname = self.display_hostname();
+        cloned
+    }
+
     /// Human-friendly account handle omitting the `@` prefix for non-user sources
     /// such as Atom/RSS feeds and unauthenticated public ntfy topics.
     pub fn display_handle(&self) -> String {
@@ -392,11 +431,20 @@ impl Account {
         }
     }
 
+    /// Keyring key for storing a secret-bearing resource URL (e.g. a private feed URL with `?token=`).
+    pub fn url_credential_key(&self) -> String {
+        format!("account-url:{}", self.id.as_str())
+    }
+
     /// Normalized origin URL (`https://<hostname>` unless `hostname` already specifies `http(s)://`).
     pub fn origin_url(&self) -> String {
         let trimmed = self.hostname.trim().trim_end_matches('/');
-        if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-            trimmed.to_string()
+        if has_http_scheme_ignore_ascii_case(trimmed) {
+            if let Some((scheme, rest)) = trimmed.split_once("://") {
+                format!("{}://{rest}", scheme.to_ascii_lowercase())
+            } else {
+                trimmed.to_string()
+            }
         } else {
             format!("https://{trimmed}")
         }
@@ -552,5 +600,72 @@ mod tests {
             AuthMethod::None,
         );
         assert_ne!(id, id_other);
+    }
+
+    #[test]
+    fn url_secret_helpers_and_account_redaction_cover_case_insensitive_schemes() {
+        assert!(has_http_scheme_ignore_ascii_case("HTTP://example.com"));
+        assert!(has_http_scheme_ignore_ascii_case("Https://example.com"));
+        assert!(!has_http_scheme_ignore_ascii_case("ftp://example.com"));
+
+        assert!(has_url_query_secret(
+            "HTTPS://feeds.example.com/private.atom?token=abc"
+        ));
+        assert!(has_url_query_secret(
+            "https://user:pass@feeds.example.com/private.atom"
+        ));
+        assert!(!has_url_query_secret(
+            "https://feeds.example.com/public.atom#latest"
+        ));
+        assert!(!has_url_query_secret("github.com"));
+
+        assert_eq!(
+            strip_url_secret_for_storage(
+                "HTTPS://user:pass@feeds.example.com/private.atom?token=abc#frag"
+            ),
+            "https://feeds.example.com/private.atom"
+        );
+        assert_eq!(
+            strip_url_secret_for_storage("https://example.com?token=abc"),
+            "https://example.com"
+        );
+        assert_eq!(strip_url_secret_for_storage("github.com"), "github.com");
+
+        let acct = Account {
+            id: AccountId::from_raw("feed:https://feeds.example.com/private.atom#q=1:u:public"),
+            forge: ForgeKind::Feed,
+            method: AuthMethod::None,
+            platform: PlatformKind::Feed,
+            hostname: "HTTPS://feeds.example.com/private.atom?token=secret".to_string(),
+            version: None,
+            client_id: None,
+            username: None,
+            cli_identity: None,
+            user: AuthenticatedUser {
+                id: "u".to_string(),
+                login: "Private Feed".to_string(),
+                name: None,
+                avatar_url: None,
+            },
+            scopes: Vec::new(),
+            credential_generation: 1,
+            position: 0,
+            created_at: Utc::now(),
+            last_refreshed_at: None,
+            delivery_policy: None,
+        };
+        assert_eq!(
+            acct.url_credential_key(),
+            "account-url:feed:https://feeds.example.com/private.atom#q=1:u:public"
+        );
+        assert_eq!(
+            acct.origin_url(),
+            "https://feeds.example.com/private.atom?token=secret"
+        );
+        let redacted = acct.redacted_for_display();
+        assert_eq!(
+            redacted.hostname,
+            "https://feeds.example.com/private.atom?[REDACTED]"
+        );
     }
 }
