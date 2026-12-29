@@ -1163,6 +1163,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing-subscriber",
+ "wiremock",
 ]
 
 [[package]]
