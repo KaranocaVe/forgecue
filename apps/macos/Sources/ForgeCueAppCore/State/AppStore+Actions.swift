@@ -2,7 +2,7 @@ import AppKit
 import ForgeCueFFI
 import Foundation
 
-// MARK: - Notification Sync, Triage & URL Actions
+// MARK: - Notification Sync, Triage, Multi-Selection & URL Actions
 
 public extension AppStore {
     func refreshNow(force: Bool = true) async {
@@ -13,55 +13,92 @@ public extension AppStore {
             self.facetCounts = FacetCountsModel(ffi: engine.facetCounts())
             self.rebuildSnapshotIndexes()
             self.requeryAllSurfaces()
+            self.notificationsDelivery.syncBadgeCount(Int(snapshot.badgeCount))
+            self.postAccessibilityAnnouncement(L10n.t("status.up_to_date", language: effectiveLanguage))
         } catch {
-            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
+            let msg = L10n.presentError(error, language: effectiveLanguage)
+            self.lastErrorMessage = msg
+            self.postAccessibilityAnnouncement(msg)
         }
     }
 
     func markAsRead(accountId: String, ids: [String]) async {
+        let keys = Set(ids.map { "\(accountId):\($0)" })
+        guard inFlightNotificationKeys.isDisjoint(with: keys) else { return }
+        inFlightNotificationKeys.formUnion(keys)
+        defer { inFlightNotificationKeys.subtract(keys) }
+
         do {
             let report = try await engine.markAsRead(accountId: accountId, notificationIds: ids, cancel: nil)
             if let err = report.firstError {
-                self.lastErrorMessage = L10n.errorDescription(err.kind, language: effectiveLanguage)
+                let msg = L10n.errorDescription(err.kind, language: effectiveLanguage)
+                self.lastErrorMessage = msg
+                self.postAccessibilityAnnouncement(msg)
             } else {
                 self.lastErrorMessage = nil
+                self.postAccessibilityAnnouncement(L10n.t("status.marked_read", language: effectiveLanguage))
             }
             refreshSnapshotFromCore()
         } catch {
-            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
+            let msg = L10n.presentError(error, language: effectiveLanguage)
+            self.lastErrorMessage = msg
+            self.postAccessibilityAnnouncement(msg)
         }
     }
 
     func markAsDone(accountId: String, ids: [String]) async {
+        let keys = Set(ids.map { "\(accountId):\($0)" })
+        guard inFlightNotificationKeys.isDisjoint(with: keys) else { return }
+        inFlightNotificationKeys.formUnion(keys)
+        defer { inFlightNotificationKeys.subtract(keys) }
+
         do {
             let report = try await engine.markAsDone(accountId: accountId, notificationIds: ids, cancel: nil)
             if let err = report.firstError {
-                self.lastErrorMessage = L10n.errorDescription(err.kind, language: effectiveLanguage)
+                let msg = L10n.errorDescription(err.kind, language: effectiveLanguage)
+                self.lastErrorMessage = msg
+                self.postAccessibilityAnnouncement(msg)
             } else {
                 self.lastErrorMessage = nil
             }
             refreshSnapshotFromCore()
         } catch {
-            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
+            let msg = L10n.presentError(error, language: effectiveLanguage)
+            self.lastErrorMessage = msg
+            self.postAccessibilityAnnouncement(msg)
         }
     }
 
     /// Explicitly resolve remote issues/alerts on providers that support remote resolve (e.g., Sentry).
     func resolveNotifications(accountId: String, ids: [String]) async {
+        let keys = Set(ids.map { "\(accountId):\($0)" })
+        guard inFlightNotificationKeys.isDisjoint(with: keys) else { return }
+        inFlightNotificationKeys.formUnion(keys)
+        defer { inFlightNotificationKeys.subtract(keys) }
+
         do {
             let report = try await engine.resolveNotifications(accountId: accountId, notificationIds: ids, cancel: nil)
             if let err = report.firstError {
-                self.lastErrorMessage = L10n.errorDescription(err.kind, language: effectiveLanguage)
+                let msg = L10n.errorDescription(err.kind, language: effectiveLanguage)
+                self.lastErrorMessage = msg
+                self.postAccessibilityAnnouncement(msg)
             } else {
                 self.lastErrorMessage = nil
             }
             refreshSnapshotFromCore()
         } catch {
-            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
+            let msg = L10n.presentError(error, language: effectiveLanguage)
+            self.lastErrorMessage = msg
+            self.postAccessibilityAnnouncement(msg)
         }
     }
 
     func markRepository(accountId: String, repoFullName: String, asDone: Bool) async {
+        let repoKey = "\(accountId):\(repoFullName)"
+        guard !inFlightRepoKeys.contains(repoKey) else { return }
+        inFlightRepoKeys.insert(repoKey)
+        defer { inFlightRepoKeys.remove(repoKey) }
+
         do {
             let report = try await engine.markRepository(
                 accountId: accountId,
@@ -70,41 +107,108 @@ public extension AppStore {
                 cancel: nil
             )
             if let err = report.firstError {
-                self.lastErrorMessage = L10n.errorDescription(err.kind, language: effectiveLanguage)
+                let msg = L10n.errorDescription(err.kind, language: effectiveLanguage)
+                self.lastErrorMessage = msg
+                self.postAccessibilityAnnouncement(msg)
             } else {
                 self.lastErrorMessage = nil
+                showTransientStatus(
+                    L10n.t(asDone ? "status.repo_marked_done" : "status.repo_marked_read", language: effectiveLanguage)
+                )
             }
             refreshSnapshotFromCore()
         } catch {
-            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
+            let msg = L10n.presentError(error, language: effectiveLanguage)
+            self.lastErrorMessage = msg
+            self.postAccessibilityAnnouncement(msg)
         }
     }
 
+    /// Schedules an optimistic, undoable repository-level Done operation (`undo-and-redo.md`).
+    func requestMarkRepository(
+        accountId: String,
+        repoFullName: String,
+        asDone: Bool,
+        undoManager: UndoManager? = nil
+    ) {
+        if !asDone {
+            Task { await markRepository(accountId: accountId, repoFullName: repoFullName, asDone: false) }
+            return
+        }
+        let matchingKeys = Set(
+            (visibleNotifications + popoverItems)
+                .filter { $0.accountId == accountId && $0.repoFullName == repoFullName }
+                .map(\.compositeKey)
+        )
+        let actionName = L10n.t("action.mark_group_done", language: effectiveLanguage)
+        let toastMsg = L10n.f(
+            "status.repo_marked_done_name",
+            language: effectiveLanguage,
+            PresentationMapping.displayContainerName(repoFullName)
+        )
+        enqueueUndoableMutation(
+            actionName: actionName,
+            toastMessage: toastMsg,
+            hiddenKeys: matchingKeys,
+            undoManager: undoManager
+        ) { [weak self] in
+            await self?.markRepository(accountId: accountId, repoFullName: repoFullName, asDone: true)
+        }
+    }
+
+    /// Requests explicit confirmation before marking all unread notifications across all accounts as read.
+    func requestMarkAllRead(host: PresentationHost) {
+        let unread = Int(snapshot.unreadCount)
+        guard unread > 0, !isMarkingAllRead else { return }
+        pendingConfirmation = .markAllRead(unreadCount: unread, host: host)
+    }
+
     func markAllRead() async {
+        guard !isMarkingAllRead else { return }
+        isMarkingAllRead = true
+        defer { isMarkingAllRead = false }
+
         do {
             let report = try await engine.markAll(asDone: false, cancel: nil)
             if let err = report.firstError {
-                self.lastErrorMessage = L10n.errorDescription(err.kind, language: effectiveLanguage)
+                let msg = L10n.errorDescription(err.kind, language: effectiveLanguage)
+                self.lastErrorMessage = msg
+                self.postAccessibilityAnnouncement(msg)
             } else {
                 self.lastErrorMessage = nil
+                showTransientStatus(L10n.t("status.all_marked_read", language: effectiveLanguage))
             }
             refreshSnapshotFromCore()
         } catch {
-            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
+            let msg = L10n.presentError(error, language: effectiveLanguage)
+            self.lastErrorMessage = msg
+            self.postAccessibilityAnnouncement(msg)
         }
     }
 
     func unsubscribe(accountId: String, notificationId: String) async {
+        let key = "\(accountId):\(notificationId)"
+        guard !inFlightNotificationKeys.contains(key) else { return }
+        inFlightNotificationKeys.insert(key)
+        defer { inFlightNotificationKeys.remove(key) }
+
         do {
             try await engine.unsubscribe(accountId: accountId, notificationId: notificationId, cancel: nil)
             self.lastErrorMessage = nil
             refreshSnapshotFromCore()
         } catch {
-            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
+            let msg = L10n.presentError(error, language: effectiveLanguage)
+            self.lastErrorMessage = msg
+            self.postAccessibilityAnnouncement(msg)
         }
     }
 
     func openNotification(accountId: String, notificationId: String) async {
+        let key = "\(accountId):\(notificationId)"
+        guard !inFlightNotificationKeys.contains(key) else { return }
+        inFlightNotificationKeys.insert(key)
+        defer { inFlightNotificationKeys.remove(key) }
+
         do {
             // Core resolves the referrer-tagged URL, opens it via SystemUrlOpener honoring
             // `openLinks` (foreground/background), and marks it read/done per settings.
@@ -116,7 +220,9 @@ public extension AppStore {
             self.lastErrorMessage = nil
             refreshSnapshotFromCore()
         } catch {
-            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
+            let msg = L10n.presentError(error, language: effectiveLanguage)
+            self.lastErrorMessage = msg
+            self.postAccessibilityAnnouncement(msg)
         }
     }
 
@@ -133,35 +239,204 @@ public extension AppStore {
             self.lastErrorMessage = nil
             showTransientStatus(L10n.t("status.link_copied", language: effectiveLanguage))
         } catch {
-            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
+            let msg = L10n.presentError(error, language: effectiveLanguage)
+            self.lastErrorMessage = msg
+            self.postAccessibilityAnnouncement(msg)
         }
     }
 
-    func openExternalUrl(_ raw: String) {
+    /// Opens an external HTTP(S) URL. Pass `forceForeground: true` for interactive authentication
+    /// flows (e.g., OAuth Device Flow) that must always surface the browser even under Background mode.
+    func openExternalUrl(_ raw: String, forceForeground: Bool = false) {
         guard let url = URL(string: raw),
               let scheme = url.scheme?.lowercased(),
               scheme == "https" || scheme == "http"
         else { return }
         let openConfig = NSWorkspace.OpenConfiguration()
-        openConfig.activates = (config.platform.openLinks.uppercased() != "BACKGROUND")
+        openConfig.activates = forceForeground || (config.platform.openLinks.uppercased() != "BACKGROUND")
         NSWorkspace.shared.open(url, configuration: openConfig)
+    }
+
+    // MARK: - Multi-Selection Batch Action Helpers
+
+    func notifications(forKeys keys: Set<String>) -> [FfiNotification] {
+        guard !keys.isEmpty else { return [] }
+        let mainMatches = visibleNotifications.filter { keys.contains($0.compositeKey) }
+        if !mainMatches.isEmpty {
+            return mainMatches
+        }
+        return popoverItems.filter { keys.contains($0.compositeKey) }
+    }
+
+    func openNotifications(_ items: [FfiNotification]) {
+        guard !items.isEmpty else { return }
+        // Guard against opening an unbounded storm of tabs on accidental Select-All + Return.
+        let targets = Array(items.prefix(10))
+        Task {
+            for item in targets {
+                await openNotification(accountId: item.accountId, notificationId: item.id)
+            }
+        }
+    }
+
+    func copyShareableLinks(_ items: [FfiNotification]) {
+        guard !items.isEmpty else { return }
+        if items.count == 1, let single = items.first {
+            Task { await copyShareableLink(accountId: single.accountId, notificationId: single.id) }
+            return
+        }
+        Task {
+            var resolved: [String] = []
+            resolved.reserveCapacity(items.count)
+            for item in items {
+                if let url = try? await engine.resolveNotificationUrl(
+                    accountId: item.accountId,
+                    notificationId: item.id,
+                    shareable: true,
+                    cancel: nil
+                ) {
+                    resolved.append(url)
+                } else if !item.htmlUrl.isEmpty {
+                    resolved.append(item.htmlUrl)
+                }
+            }
+            guard !resolved.isEmpty else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(resolved.joined(separator: "\n"), forType: .string)
+            self.lastErrorMessage = nil
+            showTransientStatus(L10n.plural("status.links_copied", count: resolved.count, language: effectiveLanguage))
+        }
+    }
+
+    func markNotificationsAsRead(_ items: [FfiNotification]) {
+        let unread = items.filter(\.unread)
+        guard !unread.isEmpty else { return }
+        let grouped = Dictionary(grouping: unread, by: \.accountId)
+        Task {
+            for (aid, group) in grouped {
+                await markAsRead(accountId: aid, ids: group.map(\.id))
+            }
+        }
+    }
+
+    func requestMarkNotificationsAsDone(
+        _ items: [FfiNotification],
+        host: PresentationHost,
+        undoManager: UndoManager? = nil
+    ) {
+        let eligible = items.filter { PresentationMapping.canMarkAsDone($0, account: account(for: $0.accountId)) }
+        guard !eligible.isEmpty else { return }
+
+        let destructive = eligible.filter { PresentationMapping.isDestructiveDone(account(for: $0.accountId)) }
+        let safe = eligible.filter { !PresentationMapping.isDestructiveDone(account(for: $0.accountId)) }
+
+        if let firstDestructive = destructive.first {
+            let sameAccount = destructive.filter { $0.accountId == firstDestructive.accountId }
+            let title = sameAccount.count == 1
+                ? firstDestructive.title
+                : L10n.plural("alert.delete_remote.batch_title", count: sameAccount.count, language: effectiveLanguage)
+            pendingRemoteDelete = PendingRemoteDelete(
+                accountId: firstDestructive.accountId,
+                notificationIds: sameAccount.map(\.id),
+                displayTitle: title,
+                host: host
+            )
+        }
+
+        if !safe.isEmpty {
+            let grouped = Dictionary(grouping: safe, by: \.accountId)
+            let hiddenKeys = Set(safe.map(\.compositeKey))
+            let firstAccount = account(for: safe[0].accountId)
+            let actionName = L10n.doneActionLabel(
+                doneSemantics: firstAccount?.capabilities.doneSemantics,
+                language: effectiveLanguage
+            )
+            let toastMsg = safe.count == 1
+                ? L10n.t(
+                    firstAccount?.capabilities.doneSemantics == "local_dismiss"
+                        ? "status.dismissed"
+                        : "status.marked_done",
+                    language: effectiveLanguage
+                )
+                : L10n.plural("status.marked_done_batch", count: safe.count, language: effectiveLanguage)
+
+            enqueueUndoableMutation(
+                actionName: actionName,
+                toastMessage: toastMsg,
+                hiddenKeys: hiddenKeys,
+                undoManager: undoManager
+            ) { [weak self] in
+                guard let self else { return }
+                for (aid, group) in grouped {
+                    await self.markAsDone(accountId: aid, ids: group.map(\.id))
+                }
+            }
+        }
+    }
+
+    func requestUnsubscribeNotifications(
+        _ items: [FfiNotification],
+        undoManager: UndoManager? = nil
+    ) {
+        let eligible = items.filter { account(for: $0.accountId)?.capabilities.unsubscribeThread == true }
+        guard !eligible.isEmpty else { return }
+        let hiddenKeys = config.settings.markAsDoneOnUnsubscribe ? Set(eligible.map(\.compositeKey)) : []
+        let actionName = L10n.t("action.unsubscribe", language: effectiveLanguage)
+        let toastMsg = eligible.count == 1
+            ? L10n.t("status.unsubscribed", language: effectiveLanguage)
+            : L10n.plural("status.unsubscribed_batch", count: eligible.count, language: effectiveLanguage)
+
+        enqueueUndoableMutation(
+            actionName: actionName,
+            toastMessage: toastMsg,
+            hiddenKeys: hiddenKeys,
+            undoManager: undoManager
+        ) { [weak self] in
+            guard let self else { return }
+            for item in eligible {
+                await self.unsubscribe(accountId: item.accountId, notificationId: item.id)
+            }
+        }
+    }
+
+    func requestResolveNotifications(
+        _ items: [FfiNotification],
+        undoManager: UndoManager? = nil
+    ) {
+        let eligible = items.filter { account(for: $0.accountId)?.capabilities.remoteResolve == true }
+        guard !eligible.isEmpty else { return }
+        let grouped = Dictionary(grouping: eligible, by: \.accountId)
+        let hiddenKeys = Set(eligible.map(\.compositeKey))
+        let actionName = L10n.t("action.resolve_remote", language: effectiveLanguage)
+        let toastMsg = eligible.count == 1
+            ? L10n.t("status.resolved_remote", language: effectiveLanguage)
+            : L10n.plural("status.resolved_remote_batch", count: eligible.count, language: effectiveLanguage)
+
+        enqueueUndoableMutation(
+            actionName: actionName,
+            toastMessage: toastMsg,
+            hiddenKeys: hiddenKeys,
+            undoManager: undoManager
+        ) { [weak self] in
+            guard let self else { return }
+            for (aid, group) in grouped {
+                await self.resolveNotifications(accountId: aid, ids: group.map(\.id))
+            }
+        }
     }
 
     // Selected-notification command helpers (MainInboxView toolbar & active-surface SwiftUI Commands)
 
     func openSelectedNotification() {
-        guard let item = selectedNotification else { return }
-        Task { await openNotification(accountId: item.accountId, notificationId: item.id) }
+        openNotifications(selectedNotifications)
     }
 
     func copySelectedNotificationLink() {
-        guard let item = selectedNotification else { return }
-        Task { await copyShareableLink(accountId: item.accountId, notificationId: item.id) }
+        copyShareableLinks(selectedNotifications)
     }
 
     func markSelectedAsRead() {
-        guard let item = selectedNotification, item.unread else { return }
-        Task { await markAsRead(accountId: item.accountId, ids: [item.id]) }
+        markNotificationsAsRead(selectedNotifications)
     }
 
     func openActiveNotification() {
@@ -180,17 +455,41 @@ public extension AppStore {
     }
 
     /// Safety-aware Done/Dismiss/Delete entry point: requires explicit user confirmation when the
-    /// account's `doneSemantics == "delete_remote"` (e.g., Gotify `DELETE /message/{id}`).
-    func requestMarkAsDone(accountId: String, ids: [String], title: String) {
+    /// account's `doneSemantics == "delete_remote"` (e.g., Gotify `DELETE /message/{id}`), and
+    /// uses an optimistic 4.5s Undo window (`⌘Z` + Toast Undo) for all other Done actions.
+    func requestMarkAsDone(
+        accountId: String,
+        ids: [String],
+        title: String,
+        host: PresentationHost = .mainWindow,
+        undoManager: UndoManager? = nil
+    ) {
         if PresentationMapping.isDestructiveDone(account(for: accountId)) {
             pendingRemoteDelete = PendingRemoteDelete(
                 accountId: accountId,
                 notificationIds: ids,
-                displayTitle: title
+                displayTitle: title,
+                host: host
             )
             return
         }
-        Task { await markAsDone(accountId: accountId, ids: ids) }
+        let hiddenKeys = Set(ids.map { "\(accountId):\($0)" })
+        let acct = account(for: accountId)
+        let actionName = L10n.doneActionLabel(doneSemantics: acct?.capabilities.doneSemantics, language: effectiveLanguage)
+        let toastMsg = ids.count == 1
+            ? L10n.t(
+                acct?.capabilities.doneSemantics == "local_dismiss" ? "status.dismissed" : "status.marked_done",
+                language: effectiveLanguage
+            )
+            : L10n.plural("status.marked_done_batch", count: ids.count, language: effectiveLanguage)
+        enqueueUndoableMutation(
+            actionName: actionName,
+            toastMessage: toastMsg,
+            hiddenKeys: hiddenKeys,
+            undoManager: undoManager
+        ) { [weak self] in
+            await self?.markAsDone(accountId: accountId, ids: ids)
+        }
     }
 
     func confirmPendingRemoteDelete() async {
@@ -199,45 +498,53 @@ public extension AppStore {
         await markAsDone(accountId: pending.accountId, ids: pending.notificationIds)
     }
 
-    func markSelectedAsDone() {
-        guard let item = selectedNotification,
-              PresentationMapping.canMarkAsDone(item, account: account(for: item.accountId))
-        else { return }
-        requestMarkAsDone(accountId: item.accountId, ids: [item.id], title: item.title)
+    func confirmPendingAction(undoManager: UndoManager? = nil) async {
+        guard let pending = pendingConfirmation else { return }
+        pendingConfirmation = nil
+        switch pending {
+        case .markAllRead:
+            await markAllRead()
+        case .resetSettings:
+            resetSettings(undoManager: undoManager)
+        case .resetConfigFile:
+            resetConfigFile(undoManager: undoManager)
+        case .clearPortableFilters:
+            clearAllFilters(undoManager: undoManager)
+        }
     }
 
-    func unsubscribeSelected() {
-        guard let item = selectedNotification,
-              account(for: item.accountId)?.capabilities.unsubscribeThread == true
-        else { return }
-        Task { await unsubscribe(accountId: item.accountId, notificationId: item.id) }
+    func markSelectedAsDone(undoManager: UndoManager? = nil) {
+        requestMarkNotificationsAsDone(selectedNotifications, host: .mainWindow, undoManager: undoManager)
     }
 
-    func resolveSelectedNotification() {
-        guard let item = selectedNotification,
-              account(for: item.accountId)?.capabilities.remoteResolve == true
-        else { return }
-        Task { await resolveNotifications(accountId: item.accountId, ids: [item.id]) }
+    func unsubscribeSelected(undoManager: UndoManager? = nil) {
+        requestUnsubscribeNotifications(selectedNotifications, undoManager: undoManager)
     }
 
-    func markActiveAsDone() {
+    func resolveSelectedNotification(undoManager: UndoManager? = nil) {
+        requestResolveNotifications(selectedNotifications, undoManager: undoManager)
+    }
+
+    func markActiveAsDone(undoManager: UndoManager? = nil) {
         guard let item = activeActionNotification,
               PresentationMapping.canMarkAsDone(item, account: account(for: item.accountId))
         else { return }
-        requestMarkAsDone(accountId: item.accountId, ids: [item.id], title: item.title)
+        requestMarkAsDone(
+            accountId: item.accountId,
+            ids: [item.id],
+            title: item.title,
+            host: isMenuBarPopoverActive ? .menuBarPopover : .mainWindow,
+            undoManager: undoManager
+        )
     }
 
-    func unsubscribeActive() {
-        guard let item = activeActionNotification,
-              account(for: item.accountId)?.capabilities.unsubscribeThread == true
-        else { return }
-        Task { await unsubscribe(accountId: item.accountId, notificationId: item.id) }
+    func unsubscribeActive(undoManager: UndoManager? = nil) {
+        guard let item = activeActionNotification else { return }
+        requestUnsubscribeNotifications([item], undoManager: undoManager)
     }
 
-    func resolveActiveNotification() {
-        guard let item = activeActionNotification,
-              account(for: item.accountId)?.capabilities.remoteResolve == true
-        else { return }
-        Task { await resolveNotifications(accountId: item.accountId, ids: [item.id]) }
+    func resolveActiveNotification(undoManager: UndoManager? = nil) {
+        guard let item = activeActionNotification else { return }
+        requestResolveNotifications([item], undoManager: undoManager)
     }
 }

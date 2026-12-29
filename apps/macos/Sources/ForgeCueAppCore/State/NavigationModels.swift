@@ -1,5 +1,7 @@
+import CoreTransferable
 import ForgeCueFFI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Sidebar destinations in the full native macOS Inbox window (`NavigationSplitView`).
 public enum SidebarDestination: Hashable, Sendable {
@@ -12,6 +14,50 @@ public enum SidebarDestination: Hashable, Sendable {
     case feeds
     case account(String)
     case container(accountId: String, fullName: String)
+
+    /// Stable persistence representation for launch state restoration (`launching.md`).
+    public var persistenceKey: String {
+        switch self {
+        case .inbox: return "inbox"
+        case .unread: return "unread"
+        case .reviewRequests: return "reviews"
+        case .mentions: return "mentions"
+        case .alerts: return "alerts"
+        case .tasks: return "tasks"
+        case .feeds: return "feeds"
+        case .account(let aid): return "account:\(aid)"
+        case .container(let aid, let name): return "container:\(aid)\u{1F}\(name)"
+        }
+    }
+
+    public init?(persistenceKey: String) {
+        switch persistenceKey {
+        case "inbox": self = .inbox
+        case "unread": self = .unread
+        case "reviews": self = .reviewRequests
+        case "mentions": self = .mentions
+        case "alerts": self = .alerts
+        case "tasks": self = .tasks
+        case "feeds": self = .feeds
+        default:
+            if let rest = persistenceKey.stripPrefix("account:"), !rest.isEmpty {
+                self = .account(rest)
+            } else if let rest = persistenceKey.stripPrefix("container:") {
+                let parts = rest.split(separator: "\u{1F}", maxSplits: 1, omittingEmptySubsequences: false)
+                guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+                self = .container(accountId: String(parts[0]), fullName: String(parts[1]))
+            } else {
+                return nil
+            }
+        }
+    }
+}
+
+private extension String {
+    func stripPrefix(_ prefix: String) -> String? {
+        guard hasPrefix(prefix) else { return nil }
+        return String(dropFirst(prefix.count))
+    }
 }
 
 /// Semantic multi-source inbox category aligned 1:1 with Rust Core `InboxCategory`.
@@ -84,18 +130,73 @@ public enum PopoverScope: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Search scope inside the Main Inbox toolbar search bar (`searching.md › Best practices`).
+public enum InboxSearchScope: String, CaseIterable, Identifiable, Hashable, Sendable {
+    case currentView
+    case allNotifications
+
+    public var id: String { rawValue }
+
+    public func title(language: AppLanguage) -> String {
+        switch self {
+        case .currentView: return L10n.t("search.scope.current_view", language: language)
+        case .allNotifications: return L10n.t("search.scope.all_notifications", language: language)
+        }
+    }
+}
+
+/// Scene host identifier scoping alerts and modal sheets to the invoking surface so two
+/// scenes never display duplicate alerts simultaneously (`modality.md › Best practices`).
+public enum PresentationHost: Equatable, Sendable {
+    case mainWindow
+    case menuBarPopover
+    case settings
+}
+
 /// Pending destructive remote deletion requiring explicit user confirmation (e.g., Gotify `DELETE /message/{id}`).
 public struct PendingRemoteDelete: Identifiable, Equatable, Sendable {
     public let id: String
     public let accountId: String
     public let notificationIds: [String]
     public let displayTitle: String
+    public let host: PresentationHost
 
-    public init(accountId: String, notificationIds: [String], displayTitle: String) {
+    public init(
+        accountId: String,
+        notificationIds: [String],
+        displayTitle: String,
+        host: PresentationHost = .mainWindow
+    ) {
         self.id = "\(accountId):\(notificationIds.joined(separator: ","))"
         self.accountId = accountId
         self.notificationIds = notificationIds
         self.displayTitle = displayTitle
+        self.host = host
+    }
+}
+
+/// Pending high-impact irreversible confirmation (Mark All as Read, Reset Settings, Reset Config File, Clear Filters).
+public enum PendingConfirmation: Identifiable, Equatable, Sendable {
+    case markAllRead(unreadCount: Int, host: PresentationHost)
+    case resetSettings
+    case resetConfigFile
+    case clearPortableFilters(filterCount: Int, host: PresentationHost)
+
+    public var id: String {
+        switch self {
+        case .markAllRead(let count, let host): return "markAllRead:\(count):\(host)"
+        case .resetSettings: return "resetSettings"
+        case .resetConfigFile: return "resetConfigFile"
+        case .clearPortableFilters(let count, let host): return "clearFilters:\(count):\(host)"
+        }
+    }
+
+    public var host: PresentationHost {
+        switch self {
+        case .markAllRead(_, let host): return host
+        case .clearPortableFilters(_, let host): return host
+        case .resetSettings, .resetConfigFile: return .settings
+        }
     }
 }
 
@@ -103,6 +204,88 @@ public struct PendingRemoteDelete: Identifiable, Equatable, Sendable {
 public enum AddAccountSheetHost: Equatable, Sendable {
     case mainWindow
     case settings
+}
+
+/// Identifiable request payload driving `.sheet(item:)` so switching forges never leaks stale sheet state.
+public struct AddAccountSheetRequest: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let forge: String
+    public let hostname: String?
+    public let host: AddAccountSheetHost
+
+    public init(
+        id: UUID = UUID(),
+        forge: String = "github",
+        hostname: String? = nil,
+        host: AddAccountSheetHost
+    ) {
+        self.id = id
+        self.forge = forge
+        self.hostname = hostname
+        self.host = host
+    }
+}
+
+/// Transient status pill state with optional interactive Undo action (`undo-and-redo.md`).
+public struct TransientToastState: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let message: String
+    public let undoActionId: UUID?
+
+    public init(id: UUID = UUID(), message: String, undoActionId: UUID? = nil) {
+        self.id = id
+        self.message = message
+        self.undoActionId = undoActionId
+    }
+}
+
+/// Transferable payload for macOS Drag-and-Drop (`.draggable`) and `Edit > Copy` (`.copyable`),
+/// ordered highest-to-lowest fidelity (`drag-and-drop.md › Best practices`).
+public struct NotificationTransferItem: Transferable, Sendable, Equatable {
+    public let title: String
+    public let url: URL?
+
+    public init(notification: FfiNotification) {
+        self.title = notification.title
+        let candidate = notification.htmlUrl.isEmpty ? notification.repoHtmlUrl : notification.htmlUrl
+        if let parsed = URL(string: candidate),
+           let scheme = parsed.scheme?.lowercased(),
+           scheme == "https" || scheme == "http"
+        {
+            self.url = parsed
+        } else {
+            self.url = nil
+        }
+    }
+
+    public init(title: String, url: URL?) {
+        self.title = title
+        self.url = url
+    }
+
+    public var plainTextRepresentation: String {
+        if let url {
+            return "\(title)\n\(url.absoluteString)"
+        }
+        return title
+    }
+
+    public var copyableString: String {
+        url?.absoluteString ?? title
+    }
+
+    public static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .url) { item in
+            guard let url = item.url else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+            return Data(url.absoluteString.utf8)
+        }
+        .exportingCondition { $0.url != nil }
+        ProxyRepresentation(exporting: { (item: NotificationTransferItem) -> String in
+            item.copyableString
+        })
+    }
 }
 
 /// Fixed macOS Settings window panes (`settings.md › Desktop (macOS)` — `TabView` in `Settings` scene).
@@ -184,7 +367,95 @@ public extension FfiContainerSummary {
     }
 }
 
-/// Focused scene hook so `⌘F` targets whichever ForgeCue window is currently focused.
+/// Focused-scene command context published strictly by active Inbox/Popover scenes
+/// so macOS menu bar items automatically disable when Settings or modal sheets own focus.
+public struct InboxCommandContext {
+    public let host: PresentationHost
+    public let selectedCount: Int
+    public let canOpen: Bool
+    public let canCopy: Bool
+    public let canMarkRead: Bool
+    public let canMarkDone: Bool
+    public let doneLabel: String
+    public let doneSymbol: String
+    public let canUnsubscribe: Bool
+    public let canResolve: Bool
+    public let canMarkRepoRead: Bool
+    public let canMarkRepoDone: Bool
+    public let selectedRepoLabel: String?
+    public let canSelectAll: Bool
+    public let openSelected: @MainActor () -> Void
+    public let copySelected: @MainActor () -> Void
+    public let markSelectedRead: @MainActor () -> Void
+    public let markSelectedDone: @MainActor () -> Void
+    public let unsubscribeSelected: @MainActor () -> Void
+    public let resolveSelected: @MainActor () -> Void
+    public let markRepoRead: @MainActor () -> Void
+    public let markRepoDone: @MainActor () -> Void
+    public let selectAll: @MainActor () -> Void
+    public let requestMarkAllRead: @MainActor () -> Void
+    public let focusSearch: @MainActor () -> Void
+
+    public init(
+        host: PresentationHost,
+        selectedCount: Int,
+        canOpen: Bool,
+        canCopy: Bool,
+        canMarkRead: Bool,
+        canMarkDone: Bool,
+        doneLabel: String,
+        doneSymbol: String,
+        canUnsubscribe: Bool,
+        canResolve: Bool,
+        canMarkRepoRead: Bool,
+        canMarkRepoDone: Bool,
+        selectedRepoLabel: String?,
+        canSelectAll: Bool,
+        openSelected: @escaping @MainActor () -> Void,
+        copySelected: @escaping @MainActor () -> Void,
+        markSelectedRead: @escaping @MainActor () -> Void,
+        markSelectedDone: @escaping @MainActor () -> Void,
+        unsubscribeSelected: @escaping @MainActor () -> Void,
+        resolveSelected: @escaping @MainActor () -> Void,
+        markRepoRead: @escaping @MainActor () -> Void,
+        markRepoDone: @escaping @MainActor () -> Void,
+        selectAll: @escaping @MainActor () -> Void,
+        requestMarkAllRead: @escaping @MainActor () -> Void,
+        focusSearch: @escaping @MainActor () -> Void
+    ) {
+        self.host = host
+        self.selectedCount = selectedCount
+        self.canOpen = canOpen
+        self.canCopy = canCopy
+        self.canMarkRead = canMarkRead
+        self.canMarkDone = canMarkDone
+        self.doneLabel = doneLabel
+        self.doneSymbol = doneSymbol
+        self.canUnsubscribe = canUnsubscribe
+        self.canResolve = canResolve
+        self.canMarkRepoRead = canMarkRepoRead
+        self.canMarkRepoDone = canMarkRepoDone
+        self.selectedRepoLabel = selectedRepoLabel
+        self.canSelectAll = canSelectAll
+        self.openSelected = openSelected
+        self.copySelected = copySelected
+        self.markSelectedRead = markSelectedRead
+        self.markSelectedDone = markSelectedDone
+        self.unsubscribeSelected = unsubscribeSelected
+        self.resolveSelected = resolveSelected
+        self.markRepoRead = markRepoRead
+        self.markRepoDone = markRepoDone
+        self.selectAll = selectAll
+        self.requestMarkAllRead = requestMarkAllRead
+        self.focusSearch = focusSearch
+    }
+}
+
+public struct InboxCommandContextKey: FocusedValueKey {
+    public typealias Value = InboxCommandContext
+}
+
+/// Focused scene hook so `⌘F` / `⌥⌘F` targets whichever ForgeCue inbox window is currently focused.
 public struct FocusSearchActionKey: FocusedValueKey {
     public typealias Value = @MainActor () -> Void
 }
@@ -193,5 +464,10 @@ public extension FocusedValues {
     var focusSearchAction: (@MainActor () -> Void)? {
         get { self[FocusSearchActionKey.self] }
         set { self[FocusSearchActionKey.self] = newValue }
+    }
+
+    var inboxCommandContext: InboxCommandContext? {
+        get { self[InboxCommandContextKey.self] }
+        set { self[InboxCommandContextKey.self] = newValue }
     }
 }

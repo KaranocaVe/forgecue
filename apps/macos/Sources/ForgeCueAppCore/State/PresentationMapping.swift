@@ -325,7 +325,7 @@ public enum PresentationMapping {
         case "bitbucket_dc": return .cyan
         case "gitee": return .red
         case "gitcode": return .orange
-        case "huggingface": return Color(red: 0.80, green: 0.48, blue: 0.04)
+        case "huggingface": return .yellow
         case "gerrit": return .teal
         case "linear": return .purple
         case "discourse": return .mint

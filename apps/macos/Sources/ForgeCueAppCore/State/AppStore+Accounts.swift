@@ -11,27 +11,41 @@ public extension AppStore {
         token: String,
         username: String?
     ) async throws {
+        let wasFirstAccount = snapshot.accounts.isEmpty
         let cleanHost = hostname.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanUser = username?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cancelToken = FfiCancelToken()
 
-        _ = try await engine.addAccountPat(
-            forge: forge,
-            hostname: cleanHost,
-            token: cleanToken,
-            username: cleanUser?.isEmpty == true ? nil : cleanUser,
-            cancel: nil
-        )
+        _ = try await withTaskCancellationHandler {
+            try await engine.addAccountPat(
+                forge: forge,
+                hostname: cleanHost,
+                token: cleanToken,
+                username: cleanUser?.isEmpty == true ? nil : cleanUser,
+                cancel: cancelToken
+            )
+        } onCancel: {
+            cancelToken.cancel()
+        }
+        try Task.checkCancellation()
+
         lastErrorMessage = nil
-        presentingAddAccountForge = nil
-        presentingAddAccountHostname = nil
-        addAccountSheetHost = nil
+        addAccountSheetRequest = nil
         await refreshNow(force: true)
+        if wasFirstAccount {
+            await requestNotificationPermissionInContextIfNeeded()
+        }
     }
 
     func discoverGitHubCliAccounts(hostname: String) async throws -> [FfiGhCliAccount] {
         let cleanHost = hostname.trimmingCharacters(in: .whitespacesAndNewlines)
-        return try await engine.discoverGithubCliAccounts(hostname: cleanHost, cancel: nil)
+        let cancelToken = FfiCancelToken()
+        return try await withTaskCancellationHandler {
+            try await engine.discoverGithubCliAccounts(hostname: cleanHost, cancel: cancelToken)
+        } onCancel: {
+            cancelToken.cancel()
+        }
     }
 
     func addGitHubCliAccount(
@@ -39,18 +53,28 @@ public extension AppStore {
         kind: String?,
         login: String?
     ) async throws {
+        let wasFirstAccount = snapshot.accounts.isEmpty
         let cleanHost = hostname.trimmingCharacters(in: .whitespacesAndNewlines)
-        _ = try await engine.addAccountGithubCli(
-            hostname: cleanHost,
-            identityKind: kind,
-            cliLogin: login,
-            cancel: nil
-        )
+        let cancelToken = FfiCancelToken()
+
+        _ = try await withTaskCancellationHandler {
+            try await engine.addAccountGithubCli(
+                hostname: cleanHost,
+                identityKind: kind,
+                cliLogin: login,
+                cancel: cancelToken
+            )
+        } onCancel: {
+            cancelToken.cancel()
+        }
+        try Task.checkCancellation()
+
         lastErrorMessage = nil
-        presentingAddAccountForge = nil
-        presentingAddAccountHostname = nil
-        addAccountSheetHost = nil
+        addAccountSheetRequest = nil
         await refreshNow(force: true)
+        if wasFirstAccount {
+            await requestNotificationPermissionInContextIfNeeded()
+        }
     }
 
     func startGitHubDeviceFlow(
@@ -61,27 +85,49 @@ public extension AppStore {
         cancelDeviceFlow()
         deviceFlowErrorMessage = nil
 
+        let wasFirstAccount = snapshot.accounts.isEmpty
         let cleanHost = hostname.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanClientId = clientId.trimmingCharacters(in: .whitespacesAndNewlines)
         let cancel = FfiCancelToken()
         activeDeviceFlowCancel = cancel
 
-        let session = try await engine.startGithubDeviceFlow(
-            hostname: cleanHost,
-            clientId: cleanClientId,
-            fullScopes: fullScopes,
-            cancel: cancel
-        )
+        let session = try await withTaskCancellationHandler {
+            try await engine.startGithubDeviceFlow(
+                hostname: cleanHost,
+                clientId: cleanClientId,
+                fullScopes: fullScopes,
+                cancel: cancel
+            )
+        } onCancel: {
+            cancel.cancel()
+        }
+        try Task.checkCancellation()
+
         self.activeDeviceFlow = session
         self.deviceFlowPolling = true
 
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(session.userCode(), forType: .string)
-        openExternalUrl(session.verificationUri())
+        // Always open OAuth verification in foreground even if the user prefers background links.
+        openExternalUrl(session.verificationUri(), forceForeground: true)
 
         deviceFlowTask = Task { @MainActor [weak self] in
-            await self?.pollDeviceFlowLoop(session: session, cancel: cancel)
+            await self?.pollDeviceFlowLoop(
+                session: session,
+                cancel: cancel,
+                wasFirstAccount: wasFirstAccount
+            )
         }
+    }
+
+    func copyDeviceFlowCode() {
+        guard let code = activeDeviceFlow?.userCode(), !code.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(code, forType: .string)
+        showTransientStatus(L10n.t("status.code_copied", language: effectiveLanguage))
+    }
+
+    func openDeviceFlowVerificationPage() {
+        guard let uri = activeDeviceFlow?.verificationUri(), !uri.isEmpty else { return }
+        openExternalUrl(uri, forceForeground: true)
     }
 
     func cancelDeviceFlow() {
@@ -94,7 +140,11 @@ public extension AppStore {
         deviceFlowErrorMessage = nil
     }
 
-    private func pollDeviceFlowLoop(session: FfiDeviceFlowSession, cancel: FfiCancelToken) async {
+    private func pollDeviceFlowLoop(
+        session: FfiDeviceFlowSession,
+        cancel: FfiCancelToken,
+        wasFirstAccount: Bool
+    ) async {
         var delaySecs = max(5, session.intervalSecs())
         while !cancel.isCancelled() && !Task.isCancelled {
             try? await Task.sleep(for: .seconds(delaySecs))
@@ -110,10 +160,11 @@ public extension AppStore {
                     self.deviceFlowPolling = false
                     self.deviceFlowErrorMessage = nil
                     self.lastErrorMessage = nil
-                    self.presentingAddAccountForge = nil
-                    self.presentingAddAccountHostname = nil
-                    self.addAccountSheetHost = nil
+                    self.addAccountSheetRequest = nil
                     await self.refreshNow(force: true)
+                    if wasFirstAccount {
+                        await self.requestNotificationPermissionInContextIfNeeded()
+                    }
                     return
                 }
                 delaySecs = max(5, res.nextIntervalSecs)
@@ -123,7 +174,7 @@ public extension AppStore {
                 self.activeDeviceFlow = nil
                 self.deviceFlowPolling = false
                 if !(error is FfiError) || !cancel.isCancelled() {
-                    self.deviceFlowErrorMessage = L10n.presentError(error, language: effectiveLanguage)
+                    self.deviceFlowErrorMessage = L10n.presentEnrollmentError(error, language: effectiveLanguage)
                 }
                 return
             }
@@ -210,7 +261,7 @@ public extension AppStore {
             default: raw = urls.profile
             }
             guard let raw else { return }
-            openExternalUrl(raw)
+            openExternalUrl(raw, forceForeground: true)
         } catch {
             self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
         }

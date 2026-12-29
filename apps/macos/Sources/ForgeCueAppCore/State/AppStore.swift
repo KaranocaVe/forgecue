@@ -10,6 +10,14 @@ enum CoreObserverMessage: Sendable {
     case resync(UInt64)
 }
 
+struct PendingUndoableCommit {
+    let id: UUID
+    let actionName: String
+    let hiddenKeys: Set<String>
+    let task: Task<Void, Never>
+    let executeNow: @MainActor () async -> Void
+}
+
 /// Central `@Observable @MainActor` state bridge connecting pure SwiftUI scenes
 /// (`MenuBarExtra`, `Window("inbox")`, `Settings`, `Commands`) to Rust Core (`FfiEngine`).
 ///
@@ -18,6 +26,11 @@ enum CoreObserverMessage: Sendable {
 @Observable
 @MainActor
 public final class AppStore {
+    private static let sidebarDefaultsKey = "forgecue.nav.sidebarSelection"
+    private static let popoverScopeDefaultsKey = "forgecue.nav.popoverScope"
+    private static let collapsedAccountsDefaultsKey = "forgecue.nav.collapsedAccountIds"
+    private static let collapsedReposDefaultsKey = "forgecue.nav.collapsedRepoKeys"
+
     public internal(set) var snapshot: FfiStateSnapshot
     public internal(set) var providers: [FfiProviderDescriptor]
     public internal(set) var config: AppConfigModel
@@ -35,22 +48,61 @@ public final class AppStore {
         totalAccounts: 0
     )
 
+    /// Periodic 60-second clock updated once per minute while running so relative timestamps stay live
+    /// without creating per-row `TimelineView` wakeups.
+    public internal(set) var relativeClockDate: Date = Date()
+
     // Pre-indexed O(1) lookup caches (rebuilt only on snapshot refresh)
     public internal(set) var accountsById: [String: FfiAccount] = [:]
     public internal(set) var bucketsByAccountId: [String: FfiAccountNotifications] = [:]
     public internal(set) var actionFailuresByKey: [String: FfiActionFailure] = [:]
     public internal(set) var perAccountUnreadById: [String: Int] = [:]
 
-    // View & navigation state
-    public var searchText: String = "" {
+    // Optimistic in-flight & delayed-commit undo state
+    public internal(set) var inFlightNotificationKeys: Set<String> = []
+    public internal(set) var inFlightRepoKeys: Set<String> = []
+    public internal(set) var isMarkingAllRead: Bool = false
+    public internal(set) var pendingOptimisticHiddenKeys: Set<String> = []
+
+    // Isolated per-surface search state (preventing Main Window <-> Popover cross-contamination)
+    public var mainSearchText: String = "" {
         didSet {
-            if !suppressRequery {
-                requeryAllSurfaces()
+            guard !suppressRequery, mainSearchText != oldValue else { return }
+            scheduleDebouncedMainSearch()
+        }
+    }
+
+    public var popoverSearchText: String = "" {
+        didSet {
+            guard !suppressRequery, popoverSearchText != oldValue else { return }
+            scheduleDebouncedPopoverSearch()
+        }
+    }
+
+    /// Compatibility shim mapped to `mainSearchText`.
+    public var searchText: String {
+        get { mainSearchText }
+        set { mainSearchText = newValue }
+    }
+
+    public var mainSearchScope: InboxSearchScope = .currentView {
+        didSet {
+            if !suppressRequery && mainSearchScope != oldValue {
+                requeryVisibleNotifications(preserveAdjacentSelection: false)
             }
         }
     }
-    public var sidebarSelection: SidebarDestination = .inbox {
+
+    public var sidebarSelection: SidebarDestination = {
+        if let raw = UserDefaults.standard.string(forKey: AppStore.sidebarDefaultsKey),
+           let restored = SidebarDestination(persistenceKey: raw)
+        {
+            return restored
+        }
+        return .inbox
+    }() {
         didSet {
+            UserDefaults.standard.set(sidebarSelection.persistenceKey, forKey: Self.sidebarDefaultsKey)
             if !suppressRequery {
                 if sidebarSelection != .inbox && activeCategory != .all {
                     suppressRequery = true
@@ -58,23 +110,36 @@ public final class AppStore {
                     suppressRequery = false
                 }
                 requeryVisibleNotifications(preserveAdjacentSelection: false)
+                restoreOrSelectInitialMainItem()
             }
         }
     }
+
     public var activeCategory: InboxCategory = .all {
         didSet {
             if !suppressRequery {
                 requeryVisibleNotifications(preserveAdjacentSelection: false)
+                restoreOrSelectInitialMainItem()
             }
         }
     }
-    public var popoverScope: PopoverScope = .all {
+
+    public var popoverScope: PopoverScope = {
+        if let raw = UserDefaults.standard.string(forKey: AppStore.popoverScopeDefaultsKey),
+           let restored = PopoverScope(rawValue: raw)
+        {
+            return restored
+        }
+        return .all
+    }() {
         didSet {
+            UserDefaults.standard.set(popoverScope.rawValue, forKey: Self.popoverScopeDefaultsKey)
             if !suppressRequery {
                 requeryPopoverNotifications(preserveAdjacentSelection: false)
             }
         }
     }
+
     public var selectedSettingsPane: SettingsPane = {
         if let raw = UserDefaults.standard.string(forKey: "forgecue.settings.selectedPane"),
            let pane = SettingsPane(rawValue: raw)
@@ -87,36 +152,96 @@ public final class AppStore {
             UserDefaults.standard.set(selectedSettingsPane.rawValue, forKey: "forgecue.settings.selectedPane")
         }
     }
-    public var selectedNotificationKey: String?
+
+    /// Multi-selection state for the Main Window inbox list (`⌘`-click, `⇧`-click, `⌘A`).
+    public var selectedNotificationKeys: Set<String> = [] {
+        didSet {
+            if selectedNotificationKeys.count == 1, let only = selectedNotificationKeys.first {
+                lastSelectedByDestination[sidebarSelection] = only
+            }
+        }
+    }
+
+    /// Convenience single-selection view over `selectedNotificationKeys` (returns the single key when
+    /// `count == 1`, or the first visible selected key). Setting replaces selection with 0 or 1 key.
+    public var selectedNotificationKey: String? {
+        get {
+            if selectedNotificationKeys.count == 1 {
+                return selectedNotificationKeys.first
+            }
+            return visibleNotifications.first(where: { selectedNotificationKeys.contains($0.compositeKey) })?.compositeKey
+        }
+        set {
+            if let key = newValue {
+                selectedNotificationKeys = [key]
+            } else {
+                selectedNotificationKeys = []
+            }
+        }
+    }
+
     public var expandedPopoverNotificationKey: String?
     public var popoverSelectedKey: String?
     public var isMenuBarPopoverActive: Bool = false
-    public var collapsedAccountIds: Set<String> = []
-    public var collapsedRepoKeys: Set<String> = []
+
+    public var collapsedAccountIds: Set<String> = Set(
+        UserDefaults.standard.stringArray(forKey: AppStore.collapsedAccountsDefaultsKey) ?? []
+    ) {
+        didSet {
+            UserDefaults.standard.set(Array(collapsedAccountIds), forKey: Self.collapsedAccountsDefaultsKey)
+            pruneHiddenPopoverSelection()
+        }
+    }
+
+    public var collapsedRepoKeys: Set<String> = Set(
+        UserDefaults.standard.stringArray(forKey: AppStore.collapsedReposDefaultsKey) ?? []
+    ) {
+        didSet {
+            UserDefaults.standard.set(Array(collapsedRepoKeys), forKey: Self.collapsedReposDefaultsKey)
+            pruneHiddenPopoverSelection()
+        }
+    }
 
     // Feedback & ephemeral UI state
-    public var transientStatusMessage: String?
+    public var transientToast: TransientToastState?
+    public var transientStatusMessage: String? {
+        get { transientToast?.message }
+        set {
+            if let value = newValue {
+                transientToast = TransientToastState(message: value, undoActionId: nil)
+            } else {
+                transientToast = nil
+            }
+        }
+    }
     public var lastErrorMessage: String?
     public var dismissedSsoBanner: Bool = false
     public var globalShortcutConflict: Bool = false
     public var loginItemStatus: LoginItemController.Status = .unavailable
     public var osNotificationStatus: OSNotificationAuthorizationStatus = .unbundled
-    public var searchFocusRequestToken: Int = 0
     public var pendingOpenMainWindow: Bool = false
+    public var presentingHelpSheet: Bool = false
 
-    // Add Account modal sheet, destructive confirmation & OAuth Device Flow state
-    public var presentingAddAccountForge: String?
-    public var presentingAddAccountHostname: String?
-    public var addAccountSheetHost: AddAccountSheetHost?
+    // Add Account identifiable modal sheet, host-scoped confirmations & OAuth Device Flow state
+    public var addAccountSheetRequest: AddAccountSheetRequest?
     public var pendingRemoteDelete: PendingRemoteDelete?
+    public var pendingConfirmation: PendingConfirmation?
     public var activeDeviceFlow: FfiDeviceFlowSession?
     public var deviceFlowPolling: Bool = false
     public var deviceFlowErrorMessage: String?
+
+    // Compatibility read-only properties for tests & sheets
+    public var presentingAddAccountForge: String? { addAccountSheetRequest?.forge }
+    public var presentingAddAccountHostname: String? { addAccountSheetRequest?.hostname }
+    public var addAccountSheetHost: AddAccountSheetHost? { addAccountSheetRequest?.host }
 
     // SwiftUI Scene action hooks (registered by ForgeCueApp scenes)
     public var onToggleMenuBarPopover: (() -> Void)?
     public var onOpenMainWindow: (() -> Void)?
     public var onOpenSettings: ((SettingsPane?) -> Void)?
+    public var onDismissMenuBarPopover: (() -> Void)?
+    public var onBeforePresentUpdaterUI: (() -> Void)?
+    public var isViewingInboxWindow: (() -> Bool)?
 
     // Software updater (Sparkle 2; safely inert outside Sparkle-configured .app bundles)
     public let updater = SparkleUpdaterController()
@@ -138,6 +263,11 @@ public final class AppStore {
     var transientStatusTask: Task<Void, Never>?
     var systemStatusRefreshTask: Task<Void, Never>?
     var deferredSheetTask: Task<Void, Never>?
+    var mainSearchDebounceTask: Task<Void, Never>?
+    var popoverSearchDebounceTask: Task<Void, Never>?
+    var relativeClockTask: Task<Void, Never>?
+    var pendingCommits: [UUID: PendingUndoableCommit] = [:]
+    var lastSelectedByDestination: [SidebarDestination: String] = [:]
     var localAccountFilterGeneration: UInt64 = 0
     var pendingLocalAccountFilters: [String]?
     var lastShortcutConfig: (enabled: Bool, accelerator: String)?
@@ -153,6 +283,7 @@ public final class AppStore {
         self.localAccountFilters = engine.localAccountFilters()
         self.loginItemStatus = LoginItemController.currentStatus()
         self.rebuildSnapshotIndexes()
+        self.validateRestoredSidebarDestination()
         self.requeryAllSurfaces()
     }
 
@@ -162,11 +293,27 @@ public final class AppStore {
         AppLanguage.resolveEffective(preference: config.ui.language)
     }
 
+    public var hasActiveMainSearch: Bool {
+        !mainSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    public var hasActivePopoverSearch: Bool {
+        !popoverSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// True when portable/local filter rules OR category/search filters narrow the main inbox.
     public var hasActiveFilters: Bool {
         config.filters.hasActivePortableFilters
             || !localAccountFilters.isEmpty
             || activeCategory != .all
-            || !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || hasActiveMainSearch
+    }
+
+    public var hasActivePopoverFilters: Bool {
+        config.filters.hasActivePortableFilters
+            || !localAccountFilters.isEmpty
+            || popoverScope != .all
+            || hasActivePopoverSearch
     }
 
     public var activeFilterCount: Int {
@@ -224,18 +371,69 @@ public final class AppStore {
         )
     }
 
+    /// All currently selected notifications in the Main Window list in visible display order.
+    public var selectedNotifications: [FfiNotification] {
+        guard !selectedNotificationKeys.isEmpty else { return [] }
+        return visibleNotifications.filter { selectedNotificationKeys.contains($0.compositeKey) }
+    }
+
+    /// Single selected notification for Column 3 detail reader (`nil` when 0 or >1 items selected).
     public var selectedNotification: FfiNotification? {
-        guard let key = selectedNotificationKey else { return nil }
+        guard selectedNotificationKeys.count == 1, let key = selectedNotificationKeys.first else {
+            return nil
+        }
         return visibleNotifications.first(where: { $0.compositeKey == key })
     }
 
     public var selectedPopoverNotification: FfiNotification? {
         guard let key = popoverSelectedKey else { return nil }
-        return popoverItems.first(where: { $0.compositeKey == key })
+        return visiblePopoverItems.first(where: { $0.compositeKey == key })
     }
 
-    /// Notification currently targeted by menu-bar keyboard shortcuts (`⌘D`, `⇧⌘R`, `⇧⌘U`, `⇧⌘C`, `⌘↩`, `⇧⌥⌘R`):
-    /// uses the Menu Bar popover selection when the popover is open, otherwise the Main Inbox window selection.
+    /// Currently visible (uncollapsed) items in the Menu Bar Popover in exact visual order so
+    /// keyboard `↑`/`↓` navigation never targets notifications hidden inside collapsed sections.
+    public var visiblePopoverItems: [FfiNotification] {
+        let groupBy = config.ui.groupBy
+        if groupBy == "DATE" {
+            return popoverItems
+        }
+        if ["ACCOUNT", "SOURCE_CATEGORY", "URGENCY"].contains(groupBy) {
+            if popoverGroups.isEmpty {
+                return popoverItems
+            }
+            return popoverGroups
+                .filter { !collapsedRepoKeys.contains($0.id) }
+                .flatMap(\.notifications)
+        }
+        if popoverAccountSections.isEmpty {
+            return popoverItems
+        }
+        var out: [FfiNotification] = []
+        let showAccountHeader = snapshot.accounts.count > 1 || config.ui.showAccountHeader
+        for acctSection in popoverAccountSections {
+            if showAccountHeader && collapsedAccountIds.contains(acctSection.account.id) {
+                continue
+            }
+            if !acctSection.repoSections.isEmpty {
+                for repoSection in acctSection.repoSections {
+                    let redundantHeader = showAccountHeader && (
+                        repoSection.repoFullName == acctSection.account.login
+                            || PresentationMapping.displayContainerName(repoSection.repoFullName)
+                            == PresentationMapping.displayAccountHandle(acctSection.account)
+                    )
+                    if !redundantHeader && collapsedRepoKeys.contains(repoSection.id) {
+                        continue
+                    }
+                    out.append(contentsOf: repoSection.notifications)
+                }
+            } else {
+                out.append(contentsOf: acctSection.notifications)
+            }
+        }
+        return out
+    }
+
+    /// Active single notification target used by tests and fallback command wiring.
     public var activeActionNotification: FfiNotification? {
         isMenuBarPopoverActive ? selectedPopoverNotification : selectedNotification
     }
@@ -280,6 +478,11 @@ public final class AppStore {
         onOpenSettings?(pane)
     }
 
+    public func presentHelpSheet() {
+        onOpenMainWindow?()
+        presentingHelpSheet = true
+    }
+
     public func presentAddAccountSheet(
         forge: String = "github",
         hostname: String? = nil,
@@ -288,50 +491,72 @@ public final class AppStore {
         deferredSheetTask?.cancel()
         deferredSheetTask = nil
 
+        // Never stack a second modal sheet over an already open sheet (`sheets.md › Best practices`).
+        if let existing = addAccountSheetRequest, existing.host == host {
+            addAccountSheetRequest = AddAccountSheetRequest(forge: forge, hostname: hostname, host: host)
+            return
+        }
+
         if host == .settings {
             openSettings(pane: .accounts)
             if onOpenSettings != nil {
-                // Wait for a newly materialized Settings NSWindow before attaching `.sheet(isPresented:)`
-                // so macOS never silently drops the sheet on cold launch.
+                // Wait for the Settings NSWindow before attaching `.sheet(item:)` and abort cleanly
+                // if it does not materialize instead of leaving stale sheet state behind.
                 deferredSheetTask = Task { @MainActor [weak self] in
-                    if let app = NSApp {
-                        for _ in 0..<20 {
-                            let ready = app.windows.contains { win in
+                    var windowReady = true
+                    if let app = NSApp, !app.windows.isEmpty {
+                        windowReady = false
+                        for _ in 0..<24 {
+                            if let win = app.windows.first(where: { win in
                                 guard win.isVisible else { return false }
                                 let id = (win.identifier?.rawValue ?? "").lowercased()
                                 let cls = NSStringFromClass(type(of: win))
                                 return id.contains("settings") || id.contains("preferences")
                                     || cls.contains("Settings") || cls.contains("Preferences")
+                            }) {
+                                // Do not stack if Settings already presents a sheet/panel
+                                if win.attachedSheet != nil {
+                                    self?.deferredSheetTask = nil
+                                    return
+                                }
+                                windowReady = true
+                                break
                             }
-                            if ready { break }
                             try? await Task.sleep(for: .milliseconds(25))
                             if Task.isCancelled { return }
                         }
-                        try? await Task.sleep(for: .milliseconds(30))
+                        if windowReady {
+                            try? await Task.sleep(for: .milliseconds(30))
+                        }
                     } else {
-                        try? await Task.sleep(for: .milliseconds(60))
+                        try? await Task.sleep(for: .milliseconds(50))
                     }
-                    guard !Task.isCancelled, let self else { return }
+                    guard !Task.isCancelled, let self, windowReady else {
+                        self?.deferredSheetTask = nil
+                        return
+                    }
                     self.deferredSheetTask = nil
-                    self.addAccountSheetHost = host
-                    self.presentingAddAccountHostname = hostname
-                    self.presentingAddAccountForge = forge
+                    self.addAccountSheetRequest = AddAccountSheetRequest(
+                        forge: forge,
+                        hostname: hostname,
+                        host: host
+                    )
                 }
                 return
             }
         }
-        addAccountSheetHost = host
-        presentingAddAccountHostname = hostname
-        presentingAddAccountForge = forge
+        addAccountSheetRequest = AddAccountSheetRequest(
+            forge: forge,
+            hostname: hostname,
+            host: host
+        )
     }
 
     public func dismissAddAccountSheet() {
         deferredSheetTask?.cancel()
         deferredSheetTask = nil
         cancelDeviceFlow()
-        presentingAddAccountForge = nil
-        presentingAddAccountHostname = nil
-        addAccountSheetHost = nil
+        addAccountSheetRequest = nil
     }
 
     /// Must be called synchronously inside `applicationDidFinishLaunching` BEFORE any `await`
@@ -357,6 +582,10 @@ public final class AppStore {
                 } else {
                     self.pendingOpenMainWindow = true
                 }
+            },
+            shouldSuppressForegroundBanners: { [weak self] in
+                guard let self else { return false }
+                return self.isMenuBarPopoverActive || (self.isViewingInboxWindow?() == true)
             }
         )
         notificationsDelivery.installDelegateIfBundled(language: effectiveLanguage)
@@ -374,12 +603,24 @@ public final class AppStore {
         }
     }
 
-    /// Prompts macOS for notification authorization and updates `osNotificationStatus`.
+    /// Prompts macOS for notification authorization in context and updates `osNotificationStatus`.
     public func requestNotificationPermission() async {
         let status = await notificationsDelivery.requestAuthorization()
         osNotificationStatus = status
         if status == .authorized {
             lastErrorMessage = nil
+            notificationsDelivery.syncBadgeCount(Int(snapshot.badgeCount))
+        }
+    }
+
+    /// Requests notification permission ONLY in context (e.g., right after enrolling the first account
+    /// or enabling banners in Settings), never on cold launch (`privacy.md › Requesting permission`).
+    public func requestNotificationPermissionInContextIfNeeded() async {
+        guard config.platform.showNotifications else { return }
+        let current = await notificationsDelivery.currentAuthorizationStatus()
+        osNotificationStatus = current
+        if current == .notDetermined {
+            await requestNotificationPermission()
         }
     }
 
@@ -425,9 +666,9 @@ public final class AppStore {
         }
 
         self.loginItemStatus = LoginItemController.currentStatus()
+        // Never prompt for notification authorization on cold launch; query status only.
         self.osNotificationStatus = await notificationsDelivery.configure(
             language: effectiveLanguage,
-            showNotifications: config.platform.showNotifications,
             onMarkAsRead: { [weak self] aid, nid in
                 await self?.start()
                 await self?.markAsRead(accountId: aid, ids: [nid])
@@ -447,6 +688,10 @@ public final class AppStore {
                 } else {
                     self.pendingOpenMainWindow = true
                 }
+            },
+            shouldSuppressForegroundBanners: { [weak self] in
+                guard let self else { return false }
+                return self.isMenuBarPopoverActive || (self.isViewingInboxWindow?() == true)
             }
         )
 
@@ -458,13 +703,24 @@ public final class AppStore {
         )
 
         syncGlobalShortcutIfChanged()
-        updater.start { [weak self] in
-            self?.config.platform.showUpdateNotifications ?? true
-        }
+        updater.start(
+            initialAutomaticUpdatesPolicy: config.platform.automaticUpdates,
+            onBeforePresentUI: { [weak self] in
+                self?.onBeforePresentUpdaterUI?()
+            },
+            shouldShowUpdateNotifications: { [weak self] in
+                self?.config.platform.showUpdateNotifications ?? true
+            }
+        )
+        startRelativeClock()
         refreshSnapshotFromCore()
     }
 
     public func shutdown() async {
+        // Flush any pending delayed-commit Undo actions before shutting down Core so quitting
+        // within the 4.5s undo window never silently drops user actions.
+        await flushPendingUndoCommits()
+
         cancelDeviceFlow()
         transientStatusTask?.cancel()
         transientStatusTask = nil
@@ -472,6 +728,12 @@ public final class AppStore {
         systemStatusRefreshTask = nil
         deferredSheetTask?.cancel()
         deferredSheetTask = nil
+        mainSearchDebounceTask?.cancel()
+        mainSearchDebounceTask = nil
+        popoverSearchDebounceTask?.cancel()
+        popoverSearchDebounceTask = nil
+        relativeClockTask?.cancel()
+        relativeClockTask = nil
         pendingLocalAccountFilters = nil
         hotKeyManager.unregister()
         lifecycleBridge.stop()
@@ -486,9 +748,21 @@ public final class AppStore {
     }
 
     public func handleSurfaceFocused() {
+        relativeClockDate = Date()
         refreshSystemIntegrationStatuses()
         Task {
             _ = try? await engine.notifyWindowFocused()
+        }
+    }
+
+    private func startRelativeClock() {
+        relativeClockTask?.cancel()
+        relativeClockTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                guard !Task.isCancelled, let self else { break }
+                self.relativeClockDate = Date()
+            }
         }
     }
 
@@ -504,7 +778,6 @@ public final class AppStore {
                 language: effectiveLanguage,
                 showSystemAlert: config.platform.showNotifications,
                 playSound: config.platform.playSound,
-                volume: config.platform.notificationVolume,
                 doneSemanticsForAccount: { [weak self] aid in
                     self?.accountsById[aid]?.capabilities.doneSemantics
                 }
@@ -528,11 +801,34 @@ public final class AppStore {
     }
 
     public func refreshSnapshotFromCore() {
+        let wasEmpty = visibleNotifications.isEmpty
         self.snapshot = engine.snapshot()
         self.facetCounts = FacetCountsModel(ffi: engine.facetCounts())
         self.localAccountFilters = pendingLocalAccountFilters ?? engine.localAccountFilters()
         self.rebuildSnapshotIndexes()
+        self.validateRestoredSidebarDestination()
         self.requeryAllSurfaces()
+        self.notificationsDelivery.syncBadgeCount(Int(snapshot.badgeCount))
+
+        // On cold launch initial sync population, select the first item without stealing focus
+        if wasEmpty && selectedNotificationKeys.isEmpty && !visibleNotifications.isEmpty {
+            restoreOrSelectInitialMainItem()
+        }
+    }
+
+    private func validateRestoredSidebarDestination() {
+        switch sidebarSelection {
+        case .account(let aid) where !snapshot.accounts.isEmpty && accountsById[aid] == nil:
+            suppressRequery = true
+            sidebarSelection = .inbox
+            suppressRequery = false
+        case .container(let aid, _) where !snapshot.accounts.isEmpty && accountsById[aid] == nil:
+            suppressRequery = true
+            sidebarSelection = .inbox
+            suppressRequery = false
+        default:
+            break
+        }
     }
 
     func rebuildSnapshotIndexes() {
@@ -571,42 +867,83 @@ public final class AppStore {
         requeryPopoverNotifications()
     }
 
-    /// Query visible notifications via Rust Core (`FfiEngine.queryNotifications` / `queryGroupedNotifications`),
+    private func scheduleDebouncedMainSearch() {
+        mainSearchDebounceTask?.cancel()
+        if mainSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            requeryVisibleNotifications(preserveAdjacentSelection: false)
+            return
+        }
+        mainSearchDebounceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(110))
+            guard !Task.isCancelled, let self else { return }
+            self.requeryVisibleNotifications(preserveAdjacentSelection: false)
+            let count = self.visibleNotifications.count
+            self.postAccessibilityAnnouncement(
+                L10n.plural("inbox.subtitle_filtered", count: count, language: self.effectiveLanguage)
+            )
+        }
+    }
+
+    private func scheduleDebouncedPopoverSearch() {
+        popoverSearchDebounceTask?.cancel()
+        if popoverSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            requeryPopoverNotifications(preserveAdjacentSelection: false)
+            return
+        }
+        popoverSearchDebounceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(110))
+            guard !Task.isCancelled, let self else { return }
+            self.requeryPopoverNotifications(preserveAdjacentSelection: false)
+            let count = self.visiblePopoverItems.count
+            self.postAccessibilityAnnouncement(
+                L10n.plural("inbox.subtitle_filtered", count: count, language: self.effectiveLanguage)
+            )
+        }
+    }
+
+    /// Query visible notifications via Rust Core (`FfiEngine.queryNotifications` / `queryGroups`),
     /// delegating ALL sidebar destination and Apple Mail category predicates to Rust Core.
     public func requeryVisibleNotifications(preserveAdjacentSelection: Bool = true) {
         let previousItems = self.visibleNotifications
-        let previousSelectedIndex = selectedNotificationKey.flatMap { key in
-            previousItems.firstIndex(where: { $0.compositeKey == key })
-        }
+        let previousSingleIndex: Int? = {
+            guard selectedNotificationKeys.count == 1, let key = selectedNotificationKeys.first else {
+                return nil
+            }
+            return previousItems.firstIndex(where: { $0.compositeKey == key })
+        }()
 
-        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = mainSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let broadenToAll = !trimmed.isEmpty && mainSearchScope == .allNotifications
+
         var queryAccountIds = localAccountFilters
-        var unreadOnly: Bool? = (activeCategory == .unread) ? true : nil
+        var unreadOnly: Bool? = (!broadenToAll && activeCategory == .unread) ? true : nil
         var repository: String? = nil
-        var categorySlug: String? = (activeCategory == .all || activeCategory == .unread)
-            ? nil
-            : activeCategory.rawValue
+        var categorySlug: String? = (!broadenToAll && activeCategory != .all && activeCategory != .unread)
+            ? activeCategory.rawValue
+            : nil
 
-        switch sidebarSelection {
-        case .inbox:
-            break
-        case .unread:
-            unreadOnly = true
-        case .reviewRequests:
-            categorySlug = "reviews"
-        case .mentions:
-            categorySlug = "mentions"
-        case .alerts:
-            categorySlug = "alerts"
-        case .tasks:
-            categorySlug = "tasks"
-        case .feeds:
-            categorySlug = "feeds"
-        case .account(let aid):
-            queryAccountIds = [aid]
-        case .container(let aid, let fullName):
-            queryAccountIds = [aid]
-            repository = fullName
+        if !broadenToAll {
+            switch sidebarSelection {
+            case .inbox:
+                break
+            case .unread:
+                unreadOnly = true
+            case .reviewRequests:
+                categorySlug = "reviews"
+            case .mentions:
+                categorySlug = "mentions"
+            case .alerts:
+                categorySlug = "alerts"
+            case .tasks:
+                categorySlug = "tasks"
+            case .feeds:
+                categorySlug = "feeds"
+            case .account(let aid):
+                queryAccountIds = [aid]
+            case .container(let aid, let fullName):
+                queryAccountIds = [aid]
+                repository = fullName
+            }
         }
 
         let sortOrder: String = switch config.ui.groupBy {
@@ -632,46 +969,66 @@ public final class AppStore {
             limit: nil
         )
 
+        let hidden = pendingOptimisticHiddenKeys
         let decorate = screenshotDemoNotificationDecorator
         if config.ui.groupBy == "DATE" {
-            let rawResults = (try? engine.queryNotifications(params: params)) ?? []
+            let rawResults = ((try? engine.queryNotifications(params: params)) ?? [])
+                .filter { !hidden.contains($0.compositeKey) }
             self.visibleNotifications = decorate.map { fn in rawResults.map(fn) } ?? rawResults
             self.groupedVisibleSections = []
         } else {
             let coreGroups = (try? engine.queryGroups(params: params)) ?? []
-            let sections = coreGroups.map { group -> RepoNotificationSection in
-                if let decorate {
-                    var decorated = group
-                    decorated.notifications = group.notifications.map(decorate)
-                    return RepoNotificationSection(group: decorated)
-                }
-                return RepoNotificationSection(group: group)
+            let sections = coreGroups.compactMap { group -> RepoNotificationSection? in
+                let filtered = group.notifications.filter { !hidden.contains($0.compositeKey) }
+                guard !filtered.isEmpty else { return nil }
+                var mutated = group
+                mutated.notifications = decorate.map { fn in filtered.map(fn) } ?? filtered
+                mutated.unreadCount = UInt64(mutated.notifications.filter(\.unread).count)
+                return RepoNotificationSection(group: mutated)
             }
             self.groupedVisibleSections = sections
             self.visibleNotifications = sections.flatMap(\.notifications)
         }
         let results = self.visibleNotifications
+        let validKeys = Set(results.map(\.compositeKey))
 
-        if let sel = selectedNotificationKey,
-           !results.contains(where: { $0.compositeKey == sel })
-        {
-            if preserveAdjacentSelection, let oldIdx = previousSelectedIndex, !results.isEmpty {
-                selectedNotificationKey = results[min(oldIdx, results.count - 1)].compositeKey
+        if !selectedNotificationKeys.isEmpty {
+            let surviving = selectedNotificationKeys.intersection(validKeys)
+            if !surviving.isEmpty {
+                if surviving != selectedNotificationKeys {
+                    selectedNotificationKeys = surviving
+                }
+            } else if preserveAdjacentSelection, let oldIdx = previousSingleIndex, !results.isEmpty {
+                selectedNotificationKeys = [results[min(oldIdx, results.count - 1)].compositeKey]
             } else {
-                selectedNotificationKey = nil
+                selectedNotificationKeys = []
             }
+        }
+    }
+
+    func restoreOrSelectInitialMainItem() {
+        guard !visibleNotifications.isEmpty else {
+            selectedNotificationKeys = []
+            return
+        }
+        if let cached = lastSelectedByDestination[sidebarSelection],
+           visibleNotifications.contains(where: { $0.compositeKey == cached })
+        {
+            selectedNotificationKeys = [cached]
+        } else if let first = visibleNotifications.first {
+            selectedNotificationKeys = [first.compositeKey]
         }
     }
 
     /// Re-query and cache notifications for the Menu Bar Window so SwiftUI `body` never invokes FFI.
     /// Supports all 5 Rust Core grouping modes (`REPOSITORY`, `DATE`, `ACCOUNT`, `SOURCE_CATEGORY`, `URGENCY`).
     public func requeryPopoverNotifications(preserveAdjacentSelection: Bool = true) {
-        let previousItems = self.popoverItems
+        let previousItems = self.visiblePopoverItems
         let previousSelectedIndex = popoverSelectedKey.flatMap { key in
             previousItems.firstIndex(where: { $0.compositeKey == key })
         }
 
-        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = popoverSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let groupBy = config.ui.groupBy
         let sortOrder: String = switch groupBy {
         case "DATE": "updated_desc"
@@ -695,22 +1052,24 @@ public final class AppStore {
             limit: nil
         )
 
+        let hidden = pendingOptimisticHiddenKeys
         let decorate = screenshotDemoNotificationDecorator
         let mappedGroups: [RepoNotificationSection]
         let results: [FfiNotification]
         if groupBy == "DATE" {
             mappedGroups = []
-            let rawResults = (try? engine.queryNotifications(params: params)) ?? []
+            let rawResults = ((try? engine.queryNotifications(params: params)) ?? [])
+                .filter { !hidden.contains($0.compositeKey) }
             results = decorate.map { fn in rawResults.map(fn) } ?? rawResults
         } else {
             let coreGroups = (try? engine.queryGroups(params: params)) ?? []
-            mappedGroups = coreGroups.map { group -> RepoNotificationSection in
-                if let decorate {
-                    var decorated = group
-                    decorated.notifications = group.notifications.map(decorate)
-                    return RepoNotificationSection(group: decorated)
-                }
-                return RepoNotificationSection(group: group)
+            mappedGroups = coreGroups.compactMap { group -> RepoNotificationSection? in
+                let filtered = group.notifications.filter { !hidden.contains($0.compositeKey) }
+                guard !filtered.isEmpty else { return nil }
+                var mutated = group
+                mutated.notifications = decorate.map { fn in filtered.map(fn) } ?? filtered
+                mutated.unreadCount = UInt64(mutated.notifications.filter(\.unread).count)
+                return RepoNotificationSection(group: mutated)
             }
             results = mappedGroups.flatMap(\.notifications)
         }
@@ -739,33 +1098,123 @@ public final class AppStore {
         }
         self.popoverAccountSections = sections
 
+        let visibleNow = self.visiblePopoverItems
         if let exp = expandedPopoverNotificationKey,
-           !results.contains(where: { $0.compositeKey == exp })
+           !visibleNow.contains(where: { $0.compositeKey == exp })
         {
             expandedPopoverNotificationKey = nil
         }
         if let sel = popoverSelectedKey,
-           !results.contains(where: { $0.compositeKey == sel })
+           !visibleNow.contains(where: { $0.compositeKey == sel })
         {
-            if preserveAdjacentSelection, let oldIdx = previousSelectedIndex, !results.isEmpty {
-                popoverSelectedKey = results[min(oldIdx, results.count - 1)].compositeKey
+            if preserveAdjacentSelection, let oldIdx = previousSelectedIndex, !visibleNow.isEmpty {
+                popoverSelectedKey = visibleNow[min(oldIdx, visibleNow.count - 1)].compositeKey
             } else {
                 popoverSelectedKey = nil
             }
         }
     }
 
-    public func focusSearchField() {
-        searchFocusRequestToken &+= 1
+    private func pruneHiddenPopoverSelection() {
+        let visibleKeys = Set(visiblePopoverItems.map(\.compositeKey))
+        if let sel = popoverSelectedKey, !visibleKeys.contains(sel) {
+            popoverSelectedKey = nil
+        }
+        if let exp = expandedPopoverNotificationKey, !visibleKeys.contains(exp) {
+            expandedPopoverNotificationKey = nil
+        }
     }
 
-    public func showTransientStatus(_ message: String) {
+    // MARK: - Transient Feedback, Delayed-Commit Undo & VoiceOver Announcements
+
+    public func postAccessibilityAnnouncement(_ message: String) {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        AccessibilityNotification.Announcement(trimmed).post()
+    }
+
+    public func showTransientStatus(_ message: String, undoActionId: UUID? = nil, durationSeconds: Double = 3.0) {
         transientStatusTask?.cancel()
-        transientStatusMessage = message
+        let toast = TransientToastState(message: message, undoActionId: undoActionId)
+        transientToast = toast
+        postAccessibilityAnnouncement(message)
         transientStatusTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(2.5))
-            guard !Task.isCancelled, let self, self.transientStatusMessage == message else { return }
-            self.transientStatusMessage = nil
+            try? await Task.sleep(for: .seconds(durationSeconds))
+            guard !Task.isCancelled, let self, self.transientToast?.id == toast.id else { return }
+            self.transientToast = nil
+        }
+    }
+
+    public func dismissTransientStatus() {
+        transientStatusTask?.cancel()
+        transientStatusTask = nil
+        transientToast = nil
+    }
+
+    /// Schedules an irreversible remote triage mutation behind a 4.5-second Undo window while
+    /// optimistically hiding the target rows immediately, registering `UndoManager` (`⌘Z`) and
+    /// surfacing an inline Undo button (`undo-and-redo.md`).
+    func enqueueUndoableMutation(
+        actionName: String,
+        toastMessage: String,
+        hiddenKeys: Set<String>,
+        undoManager: UndoManager?,
+        delaySeconds: Double = 4.5,
+        perform: @escaping @MainActor () async -> Void
+    ) {
+        let commitId = UUID()
+        pendingOptimisticHiddenKeys.formUnion(hiddenKeys)
+        requeryAllSurfaces()
+
+        let executeNow: @MainActor () async -> Void = { [weak self] in
+            guard let self else { return }
+            guard let entry = self.pendingCommits.removeValue(forKey: commitId) else { return }
+            entry.task.cancel()
+            await perform()
+            self.pendingOptimisticHiddenKeys.subtract(entry.hiddenKeys)
+            self.refreshSnapshotFromCore()
+        }
+
+        let task = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(delaySeconds))
+            guard !Task.isCancelled, self != nil else { return }
+            await executeNow()
+        }
+
+        pendingCommits[commitId] = PendingUndoableCommit(
+            id: commitId,
+            actionName: actionName,
+            hiddenKeys: hiddenKeys,
+            task: task,
+            executeNow: executeNow
+        )
+
+        undoManager?.registerUndo(withTarget: self) { target in
+            MainActor.assumeIsolated {
+                target.undoPendingCommit(id: commitId)
+            }
+        }
+        undoManager?.setActionName(actionName)
+
+        showTransientStatus(toastMessage, undoActionId: commitId, durationSeconds: delaySeconds + 0.25)
+    }
+
+    public func undoPendingCommit(id: UUID) {
+        guard let entry = pendingCommits.removeValue(forKey: id) else { return }
+        entry.task.cancel()
+        pendingOptimisticHiddenKeys.subtract(entry.hiddenKeys)
+        requeryAllSurfaces()
+        showTransientStatus(
+            L10n.f("status.undone", language: effectiveLanguage, entry.actionName),
+            undoActionId: nil,
+            durationSeconds: 2.5
+        )
+    }
+
+    public func flushPendingUndoCommits() async {
+        let entries = Array(pendingCommits.values)
+        for entry in entries {
+            await entry.executeNow()
         }
     }
 }
