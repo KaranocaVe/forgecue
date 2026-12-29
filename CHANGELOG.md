@@ -4,6 +4,22 @@ All notable changes to **ForgeCue** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While in `0.x`, breaking changes to the Rust SDK or FFI/C ABI contracts are documented explicitly before `1.0.0`.
 
+## [0.6.4](https://github.com/KaranocaVe/forgecue/compare/v0.6.3...v0.6.4) (2026-12-29)
+
+
+### Features
+
+* **l10n:** add 112 macOS HIG strings across 12 languages and expand Swift regression tests ([1503c40](https://github.com/KaranocaVe/forgecue/commit/1503c408d3fe01b81365d0246095b3a74039b701))
+* **macos:** add delayed-commit Undo, isolated search, multi-selection, and host-scoped alerts ([9f28035](https://github.com/KaranocaVe/forgecue/commit/9f28035fdb68d9c58d3f0b24c0d7bf00817b8c72))
+* **macos:** upgrade inbox, menu bar popover, commands, help guide, and accessibility ([eb264e1](https://github.com/KaranocaVe/forgecue/commit/eb264e13c500f217beab496689071de7288fe2eb))
+
+
+### Bug Fixes
+
+* **core:** default global shortcut to opt-in conflict-free Option+Shift+Cmd+G ([c823602](https://github.com/KaranocaVe/forgecue/commit/c823602e7a597ba757747cc492730174eb26c580))
+* **macos:** harden window, popover, Dock, Sparkle, and notification delivery lifecycle ([3f751a1](https://github.com/KaranocaVe/forgecue/commit/3f751a1585d83dc039f73a4c48e99a2ad3bcd124))
+* **macos:** unify Settings panes, shortcut recorder, OAuth Device Flow, and scroll chrome ([209e5dc](https://github.com/KaranocaVe/forgecue/commit/209e5dc5e8b1d3c96fe48af6b2df308c210802bf))
+
 ## [0.6.3](https://github.com/KaranocaVe/forgecue/compare/v0.6.2...v0.6.3) (2026-12-27)
 
 
