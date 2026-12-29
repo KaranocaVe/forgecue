@@ -8,6 +8,7 @@ members = [
     "crates/forgecue",
     "crates/forgecue-cli",
     "crates/forgecue-ffi",
+    "crates/forgecue-bindgen",
     "crates/forgecue-cabi",
     "benchmarks",
 ]
@@ -100,7 +101,15 @@ wiremock = "0.6.5"
 proptest = "1.12.0"
 criterion = { version = "0.8.2", features = ["async_tokio", "html_reports"] }
 
+[profile.dev]
+# Line tables keep full file:line backtraces while cutting debuginfo I/O and link time (~45%).
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+# Skip DWARF emission for third-party crates; cuts target/debug and cache archives nearly in half.
+debug = false
+
 [profile.release]
+# ThinLTO already optimizes across all codegen units at link time; parallel CGUs avoid single-threaded LLVM bottlenecks.
 lto = "thin"
-codegen-units = 1
 strip = "symbols"

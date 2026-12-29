@@ -15,15 +15,6 @@ workspace = true
 name = "forgecue_ffi"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
-[[bin]]
-name = "uniffi-bindgen"
-path = "src/bin/uniffi-bindgen.rs"
-required-features = ["bindgen-cli"]
-
-[features]
-default = []
-bindgen-cli = ["uniffi/cli"]
-
 [dependencies]
 forgecue.workspace = true
 serde.workspace = true

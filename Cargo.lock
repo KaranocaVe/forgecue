@@ -1041,6 +1041,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "forgecue-bindgen"
+version = "0.6.4"
+dependencies = [
+ "uniffi",
+]
+
+[[package]]
 name = "forgecue-cabi"
 version = "0.6.4"
 dependencies = [
