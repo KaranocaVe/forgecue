@@ -1,0 +1,28 @@
+[package]
+name = "xtask"
+description = "Internal workspace automation crate for repository governance, localization verification, and multi-channel packaging."
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64.workspace = true
+chrono.workspace = true
+clap.workspace = true
+forgecue-models = { workspace = true, default-features = false }
+hex = "0.4"
+quick-xml = "0.42"
+regex = "1"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11"
+tempfile.workspace = true
+toml = "1.2"
+walkdir = "2.5"
+yaml-rust2 = { version = "0.13", default-features = false }

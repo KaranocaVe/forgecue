@@ -11,6 +11,7 @@ members = [
     "crates/forgecue-ffi",
     "crates/forgecue-bindgen",
     "crates/forgecue-cabi",
+    "crates/xtask",
     "benchmarks",
     "apps/linux-gnome",
 ]
@@ -25,6 +26,7 @@ default-members = [
     "crates/forgecue-ffi",
     "crates/forgecue-bindgen",
     "crates/forgecue-cabi",
+    "crates/xtask",
     "benchmarks",
 ]
 

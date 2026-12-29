@@ -478,20 +478,8 @@ generate-appcast version dmg output existing="" sign_update_bin="" feed_url="htt
     SPARKLE_SPM_ZIP_URL="https://github.com/sparkle-project/Sparkle/releases/download/${SPARKLE_VERSION}/Sparkle-for-Swift-Package-Manager.zip"
     SPARKLE_SPM_ZIP_SHA256="a2117a9371eae8058cee212525e16c0613b553ab068e66e70642e3b0a3ef9628"
 
-    VERSION="{{version}}"
-    VERSION="${VERSION#v}"
-    DMG_PATH="{{dmg}}"
-    OUTPUT_PATH="{{output}}"
-    EXISTING_PATH="{{existing}}"
     SIGN_UPDATE_BIN="{{sign_update_bin}}"
-    FEED_URL="{{feed_url}}"
-    MIN_SYSTEM_VERSION="{{min_system_version}}"
-    MAX_ITEMS="{{max_items}}"
-    REPO="${GITHUB_REPOSITORY:-KaranocaVe/forgecue}"
-    DOWNLOAD_URL="${FORGECUE_DOWNLOAD_URL:-https://github.com/${REPO}/releases/download/v${VERSION}/$(basename "$DMG_PATH")}"
-    RELEASE_URL="${FORGECUE_RELEASE_URL:-https://github.com/${REPO}/releases/tag/v${VERSION}}"
-
-    [[ -f "$DMG_PATH" ]] || { echo "error: DMG not found: $DMG_PATH" >&2; exit 1; }
+    [[ -f "{{dmg}}" ]] || { echo "error: DMG not found: {{dmg}}" >&2; exit 1; }
     [[ -n "${SPARKLE_EDDSA_PRIVATE_KEY:-}" ]] || { echo "error: SPARKLE_EDDSA_PRIVATE_KEY environment variable is required" >&2; exit 1; }
 
     TMP_WORK="$(mktemp -d "${TMPDIR:-/tmp}/forgecue-appcast.XXXXXX")"
@@ -543,150 +531,16 @@ generate-appcast version dmg output existing="" sign_update_bin="" feed_url="htt
 
     resolve_sign_update
 
-    echo "==> Signing $(basename "$DMG_PATH") with Sparkle EdDSA..."
-    ED_SIGNATURE="$(printf '%s\n' "$SPARKLE_EDDSA_PRIVATE_KEY" | "$SIGN_UPDATE_BIN" -p --ed-key-file - "$DMG_PATH" | tr -d '\r\n[:space:]')"
-    [[ -n "$ED_SIGNATURE" ]] || { echo "error: sign_update produced an empty EdDSA signature" >&2; exit 1; }
-
-    python3 - \
-      "$VERSION" \
-      "$DMG_PATH" \
-      "$DOWNLOAD_URL" \
-      "$RELEASE_URL" \
-      "$OUTPUT_PATH" \
-      "$EXISTING_PATH" \
-      "$FEED_URL" \
-      "$MIN_SYSTEM_VERSION" \
-      "$MAX_ITEMS" \
-      "$ED_SIGNATURE" <<'PY'
-    import base64
-    import copy
-    import datetime
-    import email.utils
-    import os
-    import sys
-    import tempfile
-    import xml.etree.ElementTree as ET
-
-    (
-        version,
-        dmg_path,
-        download_url,
-        release_url,
-        output_path,
-        existing_path,
-        feed_url,
-        min_system_version,
-        max_items_str,
-        ed_signature,
-    ) = sys.argv[1:11]
-
-    SPARKLE_NS = "http://www.andymatuschak.org/xml-namespaces/sparkle"
-    DC_NS = "http://purl.org/dc/elements/1.1/"
-
-    ET.register_namespace("sparkle", SPARKLE_NS)
-    ET.register_namespace("dc", DC_NS)
-
-    def s_tag(local: str) -> str:
-        return "{" + SPARKLE_NS + "}" + local
-
-    try:
-        sig_bytes = base64.b64decode(ed_signature, validate=True)
-    except Exception as exc:
-        raise SystemExit(f"error: invalid base64 EdDSA signature: {exc}")
-    if len(sig_bytes) != 64:
-        raise SystemExit(f"error: expected 64-byte Ed25519 signature, got {len(sig_bytes)} bytes")
-
-    max_items = int(max_items_str)
-    if max_items < 1:
-        raise SystemExit("error: max_items must be >= 1")
-
-    file_length = os.path.getsize(dmg_path)
-    if file_length <= 0:
-        raise SystemExit(f"error: DMG file is empty: {dmg_path}")
-
-    pub_date = email.utils.format_datetime(datetime.datetime.now(datetime.timezone.utc))
-
-    rss = ET.Element("rss", {"version": "2.0"})
-    channel = ET.SubElement(rss, "channel")
-    ET.SubElement(channel, "title").text = "ForgeCue"
-    ET.SubElement(channel, "link").text = feed_url
-    ET.SubElement(channel, "description").text = "ForgeCue macOS release updates."
-    ET.SubElement(channel, "language").text = "en"
-
-    new_item = ET.SubElement(channel, "item")
-    ET.SubElement(new_item, "title").text = f"Version {version}"
-    ET.SubElement(new_item, "pubDate").text = pub_date
-    ET.SubElement(new_item, s_tag("version")).text = version
-    ET.SubElement(new_item, s_tag("shortVersionString")).text = version
-    ET.SubElement(new_item, s_tag("minimumSystemVersion")).text = min_system_version
-    ET.SubElement(new_item, s_tag("releaseNotesLink")).text = release_url
-    ET.SubElement(
-        new_item,
-        "enclosure",
-        {
-            "url": download_url,
-            s_tag("edSignature"): ed_signature,
-            "length": str(file_length),
-            "type": "application/octet-stream",
-        },
-    )
-
-    def extract_item_version(item_el: ET.Element) -> str | None:
-        for tag in (s_tag("version"), s_tag("shortVersionString")):
-            el = item_el.find(tag)
-            if el is not None and el.text and el.text.strip():
-                return el.text.strip()
-        enc = item_el.find("enclosure")
-        if enc is not None:
-            for attr in (s_tag("version"), s_tag("shortVersionString")):
-                val = enc.attrib.get(attr)
-                if val and val.strip():
-                    return val.strip()
-        return None
-
-    seen_versions = {version}
-    preserved = 0
-
-    if existing_path and os.path.isfile(existing_path) and os.path.getsize(existing_path) > 0:
-        existing_tree = ET.parse(existing_path)
-        existing_channel = existing_tree.getroot().find("channel")
-        if existing_channel is not None:
-            for old_item in existing_channel.findall("item"):
-                if 1 + preserved >= max_items:
-                    break
-                old_ver = extract_item_version(old_item)
-                if old_ver is not None:
-                    if old_ver in seen_versions:
-                        continue
-                    seen_versions.add(old_ver)
-                channel.append(copy.deepcopy(old_item))
-                preserved += 1
-
-    ET.indent(rss, space="  ")
-
-    out_dir = os.path.dirname(os.path.abspath(output_path))
-    os.makedirs(out_dir, exist_ok=True)
-    fd, tmp_out = tempfile.mkstemp(prefix=".appcast.", suffix=".xml", dir=out_dir)
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            ET.ElementTree(rss).write(fh, encoding="utf-8", xml_declaration=True)
-            fh.write(b"\n")
-        check_tree = ET.parse(tmp_out)
-        check_items = check_tree.getroot().findall("./channel/item")
-        if not check_items:
-            raise SystemExit("error: generated appcast contains no <item> elements")
-        first_enc = check_items[0].find("enclosure")
-        if first_enc is None or first_enc.attrib.get(s_tag("edSignature")) != ed_signature:
-            raise SystemExit("error: generated appcast missing verified sparkle:edSignature attribute")
-        if first_enc.attrib.get("length") != str(file_length):
-            raise SystemExit("error: generated appcast enclosure length mismatch")
-        os.replace(tmp_out, output_path)
-    finally:
-        if os.path.exists(tmp_out):
-            os.unlink(tmp_out)
-
-    print(f"==> Wrote verified Sparkle appcast ({len(check_items)} item(s)): {output_path}")
-    PY
+    echo "==> Signing $(basename "{{dmg}}") with Sparkle EdDSA..."
+    cargo run --quiet --locked -p xtask -- generate-appcast \
+      --version="{{version}}" \
+      --dmg="{{dmg}}" \
+      --output="{{output}}" \
+      --existing="{{existing}}" \
+      --sign-update-bin="$SIGN_UPDATE_BIN" \
+      --feed-url="{{feed_url}}" \
+      --min-system-version="{{min_system_version}}" \
+      --max-items="{{max_items}}"
 
 # Smoke-test Sparkle appcast generation with an ephemeral Ed25519 key (used in macOS CI)
 [group('macos')]

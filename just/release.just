@@ -695,75 +695,7 @@ release-assemble tag artifacts_dir="release-artifacts" manifests_dir="generated-
 [group('release')]
 [private]
 release-notes tag notarized="false":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    TAG="{{tag}}"
-    VER="${TAG#v}"
-    CHANGELOG_SECTION="$(python3 - "$VER" <<'PY'
-    import re, sys
-    ver = re.escape(sys.argv[1])
-    try:
-        text = open("CHANGELOG.md", encoding="utf-8").read()
-    except FileNotFoundError:
-        sys.exit(0)
-    m = re.search(rf"(?ms)^##\s+(?:\[v?{ver}\]|v?{ver})(?=[\s(\]—-]|$)[^\n]*\n(.*?)(?=^##\s+|\Z)", text)
-    if m:
-        body = m.group(1).strip()
-        if body:
-            print(body)
-    PY
-    )"
-
-    if [[ "{{notarized}}" == "true" ]]; then
-      SIGN_NOTE="This macOS release is **Developer ID signed and Apple notarized**."
-    else
-      SIGN_NOTE="This macOS release is **ad-hoc signed** (\`codesign --sign -\`) with fixed Bundle ID \`io.forgecue.app\`, and auto-updates via **Sparkle 2** (Ed25519-verified \`appcast.xml\`). On first launch, drag \`ForgeCue.app\` to \`/Applications\` and run \`xattr -dr com.apple.quarantine /Applications/ForgeCue.app\` (or right-click → Open)."
-    fi
-
-    render_body() {
-      echo "### ForgeCue ${TAG}"
-      if [[ -n "${CHANGELOG_SECTION}" ]]; then
-        echo ""
-        printf '%s\n' "${CHANGELOG_SECTION}"
-      fi
-      echo ""
-      echo "#### macOS (Universal \`arm64\` + \`x86_64\`, macOS 15+, Liquid Glass on macOS 26+)"
-      echo "- **Direct Download (DMG only)**: \`ForgeCue-${VER}-macos.dmg\` — built-in **Sparkle 2** auto-updater via [\`appcast.xml\`](https://karanocave.github.io/forgecue/macos/appcast.xml)"
-      echo "- **Homebrew**:"
-      echo "  \`\`\`bash"
-      echo "  brew tap karanocave/forgecue"
-      echo "  brew install --cask forgecue"
-      echo "  brew install forgecue-cli"
-      echo "  \`\`\`"
-      echo "  > **Signing status:** ${SIGN_NOTE}"
-      echo ""
-      echo "#### Windows 11 (\`x64\` & \`arm64\`, WinUI 3 / Fluent 2)"
-      echo "- **Installer (Velopack auto-updating)**: \`ForgeCue-win-x64-Setup.exe\`, \`ForgeCue-win-arm64-Setup.exe\`"
-      echo "- **Portable**: \`ForgeCue-win-x64-Portable.zip\`, \`ForgeCue-win-arm64-Portable.zip\`"
-      echo "- **Scoop**: \`scoop bucket add forgecue https://github.com/KaranocaVe/scoop-forgecue && scoop install forgecue/forgecue\`"
-      echo "- **WinGet**: \`winget install KaranocaVe.ForgeCue\` / \`winget install KaranocaVe.ForgeCue.CLI\` (subject to \`microsoft/winget-pkgs\` review)"
-      echo "  > **Signing status:** Windows executables are currently **unsigned** (no Authenticode certificate). If Windows Defender SmartScreen prompts on first launch, choose *More info → Run anyway*."
-      echo ""
-      echo "#### Linux (GNOME 48 GTK 4 / Libadwaita 1.7+, KDE Plasma 6 Qt 6 / Kirigami 6, & CLI)"
-      echo "- **Official Signed APT & RPM/DNF Repositories**: [https://karanocave.github.io/forgecue/](https://karanocave.github.io/forgecue/) (Ed25519 GPG key fingerprint \`7C88 E682 2FC4 5B63 E2BF C2DC C08B E346 D70B 9BF4\`)"
-      echo "- **Direct Packages**: \`.deb\` (Debian 13+ / Ubuntu 26.04+ GUI, Ubuntu 24.04+ CLI) and \`.rpm\` (Fedora 44+)"
-      echo "- **Self-Updating Velopack AppImages**: \`ForgeCueGnome-linux-gnome-x64.AppImage\`, \`ForgeCueKde-linux-kde-x64.AppImage\`"
-      echo "- **Nix Flake**: \`nix run github:KaranocaVe/forgecue#forgecue-cli\` (\`#forgecue-gnome\`, \`#forgecue-kde\`)"
-      echo "- **Portable Archives**: \`forgecue-${TAG}-*.tar.gz\`, \`forgecue-gnome-${VER}-linux-x86_64.tar.gz\`, \`forgecue-kde-${VER}-linux-x86_64.tar.gz\`"
-      echo ""
-      echo "#### Verification"
-      echo "- Checksums in \`SHA256SUMS.txt\`, unified Cargo dependency inventory in \`cargo-metadata-sbom.json\`, and GitHub build provenance attestation attached."
-    }
-
-    if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-      {
-        echo "body<<EOF"
-        render_body
-        echo "EOF"
-      } >> "$GITHUB_OUTPUT"
-    else
-      render_body
-    fi
+    cargo run --quiet --locked -p xtask -- release-notes --tag="{{tag}}" --notarized="{{notarized}}"
 
 # Commit and push assembled GitHub Pages site to the gh-pages branch
 [group('release')]
@@ -901,13 +833,13 @@ release-verify-pages tag base_url="https://karanocave.github.io/forgecue" timeou
     echo "==> Verified live RPM repository signatures (x86_64, aarch64)"
     echo "==> Post-release live GitHub Pages smoke verification PASSED for v${VER}"
 
-# Sync both Cargo.lock files and versioned README download URLs onto an open Release Please PR branch
+# Sync Cargo.lock and versioned README download URLs onto an open Release Please PR branch
 [group('release')]
 [private]
 release-sync-lockfiles:
     #!/usr/bin/env bash
     set -euo pipefail
-    PR_BRANCH="$(python3 -c 'import json, os; print(json.loads(os.environ.get("PR_JSON", "{}")).get("headBranchName", ""))')"
+    PR_BRANCH="$(cargo run --quiet --locked -p xtask -- sync-release-pr --print-branch)"
     if [[ -z "$PR_BRANCH" ]]; then
       echo "No Release Please PR branch found; skipping release PR sync."
       exit 0
@@ -915,28 +847,12 @@ release-sync-lockfiles:
     echo "Checking out Release Please PR branch: $PR_BRANCH"
     rm -rf pr-repo
     git clone --depth=1 --branch "$PR_BRANCH" "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" pr-repo
+    (
+      cd pr-repo
+      cargo update --workspace
+    )
+    cargo run --quiet --locked -p xtask -- sync-release-pr --dir pr-repo
     cd pr-repo
-    cargo update --workspace
-    python3 - <<'PY'
-    import json, pathlib, re
-
-    ver = json.loads(pathlib.Path(".release-please-manifest.json").read_text(encoding="utf-8"))["."]
-    patterns = [
-        (r"ForgeCue-\d+\.\d+\.\d+-macos\.dmg", f"ForgeCue-{ver}-macos.dmg"),
-        (r"forgecue-(gnome|kde)_\d+\.\d+\.\d+_amd64\.deb", rf"forgecue-\1_{ver}_amd64.deb"),
-        (r"forgecue-(gnome|kde)-\d+\.\d+\.\d+-1\.fc44\.x86_64\.rpm", rf"forgecue-\1-{ver}-1.fc44.x86_64.rpm"),
-        (r"forgecue-(gnome|kde)-\d+\.\d+\.\d+-linux-x86_64\.tar\.gz", rf"forgecue-\1-{ver}-linux-x86_64.tar.gz"),
-    ]
-    for name in ("README.md", "README.zh-CN.md"):
-        p = pathlib.Path(name)
-        text = p.read_text(encoding="utf-8")
-        updated = text
-        for pat, repl in patterns:
-            updated = re.sub(pat, repl, updated)
-        if updated != text:
-            p.write_text(updated, encoding="utf-8")
-            print(f"Updated versioned download links in {name} -> {ver}")
-    PY
     if git diff --quiet Cargo.lock README.md README.zh-CN.md; then
       echo "Cargo.lock and README download links are already in sync."
       exit 0

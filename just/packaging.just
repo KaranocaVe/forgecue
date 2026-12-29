@@ -633,10 +633,22 @@ package-rpm package version arch input output release_num="1":
 # Build self-updating Linux GNOME Velopack AppImage (debian:trixie)
 [group('packaging')]
 package-appimage-gnome version input output arch="x64" dry_run="0" keep_appdir="0":
+    @"{{just_executable()}}" _package-appimage gnome "{{version}}" "{{input}}" "{{output}}" "{{arch}}" "{{dry_run}}" "{{keep_appdir}}"
+
+# Build self-updating Linux KDE Plasma 6 Velopack AppImage (debian:trixie)
+[group('packaging')]
+package-appimage-kde version input output arch="x64" dry_run="0" keep_appdir="0":
+    @"{{just_executable()}}" _package-appimage kde "{{version}}" "{{input}}" "{{output}}" "{{arch}}" "{{dry_run}}" "{{keep_appdir}}"
+
+# Shared Linux Velopack AppImage bundler for GNOME and KDE Plasma 6
+[group('packaging')]
+[private]
+_package-appimage flavor version input output arch="x64" dry_run="0" keep_appdir="0":
     #!/usr/bin/env bash
     set -euo pipefail
 
     ROOT_DIR="{{justfile_directory()}}"
+    FLAVOR="{{flavor}}"
     VER="{{version}}"
     VER="${VER#v}"
     INPUT="{{input}}"
@@ -648,16 +660,17 @@ package-appimage-gnome version input output arch="x64" dry_run="0" keep_appdir="
     die() { echo "error: $*" >&2; exit 1; }
 
     [[ -e "$INPUT" ]] || die "input path does not exist: $INPUT"
+    case "$FLAVOR" in
+      gnome|kde) ;;
+      *) die "invalid AppImage flavor '$FLAVOR' (expected gnome or kde)" ;;
+    esac
     case "$ARCH" in
       x64|arm64) ;;
       *) die "invalid arch '$ARCH' (expected x64 or arm64)" ;;
     esac
 
-    WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/forgecue-appimage-gnome.XXXXXX")"
+    WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/forgecue-appimage-${FLAVOR}.XXXXXX")"
     trap 'rm -rf "$WORK_DIR"' EXIT
-
-    APPDIR="$WORK_DIR/ForgeCueGnome.AppDir"
-    mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/share" "$OUT_DIR"
 
     find_first_file() {
       local candidate
@@ -670,53 +683,11 @@ package-appimage-gnome version input output arch="x64" dry_run="0" keep_appdir="
       return 1
     }
 
-    if [[ -f "$INPUT" ]]; then
-      BIN_SRC="$INPUT"
-    else
-      BIN_SRC="$(find_first_file "$INPUT/usr/bin/forgecue-gnome" "$INPUT/bin/forgecue-gnome" "$INPUT/forgecue-gnome" || true)"
-    fi
-    [[ -n "$BIN_SRC" ]] || die "could not locate 'forgecue-gnome' binary in $INPUT"
-
-    DESKTOP_SRC="$(find_first_file "$INPUT/usr/share/applications/io.forgecue.Gnome.desktop" "$INPUT/share/applications/io.forgecue.Gnome.desktop" "$ROOT_DIR/apps/linux-gnome/data/io.forgecue.Gnome.desktop" || true)"
-    METAINFO_SRC="$(find_first_file "$INPUT/usr/share/metainfo/io.forgecue.Gnome.metainfo.xml" "$INPUT/share/metainfo/io.forgecue.Gnome.metainfo.xml" "$ROOT_DIR/apps/linux-gnome/data/io.forgecue.Gnome.metainfo.xml" || true)"
-    ICON_SVG_SRC="$(find_first_file "$INPUT/usr/share/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg" "$INPUT/share/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg" "$ROOT_DIR/apps/linux-gnome/data/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg" || true)"
-    LICENSE_SRC="$(find_first_file "$INPUT/LICENSE" "$ROOT_DIR/LICENSE" || true)"
-    NOTICES_SRC="$(find_first_file "$INPUT/THIRD_PARTY_NOTICES.md" "$ROOT_DIR/THIRD_PARTY_NOTICES.md" || true)"
-
-    [[ -n "$DESKTOP_SRC" ]] || die "missing io.forgecue.Gnome.desktop"
-    [[ -n "$METAINFO_SRC" ]] || die "missing io.forgecue.Gnome.metainfo.xml"
-    [[ -n "$ICON_SVG_SRC" ]] || die "missing io.forgecue.Gnome.svg"
-
     install_file() {
       local mode="$1" src="$2" dst="$3"
       mkdir -p "$(dirname "$dst")"
       install -m "$mode" "$src" "$dst"
     }
-
-    echo "==> Assembling ForgeCueGnome.AppDir (v${VER}, ${ARCH})..."
-    install_file 0755 "$BIN_SRC" "$APPDIR/usr/bin/forgecue-gnome"
-    install_file 0644 "$DESKTOP_SRC" "$APPDIR/io.forgecue.Gnome.desktop"
-    install_file 0644 "$DESKTOP_SRC" "$APPDIR/usr/share/applications/io.forgecue.Gnome.desktop"
-    install_file 0644 "$METAINFO_SRC" "$APPDIR/usr/share/metainfo/io.forgecue.Gnome.metainfo.xml"
-    install_file 0644 "$ICON_SVG_SRC" "$APPDIR/usr/share/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg"
-    if [[ -d "$INPUT/usr/share/locale" ]]; then
-      mkdir -p "$APPDIR/usr/share/locale"
-      cp -a "$INPUT/usr/share/locale/." "$APPDIR/usr/share/locale/"
-    elif [[ -d "$INPUT/share/locale" ]]; then
-      mkdir -p "$APPDIR/usr/share/locale"
-      cp -a "$INPUT/share/locale/." "$APPDIR/usr/share/locale/"
-    else
-      while IFS= read -r lang; do
-        lang="${lang%%#*}"
-        lang="$(printf '%s' "$lang" | tr -d '[:space:]')"
-        [[ -z "$lang" ]] && continue
-        mkdir -p "$APPDIR/usr/share/locale/$lang/LC_MESSAGES"
-        msgfmt --check -o "$APPDIR/usr/share/locale/$lang/LC_MESSAGES/forgecue-gnome.mo" \
-          "$ROOT_DIR/apps/linux-gnome/po/$lang.po"
-      done < "$ROOT_DIR/apps/linux-gnome/po/LINGUAS"
-    fi
-    [[ -n "$LICENSE_SRC" ]] && install_file 0644 "$LICENSE_SRC" "$APPDIR/usr/share/licenses/forgecue-gnome/LICENSE"
-    [[ -n "$NOTICES_SRC" ]] && install_file 0644 "$NOTICES_SRC" "$APPDIR/usr/share/licenses/forgecue-gnome/THIRD_PARTY_NOTICES.md"
 
     render_icon_png() {
       local svg="$1" png="$2"
@@ -736,10 +707,6 @@ package-appimage-gnome version input output arch="x64" dry_run="0" keep_appdir="
         die "unable to render PNG icon from $svg (install librsvg2-bin / rsvg-convert)"
       fi
     }
-
-    render_icon_png "$ICON_SVG_SRC" "$APPDIR/io.forgecue.Gnome.png"
-    install_file 0644 "$APPDIR/io.forgecue.Gnome.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/io.forgecue.Gnome.png"
-    ln -sf "io.forgecue.Gnome.png" "$APPDIR/.DirIcon"
 
     is_excluded_lib() {
       case "$1" in
@@ -786,74 +753,136 @@ package-appimage-gnome version input output arch="x64" dry_run="0" keep_appdir="
             chmod 0755 "$dest"
             printf '%s\n' "$dest" >> "$queue_file"
           fi
-        done < <(ldd "$current" 2>/dev/null | awk '/=> \// { print $3 }')
+        done < <(LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$current" 2>/dev/null | awk '/=> \// { print $3 }')
       done
     }
 
-    EXTRA_ELF_TARGETS=()
+    LICENSE_SRC="$(find_first_file "$INPUT/LICENSE" "$ROOT_DIR/LICENSE" || true)"
+    NOTICES_SRC="$(find_first_file "$INPUT/THIRD_PARTY_NOTICES.md" "$ROOT_DIR/THIRD_PARTY_NOTICES.md" || true)"
+    mkdir -p "$OUT_DIR"
 
-    PIXBUF_LOADER_DIR=""
-    for cand in \
-      /usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/2.10.0/loaders \
-      /usr/lib/aarch64-linux-gnu/gdk-pixbuf-2.0/2.10.0/loaders \
-      /usr/lib64/gdk-pixbuf-2.0/2.10.0/loaders \
-      /usr/lib/gdk-pixbuf-2.0/2.10.0/loaders; do
-      [[ -d "$cand" ]] && { PIXBUF_LOADER_DIR="$cand"; break; }
-    done
-    if [[ -n "$PIXBUF_LOADER_DIR" ]]; then
-      mkdir -p "$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders"
-      cp -a "$PIXBUF_LOADER_DIR"/*.so "$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders/" 2>/dev/null || true
-      for loader_so in "$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders"/*.so; do
-        [[ -f "$loader_so" ]] && EXTRA_ELF_TARGETS+=("$loader_so")
-      done
-      PIXBUF_QUERY=""
-      for q in \
-        "$(command -v gdk-pixbuf-query-loaders || true)" \
-        /usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders \
-        /usr/lib/aarch64-linux-gnu/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders \
-        /usr/bin/gdk-pixbuf-query-loaders-64; do
-        [[ -n "$q" && -x "$q" ]] && { PIXBUF_QUERY="$q"; break; }
-      done
-      if [[ -n "$PIXBUF_QUERY" ]]; then
-        "$PIXBUF_QUERY" "$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders"/*.so \
-          | sed "s|$APPDIR|@APPDIR@|g" \
-          > "$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders.cache.in"
+    REQUIRED_PATHS=()
+    APPDIR_NAME=""
+    VPK_ID=""
+    VPK_EXE=""
+    VPK_CHAN=""
+    FLAVOR_LABEL=""
+
+    if [[ "$FLAVOR" == "gnome" ]]; then
+      APPDIR_NAME="ForgeCueGnome.AppDir"
+      VPK_ID="ForgeCueGnome"
+      VPK_EXE="forgecue-gnome"
+      VPK_CHAN="linux-gnome-${ARCH}"
+      FLAVOR_LABEL="GNOME"
+      APPDIR="$WORK_DIR/$APPDIR_NAME"
+      mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/share"
+
+      if [[ -f "$INPUT" ]]; then
+        BIN_SRC="$INPUT"
+      else
+        BIN_SRC="$(find_first_file "$INPUT/usr/bin/forgecue-gnome" "$INPUT/bin/forgecue-gnome" "$INPUT/forgecue-gnome" || true)"
       fi
-    fi
+      [[ -n "$BIN_SRC" ]] || die "could not locate 'forgecue-gnome' binary in $INPUT"
 
-    GIO_MOD_DIR=""
-    for cand in \
-      /usr/lib/x86_64-linux-gnu/gio/modules \
-      /usr/lib/aarch64-linux-gnu/gio/modules \
-      /usr/lib64/gio/modules \
-      /usr/lib/gio/modules; do
-      [[ -d "$cand" ]] && { GIO_MOD_DIR="$cand"; break; }
-    done
-    if [[ -n "$GIO_MOD_DIR" ]]; then
-      mkdir -p "$APPDIR/usr/lib/gio/modules"
-      cp -a "$GIO_MOD_DIR"/*.so "$APPDIR/usr/lib/gio/modules/" 2>/dev/null || true
-      for mod_so in "$APPDIR/usr/lib/gio/modules"/*.so; do
-        [[ -f "$mod_so" ]] && EXTRA_ELF_TARGETS+=("$mod_so")
+      DESKTOP_SRC="$(find_first_file "$INPUT/usr/share/applications/io.forgecue.Gnome.desktop" "$INPUT/share/applications/io.forgecue.Gnome.desktop" "$ROOT_DIR/apps/linux-gnome/data/io.forgecue.Gnome.desktop" || true)"
+      METAINFO_SRC="$(find_first_file "$INPUT/usr/share/metainfo/io.forgecue.Gnome.metainfo.xml" "$INPUT/share/metainfo/io.forgecue.Gnome.metainfo.xml" "$ROOT_DIR/apps/linux-gnome/data/io.forgecue.Gnome.metainfo.xml" || true)"
+      ICON_SVG_SRC="$(find_first_file "$INPUT/usr/share/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg" "$INPUT/share/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg" "$ROOT_DIR/apps/linux-gnome/data/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg" || true)"
+      [[ -n "$DESKTOP_SRC" ]] || die "missing io.forgecue.Gnome.desktop"
+      [[ -n "$METAINFO_SRC" ]] || die "missing io.forgecue.Gnome.metainfo.xml"
+      [[ -n "$ICON_SVG_SRC" ]] || die "missing io.forgecue.Gnome.svg"
+
+      echo "==> Assembling ${APPDIR_NAME} (v${VER}, ${ARCH})..."
+      install_file 0755 "$BIN_SRC" "$APPDIR/usr/bin/forgecue-gnome"
+      install_file 0644 "$DESKTOP_SRC" "$APPDIR/io.forgecue.Gnome.desktop"
+      install_file 0644 "$DESKTOP_SRC" "$APPDIR/usr/share/applications/io.forgecue.Gnome.desktop"
+      install_file 0644 "$METAINFO_SRC" "$APPDIR/usr/share/metainfo/io.forgecue.Gnome.metainfo.xml"
+      install_file 0644 "$ICON_SVG_SRC" "$APPDIR/usr/share/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg"
+      if [[ -d "$INPUT/usr/share/locale" ]]; then
+        mkdir -p "$APPDIR/usr/share/locale"
+        cp -a "$INPUT/usr/share/locale/." "$APPDIR/usr/share/locale/"
+      elif [[ -d "$INPUT/share/locale" ]]; then
+        mkdir -p "$APPDIR/usr/share/locale"
+        cp -a "$INPUT/share/locale/." "$APPDIR/usr/share/locale/"
+      else
+        while IFS= read -r lang; do
+          lang="${lang%%#*}"
+          lang="$(printf '%s' "$lang" | tr -d '[:space:]')"
+          [[ -z "$lang" ]] && continue
+          mkdir -p "$APPDIR/usr/share/locale/$lang/LC_MESSAGES"
+          msgfmt --check -o "$APPDIR/usr/share/locale/$lang/LC_MESSAGES/forgecue-gnome.mo" \
+            "$ROOT_DIR/apps/linux-gnome/po/$lang.po"
+        done < "$ROOT_DIR/apps/linux-gnome/po/LINGUAS"
+      fi
+      [[ -n "$LICENSE_SRC" ]] && install_file 0644 "$LICENSE_SRC" "$APPDIR/usr/share/licenses/forgecue-gnome/LICENSE"
+      [[ -n "$NOTICES_SRC" ]] && install_file 0644 "$NOTICES_SRC" "$APPDIR/usr/share/licenses/forgecue-gnome/THIRD_PARTY_NOTICES.md"
+
+      render_icon_png "$ICON_SVG_SRC" "$APPDIR/io.forgecue.Gnome.png"
+      install_file 0644 "$APPDIR/io.forgecue.Gnome.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/io.forgecue.Gnome.png"
+      ln -sf "io.forgecue.Gnome.png" "$APPDIR/.DirIcon"
+
+      EXTRA_ELF_TARGETS=()
+      PIXBUF_LOADER_DIR=""
+      for cand in \
+        /usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/2.10.0/loaders \
+        /usr/lib/aarch64-linux-gnu/gdk-pixbuf-2.0/2.10.0/loaders \
+        /usr/lib64/gdk-pixbuf-2.0/2.10.0/loaders \
+        /usr/lib/gdk-pixbuf-2.0/2.10.0/loaders; do
+        [[ -d "$cand" ]] && { PIXBUF_LOADER_DIR="$cand"; break; }
       done
-    fi
+      if [[ -n "$PIXBUF_LOADER_DIR" ]]; then
+        mkdir -p "$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders"
+        cp -a "$PIXBUF_LOADER_DIR"/*.so "$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders/" 2>/dev/null || true
+        for loader_so in "$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders"/*.so; do
+          [[ -f "$loader_so" ]] && EXTRA_ELF_TARGETS+=("$loader_so")
+        done
+        PIXBUF_QUERY=""
+        for q in \
+          "$(command -v gdk-pixbuf-query-loaders || true)" \
+          /usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders \
+          /usr/lib/aarch64-linux-gnu/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders \
+          /usr/bin/gdk-pixbuf-query-loaders-64; do
+          [[ -n "$q" && -x "$q" ]] && { PIXBUF_QUERY="$q"; break; }
+        done
+        if [[ -n "$PIXBUF_QUERY" ]]; then
+          "$PIXBUF_QUERY" "$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders"/*.so \
+            | sed "s|$APPDIR|@APPDIR@|g" \
+            > "$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders.cache.in"
+        fi
+      fi
 
-    if [[ -d /usr/share/glib-2.0/schemas ]]; then
-      mkdir -p "$APPDIR/usr/share/glib-2.0/schemas"
-      cp -a /usr/share/glib-2.0/schemas/*.xml "$APPDIR/usr/share/glib-2.0/schemas/" 2>/dev/null || true
-      command -v glib-compile-schemas >/dev/null 2>&1 && glib-compile-schemas "$APPDIR/usr/share/glib-2.0/schemas"
-    fi
-
-    if [[ -d /usr/share/icons/Adwaita ]]; then
-      mkdir -p "$APPDIR/usr/share/icons/Adwaita"
-      cp -a /usr/share/icons/Adwaita/index.theme "$APPDIR/usr/share/icons/Adwaita/" 2>/dev/null || true
-      for sub in symbolic scalable; do
-        [[ -d "/usr/share/icons/Adwaita/$sub" ]] && cp -a "/usr/share/icons/Adwaita/$sub" "$APPDIR/usr/share/icons/Adwaita/"
+      GIO_MOD_DIR=""
+      for cand in \
+        /usr/lib/x86_64-linux-gnu/gio/modules \
+        /usr/lib/aarch64-linux-gnu/gio/modules \
+        /usr/lib64/gio/modules \
+        /usr/lib/gio/modules; do
+        [[ -d "$cand" ]] && { GIO_MOD_DIR="$cand"; break; }
       done
-    fi
+      if [[ -n "$GIO_MOD_DIR" ]]; then
+        mkdir -p "$APPDIR/usr/lib/gio/modules"
+        cp -a "$GIO_MOD_DIR"/*.so "$APPDIR/usr/lib/gio/modules/" 2>/dev/null || true
+        for mod_so in "$APPDIR/usr/lib/gio/modules"/*.so; do
+          [[ -f "$mod_so" ]] && EXTRA_ELF_TARGETS+=("$mod_so")
+        done
+      fi
 
-    bundle_elf_deps "$APPDIR/usr/bin/forgecue-gnome" "${EXTRA_ELF_TARGETS[@]}"
+      if [[ -d /usr/share/glib-2.0/schemas ]]; then
+        mkdir -p "$APPDIR/usr/share/glib-2.0/schemas"
+        cp -a /usr/share/glib-2.0/schemas/*.xml "$APPDIR/usr/share/glib-2.0/schemas/" 2>/dev/null || true
+        command -v glib-compile-schemas >/dev/null 2>&1 && glib-compile-schemas "$APPDIR/usr/share/glib-2.0/schemas"
+      fi
 
-    cat > "$APPDIR/AppRun" <<'EOF'
+      if [[ -d /usr/share/icons/Adwaita ]]; then
+        mkdir -p "$APPDIR/usr/share/icons/Adwaita"
+        cp -a /usr/share/icons/Adwaita/index.theme "$APPDIR/usr/share/icons/Adwaita/" 2>/dev/null || true
+        for sub in symbolic scalable; do
+          [[ -d "/usr/share/icons/Adwaita/$sub" ]] && cp -a "/usr/share/icons/Adwaita/$sub" "$APPDIR/usr/share/icons/Adwaita/"
+        done
+      fi
+
+      bundle_elf_deps "$APPDIR/usr/bin/forgecue-gnome" "${EXTRA_ELF_TARGETS[@]}"
+
+      cat > "$APPDIR/AppRun" <<'EOF'
     #!/usr/bin/env bash
     set -euo pipefail
 
@@ -880,300 +909,162 @@ package-appimage-gnome version input output arch="x64" dry_run="0" keep_appdir="
 
     "${HERE}/usr/bin/forgecue-gnome" "$@"
     EOF
-    chmod 0755 "$APPDIR/AppRun"
+      chmod 0755 "$APPDIR/AppRun"
 
-    for required in \
-      AppRun \
-      io.forgecue.Gnome.desktop \
-      io.forgecue.Gnome.png \
-      usr/bin/forgecue-gnome \
-      usr/share/applications/io.forgecue.Gnome.desktop \
-      usr/share/metainfo/io.forgecue.Gnome.metainfo.xml \
-      usr/share/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg; do
-      [[ -e "$APPDIR/$required" ]] || die "AppDir verification failed: missing $required"
-    done
-
-    if [[ "$KEEP_APPDIR" == "1" ]]; then
-      rm -rf "$OUT_DIR/ForgeCueGnome.AppDir"
-      cp -a "$APPDIR" "$OUT_DIR/ForgeCueGnome.AppDir"
-    fi
-
-    VPK_ARGS=(
-      "[linux]" pack
-      -u ForgeCueGnome
-      -v "$VER"
-      -p "$APPDIR"
-      -e forgecue-gnome
-      -r "linux-${ARCH}"
-      -c "linux-gnome-${ARCH}"
-      -o "$OUT_DIR"
-      --packTitle "ForgeCue"
-      --packAuthors "KaranocaVe"
-    )
-
-    if [[ "$DRY_RUN" == "1" ]]; then
-      echo "==> [dry-run] ForgeCueGnome.AppDir verified cleanly."
-      printf '==> [dry-run] Would execute: vpk'; printf ' %q' "${VPK_ARGS[@]}"; printf '\n'
-      exit 0
-    fi
-
-    command -v mksquashfs >/dev/null 2>&1 || die "mksquashfs (squashfs-tools) is required to build AppImages"
-    command -v vpk >/dev/null 2>&1 || die "Velopack CLI 'vpk' not found in PATH"
-
-    echo "==> Packing Velopack GNOME AppImage (channel=linux-gnome-${ARCH}, version=${VER})..."
-    vpk "${VPK_ARGS[@]}"
-    echo "==> Velopack GNOME AppImage output written to $OUT_DIR"
-
-# Build self-updating Linux KDE Plasma 6 Velopack AppImage (debian:trixie)
-[group('packaging')]
-package-appimage-kde version input output arch="x64" dry_run="0" keep_appdir="0":
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    ROOT_DIR="{{justfile_directory()}}"
-    VER="{{version}}"
-    VER="${VER#v}"
-    INPUT="{{input}}"
-    OUT_DIR="{{output}}"
-    ARCH="{{arch}}"
-    DRY_RUN="{{dry_run}}"
-    KEEP_APPDIR="{{keep_appdir}}"
-
-    die() { echo "error: $*" >&2; exit 1; }
-
-    [[ -e "$INPUT" ]] || die "input path does not exist: $INPUT"
-    case "$ARCH" in
-      x64|arm64) ;;
-      *) die "invalid arch '$ARCH' (expected x64 or arm64)" ;;
-    esac
-
-    WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/forgecue-appimage-kde.XXXXXX")"
-    trap 'rm -rf "$WORK_DIR"' EXIT
-
-    APPDIR="$WORK_DIR/ForgeCueKde.AppDir"
-    mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib/qt6/plugins" "$APPDIR/usr/lib/qt6/qml" "$APPDIR/usr/share" "$OUT_DIR"
-
-    find_first_file() {
-      local candidate
-      for candidate in "$@"; do
-        if [[ -f "$candidate" ]]; then
-          printf '%s\n' "$candidate"
-          return 0
-        fi
-      done
-      return 1
-    }
-
-    BIN_SRC="$(find_first_file "$INPUT/usr/bin/forgecue-kde" "$INPUT/bin/forgecue-kde" "$INPUT/forgecue-kde" || true)"
-    CABI_SRC="$(find_first_file \
-      "$INPUT/usr/lib/forgecue-kde/libforgecue_cabi.so" \
-      "$INPUT/usr/lib64/forgecue-kde/libforgecue_cabi.so" \
-      "$INPUT/usr/lib/libforgecue_cabi.so" \
-      "$INPUT/usr/lib64/libforgecue_cabi.so" \
-      "$INPUT/lib/libforgecue_cabi.so" \
-      "$INPUT/lib64/libforgecue_cabi.so" \
-      "$ROOT_DIR/target/release/libforgecue_cabi.so" || true)"
-    VELOPACK_LIB_NAME="velopack_libc_linux_${ARCH}_gnu.so"
-    VELOPACK_LIB_SRC="$(find_first_file \
-      "$INPUT/usr/lib/${VELOPACK_LIB_NAME}" \
-      "$INPUT/lib/${VELOPACK_LIB_NAME}" \
-      "$INPUT/${VELOPACK_LIB_NAME}" \
-      "$INPUT/usr/lib/velopack_libc_linux_x64_gnu.so" \
-      "$INPUT/lib/velopack_libc_linux_x64_gnu.so" \
-      "$INPUT/velopack_libc_linux_x64_gnu.so" || true)"
-
-    DESKTOP_SRC="$(find_first_file "$INPUT/usr/share/applications/org.forgecue.kde.desktop" "$INPUT/share/applications/org.forgecue.kde.desktop" "$ROOT_DIR/apps/linux-kde/data/org.forgecue.kde.desktop" || true)"
-    METAINFO_SRC="$(find_first_file "$INPUT/usr/share/metainfo/org.forgecue.kde.metainfo.xml" "$INPUT/share/metainfo/org.forgecue.kde.metainfo.xml" "$ROOT_DIR/apps/linux-kde/data/org.forgecue.kde.metainfo.xml" || true)"
-    NOTIFYRC_SRC="$(find_first_file "$INPUT/usr/share/knotifications6/forgecue.notifyrc" "$INPUT/share/knotifications6/forgecue.notifyrc" "$ROOT_DIR/apps/linux-kde/data/forgecue.notifyrc" || true)"
-    ICON_SVG_SRC="$(find_first_file "$INPUT/usr/share/icons/hicolor/scalable/apps/org.forgecue.kde.svg" "$INPUT/share/icons/hicolor/scalable/apps/org.forgecue.kde.svg" "$ROOT_DIR/apps/linux-kde/data/icons/hicolor/scalable/apps/org.forgecue.kde.svg" || true)"
-    LICENSE_SRC="$(find_first_file "$INPUT/LICENSE" "$ROOT_DIR/LICENSE" || true)"
-    NOTICES_SRC="$(find_first_file "$INPUT/THIRD_PARTY_NOTICES.md" "$ROOT_DIR/THIRD_PARTY_NOTICES.md" || true)"
-
-    [[ -n "$BIN_SRC" ]] || die "could not locate 'forgecue-kde' binary in $INPUT"
-    [[ -n "$CABI_SRC" ]] || die "could not locate 'libforgecue_cabi.so' in $INPUT"
-    [[ -n "$DESKTOP_SRC" ]] || die "missing org.forgecue.kde.desktop"
-    [[ -n "$METAINFO_SRC" ]] || die "missing org.forgecue.kde.metainfo.xml"
-    [[ -n "$NOTIFYRC_SRC" ]] || die "missing forgecue.notifyrc"
-    [[ -n "$ICON_SVG_SRC" ]] || die "missing org.forgecue.kde.svg"
-
-    install_file() {
-      local mode="$1" src="$2" dst="$3"
-      mkdir -p "$(dirname "$dst")"
-      install -m "$mode" "$src" "$dst"
-    }
-
-    echo "==> Assembling ForgeCueKde.AppDir (v${VER}, ${ARCH})..."
-    install_file 0755 "$BIN_SRC" "$APPDIR/usr/bin/forgecue-kde"
-    install_file 0755 "$CABI_SRC" "$APPDIR/usr/lib/libforgecue_cabi.so"
-    [[ -n "$VELOPACK_LIB_SRC" ]] && install_file 0755 "$VELOPACK_LIB_SRC" "$APPDIR/usr/lib/$(basename "$VELOPACK_LIB_SRC")"
-    command -v patchelf >/dev/null 2>&1 && patchelf --set-rpath '$ORIGIN/../lib' "$APPDIR/usr/bin/forgecue-kde"
-
-    install_file 0644 "$DESKTOP_SRC" "$APPDIR/org.forgecue.kde.desktop"
-    install_file 0644 "$DESKTOP_SRC" "$APPDIR/usr/share/applications/org.forgecue.kde.desktop"
-    install_file 0644 "$METAINFO_SRC" "$APPDIR/usr/share/metainfo/org.forgecue.kde.metainfo.xml"
-    install_file 0644 "$NOTIFYRC_SRC" "$APPDIR/usr/share/knotifications6/forgecue.notifyrc"
-    install_file 0644 "$ICON_SVG_SRC" "$APPDIR/usr/share/icons/hicolor/scalable/apps/org.forgecue.kde.svg"
-    if [[ -d "$INPUT/usr/share/locale" ]]; then
-      mkdir -p "$APPDIR/usr/share/locale"
-      cp -a "$INPUT/usr/share/locale/." "$APPDIR/usr/share/locale/"
-    elif [[ -d "$INPUT/share/locale" ]]; then
-      mkdir -p "$APPDIR/usr/share/locale"
-      cp -a "$INPUT/share/locale/." "$APPDIR/usr/share/locale/"
+      REQUIRED_PATHS=(
+        AppRun
+        io.forgecue.Gnome.desktop
+        io.forgecue.Gnome.png
+        usr/bin/forgecue-gnome
+        usr/share/applications/io.forgecue.Gnome.desktop
+        usr/share/metainfo/io.forgecue.Gnome.metainfo.xml
+        usr/share/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg
+      )
     else
-      for po_file in "$ROOT_DIR"/apps/linux-kde/po/*/forgecue-kde.po; do
-        [[ -f "$po_file" ]] || continue
-        lang="$(basename "$(dirname "$po_file")")"
-        mkdir -p "$APPDIR/usr/share/locale/$lang/LC_MESSAGES"
-        msgfmt --check -o "$APPDIR/usr/share/locale/$lang/LC_MESSAGES/forgecue-kde.mo" "$po_file"
-      done
-    fi
-    [[ -n "$LICENSE_SRC" ]] && install_file 0644 "$LICENSE_SRC" "$APPDIR/usr/share/licenses/forgecue-kde/LICENSE"
-    [[ -n "$NOTICES_SRC" ]] && install_file 0644 "$NOTICES_SRC" "$APPDIR/usr/share/licenses/forgecue-kde/THIRD_PARTY_NOTICES.md"
+      APPDIR_NAME="ForgeCueKde.AppDir"
+      VPK_ID="ForgeCueKde"
+      VPK_EXE="forgecue-kde"
+      VPK_CHAN="linux-kde-${ARCH}"
+      FLAVOR_LABEL="KDE"
+      APPDIR="$WORK_DIR/$APPDIR_NAME"
+      mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib/qt6/plugins" "$APPDIR/usr/lib/qt6/qml" "$APPDIR/usr/share"
 
-    render_icon_png() {
-      local svg="$1" png="$2"
-      if command -v rsvg-convert >/dev/null 2>&1; then
-        rsvg-convert -w 256 -h 256 "$svg" -o "$png"
-      elif command -v inkscape >/dev/null 2>&1; then
-        inkscape --export-type=png --export-width=256 --export-height=256 --export-filename="$png" "$svg" >/dev/null 2>&1
-      elif command -v magick >/dev/null 2>&1; then
-        magick -background none -density 256 "$svg" -resize 256x256 "$png"
-      elif command -v convert >/dev/null 2>&1; then
-        convert -background none -density 256 "$svg" -resize 256x256 "$png"
-      elif command -v python3 >/dev/null 2>&1 && python3 -c "import cairosvg" >/dev/null 2>&1; then
-        python3 -c 'import cairosvg, sys; cairosvg.svg2png(url=sys.argv[1], write_to=sys.argv[2], output_width=256, output_height=256)' "$svg" "$png"
-      elif [[ -f "$ROOT_DIR/assets/logo.png" ]]; then
-        cp "$ROOT_DIR/assets/logo.png" "$png"
+      BIN_SRC="$(find_first_file "$INPUT/usr/bin/forgecue-kde" "$INPUT/bin/forgecue-kde" "$INPUT/forgecue-kde" || true)"
+      CABI_SRC="$(find_first_file \
+        "$INPUT/usr/lib/forgecue-kde/libforgecue_cabi.so" \
+        "$INPUT/usr/lib64/forgecue-kde/libforgecue_cabi.so" \
+        "$INPUT/usr/lib/libforgecue_cabi.so" \
+        "$INPUT/usr/lib64/libforgecue_cabi.so" \
+        "$INPUT/lib/libforgecue_cabi.so" \
+        "$INPUT/lib64/libforgecue_cabi.so" \
+        "$ROOT_DIR/target/release/libforgecue_cabi.so" || true)"
+      VELOPACK_LIB_NAME="velopack_libc_linux_${ARCH}_gnu.so"
+      VELOPACK_LIB_SRC="$(find_first_file \
+        "$INPUT/usr/lib/${VELOPACK_LIB_NAME}" \
+        "$INPUT/lib/${VELOPACK_LIB_NAME}" \
+        "$INPUT/${VELOPACK_LIB_NAME}" \
+        "$INPUT/usr/lib/velopack_libc_linux_x64_gnu.so" \
+        "$INPUT/lib/velopack_libc_linux_x64_gnu.so" \
+        "$INPUT/velopack_libc_linux_x64_gnu.so" || true)"
+      DESKTOP_SRC="$(find_first_file "$INPUT/usr/share/applications/org.forgecue.kde.desktop" "$INPUT/share/applications/org.forgecue.kde.desktop" "$ROOT_DIR/apps/linux-kde/data/org.forgecue.kde.desktop" || true)"
+      METAINFO_SRC="$(find_first_file "$INPUT/usr/share/metainfo/org.forgecue.kde.metainfo.xml" "$INPUT/share/metainfo/org.forgecue.kde.metainfo.xml" "$ROOT_DIR/apps/linux-kde/data/org.forgecue.kde.metainfo.xml" || true)"
+      NOTIFYRC_SRC="$(find_first_file "$INPUT/usr/share/knotifications6/forgecue.notifyrc" "$INPUT/share/knotifications6/forgecue.notifyrc" "$ROOT_DIR/apps/linux-kde/data/forgecue.notifyrc" || true)"
+      ICON_SVG_SRC="$(find_first_file "$INPUT/usr/share/icons/hicolor/scalable/apps/org.forgecue.kde.svg" "$INPUT/share/icons/hicolor/scalable/apps/org.forgecue.kde.svg" "$ROOT_DIR/apps/linux-kde/data/icons/hicolor/scalable/apps/org.forgecue.kde.svg" || true)"
+
+      [[ -n "$BIN_SRC" ]] || die "could not locate 'forgecue-kde' binary in $INPUT"
+      [[ -n "$CABI_SRC" ]] || die "could not locate 'libforgecue_cabi.so' in $INPUT"
+      [[ -n "$DESKTOP_SRC" ]] || die "missing org.forgecue.kde.desktop"
+      [[ -n "$METAINFO_SRC" ]] || die "missing org.forgecue.kde.metainfo.xml"
+      [[ -n "$NOTIFYRC_SRC" ]] || die "missing forgecue.notifyrc"
+      [[ -n "$ICON_SVG_SRC" ]] || die "missing org.forgecue.kde.svg"
+
+      echo "==> Assembling ${APPDIR_NAME} (v${VER}, ${ARCH})..."
+      install_file 0755 "$BIN_SRC" "$APPDIR/usr/bin/forgecue-kde"
+      install_file 0755 "$CABI_SRC" "$APPDIR/usr/lib/libforgecue_cabi.so"
+      [[ -n "$VELOPACK_LIB_SRC" ]] && install_file 0755 "$VELOPACK_LIB_SRC" "$APPDIR/usr/lib/$(basename "$VELOPACK_LIB_SRC")"
+      command -v patchelf >/dev/null 2>&1 && patchelf --set-rpath '$ORIGIN/../lib' "$APPDIR/usr/bin/forgecue-kde"
+
+      install_file 0644 "$DESKTOP_SRC" "$APPDIR/org.forgecue.kde.desktop"
+      install_file 0644 "$DESKTOP_SRC" "$APPDIR/usr/share/applications/org.forgecue.kde.desktop"
+      install_file 0644 "$METAINFO_SRC" "$APPDIR/usr/share/metainfo/org.forgecue.kde.metainfo.xml"
+      install_file 0644 "$NOTIFYRC_SRC" "$APPDIR/usr/share/knotifications6/forgecue.notifyrc"
+      install_file 0644 "$ICON_SVG_SRC" "$APPDIR/usr/share/icons/hicolor/scalable/apps/org.forgecue.kde.svg"
+      if [[ -d "$INPUT/usr/share/locale" ]]; then
+        mkdir -p "$APPDIR/usr/share/locale"
+        cp -a "$INPUT/usr/share/locale/." "$APPDIR/usr/share/locale/"
+      elif [[ -d "$INPUT/share/locale" ]]; then
+        mkdir -p "$APPDIR/usr/share/locale"
+        cp -a "$INPUT/share/locale/." "$APPDIR/usr/share/locale/"
       else
-        die "unable to render PNG icon from $svg (install librsvg2-bin / rsvg-convert)"
+        for po_file in "$ROOT_DIR"/apps/linux-kde/po/*/forgecue-kde.po; do
+          [[ -f "$po_file" ]] || continue
+          lang="$(basename "$(dirname "$po_file")")"
+          mkdir -p "$APPDIR/usr/share/locale/$lang/LC_MESSAGES"
+          msgfmt --check -o "$APPDIR/usr/share/locale/$lang/LC_MESSAGES/forgecue-kde.mo" "$po_file"
+        done
       fi
-    }
+      [[ -n "$LICENSE_SRC" ]] && install_file 0644 "$LICENSE_SRC" "$APPDIR/usr/share/licenses/forgecue-kde/LICENSE"
+      [[ -n "$NOTICES_SRC" ]] && install_file 0644 "$NOTICES_SRC" "$APPDIR/usr/share/licenses/forgecue-kde/THIRD_PARTY_NOTICES.md"
 
-    render_icon_png "$ICON_SVG_SRC" "$APPDIR/org.forgecue.kde.png"
-    install_file 0644 "$APPDIR/org.forgecue.kde.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/org.forgecue.kde.png"
-    ln -sf "org.forgecue.kde.png" "$APPDIR/.DirIcon"
+      render_icon_png "$ICON_SVG_SRC" "$APPDIR/org.forgecue.kde.png"
+      install_file 0644 "$APPDIR/org.forgecue.kde.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/org.forgecue.kde.png"
+      ln -sf "org.forgecue.kde.png" "$APPDIR/.DirIcon"
 
-    QT6_PLUGINS_DIR=""
-    QT6_QML_DIR=""
-    if command -v qtpaths6 >/dev/null 2>&1; then
-      QT6_PLUGINS_DIR="$(qtpaths6 --plugin-dir 2>/dev/null || true)"
-      QT6_QML_DIR="$(qtpaths6 --query QT_INSTALL_QML 2>/dev/null || true)"
-    elif command -v qmake6 >/dev/null 2>&1; then
-      QT6_PLUGINS_DIR="$(qmake6 -query QT_INSTALL_PLUGINS 2>/dev/null || true)"
-      QT6_QML_DIR="$(qmake6 -query QT_INSTALL_QML 2>/dev/null || true)"
-    fi
-    if [[ -z "$QT6_PLUGINS_DIR" || ! -d "$QT6_PLUGINS_DIR" ]]; then
-      for cand in /usr/lib/x86_64-linux-gnu/qt6/plugins /usr/lib/aarch64-linux-gnu/qt6/plugins /usr/lib64/qt6/plugins /usr/lib/qt6/plugins; do
-        [[ -d "$cand" ]] && { QT6_PLUGINS_DIR="$cand"; break; }
-      done
-    fi
-    if [[ -z "$QT6_QML_DIR" || ! -d "$QT6_QML_DIR" ]]; then
-      for cand in /usr/lib/x86_64-linux-gnu/qt6/qml /usr/lib/aarch64-linux-gnu/qt6/qml /usr/lib64/qt6/qml /usr/lib/qt6/qml; do
-        [[ -d "$cand" ]] && { QT6_QML_DIR="$cand"; break; }
-      done
-    fi
+      QT6_PLUGINS_DIR=""
+      QT6_QML_DIR=""
+      if command -v qtpaths6 >/dev/null 2>&1; then
+        QT6_PLUGINS_DIR="$(qtpaths6 --plugin-dir 2>/dev/null || true)"
+        QT6_QML_DIR="$(qtpaths6 --query QT_INSTALL_QML 2>/dev/null || true)"
+      elif command -v qmake6 >/dev/null 2>&1; then
+        QT6_PLUGINS_DIR="$(qmake6 -query QT_INSTALL_PLUGINS 2>/dev/null || true)"
+        QT6_QML_DIR="$(qmake6 -query QT_INSTALL_QML 2>/dev/null || true)"
+      fi
+      if [[ -z "$QT6_PLUGINS_DIR" || ! -d "$QT6_PLUGINS_DIR" ]]; then
+        for cand in /usr/lib/x86_64-linux-gnu/qt6/plugins /usr/lib/aarch64-linux-gnu/qt6/plugins /usr/lib64/qt6/plugins /usr/lib/qt6/plugins; do
+          [[ -d "$cand" ]] && { QT6_PLUGINS_DIR="$cand"; break; }
+        done
+      fi
+      if [[ -z "$QT6_QML_DIR" || ! -d "$QT6_QML_DIR" ]]; then
+        for cand in /usr/lib/x86_64-linux-gnu/qt6/qml /usr/lib/aarch64-linux-gnu/qt6/qml /usr/lib64/qt6/qml /usr/lib/qt6/qml; do
+          [[ -d "$cand" ]] && { QT6_QML_DIR="$cand"; break; }
+        done
+      fi
 
-    if [[ -n "$QT6_PLUGINS_DIR" && -d "$QT6_PLUGINS_DIR" ]]; then
-      for pdir in platforms styles platformthemes iconengines imageformats tls networkinformation wayland-shell-integration wayland-graphics-integration-client wayland-decoration-client kf6/kirigami; do
-        if [[ -d "$QT6_PLUGINS_DIR/$pdir" ]]; then
-          mkdir -p "$APPDIR/usr/lib/qt6/plugins/$(dirname "$pdir")"
-          cp -a "$QT6_PLUGINS_DIR/$pdir" "$APPDIR/usr/lib/qt6/plugins/$pdir"
+      if [[ -n "$QT6_PLUGINS_DIR" && -d "$QT6_PLUGINS_DIR" ]]; then
+        for pdir in platforms styles platformthemes iconengines imageformats tls networkinformation wayland-shell-integration wayland-graphics-integration-client wayland-decoration-client kf6/kirigami; do
+          if [[ -d "$QT6_PLUGINS_DIR/$pdir" ]]; then
+            mkdir -p "$APPDIR/usr/lib/qt6/plugins/$(dirname "$pdir")"
+            cp -a "$QT6_PLUGINS_DIR/$pdir" "$APPDIR/usr/lib/qt6/plugins/$pdir"
+          fi
+        done
+      fi
+
+      # Guard against iconless KDE AppImages caused by missing qt6-svg-plugins in the build host
+      test -f "$APPDIR/usr/lib/qt6/plugins/imageformats/libqsvg.so" || {
+        echo "error: missing Qt6 SVG imageformat plugin (libqsvg.so); install qt6-svg-plugins" >&2
+        exit 1
+      }
+      test -f "$APPDIR/usr/lib/qt6/plugins/iconengines/libqsvgicon.so" || {
+        echo "error: missing Qt6 SVG iconengine plugin (libqsvgicon.so); install qt6-svg-plugins" >&2
+        exit 1
+      }
+
+      if [[ -d /usr/share/color-schemes ]]; then
+        mkdir -p "$APPDIR/usr/share/color-schemes"
+        for scheme in BreezeLight.colors BreezeDark.colors; do
+          [[ -f "/usr/share/color-schemes/$scheme" ]] && cp -a "/usr/share/color-schemes/$scheme" "$APPDIR/usr/share/color-schemes/"
+        done
+      fi
+
+      if [[ -n "$QT6_QML_DIR" && -d "$QT6_QML_DIR" ]]; then
+        for qdir in QtCore QtQml QtQuick Qt5Compat org/kde/kirigami org/kde/kirigamiaddons org/kde/desktop org/kde/breeze org/kde/qqc2desktopstyle org/kde/kitemmodels org/kde/sonnet; do
+          if [[ -d "$QT6_QML_DIR/$qdir" ]]; then
+            mkdir -p "$APPDIR/usr/lib/qt6/qml/$(dirname "$qdir")"
+            cp -a "$QT6_QML_DIR/$qdir" "$APPDIR/usr/lib/qt6/qml/$qdir"
+          fi
+        done
+      fi
+
+      for theme in breeze breeze-dark; do
+        if [[ -d "/usr/share/icons/$theme" ]]; then
+          mkdir -p "$APPDIR/usr/share/icons"
+          cp -a "/usr/share/icons/$theme" "$APPDIR/usr/share/icons/"
         fi
       done
-    fi
 
-    # Guard against iconless KDE AppImages caused by missing qt6-svg-plugins in the build host
-    test -f "$APPDIR/usr/lib/qt6/plugins/imageformats/libqsvg.so" || {
-      echo "error: missing Qt6 SVG imageformat plugin (libqsvg.so); install qt6-svg-plugins" >&2
-      exit 1
-    }
-    test -f "$APPDIR/usr/lib/qt6/plugins/iconengines/libqsvgicon.so" || {
-      echo "error: missing Qt6 SVG iconengine plugin (libqsvgicon.so); install qt6-svg-plugins" >&2
-      exit 1
-    }
-
-    if [[ -d /usr/share/color-schemes ]]; then
-      mkdir -p "$APPDIR/usr/share/color-schemes"
-      for scheme in BreezeLight.colors BreezeDark.colors; do
-        [[ -f "/usr/share/color-schemes/$scheme" ]] && cp -a "/usr/share/color-schemes/$scheme" "$APPDIR/usr/share/color-schemes/"
-      done
-    fi
-
-    if [[ -n "$QT6_QML_DIR" && -d "$QT6_QML_DIR" ]]; then
-      for qdir in QtCore QtQml QtQuick Qt5Compat org/kde/kirigami org/kde/kirigamiaddons org/kde/desktop org/kde/breeze org/kde/qqc2desktopstyle org/kde/kitemmodels org/kde/sonnet; do
-        if [[ -d "$QT6_QML_DIR/$qdir" ]]; then
-          mkdir -p "$APPDIR/usr/lib/qt6/qml/$(dirname "$qdir")"
-          cp -a "$QT6_QML_DIR/$qdir" "$APPDIR/usr/lib/qt6/qml/$qdir"
-        fi
-      done
-    fi
-
-    for theme in breeze breeze-dark; do
-      if [[ -d "/usr/share/icons/$theme" ]]; then
-        mkdir -p "$APPDIR/usr/share/icons"
-        cp -a "/usr/share/icons/$theme" "$APPDIR/usr/share/icons/"
-      fi
-    done
-
-    cat > "$APPDIR/usr/bin/qt.conf" <<'EOF'
+      cat > "$APPDIR/usr/bin/qt.conf" <<'EOF'
     [Paths]
     Prefix = ../lib/qt6
     Plugins = plugins
     QmlImports = qml
     EOF
 
-    is_excluded_lib() {
-      case "$1" in
-        linux-vdso.so*|ld-linux*.so*|libc.so*|libm.so*|libdl.so*|librt.so*|libpthread.so*|libresolv.so*|libutil.so*|libanl.so*) return 0 ;;
-        libstdc++.so*|libgcc_s.so*) return 0 ;;
-        libGL.so*|libGLX.so*|libGLdispatch.so*|libEGL.so*|libGLES*.so*|libOpenGL.so*|libdrm*.so*|libgbm*.so*|libvulkan*.so*) return 0 ;;
-        libX11.so*|libX11-xcb.so*|libxcb.so*|libXau.so*|libXdmcp.so*|libXext.so*|libXfixes.so*|libXi.so*|libXrandr.so*|libXrender.so*|libXcursor.so*|libXdamage.so*|libXcomposite.so*|libXinerama.so*) return 0 ;;
-        libwayland-client.so*|libwayland-cursor.so*|libwayland-egl.so*|libwayland-server.so*|libxkbcommon.so*) return 0 ;;
-        libfontconfig.so*|libfreetype.so*|libharfbuzz.so*|libdbus-1.so*|libsystemd.so*|libudev.so*) return 0 ;;
-        libasound.so*|libpipewire*.so*|libpulse*.so*|libz.so*|libexpat.so*|libuuid.so*) return 0 ;;
-        libnss*.so*|libnsl.so*|libgpg-error.so*|libgmp.so*) return 0 ;;
-        *) return 1 ;;
-      esac
-    }
+      ELF_SEEDS=("$APPDIR/usr/bin/forgecue-kde" "$APPDIR/usr/lib/libforgecue_cabi.so")
+      [[ -n "$VELOPACK_LIB_SRC" ]] && ELF_SEEDS+=("$APPDIR/usr/lib/$(basename "$VELOPACK_LIB_SRC")")
+      while IFS= read -r so_file; do ELF_SEEDS+=("$so_file"); done < <(find "$APPDIR/usr/lib/qt6" -type f -name '*.so*' 2>/dev/null)
+      bundle_elf_deps "${ELF_SEEDS[@]}"
 
-    bundle_elf_deps() {
-      command -v ldd >/dev/null 2>&1 || return 0
-      local queue_file="$WORK_DIR/ldd-queue.txt"
-      local seen_file="$WORK_DIR/ldd-seen.txt"
-      : > "$queue_file"
-      : > "$seen_file"
-      local target
-      for target in "$@"; do
-        [[ -f "$target" ]] && printf '%s\n' "$target" >> "$queue_file"
-      done
-      while [[ -s "$queue_file" ]]; do
-        local current
-        current="$(head -n 1 "$queue_file")"
-        tail -n +2 "$queue_file" > "$queue_file.next"
-        mv "$queue_file.next" "$queue_file"
-        grep -Fxq -- "$current" "$seen_file" && continue
-        printf '%s\n' "$current" >> "$seen_file"
-        while IFS= read -r lib_path; do
-          [[ -n "$lib_path" && -f "$lib_path" ]] || continue
-          local base dest
-          base="$(basename "$lib_path")"
-          is_excluded_lib "$base" && continue
-          dest="$APPDIR/usr/lib/$base"
-          if [[ ! -f "$dest" ]]; then
-            cp -L "$lib_path" "$dest"
-            chmod 0755 "$dest"
-            printf '%s\n' "$dest" >> "$queue_file"
-          fi
-        done < <(LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$current" 2>/dev/null | awk '/=> \// { print $3 }')
-      done
-    }
-
-    ELF_SEEDS=("$APPDIR/usr/bin/forgecue-kde" "$APPDIR/usr/lib/libforgecue_cabi.so")
-    [[ -n "$VELOPACK_LIB_SRC" ]] && ELF_SEEDS+=("$APPDIR/usr/lib/$(basename "$VELOPACK_LIB_SRC")")
-    while IFS= read -r so_file; do ELF_SEEDS+=("$so_file"); done < <(find "$APPDIR/usr/lib/qt6" -type f -name '*.so*' 2>/dev/null)
-    bundle_elf_deps "${ELF_SEEDS[@]}"
-
-    cat > "$APPDIR/AppRun" <<'EOF'
+      cat > "$APPDIR/AppRun" <<'EOF'
     #!/usr/bin/env bash
     set -euo pipefail
 
@@ -1189,42 +1080,46 @@ package-appimage-kde version input output arch="x64" dry_run="0" keep_appdir="0"
 
     exec "${HERE}/usr/bin/forgecue-kde" "$@"
     EOF
-    chmod 0755 "$APPDIR/AppRun"
+      chmod 0755 "$APPDIR/AppRun"
 
-    for required in \
-      AppRun \
-      org.forgecue.kde.desktop \
-      org.forgecue.kde.png \
-      usr/bin/forgecue-kde \
-      usr/bin/qt.conf \
-      usr/lib/libforgecue_cabi.so \
-      usr/share/applications/org.forgecue.kde.desktop \
-      usr/share/metainfo/org.forgecue.kde.metainfo.xml \
-      usr/share/knotifications6/forgecue.notifyrc \
-      usr/share/icons/hicolor/scalable/apps/org.forgecue.kde.svg; do
+      REQUIRED_PATHS=(
+        AppRun
+        org.forgecue.kde.desktop
+        org.forgecue.kde.png
+        usr/bin/forgecue-kde
+        usr/bin/qt.conf
+        usr/lib/libforgecue_cabi.so
+        usr/share/applications/org.forgecue.kde.desktop
+        usr/share/metainfo/org.forgecue.kde.metainfo.xml
+        usr/share/knotifications6/forgecue.notifyrc
+        usr/share/icons/hicolor/scalable/apps/org.forgecue.kde.svg
+      )
+    fi
+
+    for required in "${REQUIRED_PATHS[@]}"; do
       [[ -e "$APPDIR/$required" ]] || die "AppDir verification failed: missing $required"
     done
 
     if [[ "$KEEP_APPDIR" == "1" ]]; then
-      rm -rf "$OUT_DIR/ForgeCueKde.AppDir"
-      cp -a "$APPDIR" "$OUT_DIR/ForgeCueKde.AppDir"
+      rm -rf "${OUT_DIR:?}/${APPDIR_NAME}"
+      cp -a "$APPDIR" "$OUT_DIR/$APPDIR_NAME"
     fi
 
     VPK_ARGS=(
       "[linux]" pack
-      -u ForgeCueKde
+      -u "$VPK_ID"
       -v "$VER"
       -p "$APPDIR"
-      -e forgecue-kde
+      -e "$VPK_EXE"
       -r "linux-${ARCH}"
-      -c "linux-kde-${ARCH}"
+      -c "$VPK_CHAN"
       -o "$OUT_DIR"
       --packTitle "ForgeCue"
       --packAuthors "KaranocaVe"
     )
 
     if [[ "$DRY_RUN" == "1" ]]; then
-      echo "==> [dry-run] ForgeCueKde.AppDir verified cleanly."
+      echo "==> [dry-run] ${APPDIR_NAME} verified cleanly."
       printf '==> [dry-run] Would execute: vpk'; printf ' %q' "${VPK_ARGS[@]}"; printf '\n'
       exit 0
     fi
@@ -1232,701 +1127,24 @@ package-appimage-kde version input output arch="x64" dry_run="0" keep_appdir="0"
     command -v mksquashfs >/dev/null 2>&1 || die "mksquashfs (squashfs-tools) is required to build AppImages"
     command -v vpk >/dev/null 2>&1 || die "Velopack CLI 'vpk' not found in PATH"
 
-    echo "==> Packing Velopack KDE AppImage (channel=linux-kde-${ARCH}, version=${VER})..."
+    echo "==> Packing Velopack ${FLAVOR_LABEL} AppImage (channel=${VPK_CHAN}, version=${VER})..."
     vpk "${VPK_ARGS[@]}"
-    echo "==> Velopack KDE AppImage output written to $OUT_DIR"
+    echo "==> Velopack ${FLAVOR_LABEL} AppImage output written to $OUT_DIR"
 
 # Generate WinGet 1.12.0 multi-file manifests for KaranocaVe.ForgeCue and KaranocaVe.ForgeCue.CLI
 [group('packaging')]
 generate-winget version checksums="" output="" release_date="" sample="0" dry_run="0" repo="KaranocaVe/forgecue":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    PYTHON=""
-    for cand in python3 python; do
-      if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import sys; assert sys.version_info >= (3, 10)' >/dev/null 2>&1; then
-        PYTHON="$cand"
-        break
-      fi
-    done
-    [[ -n "$PYTHON" ]] || { echo "error: Python 3.10+ is required" >&2; exit 1; }
-
-    "$PYTHON" - \
-      "{{version}}" \
-      "{{checksums}}" \
-      "{{output}}" \
-      "{{release_date}}" \
-      "{{sample}}" \
-      "{{dry_run}}" \
-      "{{repo}}" <<'PY'
-    from __future__ import annotations
-
-    import hashlib
-    import re
-    import sys
-    from pathlib import Path
-
-    MANIFEST_VERSION = "1.12.0"
-    SHA256_RE = re.compile(r"^[0-9A-Fa-f]{64}$")
-    VERSION_RE = re.compile(r"^[0-9]+(\.[0-9]+){1,3}(-[0-9A-Za-z.-]+)?$")
-    DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
-
-    raw_ver, checksums_arg, output_arg, release_date_arg, sample_arg, dry_run_arg, repo = sys.argv[1:8]
-
-    ver = raw_ver.strip()
-    if ver.startswith(("v", "V")):
-        ver = ver[1:]
-    if not VERSION_RE.match(ver):
-        raise SystemExit(f"error: Invalid version string: {raw_ver!r} (expected e.g. 0.6.1)")
-
-    release_date = release_date_arg.strip() or None
-    if release_date and not DATE_RE.match(release_date):
-        raise SystemExit("error: release_date must be formatted as YYYY-MM-DD")
-
-    dry_run = dry_run_arg == "1"
-    output = Path(output_arg) if output_arg.strip() else None
-    if not dry_run and output is None:
-        raise SystemExit("error: output is required unless dry_run=1")
-
-    checksums_path = Path(checksums_arg) if checksums_arg.strip() else None
-    use_sample = (sample_arg == "1") or (dry_run and checksums_path is None)
-    if checksums_path is None and not use_sample:
-        raise SystemExit("error: checksums is required unless sample=1 or dry_run=1")
-
-    checksums: dict[str, str] = {}
-    if checksums_path is not None:
-        for line_no, raw_line in enumerate(checksums_path.read_text(encoding="utf-8").splitlines(), start=1):
-            line = raw_line.strip()
-            if not line or line.startswith("#"):
-                continue
-            parts = line.split(maxsplit=1)
-            if len(parts) != 2:
-                raise SystemExit(f"error: {checksums_path}:{line_no}: malformed checksum line: {raw_line!r}")
-            digest, filename = parts[0].strip(), parts[1].strip()
-            if filename.startswith("*"):
-                filename = filename[1:]
-            if not SHA256_RE.match(digest):
-                raise SystemExit(f"error: {checksums_path}:{line_no}: invalid SHA256 digest: {digest!r}")
-            checksums[Path(filename.replace("\\", "/")).name] = digest.upper()
-
-    def require_checksum(filename: str) -> str:
-        if filename in checksums:
-            return checksums[filename].upper()
-        if use_sample:
-            return hashlib.sha256(f"forgecue-sample:{filename}".encode("utf-8")).hexdigest().upper()
-        raise SystemExit(f"error: Missing required artifact in checksums file: {filename}")
-
-    def render_version(package_id: str) -> str:
-        return (
-            f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.{MANIFEST_VERSION}.schema.json\n"
-            f"PackageIdentifier: {package_id}\n"
-            f"PackageVersion: {ver}\n"
-            "DefaultLocale: en-US\n"
-            "ManifestType: version\n"
-            f"ManifestVersion: {MANIFEST_VERSION}\n"
-        )
-
-    base_url = f"https://github.com/{repo}/releases/download/v{ver}"
-    repo_url = f"https://github.com/{repo}"
-    publisher_url = f"https://github.com/{repo.split('/', 1)[0]}"
-    release_date_line = f"ReleaseDate: {release_date}\n" if release_date else ""
-
-    app_x64_sha = require_checksum("ForgeCue-win-x64-Setup.exe")
-    app_arm64_sha = require_checksum("ForgeCue-win-arm64-Setup.exe")
-    cli_x64_sha = require_checksum(f"forgecue-v{ver}-x86_64-pc-windows-msvc.zip")
-    cli_arm64_sha = require_checksum(f"forgecue-v{ver}-aarch64-pc-windows-msvc.zip")
-
-    app_dir = Path("manifests/k/KaranocaVe/ForgeCue") / ver
-    cli_dir = Path("manifests/k/KaranocaVe/ForgeCue/CLI") / ver
-
-    files = {
-        app_dir / "KaranocaVe.ForgeCue.yaml": render_version("KaranocaVe.ForgeCue"),
-        app_dir / "KaranocaVe.ForgeCue.installer.yaml": (
-            f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.{MANIFEST_VERSION}.schema.json\n"
-            "PackageIdentifier: KaranocaVe.ForgeCue\n"
-            f"PackageVersion: {ver}\n"
-            "Platform:\n  - Windows.Desktop\n"
-            "MinimumOSVersion: 10.0.19041.0\n"
-            "InstallerType: exe\nScope: user\n"
-            "InstallModes:\n  - interactive\n  - silent\n  - silentWithProgress\n"
-            "InstallerSwitches:\n  Silent: --silent\n  SilentWithProgress: --silent\n"
-            "UpgradeBehavior: install\n"
-            f"{release_date_line}"
-            "AppsAndFeaturesEntries:\n  - DisplayName: ForgeCue\n    Publisher: KaranocaVe\n"
-            f"    DisplayVersion: {ver}\n"
-            "Installers:\n"
-            "  - Architecture: x64\n"
-            f"    InstallerUrl: {base_url}/ForgeCue-win-x64-Setup.exe\n"
-            f"    InstallerSha256: {app_x64_sha}\n"
-            "  - Architecture: arm64\n"
-            f"    InstallerUrl: {base_url}/ForgeCue-win-arm64-Setup.exe\n"
-            f"    InstallerSha256: {app_arm64_sha}\n"
-            "ManifestType: installer\n"
-            f"ManifestVersion: {MANIFEST_VERSION}\n"
-        ),
-        app_dir / "KaranocaVe.ForgeCue.locale.en-US.yaml": (
-            f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.{MANIFEST_VERSION}.schema.json\n"
-            "PackageIdentifier: KaranocaVe.ForgeCue\n"
-            f"PackageVersion: {ver}\nPackageLocale: en-US\nPublisher: KaranocaVe\n"
-            f"PublisherUrl: {publisher_url}\nPublisherSupportUrl: {repo_url}/issues\n"
-            f"Author: KaranocaVe\nPackageName: ForgeCue\nPackageUrl: {repo_url}\n"
-            f"License: MIT\nLicenseUrl: {repo_url}/blob/main/LICENSE\n"
-            f"Copyright: Copyright (c) KaranocaVe\nCopyrightUrl: {repo_url}/blob/main/LICENSE\n"
-            "ShortDescription: Native Windows 11 developer notification inbox for Git forges, issue trackers, alerts, and feeds.\n"
-            "Description: |-\n"
-            "  ForgeCue is an open-source, cross-platform Git forge notification client powered by a shared Rust Core with a truly native Windows 11 Fluent 2 / WinUI 3 interface.\n"
-            "  Aggregate pull requests, issues, code reviews, Sentry alerts, Linear tasks, Gotify/ntfy relays, and Atom/RSS feeds across 15 built-in providers without Electron overhead.\n"
-            "Moniker: forgecue\n"
-            "Tags:\n  - bitbucket\n  - developer-tools\n  - feed\n  - forge\n  - gitea\n  - github\n  - gitlab\n  - gotify\n  - linear\n  - notifications\n  - rust\n  - sentry\n  - winui\n"
-            f"ReleaseNotesUrl: {repo_url}/releases/tag/v{ver}\n"
-            "ManifestType: defaultLocale\n"
-            f"ManifestVersion: {MANIFEST_VERSION}\n"
-        ),
-        app_dir / "KaranocaVe.ForgeCue.locale.zh-CN.yaml": (
-            f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.{MANIFEST_VERSION}.schema.json\n"
-            "PackageIdentifier: KaranocaVe.ForgeCue\n"
-            f"PackageVersion: {ver}\nPackageLocale: zh-CN\nPublisher: KaranocaVe\n"
-            f"PublisherUrl: {publisher_url}\nPublisherSupportUrl: {repo_url}/issues\n"
-            f"Author: KaranocaVe\nPackageName: ForgeCue\nPackageUrl: {repo_url}\n"
-            f"License: MIT\nLicenseUrl: {repo_url}/blob/main/LICENSE\n"
-            "ShortDescription: 基于共享 Rust 核心与原生 Windows 11 Fluent 2 界面的统一开发者通知收件箱。\n"
-            "Description: |-\n"
-            "  ForgeCue 是一款开源跨平台代码托管通知客户端，由共享 Rust 核心驱动并提供原生 Windows 11 Fluent 2 / WinUI 3 体验。\n"
-            "  在一个原生收件箱中聚合 GitHub、GitLab、Gitea、Linear、Sentry、Gotify、ntfy 与 Atom/RSS 订阅源等 15 种开发者通知来源，无需 Electron 运行时开销。\n"
-            "Tags:\n  - 开发者工具\n  - 通知\n  - 代码托管\n  - github\n  - gitlab\n  - gitea\n  - rust\n  - winui\n"
-            f"ReleaseNotesUrl: {repo_url}/releases/tag/v{ver}\n"
-            "ManifestType: locale\n"
-            f"ManifestVersion: {MANIFEST_VERSION}\n"
-        ),
-        cli_dir / "KaranocaVe.ForgeCue.CLI.yaml": render_version("KaranocaVe.ForgeCue.CLI"),
-        cli_dir / "KaranocaVe.ForgeCue.CLI.installer.yaml": (
-            f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.{MANIFEST_VERSION}.schema.json\n"
-            "PackageIdentifier: KaranocaVe.ForgeCue.CLI\n"
-            f"PackageVersion: {ver}\nInstallerType: zip\nNestedInstallerType: portable\n"
-            "NestedInstallerFiles:\n  - RelativeFilePath: forgecue.exe\n    PortableCommandAlias: forgecue\n"
-            "Scope: user\nUpgradeBehavior: install\nCommands:\n  - forgecue\n"
-            f"{release_date_line}"
-            "Installers:\n"
-            "  - Architecture: x64\n"
-            f"    InstallerUrl: {base_url}/forgecue-v{ver}-x86_64-pc-windows-msvc.zip\n"
-            f"    InstallerSha256: {cli_x64_sha}\n"
-            "  - Architecture: arm64\n"
-            f"    InstallerUrl: {base_url}/forgecue-v{ver}-aarch64-pc-windows-msvc.zip\n"
-            f"    InstallerSha256: {cli_arm64_sha}\n"
-            "ManifestType: installer\n"
-            f"ManifestVersion: {MANIFEST_VERSION}\n"
-        ),
-        cli_dir / "KaranocaVe.ForgeCue.CLI.locale.en-US.yaml": (
-            f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.{MANIFEST_VERSION}.schema.json\n"
-            "PackageIdentifier: KaranocaVe.ForgeCue.CLI\n"
-            f"PackageVersion: {ver}\nPackageLocale: en-US\nPublisher: KaranocaVe\n"
-            f"PublisherUrl: {publisher_url}\nPublisherSupportUrl: {repo_url}/issues\n"
-            f"Author: KaranocaVe\nPackageName: ForgeCue CLI\nPackageUrl: {repo_url}\n"
-            f"License: MIT\nLicenseUrl: {repo_url}/blob/main/LICENSE\n"
-            f"Copyright: Copyright (c) KaranocaVe\nCopyrightUrl: {repo_url}/blob/main/LICENSE\n"
-            "ShortDescription: Command-line interface for ForgeCue, the cross-platform Rust developer notification inbox.\n"
-            "Description: |-\n"
-            "  ForgeCue CLI (forgecue) provides headless synchronization, querying, filtering, account enrollment, and bulk notification actions across 15 developer notification providers.\n"
-            "  Built on the shared ForgeCue Rust Core with OS credential storage and strict portable JSON configuration validation.\n"
-            "Moniker: forgecue-cli\n"
-            "Tags:\n  - cli\n  - developer-tools\n  - forge\n  - gitea\n  - github\n  - gitlab\n  - notifications\n  - rust\n"
-            f"ReleaseNotesUrl: {repo_url}/releases/tag/v{ver}\n"
-            "ManifestType: defaultLocale\n"
-            f"ManifestVersion: {MANIFEST_VERSION}\n"
-        ),
-        cli_dir / "KaranocaVe.ForgeCue.CLI.locale.zh-CN.yaml": (
-            f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.{MANIFEST_VERSION}.schema.json\n"
-            "PackageIdentifier: KaranocaVe.ForgeCue.CLI\n"
-            f"PackageVersion: {ver}\nPackageLocale: zh-CN\nPublisher: KaranocaVe\n"
-            f"PublisherUrl: {publisher_url}\nPublisherSupportUrl: {repo_url}/issues\n"
-            f"Author: KaranocaVe\nPackageName: ForgeCue CLI\nPackageUrl: {repo_url}\n"
-            f"License: MIT\nLicenseUrl: {repo_url}/blob/main/LICENSE\n"
-            "ShortDescription: ForgeCue 跨平台 Rust 开发者通知收件箱命令行工具。\n"
-            "Description: |-\n"
-            "  ForgeCue CLI（forgecue）面向 15 种开发者通知源提供无头同步、查询筛选、账号接入与批量已读/完成操作。\n"
-            "  基于共享 ForgeCue Rust 核心构建，支持系统安全凭据库与严格的可移植 JSON 配置校验。\n"
-            "Tags:\n  - 命令行\n  - 开发者工具\n  - 通知\n  - github\n  - gitlab\n  - rust\n"
-            f"ReleaseNotesUrl: {repo_url}/releases/tag/v{ver}\n"
-            "ManifestType: locale\n"
-            f"ManifestVersion: {MANIFEST_VERSION}\n"
-        ),
-    }
-
-    if dry_run:
-        root = output or Path(".")
-        print(f"[dry-run] Validated {len(files)} WinGet {MANIFEST_VERSION} manifests for v{ver}:")
-        for rel_path, content in files.items():
-            print(f"  - {root / rel_path} ({len(content.splitlines())} lines)")
-    else:
-        assert output is not None
-        for rel_path, content in files.items():
-            target = output / rel_path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content, encoding="utf-8", newline="\n")
-            print(f"Wrote {target}")
-    PY
+    cargo run --quiet --locked -p xtask -- generate-winget --version="{{version}}" --checksums="{{checksums}}" --output="{{output}}" --release-date="{{release_date}}" --sample="{{sample}}" --dry-run="{{dry_run}}" --repo="{{repo}}"
 
 # Generate Scoop bucket manifests for forgecue (desktop portable) and forgecue-cli
 [group('packaging')]
 generate-scoop version checksums="" output="" sample="0" dry_run="0" repo="KaranocaVe/forgecue":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    PYTHON=""
-    for cand in python3 python; do
-      if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import sys; assert sys.version_info >= (3, 10)' >/dev/null 2>&1; then
-        PYTHON="$cand"
-        break
-      fi
-    done
-    [[ -n "$PYTHON" ]] || { echo "error: Python 3.10+ is required" >&2; exit 1; }
-
-    "$PYTHON" - \
-      "{{version}}" \
-      "{{checksums}}" \
-      "{{output}}" \
-      "{{sample}}" \
-      "{{dry_run}}" \
-      "{{repo}}" <<'PY'
-    from __future__ import annotations
-
-    import hashlib
-    import json
-    import re
-    import sys
-    from pathlib import Path
-
-    SHA256_RE = re.compile(r"^[0-9A-Fa-f]{64}$")
-    VERSION_RE = re.compile(r"^[0-9]+(\.[0-9]+){1,3}(-[0-9A-Za-z.-]+)?$")
-
-    raw_ver, checksums_arg, output_arg, sample_arg, dry_run_arg, repo = sys.argv[1:7]
-
-    ver = raw_ver.strip()
-    if ver.startswith(("v", "V")):
-        ver = ver[1:]
-    if not VERSION_RE.match(ver):
-        raise SystemExit(f"error: Invalid version string: {raw_ver!r} (expected e.g. 0.6.1)")
-
-    dry_run = dry_run_arg == "1"
-    output = Path(output_arg) if output_arg.strip() else None
-    if not dry_run and output is None:
-        raise SystemExit("error: output is required unless dry_run=1")
-
-    checksums_path = Path(checksums_arg) if checksums_arg.strip() else None
-    use_sample = (sample_arg == "1") or (dry_run and checksums_path is None)
-    if checksums_path is None and not use_sample:
-        raise SystemExit("error: checksums is required unless sample=1 or dry_run=1")
-
-    checksums: dict[str, str] = {}
-    if checksums_path is not None:
-        for line_no, raw_line in enumerate(checksums_path.read_text(encoding="utf-8").splitlines(), start=1):
-            line = raw_line.strip()
-            if not line or line.startswith("#"):
-                continue
-            parts = line.split(maxsplit=1)
-            if len(parts) != 2:
-                raise SystemExit(f"error: {checksums_path}:{line_no}: malformed checksum line: {raw_line!r}")
-            digest, filename = parts[0].strip(), parts[1].strip()
-            if filename.startswith("*"):
-                filename = filename[1:]
-            if not SHA256_RE.match(digest):
-                raise SystemExit(f"error: {checksums_path}:{line_no}: invalid SHA256 digest: {digest!r}")
-            checksums[Path(filename.replace("\\", "/")).name] = digest.lower()
-
-    def require_checksum(filename: str) -> str:
-        if filename in checksums:
-            return checksums[filename].lower()
-        if use_sample:
-            return hashlib.sha256(f"forgecue-sample:{filename}".encode("utf-8")).hexdigest().lower()
-        raise SystemExit(f"error: Missing required artifact in checksums file: {filename}")
-
-    repo_url = f"https://github.com/{repo}"
-    base_url = f"{repo_url}/releases/download/v{ver}"
-
-    app_manifest = {
-        "version": ver,
-        "description": "Native Windows 11 developer notification inbox for Git forges, issue trackers, alerts, and feeds.",
-        "homepage": repo_url,
-        "license": "MIT",
-        "notes": [
-            "Built-in Velopack auto-updates are automatically disabled for Scoop installations.",
-            "Update ForgeCue using: scoop update forgecue",
-        ],
-        "architecture": {
-            "64bit": {
-                "url": f"{base_url}/ForgeCue-win-x64-Portable.zip",
-                "hash": require_checksum("ForgeCue-win-x64-Portable.zip"),
-            },
-            "arm64": {
-                "url": f"{base_url}/ForgeCue-win-arm64-Portable.zip",
-                "hash": require_checksum("ForgeCue-win-arm64-Portable.zip"),
-            },
-        },
-        "shortcuts": [["ForgeCue.exe", "ForgeCue"]],
-        "checkver": {"github": repo_url},
-        "autoupdate": {
-            "architecture": {
-                "64bit": {"url": f"{repo_url}/releases/download/v$version/ForgeCue-win-x64-Portable.zip"},
-                "arm64": {"url": f"{repo_url}/releases/download/v$version/ForgeCue-win-arm64-Portable.zip"},
-            },
-            "hash": {"url": "$baseurl/SHA256SUMS.txt"},
-        },
-    }
-
-    cli_manifest = {
-        "version": ver,
-        "description": "Command-line interface for ForgeCue, the cross-platform Rust developer notification inbox.",
-        "homepage": repo_url,
-        "license": "MIT",
-        "architecture": {
-            "64bit": {
-                "url": f"{base_url}/forgecue-v{ver}-x86_64-pc-windows-msvc.zip",
-                "hash": require_checksum(f"forgecue-v{ver}-x86_64-pc-windows-msvc.zip"),
-            },
-            "arm64": {
-                "url": f"{base_url}/forgecue-v{ver}-aarch64-pc-windows-msvc.zip",
-                "hash": require_checksum(f"forgecue-v{ver}-aarch64-pc-windows-msvc.zip"),
-            },
-        },
-        "bin": "forgecue.exe",
-        "checkver": {"github": repo_url},
-        "autoupdate": {
-            "architecture": {
-                "64bit": {"url": f"{repo_url}/releases/download/v$version/forgecue-v$version-x86_64-pc-windows-msvc.zip"},
-                "arm64": {"url": f"{repo_url}/releases/download/v$version/forgecue-v$version-aarch64-pc-windows-msvc.zip"},
-            },
-            "hash": {"url": "$baseurl/SHA256SUMS.txt"},
-        },
-    }
-
-    files = {
-        Path("forgecue.json"): json.dumps(app_manifest, indent=4, ensure_ascii=False) + "\n",
-        Path("forgecue-cli.json"): json.dumps(cli_manifest, indent=4, ensure_ascii=False) + "\n",
-    }
-
-    if dry_run:
-        root = output or Path(".")
-        print(f"[dry-run] Validated {len(files)} Scoop manifests for v{ver}:")
-        for rel_path, content in files.items():
-            print(f"  - {root / rel_path} ({len(content.splitlines())} lines)")
-    else:
-        assert output is not None
-        output.mkdir(parents=True, exist_ok=True)
-        for rel_path, content in files.items():
-            target = output / rel_path
-            target.write_text(content, encoding="utf-8", newline="\n")
-            print(f"Wrote {target}")
-    PY
+    cargo run --quiet --locked -p xtask -- generate-scoop --version="{{version}}" --checksums="{{checksums}}" --output="{{output}}" --sample="{{sample}}" --dry-run="{{dry_run}}" --repo="{{repo}}"
 
 # Generate Arch Linux AUR PKGBUILD and .SRCINFO files for cli/gnome/kde -bin packages
 [group('packaging')]
 generate-aur version checksums output pkgrel="1":
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    VERSION="{{version}}"
-    CHECKSUMS="{{checksums}}"
-    OUTPUT="{{output}}"
-    PKGREL="{{pkgrel}}"
-    REPO_URL="https://github.com/KaranocaVe/forgecue"
-
-    die() { echo "error: $*" >&2; exit 1; }
-    [[ -f "$CHECKSUMS" ]] || die "checksums file not found: $CHECKSUMS"
-    [[ "$PKGREL" =~ ^[0-9]+$ ]] || die "pkgrel must be a positive integer"
-
-    UPSTREAM_VER="${VERSION#v}"
-    TAG="v${UPSTREAM_VER}"
-    PKGVER="${UPSTREAM_VER//-/.}"
-    RELEASE_BASE="${REPO_URL}/releases/download/${TAG}"
-
-    lookup_sha256() {
-      local target="$1"
-      awk -v f="$target" '
-        NF >= 2 {
-          name = $2
-          sub(/^\*/, "", name)
-          sub(/^\.\//, "", name)
-          sub(/^.*\//, "", name)
-          if (name == f) { print $1; exit 0 }
-        }
-      ' "$CHECKSUMS"
-    }
-
-    find_asset() {
-      local candidate sha
-      for candidate in "$@"; do
-        sha="$(lookup_sha256 "$candidate")"
-        if [[ -n "$sha" ]]; then
-          [[ "$sha" =~ ^[0-9a-fA-F]{64}$ ]] || die "invalid SHA-256 '$sha' for $candidate"
-          printf '%s %s\n' "$candidate" "$sha"
-          return 0
-        fi
-      done
-      return 1
-    }
-
-    mkdir -p "$OUTPUT"
-
-    # 1. forgecue-cli-bin
-    CLI_X64_INFO="$(find_asset "forgecue-${TAG}-x86_64-unknown-linux-gnu.tar.gz" "forgecue-${UPSTREAM_VER}-x86_64-unknown-linux-gnu.tar.gz" || true)"
-    [[ -n "$CLI_X64_INFO" ]] || die "missing x86_64 CLI tarball checksum in $CHECKSUMS"
-    read -r CLI_X64_FILE CLI_X64_SHA <<< "$CLI_X64_INFO"
-    CLI_ARM64_INFO="$(find_asset "forgecue-${TAG}-aarch64-unknown-linux-gnu.tar.gz" "forgecue-${UPSTREAM_VER}-aarch64-unknown-linux-gnu.tar.gz" || true)"
-    CLI_ARM64_FILE=""; CLI_ARM64_SHA=""
-    [[ -n "$CLI_ARM64_INFO" ]] && read -r CLI_ARM64_FILE CLI_ARM64_SHA <<< "$CLI_ARM64_INFO"
-
-    CLI_DIR="$OUTPUT/forgecue-cli-bin"
-    mkdir -p "$CLI_DIR"
-    {
-      cat <<EOF
-    # Maintainer: ForgeCue Contributors <forgecue-packages@users.noreply.github.com>
-    pkgname=forgecue-cli-bin
-    _upstream_ver=${UPSTREAM_VER}
-    pkgver=${PKGVER}
-    pkgrel=${PKGREL}
-    pkgdesc='Unified multi-source developer notification CLI client (prebuilt binary)'
-    EOF
-      [[ -n "$CLI_ARM64_FILE" ]] && echo "arch=('x86_64' 'aarch64')" || echo "arch=('x86_64')"
-      cat <<EOF
-    url='${REPO_URL}'
-    license=('MIT')
-    depends=('glibc' 'libgcc')
-    optdepends=('libsecret: system keyring credential storage via Secret Service')
-    provides=('forgecue-cli')
-    conflicts=('forgecue-cli')
-    options=('!strip' '!debug')
-    source_x86_64=("${CLI_X64_FILE}::${RELEASE_BASE}/${CLI_X64_FILE}")
-    sha256sums_x86_64=('${CLI_X64_SHA}')
-    EOF
-      if [[ -n "$CLI_ARM64_FILE" ]]; then
-        echo "source_aarch64=(\"${CLI_ARM64_FILE}::${RELEASE_BASE}/${CLI_ARM64_FILE}\")"
-        echo "sha256sums_aarch64=('${CLI_ARM64_SHA}')"
-      fi
-      cat <<'EOF'
-
-    package() {
-      cd "${srcdir}"
-      install -Dm755 forgecue "${pkgdir}/usr/bin/forgecue"
-
-      install -dm755 \
-        "${pkgdir}/usr/share/bash-completion/completions" \
-        "${pkgdir}/usr/share/zsh/site-functions" \
-        "${pkgdir}/usr/share/fish/vendor_completions.d"
-      ./forgecue completions bash > "${pkgdir}/usr/share/bash-completion/completions/forgecue"
-      ./forgecue completions zsh > "${pkgdir}/usr/share/zsh/site-functions/_forgecue"
-      ./forgecue completions fish > "${pkgdir}/usr/share/fish/vendor_completions.d/forgecue.fish"
-
-      install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
-      install -Dm644 THIRD_PARTY_NOTICES.md "${pkgdir}/usr/share/licenses/${pkgname}/THIRD_PARTY_NOTICES.md"
-    }
-    EOF
-    } > "$CLI_DIR/PKGBUILD"
-
-    {
-      printf 'pkgbase = forgecue-cli-bin\n'
-      printf '\tpkgdesc = Unified multi-source developer notification CLI client (prebuilt binary)\n'
-      printf '\tpkgver = %s\n\tpkgrel = %s\n\turl = %s\n\tarch = x86_64\n' "$PKGVER" "$PKGREL" "$REPO_URL"
-      [[ -n "$CLI_ARM64_FILE" ]] && printf '\tarch = aarch64\n'
-      printf '\tlicense = MIT\n\tdepends = glibc\n\tdepends = libgcc\n'
-      printf '\toptdepends = libsecret: system keyring credential storage via Secret Service\n'
-      printf '\tprovides = forgecue-cli\n\tconflicts = forgecue-cli\n\toptions = !strip\n\toptions = !debug\n'
-      printf '\tsource_x86_64 = %s::%s/%s\n\tsha256sums_x86_64 = %s\n' "$CLI_X64_FILE" "$RELEASE_BASE" "$CLI_X64_FILE" "$CLI_X64_SHA"
-      if [[ -n "$CLI_ARM64_FILE" ]]; then
-        printf '\tsource_aarch64 = %s::%s/%s\n\tsha256sums_aarch64 = %s\n' "$CLI_ARM64_FILE" "$RELEASE_BASE" "$CLI_ARM64_FILE" "$CLI_ARM64_SHA"
-      fi
-      printf '\npkgname = forgecue-cli-bin\n'
-    } > "$CLI_DIR/.SRCINFO"
-
-    # 2. forgecue-gnome-bin
-    GNOME_X64_INFO="$(find_asset "forgecue-gnome-${UPSTREAM_VER}-linux-x86_64.tar.gz" "forgecue-gnome-${TAG}-linux-x86_64.tar.gz" || true)"
-    [[ -n "$GNOME_X64_INFO" ]] || die "missing x86_64 GNOME tarball checksum in $CHECKSUMS"
-    read -r GNOME_X64_FILE GNOME_X64_SHA <<< "$GNOME_X64_INFO"
-    GNOME_ARM64_INFO="$(find_asset "forgecue-gnome-${UPSTREAM_VER}-linux-aarch64.tar.gz" "forgecue-gnome-${TAG}-linux-aarch64.tar.gz" || true)"
-    GNOME_ARM64_FILE=""; GNOME_ARM64_SHA=""
-    [[ -n "$GNOME_ARM64_INFO" ]] && read -r GNOME_ARM64_FILE GNOME_ARM64_SHA <<< "$GNOME_ARM64_INFO"
-
-    GNOME_DIR="$OUTPUT/forgecue-gnome-bin"
-    mkdir -p "$GNOME_DIR"
-    {
-      cat <<EOF
-    # Maintainer: ForgeCue Contributors <forgecue-packages@users.noreply.github.com>
-    pkgname=forgecue-gnome-bin
-    _upstream_ver=${UPSTREAM_VER}
-    pkgver=${PKGVER}
-    pkgrel=${PKGREL}
-    pkgdesc='Native GNOME (GTK 4 + Libadwaita) developer notification inbox (prebuilt binary)'
-    EOF
-      [[ -n "$GNOME_ARM64_FILE" ]] && echo "arch=('x86_64' 'aarch64')" || echo "arch=('x86_64')"
-      cat <<EOF
-    url='${REPO_URL}'
-    license=('MIT')
-    depends=(
-      'glibc'
-      'libgcc'
-      'glib2'
-      'gtk4'
-      'libadwaita'
-      'adwaita-icon-theme'
-      'gsettings-desktop-schemas'
-      'hicolor-icon-theme'
-    )
-    optdepends=(
-      'gnome-keyring: Secret Service credential storage'
-      'xdg-utils: open notification URLs in default browser'
-    )
-    provides=('forgecue-gnome')
-    conflicts=('forgecue-gnome')
-    options=('!strip' '!debug')
-    source_x86_64=("${GNOME_X64_FILE}::${RELEASE_BASE}/${GNOME_X64_FILE}")
-    sha256sums_x86_64=('${GNOME_X64_SHA}')
-    EOF
-      if [[ -n "$GNOME_ARM64_FILE" ]]; then
-        echo "source_aarch64=(\"${GNOME_ARM64_FILE}::${RELEASE_BASE}/${GNOME_ARM64_FILE}\")"
-        echo "sha256sums_aarch64=('${GNOME_ARM64_SHA}')"
-      fi
-      cat <<'EOF'
-
-    package() {
-      cd "${srcdir}/forgecue-gnome-${_upstream_ver}-linux-${CARCH}"
-      install -Dm755 bin/forgecue-gnome "${pkgdir}/usr/bin/forgecue-gnome"
-      install -Dm644 share/applications/io.forgecue.Gnome.desktop \
-        "${pkgdir}/usr/share/applications/io.forgecue.Gnome.desktop"
-      install -Dm644 share/metainfo/io.forgecue.Gnome.metainfo.xml \
-        "${pkgdir}/usr/share/metainfo/io.forgecue.Gnome.metainfo.xml"
-      install -Dm644 share/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg \
-        "${pkgdir}/usr/share/icons/hicolor/scalable/apps/io.forgecue.Gnome.svg"
-      if [[ -d share/locale ]]; then
-        install -dm755 "${pkgdir}/usr/share/locale"
-        cp -a share/locale/. "${pkgdir}/usr/share/locale/"
-      fi
-      install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
-      install -Dm644 THIRD_PARTY_NOTICES.md "${pkgdir}/usr/share/licenses/${pkgname}/THIRD_PARTY_NOTICES.md"
-    }
-    EOF
-    } > "$GNOME_DIR/PKGBUILD"
-
-    {
-      printf 'pkgbase = forgecue-gnome-bin\n'
-      printf '\tpkgdesc = Native GNOME (GTK 4 + Libadwaita) developer notification inbox (prebuilt binary)\n'
-      printf '\tpkgver = %s\n\tpkgrel = %s\n\turl = %s\n\tarch = x86_64\n' "$PKGVER" "$PKGREL" "$REPO_URL"
-      [[ -n "$GNOME_ARM64_FILE" ]] && printf '\tarch = aarch64\n'
-      printf '\tlicense = MIT\n\tdepends = glibc\n\tdepends = libgcc\n\tdepends = glib2\n\tdepends = gtk4\n'
-      printf '\tdepends = libadwaita\n\tdepends = adwaita-icon-theme\n\tdepends = gsettings-desktop-schemas\n\tdepends = hicolor-icon-theme\n'
-      printf '\toptdepends = gnome-keyring: Secret Service credential storage\n'
-      printf '\toptdepends = xdg-utils: open notification URLs in default browser\n'
-      printf '\tprovides = forgecue-gnome\n\tconflicts = forgecue-gnome\n\toptions = !strip\n\toptions = !debug\n'
-      printf '\tsource_x86_64 = %s::%s/%s\n\tsha256sums_x86_64 = %s\n' "$GNOME_X64_FILE" "$RELEASE_BASE" "$GNOME_X64_FILE" "$GNOME_X64_SHA"
-      if [[ -n "$GNOME_ARM64_FILE" ]]; then
-        printf '\tsource_aarch64 = %s::%s/%s\n\tsha256sums_aarch64 = %s\n' "$GNOME_ARM64_FILE" "$RELEASE_BASE" "$GNOME_ARM64_FILE" "$GNOME_ARM64_SHA"
-      fi
-      printf '\npkgname = forgecue-gnome-bin\n'
-    } > "$GNOME_DIR/.SRCINFO"
-
-    # 3. forgecue-kde-bin
-    KDE_X64_INFO="$(find_asset "forgecue-kde-${UPSTREAM_VER}-linux-x86_64.tar.gz" "forgecue-kde-${TAG}-linux-x86_64.tar.gz" || true)"
-    [[ -n "$KDE_X64_INFO" ]] || die "missing x86_64 KDE tarball checksum in $CHECKSUMS"
-    read -r KDE_X64_FILE KDE_X64_SHA <<< "$KDE_X64_INFO"
-    KDE_ARM64_INFO="$(find_asset "forgecue-kde-${UPSTREAM_VER}-linux-aarch64.tar.gz" "forgecue-kde-${TAG}-linux-aarch64.tar.gz" || true)"
-    KDE_ARM64_FILE=""; KDE_ARM64_SHA=""
-    [[ -n "$KDE_ARM64_INFO" ]] && read -r KDE_ARM64_FILE KDE_ARM64_SHA <<< "$KDE_ARM64_INFO"
-
-    KDE_DIR="$OUTPUT/forgecue-kde-bin"
-    mkdir -p "$KDE_DIR"
-    {
-      cat <<EOF
-    # Maintainer: ForgeCue Contributors <forgecue-packages@users.noreply.github.com>
-    pkgname=forgecue-kde-bin
-    _upstream_ver=${UPSTREAM_VER}
-    pkgver=${PKGVER}
-    pkgrel=${PKGREL}
-    pkgdesc='Native KDE Plasma 6 (Qt 6 + Kirigami 6) developer notification hub (prebuilt binary)'
-    EOF
-      [[ -n "$KDE_ARM64_FILE" ]] && echo "arch=('x86_64' 'aarch64')" || echo "arch=('x86_64')"
-      cat <<EOF
-    url='${REPO_URL}'
-    license=('MIT')
-    depends=(
-      'glibc'
-      'libgcc'
-      'libstdc++'
-      'qt6-base'
-      'qt6-declarative'
-      'qt6-svg'
-      'kirigami'
-      'kirigami-addons'
-      'kstatusnotifieritem'
-      'knotifications'
-      'kwindowsystem'
-      'kiconthemes'
-      'kcolorscheme'
-      'ki18n'
-      'kcoreaddons'
-      'kconfig'
-      'qqc2-desktop-style'
-      'breeze-icons'
-      'hicolor-icon-theme'
-    )
-    optdepends=(
-      'breeze: native Breeze QStyle integration'
-      'plasma-integration: KDE Plasma platform theme integration'
-      'kwallet: Secret Service credential storage'
-      'xdg-utils: open notification URLs in default browser'
-    )
-    provides=('forgecue-kde')
-    conflicts=('forgecue-kde')
-    options=('!strip' '!debug')
-    source_x86_64=("${KDE_X64_FILE}::${RELEASE_BASE}/${KDE_X64_FILE}")
-    sha256sums_x86_64=('${KDE_X64_SHA}')
-    EOF
-      if [[ -n "$KDE_ARM64_FILE" ]]; then
-        echo "source_aarch64=(\"${KDE_ARM64_FILE}::${RELEASE_BASE}/${KDE_ARM64_FILE}\")"
-        echo "sha256sums_aarch64=('${KDE_ARM64_SHA}')"
-      fi
-      cat <<'EOF'
-
-    package() {
-      cd "${srcdir}/forgecue-kde-${_upstream_ver}-linux-${CARCH}"
-      install -Dm755 bin/forgecue-kde "${pkgdir}/usr/bin/forgecue-kde"
-      install -Dm755 lib/libforgecue_cabi.so "${pkgdir}/usr/lib/libforgecue_cabi.so"
-      install -Dm644 share/applications/org.forgecue.kde.desktop \
-        "${pkgdir}/usr/share/applications/org.forgecue.kde.desktop"
-      install -Dm644 share/metainfo/org.forgecue.kde.metainfo.xml \
-        "${pkgdir}/usr/share/metainfo/org.forgecue.kde.metainfo.xml"
-      install -Dm644 share/knotifications6/forgecue.notifyrc \
-        "${pkgdir}/usr/share/knotifications6/forgecue.notifyrc"
-      install -Dm644 share/icons/hicolor/scalable/apps/org.forgecue.kde.svg \
-        "${pkgdir}/usr/share/icons/hicolor/scalable/apps/org.forgecue.kde.svg"
-      if [[ -d share/locale ]]; then
-        install -dm755 "${pkgdir}/usr/share/locale"
-        cp -a share/locale/. "${pkgdir}/usr/share/locale/"
-      fi
-      install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
-      install -Dm644 THIRD_PARTY_NOTICES.md "${pkgdir}/usr/share/licenses/${pkgname}/THIRD_PARTY_NOTICES.md"
-    }
-    EOF
-    } > "$KDE_DIR/PKGBUILD"
-
-    {
-      printf 'pkgbase = forgecue-kde-bin\n'
-      printf '\tpkgdesc = Native KDE Plasma 6 (Qt 6 + Kirigami 6) developer notification hub (prebuilt binary)\n'
-      printf '\tpkgver = %s\n\tpkgrel = %s\n\turl = %s\n\tarch = x86_64\n' "$PKGVER" "$PKGREL" "$REPO_URL"
-      [[ -n "$KDE_ARM64_FILE" ]] && printf '\tarch = aarch64\n'
-      printf '\tlicense = MIT\n\tdepends = glibc\n\tdepends = libgcc\n\tdepends = libstdc++\n\tdepends = qt6-base\n\tdepends = qt6-declarative\n'
-      printf '\tdepends = qt6-svg\n\tdepends = kirigami\n\tdepends = kirigami-addons\n\tdepends = kstatusnotifieritem\n'
-      printf '\tdepends = knotifications\n\tdepends = kwindowsystem\n\tdepends = kiconthemes\n\tdepends = kcolorscheme\n'
-      printf '\tdepends = ki18n\n\tdepends = kcoreaddons\n\tdepends = kconfig\n\tdepends = qqc2-desktop-style\n'
-      printf '\tdepends = breeze-icons\n\tdepends = hicolor-icon-theme\n'
-      printf '\toptdepends = breeze: native Breeze QStyle integration\n'
-      printf '\toptdepends = plasma-integration: KDE Plasma platform theme integration\n'
-      printf '\toptdepends = kwallet: Secret Service credential storage\n'
-      printf '\toptdepends = xdg-utils: open notification URLs in default browser\n'
-      printf '\tprovides = forgecue-kde\n\tconflicts = forgecue-kde\n\toptions = !strip\n\toptions = !debug\n'
-      printf '\tsource_x86_64 = %s::%s/%s\n\tsha256sums_x86_64 = %s\n' "$KDE_X64_FILE" "$RELEASE_BASE" "$KDE_X64_FILE" "$KDE_X64_SHA"
-      if [[ -n "$KDE_ARM64_FILE" ]]; then
-        printf '\tsource_aarch64 = %s::%s/%s\n\tsha256sums_aarch64 = %s\n' "$KDE_ARM64_FILE" "$RELEASE_BASE" "$KDE_ARM64_FILE" "$KDE_ARM64_SHA"
-      fi
-      printf '\npkgname = forgecue-kde-bin\n'
-    } > "$KDE_DIR/.SRCINFO"
-
-    echo "==> Generated AUR packages in $OUTPUT (forgecue-{cli,gnome,kde}-bin)"
+    cargo run --quiet --locked -p xtask -- generate-aur --version="{{version}}" --checksums="{{checksums}}" --output="{{output}}" --pkgrel="{{pkgrel}}"
 
 # Generate offline Flatpak Cargo source JSON manifests in packaging/flatpak/ (mode: all|gnome|cabi)
 [group('packaging')]
