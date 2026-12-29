@@ -6,10 +6,10 @@ mod actions;
 mod scheduler;
 pub(crate) mod sync;
 
-use std::collections::HashMap;
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex as StdMutex};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex as StdMutex, MutexGuard as StdMutexGuard};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -18,7 +18,7 @@ use forgecue_adapters::{
     list_gh_cli_accounts,
 };
 use forgecue_models::{
-    AccountId, AccountNotifications, ConfigStatus, ContainerSummary, CoreError,
+    Account, AccountId, AccountNotifications, ConfigStatus, ContainerSummary, CoreError,
     EngineStateSnapshot, ErrorKind, FilterFacetCounts, ForgeCueConfig, Notification,
     NotificationGroup, NotificationQuery, RepositoryGroup,
 };
@@ -31,8 +31,10 @@ use forgecue_platform::SystemUrlOpener;
 #[cfg(not(feature = "os-keyring"))]
 use forgecue_platform::UnavailableCredentialStore;
 use forgecue_platform::{
-    AppPaths, AtomicNetworkMonitor, Clock, CredentialStore, NetworkMonitor, SystemClock, UrlOpener,
+    AppPaths, AtomicNetworkMonitor, Clock, CredentialStore, InMemoryCredentialStore,
+    NetworkMonitor, SystemClock, UrlOpener,
 };
+use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, Notify};
 use tokio::task::{JoinHandle, JoinSet};
@@ -40,6 +42,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
 use crate::config_service::{ConfigCheckReport, ConfigService};
+pub use crate::state::LifecycleState;
 use crate::state::{
     DEFAULT_EVENT_CHANNEL_CAPACITY, EventSubscription, ProgressSubscription, StateStore,
 };
@@ -49,22 +52,6 @@ pub(super) const RECOVERY_WINDOW: Duration = Duration::from_secs(30);
 pub(super) const RECOVERY_POLL_INTERVAL: Duration = Duration::from_secs(5);
 pub(super) const ACCOUNT_REFRESH_INTERVAL: Duration = Duration::from_secs(3600);
 const SHUTDOWN_JOIN_GRACE: Duration = Duration::from_secs(5);
-
-/// Explicit engine lifecycle phase.
-///
-/// An engine transitions monotonically `Created -> Running -> ShutDown` (or `Created -> ShutDown`)
-/// and is single-use: once shut down, construct a fresh [`CoreEngine`] to restart.
-#[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LifecycleState {
-    /// Built and hydrated from storage; background schedulers not yet started.
-    Created,
-    /// Started and actively running (with schedulers if enabled).
-    Running,
-    /// Shut down; mutating and network operations return [`ErrorKind::NotRunning`].
-    ShutDown,
-}
 
 /// Outcome of polling a GitHub OAuth Device Flow session once.
 #[non_exhaustive]
@@ -76,7 +63,7 @@ pub enum DeviceFlowPollResult {
         next_interval: Duration,
     },
     /// Authorization succeeded and the new account has been enrolled.
-    Authorized(Box<forgecue_models::Account>),
+    Authorized(Box<Account>),
 }
 
 /// Builder options for constructing a [`CoreEngine`].
@@ -85,6 +72,14 @@ pub struct CoreEngineOptions {
     pub in_memory_storage: bool,
     /// When `true`, configuration stays purely in memory (isolating ephemeral instances from disk).
     pub in_memory_config: bool,
+    /// When `true` and `credential_store` is `None`, use an isolated in-memory credential store.
+    pub in_memory_credentials: bool,
+    /// Optional explicit OS keyring service/namespace override (used when `credential_store` is `None`).
+    pub credential_namespace: Option<String>,
+    /// Optional custom storage directory used to derive an isolated OS keyring namespace.
+    pub keyring_dir_override: Option<PathBuf>,
+    /// When `true` and `url_opener` is `None`, default to a no-op URL opener (ephemeral mode).
+    pub default_noop_url_opener: bool,
     pub credential_store: Option<Arc<dyn CredentialStore>>,
     pub registry: Option<AdapterRegistry>,
     pub http_client: Option<ForgeHttpClient>,
@@ -101,6 +96,10 @@ impl CoreEngineOptions {
             paths,
             in_memory_storage: false,
             in_memory_config: false,
+            in_memory_credentials: false,
+            credential_namespace: None,
+            keyring_dir_override: None,
+            default_noop_url_opener: false,
             credential_store: None,
             registry: None,
             http_client: None,
@@ -126,21 +125,24 @@ pub struct BulkActionReport {
 /// Priority-ordered scheduler wake intent (higher variants coalesce over lower ones).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum SchedulerWake {
-    /// Recompute the next sleep duration without triggering an immediate HTTP sync.
+    /// Recompute the next sleep duration without triggering an immediate full-account HTTP sync.
     RescheduleOnly,
-    /// Trigger an immediate conditional sync (`force_refresh = false`).
+    /// Trigger an immediate conditional sync (`force_refresh = false`) across all accounts.
     SyncNormal,
     /// Trigger an immediate forced sync (`force_refresh = true`) bypassing ETag/Last-Modified once.
     SyncForceOnce,
 }
 
-/// Recovery & wake throttling state guarded by a short-lived std Mutex (never held across `.await`).
+/// Recovery, wake throttling, and per-account poll deadline state guarded by a short-lived
+/// std Mutex (never held across `.await`).
 #[derive(Default)]
 pub(super) struct PowerRecoveryState {
     pub recovering_since: Option<DateTime<Utc>>,
     pub last_wake_at: Option<DateTime<Utc>>,
     pub last_enrichment_invalidation: Option<DateTime<Utc>>,
     pub server_poll_intervals: HashMap<AccountId, u64>,
+    pub last_poll_at: HashMap<AccountId, DateTime<Utc>>,
+    pub next_poll_at: HashMap<AccountId, DateTime<Utc>>,
     pub pending_wake: Option<SchedulerWake>,
 }
 
@@ -196,17 +198,16 @@ pub struct CoreEngine {
     pub(super) state: Arc<StateStore>,
     pub(super) storage: Storage,
     pub(super) config_service: ConfigService,
-    pub(super) config_lock: Arc<StdMutex<()>>,
+    pub(super) config_lock: Mutex<()>,
     pub(super) account_write_lock: Mutex<()>,
     pub(super) persistence_locks: StdMutex<HashMap<AccountId, Arc<Mutex<()>>>>,
+    pub(super) reset_epoch: AtomicU64,
     pub(super) credentials: Arc<dyn CredentialStore>,
     pub(super) registry: AdapterRegistry,
     pub(super) http: ForgeHttpClient,
     pub(super) clock: Arc<dyn Clock>,
     pub(super) url_opener: Arc<dyn UrlOpener>,
     pub(super) network: Arc<dyn NetworkMonitor>,
-    lifecycle_phase: StdMutex<LifecycleState>,
-    stopped_emitted: AtomicBool,
     pub(super) active_syncs: AtomicUsize,
     pub(super) root_cancel: CancellationToken,
     subscribers_shutdown: CancellationToken,
@@ -237,36 +238,122 @@ impl Drop for CoreEngine {
     }
 }
 
+fn resolve_default_credentials(opts: &CoreEngineOptions) -> Arc<dyn CredentialStore> {
+    if let Some(store) = &opts.credential_store {
+        return Arc::clone(store);
+    }
+    if opts.in_memory_credentials {
+        return Arc::new(InMemoryCredentialStore::new());
+    }
+    #[cfg(feature = "os-keyring")]
+    {
+        if let Some(ns) = &opts.credential_namespace {
+            Arc::new(OsCredentialStore::new(ns.trim().to_string()))
+        } else if let Some(dir) = &opts.keyring_dir_override {
+            Arc::new(OsCredentialStore::for_storage_dir(dir))
+        } else {
+            Arc::new(OsCredentialStore::default())
+        }
+    }
+    #[cfg(not(feature = "os-keyring"))]
+    {
+        Arc::new(UnavailableCredentialStore)
+    }
+}
+
+fn resolve_default_url_opener(opts: &CoreEngineOptions) -> Arc<dyn UrlOpener> {
+    if let Some(opener) = &opts.url_opener {
+        return Arc::clone(opener);
+    }
+    if opts.default_noop_url_opener {
+        return Arc::new(forgecue_platform::NoopUrlOpener);
+    }
+    #[cfg(feature = "browser-open")]
+    {
+        Arc::new(SystemUrlOpener)
+    }
+    #[cfg(not(feature = "browser-open"))]
+    {
+        Arc::new(NoopUrlOpener)
+    }
+}
+
+/// Migrate any legacy SQLite account rows whose `hostname` still contains a URL query/userinfo
+/// secret into `CredentialStore` under `account.url_credential_key()`, stripping `hostname` and
+/// persisting the sanitized row back to SQLite.
+fn migrate_legacy_url_secrets(
+    storage: &Storage,
+    credentials: &Arc<dyn CredentialStore>,
+    accounts: &mut [Account],
+) {
+    let pending: Vec<(usize, String, String)> = accounts
+        .iter()
+        .enumerate()
+        .filter(|(_, acct)| forgecue_models::has_url_query_secret(&acct.hostname))
+        .map(|(idx, acct)| (idx, acct.url_credential_key(), acct.hostname.clone()))
+        .collect();
+    if pending.is_empty() {
+        return;
+    }
+
+    let creds = Arc::clone(credentials);
+    let results: Vec<Result<usize, (usize, CoreError)>> = std::thread::spawn(move || {
+        let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+        else {
+            return Vec::new();
+        };
+        rt.block_on(async move {
+            let mut out = Vec::with_capacity(pending.len());
+            for (idx, key, raw_url) in pending {
+                match creds.set_secret(&key, SecretString::from(raw_url)).await {
+                    Ok(()) => out.push(Ok(idx)),
+                    Err(err) => out.push(Err((idx, err))),
+                }
+            }
+            out
+        })
+    })
+    .join()
+    .unwrap_or_default();
+
+    for res in results {
+        match res {
+            Ok(idx) => {
+                let acct = &mut accounts[idx];
+                acct.hostname = forgecue_models::strip_url_secret_for_storage(&acct.hostname);
+                if let Err(err) = storage.upsert_account(acct) {
+                    warn!(
+                        account = %acct.id,
+                        error = %err,
+                        "failed to persist migrated secret-stripped account hostname to SQLite"
+                    );
+                }
+            }
+            Err((idx, err)) => {
+                warn!(
+                    account = %accounts[idx].id,
+                    error = %err,
+                    "could not migrate legacy tokenized URL into credential store; retaining legacy row"
+                );
+            }
+        }
+    }
+}
+
 impl CoreEngine {
     /// Initialize a new `CoreEngine` (loads config, SQLite accounts, and cached notifications).
     /// Call [`CoreEngine::start`] to activate background scheduling.
     pub fn build(opts: CoreEngineOptions) -> Result<Arc<Self>, CoreError> {
+        let credentials = resolve_default_credentials(&opts);
+        let url_opener = resolve_default_url_opener(&opts);
         let http = match opts.http_client {
             Some(c) => c,
             None => ForgeHttpClient::new(RetryPolicy::default())?,
         };
         let registry = opts.registry.unwrap_or_else(|| default_registry(&http));
-        let credentials: Arc<dyn CredentialStore> = opts.credential_store.unwrap_or_else(|| {
-            #[cfg(feature = "os-keyring")]
-            {
-                Arc::new(OsCredentialStore::default())
-            }
-            #[cfg(not(feature = "os-keyring"))]
-            {
-                Arc::new(UnavailableCredentialStore)
-            }
-        });
         let clock: Arc<dyn Clock> = opts.clock.unwrap_or_else(|| Arc::new(SystemClock));
-        let url_opener: Arc<dyn UrlOpener> = opts.url_opener.unwrap_or_else(|| {
-            #[cfg(feature = "browser-open")]
-            {
-                Arc::new(SystemUrlOpener)
-            }
-            #[cfg(not(feature = "browser-open"))]
-            {
-                Arc::new(NoopUrlOpener)
-            }
-        });
         let network: Arc<dyn NetworkMonitor> = opts
             .network_monitor
             .unwrap_or_else(|| Arc::new(AtomicNetworkMonitor::default()));
@@ -284,7 +371,9 @@ impl CoreEngine {
             Storage::open(&opts.paths.database_file)?
         };
 
-        let accounts = storage.list_accounts()?;
+        let mut accounts = storage.list_accounts()?;
+        migrate_legacy_url_secrets(&storage, &credentials, &mut accounts);
+
         let local_account_filters = storage.load_local_account_filters()?;
         let server_poll_intervals = storage.load_server_poll_intervals().unwrap_or_else(|e| {
             warn!(error = %e, "failed to hydrate server poll intervals from SQLite");
@@ -326,17 +415,16 @@ impl CoreEngine {
             state,
             storage,
             config_service,
-            config_lock: Arc::new(StdMutex::new(())),
+            config_lock: Mutex::new(()),
             account_write_lock: Mutex::new(()),
             persistence_locks: StdMutex::new(HashMap::new()),
+            reset_epoch: AtomicU64::new(0),
             credentials,
             registry,
             http,
             clock,
             url_opener,
             network,
-            lifecycle_phase: StdMutex::new(LifecycleState::Created),
-            stopped_emitted: AtomicBool::new(false),
             active_syncs: AtomicUsize::new(0),
             root_cancel: CancellationToken::new(),
             subscribers_shutdown: CancellationToken::new(),
@@ -349,14 +437,33 @@ impl CoreEngine {
         }))
     }
 
+    pub(super) fn lock_power(&self) -> StdMutexGuard<'_, PowerRecoveryState> {
+        self.power
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(super) fn lock_in_flight_syncs(
+        &self,
+    ) -> StdMutexGuard<'_, HashMap<AccountId, InFlightSyncEntry>> {
+        self.in_flight_syncs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     pub(super) fn per_account_persist_lock(&self, account_id: &AccountId) -> Arc<Mutex<()>> {
-        if let Ok(mut map) = self.persistence_locks.lock() {
-            return Arc::clone(
-                map.entry(account_id.clone())
-                    .or_insert_with(|| Arc::new(Mutex::new(()))),
-            );
-        }
-        Arc::new(Mutex::new(()))
+        let mut map = self
+            .persistence_locks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Arc::clone(
+            map.entry(account_id.clone())
+                .or_insert_with(|| Arc::new(Mutex::new(()))),
+        )
+    }
+
+    pub(super) fn current_reset_epoch(&self) -> u64 {
+        self.reset_epoch.load(Ordering::Acquire)
     }
 
     /// Return the human-readable identifier of the active credential store backend.
@@ -366,9 +473,7 @@ impl CoreEngine {
 
     /// Return the current [`LifecycleState`] (`Created`, `Running`, or `ShutDown`).
     pub fn lifecycle_state(&self) -> LifecycleState {
-        self.lifecycle_phase
-            .lock()
-            .map_or(LifecycleState::ShutDown, |g| *g)
+        self.state.lifecycle_state()
     }
 
     // ---- Lifecycle ----
@@ -377,19 +482,9 @@ impl CoreEngine {
     /// so dropping the last `Arc<CoreEngine>` never leaks tasks.
     pub async fn start(self: &Arc<Self>) -> Result<(), CoreError> {
         let _lifecycle = self.lifecycle_lock.lock().await;
-        {
-            let mut phase = self
-                .lifecycle_phase
-                .lock()
-                .map_err(|_| CoreError::new(ErrorKind::Unknown, "lifecycle lock poisoned"))?;
-            match *phase {
-                LifecycleState::ShutDown => return Err(CoreError::not_running()),
-                LifecycleState::Running => return Ok(()),
-                LifecycleState::Created => *phase = LifecycleState::Running,
-            }
+        if !self.state.transition_to_started()? {
+            return Ok(());
         }
-
-        self.state.emit_started();
 
         if self.enable_background_scheduler {
             let mut tasks = self.tasks.lock().await;
@@ -431,18 +526,13 @@ impl CoreEngine {
     /// Synchronously signal shutdown and cancel all in-flight operations without blocking.
     /// Safe to invoke from `Drop` implementations (including FFI wrappers).
     ///
-    /// Also emits [`forgecue_models::StateEvent::EngineStopped`] (at most once) and signals
-    /// active subscribers to drain and terminate so dropping an engine without `shutdown().await`
-    /// never hangs `EventSubscription` or `ProgressSubscription`.
+    /// Atomically transitions lifecycle to `ShutDown` and emits
+    /// [`forgecue_models::StateEvent::EngineStopped`] (at most once) under `StateStore`'s
+    /// write lock before signalling active subscribers to drain and terminate.
     pub fn request_shutdown(&self) {
-        if let Ok(mut phase) = self.lifecycle_phase.lock() {
-            *phase = LifecycleState::ShutDown;
-        }
+        self.state.transition_to_stopped();
         self.root_cancel.cancel();
         self.scheduler_notify.notify_one();
-        if !self.stopped_emitted.swap(true, Ordering::SeqCst) {
-            self.state.emit_stopped();
-        }
         self.subscribers_shutdown.cancel();
     }
 
@@ -451,9 +541,7 @@ impl CoreEngine {
     /// Idempotent; safe to call multiple times.
     pub async fn shutdown(&self) -> Result<(), CoreError> {
         let _lifecycle = self.lifecycle_lock.lock().await;
-        if let Ok(mut phase) = self.lifecycle_phase.lock() {
-            *phase = LifecycleState::ShutDown;
-        }
+        self.state.mark_shut_down();
         self.root_cancel.cancel();
         self.scheduler_notify.notify_one();
 
@@ -477,8 +565,7 @@ impl CoreEngine {
 
         // Emit `EngineStopped` BEFORE cancelling subscriber drain so active `EventSubscription`s
         // reliably receive `EngineStopped` before closing with `None`.
-        if !self.stopped_emitted.swap(true, Ordering::SeqCst) {
-            self.state.emit_stopped();
+        if self.state.transition_to_stopped() {
             info!("ForgeCue CoreEngine shut down cleanly");
         }
         self.subscribers_shutdown.cancel();
@@ -551,7 +638,8 @@ impl CoreEngine {
         if self.lifecycle_state() == LifecycleState::ShutDown {
             return;
         }
-        if let Ok(mut p) = self.power.lock() {
+        {
+            let mut p = self.lock_power();
             p.recovering_since = None;
             p.last_wake_at = None;
         }
@@ -564,7 +652,8 @@ impl CoreEngine {
             return;
         }
         let now = self.clock.now();
-        let should_trigger = if let Ok(mut p) = self.power.lock() {
+        let should_trigger = {
+            let mut p = self.lock_power();
             let dedup = p.last_wake_at.is_some_and(|prev| {
                 now.signed_duration_since(prev)
                     .to_std()
@@ -577,8 +666,6 @@ impl CoreEngine {
                 p.recovering_since = Some(now);
                 true
             }
-        } else {
-            false
         };
 
         // Pass `should_trigger.then_some(true)` so a deduplicated duplicate wake event does
@@ -601,7 +688,8 @@ impl CoreEngine {
         if !self.network.set_online(online) {
             return;
         }
-        if let Ok(mut p) = self.power.lock() {
+        {
+            let mut p = self.lock_power();
             p.recovering_since = online.then(|| self.clock.now());
         }
         self.state.set_flags(Some(online), None, None, Some(online));
@@ -621,7 +709,8 @@ impl CoreEngine {
         }
         let now = self.clock.now();
         let interval = Duration::from_millis(cfg.settings.fetch_interval_ms);
-        let due = if let Ok(mut p) = self.power.lock() {
+        let due = {
+            let mut p = self.lock_power();
             let allow = p.last_enrichment_invalidation.is_none_or(|prev| {
                 now.signed_duration_since(prev)
                     .to_std()
@@ -631,8 +720,6 @@ impl CoreEngine {
                 p.last_enrichment_invalidation = Some(now);
             }
             allow
-        } else {
-            false
         };
         if due {
             self.storage.run(Storage::clear_enrichment_cache).await?;
@@ -642,20 +729,21 @@ impl CoreEngine {
     }
 
     pub(super) fn wake_scheduler(&self, kind: SchedulerWake) {
-        if let Ok(mut p) = self.power.lock() {
+        {
+            let mut p = self.lock_power();
             p.pending_wake = Some(p.pending_wake.map_or(kind, |prev| prev.max(kind)));
         }
         self.scheduler_notify.notify_one();
     }
 
     pub(super) fn take_scheduler_wake(&self) -> Option<SchedulerWake> {
-        self.power
-            .lock()
-            .ok()
-            .and_then(|mut p| p.pending_wake.take())
+        self.lock_power().pending_wake.take()
     }
 
     fn notify_scheduler_for_config_change(&self, old: &ForgeCueConfig, new: &ForgeCueConfig) {
+        if old.settings.fetch_interval_ms != new.settings.fetch_interval_ms {
+            self.reschedule_all_poll_deadlines(new.settings.fetch_interval_ms);
+        }
         if let Some(wake) = classify_config_wake(old, new) {
             self.wake_scheduler(wake);
         }
@@ -699,10 +787,14 @@ impl CoreEngine {
         self.state.facet_counts()
     }
 
-    // ---- Configuration & 3-Level Reset (strictly serialized via `config_lock`) ----
+    // ---- Configuration & 3-Level Reset (async disk I/O serialized via `config_lock`) ----
 
     pub fn config(&self) -> ForgeCueConfig {
         self.state.config()
+    }
+
+    pub fn config_status(&self) -> ConfigStatus {
+        self.state.config_status()
     }
 
     pub fn config_path(&self) -> &Path {
@@ -713,56 +805,88 @@ impl CoreEngine {
         self.config_service.check_strict()
     }
 
-    pub fn update_config(&self, config: &ForgeCueConfig) -> Result<ForgeCueConfig, CoreError> {
+    pub async fn update_config(
+        &self,
+        config: &ForgeCueConfig,
+    ) -> Result<ForgeCueConfig, CoreError> {
         self.ensure_not_shut_down()?;
-        let _guard = self
-            .config_lock
-            .lock()
-            .map_err(|_| CoreError::persistence("configuration lock poisoned"))?;
+        let _guard = self.config_lock.lock().await;
         self.ensure_not_shut_down()?;
         let old_cfg = self.state.config();
-        let (normalized, status) = self.config_service.save(config)?;
+        let next = config.clone();
+        let config_service = self.config_service.clone();
+        let (normalized, status) = tokio::task::spawn_blocking(move || config_service.save(&next))
+            .await
+            .map_err(|e| CoreError::persistence(format!("config save task failed: {e}")))??;
         self.state.set_config(normalized.clone(), status);
         self.notify_scheduler_for_config_change(&old_cfg, &normalized);
         Ok(normalized)
     }
 
-    /// Atomically read-modify-validate-persist configuration under a single serialization lock,
-    /// eliminating lost-update races across concurrent writers.
-    pub fn modify_config<F>(&self, mutate: F) -> Result<ForgeCueConfig, CoreError>
+    /// Atomically read-modify-validate-persist configuration under a single async serialization lock
+    /// (offloading blocking `fsync` to Tokio's blocking pool), eliminating lost-update races.
+    pub async fn modify_config<F>(&self, mutate: F) -> Result<ForgeCueConfig, CoreError>
     where
         F: FnOnce(&mut ForgeCueConfig),
     {
         self.ensure_not_shut_down()?;
-        let _guard = self
-            .config_lock
-            .lock()
-            .map_err(|_| CoreError::persistence("configuration lock poisoned"))?;
+        let _guard = self.config_lock.lock().await;
         self.ensure_not_shut_down()?;
         let old_cfg = self.state.config();
         let mut next = old_cfg.clone();
         mutate(&mut next);
-        let (normalized, status) = self.config_service.save(&next)?;
+        let config_service = self.config_service.clone();
+        let (normalized, status) = tokio::task::spawn_blocking(move || config_service.save(&next))
+            .await
+            .map_err(|e| CoreError::persistence(format!("config save task failed: {e}")))??;
         self.state.set_config(normalized.clone(), status);
         self.notify_scheduler_for_config_change(&old_cfg, &normalized);
         Ok(normalized)
     }
 
-    pub fn reload_config(&self) -> (ForgeCueConfig, ConfigStatus) {
+    /// Apply an RFC 7396 JSON Merge Patch asynchronously, preserving unknown forward-compatible
+    /// keys on disk and validating before atomic persistence.
+    pub async fn patch_config_json(&self, patch_json: &str) -> Result<ForgeCueConfig, CoreError> {
+        self.ensure_not_shut_down()?;
+        let _guard = self.config_lock.lock().await;
+        self.ensure_not_shut_down()?;
+        let old_cfg = self.state.config();
+        let fallback_cfg = old_cfg.clone();
+        let patch = patch_json.to_string();
+        let config_service = self.config_service.clone();
+        let (normalized, status) =
+            tokio::task::spawn_blocking(move || config_service.patch_json(&patch, &fallback_cfg))
+                .await
+                .map_err(|e| CoreError::persistence(format!("config patch task failed: {e}")))??;
+        self.state.set_config(normalized.clone(), status);
+        self.notify_scheduler_for_config_change(&old_cfg, &normalized);
+        Ok(normalized)
+    }
+
+    pub async fn reload_config(&self) -> (ForgeCueConfig, ConfigStatus) {
         if self.lifecycle_state() == LifecycleState::ShutDown {
-            let snap = self.state.snapshot();
-            return (self.state.config(), snap.config_status);
+            return (self.state.config(), self.state.config_status());
         }
-        let Ok(_guard) = self.config_lock.lock() else {
-            let snap = self.state.snapshot();
-            return (self.state.config(), snap.config_status);
-        };
+        let _guard = self.config_lock.lock().await;
         if self.lifecycle_state() == LifecycleState::ShutDown {
-            let snap = self.state.snapshot();
-            return (self.state.config(), snap.config_status);
+            return (self.state.config(), self.state.config_status());
         }
         let old_cfg = self.state.config();
-        let (cfg, status) = self.config_service.load();
+        let config_service = self.config_service.clone();
+        let (cfg, status) = match tokio::task::spawn_blocking(move || config_service.load()).await {
+            Ok(res) => res,
+            Err(e) => {
+                let status = ConfigStatus::new(
+                    self.config_service.path().display().to_string(),
+                    false,
+                    true,
+                    false,
+                    Some(format!("config reload task failed: {e}")),
+                );
+                self.state.set_config_status(status.clone());
+                return (old_cfg, status);
+            }
+        };
         if status.valid {
             self.state.set_config(cfg.clone(), status.clone());
             self.notify_scheduler_for_config_change(&old_cfg, &cfg);
@@ -777,106 +901,169 @@ impl CoreEngine {
         self.state.local_account_filters()
     }
 
+    /// Persist and apply device-local account filter IDs, filtering against currently enrolled
+    /// active accounts (deduplicated, preserving order) so SQLite and `StateStore` never diverge.
     pub async fn set_local_account_filters(&self, ids: Vec<AccountId>) -> Result<(), CoreError> {
         self.ensure_not_shut_down()?;
         let _acct_guard = self.account_write_lock.lock().await;
         self.ensure_not_shut_down()?;
-        let to_save = ids.clone();
+        let active: HashSet<AccountId> = self.state.accounts().into_iter().map(|a| a.id).collect();
+        let mut seen = HashSet::with_capacity(ids.len());
+        let sanitized: Vec<AccountId> = ids
+            .into_iter()
+            .filter(|id| active.contains(id) && seen.insert(id.clone()))
+            .collect();
+        let to_save = sanitized.clone();
         self.storage
             .run(move |s| s.save_local_account_filters(&to_save))
             .await?;
-        self.state.set_local_account_filters(ids);
+        self.state.set_local_account_filters(sanitized);
         Ok(())
     }
 
-    pub fn import_gitify_config(
+    pub async fn import_gitify_config(
         &self,
         gitify_config_path: &Path,
     ) -> Result<(ForgeCueConfig, Vec<String>), CoreError> {
         self.ensure_not_shut_down()?;
-        let _guard = self
-            .config_lock
-            .lock()
-            .map_err(|_| CoreError::persistence("configuration lock poisoned"))?;
+        let _guard = self.config_lock.lock().await;
         self.ensure_not_shut_down()?;
         let old_cfg = self.state.config();
-        let (cfg, status, warnings) = self.config_service.import_gitify_file(gitify_config_path)?;
+        let path = gitify_config_path.to_path_buf();
+        let config_service = self.config_service.clone();
+        let (cfg, status, warnings) =
+            tokio::task::spawn_blocking(move || config_service.import_gitify_file(&path))
+                .await
+                .map_err(|e| CoreError::persistence(format!("gitify import task failed: {e}")))??;
         self.state.set_config(cfg.clone(), status);
         self.notify_scheduler_for_config_change(&old_cfg, &cfg);
         Ok((cfg, warnings))
     }
 
     /// Level 1 Reset: resets preferences to defaults while keeping language, filters, and accounts.
-    pub fn reset_settings(&self) -> Result<ForgeCueConfig, CoreError> {
+    pub async fn reset_settings(&self) -> Result<ForgeCueConfig, CoreError> {
         self.modify_config(ForgeCueConfig::reset_settings_preserving_language_and_filters)
+            .await
     }
 
     /// Level 2 Reset: resets `config.json` (settings, language, portable filters); keeps accounts.
-    pub fn reset_config_file(&self) -> Result<ForgeCueConfig, CoreError> {
+    pub async fn reset_config_file(&self) -> Result<ForgeCueConfig, CoreError> {
         self.ensure_not_shut_down()?;
-        let _guard = self
-            .config_lock
-            .lock()
-            .map_err(|_| CoreError::persistence("configuration lock poisoned"))?;
+        let _guard = self.config_lock.lock().await;
         self.ensure_not_shut_down()?;
         let old_cfg = self.state.config();
-        let (cfg, status) = self.config_service.reset_file()?;
+        let config_service = self.config_service.clone();
+        let (cfg, status) = tokio::task::spawn_blocking(move || config_service.reset_file())
+            .await
+            .map_err(|e| CoreError::persistence(format!("config reset task failed: {e}")))??;
         self.state.set_config(cfg.clone(), status);
         self.notify_scheduler_for_config_change(&old_cfg, &cfg);
         Ok(cfg)
     }
 
-    /// Level 3 Full Reset: signs out all accounts, deletes secrets, wipes SQLite, resets writable config.
+    /// Level 3 Full Reset: signs out all accounts, deletes secrets (including tokenized URLs),
+    /// wipes SQLite, bumps monotonic `reset_epoch`, and resets writable configuration.
     pub async fn full_reset(&self) -> Result<(), CoreError> {
         self.ensure_not_shut_down()?;
         let _acct_guard = self.account_write_lock.lock().await;
         self.ensure_not_shut_down()?;
+
         let accounts = self.state.accounts();
-        for acct in accounts {
-            if let Some(key) = acct.credential_key()
-                && let Err(err) = self.credentials.delete_secret(&key).await
-            {
-                warn!(account = %acct.id, error = %err, "failed to delete credential during full_reset");
+
+        // Strict lock hierarchy: `account_write_lock` -> ALL per-account persistence mutexes
+        // acquired in deterministic ascending `AccountId` order (deadlock-free!), guaranteeing
+        // no overlapping sync/action SQLite write can race with `clear_all_data()`.
+        let mut lock_entries: Vec<(AccountId, Arc<Mutex<()>>)> = {
+            let mut map = self
+                .persistence_locks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for acct in &accounts {
+                map.entry(acct.id.clone())
+                    .or_insert_with(|| Arc::new(Mutex::new(())));
             }
+            map.iter()
+                .map(|(id, lock)| (id.clone(), Arc::clone(lock)))
+                .collect()
+        };
+        lock_entries.sort_by(|(a, _), (b, _)| a.cmp(b));
+
+        {
+            let mut persist_guards = Vec::with_capacity(lock_entries.len());
+            for (_, lock) in &lock_entries {
+                persist_guards.push(lock.lock().await);
+            }
+
+            for acct in &accounts {
+                if let Some(key) = acct.credential_key()
+                    && let Err(err) = self.credentials.delete_secret(&key).await
+                {
+                    warn!(account = %acct.id, error = %err, "failed to delete credential during full_reset");
+                }
+                if forgecue_models::has_http_scheme_ignore_ascii_case(&acct.hostname)
+                    || acct.id.as_str().contains("#q=")
+                {
+                    let url_key = acct.url_credential_key();
+                    if let Err(err) = self.credentials.delete_secret(&url_key).await
+                        && err.kind != ErrorKind::CredentialStoreUnavailable
+                    {
+                        warn!(account = %acct.id, error = %err, "failed to delete secret URL during full_reset");
+                    }
+                }
+            }
+
+            self.storage.run(Storage::clear_all_data).await?;
+            let new_epoch = self.state.clear_all();
+            self.reset_epoch.store(new_epoch, Ordering::Release);
+
+            {
+                let mut p = self.lock_power();
+                p.server_poll_intervals.clear();
+                p.last_poll_at.clear();
+                p.next_poll_at.clear();
+                p.recovering_since = None;
+                p.last_wake_at = None;
+                p.last_enrichment_invalidation = Some(self.clock.now());
+                p.pending_wake = None;
+            }
+            {
+                let mut inflight = self.lock_in_flight_syncs();
+                for entry in inflight.values_mut() {
+                    entry.pending_force = false;
+                }
+            }
+            drop(persist_guards);
         }
-        self.storage.run(Storage::clear_all_data).await?;
-        self.state.clear_all();
-        if let Ok(mut p) = self.power.lock() {
-            p.server_poll_intervals.clear();
-            p.recovering_since = None;
-            p.last_wake_at = None;
-            p.last_enrichment_invalidation = Some(self.clock.now());
-            p.pending_wake = None;
-        }
-        if let Ok(mut locks) = self.persistence_locks.lock() {
-            locks.clear();
+        drop(lock_entries);
+
+        // Prune ONLY unreferenced lock entries; NEVER call `locks.clear()` while external
+        // in-flight tasks may still hold an `Arc<Mutex<()>>` handle.
+        {
+            let mut locks = self
+                .persistence_locks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            locks.retain(|_, lock| Arc::strong_count(lock) > 1);
         }
 
         // Offload blocking filesystem `fsync` + atomic rename to Tokio blocking pool,
-        // updating StateStore WHILE `config_lock` is still held to prevent out-of-order overwrites.
+        // updating StateStore WHILE `config_lock` is held to prevent out-of-order overwrites.
+        let _cfg_guard = self.config_lock.lock().await;
         let config_service = self.config_service.clone();
-        let config_lock = Arc::clone(&self.config_lock);
-        let state = Arc::clone(&self.state);
-        tokio::task::spawn_blocking(move || {
-            let _guard = config_lock
-                .lock()
-                .map_err(|_| CoreError::persistence("configuration lock poisoned"))?;
-            match config_service.reset_file() {
-                Ok((cfg, status)) => {
-                    state.set_config(cfg, status);
-                    Ok(())
-                }
-                Err(err) if err.kind == ErrorKind::ConfigReadOnly => {
-                    debug!("full_reset preserved read-only configuration file");
-                    Ok(())
-                }
-                Err(err) => Err(err),
+        match tokio::task::spawn_blocking(move || config_service.reset_file())
+            .await
+            .map_err(|e| CoreError::persistence(format!("config reset task failed: {e}")))?
+        {
+            Ok((cfg, status)) => {
+                self.state.set_config(cfg, status);
+                Ok(())
             }
-        })
-        .await
-        .map_err(|e| CoreError::persistence(format!("config reset task failed: {e}")))??;
-
-        Ok(())
+            Err(err) if err.kind == ErrorKind::ConfigReadOnly => {
+                debug!("full_reset preserved read-only configuration file");
+                Ok(())
+            }
+            Err(err) => Err(err),
+        }
     }
 }
 

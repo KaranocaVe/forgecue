@@ -1,4 +1,7 @@
-//! Account enrollment, authentication flows, credential resolution, and metadata refresh.
+//! Account enrollment, authentication flows, tokenized URL secret isolation,
+//! credential resolution, and metadata refresh.
+
+use std::sync::Arc;
 
 use forgecue_adapters::{
     AccountWebUrls, AuthVerifyRequest, AuthenticatedAccountInfo, DeviceFlowPollOutcome,
@@ -7,12 +10,13 @@ use forgecue_adapters::{
 use forgecue_models::{
     Account, AccountDeliveryPolicy, AccountId, AuthMethod, CoreError, CredentialRequirement,
     ErrorKind, ForgeCapabilities, ForgeKind, GitHubCliIdentity, ProviderDescriptor,
+    has_http_scheme_ignore_ascii_case, has_url_query_secret, strip_url_secret_for_storage,
 };
 use secrecy::{ExposeSecret, SecretString};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
-use super::{CoreEngine, DeviceFlowPollResult};
+use super::{CoreEngine, DeviceFlowPollResult, SchedulerWake};
 
 struct EnrollAccountParams {
     forge: ForgeKind,
@@ -384,12 +388,21 @@ impl CoreEngine {
         }
 
         let now = self.clock.now();
+        // Use the validated raw URL ONLY for AccountId generation (which hashes ?query into #q=...)
+        // and secure CredentialStore storage; strip secrets BEFORE persisting Account to SQLite/StateStore.
         let id = AccountId::generate(
             &params.forge,
             &params.hostname,
             &params.info.user.id,
             params.method,
         );
+        let url_has_secret = has_url_query_secret(&params.hostname);
+        let stored_hostname = if url_has_secret {
+            strip_url_secret_for_storage(&params.hostname)
+        } else {
+            params.hostname.clone()
+        };
+
         let (position, credential_generation, existing_created_at, existing_delivery_policy) =
             self.state.preview_account_upsert(&id);
         let account = Account {
@@ -397,7 +410,7 @@ impl CoreEngine {
             forge: params.forge,
             method: params.method,
             platform: params.info.platform,
-            hostname: params.hostname,
+            hostname: stored_hostname,
             version: params.info.version,
             client_id: params.client_id,
             username: params.username,
@@ -411,9 +424,15 @@ impl CoreEngine {
             delivery_policy: existing_delivery_policy.or(params.default_delivery_policy),
         };
 
-        // Store secret first, then SQLite, then authoritative StateStore so failures never diverge.
+        // Store secrets first (token + tokenized resource URL), then SQLite, then authoritative StateStore.
         if let (Some(key), Some(token)) = (account.credential_key(), params.secret_token) {
             self.credentials.set_secret(&key, token).await?;
+        }
+        if url_has_secret {
+            let url_key = account.url_credential_key();
+            self.credentials
+                .set_secret(&url_key, SecretString::from(params.hostname))
+                .await?;
         }
 
         let to_save = account.clone();
@@ -422,11 +441,16 @@ impl CoreEngine {
             .await?;
 
         let stored = self.state.upsert_account(account);
-        self.wake_scheduler(super::SchedulerWake::SyncNormal);
+        {
+            let mut p = self.lock_power();
+            p.next_poll_at.remove(&stored.id);
+        }
+        self.wake_scheduler(SchedulerWake::RescheduleOnly);
         Ok(stored)
     }
 
-    /// Remove an account, its cached notifications, local filters, and stored credential.
+    /// Remove an account, its cached notifications, local filters, and stored credentials
+    /// (including any isolated tokenized resource URL).
     pub async fn remove_account(&self, account_id: &AccountId) -> Result<bool, CoreError> {
         self.ensure_not_shut_down()?;
         let _acct_guard = self.account_write_lock.lock().await;
@@ -444,22 +468,46 @@ impl CoreEngine {
             self.storage.run(move |s| s.delete_account(&aid)).await?;
             self.state.remove_account(account_id);
         }
+        drop(persist_lock);
 
         if let Some(key) = existing_acct.credential_key()
             && let Err(err) = self.credentials.delete_secret(&key).await
         {
             warn!(account = %account_id, error = %err, "failed to delete stored credential on account removal");
         }
-        if let Ok(mut p) = self.power.lock() {
-            p.server_poll_intervals.remove(account_id);
-        }
-        if let Ok(mut inflight) = self.in_flight_syncs.lock()
-            && let Some(entry) = inflight.get_mut(account_id)
+        if has_http_scheme_ignore_ascii_case(&existing_acct.hostname)
+            || existing_acct.id.as_str().contains("#q=")
         {
-            entry.pending_force = false;
+            let url_key = existing_acct.url_credential_key();
+            if let Err(err) = self.credentials.delete_secret(&url_key).await
+                && err.kind != ErrorKind::CredentialStoreUnavailable
+            {
+                warn!(account = %account_id, error = %err, "failed to delete stored secret URL on account removal");
+            }
         }
-        if let Ok(mut locks) = self.persistence_locks.lock() {
-            locks.remove(account_id);
+        {
+            let mut p = self.lock_power();
+            p.server_poll_intervals.remove(account_id);
+            p.last_poll_at.remove(account_id);
+            p.next_poll_at.remove(account_id);
+        }
+        {
+            let mut inflight = self.lock_in_flight_syncs();
+            if let Some(entry) = inflight.get_mut(account_id) {
+                entry.pending_force = false;
+            }
+        }
+        {
+            let mut locks = self
+                .persistence_locks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if locks
+                .get(account_id)
+                .is_some_and(|l| Arc::strong_count(l) == 1)
+            {
+                locks.remove(account_id);
+            }
         }
         Ok(true)
     }
@@ -580,45 +628,75 @@ impl CoreEngine {
         &self,
         account: &Account,
     ) -> Result<ResolvedAuth, CoreError> {
-        if account.method == AuthMethod::GitHubCli {
-            return Ok(ResolvedAuth::GitHubCli {
+        let inner_auth = if account.method == AuthMethod::GitHubCli {
+            ResolvedAuth::GitHubCli {
                 identity: account.cli_identity.clone(),
-            });
-        }
-        if account.method == AuthMethod::None {
-            return Ok(ResolvedAuth::None);
-        }
-        let key = account
-            .credential_key()
-            .ok_or_else(|| CoreError::new(ErrorKind::BadCredentials, "missing credential key"))?;
-        let secret = self.credentials.get_secret(&key).await?.ok_or_else(|| {
-            CoreError::new(
-                ErrorKind::BadCredentials,
-                "stored credential not found; sign in again",
-            )
-        })?;
-        let req_mode = self.registry.get(&account.forge).map_or_else(
-            |_| account.forge.credential_requirement(),
-            |a| a.descriptor().credential_requirement,
-        );
-        let has_username = account
-            .username
-            .as_deref()
-            .is_some_and(|u| !u.trim().is_empty());
-        let needs_basic = match req_mode {
-            CredentialRequirement::BasicRequired => true,
-            CredentialRequirement::TokenWithOptionalUsername | CredentialRequirement::Optional => {
-                has_username
             }
-            CredentialRequirement::TokenRequired | _ => false,
-        };
-        if needs_basic {
-            Ok(ResolvedAuth::Basic {
-                username: account.username.clone().unwrap_or_default(),
-                token: secret,
-            })
+        } else if account.method == AuthMethod::None {
+            ResolvedAuth::None
         } else {
-            Ok(ResolvedAuth::Token(secret))
+            let key = account.credential_key().ok_or_else(|| {
+                CoreError::new(ErrorKind::BadCredentials, "missing credential key")
+            })?;
+            let secret = self.credentials.get_secret(&key).await?.ok_or_else(|| {
+                CoreError::new(
+                    ErrorKind::BadCredentials,
+                    "stored credential not found; sign in again",
+                )
+            })?;
+            let req_mode = self.registry.get(&account.forge).map_or_else(
+                |_| account.forge.credential_requirement(),
+                |a| a.descriptor().credential_requirement,
+            );
+            let has_username = account
+                .username
+                .as_deref()
+                .is_some_and(|u| !u.trim().is_empty());
+            let needs_basic = match req_mode {
+                CredentialRequirement::BasicRequired => true,
+                CredentialRequirement::TokenWithOptionalUsername
+                | CredentialRequirement::Optional => has_username,
+                CredentialRequirement::TokenRequired | _ => false,
+            };
+            if needs_basic {
+                ResolvedAuth::Basic {
+                    username: account.username.clone().unwrap_or_default(),
+                    token: secret,
+                }
+            } else {
+                ResolvedAuth::Token(secret)
+            }
+        };
+
+        // If the persisted hostname is a secret-free HTTP(S) URL, resolve any isolated
+        // secret-bearing resource URL from `CredentialStore` and wrap in `WithResourceUrl`.
+        if !has_url_query_secret(&account.hostname)
+            && has_http_scheme_ignore_ascii_case(&account.hostname)
+        {
+            let url_key = account.url_credential_key();
+            let requires_url_secret = account.id.as_str().contains("#q=");
+            match self.credentials.get_secret(&url_key).await {
+                Ok(Some(url)) => {
+                    return Ok(ResolvedAuth::WithResourceUrl {
+                        url,
+                        auth: Box::new(inner_auth),
+                    });
+                }
+                Ok(None) if requires_url_secret => {
+                    return Err(CoreError::new(
+                        ErrorKind::BadCredentials,
+                        "stored secret resource URL not found; sign in again",
+                    ));
+                }
+                Ok(None) => {}
+                Err(err)
+                    if !requires_url_secret
+                        && err.kind == ErrorKind::CredentialStoreUnavailable
+                        && account.method == AuthMethod::None => {}
+                Err(err) => return Err(err),
+            }
         }
+
+        Ok(inner_auth)
     }
 }

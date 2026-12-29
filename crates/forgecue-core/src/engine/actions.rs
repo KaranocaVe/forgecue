@@ -1,5 +1,6 @@
 //! Notification mutations (read, done, resolve, unsubscribe, bulk repo/all) and URL resolution/open.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,6 +15,7 @@ use tracing::warn;
 use url::Url;
 
 use super::{BulkActionReport, CoreEngine};
+use crate::state::ActionSqlDelta;
 use crate::storage::LocalWatermarkUpdate;
 
 fn is_item_local_read_only(notification: &Notification) -> bool {
@@ -25,7 +27,97 @@ fn is_item_local_read_only(notification: &Notification) -> bool {
         .unwrap_or(false)
 }
 
+struct ActionBatchPartition {
+    local_updates: Vec<LocalWatermarkUpdate>,
+    local_outcomes: Vec<ActionOutcome>,
+    remote_notifications: Vec<Notification>,
+    remote_unmatched_ids: Vec<String>,
+    ts_by_id: HashMap<String, DateTime<Utc>>,
+}
+
+impl ActionBatchPartition {
+    fn has_remote(&self) -> bool {
+        !self.remote_notifications.is_empty() || !self.remote_unmatched_ids.is_empty()
+    }
+}
+
+struct SettlementContext<'a> {
+    account_id: &'a AccountId,
+    expected_generation: u64,
+    expected_epoch: u64,
+    now: DateTime<Utc>,
+    token_cancelled: bool,
+}
+
 impl CoreEngine {
+    fn partition_action_batch(
+        &self,
+        account_id: &AccountId,
+        notification_ids: &[String],
+        now: DateTime<Utc>,
+        all_local: bool,
+        dismiss_local: bool,
+    ) -> ActionBatchPartition {
+        let mut local_updates = Vec::new();
+        let mut local_outcomes = Vec::new();
+        let mut remote_notifications = Vec::new();
+        let mut remote_unmatched_ids = Vec::new();
+        let mut ts_by_id = HashMap::with_capacity(notification_ids.len());
+
+        for id in notification_ids {
+            let cached = self.state.find_notification(account_id, id);
+            let ts = cached.as_ref().map_or(now, |n| n.updated_at);
+            ts_by_id.insert(id.clone(), ts);
+
+            let local_only = all_local || cached.as_ref().is_some_and(is_item_local_read_only);
+            if local_only {
+                local_updates.push(LocalWatermarkUpdate {
+                    notification_id: id.clone(),
+                    read_updated_at: Some(ts),
+                    dismissed_updated_at: dismiss_local.then_some(ts),
+                });
+                local_outcomes.push(ActionOutcome {
+                    notification_id: id.clone(),
+                    result: Ok(()),
+                });
+            } else if let Some(n) = cached {
+                remote_notifications.push(n);
+            } else {
+                remote_unmatched_ids.push(id.clone());
+            }
+        }
+
+        ActionBatchPartition {
+            local_updates,
+            local_outcomes,
+            remote_notifications,
+            remote_unmatched_ids,
+            ts_by_id,
+        }
+    }
+
+    fn append_succeeded_watermarks(
+        outcomes: &[ActionOutcome],
+        ts_by_id: &HashMap<String, DateTime<Utc>>,
+        now: DateTime<Utc>,
+        dismiss: bool,
+        updates: &mut Vec<LocalWatermarkUpdate>,
+    ) {
+        for outcome in outcomes {
+            if outcome.result.is_ok() {
+                let ts = ts_by_id
+                    .get(&outcome.notification_id)
+                    .copied()
+                    .unwrap_or(now);
+                updates.push(LocalWatermarkUpdate {
+                    notification_id: outcome.notification_id.clone(),
+                    read_updated_at: Some(ts),
+                    dismissed_updated_at: dismiss.then_some(ts),
+                });
+            }
+        }
+    }
+
     /// Mark one or more notifications for an account as read with per-item partial settlement.
     pub async fn mark_as_read(
         &self,
@@ -44,42 +136,25 @@ impl CoreEngine {
                 failed: Vec::new(),
             });
         }
+        let expected_epoch = self.current_reset_epoch();
         let account = self
             .state
             .find_account(account_id)
             .ok_or_else(|| CoreError::not_found(format!("account '{account_id}' not found")))?;
+        let expected_generation = account.credential_generation;
         let caps = self.capabilities_for(&account);
         let now = self.clock.now();
 
-        let mut local_updates: Vec<LocalWatermarkUpdate> = Vec::new();
-        let mut local_outcomes: Vec<ActionOutcome> = Vec::new();
-        let mut remote_notifications: Vec<Notification> = Vec::new();
-        let mut remote_unmatched_ids: Vec<String> = Vec::new();
+        let batch = self.partition_action_batch(
+            account_id,
+            notification_ids,
+            now,
+            caps.read_state_ownership == ReadStateOwnership::LocalWatermark,
+            false,
+        );
 
-        for id in notification_ids {
-            let cached = self.state.find_notification(account_id, id);
-            let local_only = caps.read_state_ownership == ReadStateOwnership::LocalWatermark
-                || cached.as_ref().is_some_and(is_item_local_read_only);
-            if local_only {
-                let ts = cached.as_ref().map_or(now, |n| n.updated_at);
-                local_updates.push(LocalWatermarkUpdate {
-                    notification_id: id.clone(),
-                    read_updated_at: Some(ts),
-                    dismissed_updated_at: None,
-                });
-                local_outcomes.push(ActionOutcome {
-                    notification_id: id.clone(),
-                    result: Ok(()),
-                });
-            } else if let Some(n) = cached {
-                remote_notifications.push(n);
-            } else {
-                remote_unmatched_ids.push(id.clone());
-            }
-        }
-
-        let has_remote = !remote_notifications.is_empty() || !remote_unmatched_ids.is_empty();
-        // Resolve auth and adapter BEFORE writing any SQLite local watermarks on mixed batches
+        let has_remote = batch.has_remote();
+        // Resolve auth and adapter BEFORE mutating any SQLite local watermarks on mixed batches
         // so an auth failure never leaves partial local watermark writes behind.
         let remote_ctx = if has_remote {
             if c.token().is_cancelled() {
@@ -92,50 +167,43 @@ impl CoreEngine {
             None
         };
 
-        if !local_updates.is_empty() {
-            if c.token().is_cancelled() {
-                return Err(CoreError::cancelled());
-            }
-            let aid = account_id.clone();
-            self.storage
-                .run(move |s| s.upsert_local_watermarks(&aid, &local_updates, now))
-                .await?;
-        }
-
-        let mut outcomes = local_outcomes;
-        if let Some((auth, adapter)) = remote_ctx {
-            if c.token().is_cancelled() {
-                return self
-                    .reconcile_action_outcomes(
-                        account_id,
-                        NotificationActionKind::MarkAsRead,
-                        outcomes,
-                        true,
-                    )
-                    .await;
-            }
-
-            if !remote_notifications.is_empty() {
+        let mut outcomes = batch.local_outcomes;
+        if let Some((auth, adapter)) = remote_ctx
+            && !c.token().is_cancelled()
+        {
+            if !batch.remote_notifications.is_empty() {
                 outcomes.extend(
                     adapter
-                        .mark_notifications_read(&account, &auth, &remote_notifications, c.token())
+                        .mark_notifications_read(
+                            &account,
+                            &auth,
+                            &batch.remote_notifications,
+                            c.token(),
+                        )
                         .await,
                 );
             }
-            if !remote_unmatched_ids.is_empty() && !c.token().is_cancelled() {
+            if !batch.remote_unmatched_ids.is_empty() && !c.token().is_cancelled() {
                 outcomes.extend(
                     adapter
-                        .mark_as_read(&account, &auth, &remote_unmatched_ids, c.token())
+                        .mark_as_read(&account, &auth, &batch.remote_unmatched_ids, c.token())
                         .await,
                 );
             }
+        } else if !has_remote && c.token().is_cancelled() {
+            return Err(CoreError::cancelled());
         }
 
-        self.reconcile_action_outcomes(
-            account_id,
-            NotificationActionKind::MarkAsRead,
-            outcomes,
-            c.token().is_cancelled(),
+        self.settle_action_groups(
+            SettlementContext {
+                account_id,
+                expected_generation,
+                expected_epoch,
+                now,
+                token_cancelled: c.token().is_cancelled(),
+            },
+            vec![(NotificationActionKind::MarkAsRead, outcomes)],
+            batch.local_updates,
         )
         .await
     }
@@ -159,10 +227,12 @@ impl CoreEngine {
                 failed: Vec::new(),
             });
         }
+        let expected_epoch = self.current_reset_epoch();
         let account = self
             .state
             .find_account(account_id)
             .ok_or_else(|| CoreError::not_found(format!("account '{account_id}' not found")))?;
+        let expected_generation = account.credential_generation;
         let caps = self.capabilities_for(&account);
         let now = self.clock.now();
 
@@ -170,106 +240,81 @@ impl CoreEngine {
             || (caps.read_state_ownership == ReadStateOwnership::LocalWatermark
                 && !caps.mark_as_done);
 
-        let mut local_updates: Vec<LocalWatermarkUpdate> = Vec::new();
-        let mut local_outcomes: Vec<ActionOutcome> = Vec::new();
-        let mut remote_notifications: Vec<Notification> = Vec::new();
-        let mut remote_unmatched_ids: Vec<String> = Vec::new();
-        let mut ts_by_id: std::collections::HashMap<String, DateTime<Utc>> =
-            std::collections::HashMap::with_capacity(notification_ids.len());
+        let mut batch = self.partition_action_batch(
+            account_id,
+            notification_ids,
+            now,
+            is_local_only_done,
+            true,
+        );
 
-        for id in notification_ids {
-            let cached = self.state.find_notification(account_id, id);
-            let ts = cached.as_ref().map_or(now, |n| n.updated_at);
-            ts_by_id.insert(id.clone(), ts);
-
-            let local_only =
-                is_local_only_done || cached.as_ref().is_some_and(is_item_local_read_only);
-            if local_only {
-                local_updates.push(LocalWatermarkUpdate {
-                    notification_id: id.clone(),
-                    read_updated_at: Some(ts),
-                    dismissed_updated_at: Some(ts),
-                });
-                local_outcomes.push(ActionOutcome {
-                    notification_id: id.clone(),
-                    result: Ok(()),
-                });
-            } else if let Some(n) = cached {
-                remote_notifications.push(n);
-            } else {
-                remote_unmatched_ids.push(id.clone());
+        let mut remote_outcomes = Vec::new();
+        if batch.has_remote() {
+            if c.token().is_cancelled() {
+                return Err(CoreError::cancelled());
             }
-        }
-
-        let mut outcomes = local_outcomes;
-        if !remote_notifications.is_empty() || !remote_unmatched_ids.is_empty() {
             let auth = self.resolve_account_auth(&account).await?;
             let adapter = self.registry.get(&account.forge)?;
 
-            let mut remote_outcomes = Vec::new();
-            if !remote_notifications.is_empty() {
+            if !batch.remote_notifications.is_empty() {
                 remote_outcomes.extend(
                     adapter
-                        .mark_notifications_done(&account, &auth, &remote_notifications, c.token())
+                        .mark_notifications_done(
+                            &account,
+                            &auth,
+                            &batch.remote_notifications,
+                            c.token(),
+                        )
                         .await,
                 );
             }
-            if !remote_unmatched_ids.is_empty() && !c.token().is_cancelled() {
+            if !batch.remote_unmatched_ids.is_empty() && !c.token().is_cancelled() {
                 remote_outcomes.extend(
                     adapter
-                        .mark_as_done(&account, &auth, &remote_unmatched_ids, c.token())
+                        .mark_as_done(&account, &auth, &batch.remote_unmatched_ids, c.token())
                         .await,
                 );
             }
 
             if caps.read_state_ownership == ReadStateOwnership::LocalWatermark {
-                for outcome in &remote_outcomes {
-                    if outcome.result.is_ok() {
-                        let ts = ts_by_id
-                            .get(&outcome.notification_id)
-                            .copied()
-                            .unwrap_or(now);
-                        local_updates.push(LocalWatermarkUpdate {
-                            notification_id: outcome.notification_id.clone(),
-                            read_updated_at: Some(ts),
-                            dismissed_updated_at: Some(ts),
-                        });
-                    }
-                }
+                Self::append_succeeded_watermarks(
+                    &remote_outcomes,
+                    &batch.ts_by_id,
+                    now,
+                    true,
+                    &mut batch.local_updates,
+                );
             }
-            outcomes.extend(remote_outcomes);
+        } else if c.token().is_cancelled() {
+            return Err(CoreError::cancelled());
         }
 
-        if !local_updates.is_empty() {
-            // If all items were local-only and cancelled before SQLite write, abort cleanly.
-            if remote_notifications.is_empty()
-                && remote_unmatched_ids.is_empty()
-                && c.token().is_cancelled()
-            {
-                return Err(CoreError::cancelled());
-            }
-            let aid = account_id.clone();
-            self.storage
-                .run(move |s| s.upsert_local_watermarks(&aid, &local_updates, now))
-                .await?;
-        }
-
-        // Providers with `DoneSemantics::None` (GitLab, Gitea, Bitbucket Cloud, Gitee, GitCode,
-        // Discourse, GHES < 3.13) fall back to server-side `mark_as_read`; reconcile them as
-        // `MarkAsRead` so `fetch_read_notifications = true` never prunes an item locally only for
-        // it to reappear on the next poll.
-        let effective_action = if caps.done_semantics == DoneSemantics::None && !is_local_only_done
-        {
+        // Reconcile local-dismiss / `local_read_only` items as `MarkAsDone` separately from
+        // remote `DoneSemantics::None` fallback items (`MarkAsRead`) so mixed batches never
+        // misclassify locally-dismissed items under `fetch_read_notifications = true`.
+        let remote_action = if caps.done_semantics == DoneSemantics::None {
             NotificationActionKind::MarkAsRead
         } else {
             NotificationActionKind::MarkAsDone
         };
+        let mut groups = Vec::with_capacity(2);
+        if !batch.local_outcomes.is_empty() {
+            groups.push((NotificationActionKind::MarkAsDone, batch.local_outcomes));
+        }
+        if !remote_outcomes.is_empty() {
+            groups.push((remote_action, remote_outcomes));
+        }
 
-        self.reconcile_action_outcomes(
-            account_id,
-            effective_action,
-            outcomes,
-            c.token().is_cancelled(),
+        self.settle_action_groups(
+            SettlementContext {
+                account_id,
+                expected_generation,
+                expected_epoch,
+                now,
+                token_cancelled: c.token().is_cancelled(),
+            },
+            groups,
+            batch.local_updates,
         )
         .await
     }
@@ -295,10 +340,12 @@ impl CoreEngine {
                 failed: Vec::new(),
             });
         }
+        let expected_epoch = self.current_reset_epoch();
         let account = self
             .state
             .find_account(account_id)
             .ok_or_else(|| CoreError::not_found(format!("account '{account_id}' not found")))?;
+        let expected_generation = account.credential_generation;
         let caps = self.capabilities_for(&account);
         if !caps.remote_resolve {
             let label = self.registry.descriptor(&account.forge).map_or_else(
@@ -313,8 +360,8 @@ impl CoreEngine {
         let now = self.clock.now();
         let mut target_notifications = Vec::with_capacity(notification_ids.len());
         let mut missing_outcomes = Vec::new();
-        let mut ts_by_id: std::collections::HashMap<String, DateTime<Utc>> =
-            std::collections::HashMap::with_capacity(notification_ids.len());
+        let mut ts_by_id: HashMap<String, DateTime<Utc>> =
+            HashMap::with_capacity(notification_ids.len());
 
         for id in notification_ids {
             if let Some(n) = self.state.find_notification(account_id, id) {
@@ -331,41 +378,33 @@ impl CoreEngine {
         }
 
         let mut outcomes = missing_outcomes;
+        let mut local_updates = Vec::new();
         if !target_notifications.is_empty() {
             let auth = self.resolve_account_auth(&account).await?;
             let adapter = self.registry.get(&account.forge)?;
             let remote_outcomes = adapter
                 .resolve_notifications(&account, &auth, &target_notifications, c.token())
                 .await;
-
-            let mut local_updates = Vec::new();
-            for outcome in &remote_outcomes {
-                if outcome.result.is_ok() {
-                    let ts = ts_by_id
-                        .get(&outcome.notification_id)
-                        .copied()
-                        .unwrap_or(now);
-                    local_updates.push(LocalWatermarkUpdate {
-                        notification_id: outcome.notification_id.clone(),
-                        read_updated_at: Some(ts),
-                        dismissed_updated_at: Some(ts),
-                    });
-                }
-            }
-            if !local_updates.is_empty() {
-                let aid = account_id.clone();
-                self.storage
-                    .run(move |s| s.upsert_local_watermarks(&aid, &local_updates, now))
-                    .await?;
-            }
+            Self::append_succeeded_watermarks(
+                &remote_outcomes,
+                &ts_by_id,
+                now,
+                true,
+                &mut local_updates,
+            );
             outcomes.extend(remote_outcomes);
         }
 
-        self.reconcile_action_outcomes(
-            account_id,
-            NotificationActionKind::Resolve,
-            outcomes,
-            c.token().is_cancelled(),
+        self.settle_action_groups(
+            SettlementContext {
+                account_id,
+                expected_generation,
+                expected_epoch,
+                now,
+                token_cancelled: c.token().is_cancelled(),
+            },
+            vec![(NotificationActionKind::Resolve, outcomes)],
+            local_updates,
         )
         .await
     }
@@ -382,10 +421,12 @@ impl CoreEngine {
         if c.token().is_cancelled() {
             return Err(CoreError::cancelled());
         }
+        let expected_epoch = self.current_reset_epoch();
         let account = self
             .state
             .find_account(account_id)
             .ok_or_else(|| CoreError::not_found(format!("account '{account_id}' not found")))?;
+        let expected_generation = account.credential_generation;
         if !self.capabilities_for(&account).unsubscribe_thread {
             let label = self.registry.descriptor(&account.forge).map_or_else(
                 || account.forge.display_name().to_string(),
@@ -405,6 +446,8 @@ impl CoreEngine {
             if !err.is_cancelled() {
                 self.state.record_action_failure(
                     account_id,
+                    expected_generation,
+                    expected_epoch,
                     notification_id,
                     NotificationActionKind::Unsubscribe,
                     err.to_info(),
@@ -498,11 +541,14 @@ impl CoreEngine {
             if c.token().is_cancelled() {
                 return Err(CoreError::cancelled());
             }
+            let expected_epoch = self.current_reset_epoch();
+            let account = self.state.find_account(&account_id);
+            let expected_generation = account.as_ref().map(|a| a.credential_generation);
             // Never trigger destructive remote mutations (e.g., Gotify DELETE) from global bulk Done;
             // safely degrade those accounts to non-destructive mark-as-read.
             let safe_for_done = as_done
-                && self.state.find_account(&account_id).is_some_and(|a| {
-                    self.capabilities_for(&a)
+                && account.as_ref().is_some_and(|a| {
+                    self.capabilities_for(a)
                         .done_semantics
                         .is_safe_for_auto_done()
                 });
@@ -522,12 +568,16 @@ impl CoreEngine {
                 Err(err) => {
                     let info = err.to_info();
                     for id in ids {
-                        self.state.record_action_failure(
-                            &account_id,
-                            &id,
-                            action_kind,
-                            info.clone(),
-                        );
+                        if let Some(gen_val) = expected_generation {
+                            self.state.record_action_failure(
+                                &account_id,
+                                gen_val,
+                                expected_epoch,
+                                &id,
+                                action_kind,
+                                info.clone(),
+                            );
+                        }
                         combined.failed.push((id, info.clone()));
                     }
                 }
@@ -536,51 +586,105 @@ impl CoreEngine {
         Ok(combined)
     }
 
-    async fn reconcile_action_outcomes(
+    async fn settle_action_groups(
         &self,
-        account_id: &AccountId,
-        kind: NotificationActionKind,
-        outcomes: Vec<ActionOutcome>,
-        token_cancelled: bool,
+        ctx: SettlementContext<'_>,
+        groups: Vec<(NotificationActionKind, Vec<ActionOutcome>)>,
+        local_updates: Vec<LocalWatermarkUpdate>,
     ) -> Result<BulkActionReport, CoreError> {
         let mut succeeded_ids = Vec::new();
         let mut failed = Vec::new();
-        let mut saw_cancelled = token_cancelled;
+        let mut saw_cancelled = ctx.token_cancelled;
+        let mut succeeded_groups: Vec<(NotificationActionKind, Vec<String>)> =
+            Vec::with_capacity(groups.len());
 
-        for o in outcomes {
-            match o.result {
-                Ok(()) => succeeded_ids.push(o.notification_id),
-                Err(err) if err.is_cancelled() => {
-                    saw_cancelled = true;
+        for (kind, outcomes) in groups {
+            let mut group_ok = Vec::new();
+            for o in outcomes {
+                match o.result {
+                    Ok(()) => {
+                        succeeded_ids.push(o.notification_id.clone());
+                        group_ok.push(o.notification_id);
+                    }
+                    Err(err) if err.is_cancelled() => {
+                        saw_cancelled = true;
+                    }
+                    Err(err) => {
+                        let info = err.to_info();
+                        self.state.record_action_failure(
+                            ctx.account_id,
+                            ctx.expected_generation,
+                            ctx.expected_epoch,
+                            &o.notification_id,
+                            kind,
+                            info.clone(),
+                        );
+                        failed.push((o.notification_id, info));
+                    }
                 }
-                Err(err) => {
-                    let info = err.to_info();
-                    self.state.record_action_failure(
-                        account_id,
-                        &o.notification_id,
-                        kind,
-                        info.clone(),
-                    );
-                    failed.push((o.notification_id, info));
-                }
+            }
+            if !group_ok.is_empty() {
+                succeeded_groups.push((kind, group_ok));
             }
         }
 
-        if !succeeded_ids.is_empty() {
-            let persist_lock = self.per_account_persist_lock(account_id);
+        if !succeeded_groups.is_empty() || !local_updates.is_empty() {
+            let ok_set: HashSet<&str> = succeeded_ids.iter().map(String::as_str).collect();
+            let filtered_watermarks: Vec<LocalWatermarkUpdate> = local_updates
+                .into_iter()
+                .filter(|u| ok_set.contains(u.notification_id.as_str()))
+                .collect();
+
+            let persist_lock = self.per_account_persist_lock(ctx.account_id);
             let _persist_guard = persist_lock.lock().await;
-            if let Some(remaining) =
-                self.state
-                    .apply_action_succeeded(account_id, &succeeded_ids, kind)
-            {
-                let aid = account_id.clone();
-                if let Err(err) = self
-                    .storage
-                    .run(move |s| s.replace_account_notifications(&aid, &remaining))
-                    .await
-                {
-                    warn!(account = %account_id, error = %err, "failed to persist notifications after action");
-                    return Err(err);
+
+            // Verify `(expected_generation, expected_epoch)` under `per_account_persist_lock`
+            // so a stale action from a removed/re-enrolled/reset account NEVER mutates state
+            // or SQLite for generation-2!
+            if self.state.is_generation_current(
+                ctx.account_id,
+                ctx.expected_generation,
+                ctx.expected_epoch,
+            ) {
+                let mut deltas = Vec::with_capacity(succeeded_groups.len());
+                for (kind, group_ids) in succeeded_groups {
+                    if let Some(delta) = self.state.apply_action_succeeded(
+                        ctx.account_id,
+                        ctx.expected_generation,
+                        ctx.expected_epoch,
+                        &group_ids,
+                        kind,
+                    ) {
+                        deltas.push(delta);
+                    }
+                }
+
+                if !deltas.is_empty() || !filtered_watermarks.is_empty() {
+                    let aid = ctx.account_id.clone();
+                    let now = ctx.now;
+                    if let Err(err) = self
+                        .storage
+                        .run(move |s| {
+                            if !filtered_watermarks.is_empty() {
+                                s.upsert_local_watermarks(&aid, &filtered_watermarks, now)?;
+                            }
+                            for delta in &deltas {
+                                match delta {
+                                    ActionSqlDelta::DeleteIds(ids) => {
+                                        s.delete_notifications_by_ids(&aid, ids)?;
+                                    }
+                                    ActionSqlDelta::MarkRead(updated) => {
+                                        s.update_notifications_unread(&aid, updated)?;
+                                    }
+                                }
+                            }
+                            Ok(())
+                        })
+                        .await
+                    {
+                        warn!(account = %ctx.account_id, error = %err, "failed to persist notifications after action");
+                        return Err(err);
+                    }
                 }
             }
         }

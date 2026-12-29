@@ -337,6 +337,78 @@ impl Storage {
         Ok(())
     }
 
+    /// Update only the `unread` bit and `payload_json` for specific notifications on an account
+    /// (avoids full-account `DELETE + INSERT` rewrites on single-item read actions).
+    pub fn update_notifications_unread(
+        &self,
+        account_id: &AccountId,
+        notifications: &[Notification],
+    ) -> Result<usize, CoreError> {
+        if notifications.is_empty() {
+            return Ok(0);
+        }
+        let mut serialized = Vec::with_capacity(notifications.len());
+        for n in notifications {
+            let payload = serde_json::to_string(n).map_err(|e| {
+                CoreError::persistence(format!("failed to serialize notification: {e}"))
+            })?;
+            serialized.push((n.id.as_str(), i64::from(n.unread), payload));
+        }
+
+        let mut conn = self.lock_conn()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sql_err)?;
+        let mut updated = 0usize;
+        {
+            let mut stmt = tx
+                .prepare_cached(
+                    "UPDATE notifications
+                     SET unread = ?3, payload_json = ?4
+                     WHERE account_id = ?1 AND notification_id = ?2",
+                )
+                .map_err(map_sql_err)?;
+            for (nid, unread, payload) in serialized {
+                updated += stmt
+                    .execute(params![account_id.as_str(), nid, unread, payload])
+                    .map_err(map_sql_err)?;
+            }
+        }
+        tx.commit().map_err(map_sql_err)?;
+        Ok(updated)
+    }
+
+    /// Delete specific notifications by ID for an account without rewriting unrelated rows.
+    pub fn delete_notifications_by_ids(
+        &self,
+        account_id: &AccountId,
+        notification_ids: &[String],
+    ) -> Result<usize, CoreError> {
+        if notification_ids.is_empty() {
+            return Ok(0);
+        }
+        let mut conn = self.lock_conn()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sql_err)?;
+        let mut deleted = 0usize;
+        {
+            let mut stmt = tx
+                .prepare_cached(
+                    "DELETE FROM notifications
+                     WHERE account_id = ?1 AND notification_id = ?2",
+                )
+                .map_err(map_sql_err)?;
+            for nid in notification_ids {
+                deleted += stmt
+                    .execute(params![account_id.as_str(), nid.as_str()])
+                    .map_err(map_sql_err)?;
+            }
+        }
+        tx.commit().map_err(map_sql_err)?;
+        Ok(deleted)
+    }
+
     pub fn load_account_notifications(
         &self,
         account_id: &AccountId,
@@ -649,51 +721,60 @@ impl Storage {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_sql_err)?;
 
-        for update in updates {
-            let nid = update.notification_id.as_str();
-            let existing: Option<(Option<String>, Option<String>)> = tx
-                .query_row(
+        {
+            let mut select_stmt = tx
+                .prepare_cached(
                     "SELECT read_updated_at, dismissed_updated_at
                      FROM local_watermarks
                      WHERE account_id = ?1 AND notification_id = ?2",
-                    params![account_id.as_str(), nid],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
                 )
-                .optional()
+                .map_err(map_sql_err)?;
+            let mut upsert_stmt = tx
+                .prepare_cached(
+                    "INSERT INTO local_watermarks (
+                        account_id, notification_id, read_updated_at, dismissed_updated_at, recorded_at
+                     ) VALUES (?1, ?2, ?3, ?4, ?5)
+                     ON CONFLICT(account_id, notification_id) DO UPDATE SET
+                        read_updated_at = excluded.read_updated_at,
+                        dismissed_updated_at = excluded.dismissed_updated_at,
+                        recorded_at = excluded.recorded_at",
+                )
                 .map_err(map_sql_err)?;
 
-            let (prev_read, prev_dismissed) = match existing {
-                Some((r, d)) => (
-                    r.as_deref()
-                        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-                        .map(|dt| dt.with_timezone(&Utc)),
-                    d.as_deref()
-                        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-                        .map(|dt| dt.with_timezone(&Utc)),
-                ),
-                None => (None, None),
-            };
+            for update in updates {
+                let nid = update.notification_id.as_str();
+                let existing: Option<(Option<String>, Option<String>)> = select_stmt
+                    .query_row(params![account_id.as_str(), nid], |r| {
+                        Ok((r.get(0)?, r.get(1)?))
+                    })
+                    .optional()
+                    .map_err(map_sql_err)?;
 
-            let merged_read = max_opt_dt(prev_read, update.read_updated_at);
-            let merged_dismissed = max_opt_dt(prev_dismissed, update.dismissed_updated_at);
+                let (prev_read, prev_dismissed) = match existing {
+                    Some((r, d)) => (
+                        r.as_deref()
+                            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+                            .map(|dt| dt.with_timezone(&Utc)),
+                        d.as_deref()
+                            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+                            .map(|dt| dt.with_timezone(&Utc)),
+                    ),
+                    None => (None, None),
+                };
 
-            tx.execute(
-                "INSERT INTO local_watermarks (
-                    account_id, notification_id, read_updated_at, dismissed_updated_at, recorded_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5)
-                 ON CONFLICT(account_id, notification_id) DO UPDATE SET
-                    read_updated_at = excluded.read_updated_at,
-                    dismissed_updated_at = excluded.dismissed_updated_at,
-                    recorded_at = excluded.recorded_at",
-                params![
-                    account_id.as_str(),
-                    nid,
-                    merged_read.map(|d| d.to_rfc3339()),
-                    merged_dismissed.map(|d| d.to_rfc3339()),
-                    &recorded_str,
-                ],
-            )
-            .map_err(map_sql_err)?;
+                let merged_read = max_opt_dt(prev_read, update.read_updated_at);
+                let merged_dismissed = max_opt_dt(prev_dismissed, update.dismissed_updated_at);
+
+                upsert_stmt
+                    .execute(params![
+                        account_id.as_str(),
+                        nid,
+                        merged_read.map(|d| d.to_rfc3339()),
+                        merged_dismissed.map(|d| d.to_rfc3339()),
+                        &recorded_str,
+                    ])
+                    .map_err(map_sql_err)?;
+            }
         }
 
         // Keep per-account watermark table bounded to prevent unbounded growth on noisy feeds.
@@ -1172,5 +1253,67 @@ mod tests {
                 .expect("empty wm")
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn targeted_notification_updates_and_deletes_preserve_untouched_rows() {
+        let storage = Storage::open_in_memory().expect("mem");
+        let acct = sample_account("targeted");
+        storage.upsert_account(&acct).expect("upsert");
+
+        let mk = |id: &str, order: u64| Notification {
+            id: id.to_string(),
+            account_id: acct.id.clone(),
+            forge: ForgeKind::GitHub,
+            unread: true,
+            updated_at: Utc::now(),
+            reason: NotificationReason::Mention,
+            subject: Subject::base(format!("Title {id}"), SubjectType::Issue, None, None),
+            repository: Repository {
+                name: "repo".to_string(),
+                full_name: "org/repo".to_string(),
+                html_url: Url::parse("https://github.com/org/repo").expect("url"),
+                owner: RepositoryOwner {
+                    login: "org".to_string(),
+                    avatar_url: None,
+                    user_type: UserType::Organization,
+                },
+                kind: forgecue_models::ContainerKind::Repository,
+            },
+            order,
+            forge_metadata: None,
+        };
+
+        let n1 = mk("n1", 0);
+        let mut n2 = mk("n2", 1);
+        let n3 = mk("n3", 2);
+        storage
+            .replace_account_notifications(&acct.id, &[n1, n2.clone(), n3])
+            .expect("seed");
+
+        // Targeted unread update modifies only n2
+        n2.unread = false;
+        let updated = storage
+            .update_notifications_unread(&acct.id, std::slice::from_ref(&n2))
+            .expect("targeted update");
+        assert_eq!(updated, 1);
+
+        let loaded = storage.load_account_notifications(&acct.id).expect("load");
+        assert_eq!(loaded.len(), 3);
+        assert!(loaded[0].unread);
+        assert!(!loaded[1].unread);
+        assert!(loaded[2].unread);
+
+        // Targeted delete removes only n1 and leaves n2 (read) and n3 (unread) intact
+        let deleted = storage
+            .delete_notifications_by_ids(&acct.id, &["n1".to_string()])
+            .expect("targeted delete");
+        assert_eq!(deleted, 1);
+
+        let loaded2 = storage.load_account_notifications(&acct.id).expect("load2");
+        let ids: Vec<&str> = loaded2.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(ids, vec!["n2", "n3"]);
+        assert!(!loaded2[0].unread);
+        assert!(loaded2[1].unread);
     }
 }

@@ -7,7 +7,7 @@ pub mod engine;
 pub mod state;
 pub mod storage;
 
-pub use config_service::{ConfigCheckReport, ConfigService};
+pub use config_service::{ConfigCheckReport, ConfigService, apply_merge_patch};
 pub use engine::{
     BulkActionReport, CoreEngine, CoreEngineOptions, DeviceFlowPollResult, LifecycleState,
 };

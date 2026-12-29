@@ -16,12 +16,25 @@ use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
 use super::{CoreEngine, InFlightSyncEntry};
-use crate::storage::{LocalWatermark, SyncCheckpoint};
+use crate::state::reconcile::apply_local_watermarks;
+use crate::storage::SyncCheckpoint;
 
 impl CoreEngine {
     /// Synchronize all enrolled accounts concurrently (bounded by `max_concurrent_requests`).
     pub async fn sync_all(
         self: &Arc<Self>,
+        force_refresh: bool,
+        cancel: Option<&CancellationToken>,
+    ) -> Result<EngineStateSnapshot, CoreError> {
+        let account_ids: Vec<AccountId> = self.state.accounts().into_iter().map(|a| a.id).collect();
+        self.sync_accounts(account_ids, force_refresh, cancel).await
+    }
+
+    /// Synchronize a specified subset of enrolled accounts concurrently (used by both
+    /// `sync_all` and the per-account deadline scheduler).
+    pub(super) async fn sync_accounts(
+        self: &Arc<Self>,
+        account_ids: Vec<AccountId>,
         force_refresh: bool,
         cancel: Option<&CancellationToken>,
     ) -> Result<EngineStateSnapshot, CoreError> {
@@ -36,13 +49,12 @@ impl CoreEngine {
             return Ok(self.state.snapshot());
         }
 
-        let accounts = self.state.accounts();
-        if accounts.is_empty() {
+        if account_ids.is_empty() {
             self.state.set_flags(None, None, Some(false), Some(false));
             return Ok(self.state.snapshot());
         }
 
-        let total = accounts.len();
+        let total = account_ids.len();
         let sync_guard = ActiveSyncGuard::enter(self, total);
         let completed = Arc::new(AtomicUsize::new(0));
         self.state
@@ -52,12 +64,11 @@ impl CoreEngine {
         let sem = Arc::new(Semaphore::new(concurrency));
         let mut join_set = JoinSet::new();
 
-        for acct in accounts {
+        for id in account_ids {
             let engine = Arc::clone(self);
             let sem = Arc::clone(&sem);
             let token = c.token().clone();
             let completed_ref = Arc::clone(&completed);
-            let id = acct.id;
             join_set.spawn(async move {
                 let permit = tokio::select! {
                     biased;
@@ -143,10 +154,7 @@ impl CoreEngine {
             // level-triggered `watch` channel (immune to `Notify::notify_waiters()` lost wakes):
             // if another sync is already running, subscribe while holding the mutex, then wait.
             let waiter = {
-                let mut inflight = self
-                    .in_flight_syncs
-                    .lock()
-                    .map_err(|_| CoreError::new(ErrorKind::Unknown, "sync state lock poisoned"))?;
+                let mut inflight = self.lock_in_flight_syncs();
                 if let Some(entry) = inflight.get_mut(account_id) {
                     if force_refresh {
                         entry.pending_force = true;
@@ -198,9 +206,7 @@ impl CoreEngine {
                     break Err(CoreError::cancelled());
                 }
                 let rerun_forced = {
-                    let Ok(mut inflight) = self.in_flight_syncs.lock() else {
-                        break res;
-                    };
+                    let mut inflight = self.lock_in_flight_syncs();
                     if let Some(entry) = inflight.get_mut(account_id) {
                         if entry.pending_force {
                             entry.pending_force = false;
@@ -228,9 +234,8 @@ impl CoreEngine {
             // Leader aborted/cancelled before atomic removal: remove entry and notify waiters with
             // `Err(Cancelled)` so non-cancelled waiters immediately re-acquire leadership.
             if !guard.completed {
-                if let Ok(mut inflight) = self.in_flight_syncs.lock()
-                    && let Some(entry) = inflight.remove(account_id)
-                {
+                let mut inflight = self.lock_in_flight_syncs();
+                if let Some(entry) = inflight.remove(account_id) {
                     let _ = entry.done_tx.send(Some(final_res.clone()));
                 }
                 guard.completed = true;
@@ -249,6 +254,7 @@ impl CoreEngine {
         if cancel.is_cancelled() {
             return Err(CoreError::cancelled());
         }
+        let captured_epoch = self.current_reset_epoch();
         let Some(account) = self.state.find_account(account_id) else {
             return Ok(());
         };
@@ -277,18 +283,21 @@ impl CoreEngine {
         }
 
         // Respect active rate-limit reset window unless forced manually
+        let now_check = self.clock.now();
         if !force_refresh
             && let Some(reset_at) = checkpoint.rate_limit_reset_at
-            && reset_at > self.clock.now()
+            && reset_at > now_check
         {
             debug!(account = %account_id, %reset_at, "skipping poll during active rate limit window");
+            self.schedule_next_poll_for_account(account_id, now_check, Some(reset_at));
             return Ok(());
         }
 
         let auth = match self.resolve_account_auth(&account).await {
             Ok(a) => a,
             Err(err) => {
-                self.record_account_sync_error(&account, captured_gen, &err);
+                self.record_account_sync_error(&account, captured_gen, captured_epoch, &err);
+                self.schedule_next_poll_for_account(&account.id, self.clock.now(), None);
                 return Err(err);
             }
         };
@@ -313,26 +322,16 @@ impl CoreEngine {
         {
             Ok(o) => o,
             Err(err) => {
-                if err.kind == ErrorKind::Cancelled {
-                    return Err(err);
-                }
-                if let Some(delay) = err.retry_after {
-                    let mut updated_cp = checkpoint.clone();
-                    updated_cp.rate_limit_reset_at = Some(
-                        self.clock.now() + chrono::Duration::seconds(delay.as_secs().cast_signed()),
-                    );
-                    let aid = account.id.clone();
-                    let fp = fingerprint.clone();
-                    if let Err(db_err) = self
-                        .storage
-                        .run(move |s| s.upsert_sync_checkpoint(&aid, &fp, &updated_cp))
-                        .await
-                    {
-                        warn!(account = %account.id, error = %db_err, "failed to persist rate-limit checkpoint");
-                    }
-                }
-                self.record_account_sync_error(&account, captured_gen, &err);
-                return Err(err);
+                return Err(self
+                    .handle_list_notifications_error(
+                        &account,
+                        captured_gen,
+                        captured_epoch,
+                        &checkpoint,
+                        &fingerprint,
+                        err,
+                    )
+                    .await);
             }
         };
 
@@ -366,8 +365,22 @@ impl CoreEngine {
                 let _persist_guard = persist_lock.lock().await;
                 self.ensure_not_shut_down()?;
 
+                if !self
+                    .state
+                    .is_generation_current(&account.id, captured_gen, captured_epoch)
+                {
+                    debug!(
+                        account = %account.id,
+                        captured_gen,
+                        captured_epoch,
+                        "discarded stale 304 sync after account removal, rotation, or reset"
+                    );
+                    return Ok(());
+                }
+
                 let updated_list = self.state.commit_account_not_modified(
                     captured_gen,
+                    captured_epoch,
                     sync_start_mutation_seq,
                     &account.id,
                     now,
@@ -395,6 +408,7 @@ impl CoreEngine {
                 {
                     warn!(account = %account.id, error = %db_err, "failed to persist 304 checkpoint");
                 }
+                self.schedule_next_poll_for_account(&account.id, now, rate_limit_reset_at);
                 Ok(())
             }
             ListNotificationsOutcome::Fetched {
@@ -459,10 +473,12 @@ impl CoreEngine {
                 let _persist_guard = persist_lock.lock().await;
                 self.ensure_not_shut_down()?;
 
-                if let Some(final_list) =
-                    self.state
-                        .commit_account_sync(captured_gen, sync_start_mutation_seq, bucket)
-                {
+                if let Some(final_list) = self.state.commit_account_sync(
+                    captured_gen,
+                    captured_epoch,
+                    sync_start_mutation_seq,
+                    bucket,
+                ) {
                     let aid = account.id.clone();
                     let new_cp = SyncCheckpoint {
                         etag: enrichment_complete.then_some(etag).flatten(),
@@ -483,11 +499,13 @@ impl CoreEngine {
                     {
                         warn!(account = %account.id, error = %db_err, "failed to persist synced notifications");
                     }
+                    self.schedule_next_poll_for_account(&account.id, now, rate_limit_reset_at);
                 } else {
                     debug!(
                         account = %account.id,
                         captured_gen,
-                        "discarded stale sync result after account removal or credential rotation"
+                        captured_epoch,
+                        "discarded stale sync result after account removal, credential rotation, or reset"
                     );
                 }
 
@@ -588,10 +606,58 @@ impl CoreEngine {
         }
     }
 
-    fn record_account_sync_error(&self, account: &Account, captured_gen: u64, err: &CoreError) {
+    async fn handle_list_notifications_error(
+        &self,
+        account: &Account,
+        captured_gen: u64,
+        captured_epoch: u64,
+        checkpoint: &SyncCheckpoint,
+        fingerprint: &str,
+        err: CoreError,
+    ) -> CoreError {
+        if err.kind == ErrorKind::Cancelled {
+            return err;
+        }
+        let err_now = self.clock.now();
+        let mut reset_deadline = None;
+        if let Some(delay) = err.retry_after {
+            let reset_at = err_now + chrono::Duration::seconds(delay.as_secs().cast_signed());
+            reset_deadline = Some(reset_at);
+            let mut updated_cp = checkpoint.clone();
+            updated_cp.rate_limit_reset_at = Some(reset_at);
+            let persist_lock = self.per_account_persist_lock(&account.id);
+            let _persist_guard = persist_lock.lock().await;
+            if self
+                .state
+                .is_generation_current(&account.id, captured_gen, captured_epoch)
+            {
+                let aid = account.id.clone();
+                let fp = fingerprint.to_string();
+                if let Err(db_err) = self
+                    .storage
+                    .run(move |s| s.upsert_sync_checkpoint(&aid, &fp, &updated_cp))
+                    .await
+                {
+                    warn!(account = %account.id, error = %db_err, "failed to persist rate-limit checkpoint");
+                }
+            }
+        }
+        self.record_account_sync_error(account, captured_gen, captured_epoch, &err);
+        self.schedule_next_poll_for_account(&account.id, err_now, reset_deadline);
+        err
+    }
+
+    fn record_account_sync_error(
+        &self,
+        account: &Account,
+        captured_gen: u64,
+        captured_epoch: u64,
+        err: &CoreError,
+    ) {
         let transport_failure = err.kind == ErrorKind::Network && !err.is_page_error();
         self.state.commit_account_error(
             captured_gen,
+            captured_epoch,
             &account.id,
             err.to_info(),
             err.sso_required,
@@ -599,30 +665,6 @@ impl CoreEngine {
             self.clock.now(),
         );
     }
-}
-
-/// Apply locally persisted read/dismiss watermarks to incoming notifications.
-pub(crate) fn apply_local_watermarks(
-    notifications: Vec<Notification>,
-    watermarks: &HashMap<String, LocalWatermark>,
-    fetch_read_notifications: bool,
-) -> Vec<Notification> {
-    let mut out = Vec::with_capacity(notifications.len());
-    for mut n in notifications {
-        if let Some(wm) = watermarks.get(&n.id) {
-            if wm.dismissed_updated_at.is_some_and(|d| d >= n.updated_at) {
-                continue;
-            }
-            if wm.read_updated_at.is_some_and(|r| r >= n.updated_at) {
-                n.unread = false;
-                if !fetch_read_notifications {
-                    continue;
-                }
-            }
-        }
-        out.push(n);
-    }
-    out
 }
 
 struct InFlightSyncGuard<'a> {
@@ -636,9 +678,8 @@ impl Drop for InFlightSyncGuard<'_> {
         if self.completed {
             return;
         }
-        if let Ok(mut inflight) = self.engine.in_flight_syncs.lock()
-            && let Some(entry) = inflight.remove(&self.id)
-        {
+        let mut inflight = self.engine.lock_in_flight_syncs();
+        if let Some(entry) = inflight.remove(&self.id) {
             let _ = entry.done_tx.send(Some(Err(CoreError::cancelled())));
         }
     }
