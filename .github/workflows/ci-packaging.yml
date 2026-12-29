@@ -91,9 +91,6 @@ jobs:
           shared-key: ci-debian-trixie
           save-if: ${{ github.ref == 'refs/heads/main' }}
           env-vars: "CARGO_PROFILE_RELEASE_OPT_LEVEL CARGO_PROFILE_RELEASE_LTO CARGO_PROFILE_RELEASE_CODEGEN_UNITS"
-          workspaces: |
-            . -> target
-            apps/linux-gnome -> target
 
       - name: Cache KDE ccache (Debian 13)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -143,9 +140,6 @@ jobs:
           shared-key: ci-fedora-44
           save-if: ${{ github.ref == 'refs/heads/main' }}
           env-vars: "CARGO_PROFILE_RELEASE_OPT_LEVEL CARGO_PROFILE_RELEASE_LTO CARGO_PROFILE_RELEASE_CODEGEN_UNITS"
-          workspaces: |
-            . -> target
-            apps/linux-gnome -> target
 
       - name: Cache KDE ccache (Fedora 44)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -206,9 +200,6 @@ jobs:
           shared-key: ci-debian-trixie
           save-if: ${{ github.ref == 'refs/heads/main' }}
           env-vars: "CARGO_PROFILE_RELEASE_OPT_LEVEL CARGO_PROFILE_RELEASE_LTO CARGO_PROFILE_RELEASE_CODEGEN_UNITS"
-          workspaces: |
-            . -> target
-            apps/linux-gnome -> target
 
       - name: Cache KDE ccache (Debian 13)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6

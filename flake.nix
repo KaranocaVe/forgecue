@@ -17,27 +17,12 @@
       workspaceManifest = builtins.fromTOML (builtins.readFile ./Cargo.toml);
       version = workspaceManifest.workspace.package.version;
 
-      gnomeManifest = builtins.fromTOML (builtins.readFile ./apps/linux-gnome/Cargo.toml);
-      gnomeVersion = gnomeManifest.package.version;
-
       mkPackages =
         pkgs:
         let
           inherit (pkgs) lib stdenv;
 
           workspaceSrc = lib.fileset.toSource {
-            root = ./.;
-            fileset = lib.fileset.unions [
-              ./Cargo.toml
-              ./Cargo.lock
-              ./crates
-              ./benchmarks
-              ./LICENSE
-              ./THIRD_PARTY_NOTICES.md
-            ];
-          };
-
-          gnomeSrc = lib.fileset.toSource {
             root = ./.;
             fileset = lib.fileset.unions [
               ./Cargo.toml
@@ -150,12 +135,14 @@
 
           forgecue-gnome = pkgs.rustPlatform.buildRustPackage {
             pname = "forgecue-gnome";
-            version = gnomeVersion;
-            src = gnomeSrc;
+            inherit version;
+            src = workspaceSrc;
 
-            cargoRoot = "apps/linux-gnome";
-            buildAndTestSubdir = "apps/linux-gnome";
-            cargoLock.lockFile = ./apps/linux-gnome/Cargo.lock;
+            cargoLock.lockFile = ./Cargo.lock;
+            cargoBuildFlags = [
+              "-p"
+              "forgecue-gnome"
+            ];
             doCheck = false;
 
             RUSTFLAGS = "-C link-arg=-fuse-ld=mold";

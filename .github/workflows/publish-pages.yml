@@ -97,12 +97,13 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          FLATHUB_VERIFICATION_TOKEN: ${{ secrets.FLATHUB_VERIFICATION_TOKEN }}
         run: |
           EXISTING_APT=""; [[ -d existing-pages/apt ]] && EXISTING_APT="existing-pages/apt"
           EXISTING_RPM=""; [[ -d existing-pages/rpm ]] && EXISTING_RPM="existing-pages/rpm"
           just build-apt-repo incoming-debs built-apt "$EXISTING_APT" 3
           just build-rpm-repo-docker incoming-rpms built-rpm "$EXISTING_RPM" 3
-          just build-pages-site "$INPUT_TAG" site-out existing-pages built-apt built-rpm incoming-appcast/appcast.xml
+          just build-pages-site "$INPUT_TAG" site-out existing-pages built-apt built-rpm incoming-appcast/appcast.xml "${FLATHUB_VERIFICATION_TOKEN:-}"
           just release-publish-gh-pages "$INPUT_TAG" site-out existing-pages
 
       - name: Smoke-verify live GitHub Pages Sparkle appcast & GPG-signed APT/RPM repos

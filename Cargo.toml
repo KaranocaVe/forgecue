@@ -11,6 +11,19 @@ members = [
     "crates/forgecue-bindgen",
     "crates/forgecue-cabi",
     "benchmarks",
+    "apps/linux-gnome",
+]
+default-members = [
+    "crates/forgecue-models",
+    "crates/forgecue-platform",
+    "crates/forgecue-adapters",
+    "crates/forgecue-core",
+    "crates/forgecue",
+    "crates/forgecue-cli",
+    "crates/forgecue-ffi",
+    "crates/forgecue-bindgen",
+    "crates/forgecue-cabi",
+    "benchmarks",
 ]
 
 [workspace.package]

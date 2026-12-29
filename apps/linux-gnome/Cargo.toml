@@ -1,43 +1,28 @@
 [package]
 name = "forgecue-gnome"
-version = "0.6.4" # x-release-please-version
-edition = "2024"
-rust-version = "1.89"
-license = "MIT"
+version.workspace = true
+edition.workspace = true
+# gtk4 0.11 / glib 0.22 require Rust 1.92+ (Core/SDK/CLI retain MSRV 1.89).
+rust-version = "1.92"
+license.workspace = true
 description = "Native GNOME (GTK 4 + Libadwaita) frontend for ForgeCue"
-repository = "https://github.com/KaranocaVe/forgecue"
+repository.workspace = true
 
-# Standalone package so Cargo does not complain about living inside the parent repo workspace.
-[workspace]
-
-[lints.rust]
-unsafe_code = "forbid"
-
-[lints.clippy]
-all = { level = "warn", priority = -1 }
-unwrap_used = "deny"
-dbg_macro = "deny"
-todo = "deny"
-unimplemented = "deny"
+[lints]
+workspace = true
 
 [dependencies]
-forgecue = { path = "../../crates/forgecue", version = "0.6.4" } # x-release-please-version
+forgecue = { workspace = true }
 gtk4 = { version = "0.11", features = ["v4_14"] }
 libadwaita = { version = "0.9", features = ["v1_7"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
 async-channel = "2"
-chrono = { version = "0.4", features = ["serde"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-tempfile = "3"
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt"] }
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
 zbus = { version = "6", default-features = false, features = ["tokio", "proxy"] }
 futures-core = "0.3"
 velopack = "1.3.39-g8d2844f"
-
-[profile.dev]
-debug = "line-tables-only"
-
-[profile.dev.package."*"]
-debug = false

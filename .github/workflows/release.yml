@@ -348,7 +348,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: release-debian-trixie-gnome
-          workspaces: apps/linux-gnome -> target
 
       - name: Build, test & package GNOME (.tar.gz, .deb & Velopack AppImage)
         env:
@@ -392,12 +391,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: release-fedora-44-gnome
-          workspaces: apps/linux-gnome -> target
 
       - name: Build & package forgecue-gnome RPM
         run: |
           just build-gnome
-          just package-rpm gnome "$RELEASE_TAG" x86_64 apps/linux-gnome/target/release/forgecue-gnome dist-rpm
+          just package-rpm gnome "$RELEASE_TAG" x86_64 target/release/forgecue-gnome dist-rpm
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -676,12 +674,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          FLATHUB_VERIFICATION_TOKEN: ${{ secrets.FLATHUB_VERIFICATION_TOKEN }}
         run: |
           EXISTING_APT=""; [[ -d existing-pages/apt ]] && EXISTING_APT="existing-pages/apt"
           EXISTING_RPM=""; [[ -d existing-pages/rpm ]] && EXISTING_RPM="existing-pages/rpm"
           just build-apt-repo incoming-debs built-apt "$EXISTING_APT" 3
           just build-rpm-repo-docker incoming-rpms built-rpm "$EXISTING_RPM" 3
-          just build-pages-site "$RELEASE_TAG" site-out existing-pages built-apt built-rpm incoming-appcast/appcast.xml
+          just build-pages-site "$RELEASE_TAG" site-out existing-pages built-apt built-rpm incoming-appcast/appcast.xml "${FLATHUB_VERIFICATION_TOKEN:-}"
           just release-publish-gh-pages "$RELEASE_TAG" site-out existing-pages
 
       - name: Smoke-verify live GitHub Pages Sparkle appcast & GPG-signed APT/RPM repos

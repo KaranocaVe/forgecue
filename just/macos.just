@@ -454,7 +454,8 @@ verify-macos app="dist/ForgeCue.app" verify_dmg="0":
     fi
 
     if [[ "{{verify_dmg}}" == "1" ]]; then
-      DMG="$(ls dist/ForgeCue-*-macos.dmg | head -n 1)"
+      DMGS=(dist/ForgeCue-*-macos.dmg)
+      DMG="${DMGS[0]}"
       test -f "$DMG"
       MOUNT_DIR="$(mktemp -d)"
       trap 'hdiutil detach "$MOUNT_DIR" -force >/dev/null 2>&1 || true; rm -rf "$MOUNT_DIR"' EXIT
@@ -692,7 +693,9 @@ generate-appcast version dmg output existing="" sign_update_bin="" feed_url="htt
 ci-macos-appcast-smoke:
     #!/usr/bin/env bash
     set -euo pipefail
-    DMG="$(ls dist/ForgeCue-*-macos.dmg | head -n 1)"
+    DMGS=(dist/ForgeCue-*-macos.dmg)
+    DMG="${DMGS[0]}"
+    test -f "$DMG"
     VER="$(plutil -extract CFBundleShortVersionString raw dist/ForgeCue.app/Contents/Info.plist)"
     EPHEMERAL_SEED="$(openssl genpkey -algorithm ED25519 -outform DER 2>/dev/null | tail -c 32 | base64 | tr -d '\r\n')"
     APPCAST_OUT="$(mktemp -t forgecue-appcast).xml"

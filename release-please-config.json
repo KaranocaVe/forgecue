@@ -24,7 +24,6 @@
       "package-name": "forgecue",
       "extra-files": [
         { "type": "generic", "path": "Cargo.toml" },
-        { "type": "generic", "path": "apps/linux-gnome/Cargo.toml" },
         { "type": "generic", "path": "apps/linux-kde/CMakeLists.txt" },
         { "type": "generic", "path": "apps/linux-kde/src/main.cpp" },
         { "type": "generic", "path": "apps/windows/ForgeCue.App/ForgeCue.App.csproj" },

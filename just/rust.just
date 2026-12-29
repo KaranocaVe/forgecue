@@ -1,23 +1,21 @@
 # Rust Core, Public SDK, CLI, C99 ABI, Benchmarks, and Security Audits
 
-# Format all Rust code (root workspace + GNOME app)
+# Format all Rust code across the entire unified workspace (including GNOME app)
 [group('core')]
 fmt:
     cargo fmt --all
-    cargo fmt --manifest-path apps/linux-gnome/Cargo.toml
 
 # Check Rust formatting without modifying files
 [group('core')]
 fmt-check:
     cargo fmt --all -- --check
-    cargo fmt --manifest-path apps/linux-gnome/Cargo.toml -- --check
 
-# Run strict Clippy across the workspace with warnings and complexity checks as errors
+# Run strict Clippy across cross-platform workspace crates with warnings and complexity checks as errors
 [group('core')]
 lint:
-    cargo clippy --workspace --all-targets -- -D warnings -W clippy::cognitive_complexity
+    cargo clippy --workspace --exclude forgecue-gnome --all-targets -- -D warnings -W clippy::cognitive_complexity
 
-# Build Rust Core & Public SDK (no Xcode required)
+# Build Rust Core & Public SDK (no Xcode or GTK required)
 [group('core')]
 build-core:
     cargo build -p forgecue -p forgecue-core -p forgecue-models -p forgecue-platform -p forgecue-adapters
@@ -51,15 +49,15 @@ build-cabi target="":
 test-cabi:
     cargo test -p forgecue-cabi
 
-# Run Rust Core, Adapter, SDK, and CLI tests (no Xcode required; includes crate doctests)
+# Run Rust Core, Adapter, SDK, and CLI tests (no Xcode or GTK required; includes crate doctests)
 [group('core')]
 test-core:
-    cargo test --workspace --exclude forgecue-ffi --exclude forgecue-benchmarks
+    cargo test --workspace --exclude forgecue-ffi --exclude forgecue-benchmarks --exclude forgecue-gnome
 
-# Run all workspace Rust tests including FFI Rust tests and doctests
+# Run all cross-platform workspace Rust tests including FFI Rust tests and doctests
 [group('core')]
 test:
-    cargo test --workspace --exclude forgecue-benchmarks
+    cargo test --workspace --exclude forgecue-benchmarks --exclude forgecue-gnome
 
 # Verify Cargo feature isolation (--no-default-features and subset builds)
 [group('core')]
@@ -70,10 +68,10 @@ test-features:
     cargo test -p forgecue-adapters --no-default-features --features git-forges
     cargo test -p forgecue-core --no-default-features
 
-# Verify workspace compiles cleanly on declared MSRV (Rust 1.89)
+# Verify cross-platform workspace compiles cleanly on declared MSRV (Rust 1.89)
 [group('core')]
 msrv:
-    cargo check --workspace --exclude forgecue-benchmarks
+    cargo check --workspace --exclude forgecue-benchmarks --exclude forgecue-gnome
 
 # Run public SDK examples
 [group('core')]
@@ -85,26 +83,24 @@ examples:
 [group('core')]
 [unix]
 docs:
-    RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+    RUSTDOCFLAGS="-D warnings" cargo doc --workspace --exclude forgecue-gnome --no-deps
 
 # Verify workspace Rustdoc builds cleanly without warnings (Windows)
 [group('core')]
 [windows]
 docs:
-    $env:RUSTDOCFLAGS = "-D warnings"; cargo doc --workspace --no-deps
+    $env:RUSTDOCFLAGS = "-D warnings"; cargo doc --workspace --exclude forgecue-gnome --no-deps
 
 # Generate LCOV coverage report for Rust Core, Adapters, SDK & CLI
 [group('core')]
 coverage output="lcov.info":
-    cargo llvm-cov --workspace --exclude forgecue-benchmarks --lcov --output-path "{{output}}"
+    cargo llvm-cov --workspace --exclude forgecue-benchmarks --exclude forgecue-gnome --lcov --output-path "{{output}}"
 
-# Run dependency license, ban, and RustSec security audits (root workspace + GNOME app)
+# Run dependency license, ban, and RustSec security audits across the unified workspace lockfile
 [group('core')]
 security:
     cargo deny check
-    cargo deny --manifest-path apps/linux-gnome/Cargo.toml --config deny.toml check
     cargo audit
-    cargo audit --file apps/linux-gnome/Cargo.lock
 
 # Verify Criterion microbenchmarks compile cleanly (prevents API bit-rot)
 [group('core')]

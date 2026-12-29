@@ -47,7 +47,6 @@ jobs:
         with:
           shared-key: ci-fedora-44-gnome
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          workspaces: apps/linux-gnome -> target
 
       - name: Validate metadata, format, Clippy & test GNOME app
         run: just test-gnome

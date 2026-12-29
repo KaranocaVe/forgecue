@@ -517,7 +517,7 @@ release-package-linux-gnome tag: gnome-check-metadata
     VER="{{tag}}"
     VER="${VER#v}"
 
-    cargo test --manifest-path apps/linux-gnome/Cargo.toml --release --locked
+    cargo test -p forgecue-gnome --release --locked
     "$JUST_BIN" build-gnome
     "$JUST_BIN" gnome-stage "$VER" stage-gnome
     STAGE="$PWD/stage-gnome/forgecue-gnome-${VER}-linux-x86_64"
@@ -557,7 +557,12 @@ release-package-linux-kde tag: kde-check-metadata build-cabi
     install -Dm644 THIRD_PARTY_NOTICES.md "$STAGE/THIRD_PARTY_NOTICES.md"
     strip --strip-unneeded "$STAGE/bin/forgecue-kde" "$STAGE/lib/libforgecue_cabi.so"
     patchelf --set-rpath '$ORIGIN/../lib' "$STAGE/bin/forgecue-kde"
-    ! grep -Fq 'not found' <<< "$(ldd "$STAGE/bin/forgecue-kde")"
+    LDD_OUT="$(ldd "$STAGE/bin/forgecue-kde")"
+    if grep -Fq 'not found' <<< "$LDD_OUT"; then
+      echo "error: unresolved shared library in $STAGE/bin/forgecue-kde:" >&2
+      echo "$LDD_OUT" >&2
+      exit 1
+    fi
 
     mkdir -p dist-kde dist-deb dist-vpk
     tar -czf "dist-kde/forgecue-kde-${VER}-linux-x86_64.tar.gz" \
@@ -615,7 +620,6 @@ release-assemble tag artifacts_dir="release-artifacts" manifests_dir="generated-
     fi
 
     cargo metadata --format-version 1 --locked > "{{artifacts_dir}}/cargo-metadata-sbom.json"
-    cargo metadata --manifest-path apps/linux-gnome/Cargo.toml --format-version 1 --locked > "{{artifacts_dir}}/cargo-metadata-gnome-sbom.json"
 
     # Verify full pre-release artifact completeness matrix BEFORE uploading / locking Immutable Release
     REQUIRED_ASSETS=(
@@ -657,9 +661,8 @@ release-assemble tag artifacts_dir="release-artifacts" manifests_dir="generated-
       "forgecue-cli_${VER}_arm64.deb"
       "forgecue-cli-${VER}-1.fc44.x86_64.rpm"
       "forgecue-cli-${VER}-1.fc44.aarch64.rpm"
-      # Dual Cargo metadata SBOMs
+      # Cargo metadata SBOM (unified workspace including GNOME app)
       "cargo-metadata-sbom.json"
-      "cargo-metadata-gnome-sbom.json"
     )
     MISSING=()
     for asset in "${REQUIRED_ASSETS[@]}"; do
@@ -749,7 +752,7 @@ release-notes tag notarized="false":
       echo "- **Portable Archives**: \`forgecue-${TAG}-*.tar.gz\`, \`forgecue-gnome-${VER}-linux-x86_64.tar.gz\`, \`forgecue-kde-${VER}-linux-x86_64.tar.gz\`"
       echo ""
       echo "#### Verification"
-      echo "- Checksums in \`SHA256SUMS.txt\`, Cargo dependency inventories in \`cargo-metadata-sbom.json\` and \`cargo-metadata-gnome-sbom.json\`, and GitHub build provenance attestation attached."
+      echo "- Checksums in \`SHA256SUMS.txt\`, unified Cargo dependency inventory in \`cargo-metadata-sbom.json\`, and GitHub build provenance attestation attached."
     }
 
     if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
@@ -883,7 +886,8 @@ release-verify-pages tag base_url="https://karanocave.github.io/forgecue" timeou
     verify_sig "$WORK_DIR/apt-InRelease"
     for arch in amd64 arm64; do
       curl -fsSL "${BASE_URL}/apt/dists/stable/main/binary-${arch}/Packages.gz" -o "$WORK_DIR/apt-Packages-${arch}.gz"
-      gzip -dc "$WORK_DIR/apt-Packages-${arch}.gz" | grep -Eq "^Version: ${VER}$" \
+      gzip -dc "$WORK_DIR/apt-Packages-${arch}.gz" > "$WORK_DIR/apt-Packages-${arch}"
+      grep -Eq "^Version: ${VER}$" "$WORK_DIR/apt-Packages-${arch}" \
         || die "live APT binary-${arch}/Packages.gz missing Version: ${VER}"
     done
     echo "==> Verified live APT repository signatures (Release.gpg, InRelease) and v${VER} packages (amd64, arm64)"
@@ -913,7 +917,6 @@ release-sync-lockfiles:
     git clone --depth=1 --branch "$PR_BRANCH" "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" pr-repo
     cd pr-repo
     cargo update --workspace
-    cargo update --workspace --manifest-path apps/linux-gnome/Cargo.toml
     python3 - <<'PY'
     import json, pathlib, re
 
@@ -934,13 +937,13 @@ release-sync-lockfiles:
             p.write_text(updated, encoding="utf-8")
             print(f"Updated versioned download links in {name} -> {ver}")
     PY
-    if git diff --quiet Cargo.lock apps/linux-gnome/Cargo.lock README.md README.zh-CN.md; then
-      echo "Cargo.lock files and README download links are already in sync."
+    if git diff --quiet Cargo.lock README.md README.zh-CN.md; then
+      echo "Cargo.lock and README download links are already in sync."
       exit 0
     fi
     git config user.name "github-actions[bot]"
     git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-    git add Cargo.lock apps/linux-gnome/Cargo.lock README.md README.zh-CN.md
+    git add Cargo.lock README.md README.zh-CN.md
     git commit -m "chore(release): sync Cargo.lock and README download URLs"
     git push origin "$PR_BRANCH"
 
@@ -971,7 +974,7 @@ release-publish-aur tag aur_dir="generated-manifests/aur":
       )
     done
 
-# Submit WinGet update PRs via Komac (requires GITHUB_TOKEN / WINGET_PR_TOKEN)
+# Submit WinGet update PRs via SHA-256 verified Komac (requires GITHUB_TOKEN / WINGET_PR_TOKEN)
 [group('release')]
 [private]
 release-submit-winget tag:
@@ -980,10 +983,16 @@ release-submit-winget tag:
     VER="{{tag}}"
     VER="${VER#v}"
     BASE="https://github.com/KaranocaVe/forgecue/releases/download/{{tag}}"
-    rm -rf /tmp/komac && mkdir -p /tmp/komac
-    gh release download --repo russellbanks/Komac --pattern 'komac-*-x86_64-unknown-linux-gnu.tar.gz' -D /tmp/komac
-    tar -xzf /tmp/komac/komac-*.tar.gz -C /tmp/komac
-    KOMAC_BIN="$(find /tmp/komac -type f -name komac | head -n 1)"
+    KOMAC_TAG="v2.17.2"
+    KOMAC_ARCHIVE="komac-2.17.2-x86_64-unknown-linux-gnu.tar.gz"
+    KOMAC_SHA256="b03b020eec98acfb0b53e284a6e21815b884be33de6785b97e7a120f0e748966"
+    WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/forgecue-komac.XXXXXX")"
+    trap 'rm -rf "$WORK_DIR"' EXIT
+    curl -fsSL "https://github.com/russellbanks/Komac/releases/download/${KOMAC_TAG}/${KOMAC_ARCHIVE}" \
+      -o "$WORK_DIR/$KOMAC_ARCHIVE"
+    echo "${KOMAC_SHA256}  $WORK_DIR/$KOMAC_ARCHIVE" | sha256sum -c -
+    tar -xzf "$WORK_DIR/$KOMAC_ARCHIVE" -C "$WORK_DIR"
+    KOMAC_BIN="$(find "$WORK_DIR" -type f -name komac | head -n 1)"
     chmod +x "$KOMAC_BIN"
     "$KOMAC_BIN" update KaranocaVe.ForgeCue \
       --version "$VER" \

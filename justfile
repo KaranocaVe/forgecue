@@ -251,8 +251,11 @@ check-repo:
             for idx, cat in enumerate(cats):
                 if not isinstance(cat, dict) or not isinstance(cat.get("title"), str) or not isinstance(cat.get("labels"), list):
                     raise SystemExit(f"error: {rel_path} changelog.categories[{idx}] requires 'title' and 'labels'")
-    except ImportError:
-        pass
+    except ImportError as exc:
+        raise SystemExit(
+            f"error: PyYAML is required for `just check-repo` YAML/template schema validation ({exc}); "
+            "run via `uv run --with pyyaml just check-repo` or install python3-yaml"
+        )
 
     # 6. Verify required open-source governance files exist
     for required in [

@@ -60,10 +60,10 @@ existing-pages/
 release-artifacts/
 
 # Platform build outputs
-apps/linux-gnome/target/
 apps/windows/**/bin/
 apps/windows/**/obj/
 apps/windows/native/
+packaging/flatpak/cargo-sources-*.json
 
 # Project-scoped agent skill bodies (tracked via skills-lock.json only)
 /.agents/skills/

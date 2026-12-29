@@ -23,15 +23,8 @@ modules:
   - name: forgecue-gnome
     buildsystem: simple
     build-commands:
-      - |
-        mkdir -p apps/linux-gnome/.cargo
-        if [ -f .cargo/config.toml ]; then
-          cp .cargo/config.toml apps/linux-gnome/.cargo/config.toml
-        elif [ -f .cargo/config ]; then
-          cp .cargo/config apps/linux-gnome/.cargo/config.toml
-        fi
-      - cargo --offline build --manifest-path apps/linux-gnome/Cargo.toml --release --locked
-      - install -Dm755 apps/linux-gnome/target/release/forgecue-gnome /app/bin/forgecue-gnome
+      - cargo --offline build -p forgecue-gnome --release --locked
+      - install -Dm755 target/release/forgecue-gnome /app/bin/forgecue-gnome
       - |
         sed -e 's/^Icon=io\.forgecue\.Gnome$/Icon=io.github.karanocave.ForgeCue.Gnome/' \
           apps/linux-gnome/data/io.forgecue.Gnome.desktop \

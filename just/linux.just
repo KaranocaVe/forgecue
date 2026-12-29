@@ -9,14 +9,14 @@ gnome-check-metadata:
 # Format check, strict Clippy, and unit/integration tests for Linux GNOME frontend
 [group('linux')]
 test-gnome: gnome-check-metadata
-    cargo fmt --manifest-path apps/linux-gnome/Cargo.toml -- --check
-    cargo clippy --manifest-path apps/linux-gnome/Cargo.toml --all-targets -- -D warnings
-    cargo test --manifest-path apps/linux-gnome/Cargo.toml
+    cargo fmt --all -- --check
+    cargo clippy -p forgecue-gnome --all-targets -- -D warnings -W clippy::cognitive_complexity
+    cargo test -p forgecue-gnome
 
 # Build release GNOME binary (locked)
 [group('linux')]
 build-gnome:
-    cargo build --manifest-path apps/linux-gnome/Cargo.toml --release --locked
+    cargo build -p forgecue-gnome --release --locked
 
 # Stage GNOME release directory (bin, desktop, metainfo, icon, licenses)
 [group('linux')]
@@ -27,7 +27,7 @@ gnome-stage version stage_root="stage-gnome":
     VER="${VER#v}"
     STAGE="{{stage_root}}/forgecue-gnome-${VER}-linux-x86_64"
     rm -rf "$STAGE"
-    install -Dm755 apps/linux-gnome/target/release/forgecue-gnome "$STAGE/bin/forgecue-gnome"
+    install -Dm755 target/release/forgecue-gnome "$STAGE/bin/forgecue-gnome"
     strip --strip-unneeded "$STAGE/bin/forgecue-gnome" || true
     install -Dm644 apps/linux-gnome/data/io.forgecue.Gnome.desktop "$STAGE/share/applications/io.forgecue.Gnome.desktop"
     install -Dm644 apps/linux-gnome/data/io.forgecue.Gnome.metainfo.xml "$STAGE/share/metainfo/io.forgecue.Gnome.metainfo.xml"
@@ -50,16 +50,18 @@ kde-check-metadata:
     desktop-file-validate apps/linux-kde/data/org.forgecue.kde.desktop
     appstreamcli validate --no-net apps/linux-kde/data/org.forgecue.kde.metainfo.xml
 
-# Download Velopack C library for Linux KDE AppImage builds
+# Download SHA-256 verified Velopack C library for Linux KDE AppImage builds
 [group('linux')]
 [private]
 kde-fetch-velopack-libc dest="/tmp/velopack_libc":
     #!/usr/bin/env bash
     set -euo pipefail
+    EXPECTED_SHA256="73c727362cc615d0423f434f949431818f7dbd85acadc7c301a58e5cdc2a3881"
     mkdir -p "{{dest}}"
     if [[ ! -f "{{dest}}/velopack_libc_linux_x64_gnu.so" ]]; then
       curl -fsSL "https://github.com/velopack/velopack/releases/download/${VELOPACK_VERSION}/velopack_libc_${VELOPACK_VERSION}.zip" \
         -o "{{dest}}/velopack_libc.zip"
+      echo "${EXPECTED_SHA256}  {{dest}}/velopack_libc.zip" | sha256sum -c -
       unzip -qo "{{dest}}/velopack_libc.zip" -d "{{dest}}"
       rm -f "{{dest}}/velopack_libc.zip"
     fi

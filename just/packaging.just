@@ -1938,7 +1938,9 @@ generate-flatpak-sources output_dir="packaging/flatpak" mode="all" generator="":
     OUT_DIR="{{output_dir}}"
     MODE="{{mode}}"
     GENERATOR_PATH="{{generator}}"
-    GENERATOR_URL="${FLATPAK_CARGO_GENERATOR_URL:-https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/master/cargo/flatpak-cargo-generator.py}"
+    GENERATOR_COMMIT="9d86d336a39b9af38b86f114b6ce5820fe260f91"
+    GENERATOR_SHA256="0a2db6be87d75910facef28ab46d4d6460802e8419ab850d0caa6a364d26b380"
+    GENERATOR_URL="${FLATPAK_CARGO_GENERATOR_URL:-https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/${GENERATOR_COMMIT}/cargo/flatpak-cargo-generator.py}"
 
     die() { echo "error: $*" >&2; exit 1; }
     command -v python3 >/dev/null 2>&1 || die "python3 is required"
@@ -1949,8 +1951,11 @@ generate-flatpak-sources output_dir="packaging/flatpak" mode="all" generator="":
     if [[ -z "$GENERATOR_PATH" ]]; then
       command -v curl >/dev/null 2>&1 || die "curl is required to download flatpak-cargo-generator.py"
       GENERATOR_PATH="$WORK_DIR/flatpak-cargo-generator.py"
-      echo "==> Downloading flatpak-cargo-generator.py from flatpak/flatpak-builder-tools..."
+      echo "==> Downloading SHA-256 verified flatpak-cargo-generator.py (${GENERATOR_COMMIT:0:12})..."
       curl -fsSL "$GENERATOR_URL" -o "$GENERATOR_PATH"
+      if [[ -z "${FLATPAK_CARGO_GENERATOR_URL:-}" ]]; then
+        echo "${GENERATOR_SHA256}  ${GENERATOR_PATH}" | sha256sum -c -
+      fi
     else
       [[ -f "$GENERATOR_PATH" ]] || die "generator script not found: $GENERATOR_PATH"
     fi
@@ -1969,7 +1974,7 @@ generate-flatpak-sources output_dir="packaging/flatpak" mode="all" generator="":
     }
 
     if [[ "$MODE" == "all" || "$MODE" == "gnome" ]]; then
-      GNOME_LOCK="$ROOT_DIR/apps/linux-gnome/Cargo.lock"
+      GNOME_LOCK="$ROOT_DIR/Cargo.lock"
       [[ -f "$GNOME_LOCK" ]] || die "missing $GNOME_LOCK"
       "$PYTHON_BIN" "$GENERATOR_PATH" "$GNOME_LOCK" -o "$OUT_DIR/cargo-sources-gnome.json"
       validate_json "$OUT_DIR/cargo-sources-gnome.json"
@@ -1999,11 +2004,12 @@ ci-deb-apt-verify:
 
     mkdir -p /tmp/debs
     "$JUST_BIN" package-deb cli "$VER" amd64 target/release/forgecue /tmp/debs
-    "$JUST_BIN" package-deb gnome "$VER" amd64 apps/linux-gnome/target/release/forgecue-gnome /tmp/debs
+    "$JUST_BIN" package-deb gnome "$VER" amd64 target/release/forgecue-gnome /tmp/debs
     "$JUST_BIN" package-deb kde "$VER" amd64 "$PWD/stage-kde" /tmp/debs
     ls -la /tmp/debs
 
-    export GNUPGHOME="$(mktemp -d)"
+    GNUPGHOME="$(mktemp -d)"
+    export GNUPGHOME
     chmod 700 "$GNUPGHOME"
     gpg --batch --passphrase "" --quick-generate-key "ForgeCue CI Test <ci@example.invalid>" ed25519 sign 1y
     "$JUST_BIN" build-apt-repo /tmp/debs /tmp/apt-repo "" 3 "http://127.0.0.1:18080"
@@ -2023,8 +2029,14 @@ ci-deb-apt-verify:
     test -f /usr/share/bash-completion/completions/forgecue
     test -f /usr/share/zsh/vendor-completions/_forgecue
     test -f /usr/share/fish/vendor_completions.d/forgecue.fish
-    ! grep -Fq 'not found' <<< "$(ldd /usr/bin/forgecue-gnome)"
-    ! grep -Fq 'not found' <<< "$(ldd /usr/bin/forgecue-kde)"
+    for bin in /usr/bin/forgecue-gnome /usr/bin/forgecue-kde; do
+      LDD_OUT="$(ldd "$bin")"
+      if grep -Fq 'not found' <<< "$LDD_OUT"; then
+        echo "error: unresolved shared library in $bin:" >&2
+        echo "$LDD_OUT" >&2
+        exit 1
+      fi
+    done
     test -f /usr/share/locale/ja/LC_MESSAGES/forgecue-gnome.mo
     test -f /usr/share/locale/ja/LC_MESSAGES/forgecue-kde.mo
 
@@ -2043,11 +2055,12 @@ ci-rpm-dnf-verify:
 
     mkdir -p /tmp/rpms
     "$JUST_BIN" package-rpm cli "$VER" x86_64 target/release/forgecue /tmp/rpms
-    "$JUST_BIN" package-rpm gnome "$VER" x86_64 apps/linux-gnome/target/release/forgecue-gnome /tmp/rpms
+    "$JUST_BIN" package-rpm gnome "$VER" x86_64 target/release/forgecue-gnome /tmp/rpms
     "$JUST_BIN" package-rpm kde "$VER" x86_64 "$PWD/stage-kde" /tmp/rpms
     ls -la /tmp/rpms
 
-    export GNUPGHOME="$(mktemp -d)"
+    GNUPGHOME="$(mktemp -d)"
+    export GNUPGHOME
     chmod 700 "$GNUPGHOME"
     gpg --batch --passphrase "" --quick-generate-key "ForgeCue CI Test <ci@example.invalid>" ed25519 sign 1y
     "$JUST_BIN" build-rpm-repo /tmp/rpms /tmp/rpm-repo "" 3 "http://127.0.0.1:18081"
@@ -2061,8 +2074,14 @@ ci-rpm-dnf-verify:
     dnf -y makecache --repo=forgecue
     dnf -y install --repo=forgecue forgecue-cli forgecue-gnome forgecue-kde
     forgecue --version
-    ! grep -Fq 'not found' <<< "$(ldd /usr/bin/forgecue-gnome)"
-    ! grep -Fq 'not found' <<< "$(ldd /usr/bin/forgecue-kde)"
+    for bin in /usr/bin/forgecue-gnome /usr/bin/forgecue-kde; do
+      LDD_OUT="$(ldd "$bin")"
+      if grep -Fq 'not found' <<< "$LDD_OUT"; then
+        echo "error: unresolved shared library in $bin:" >&2
+        echo "$LDD_OUT" >&2
+        exit 1
+      fi
+    done
     test -f /usr/share/locale/ja/LC_MESSAGES/forgecue-gnome.mo
     test -f /usr/share/locale/ja/LC_MESSAGES/forgecue-kde.mo
 
@@ -2079,7 +2098,7 @@ ci-appimage-verify:
     "$JUST_BIN" build-gnome
     "$JUST_BIN" kde-build velopack build-kde stage-kde 0
 
-    "$JUST_BIN" package-appimage-gnome "$VER" apps/linux-gnome/target/release/forgecue-gnome /tmp/appimage-gnome
+    "$JUST_BIN" package-appimage-gnome "$VER" target/release/forgecue-gnome /tmp/appimage-gnome
     "$JUST_BIN" package-appimage-kde "$VER" "$PWD/stage-kde" /tmp/appimage-kde
 
     ls -la /tmp/appimage-gnome /tmp/appimage-kde
