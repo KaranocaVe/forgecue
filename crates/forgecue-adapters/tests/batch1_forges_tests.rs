@@ -2,16 +2,18 @@
 //! Gitee, GitCode, Hugging Face Hub, and Gerrit Code Review.
 #![allow(clippy::expect_used)]
 
+mod common;
+
 use base64::Engine as _;
-use chrono::{Timelike as _, Utc};
+use chrono::Timelike as _;
+use common::{default_list_opts, fast_http, make_account_from_info as make_account};
 use forgecue_adapters::{
-    AuthVerifyRequest, ForgeAdapter, ForgeHttpClient, GerritAdapter, GitCodeAdapter, GiteeAdapter,
-    HuggingFaceAdapter, ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth,
-    RetryPolicy, UrlResolveIntent, default_registry,
+    AuthVerifyRequest, ForgeAdapter, GerritAdapter, GitCodeAdapter, GiteeAdapter,
+    HuggingFaceAdapter, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent, default_registry,
 };
 use forgecue_models::{
-    Account, AccountId, AuthMethod, ErrorKind, ForgeKind, NotificationReason, PlatformKind,
-    SubjectState, SubjectType, UserType,
+    AuthMethod, ErrorKind, ForgeKind, NotificationReason, PlatformKind, SubjectState, SubjectType,
+    UserType,
 };
 use secrecy::SecretString;
 use serde_json::json;
@@ -19,57 +21,6 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 use wiremock::matchers::{body_json, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
-
-fn fast_http() -> ForgeHttpClient {
-    ForgeHttpClient::new(RetryPolicy {
-        max_retries: 1,
-        base_delay: std::time::Duration::from_millis(10),
-        max_delay: std::time::Duration::from_millis(50),
-    })
-    .expect("http client")
-}
-
-fn default_list_opts() -> ListNotificationsOptions {
-    ListNotificationsOptions {
-        fetch_all_pages: true,
-        fetch_read: false,
-        participating: false,
-        max_pages: 5,
-        if_none_match: None,
-        if_modified_since: None,
-    }
-}
-
-fn make_account(
-    forge: ForgeKind,
-    hostname: &str,
-    info: forgecue_adapters::AuthenticatedAccountInfo,
-    username: Option<String>,
-) -> Account {
-    Account {
-        id: AccountId::generate(
-            &forge,
-            hostname,
-            &info.user.id,
-            AuthMethod::PersonalAccessToken,
-        ),
-        forge,
-        method: AuthMethod::PersonalAccessToken,
-        platform: info.platform,
-        hostname: hostname.to_string(),
-        version: info.version,
-        client_id: None,
-        username,
-        cli_identity: None,
-        user: info.user,
-        scopes: info.scopes,
-        credential_generation: 1,
-        position: 0,
-        created_at: Utc::now(),
-        last_refreshed_at: None,
-        delivery_policy: None,
-    }
-}
 
 #[test]
 fn default_registry_registers_batch1_forge_adapters() {

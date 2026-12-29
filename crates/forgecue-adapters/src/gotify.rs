@@ -26,6 +26,7 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
+use crate::common::{truncate_chars, validate_non_empty_token};
 use crate::http::{
     ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
     classify_http_error, ensure_same_origin, insert_sensitive_header, normalize_base_url,
@@ -34,7 +35,7 @@ use crate::http::{
 };
 use crate::traits::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
-    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
+    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth,
 };
 
 const GOTIFY_PAGE_LIMIT: usize = 100;
@@ -75,7 +76,7 @@ impl GotifyAdapter {
     }
 
     fn build_headers(auth: &ResolvedAuth) -> Result<HeaderMap, CoreError> {
-        let token = match auth {
+        let token = match auth.inner_auth() {
             ResolvedAuth::Token(secret) => secret.expose_secret().trim(),
             _ => {
                 return Err(CoreError::validation(
@@ -83,11 +84,7 @@ impl GotifyAdapter {
                 ));
             }
         };
-        if token.is_empty() || token.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            return Err(CoreError::validation(
-                "Gotify client token must be non-empty without whitespace or control characters",
-            ));
-        }
+        validate_non_empty_token(token, "Gotify client")?;
 
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
@@ -265,13 +262,7 @@ impl ForgeAdapter for GotifyAdapter {
     }
 
     fn validate_token(&self, token: &str) -> Result<(), CoreError> {
-        let trimmed = token.trim();
-        if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            return Err(CoreError::validation(
-                "Gotify client token must be non-empty without whitespace or control characters",
-            ));
-        }
-        Ok(())
+        validate_non_empty_token(token, "Gotify client")
     }
 
     async fn fetch_authenticated_user(
@@ -445,18 +436,6 @@ impl ForgeAdapter for GotifyAdapter {
         })
     }
 
-    async fn mark_as_read(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        notification_ids: &[String],
-        _cancel: &CancellationToken,
-    ) -> Vec<ActionOutcome> {
-        // Gotify has no server-side read bit (only destructive DELETE); mark_as_read is owned
-        // locally via SQLite watermarks so reading/opening messages never deletes server history.
-        ActionOutcome::all_ok(notification_ids)
-    }
-
     async fn mark_as_done(
         &self,
         account: &Account,
@@ -466,33 +445,6 @@ impl ForgeAdapter for GotifyAdapter {
     ) -> Vec<ActionOutcome> {
         self.delete_messages(account, auth_val, notification_ids, cancel)
             .await
-    }
-
-    async fn unsubscribe(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        _notification_id: &str,
-        _cancel: &CancellationToken,
-    ) -> Result<(), CoreError> {
-        Err(CoreError::unsupported(
-            "Gotify does not support thread unsubscribe",
-        ))
-    }
-
-    async fn resolve_notification_url(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        notification: &Notification,
-        _intent: UrlResolveIntent,
-        _cancel: &CancellationToken,
-    ) -> Result<Url, CoreError> {
-        Ok(notification
-            .subject
-            .html_url
-            .clone()
-            .unwrap_or_else(|| notification.default_web_url()))
     }
 
     fn account_web_urls(&self, account: &Account) -> AccountWebUrls {
@@ -651,13 +603,7 @@ fn transform_gotify_message(
     subject.html_url = Some(click_url);
 
     if !body_trimmed.is_empty() && body_trimmed != title {
-        let excerpt = truncate_chars(body_trimmed, GOTIFY_MAX_BODY_CHARS);
-        subject.excerpt = Some(excerpt.clone());
-        subject.issue_fields.push(IssueField {
-            name: "Message".to_string(),
-            value: excerpt,
-            fill_color: None,
-        });
+        subject.excerpt = Some(truncate_chars(body_trimmed, GOTIFY_MAX_BODY_CHARS));
     }
     if let Some(priority) = dto.priority {
         subject.urgency = Some(if priority >= GOTIFY_HIGH_PRIORITY_THRESHOLD {
@@ -703,18 +649,6 @@ fn transform_gotify_message(
         repository,
         order: 0,
         forge_metadata: None,
-    }
-}
-
-fn truncate_chars(input: &str, max_chars: usize) -> String {
-    let mut chars = input.chars();
-    let prefix: String = chars.by_ref().take(max_chars).collect();
-    if chars.next().is_some() && max_chars > 1 {
-        let mut truncated: String = prefix.chars().take(max_chars - 1).collect();
-        truncated.push('…');
-        truncated
-    } else {
-        prefix
     }
 }
 

@@ -6,8 +6,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use forgecue_models::{
-    Account, AccountDeliveryPolicy, AuthMethod, AuthenticatedUser, CoreError, ForgeCapabilities,
-    ForgeKind, GitHubCliIdentity, Notification, OAuthScopeStatus, PlatformKind, ProviderDescriptor,
+    Account, AccountDeliveryPolicy, AuthMethod, AuthenticatedUser, CoreError, DoneSemantics,
+    ForgeCapabilities, ForgeKind, GitHubCliIdentity, Notification, OAuthScopeStatus, PlatformKind,
+    ProviderDescriptor, ReadStateOwnership,
 };
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
@@ -34,6 +35,32 @@ pub enum ResolvedAuth {
         /// Optional pinned CLI account or environment variable selector.
         identity: Option<GitHubCliIdentity>,
     },
+    /// Secret-bearing resource URL (e.g. a private feed URL with `?token=...`) paired with an
+    /// optional underlying auth mechanism so tokenized URLs are never persisted in `Account.hostname`.
+    WithResourceUrl {
+        /// Full resource URL containing secret query/path components (never logged or persisted).
+        url: SecretString,
+        /// Underlying HTTP authentication credentials (`None`, `Token`, or `Basic`).
+        auth: Box<ResolvedAuth>,
+    },
+}
+
+impl ResolvedAuth {
+    /// Return the secret-bearing resource URL if wrapped in [`Self::WithResourceUrl`].
+    pub const fn resource_url(&self) -> Option<&SecretString> {
+        match self {
+            Self::WithResourceUrl { url, .. } => Some(url),
+            _ => None,
+        }
+    }
+
+    /// Unwrap any [`Self::WithResourceUrl`] layer and return the underlying HTTP authentication.
+    pub fn inner_auth(&self) -> &Self {
+        match self {
+            Self::WithResourceUrl { auth, .. } => auth.inner_auth(),
+            other => other,
+        }
+    }
 }
 
 impl std::fmt::Debug for ResolvedAuth {
@@ -49,6 +76,11 @@ impl std::fmt::Debug for ResolvedAuth {
             Self::GitHubCli { identity } => f
                 .debug_struct("ResolvedAuth::GitHubCli")
                 .field("identity", identity)
+                .finish(),
+            Self::WithResourceUrl { auth, .. } => f
+                .debug_struct("ResolvedAuth::WithResourceUrl")
+                .field("url", &"[REDACTED]")
+                .field("auth", auth)
                 .finish(),
         }
     }
@@ -303,13 +335,29 @@ pub trait ForgeAdapter: Send + Sync {
     }
 
     /// Mark one or more notifications as read by ID with per-item partial settlement.
+    ///
+    /// Defaults to succeeding locally for [`ReadStateOwnership::LocalWatermark`] adapters and
+    /// returning [`ErrorKind::UnsupportedCapability`](forgecue_models::ErrorKind::UnsupportedCapability)
+    /// for server-owned adapters that do not implement ID-based mark-as-read.
     async fn mark_as_read(
         &self,
         account: &Account,
-        auth: &ResolvedAuth,
+        _auth: &ResolvedAuth,
         notification_ids: &[String],
-        cancel: &CancellationToken,
-    ) -> Vec<ActionOutcome>;
+        _cancel: &CancellationToken,
+    ) -> Vec<ActionOutcome> {
+        if self.capabilities(account).read_state_ownership == ReadStateOwnership::LocalWatermark {
+            ActionOutcome::all_ok(notification_ids)
+        } else {
+            ActionOutcome::all_failed(
+                notification_ids,
+                &CoreError::unsupported(format!(
+                    "mark_as_read is not supported by {}",
+                    self.forge_kind().display_name()
+                )),
+            )
+        }
+    }
 
     /// Context-aware variant of [`Self::mark_as_read`] carrying full [`Notification`] metadata
     /// (for adapters such as GitCode that require repository ownership for server-side read calls).
@@ -326,16 +374,38 @@ pub trait ForgeAdapter: Send + Sync {
     }
 
     /// Mark one or more notifications as done/archived/dismissed/deleted by ID.
+    ///
+    /// Default behavior derives from [`ForgeCapabilities::done_semantics`]:
+    /// - [`DoneSemantics::LocalDismiss`] → local no-op success (`CoreEngine` persists watermarks).
+    /// - [`DoneSemantics::None`] → delegates to [`Self::mark_as_read`].
+    /// - Otherwise → returns `UnsupportedCapability` unless overridden by the adapter.
     async fn mark_as_done(
         &self,
         account: &Account,
         auth: &ResolvedAuth,
         notification_ids: &[String],
         cancel: &CancellationToken,
-    ) -> Vec<ActionOutcome>;
+    ) -> Vec<ActionOutcome> {
+        match self.capabilities(account).done_semantics {
+            DoneSemantics::LocalDismiss => ActionOutcome::all_ok(notification_ids),
+            DoneSemantics::None => {
+                self.mark_as_read(account, auth, notification_ids, cancel)
+                    .await
+            }
+            _ => ActionOutcome::all_failed(
+                notification_ids,
+                &CoreError::unsupported(format!(
+                    "mark_as_done is not supported by {}",
+                    self.forge_kind().display_name()
+                )),
+            ),
+        }
+    }
 
     /// Context-aware variant of [`Self::mark_as_done`] carrying full [`Notification`] metadata.
-    /// Defaults to delegating to [`Self::mark_as_done`].
+    ///
+    /// Delegates to [`Self::mark_notifications_read`] when [`DoneSemantics::None`], otherwise
+    /// delegates to [`Self::mark_as_done`].
     async fn mark_notifications_done(
         &self,
         account: &Account,
@@ -343,8 +413,13 @@ pub trait ForgeAdapter: Send + Sync {
         notifications: &[Notification],
         cancel: &CancellationToken,
     ) -> Vec<ActionOutcome> {
-        let ids: Vec<String> = notifications.iter().map(|n| n.id.clone()).collect();
-        self.mark_as_done(account, auth, &ids, cancel).await
+        if self.capabilities(account).done_semantics == DoneSemantics::None {
+            self.mark_notifications_read(account, auth, notifications, cancel)
+                .await
+        } else {
+            let ids: Vec<String> = notifications.iter().map(|n| n.id.clone()).collect();
+            self.mark_as_done(account, auth, &ids, cancel).await
+        }
     }
 
     /// Explicitly resolve a remote issue/alert (business-state mutation, e.g., Sentry Resolve).
@@ -367,21 +442,35 @@ pub trait ForgeAdapter: Send + Sync {
     /// Unsubscribe / ignore a notification thread.
     async fn unsubscribe(
         &self,
-        account: &Account,
-        auth: &ResolvedAuth,
-        notification_id: &str,
-        cancel: &CancellationToken,
-    ) -> Result<(), CoreError>;
+        _account: &Account,
+        _auth: &ResolvedAuth,
+        _notification_id: &str,
+        _cancel: &CancellationToken,
+    ) -> Result<(), CoreError> {
+        Err(CoreError::unsupported(format!(
+            "unsubscribe is not supported by {}",
+            self.forge_kind().display_name()
+        )))
+    }
 
     /// Resolve a notification's browser/shareable web URL.
+    ///
+    /// Defaults to returning `notification.subject.html_url` falling back to
+    /// [`Notification::default_web_url`].
     async fn resolve_notification_url(
         &self,
-        account: &Account,
-        auth: &ResolvedAuth,
+        _account: &Account,
+        _auth: &ResolvedAuth,
         notification: &Notification,
-        intent: UrlResolveIntent,
-        cancel: &CancellationToken,
-    ) -> Result<Url, CoreError>;
+        _intent: UrlResolveIntent,
+        _cancel: &CancellationToken,
+    ) -> Result<Url, CoreError> {
+        Ok(notification
+            .subject
+            .html_url
+            .clone()
+            .unwrap_or_else(|| notification.default_web_url()))
+    }
 
     /// Compute standard web UI URLs for an account.
     fn account_web_urls(&self, account: &Account) -> AccountWebUrls;

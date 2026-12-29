@@ -2,16 +2,17 @@
 //! backed by local `wiremock` HTTP servers.
 #![allow(clippy::expect_used)]
 
+mod common;
+
 use base64::Engine as _;
-use chrono::Utc;
+use common::{default_list_opts, fast_http, make_account};
 use forgecue_adapters::{
-    AuthVerifyRequest, FeedAdapter, ForgeAdapter, ForgeHttpClient, GotifyAdapter,
-    ListNotificationsOptions, ListNotificationsOutcome, NtfyAdapter, ResolvedAuth, RetryPolicy,
-    UrlResolveIntent, default_registry, parse_ntfy_topic_url,
+    AuthVerifyRequest, FeedAdapter, ForgeAdapter, GotifyAdapter, ListNotificationsOutcome,
+    NtfyAdapter, ResolvedAuth, UrlResolveIntent, default_registry, parse_ntfy_topic_url,
 };
 use forgecue_models::{
-    Account, AccountId, AuthMethod, AuthenticatedUser, ContainerKind, ErrorKind, ForgeKind,
-    NotificationReason, PlatformKind, SubjectType, Urgency,
+    AuthMethod, AuthenticatedUser, ContainerKind, ErrorKind, ForgeKind, NotificationReason,
+    PlatformKind, SubjectType, Urgency,
 };
 use secrecy::SecretString;
 use serde_json::json;
@@ -21,53 +22,6 @@ use wiremock::matchers::{
     header, header_exists, header_regex, method, path, query_param, query_param_is_missing,
 };
 use wiremock::{Mock, MockServer, ResponseTemplate};
-
-fn fast_http() -> ForgeHttpClient {
-    ForgeHttpClient::new(RetryPolicy {
-        max_retries: 1,
-        base_delay: std::time::Duration::from_millis(10),
-        max_delay: std::time::Duration::from_millis(50),
-    })
-    .expect("http client")
-}
-
-fn default_list_opts() -> ListNotificationsOptions {
-    ListNotificationsOptions {
-        fetch_all_pages: true,
-        fetch_read: false,
-        participating: false,
-        max_pages: 5,
-        if_none_match: None,
-        if_modified_since: None,
-    }
-}
-
-fn make_account(
-    forge: ForgeKind,
-    hostname: &str,
-    method: AuthMethod,
-    platform: PlatformKind,
-    user: AuthenticatedUser,
-) -> Account {
-    Account {
-        id: AccountId::generate(&forge, hostname, &user.id, method),
-        forge,
-        method,
-        platform,
-        hostname: hostname.to_string(),
-        version: None,
-        client_id: None,
-        username: None,
-        cli_identity: None,
-        user,
-        scopes: Vec::new(),
-        credential_generation: 1,
-        position: 0,
-        created_at: Utc::now(),
-        last_refreshed_at: None,
-        delivery_policy: None,
-    }
-}
 
 #[test]
 fn default_registry_includes_gotify_ntfy_and_feed() {
@@ -275,12 +229,8 @@ async fn gotify_adapter_full_contract_subpath_pagination_apps_click_url_and_dele
             .as_ref()
             .is_some_and(|u| u.as_str().ends_with("/gotify/image/prom.png"))
     );
-    assert!(
-        n0.subject
-            .issue_fields
-            .iter()
-            .any(|f| f.name == "Message" && f.value.contains("CPU utilization reached 96%"))
-    );
+    // Body is carried in `subject.excerpt` and must NOT be duplicated as a "Message" issue_field
+    assert!(!n0.subject.issue_fields.iter().any(|f| f.name == "Message"));
     assert!(
         n0.subject
             .issue_fields
@@ -300,14 +250,16 @@ async fn gotify_adapter_full_contract_subpath_pagination_apps_click_url_and_dele
     );
     assert!(
         n1.subject
-            .issue_fields
-            .iter()
-            .any(|f| f.name == "Message" && f.value.contains("All 42 shards verified."))
+            .excerpt
+            .as_deref()
+            .is_some_and(|e| e.contains("All 42 shards verified."))
     );
+    assert!(!n1.subject.issue_fields.iter().any(|f| f.name == "Message"));
 
-    // Message 88 from page 2: message identical to title -> body NOT duplicated in issue_fields
+    // Message 88 from page 2: message identical to title -> excerpt omitted and NOT in issue_fields
     let n2 = &notifications[2];
     assert_eq!(n2.id, "88");
+    assert!(n2.subject.excerpt.is_none());
     assert!(!n2.subject.issue_fields.iter().any(|f| f.name == "Message"));
 
     // 5. Explicit mark_as_done calls DELETE /gotify/message/{id} (path traversal rejected);
@@ -644,10 +596,11 @@ async fn ntfy_public_multi_topic_ndjson_parsing_tags_priority_and_click_urls() {
     assert_eq!(tag_names, vec!["rotating_light", "prod"]);
     assert!(
         m0.subject
-            .issue_fields
-            .iter()
-            .any(|f| f.name == "Message" && f.value.contains("OOMKilled"))
+            .excerpt
+            .as_deref()
+            .is_some_and(|e| e.contains("OOMKilled"))
     );
+    assert!(!m0.subject.issue_fields.iter().any(|f| f.name == "Message"));
     assert!(
         m0.subject
             .issue_fields
@@ -1286,5 +1239,210 @@ async fn feed_rss2_json_feed_auth_410_gone_and_javascript_link_sanitization() {
         }
         ListNotificationsOutcome::NotModified { .. } => panic!("expected Fetched"),
         _ => panic!("unexpected ListNotificationsOutcome"),
+    }
+}
+
+#[tokio::test]
+async fn public_feed_follows_cross_origin_redirect_while_authenticated_feed_blocks_it() {
+    let origin_server = MockServer::start().await;
+    let cdn_server = MockServer::start().await;
+    let cancel = CancellationToken::new();
+
+    let cdn_feed_url = format!("{}/cdn/releases.atom", cdn_server.uri());
+    let origin_feed_url = format!("{}/feed.atom", origin_server.uri());
+
+    let atom_xml = r#"<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>tag:cdn.example.org,2026:releases</id>
+  <title>Redirected Feed</title>
+  <updated>2026-12-26T10:00:00Z</updated>
+  <entry>
+    <id>tag:cdn.example.org,2026:v1</id>
+    <title>Cross-origin redirect works</title>
+    <updated>2026-12-26T10:00:00Z</updated>
+    <link href="https://example.org/releases/v1"/>
+    <summary>Clean summary</summary>
+  </entry>
+</feed>"#;
+
+    Mock::given(method("GET"))
+        .and(path("/feed.atom"))
+        .respond_with(ResponseTemplate::new(301).insert_header("location", cdn_feed_url.as_str()))
+        .mount(&origin_server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/cdn/releases.atom"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(atom_xml))
+        .mount(&cdn_server)
+        .await;
+
+    let adapter = FeedAdapter::new(fast_http());
+
+    // 1. Public (unauthenticated) enrollment and listing succeed across origins!
+    let info = adapter
+        .fetch_authenticated_user(
+            &AuthVerifyRequest {
+                forge: ForgeKind::Feed,
+                hostname: origin_feed_url.clone(),
+                method: AuthMethod::None,
+                auth: ResolvedAuth::None,
+                client_id: None,
+            },
+            &cancel,
+        )
+        .await
+        .expect("public feed redirect enrollment should succeed");
+    assert_eq!(info.user.login, "Redirected Feed");
+
+    let account = make_account(
+        ForgeKind::Feed,
+        &origin_feed_url,
+        AuthMethod::None,
+        PlatformKind::Feed,
+        info.user,
+    );
+    let fetched = adapter
+        .list_notifications(&account, &ResolvedAuth::None, &default_list_opts(), &cancel)
+        .await
+        .expect("public feed cross-origin redirect listing should succeed");
+    match fetched {
+        ListNotificationsOutcome::Fetched { notifications, .. } => {
+            assert_eq!(notifications.len(), 1);
+            assert_eq!(
+                notifications[0].subject.title,
+                "Cross-origin redirect works"
+            );
+            assert_eq!(
+                notifications[0].subject.excerpt.as_deref(),
+                Some("Clean summary")
+            );
+            // Summary must not be duplicated in issue_fields
+            assert!(
+                !notifications[0]
+                    .subject
+                    .issue_fields
+                    .iter()
+                    .any(|f| f.name == "Summary")
+            );
+        }
+        _ => panic!("expected Fetched"),
+    }
+
+    // 2. Authenticated feed MUST still block cross-origin redirects so Bearer tokens never leak!
+    let auth = ResolvedAuth::Token(SecretString::from("super-secret-bearer"));
+    let err = adapter
+        .list_notifications(&account, &auth, &default_list_opts(), &cancel)
+        .await
+        .expect_err("authenticated cross-origin redirect must be blocked");
+    assert_eq!(err.kind, ErrorKind::Network);
+}
+
+#[tokio::test]
+async fn feed_and_ntfy_resolve_tokenized_urls_from_resolved_auth_without_persisting_secrets() {
+    let server = MockServer::start().await;
+    let cancel = CancellationToken::new();
+
+    // 1. FeedAdapter uses ResolvedAuth::WithResourceUrl so Account.hostname holds no `?token=`
+    let clean_feed_url = format!("{}/private.atom", server.uri());
+    let tokenized_feed_url = format!("{clean_feed_url}?token=feed_secret_xyz");
+
+    Mock::given(method("GET"))
+        .and(path("/private.atom"))
+        .and(query_param("token", "feed_secret_xyz"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(
+            r#"<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>tag:private,2026:1</id>
+  <title>Private Feed</title>
+  <updated>2026-12-26T10:00:00Z</updated>
+  <entry>
+    <id>e1</id>
+    <title>Secret item</title>
+    <updated>2026-12-26T10:00:00Z</updated>
+  </entry>
+</feed>"#,
+        ))
+        .mount(&server)
+        .await;
+
+    let feed_adapter = FeedAdapter::new(fast_http());
+    let feed_auth = ResolvedAuth::WithResourceUrl {
+        url: SecretString::from(tokenized_feed_url),
+        auth: Box::new(ResolvedAuth::None),
+    };
+    assert!(!format!("{feed_auth:?}").contains("feed_secret_xyz"));
+
+    let feed_account = make_account(
+        ForgeKind::Feed,
+        &clean_feed_url,
+        AuthMethod::None,
+        PlatformKind::Feed,
+        AuthenticatedUser {
+            id: "private-feed".to_string(),
+            login: "Private Feed".to_string(),
+            name: None,
+            avatar_url: None,
+        },
+    );
+    let feed_res = feed_adapter
+        .list_notifications(&feed_account, &feed_auth, &default_list_opts(), &cancel)
+        .await
+        .expect("feed list via WithResourceUrl");
+    match feed_res {
+        ListNotificationsOutcome::Fetched { notifications, .. } => {
+            assert_eq!(notifications.len(), 1);
+            assert_eq!(notifications[0].subject.title, "Secret item");
+            assert!(
+                !notifications[0]
+                    .repository
+                    .html_url
+                    .as_str()
+                    .contains("feed_secret_xyz")
+            );
+        }
+        _ => panic!("expected Fetched"),
+    }
+
+    // 2. NtfyAdapter resolves topic URL from ResolvedAuth::WithResourceUrl with Bearer inner auth
+    let ntfy_topic_url = format!("{}/ops_secret_topic", server.uri());
+    Mock::given(method("GET"))
+        .and(path("/ops_secret_topic/json"))
+        .and(query_param("poll", "1"))
+        .and(query_param("since", "all"))
+        .and(header("authorization", "Bearer tk_ntfy_inner"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(
+            r#"{"id":"m1","time":1735000010,"event":"message","topic":"ops_secret_topic","title":"Ping"}"#,
+        ))
+        .mount(&server)
+        .await;
+
+    let ntfy_adapter = NtfyAdapter::new(fast_http());
+    let ntfy_auth = ResolvedAuth::WithResourceUrl {
+        url: SecretString::from(ntfy_topic_url),
+        auth: Box::new(ResolvedAuth::Token(SecretString::from("tk_ntfy_inner"))),
+    };
+    let ntfy_account = make_account(
+        ForgeKind::Ntfy,
+        &format!("{}/redacted_placeholder", server.uri()),
+        AuthMethod::PersonalAccessToken,
+        PlatformKind::NtfySelfHosted,
+        AuthenticatedUser {
+            id: "ops".to_string(),
+            login: "ops".to_string(),
+            name: None,
+            avatar_url: None,
+        },
+    );
+    let ntfy_res = ntfy_adapter
+        .list_notifications(&ntfy_account, &ntfy_auth, &default_list_opts(), &cancel)
+        .await
+        .expect("ntfy list via WithResourceUrl");
+    match ntfy_res {
+        ListNotificationsOutcome::Fetched { notifications, .. } => {
+            assert_eq!(notifications.len(), 1);
+            assert_eq!(notifications[0].subject.title, "Ping");
+        }
+        _ => panic!("expected Fetched"),
     }
 }

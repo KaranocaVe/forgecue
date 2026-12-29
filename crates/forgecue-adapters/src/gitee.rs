@@ -15,11 +15,12 @@ use forgecue_models::{
 use reqwest::Method;
 use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
 use secrecy::ExposeSecret;
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
+use crate::common::{deserialize_id_to_string, validate_non_empty_token};
 use crate::http::{
     ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
     classify_http_error, extract_trailing_number, insert_auth_header, normalize_base_url,
@@ -28,7 +29,7 @@ use crate::http::{
 };
 use crate::traits::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
-    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
+    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth,
 };
 
 const GITEE_PAGE_SIZE: usize = 100;
@@ -67,7 +68,7 @@ impl GiteeAdapter {
     }
 
     fn build_headers(auth: &ResolvedAuth) -> Result<HeaderMap, CoreError> {
-        let token = match auth {
+        let token = match auth.inner_auth() {
             ResolvedAuth::Token(secret) => secret.expose_secret().trim(),
             _ => {
                 return Err(CoreError::validation(
@@ -75,7 +76,7 @@ impl GiteeAdapter {
                 ));
             }
         };
-        validate_bearer_token(token, "Gitee")?;
+        validate_non_empty_token(token, "Gitee")?;
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
         insert_auth_header(&mut headers, &format!("Bearer {token}"))?;
@@ -138,49 +139,6 @@ impl GiteeAdapter {
 /// Validate and normalize a Gitee Cloud or Enterprise origin.
 pub fn normalize_gitee_origin(raw: &str) -> Result<String, CoreError> {
     normalize_instance_origin(raw, "Gitee")
-}
-
-fn validate_bearer_token(token: &str, label: &str) -> Result<(), CoreError> {
-    let trimmed = token.trim();
-    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err(CoreError::validation(format!(
-            "{label} token must be non-empty without whitespace or control characters"
-        )));
-    }
-    Ok(())
-}
-
-fn deserialize_id_to_string<'de, D>(deserializer: D) -> Result<String, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    struct IdVisitor;
-
-    impl serde::de::Visitor<'_> for IdVisitor {
-        type Value = String;
-
-        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("a string or integer identifier")
-        }
-
-        fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
-            Ok(v.to_string())
-        }
-
-        fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
-            Ok(v)
-        }
-
-        fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
-            Ok(v.to_string())
-        }
-
-        fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
-            Ok(v.to_string())
-        }
-    }
-
-    deserializer.deserialize_any(IdVisitor)
 }
 
 #[derive(Debug, Deserialize)]
@@ -287,7 +245,7 @@ impl ForgeAdapter for GiteeAdapter {
     }
 
     fn validate_token(&self, token: &str) -> Result<(), CoreError> {
-        validate_bearer_token(token, "Gitee")
+        validate_non_empty_token(token, "Gitee")
     }
 
     async fn fetch_authenticated_user(
@@ -490,44 +448,6 @@ impl ForgeAdapter for GiteeAdapter {
                 })
             })
             .collect()
-    }
-
-    async fn mark_as_done(
-        &self,
-        account: &Account,
-        auth_val: &ResolvedAuth,
-        notification_ids: &[String],
-        cancel: &CancellationToken,
-    ) -> Vec<ActionOutcome> {
-        self.mark_as_read(account, auth_val, notification_ids, cancel)
-            .await
-    }
-
-    async fn unsubscribe(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        _notification_id: &str,
-        _cancel: &CancellationToken,
-    ) -> Result<(), CoreError> {
-        Err(CoreError::unsupported(
-            "Gitee does not support thread unsubscribe",
-        ))
-    }
-
-    async fn resolve_notification_url(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        notification: &Notification,
-        _intent: UrlResolveIntent,
-        _cancel: &CancellationToken,
-    ) -> Result<Url, CoreError> {
-        Ok(notification
-            .subject
-            .html_url
-            .clone()
-            .unwrap_or_else(|| notification.default_web_url()))
     }
 
     fn account_web_urls(&self, account: &Account) -> AccountWebUrls {

@@ -2,7 +2,7 @@
 //!
 //! - GraphQL-enriched: `Issue`, `PullRequest`, `Discussion`
 //! - REST-enriched: `Commit`, `Release`
-//! - Local synthesis / regex: `AgentSessionThread`, `CheckSuite`, `WorkflowRun`
+//! - Local synthesis: `AgentSessionThread`, `CheckSuite`, `WorkflowRun`
 //! - Default pass-through: `RepositoryAdvisory`, `RepositoryDependabotAlertsThread`,
 //!   `RepositoryInvitation`, `RepositoryVulnerabilityAlert`, `Other`
 
@@ -11,12 +11,9 @@ mod discussion;
 mod issue;
 mod pull_request;
 
-use std::sync::OnceLock;
-
 use forgecue_models::{
     Account, Notification, NotificationUser, Subject, SubjectState, SubjectType, UserType,
 };
-use regex::Regex;
 use serde_json::Value;
 
 pub use common::format_github_actor;
@@ -44,43 +41,14 @@ pub fn apply_local_enrichment(account: &Account, notification: &mut Notification
             notification.subject.enriched = true;
         }
         SubjectType::CheckSuite => {
-            static CHECK_RE: OnceLock<Option<Regex>> = OnceLock::new();
-            let re = CHECK_RE.get_or_init(|| {
-                Regex::new(r"^(?P<workflow>.*?) workflow run(?:, Attempt #(?P<attempt>\d+))? (?P<status>.*?) for (?P<branch>.*?) branch$").ok()
-            });
-            if let Some(regex) = re
-                && let Some(caps) = regex.captures(&notification.subject.title)
-                && let Some(status_raw) =
-                    caps.name("status").map(|m| m.as_str().to_ascii_lowercase())
-            {
-                let parsed = match status_raw.as_str() {
-                    "cancelled" => Some(SubjectState::Cancelled),
-                    "failed" | "failed at startup" => Some(SubjectState::Failure),
-                    "skipped" => Some(SubjectState::Skipped),
-                    "succeeded" => Some(SubjectState::Success),
-                    _ => None,
-                };
-                if let Some(st) = parsed {
-                    notification.subject.state = Some(st);
-                    notification.subject.html_url = Some(notification.default_web_url());
-                }
+            if let Some(st) = parse_check_suite_status(&notification.subject.title) {
+                notification.subject.state = Some(st);
+                notification.subject.html_url = Some(notification.default_web_url());
             }
             notification.subject.enriched = true;
         }
         SubjectType::WorkflowRun => {
-            static WF_RE: OnceLock<Option<Regex>> = OnceLock::new();
-            let re = WF_RE.get_or_init(|| {
-                Regex::new(
-                    r"^(?P<user>.*?) requested your (?P<status>.*?) to deploy to an environment$",
-                )
-                .ok()
-            });
-            if let Some(regex) = re
-                && let Some(caps) = regex.captures(&notification.subject.title)
-                && caps
-                    .name("status")
-                    .is_some_and(|m| m.as_str().eq_ignore_ascii_case("review"))
-            {
+            if is_workflow_run_review_request(&notification.subject.title) {
                 notification.subject.state = Some(SubjectState::Waiting);
                 notification.subject.html_url = Some(notification.default_web_url());
             }
@@ -92,6 +60,53 @@ pub fn apply_local_enrichment(account: &Account, notification: &mut Notification
             notification.subject.enriched = true;
         }
     }
+}
+
+/// Parse GitHub CheckSuite notification title without regex:
+/// `<workflow> workflow run[, Attempt #<digits>] <status> for <branch> branch`
+fn parse_check_suite_status(title: &str) -> Option<SubjectState> {
+    const WORKFLOW_MARKER: &str = " workflow run";
+    let before_branch = title.strip_suffix(" branch")?;
+    for (idx, _) in before_branch.match_indices(WORKFLOW_MARKER) {
+        let after_workflow = &before_branch[idx + WORKFLOW_MARKER.len()..];
+        let after_attempt = if let Some(rest) = after_workflow.strip_prefix(", Attempt #") {
+            let digits_len = rest.bytes().take_while(u8::is_ascii_digit).count();
+            if digits_len == 0 {
+                continue;
+            }
+            &rest[digits_len..]
+        } else {
+            after_workflow
+        };
+        let Some(after_space) = after_attempt.strip_prefix(' ') else {
+            continue;
+        };
+        let Some((status_raw, _branch)) = after_space.split_once(" for ") else {
+            continue;
+        };
+        let parsed = match status_raw.to_ascii_lowercase().as_str() {
+            "cancelled" => Some(SubjectState::Cancelled),
+            "failed" | "failed at startup" => Some(SubjectState::Failure),
+            "skipped" => Some(SubjectState::Skipped),
+            "succeeded" => Some(SubjectState::Success),
+            _ => None,
+        };
+        if parsed.is_some() {
+            return parsed;
+        }
+    }
+    None
+}
+
+/// Parse GitHub WorkflowRun review request notification title without regex:
+/// `<user> requested your review to deploy to an environment`
+fn is_workflow_run_review_request(title: &str) -> bool {
+    let Some(before_deploy) = title.strip_suffix(" to deploy to an environment") else {
+        return false;
+    };
+    before_deploy
+        .rsplit_once(" requested your ")
+        .is_some_and(|(_, status)| status.eq_ignore_ascii_case("review"))
 }
 
 /// Apply REST `Commit` (+ optional comment) JSON onto `subject`.

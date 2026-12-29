@@ -15,27 +15,28 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use feed_rs::model::{Entry, Feed, FeedType, Link};
 use forgecue_models::{
-    Account, AuthenticatedUser, ContainerKind, CoreError, ErrorKind, ForgeKind, IssueField, Label,
+    Account, AuthenticatedUser, ContainerKind, CoreError, ErrorKind, ForgeKind, Label,
     Notification, NotificationReason, NotificationUser, PlatformKind, Repository, RepositoryOwner,
     Subject, SubjectType, Urgency, UserType,
 };
 use reqwest::header::{
     ACCEPT, ETAG, HeaderMap, HeaderValue, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED,
 };
-use reqwest::{Method, StatusCode};
+use reqwest::{Method, Response, StatusCode};
 use secrecy::ExposeSecret;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 use url::Url;
 
+use crate::common::{truncate_chars, validate_non_empty_token};
 use crate::http::{
     ForgeHttpClient, MAX_LIST_JSON_BYTES, build_basic_auth_header_value, classify_http_error,
     insert_auth_header, insert_header, normalize_http_resource_url,
     parse_exhausted_rate_limit_reset, parse_safe_web_url, read_bytes_bounded, strip_html_tags,
 };
 use crate::traits::{
-    AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
-    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
+    AccountWebUrls, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
+    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth,
 };
 
 const FEED_ACCEPT_HEADER: &str = "application/atom+xml, application/rss+xml, application/feed+json, application/rdf+xml;q=0.9, application/xml;q=0.8, text/xml;q=0.7";
@@ -80,15 +81,11 @@ impl FeedAdapter {
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static(FEED_ACCEPT_HEADER));
 
-        match auth {
+        match auth.inner_auth() {
             ResolvedAuth::None => Ok(headers),
             ResolvedAuth::Token(secret) => {
                 let token = secret.expose_secret().trim();
-                if token.is_empty() || token.chars().any(|c| c.is_whitespace() || c.is_control()) {
-                    return Err(CoreError::validation(
-                        "Feed bearer token must be non-empty without whitespace or control characters",
-                    ));
-                }
+                validate_non_empty_token(token, "Feed bearer")?;
                 insert_auth_header(&mut headers, &format!("Bearer {token}"))?;
                 Ok(headers)
             }
@@ -97,9 +94,25 @@ impl FeedAdapter {
                 insert_auth_header(&mut headers, &value)?;
                 Ok(headers)
             }
-            ResolvedAuth::GitHubCli { .. } => Err(CoreError::validation(
+            _ => Err(CoreError::validation(
                 "Feed does not support GitHub CLI authentication",
             )),
+        }
+    }
+
+    async fn send_feed_get(
+        &self,
+        url: Url,
+        headers: HeaderMap,
+        auth: &ResolvedAuth,
+        cancel: &CancellationToken,
+    ) -> Result<Response, CoreError> {
+        if matches!(auth.inner_auth(), ResolvedAuth::None) {
+            self.http.send_public_get(url, headers, cancel).await
+        } else {
+            self.http
+                .send(Method::GET, url, headers, None, cancel)
+                .await
         }
     }
 }
@@ -115,13 +128,7 @@ impl ForgeAdapter for FeedAdapter {
     }
 
     fn validate_token(&self, token: &str) -> Result<(), CoreError> {
-        let trimmed = token.trim();
-        if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            return Err(CoreError::validation(
-                "Feed token must be non-empty without whitespace or control characters",
-            ));
-        }
-        Ok(())
+        validate_non_empty_token(token, "Feed")
     }
 
     async fn fetch_authenticated_user(
@@ -129,15 +136,18 @@ impl ForgeAdapter for FeedAdapter {
         req: &AuthVerifyRequest,
         cancel: &CancellationToken,
     ) -> Result<AuthenticatedAccountInfo, CoreError> {
-        let normalized_url = self.validate_hostname(&req.hostname)?;
+        let effective_url = req
+            .auth
+            .resource_url()
+            .map_or(req.hostname.as_str(), ExposeSecret::expose_secret);
+        let normalized_url = self.validate_hostname(effective_url)?;
         let display_url = Url::parse(&normalized_url)
             .map_err(|e| CoreError::validation(format!("invalid Feed URL: {e}")))?;
         let req_url = self.request_url(&normalized_url)?;
         let headers = Self::build_headers(&req.auth)?;
 
         let resp = self
-            .http
-            .send(Method::GET, req_url.clone(), headers, None, cancel)
+            .send_feed_get(req_url, headers, &req.auth, cancel)
             .await?;
         let status = resp.status();
         let resp_headers = resp.headers().clone();
@@ -192,11 +202,14 @@ impl ForgeAdapter for FeedAdapter {
         options: &ListNotificationsOptions,
         cancel: &CancellationToken,
     ) -> Result<ListNotificationsOutcome, CoreError> {
-        let req_url = self.request_url(&account.hostname)?;
+        let effective_url = auth_val
+            .resource_url()
+            .map_or(account.hostname.as_str(), ExposeSecret::expose_secret);
+        let req_url = self.request_url(effective_url)?;
         let canonical_url = Url::parse(&account.hostname)
             .ok()
             .filter(|u| matches!(u.scheme(), "http" | "https"))
-            .unwrap_or_else(|| req_url.clone());
+            .unwrap_or_else(|| strip_url_secrets(req_url.clone()));
 
         let mut headers = Self::build_headers(auth_val)?;
         if let Some(etag) = &options.if_none_match
@@ -211,8 +224,7 @@ impl ForgeAdapter for FeedAdapter {
         }
 
         let resp = self
-            .http
-            .send(Method::GET, req_url, headers, None, cancel)
+            .send_feed_get(req_url, headers, auth_val, cancel)
             .await?;
         let status = resp.status();
         let resp_headers = resp.headers().clone();
@@ -255,53 +267,6 @@ impl ForgeAdapter for FeedAdapter {
             rate_limit_reset_at,
             sso_required: false,
         })
-    }
-
-    async fn mark_as_read(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        notification_ids: &[String],
-        _cancel: &CancellationToken,
-    ) -> Vec<ActionOutcome> {
-        ActionOutcome::all_ok(notification_ids)
-    }
-
-    async fn mark_as_done(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        notification_ids: &[String],
-        _cancel: &CancellationToken,
-    ) -> Vec<ActionOutcome> {
-        ActionOutcome::all_ok(notification_ids)
-    }
-
-    async fn unsubscribe(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        _notification_id: &str,
-        _cancel: &CancellationToken,
-    ) -> Result<(), CoreError> {
-        Err(CoreError::unsupported(
-            "Atom / RSS feeds do not support thread unsubscribe",
-        ))
-    }
-
-    async fn resolve_notification_url(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        notification: &Notification,
-        _intent: UrlResolveIntent,
-        _cancel: &CancellationToken,
-    ) -> Result<Url, CoreError> {
-        Ok(notification
-            .subject
-            .html_url
-            .clone()
-            .unwrap_or_else(|| notification.default_web_url()))
     }
 
     fn account_web_urls(&self, account: &Account) -> AccountWebUrls {
@@ -526,13 +491,7 @@ fn transform_entry(
     if let Some(raw_summary) = summary_text {
         let plain = strip_html_tags(raw_summary);
         if !plain.is_empty() && plain != title {
-            let excerpt = truncate_chars(&plain, FEED_MAX_SUMMARY_CHARS);
-            subject.excerpt = Some(excerpt.clone());
-            subject.issue_fields.push(IssueField {
-                name: "Summary".to_string(),
-                value: excerpt,
-                fill_color: None,
-            });
+            subject.excerpt = Some(truncate_chars(&plain, FEED_MAX_SUMMARY_CHARS));
         }
     }
     subject.enriched = true;
@@ -714,18 +673,6 @@ fn format_host_and_path(url: &Url) -> String {
 
 fn clean_whitespace(raw: &str) -> String {
     raw.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn truncate_chars(input: &str, max_chars: usize) -> String {
-    let mut chars = input.chars();
-    let prefix: String = chars.by_ref().take(max_chars).collect();
-    if chars.next().is_some() && max_chars > 1 {
-        let mut truncated: String = prefix.chars().take(max_chars - 1).collect();
-        truncated.push('…');
-        truncated
-    } else {
-        prefix
-    }
 }
 
 #[cfg(test)]

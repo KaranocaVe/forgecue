@@ -23,6 +23,7 @@ use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
+use crate::common::validate_non_empty_token;
 use crate::http::{
     ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
     classify_http_error, ensure_same_origin, insert_sensitive_header, normalize_base_url,
@@ -69,7 +70,7 @@ impl GitLabAdapter {
     }
 
     fn build_headers(auth: &ResolvedAuth) -> Result<HeaderMap, CoreError> {
-        let token = match auth {
+        let token = match auth.inner_auth() {
             ResolvedAuth::Token(secret) => secret.expose_secret().trim(),
             _ => {
                 return Err(CoreError::validation(
@@ -257,13 +258,7 @@ impl ForgeAdapter for GitLabAdapter {
     }
 
     fn validate_token(&self, token: &str) -> Result<(), CoreError> {
-        let trimmed = token.trim();
-        if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            return Err(CoreError::validation(
-                "GitLab token must be non-empty without whitespace or control characters",
-            ));
-        }
-        Ok(())
+        validate_non_empty_token(token, "GitLab")
     }
 
     async fn fetch_authenticated_user(
@@ -456,30 +451,6 @@ impl ForgeAdapter for GitLabAdapter {
             }
         }
         outcomes
-    }
-
-    async fn mark_as_done(
-        &self,
-        account: &Account,
-        auth_val: &ResolvedAuth,
-        notification_ids: &[String],
-        cancel: &CancellationToken,
-    ) -> Vec<ActionOutcome> {
-        // GitLab has a single `mark_as_done` transition
-        self.mark_as_read(account, auth_val, notification_ids, cancel)
-            .await
-    }
-
-    async fn unsubscribe(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        _notification_id: &str,
-        _cancel: &CancellationToken,
-    ) -> Result<(), CoreError> {
-        Err(CoreError::unsupported(
-            "GitLab To-Dos do not support thread unsubscribe",
-        ))
     }
 
     async fn resolve_notification_url(

@@ -25,15 +25,16 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
+use crate::common::validate_non_empty_token;
 use crate::http::{
     ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
     build_basic_auth_header_value, classify_http_error, insert_auth_header, normalize_base_url,
     normalize_service_base_url, parse_exhausted_rate_limit_reset, parse_safe_web_url,
-    read_bytes_bounded, static_url, strip_gerrit_xssi_prefix, validate_path_segment,
+    read_bytes_bounded, static_url, validate_path_segment,
 };
 use crate::traits::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
-    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
+    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth,
 };
 
 const GERRIT_PAGE_SIZE: usize = 50;
@@ -73,13 +74,13 @@ impl GerritAdapter {
     }
 
     fn build_headers(auth: &ResolvedAuth) -> Result<HeaderMap, CoreError> {
-        let auth_value = match auth {
+        let auth_value = match auth.inner_auth() {
             ResolvedAuth::Basic { username, token } => {
                 build_basic_auth_header_value(username, token.expose_secret(), "Gerrit")?
             }
             ResolvedAuth::Token(secret) => {
                 let token = secret.expose_secret().trim();
-                validate_gerrit_token(token)?;
+                validate_non_empty_token(token, "Gerrit")?;
                 format!("Bearer {token}")
             }
             _ => {
@@ -178,14 +179,15 @@ impl GerritAdapter {
     }
 }
 
-fn validate_gerrit_token(token: &str) -> Result<(), CoreError> {
-    let trimmed = token.trim();
-    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err(CoreError::validation(
-            "Gerrit token must be non-empty without whitespace or control characters",
-        ));
+/// Conditionally strip Gerrit's XSSI protection magic line (`)]}'\n` or `)]}'\r\n`) before JSON parsing.
+pub fn strip_gerrit_xssi_prefix(bytes: &[u8]) -> &[u8] {
+    if let Some(rest) = bytes.strip_prefix(b")]}'\r\n") {
+        rest
+    } else if let Some(rest) = bytes.strip_prefix(b")]}'\n") {
+        rest
+    } else {
+        bytes
     }
-    Ok(())
 }
 
 /// Read a bounded Gerrit HTTP response, stripping any XSSI `)]}'\n` prefix before JSON decoding.
@@ -298,7 +300,7 @@ impl ForgeAdapter for GerritAdapter {
     }
 
     fn validate_token(&self, token: &str) -> Result<(), CoreError> {
-        validate_gerrit_token(token)
+        validate_non_empty_token(token, "Gerrit")
     }
 
     async fn fetch_authenticated_user(
@@ -507,33 +509,6 @@ impl ForgeAdapter for GerritAdapter {
     ) -> Vec<ActionOutcome> {
         self.remove_from_attention_set(account, auth_val, notification_ids, cancel)
             .await
-    }
-
-    async fn unsubscribe(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        _notification_id: &str,
-        _cancel: &CancellationToken,
-    ) -> Result<(), CoreError> {
-        Err(CoreError::unsupported(
-            "Gerrit does not support thread unsubscribe",
-        ))
-    }
-
-    async fn resolve_notification_url(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        notification: &Notification,
-        _intent: UrlResolveIntent,
-        _cancel: &CancellationToken,
-    ) -> Result<Url, CoreError> {
-        Ok(notification
-            .subject
-            .html_url
-            .clone()
-            .unwrap_or_else(|| notification.default_web_url()))
     }
 
     fn account_web_urls(&self, account: &Account) -> AccountWebUrls {

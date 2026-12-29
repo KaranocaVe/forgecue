@@ -29,6 +29,7 @@
 pub mod bitbucket;
 #[cfg(feature = "git-forges")]
 pub mod bitbucket_dc;
+pub mod common;
 #[cfg(feature = "trackers")]
 pub mod discourse;
 #[cfg(feature = "feed")]
@@ -112,13 +113,15 @@ pub use traits::{
 /// Curated HTTP, URL-normalization, SSRF-guard, and error-classification helpers for
 /// authoring custom third-party [`ForgeAdapter`] implementations without pulling `reqwest` directly.
 pub mod adapter_kit {
+    pub use crate::common::{deserialize_id_to_string, truncate_chars, validate_non_empty_token};
     pub use crate::http::{
         FORGECUE_USER_AGENT, ForgeHttpClient, HttpClientConfig, MAX_ERROR_JSON_BYTES,
         MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, RetryPolicy, append_path_segments,
-        classify_http_error, ensure_same_origin, insert_auth_header, insert_sensitive_header,
-        normalize_http_resource_url, normalize_instance_origin, normalize_service_base_url,
-        parse_next_link_header, parse_safe_web_url, read_bytes_bounded, read_error_json_or_cancel,
-        read_json_bounded, sanitize_remote_message, validate_path_segment,
+        classify_http_error, ensure_same_origin, has_http_scheme_ignore_ascii_case,
+        insert_auth_header, insert_sensitive_header, normalize_http_resource_url,
+        normalize_instance_origin, normalize_service_base_url, parse_next_link_header,
+        parse_safe_web_url, read_bytes_bounded, read_error_json_or_cancel, read_json_bounded,
+        sanitize_remote_message, validate_path_segment,
     };
     pub use reqwest::header::{self, HeaderMap, HeaderName, HeaderValue};
     pub use reqwest::{Method, Response, StatusCode};

@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
+use crate::common::validate_non_empty_token;
 use crate::http::{
     ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, classify_http_error,
     ensure_same_origin, insert_auth_header, parse_exhausted_rate_limit_reset,
@@ -70,7 +71,7 @@ impl BitbucketAdapter {
     }
 
     fn build_auth_headers(auth: &ResolvedAuth) -> Result<HeaderMap, CoreError> {
-        let (username, token) = match auth {
+        let (username, token) = match auth.inner_auth() {
             ResolvedAuth::Basic { username, token } => {
                 let u = username.trim();
                 let t = token.expose_secret().trim();
@@ -79,11 +80,7 @@ impl BitbucketAdapter {
                         "Bitbucket Cloud requires a valid Atlassian email without ':' or control characters",
                     ));
                 }
-                if t.is_empty() || t.chars().any(|c| c.is_whitespace() || c.is_control()) {
-                    return Err(CoreError::validation(
-                        "Atlassian API token must not contain whitespace or control characters",
-                    ));
-                }
+                validate_non_empty_token(t, "Atlassian API")?;
                 (u, t)
             }
             _ => {
@@ -249,13 +246,7 @@ impl ForgeAdapter for BitbucketAdapter {
     }
 
     fn validate_token(&self, token: &str) -> Result<(), CoreError> {
-        let trimmed = token.trim();
-        if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            return Err(CoreError::validation(
-                "Atlassian API token must be non-empty without whitespace or control characters",
-            ));
-        }
-        Ok(())
+        validate_non_empty_token(token, "Atlassian API")
     }
 
     async fn fetch_authenticated_user(
@@ -290,7 +281,7 @@ impl ForgeAdapter for BitbucketAdapter {
                 )
             })?
             .to_string();
-        let email = match &req.auth {
+        let email = match req.auth.inner_auth() {
             ResolvedAuth::Basic { username, .. } => username.trim().to_string(),
             _ => account_id.clone(),
         };
@@ -469,29 +460,6 @@ impl ForgeAdapter for BitbucketAdapter {
             }
         }
         outcomes
-    }
-
-    async fn mark_as_done(
-        &self,
-        account: &Account,
-        auth_val: &ResolvedAuth,
-        notification_ids: &[String],
-        cancel: &CancellationToken,
-    ) -> Vec<ActionOutcome> {
-        self.mark_as_read(account, auth_val, notification_ids, cancel)
-            .await
-    }
-
-    async fn unsubscribe(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        _notification_id: &str,
-        _cancel: &CancellationToken,
-    ) -> Result<(), CoreError> {
-        Err(CoreError::unsupported(
-            "Bitbucket Cloud does not support thread unsubscribe",
-        ))
     }
 
     async fn resolve_notification_url(

@@ -13,7 +13,7 @@ workspace = true
 [features]
 default = ["all-adapters", "github-cli"]
 all-adapters = ["git-forges", "trackers", "push-relays", "feed"]
-git-forges = ["dep:regex"]
+git-forges = []
 trackers = []
 push-relays = []
 feed = ["dep:feed-rs"]
@@ -25,7 +25,6 @@ base64.workspace = true
 chrono.workspace = true
 feed-rs = { workspace = true, optional = true }
 forgecue-models = { workspace = true, default-features = false }
-regex = { workspace = true, optional = true }
 reqwest.workspace = true
 secrecy.workspace = true
 serde.workspace = true

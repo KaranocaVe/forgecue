@@ -1,12 +1,14 @@
 //! Comprehensive Forge Adapter Contract Tests backed by real local `wiremock` servers.
 #![allow(clippy::expect_used)]
 
+mod common;
+
 use chrono::Utc;
+use common::{default_list_opts, fast_http};
 use forgecue_adapters::{
-    AuthVerifyRequest, BitbucketAdapter, DeviceFlowPollOutcome, ForgeAdapter, ForgeHttpClient,
-    GitHubAdapter, GitHubScopePreset, GitLabAdapter, GiteaAdapter, ListNotificationsOptions,
-    ListNotificationsOutcome, ResolvedAuth, RetryPolicy, UrlResolveIntent, poll_device_flow_once,
-    start_device_flow,
+    AuthVerifyRequest, BitbucketAdapter, DeviceFlowPollOutcome, ForgeAdapter, GitHubAdapter,
+    GitHubScopePreset, GitLabAdapter, GiteaAdapter, ListNotificationsOutcome, ResolvedAuth,
+    UrlResolveIntent, poll_device_flow_once, start_device_flow,
 };
 use forgecue_models::{
     Account, AccountId, AuthMethod, CheckStatus, ErrorKind, ForgeKind, NotificationReason,
@@ -18,26 +20,6 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 use wiremock::matchers::{header, header_exists, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
-
-fn fast_http() -> ForgeHttpClient {
-    ForgeHttpClient::new(RetryPolicy {
-        max_retries: 1,
-        base_delay: std::time::Duration::from_millis(10),
-        max_delay: std::time::Duration::from_millis(50),
-    })
-    .expect("http client")
-}
-
-fn default_list_opts() -> ListNotificationsOptions {
-    ListNotificationsOptions {
-        fetch_all_pages: true,
-        fetch_read: false,
-        participating: false,
-        max_pages: 5,
-        if_none_match: None,
-        if_modified_since: None,
-    }
-}
 
 #[tokio::test]
 async fn github_adapter_full_contract_rest_graphql_etag_sso_actions_and_urls() {
@@ -1155,4 +1137,133 @@ async fn oversized_metadata_response_is_rejected_before_oom() {
         .expect_err("oversized payload must be rejected");
     assert_eq!(err.kind, ErrorKind::Unknown);
     assert!(err.message.contains("safety limit"));
+}
+
+#[tokio::test]
+async fn github_bounded_concurrent_mutations_and_rest_enrichment_preserve_order() {
+    use forgecue_models::{
+        AuthenticatedUser, ContainerKind, Notification, Repository, RepositoryOwner, Subject,
+        UserType,
+    };
+
+    let server = MockServer::start().await;
+    let base = Url::parse(&format!("{}/", server.uri())).expect("url");
+    let adapter = GitHubAdapter::with_base_url_override(fast_http(), base.clone());
+    let cancel = CancellationToken::new();
+    let auth = ResolvedAuth::Token(SecretString::from("ghp_1234567890abcdef1234567890abcdef"));
+    let account = common::make_account(
+        ForgeKind::GitHub,
+        "github.com",
+        AuthMethod::PersonalAccessToken,
+        PlatformKind::GitHubCloud,
+        AuthenticatedUser {
+            id: "1".to_string(),
+            login: "alice".to_string(),
+            name: None,
+            avatar_url: None,
+        },
+    );
+
+    // 1. Mount 8 thread PATCH endpoints with varying delays so responses return out of order
+    let ids: Vec<String> = (1..=8).map(|i| format!("t-{i}")).collect();
+    for (idx, id) in ids.iter().enumerate() {
+        let delay_ms = u64::try_from((8 - idx) * 5).expect("delay");
+        let status = if idx == 4 { 404 } else { 205 };
+        Mock::given(method("PATCH"))
+            .and(path(format!("/notifications/threads/{id}")))
+            .respond_with(
+                ResponseTemplate::new(status).set_delay(std::time::Duration::from_millis(delay_ms)),
+            )
+            .mount(&server)
+            .await;
+    }
+
+    let outcomes = adapter.mark_as_read(&account, &auth, &ids, &cancel).await;
+    assert_eq!(outcomes.len(), 8);
+    let returned_ids: Vec<String> = outcomes.iter().map(|o| o.notification_id.clone()).collect();
+    assert_eq!(returned_ids, ids);
+    for (idx, outcome) in outcomes.iter().enumerate() {
+        if idx == 4 {
+            assert_eq!(
+                outcome.result.as_ref().unwrap_err().kind,
+                ErrorKind::NotFound
+            );
+        } else {
+            assert!(
+                outcome.result.is_ok(),
+                "id {} should succeed",
+                outcome.notification_id
+            );
+        }
+    }
+
+    // 2. Bounded concurrent REST enrichment for 8 Release notifications preserves exact order
+    let mut release_notifs = Vec::new();
+    for idx in 1..=8 {
+        let rel_path = format!("/repos/org/repo/releases/{idx}");
+        let delay_ms = u64::try_from((9 - idx) * 5).expect("delay");
+        Mock::given(method("GET"))
+            .and(path(rel_path.clone()))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_delay(std::time::Duration::from_millis(delay_ms))
+                    .set_body_json(json!({
+                        "tag_name": format!("v0.{idx}.0"),
+                        "html_url": format!("https://github.com/org/repo/releases/tag/v0.{idx}.0"),
+                        "author": { "login": format!("dev-{idx}"), "type": "User" }
+                    })),
+            )
+            .mount(&server)
+            .await;
+
+        let api_url = base
+            .join(rel_path.trim_start_matches('/'))
+            .expect("api url");
+        release_notifs.push(Notification {
+            id: format!("rel-{idx}"),
+            account_id: account.id.clone(),
+            forge: ForgeKind::GitHub,
+            unread: true,
+            updated_at: Utc::now(),
+            reason: NotificationReason::Subscribed,
+            subject: Subject::base(
+                format!("Release {idx}"),
+                SubjectType::Release,
+                Some(api_url),
+                None,
+            ),
+            repository: Repository {
+                name: "repo".to_string(),
+                full_name: "org/repo".to_string(),
+                html_url: Url::parse("https://github.com/org/repo").expect("url"),
+                owner: RepositoryOwner {
+                    login: "org".to_string(),
+                    avatar_url: None,
+                    user_type: UserType::Organization,
+                },
+                kind: ContainerKind::Repository,
+            },
+            order: 0,
+            forge_metadata: None,
+        });
+    }
+
+    let enriched = adapter
+        .enrich_notifications(&account, &auth, release_notifs, &cancel)
+        .await
+        .expect("bounded REST enrichment");
+    assert_eq!(enriched.len(), 8);
+    for (idx, item) in enriched.iter().enumerate() {
+        let n = idx + 1;
+        assert_eq!(item.id, format!("rel-{n}"));
+        assert!(item.subject.enriched);
+        assert_eq!(
+            item.subject.tag_name.as_deref(),
+            Some(format!("v0.{n}.0").as_str())
+        );
+        assert_eq!(
+            item.subject.author.as_ref().map(|a| a.login.as_str()),
+            Some(format!("dev-{n}").as_str())
+        );
+    }
 }

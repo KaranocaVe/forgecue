@@ -68,7 +68,7 @@ impl GiteaAdapter {
     }
 
     fn build_headers(auth: &ResolvedAuth) -> Result<HeaderMap, CoreError> {
-        let token = match auth {
+        let token = match auth.inner_auth() {
             ResolvedAuth::Token(secret) => secret.expose_secret().trim(),
             _ => {
                 return Err(CoreError::validation(
@@ -406,29 +406,6 @@ impl ForgeAdapter for GiteaAdapter {
             }
         }
         outcomes
-    }
-
-    async fn mark_as_done(
-        &self,
-        account: &Account,
-        auth_val: &ResolvedAuth,
-        notification_ids: &[String],
-        cancel: &CancellationToken,
-    ) -> Vec<ActionOutcome> {
-        self.mark_as_read(account, auth_val, notification_ids, cancel)
-            .await
-    }
-
-    async fn unsubscribe(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        _notification_id: &str,
-        _cancel: &CancellationToken,
-    ) -> Result<(), CoreError> {
-        Err(CoreError::unsupported(
-            "Gitea/Forgejo does not support thread unsubscribe",
-        ))
     }
 
     async fn resolve_notification_url(

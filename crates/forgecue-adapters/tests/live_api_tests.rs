@@ -142,15 +142,28 @@ async fn live_ntfy_public_topic_publish_verify_and_ndjson_poll() {
     let topic_url = format!("https://ntfy.sh/{topic}");
 
     // 1. Publish a real ephemeral message to ntfy.sh
+    let mut pub_headers = reqwest::header::HeaderMap::new();
+    pub_headers.insert(
+        "Title",
+        reqwest::header::HeaderValue::from_static("ForgeCue Live Verification"),
+    );
+    pub_headers.insert("Priority", reqwest::header::HeaderValue::from_static("4"));
+    pub_headers.insert(
+        "Tags",
+        reqwest::header::HeaderValue::from_static("rocket,white_check_mark"),
+    );
+    pub_headers.insert(
+        "Click",
+        reqwest::header::HeaderValue::from_static("https://github.com/KaranocaVe/forgecue"),
+    );
     let publish_resp = http
-        .inner()
-        .post(&topic_url)
-        .header("Title", "ForgeCue Live Verification")
-        .header("Priority", "4")
-        .header("Tags", "rocket,white_check_mark")
-        .header("Click", "https://github.com/KaranocaVe/forgecue")
-        .body("Live NDJSON poll verification payload")
-        .send()
+        .send(
+            reqwest::Method::POST,
+            url::Url::parse(&topic_url).expect("ntfy topic url"),
+            pub_headers,
+            Some(b"Live NDJSON poll verification payload".to_vec()),
+            &cancel,
+        )
         .await
         .expect("publish ntfy");
     assert!(
@@ -251,9 +264,13 @@ async fn live_production_endpoints_auth_classification_and_gerrit_xssi() {
         "https://review.opendev.org",
     ] {
         let ver_resp = http
-            .inner()
-            .get(format!("{host}/config/server/version"))
-            .send()
+            .send(
+                reqwest::Method::GET,
+                url::Url::parse(&format!("{host}/config/server/version")).expect("gerrit url"),
+                reqwest::header::HeaderMap::new(),
+                None,
+                &cancel,
+            )
             .await
             .expect("live gerrit version");
         assert!(ver_resp.status().is_success());
@@ -262,7 +279,7 @@ async fn live_production_endpoints_auth_classification_and_gerrit_xssi() {
             raw_bytes.starts_with(b")]}'\n"),
             "expected Gerrit XSSI prefix from {host}"
         );
-        let stripped = forgecue_adapters::http::strip_gerrit_xssi_prefix(&raw_bytes);
+        let stripped = forgecue_adapters::gerrit::strip_gerrit_xssi_prefix(&raw_bytes);
         let version: String = serde_json::from_slice(stripped).expect("valid gerrit version JSON");
         assert_ne!(version, "");
         eprintln!("[LIVE Gerrit] {host} version = {version}");

@@ -1108,7 +1108,6 @@ dependencies = [
  "chrono",
  "feed-rs",
  "forgecue-models",
- "regex",
  "reqwest",
  "secrecy",
  "serde",

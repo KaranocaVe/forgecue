@@ -24,6 +24,7 @@ use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
+use crate::common::{truncate_chars, validate_non_empty_token};
 use crate::http::{
     ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
     build_basic_auth_header_value, classify_http_error, insert_auth_header, normalize_base_url,
@@ -31,8 +32,8 @@ use crate::http::{
     read_bytes_bounded, read_json_bounded, static_url, validate_path_segment,
 };
 use crate::traits::{
-    AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
-    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
+    AccountWebUrls, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
+    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth,
 };
 
 const NTFY_MAX_TOPICS: usize = 150;
@@ -77,15 +78,11 @@ impl NtfyAdapter {
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
 
-        match auth {
+        match auth.inner_auth() {
             ResolvedAuth::None => Ok(headers),
             ResolvedAuth::Token(secret) => {
                 let token = secret.expose_secret().trim();
-                if token.is_empty() || token.chars().any(|c| c.is_whitespace() || c.is_control()) {
-                    return Err(CoreError::validation(
-                        "ntfy access token must be non-empty without whitespace or control characters",
-                    ));
-                }
+                validate_non_empty_token(token, "ntfy access")?;
                 // Exact capital `B` in `Bearer` required by ntfy `server_auth.go`.
                 insert_auth_header(&mut headers, &format!("Bearer {token}"))?;
                 Ok(headers)
@@ -95,7 +92,7 @@ impl NtfyAdapter {
                 insert_auth_header(&mut headers, &value)?;
                 Ok(headers)
             }
-            ResolvedAuth::GitHubCli { .. } => Err(CoreError::validation(
+            _ => Err(CoreError::validation(
                 "ntfy does not support GitHub CLI authentication",
             )),
         }
@@ -223,13 +220,7 @@ impl ForgeAdapter for NtfyAdapter {
     }
 
     fn validate_token(&self, token: &str) -> Result<(), CoreError> {
-        let trimmed = token.trim();
-        if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            return Err(CoreError::validation(
-                "ntfy token must be non-empty without whitespace or control characters",
-            ));
-        }
-        Ok(())
+        validate_non_empty_token(token, "ntfy")
     }
 
     async fn fetch_authenticated_user(
@@ -237,14 +228,18 @@ impl ForgeAdapter for NtfyAdapter {
         req: &AuthVerifyRequest,
         cancel: &CancellationToken,
     ) -> Result<AuthenticatedAccountInfo, CoreError> {
-        let (origin, topic) = parse_ntfy_topic_url(&req.hostname)?;
+        let effective_url = req
+            .auth
+            .resource_url()
+            .map_or(req.hostname.as_str(), ExposeSecret::expose_secret);
+        let (origin, topic) = parse_ntfy_topic_url(effective_url)?;
         let api_origin = self.api_origin_url(&origin)?;
         let headers = Self::build_headers(&req.auth)?;
 
         // Never use HEAD (404 on ntfy) or since=0 (replays up to 10 MiB);
         // `GET /{topic}/auth` verifies read permission for public, private, and multi-topic URLs.
         let auth_url = build_topic_endpoint(&api_origin, &topic, "auth")?;
-        let is_authenticated = !matches!(req.auth, ResolvedAuth::None);
+        let is_authenticated = !matches!(req.auth.inner_auth(), ResolvedAuth::None);
 
         let (auth_res, account_res) = if is_authenticated {
             let acc_url = append_path_segments(&api_origin, &["v1", "account"])?;
@@ -313,7 +308,7 @@ impl ForgeAdapter for NtfyAdapter {
         }
 
         if resolved_username.is_none()
-            && let ResolvedAuth::Basic { username, .. } = &req.auth
+            && let ResolvedAuth::Basic { username, .. } = req.auth.inner_auth()
         {
             let trimmed = username.trim();
             if !trimmed.is_empty() {
@@ -347,7 +342,10 @@ impl ForgeAdapter for NtfyAdapter {
         _options: &ListNotificationsOptions,
         cancel: &CancellationToken,
     ) -> Result<ListNotificationsOutcome, CoreError> {
-        let (origin, topic) = parse_ntfy_topic_url(&account.hostname)?;
+        let effective_url = auth_val
+            .resource_url()
+            .map_or(account.hostname.as_str(), ExposeSecret::expose_secret);
+        let (origin, topic) = parse_ntfy_topic_url(effective_url)?;
         let api_origin = self.api_origin_url(&origin)?;
         let headers = Self::build_headers(auth_val)?;
 
@@ -416,53 +414,6 @@ impl ForgeAdapter for NtfyAdapter {
             rate_limit_reset_at,
             sso_required: false,
         })
-    }
-
-    async fn mark_as_read(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        notification_ids: &[String],
-        _cancel: &CancellationToken,
-    ) -> Vec<ActionOutcome> {
-        ActionOutcome::all_ok(notification_ids)
-    }
-
-    async fn mark_as_done(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        notification_ids: &[String],
-        _cancel: &CancellationToken,
-    ) -> Vec<ActionOutcome> {
-        ActionOutcome::all_ok(notification_ids)
-    }
-
-    async fn unsubscribe(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        _notification_id: &str,
-        _cancel: &CancellationToken,
-    ) -> Result<(), CoreError> {
-        Err(CoreError::unsupported(
-            "ntfy does not support thread unsubscribe",
-        ))
-    }
-
-    async fn resolve_notification_url(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        notification: &Notification,
-        _intent: UrlResolveIntent,
-        _cancel: &CancellationToken,
-    ) -> Result<Url, CoreError> {
-        Ok(notification
-            .subject
-            .html_url
-            .clone()
-            .unwrap_or_else(|| notification.default_web_url()))
     }
 
     fn account_web_urls(&self, account: &Account) -> AccountWebUrls {
@@ -562,13 +513,7 @@ fn transform_ntfy_message(
     }
 
     if !body_trimmed.is_empty() && body_trimmed != title {
-        let excerpt = truncate_chars(body_trimmed, NTFY_MAX_BODY_CHARS);
-        subject.excerpt = Some(excerpt.clone());
-        subject.issue_fields.push(IssueField {
-            name: "Message".to_string(),
-            value: excerpt,
-            fill_color: None,
-        });
+        subject.excerpt = Some(truncate_chars(body_trimmed, NTFY_MAX_BODY_CHARS));
     }
     if let Some(priority) = dto.priority {
         subject.urgency = Some(match priority {
@@ -616,18 +561,6 @@ fn ntfy_priority_display(priority: u8) -> (String, Option<String>) {
         2 => ("2 (Low)".to_string(), None),
         1 => ("1 (Min)".to_string(), None),
         other => (other.to_string(), None),
-    }
-}
-
-fn truncate_chars(input: &str, max_chars: usize) -> String {
-    let mut chars = input.chars();
-    let prefix: String = chars.by_ref().take(max_chars).collect();
-    if chars.next().is_some() && max_chars > 1 {
-        let mut truncated: String = prefix.chars().take(max_chars - 1).collect();
-        truncated.push('…');
-        truncated
-    } else {
-        prefix
     }
 }
 

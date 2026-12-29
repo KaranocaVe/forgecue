@@ -13,6 +13,8 @@ mod urls;
 
 #[cfg(feature = "git-forges")]
 mod adapter_impl {
+    use std::sync::Arc;
+
     use async_trait::async_trait;
     use forgecue_models::{
         Account, AuthenticatedUser, CoreError, ErrorKind, ForgeKind, GitHubCliIdentity,
@@ -21,11 +23,13 @@ mod adapter_impl {
     use reqwest::Method;
     use reqwest::header::{ACCEPT, CACHE_CONTROL, CONTENT_TYPE, HeaderMap, HeaderValue};
     use secrecy::{ExposeSecret, SecretString};
-    use serde_json::json;
+    use serde_json::{Value, json};
+    use tokio::sync::Semaphore;
+    use tokio::task::JoinSet;
     use tokio_util::sync::CancellationToken;
     use url::Url;
 
-    use super::rest::{GitHubApiErrorBody, GitHubUserDto};
+    use super::rest::{GitHubApiErrorBody, GitHubUserDto, MAX_CONCURRENT_GITHUB_REQUESTS};
     use super::{auth, cli, graphql, handlers};
     use crate::http::{
         ForgeHttpClient, MAX_ERROR_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
@@ -68,14 +72,11 @@ mod adapter_impl {
             auth_val: &ResolvedAuth,
             cancel: &CancellationToken,
         ) -> Result<SecretString, CoreError> {
-            match auth_val {
+            match auth_val.inner_auth() {
                 ResolvedAuth::Token(secret) => Ok(SecretString::from(format!(
                     "token {}",
                     secret.expose_secret().trim()
                 ))),
-                ResolvedAuth::None | ResolvedAuth::Basic { .. } => Err(CoreError::validation(
-                    "GitHub requires PAT, OAuth, or GitHub CLI authentication",
-                )),
                 ResolvedAuth::GitHubCli { identity } => {
                     let secret =
                         cli::resolve_gh_cli_token(hostname, identity.as_ref(), cancel).await?;
@@ -133,8 +134,164 @@ mod adapter_impl {
                     }
                     Ok(header)
                 }
+                _ => Err(CoreError::validation(
+                    "GitHub requires PAT, OAuth, or GitHub CLI authentication",
+                )),
             }
         }
+
+        async fn apply_rest_enrichments_bounded(
+            &self,
+            account: &Account,
+            auth_header: &SecretString,
+            notifications: &mut [Notification],
+            jobs: Vec<(usize, SubjectType, Url, Option<Url>)>,
+            cancel: &CancellationToken,
+        ) -> Result<(), CoreError> {
+            let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_GITHUB_REQUESTS));
+            let rest_cancel = cancel.child_token();
+            let mut join_set: JoinSet<(usize, Result<RestEnrichmentResult, CoreError>)> =
+                JoinSet::new();
+            let mut fatal_error: Option<CoreError> = None;
+
+            for (idx, subject_type, api_url, comment_url) in jobs {
+                while let Some(joined) = join_set.try_join_next() {
+                    if let Err(err) = apply_rest_task_result(notifications, joined) {
+                        fatal_error = Some(err);
+                        rest_cancel.cancel();
+                        break;
+                    }
+                }
+                if fatal_error.is_some() || rest_cancel.is_cancelled() {
+                    break;
+                }
+                let permit = tokio::select! {
+                    () = rest_cancel.cancelled() => break,
+                    acquired = Arc::clone(&semaphore).acquire_owned() => match acquired {
+                        Ok(p) => p,
+                        Err(_) => break,
+                    },
+                };
+
+                let adapter = self.clone();
+                let account_cloned = account.clone();
+                let auth_cloned = auth_header.clone();
+                let task_cancel = rest_cancel.clone();
+                join_set.spawn(async move {
+                    let _permit = permit;
+                    let res = fetch_rest_enrichment(
+                        &adapter,
+                        &account_cloned,
+                        auth_cloned.expose_secret(),
+                        subject_type,
+                        &api_url,
+                        comment_url.as_ref(),
+                        &task_cancel,
+                    )
+                    .await;
+                    (idx, res)
+                });
+            }
+
+            while let Some(joined) = join_set.join_next().await {
+                if let Err(err) = apply_rest_task_result(notifications, joined)
+                    && fatal_error.is_none()
+                {
+                    fatal_error = Some(err);
+                    rest_cancel.cancel();
+                }
+            }
+
+            if let Some(err) = fatal_error {
+                return Err(err);
+            }
+            if cancel.is_cancelled() {
+                return Err(CoreError::cancelled());
+            }
+            Ok(())
+        }
+    }
+
+    enum RestEnrichmentResult {
+        Commit(Value, Option<Value>),
+        Release(Value),
+        Skipped,
+    }
+
+    async fn fetch_rest_enrichment(
+        adapter: &GitHubAdapter,
+        account: &Account,
+        auth_header: &str,
+        subject_type: SubjectType,
+        api_url: &Url,
+        comment_url: Option<&Url>,
+        cancel: &CancellationToken,
+    ) -> Result<RestEnrichmentResult, CoreError> {
+        let is_fatal = |err: &CoreError| {
+            matches!(
+                err.kind,
+                ErrorKind::Cancelled | ErrorKind::BadCredentials | ErrorKind::RateLimited
+            )
+        };
+        match subject_type {
+            SubjectType::Commit => match adapter
+                .follow_json(account, auth_header, api_url, cancel)
+                .await
+            {
+                Ok(commit_json) => {
+                    let comment_json = match comment_url {
+                        Some(curl) if curl != api_url => {
+                            match adapter
+                                .follow_json(account, auth_header, curl, cancel)
+                                .await
+                            {
+                                Ok(v) => Some(v),
+                                Err(err) if err.is_cancelled() => return Err(err),
+                                Err(_) => None,
+                            }
+                        }
+                        _ => None,
+                    };
+                    Ok(RestEnrichmentResult::Commit(commit_json, comment_json))
+                }
+                Err(err) if is_fatal(&err) => Err(err),
+                Err(_) => Ok(RestEnrichmentResult::Skipped),
+            },
+            SubjectType::Release => {
+                match adapter
+                    .follow_json(account, auth_header, api_url, cancel)
+                    .await
+                {
+                    Ok(rel_json) => Ok(RestEnrichmentResult::Release(rel_json)),
+                    Err(err) if is_fatal(&err) => Err(err),
+                    Err(_) => Ok(RestEnrichmentResult::Skipped),
+                }
+            }
+            _ => Ok(RestEnrichmentResult::Skipped),
+        }
+    }
+
+    fn apply_rest_task_result(
+        notifications: &mut [Notification],
+        joined: Result<(usize, Result<RestEnrichmentResult, CoreError>), tokio::task::JoinError>,
+    ) -> Result<(), CoreError> {
+        let Ok((idx, outcome)) = joined else {
+            return Ok(());
+        };
+        match outcome? {
+            RestEnrichmentResult::Commit(commit_json, comment_json) => {
+                handlers::apply_commit_rest(
+                    &mut notifications[idx].subject,
+                    &commit_json,
+                    comment_json.as_ref(),
+                );
+            }
+            RestEnrichmentResult::Release(rel_json) => {
+                handlers::apply_release_rest(&mut notifications[idx].subject, &rel_json);
+            }
+            RestEnrichmentResult::Skipped => {}
+        }
+        Ok(())
     }
 
     #[async_trait]
@@ -308,8 +465,9 @@ mod adapter_impl {
             )
             .await?;
 
-            // 2. Apply GraphQL fragments, REST enrichments (Commit/Release), and local handlers
-            for n in &mut notifications {
+            // 2. Apply GraphQL fragments and local handlers synchronously; collect REST jobs
+            let mut rest_jobs: Vec<(usize, SubjectType, Url, Option<Url>)> = Vec::new();
+            for (idx, n) in notifications.iter_mut().enumerate() {
                 if cancel.is_cancelled() {
                     return Err(CoreError::cancelled());
                 }
@@ -334,78 +492,32 @@ mod adapter_impl {
                             handlers::apply_discussion_fragment(n.updated_at, &mut n.subject, frag);
                         }
                     }
-                    SubjectType::Commit => {
+                    SubjectType::Commit | SubjectType::Release => {
                         if let Some(api_url) = n.subject.api_url.clone() {
-                            match self
-                                .follow_json(account, auth_header.expose_secret(), &api_url, cancel)
-                                .await
-                            {
-                                Ok(commit_json) => {
-                                    let comment_json = match &n.subject.latest_comment_api_url {
-                                        Some(curl) if curl != &api_url => {
-                                            match self
-                                                .follow_json(
-                                                    account,
-                                                    auth_header.expose_secret(),
-                                                    curl,
-                                                    cancel,
-                                                )
-                                                .await
-                                            {
-                                                Ok(v) => Some(v),
-                                                Err(err) if err.is_cancelled() => return Err(err),
-                                                Err(_) => None,
-                                            }
-                                        }
-                                        _ => None,
-                                    };
-                                    handlers::apply_commit_rest(
-                                        &mut n.subject,
-                                        &commit_json,
-                                        comment_json.as_ref(),
-                                    );
-                                }
-                                Err(err)
-                                    if matches!(
-                                        err.kind,
-                                        ErrorKind::Cancelled
-                                            | ErrorKind::BadCredentials
-                                            | ErrorKind::RateLimited
-                                    ) =>
-                                {
-                                    return Err(err);
-                                }
-                                Err(_) => {}
-                            }
-                        }
-                    }
-                    SubjectType::Release => {
-                        if let Some(api_url) = n.subject.api_url.clone() {
-                            match self
-                                .follow_json(account, auth_header.expose_secret(), &api_url, cancel)
-                                .await
-                            {
-                                Ok(rel_json) => {
-                                    handlers::apply_release_rest(&mut n.subject, &rel_json);
-                                }
-                                Err(err)
-                                    if matches!(
-                                        err.kind,
-                                        ErrorKind::Cancelled
-                                            | ErrorKind::BadCredentials
-                                            | ErrorKind::RateLimited
-                                    ) =>
-                                {
-                                    return Err(err);
-                                }
-                                Err(_) => {}
-                            }
+                            rest_jobs.push((
+                                idx,
+                                n.subject.subject_type,
+                                api_url,
+                                n.subject.latest_comment_api_url.clone(),
+                            ));
                         }
                     }
                     _ => {
                         handlers::apply_local_enrichment(account, n);
                     }
                 }
+            }
+
+            // 3. Execute REST enrichments (Commit/Release) with bounded concurrency preserving order
+            if !rest_jobs.is_empty() {
+                self.apply_rest_enrichments_bounded(
+                    account,
+                    &auth_header,
+                    &mut notifications,
+                    rest_jobs,
+                    cancel,
+                )
+                .await?;
             }
 
             Ok(notifications)

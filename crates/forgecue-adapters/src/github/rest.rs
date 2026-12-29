@@ -1,5 +1,7 @@
 //! GitHub REST DTOs, paginated sync, notification transformation, and thread mutations.
 
+use std::sync::Arc;
+
 use chrono::{DateTime, Utc};
 use forgecue_models::{
     Account, AuthMethod, ContainerKind, CoreError, ForgeKind, Notification, NotificationReason,
@@ -9,26 +11,29 @@ use reqwest::header::{
     ACCEPT, ETAG, HeaderMap, HeaderValue, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED,
 };
 use reqwest::{Method, StatusCode};
-use secrecy::ExposeSecret;
+use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde_json::Value;
+use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 use url::Url;
 
 use super::GitHubAdapter;
 use crate::http::{
-    MAX_ERROR_JSON_BYTES, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
-    classify_http_error, ensure_same_origin, extract_trailing_number, insert_auth_header,
-    insert_header, parse_exhausted_rate_limit_reset, parse_next_link_header_with_base,
-    parse_poll_interval_secs, parse_rfc3339_or_epoch, parse_safe_web_url,
-    read_error_json_or_cancel, read_json_bounded, static_url,
+    ForgeHttpClient, MAX_ERROR_JSON_BYTES, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES,
+    append_path_segments, classify_http_error, ensure_same_origin, extract_trailing_number,
+    insert_auth_header, insert_header, parse_exhausted_rate_limit_reset,
+    parse_next_link_header_with_base, parse_poll_interval_secs, parse_rfc3339_or_epoch,
+    parse_safe_web_url, read_error_json_or_cancel, read_json_bounded, static_url,
 };
 use crate::traits::{
     ActionOutcome, ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth,
 };
 
 const GITHUB_PAGE_SIZE: usize = 50;
+pub(super) const MAX_CONCURRENT_GITHUB_REQUESTS: usize = 6;
 
 #[derive(Debug, Deserialize)]
 pub(super) struct GitHubUserDto {
@@ -335,59 +340,106 @@ impl GitHubAdapter {
             Err(e) => return ActionOutcome::all_failed(notification_ids, &e),
         };
 
-        let mut outcomes = Vec::with_capacity(notification_ids.len());
-        for id in notification_ids {
+        let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_GITHUB_REQUESTS));
+        let mut join_set: JoinSet<(usize, ActionOutcome)> = JoinSet::new();
+        let mut slots: Vec<Option<ActionOutcome>> = vec![None; notification_ids.len()];
+
+        for (idx, id) in notification_ids.iter().enumerate() {
             if cancel.is_cancelled() {
-                outcomes.push(ActionOutcome {
+                slots[idx] = Some(ActionOutcome {
                     notification_id: id.clone(),
                     result: Err(CoreError::cancelled()),
                 });
                 break;
             }
-            let res = async {
-                let url = append_path_segments(&rest_base, &["notifications", "threads", id])?;
-                let mut headers = HeaderMap::new();
-                headers.insert(
-                    ACCEPT,
-                    HeaderValue::from_static("application/vnd.github+json"),
-                );
-                insert_auth_header(&mut headers, auth_header.expose_secret())?;
-                let resp = self
-                    .http
-                    .send(method.clone(), url, headers, None, cancel)
-                    .await?;
-                if !resp.status().is_success() {
-                    let status = resp.status();
-                    let resp_headers = resp.headers().clone();
-                    let reason = read_error_json_or_cancel::<GitHubApiErrorBody>(
-                        resp,
-                        MAX_ERROR_JSON_BYTES,
-                        "GitHub error",
-                        cancel,
-                    )
-                    .await?
-                    .and_then(|b| b.message);
-                    return Err(classify_http_error(
-                        "GitHub",
-                        status,
-                        &resp_headers,
-                        reason.as_deref(),
-                    ));
+            let permit = tokio::select! {
+                () = cancel.cancelled() => {
+                    slots[idx] = Some(ActionOutcome {
+                        notification_id: id.clone(),
+                        result: Err(CoreError::cancelled()),
+                    });
+                    break;
                 }
-                Ok(())
-            }
-            .await;
-            let was_cancelled = res.as_ref().is_err_and(CoreError::is_cancelled);
-            outcomes.push(ActionOutcome {
-                notification_id: id.clone(),
-                result: res,
+                acquired = Arc::clone(&semaphore).acquire_owned() => match acquired {
+                    Ok(p) => p,
+                    Err(_) => break,
+                },
+            };
+
+            let http = self.http.clone();
+            let rest_base = rest_base.clone();
+            let auth_header = auth_header.clone();
+            let method = method.clone();
+            let id = id.clone();
+            let task_cancel = cancel.clone();
+            join_set.spawn(async move {
+                let _permit = permit;
+                let res = mutate_single_thread(
+                    &http,
+                    &rest_base,
+                    &auth_header,
+                    &method,
+                    &id,
+                    &task_cancel,
+                )
+                .await;
+                (
+                    idx,
+                    ActionOutcome {
+                        notification_id: id,
+                        result: res,
+                    },
+                )
             });
-            if was_cancelled {
-                break;
+        }
+
+        while let Some(joined) = join_set.join_next().await {
+            if let Ok((idx, outcome)) = joined {
+                slots[idx] = Some(outcome);
             }
         }
-        outcomes
+
+        slots.into_iter().flatten().collect()
     }
+}
+
+async fn mutate_single_thread(
+    http: &ForgeHttpClient,
+    rest_base: &Url,
+    auth_header: &SecretString,
+    method: &Method,
+    id: &str,
+    cancel: &CancellationToken,
+) -> Result<(), CoreError> {
+    let url = append_path_segments(rest_base, &["notifications", "threads", id])?;
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        ACCEPT,
+        HeaderValue::from_static("application/vnd.github+json"),
+    );
+    insert_auth_header(&mut headers, auth_header.expose_secret())?;
+    let resp = http
+        .send(method.clone(), url, headers, None, cancel)
+        .await?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let resp_headers = resp.headers().clone();
+        let reason = read_error_json_or_cancel::<GitHubApiErrorBody>(
+            resp,
+            MAX_ERROR_JSON_BYTES,
+            "GitHub error",
+            cancel,
+        )
+        .await?
+        .and_then(|b| b.message);
+        return Err(classify_http_error(
+            "GitHub",
+            status,
+            &resp_headers,
+            reason.as_deref(),
+        ));
+    }
+    Ok(())
 }
 
 fn transform_github_notification(account: &Account, dto: GitHubNotificationDto) -> Notification {

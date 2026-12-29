@@ -25,6 +25,7 @@ use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
+use crate::common::validate_non_empty_token;
 use crate::http::{
     ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
     build_basic_auth_header_value, classify_http_error, insert_auth_header, normalize_base_url,
@@ -32,8 +33,8 @@ use crate::http::{
     read_json_bounded, static_url,
 };
 use crate::traits::{
-    AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
-    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
+    AccountWebUrls, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
+    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth,
 };
 
 const BBDC_PAGE_SIZE: usize = 50;
@@ -75,14 +76,10 @@ impl BitbucketDataCenterAdapter {
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
 
-        match auth {
+        match auth.inner_auth() {
             ResolvedAuth::Token(secret) => {
                 let token = secret.expose_secret().trim();
-                if token.is_empty() || token.chars().any(|c| c.is_whitespace() || c.is_control()) {
-                    return Err(CoreError::validation(
-                        "Bitbucket Data Center HTTP Access Token must be non-empty without whitespace or control characters",
-                    ));
-                }
+                validate_non_empty_token(token, "Bitbucket Data Center HTTP Access")?;
                 insert_auth_header(&mut headers, &format!("Bearer {token}"))?;
             }
             ResolvedAuth::Basic { username, token } => {
@@ -238,13 +235,7 @@ impl ForgeAdapter for BitbucketDataCenterAdapter {
     }
 
     fn validate_token(&self, token: &str) -> Result<(), CoreError> {
-        let trimmed = token.trim();
-        if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            return Err(CoreError::validation(
-                "Bitbucket Data Center token must be non-empty without whitespace or control characters",
-            ));
-        }
-        Ok(())
+        validate_non_empty_token(token, "Bitbucket Data Center")
     }
 
     async fn fetch_authenticated_user(
@@ -462,53 +453,6 @@ impl ForgeAdapter for BitbucketDataCenterAdapter {
             rate_limit_reset_at,
             sso_required: false,
         })
-    }
-
-    async fn mark_as_read(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        notification_ids: &[String],
-        _cancel: &CancellationToken,
-    ) -> Vec<ActionOutcome> {
-        // ReadStateOwnership is LocalWatermark; CoreEngine persists local watermarks.
-        ActionOutcome::all_ok(notification_ids)
-    }
-
-    async fn mark_as_done(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        notification_ids: &[String],
-        _cancel: &CancellationToken,
-    ) -> Vec<ActionOutcome> {
-        ActionOutcome::all_ok(notification_ids)
-    }
-
-    async fn unsubscribe(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        _notification_id: &str,
-        _cancel: &CancellationToken,
-    ) -> Result<(), CoreError> {
-        Err(CoreError::unsupported(
-            "Bitbucket Data Center does not support thread unsubscribe",
-        ))
-    }
-
-    async fn resolve_notification_url(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        notification: &Notification,
-        _intent: UrlResolveIntent,
-        _cancel: &CancellationToken,
-    ) -> Result<Url, CoreError> {
-        if let Some(html) = &notification.subject.html_url {
-            return Ok(html.clone());
-        }
-        Ok(notification.default_web_url())
     }
 
     fn account_web_urls(&self, account: &Account) -> AccountWebUrls {

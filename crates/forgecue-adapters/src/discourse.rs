@@ -27,6 +27,7 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
+use crate::common::validate_non_empty_token;
 use crate::http::{
     ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
     classify_http_error, ensure_same_origin, insert_header, insert_sensitive_header,
@@ -36,7 +37,7 @@ use crate::http::{
 };
 use crate::traits::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
-    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
+    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth,
 };
 
 const DISCOURSE_PAGE_SIZE: usize = 60;
@@ -77,14 +78,10 @@ impl DiscourseAdapter {
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
 
-        match auth {
+        match auth.inner_auth() {
             ResolvedAuth::Token(secret) => {
                 let key = secret.expose_secret().trim();
-                if key.is_empty() || key.chars().any(|c| c.is_whitespace() || c.is_control()) {
-                    return Err(CoreError::validation(
-                        "Discourse User-Api-Key must be non-empty without whitespace or control characters",
-                    ));
-                }
+                validate_non_empty_token(key, "Discourse User-Api-Key")?;
                 insert_sensitive_header(
                     &mut headers,
                     HeaderName::from_static("user-api-key"),
@@ -99,11 +96,7 @@ impl DiscourseAdapter {
                         "Discourse Api-Username must be non-empty without control characters",
                     ));
                 }
-                if key.is_empty() || key.chars().any(|c| c.is_whitespace() || c.is_control()) {
-                    return Err(CoreError::validation(
-                        "Discourse Api-Key must be non-empty without whitespace or control characters",
-                    ));
-                }
+                validate_non_empty_token(key, "Discourse Api-Key")?;
                 insert_sensitive_header(&mut headers, HeaderName::from_static("api-key"), key)?;
                 insert_header(&mut headers, HeaderName::from_static("api-username"), user)?;
             }
@@ -224,13 +217,7 @@ impl ForgeAdapter for DiscourseAdapter {
     }
 
     fn validate_token(&self, token: &str) -> Result<(), CoreError> {
-        let trimmed = token.trim();
-        if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            return Err(CoreError::validation(
-                "Discourse API key must be non-empty without whitespace or control characters",
-            ));
-        }
-        Ok(())
+        validate_non_empty_token(token, "Discourse API")
     }
 
     async fn fetch_authenticated_user(
@@ -268,7 +255,7 @@ impl ForgeAdapter for DiscourseAdapter {
                     }
                 }
             }
-            StatusCode::NOT_FOUND => match &req.auth {
+            StatusCode::NOT_FOUND => match req.auth.inner_auth() {
                 ResolvedAuth::Basic { username, .. } => {
                     self.fetch_user_profile_fallback(&api_base, headers, username, cancel)
                         .await?
@@ -474,43 +461,6 @@ impl ForgeAdapter for DiscourseAdapter {
             }
         }
         outcomes
-    }
-
-    async fn mark_as_done(
-        &self,
-        account: &Account,
-        auth_val: &ResolvedAuth,
-        notification_ids: &[String],
-        cancel: &CancellationToken,
-    ) -> Vec<ActionOutcome> {
-        self.mark_as_read(account, auth_val, notification_ids, cancel)
-            .await
-    }
-
-    async fn unsubscribe(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        _notification_id: &str,
-        _cancel: &CancellationToken,
-    ) -> Result<(), CoreError> {
-        Err(CoreError::unsupported(
-            "Discourse does not support thread unsubscribe",
-        ))
-    }
-
-    async fn resolve_notification_url(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        notification: &Notification,
-        _intent: UrlResolveIntent,
-        _cancel: &CancellationToken,
-    ) -> Result<Url, CoreError> {
-        if let Some(html) = &notification.subject.html_url {
-            return Ok(html.clone());
-        }
-        Ok(notification.default_web_url())
     }
 
     fn account_web_urls(&self, account: &Account) -> AccountWebUrls {

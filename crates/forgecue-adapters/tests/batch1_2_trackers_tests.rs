@@ -5,18 +5,19 @@
 //! - `SentryAdapter` (`ForgeKind::Sentry`)
 #![allow(clippy::expect_used)]
 
+mod common;
+
 use base64::Engine as _;
 use chrono::{DateTime, Utc};
+use common::{default_list_opts, fast_http_no_retry as fast_http};
 use forgecue_adapters::sentry::{parse_sentry_host, validate_sentry_region_url};
 use forgecue_adapters::{
-    AuthVerifyRequest, BitbucketDataCenterAdapter, DiscourseAdapter, ForgeAdapter, ForgeHttpClient,
-    LinearAdapter, ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, RetryPolicy,
-    SentryAdapter, default_registry,
+    AuthVerifyRequest, BitbucketDataCenterAdapter, DiscourseAdapter, ForgeAdapter, LinearAdapter,
+    ListNotificationsOutcome, ResolvedAuth, SentryAdapter, default_registry,
 };
 use forgecue_models::{
-    Account, AccountId, AuthMethod, AuthenticatedUser, ContainerKind, ErrorKind, ForgeKind,
-    IssueStatusKind, NotificationReason, PlatformKind, ReviewState, SubjectState, SubjectType,
-    Urgency,
+    Account, AuthMethod, AuthenticatedUser, ContainerKind, ErrorKind, ForgeKind, IssueStatusKind,
+    NotificationReason, PlatformKind, ReviewState, SubjectState, SubjectType, Urgency,
 };
 use secrecy::SecretString;
 use serde_json::json;
@@ -27,50 +28,19 @@ use wiremock::matchers::{
 };
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-fn fast_http() -> ForgeHttpClient {
-    ForgeHttpClient::new(RetryPolicy {
-        max_retries: 0,
-        base_delay: std::time::Duration::from_millis(10),
-        max_delay: std::time::Duration::from_millis(50),
-    })
-    .expect("http client")
-}
-
-fn default_list_opts() -> ListNotificationsOptions {
-    ListNotificationsOptions {
-        fetch_all_pages: true,
-        fetch_read: false,
-        participating: false,
-        max_pages: 5,
-        if_none_match: None,
-        if_modified_since: None,
-    }
-}
-
 fn make_account(
     forge: ForgeKind,
     platform: PlatformKind,
     hostname: &str,
     user: AuthenticatedUser,
 ) -> Account {
-    Account {
-        id: AccountId::generate(&forge, hostname, &user.id, AuthMethod::PersonalAccessToken),
+    common::make_account(
         forge,
-        method: AuthMethod::PersonalAccessToken,
+        hostname,
+        AuthMethod::PersonalAccessToken,
         platform,
-        hostname: hostname.to_string(),
-        version: None,
-        client_id: None,
-        username: None,
-        cli_identity: None,
         user,
-        scopes: Vec::new(),
-        credential_generation: 1,
-        position: 0,
-        created_at: Utc::now(),
-        last_refreshed_at: None,
-        delivery_policy: None,
-    }
+    )
 }
 
 #[test]
@@ -1514,7 +1484,8 @@ async fn sentry_users_me_multi_org_link_pagination_fields_and_resolve_done() {
     assert_eq!(field_map.get("Level"), Some(&"error"));
     assert_eq!(field_map.get("Events"), Some(&"142"));
     assert_eq!(field_map.get("Users"), Some(&"37"));
-    assert_eq!(field_map.get("Culprit"), Some(&"checkout.handler.process"));
+    // Culprit is carried in `subject.excerpt` and must NOT be duplicated in `issue_fields`
+    assert!(!field_map.contains_key("Culprit"));
 
     let meta = first.forge_metadata.as_ref().expect("forge_metadata");
     assert_eq!(meta.get("org_slug").and_then(|v| v.as_str()), Some("acme"));

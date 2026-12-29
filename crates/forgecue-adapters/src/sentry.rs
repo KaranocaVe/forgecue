@@ -29,15 +29,16 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
+use crate::common::{deserialize_id_to_string, validate_non_empty_token};
 use crate::http::{
     ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
-    classify_http_error, ensure_same_origin, insert_auth_header, normalize_base_url,
-    parse_exhausted_rate_limit_reset, parse_rfc3339_or_epoch, parse_safe_web_url,
-    parse_sentry_next_link, read_json_bounded, static_url, validate_path_segment,
+    classify_http_error, ensure_same_origin, has_http_scheme_ignore_ascii_case, insert_auth_header,
+    normalize_base_url, parse_exhausted_rate_limit_reset, parse_rfc3339_or_epoch,
+    parse_safe_web_url, read_json_bounded, static_url, validate_path_segment,
 };
 use crate::traits::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
-    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
+    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth,
 };
 
 const SENTRY_PAGE_SIZE: usize = 50;
@@ -77,7 +78,7 @@ impl SentryAdapter {
     }
 
     fn build_headers(auth: &ResolvedAuth) -> Result<HeaderMap, CoreError> {
-        let token = match auth {
+        let token = match auth.inner_auth() {
             ResolvedAuth::Token(secret) => secret.expose_secret().trim(),
             _ => {
                 return Err(CoreError::validation(
@@ -85,11 +86,7 @@ impl SentryAdapter {
                 ));
             }
         };
-        if token.is_empty() || token.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            return Err(CoreError::validation(
-                "Sentry auth token must be non-empty without whitespace or control characters",
-            ));
-        }
+        validate_non_empty_token(token, "Sentry auth")?;
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
         insert_auth_header(&mut headers, &format!("Bearer {token}"))?;
@@ -288,7 +285,7 @@ pub fn parse_sentry_host(raw: &str) -> Result<(String, Option<String>), CoreErro
             "Sentry hostname must not contain whitespace or control characters",
         ));
     }
-    let with_scheme = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+    let with_scheme = if has_http_scheme_ignore_ascii_case(trimmed) {
         trimmed.to_string()
     } else {
         format!("https://{trimmed}")
@@ -415,16 +412,51 @@ fn parse_sentry_rate_limit_reset(headers: &HeaderMap) -> Option<DateTime<Utc>> {
     DateTime::from_timestamp(epoch, 0)
 }
 
-fn deserialize_string_or_int<'de, D>(deserializer: D) -> Result<String, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    let val = Value::deserialize(deserializer)?;
-    match val {
-        Value::String(s) => Ok(s),
-        Value::Number(n) => Ok(n.to_string()),
-        _ => Err(serde::de::Error::custom("expected string or number")),
+/// Parse RFC 5988 `Link` header `rel="next"` ONLY when `results="true"` (Sentry pagination semantics).
+pub fn parse_sentry_next_link(headers: &HeaderMap, base: Option<&Url>) -> Option<Url> {
+    let raw = headers.get("link")?.to_str().ok()?;
+    let mut rest = raw;
+    while let Some(lt) = rest.find('<') {
+        let after_lt = &rest[lt + 1..];
+        let gt = after_lt.find('>')?;
+        let url_str = after_lt[..gt].trim();
+        let tail = &after_lt[gt + 1..];
+        let param_end = tail.find('<').unwrap_or(tail.len());
+        let params = &tail[..param_end];
+
+        let mut is_next = false;
+        let mut has_results = false;
+        for p in params.split(';') {
+            let p = p.trim();
+            let Some((k, v)) = p.split_once('=') else {
+                continue;
+            };
+            let key = k.trim();
+            let val = v.trim().trim_matches('"').trim_end_matches(',').trim();
+            if key.eq_ignore_ascii_case("rel")
+                && val
+                    .split_whitespace()
+                    .any(|tok| tok.eq_ignore_ascii_case("next"))
+            {
+                is_next = true;
+            } else if key.eq_ignore_ascii_case("results") && val.eq_ignore_ascii_case("true") {
+                has_results = true;
+            }
+        }
+
+        if is_next && has_results {
+            if let Ok(parsed) = Url::parse(url_str) {
+                return Some(parsed);
+            }
+            if let Some(b) = base
+                && let Ok(joined) = b.join(url_str)
+            {
+                return Some(joined);
+            }
+        }
+        rest = &tail[param_end..];
     }
+    None
 }
 
 fn deserialize_opt_string_or_int<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
@@ -441,7 +473,7 @@ where
 
 #[derive(Debug, Deserialize)]
 struct SentryUserDto {
-    #[serde(deserialize_with = "deserialize_string_or_int")]
+    #[serde(deserialize_with = "deserialize_id_to_string")]
     id: String,
     name: Option<String>,
     username: Option<String>,
@@ -471,7 +503,7 @@ struct SentryProjectDto {
 
 #[derive(Debug, Deserialize)]
 struct SentryIssueDto {
-    #[serde(deserialize_with = "deserialize_string_or_int")]
+    #[serde(deserialize_with = "deserialize_id_to_string")]
     id: String,
     #[serde(rename = "shortId")]
     short_id: Option<String>,
@@ -506,13 +538,7 @@ impl ForgeAdapter for SentryAdapter {
     }
 
     fn validate_token(&self, token: &str) -> Result<(), CoreError> {
-        let trimmed = token.trim();
-        if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            return Err(CoreError::validation(
-                "Sentry auth token must be non-empty without whitespace or control characters",
-            ));
-        }
-        Ok(())
+        validate_non_empty_token(token, "Sentry auth")
     }
 
     async fn fetch_authenticated_user(
@@ -674,40 +700,6 @@ impl ForgeAdapter for SentryAdapter {
         })
     }
 
-    async fn mark_as_read(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        notification_ids: &[String],
-        _cancel: &CancellationToken,
-    ) -> Vec<ActionOutcome> {
-        // ReadStateOwnership is LocalWatermark; CoreEngine persists local watermarks.
-        ActionOutcome::all_ok(notification_ids)
-    }
-
-    async fn mark_as_done(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        notification_ids: &[String],
-        _cancel: &CancellationToken,
-    ) -> Vec<ActionOutcome> {
-        // Done is strictly non-destructive LocalDismiss for Sentry (never auto-resolves
-        // production issues); explicit remote resolution uses `resolve_notifications`.
-        ActionOutcome::all_ok(notification_ids)
-    }
-
-    async fn mark_notifications_done(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        notifications: &[Notification],
-        _cancel: &CancellationToken,
-    ) -> Vec<ActionOutcome> {
-        let ids: Vec<String> = notifications.iter().map(|n| n.id.clone()).collect();
-        ActionOutcome::all_ok(&ids)
-    }
-
     async fn resolve_notifications(
         &self,
         account: &Account,
@@ -792,32 +784,6 @@ impl ForgeAdapter for SentryAdapter {
         outcomes
     }
 
-    async fn unsubscribe(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        _notification_id: &str,
-        _cancel: &CancellationToken,
-    ) -> Result<(), CoreError> {
-        Err(CoreError::unsupported(
-            "Sentry does not support thread unsubscribe",
-        ))
-    }
-
-    async fn resolve_notification_url(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        notification: &Notification,
-        _intent: UrlResolveIntent,
-        _cancel: &CancellationToken,
-    ) -> Result<Url, CoreError> {
-        if let Some(html) = &notification.subject.html_url {
-            return Ok(html.clone());
-        }
-        Ok(notification.default_web_url())
-    }
-
     fn account_web_urls(&self, account: &Account) -> AccountWebUrls {
         let origin = parse_sentry_host(&account.hostname)
             .map_or_else(|_| "https://sentry.io".to_string(), |(o, _)| o);
@@ -879,13 +845,6 @@ fn build_sentry_issue_fields(issue: &SentryIssueDto) -> Vec<IssueField> {
         fields.push(IssueField {
             name: "Users".to_string(),
             value: user_count.to_string(),
-            fill_color: None,
-        });
-    }
-    if let Some(culprit) = non_empty(issue.culprit.as_deref()) {
-        fields.push(IssueField {
-            name: "Culprit".to_string(),
-            value: culprit,
             fill_color: None,
         });
     }

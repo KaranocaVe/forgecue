@@ -17,11 +17,12 @@ use forgecue_models::{
 use reqwest::Method;
 use reqwest::header::{ACCEPT, HeaderMap, HeaderValue};
 use secrecy::ExposeSecret;
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
+use crate::common::{deserialize_id_to_string, validate_non_empty_token};
 use crate::http::{
     ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
     classify_http_error, extract_trailing_number, insert_auth_header, normalize_base_url,
@@ -30,7 +31,7 @@ use crate::http::{
 };
 use crate::traits::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
-    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
+    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth,
 };
 
 const GITCODE_PAGE_SIZE: usize = 100;
@@ -74,7 +75,7 @@ impl GitCodeAdapter {
     }
 
     fn build_headers(auth: &ResolvedAuth) -> Result<HeaderMap, CoreError> {
-        let token = match auth {
+        let token = match auth.inner_auth() {
             ResolvedAuth::Token(secret) => secret.expose_secret().trim(),
             _ => {
                 return Err(CoreError::validation(
@@ -82,7 +83,7 @@ impl GitCodeAdapter {
                 ));
             }
         };
-        validate_token_syntax(token)?;
+        validate_non_empty_token(token, "GitCode")?;
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
         insert_auth_header(&mut headers, &format!("Bearer {token}"))?;
@@ -121,49 +122,6 @@ impl GitCodeAdapter {
 /// Validate and normalize a GitCode origin.
 pub fn normalize_gitcode_origin(raw: &str) -> Result<String, CoreError> {
     normalize_instance_origin(raw, "GitCode")
-}
-
-fn validate_token_syntax(token: &str) -> Result<(), CoreError> {
-    let trimmed = token.trim();
-    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err(CoreError::validation(
-            "GitCode token must be non-empty without whitespace or control characters",
-        ));
-    }
-    Ok(())
-}
-
-fn deserialize_id_to_string<'de, D>(deserializer: D) -> Result<String, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    struct IdVisitor;
-
-    impl serde::de::Visitor<'_> for IdVisitor {
-        type Value = String;
-
-        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("a string or integer identifier")
-        }
-
-        fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
-            Ok(v.to_string())
-        }
-
-        fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
-            Ok(v)
-        }
-
-        fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
-            Ok(v.to_string())
-        }
-
-        fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
-            Ok(v.to_string())
-        }
-    }
-
-    deserializer.deserialize_any(IdVisitor)
 }
 
 /// Strip simple HTML tags and common HTML entities from notification content for plain-text titles.
@@ -250,7 +208,7 @@ impl ForgeAdapter for GitCodeAdapter {
     }
 
     fn validate_token(&self, token: &str) -> Result<(), CoreError> {
-        validate_token_syntax(token)
+        validate_non_empty_token(token, "GitCode")
     }
 
     async fn fetch_authenticated_user(
@@ -384,19 +342,6 @@ impl ForgeAdapter for GitCodeAdapter {
         })
     }
 
-    async fn mark_as_read(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        notification_ids: &[String],
-        _cancel: &CancellationToken,
-    ) -> Vec<ActionOutcome> {
-        let err = CoreError::unsupported(
-            "GitCode requires repository context to mark notifications as read",
-        );
-        ActionOutcome::all_failed(notification_ids, &err)
-    }
-
     async fn mark_notifications_read(
         &self,
         account: &Account,
@@ -479,55 +424,6 @@ impl ForgeAdapter for GitCodeAdapter {
                 })
             })
             .collect()
-    }
-
-    async fn mark_as_done(
-        &self,
-        account: &Account,
-        auth_val: &ResolvedAuth,
-        notification_ids: &[String],
-        cancel: &CancellationToken,
-    ) -> Vec<ActionOutcome> {
-        self.mark_as_read(account, auth_val, notification_ids, cancel)
-            .await
-    }
-
-    async fn mark_notifications_done(
-        &self,
-        account: &Account,
-        auth_val: &ResolvedAuth,
-        notifications: &[Notification],
-        cancel: &CancellationToken,
-    ) -> Vec<ActionOutcome> {
-        self.mark_notifications_read(account, auth_val, notifications, cancel)
-            .await
-    }
-
-    async fn unsubscribe(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        _notification_id: &str,
-        _cancel: &CancellationToken,
-    ) -> Result<(), CoreError> {
-        Err(CoreError::unsupported(
-            "GitCode does not support thread unsubscribe",
-        ))
-    }
-
-    async fn resolve_notification_url(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        notification: &Notification,
-        _intent: UrlResolveIntent,
-        _cancel: &CancellationToken,
-    ) -> Result<Url, CoreError> {
-        Ok(notification
-            .subject
-            .html_url
-            .clone()
-            .unwrap_or_else(|| notification.default_web_url()))
     }
 
     fn account_web_urls(&self, account: &Account) -> AccountWebUrls {

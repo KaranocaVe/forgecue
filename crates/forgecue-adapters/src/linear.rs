@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
+use crate::common::validate_non_empty_token;
 use crate::http::{
     ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
     classify_http_error, insert_auth_header, parse_exhausted_rate_limit_reset,
@@ -32,7 +33,7 @@ use crate::http::{
 };
 use crate::traits::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
-    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
+    ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth,
 };
 
 const LINEAR_GRAPHQL_URL: &str = "https://api.linear.app/graphql";
@@ -73,7 +74,7 @@ impl LinearAdapter {
     /// - Personal API Key (`lin_api_...` or non-Bearer token): sent verbatim WITHOUT `Bearer `
     /// - OAuth token already prefixed with `Bearer `: sent as-is (`Authorization: Bearer <token>`)
     fn build_auth_headers(auth: &ResolvedAuth) -> Result<HeaderMap, CoreError> {
-        let raw = match auth {
+        let raw = match auth.inner_auth() {
             ResolvedAuth::Token(secret) => secret.expose_secret().trim(),
             _ => {
                 return Err(CoreError::validation(
@@ -140,18 +141,10 @@ fn validate_linear_auth_value(raw: &str) -> Result<String, CoreError> {
     }
     if let Some(rest) = trimmed.strip_prefix("Bearer ") {
         let token = rest.trim();
-        if token.is_empty() || token.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            return Err(CoreError::validation(
-                "Linear OAuth Bearer token must be non-empty without whitespace or control characters",
-            ));
-        }
+        validate_non_empty_token(token, "Linear OAuth Bearer")?;
         return Ok(format!("Bearer {token}"));
     }
-    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err(CoreError::validation(
-            "Linear API key must be non-empty without whitespace or control characters",
-        ));
-    }
+    validate_non_empty_token(trimmed, "Linear API")?;
     Ok(trimmed.to_string())
 }
 
@@ -554,32 +547,6 @@ impl ForgeAdapter for LinearAdapter {
             }
         }
         outcomes
-    }
-
-    async fn unsubscribe(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        _notification_id: &str,
-        _cancel: &CancellationToken,
-    ) -> Result<(), CoreError> {
-        Err(CoreError::unsupported(
-            "Linear does not support thread unsubscribe",
-        ))
-    }
-
-    async fn resolve_notification_url(
-        &self,
-        _account: &Account,
-        _auth_val: &ResolvedAuth,
-        notification: &Notification,
-        _intent: UrlResolveIntent,
-        _cancel: &CancellationToken,
-    ) -> Result<Url, CoreError> {
-        if let Some(html) = &notification.subject.html_url {
-            return Ok(html.clone());
-        }
-        Ok(notification.default_web_url())
     }
 
     fn account_web_urls(&self, _account: &Account) -> AccountWebUrls {
