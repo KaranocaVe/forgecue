@@ -53,6 +53,8 @@ jobs:
         with:
           components: rustfmt
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Check Rust formatting (root workspace & GNOME app)
         run: just fmt-check
@@ -71,6 +73,8 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Verify minimal SDK & feature-subset builds
         run: just test-features
@@ -84,6 +88,8 @@ jobs:
       - uses: extractions/setup-just@v4
       - uses: dtolnay/rust-toolchain@1.89.0
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Verify workspace compiles on declared MSRV
         run: just msrv
@@ -103,6 +109,8 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Clippy (all targets, warnings & complexity as errors)
         run: just lint
@@ -124,6 +132,8 @@ jobs:
         with:
           components: llvm-tools-preview
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@cargo-llvm-cov
 
       - name: Generate LCOV coverage report

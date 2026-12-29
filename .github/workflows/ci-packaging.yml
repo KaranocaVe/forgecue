@@ -41,6 +41,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
   CARGO_PROFILE_RELEASE_LTO: "off"
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
   VELOPACK_VERSION: "1.3.39-g8d2844f"
@@ -107,10 +108,19 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: ci-debian-trixie
-          env-vars: "CARGO_PROFILE_RELEASE_LTO CARGO_PROFILE_RELEASE_CODEGEN_UNITS"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          env-vars: "CARGO_PROFILE_RELEASE_OPT_LEVEL CARGO_PROFILE_RELEASE_LTO CARGO_PROFILE_RELEASE_CODEGEN_UNITS"
           workspaces: |
             . -> target
             apps/linux-gnome -> target
+
+      - name: Cache KDE ccache (Debian 13)
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ccache
+          key: ccache-debian-trixie-${{ hashFiles('apps/linux-kde/**') }}
+          restore-keys: |
+            ccache-debian-trixie-
 
       - name: Build .deb packages, signed APT repo & verify real apt-get install
         run: just ci-deb-apt-verify
@@ -148,10 +158,19 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: ci-fedora-44
-          env-vars: "CARGO_PROFILE_RELEASE_LTO CARGO_PROFILE_RELEASE_CODEGEN_UNITS"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          env-vars: "CARGO_PROFILE_RELEASE_OPT_LEVEL CARGO_PROFILE_RELEASE_LTO CARGO_PROFILE_RELEASE_CODEGEN_UNITS"
           workspaces: |
             . -> target
             apps/linux-gnome -> target
+
+      - name: Cache KDE ccache (Fedora 44)
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ccache
+          key: ccache-fedora-44-${{ hashFiles('apps/linux-kde/**') }}
+          restore-keys: |
+            ccache-fedora-44-
 
       - name: Build .rpm packages, signed DNF repo & verify real dnf install
         run: just ci-rpm-dnf-verify
@@ -200,10 +219,19 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: ci-debian-trixie
-          env-vars: "CARGO_PROFILE_RELEASE_LTO CARGO_PROFILE_RELEASE_CODEGEN_UNITS"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          env-vars: "CARGO_PROFILE_RELEASE_OPT_LEVEL CARGO_PROFILE_RELEASE_LTO CARGO_PROFILE_RELEASE_CODEGEN_UNITS"
           workspaces: |
             . -> target
             apps/linux-gnome -> target
+
+      - name: Cache KDE ccache (Debian 13)
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ccache
+          key: ccache-debian-trixie-${{ hashFiles('apps/linux-kde/**') }}
+          restore-keys: |
+            ccache-debian-trixie-
 
       - name: Build GNOME & KDE (Velopack ON) and verify AppImages
         run: just ci-appimage-verify
@@ -225,7 +253,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: ci-archlinux
-          env-vars: "CARGO_PROFILE_RELEASE_LTO CARGO_PROFILE_RELEASE_CODEGEN_UNITS"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          env-vars: "CARGO_PROFILE_RELEASE_OPT_LEVEL CARGO_PROFILE_RELEASE_LTO CARGO_PROFILE_RELEASE_CODEGEN_UNITS"
 
       - name: Generate PKGBUILDs, verify .SRCINFO parity & run makepkg + namcap
         run: just ci-aur-verify
