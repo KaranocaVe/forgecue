@@ -47,9 +47,19 @@ env:
 
 jobs:
   nix-flake:
-    name: Nix Flake (CLI, C ABI, GNOME, KDE & Metadata)
+    name: Nix Flake (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: cli
+            label: CLI & Metadata
+          - target: gnome
+            label: GNOME
+          - target: kde
+            label: KDE Plasma 6
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: extractions/setup-just@v4
@@ -57,12 +67,8 @@ jobs:
         with:
           extra-conf: |
             eval-cache = false
-      - uses: DeterminateSystems/magic-nix-cache-action@main
-        with:
-          use-gha-cache: true
-          use-flakehub: false
-      - name: Evaluate flake outputs & build metadata + CLI + GNOME + KDE
-        run: just nix-verify
+      - name: Verify Nix flake output (${{ matrix.target }})
+        run: just nix-verify ${{ matrix.target }}
 
   deb-and-apt-repo:
     name: Debian 13 (.deb + Signed APT Repo + apt-get install)

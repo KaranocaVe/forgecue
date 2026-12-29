@@ -88,9 +88,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ matrix.rid }}-${{ hashFiles('apps/windows/**/*.csproj') }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('apps/windows/**/*.csproj') }}
           restore-keys: |
-            nuget-${{ runner.os }}-${{ matrix.rid }}-
+            nuget-${{ runner.os }}-
 
       - name: Install Velopack CLI (vpk)
         shell: pwsh

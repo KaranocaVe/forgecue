@@ -133,25 +133,52 @@ kde-build mode="distro" build_dir="build-kde" stage_dir="stage-kde" run_tests="1
 [group('linux')]
 test-kde: build-cabi kde-check-metadata (kde-build "distro" "build-kde" "stage-kde" "1")
 
-# Verify Nix flake checks and build CLI, GNOME, and KDE derivations in parallel
+# Verify Nix flake checks and build CLI, GNOME, and/or KDE derivations (target: all | cli | gnome | kde)
 [group('linux')]
-nix-verify:
+nix-verify target="all":
     #!/usr/bin/env bash
     set -euo pipefail
-    nix flake check --no-build --no-eval-cache --print-build-logs
+    TARGET="{{target}}"
     NIX_BUILD_ARGS=(--no-eval-cache --print-build-logs --no-link)
-    if [[ -n "${CI:-}" ]]; then
-      # Cap concurrent heavy Rust derivations on 16 GiB CI runners to avoid OOM while saturating cores
-      NIX_BUILD_ARGS+=(--max-jobs 2 --cores 2)
-    fi
-    nix build "${NIX_BUILD_ARGS[@]}" \
-      .#checks.x86_64-linux.metadata-validation \
-      .#forgecue-cli \
-      .#forgecue-gnome \
-      .#forgecue-kde
-    CLI_OUT="$(nix path-info --no-eval-cache .#forgecue-cli)"
-    GNOME_OUT="$(nix path-info --no-eval-cache .#forgecue-gnome)"
-    KDE_OUT="$(nix path-info --no-eval-cache .#forgecue-kde)"
-    "$CLI_OUT/bin/forgecue" --version
-    test -x "$GNOME_OUT/bin/forgecue-gnome"
-    test -x "$KDE_OUT/bin/forgecue-kde"
+
+    case "$TARGET" in
+      all)
+        nix flake check --no-build --no-eval-cache --print-build-logs
+        if [[ -n "${CI:-}" ]]; then
+          NIX_BUILD_ARGS+=(--max-jobs 2 --cores 2)
+        fi
+        nix build "${NIX_BUILD_ARGS[@]}" \
+          .#checks.x86_64-linux.metadata-validation \
+          .#forgecue-cli \
+          .#forgecue-gnome \
+          .#forgecue-kde
+        CLI_OUT="$(nix path-info --no-eval-cache .#forgecue-cli)"
+        GNOME_OUT="$(nix path-info --no-eval-cache .#forgecue-gnome)"
+        KDE_OUT="$(nix path-info --no-eval-cache .#forgecue-kde)"
+        "$CLI_OUT/bin/forgecue" --version
+        test -x "$GNOME_OUT/bin/forgecue-gnome"
+        test -x "$KDE_OUT/bin/forgecue-kde"
+        ;;
+      cli)
+        nix flake check --no-build --no-eval-cache --print-build-logs
+        nix build "${NIX_BUILD_ARGS[@]}" \
+          .#checks.x86_64-linux.metadata-validation \
+          .#forgecue-cli
+        CLI_OUT="$(nix path-info --no-eval-cache .#forgecue-cli)"
+        "$CLI_OUT/bin/forgecue" --version
+        ;;
+      gnome)
+        nix build "${NIX_BUILD_ARGS[@]}" .#forgecue-gnome
+        GNOME_OUT="$(nix path-info --no-eval-cache .#forgecue-gnome)"
+        test -x "$GNOME_OUT/bin/forgecue-gnome"
+        ;;
+      kde)
+        nix build "${NIX_BUILD_ARGS[@]}" .#forgecue-kde
+        KDE_OUT="$(nix path-info --no-eval-cache .#forgecue-kde)"
+        test -x "$KDE_OUT/bin/forgecue-kde"
+        ;;
+      *)
+        echo "error: unknown nix-verify target '$TARGET' (expected: all | cli | gnome | kde)" >&2
+        exit 1
+        ;;
+    esac
