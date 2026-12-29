@@ -140,8 +140,8 @@ public struct PlatformSettingsModel: Codable, Equatable, Sendable {
     public var useUnreadActiveIcon: Bool = true
     public var trayIconAppearance: String = "auto"
     public var openLinks: String = "FOREGROUND"
-    public var keyboardShortcut: Bool = true
-    public var openShortcut: String = "CommandOrControl+Shift+G"
+    public var keyboardShortcut: Bool = false
+    public var openShortcut: String = "CommandOrControl+Shift+Alt+G"
     public var keepWindowOnBlur: Bool = false
     public var automaticUpdates: String = "default"
     public var showUpdateNotifications: Bool = true
@@ -157,8 +157,8 @@ public struct PlatformSettingsModel: Codable, Equatable, Sendable {
         useUnreadActiveIcon = try c.decodeIfPresent(Bool.self, forKey: .useUnreadActiveIcon) ?? true
         trayIconAppearance = try c.decodeIfPresent(String.self, forKey: .trayIconAppearance) ?? "auto"
         openLinks = try c.decodeIfPresent(String.self, forKey: .openLinks) ?? "FOREGROUND"
-        keyboardShortcut = try c.decodeIfPresent(Bool.self, forKey: .keyboardShortcut) ?? true
-        openShortcut = try c.decodeIfPresent(String.self, forKey: .openShortcut) ?? "CommandOrControl+Shift+G"
+        keyboardShortcut = try c.decodeIfPresent(Bool.self, forKey: .keyboardShortcut) ?? false
+        openShortcut = try c.decodeIfPresent(String.self, forKey: .openShortcut) ?? "CommandOrControl+Shift+Alt+G"
         keepWindowOnBlur = try c.decodeIfPresent(Bool.self, forKey: .keepWindowOnBlur) ?? false
         automaticUpdates = try c.decodeIfPresent(String.self, forKey: .automaticUpdates) ?? "default"
         showUpdateNotifications = try c.decodeIfPresent(Bool.self, forKey: .showUpdateNotifications) ?? true

@@ -484,8 +484,8 @@ impl Default for PlatformSettings {
             use_unread_active_icon: true,
             tray_icon_appearance: TrayIconAppearance::Auto,
             open_links: OpenPreference::Foreground,
-            keyboard_shortcut: true,
-            open_shortcut: "CommandOrControl+Shift+G".to_string(),
+            keyboard_shortcut: false,
+            open_shortcut: "CommandOrControl+Shift+Alt+G".to_string(),
             keep_window_on_blur: false,
             automatic_updates: AutomaticUpdates::Default,
             show_update_notifications: true,
@@ -622,6 +622,7 @@ pub fn is_valid_shortcut(shortcut: &str) -> bool {
     let Some(rest) = shortcut.strip_prefix("CommandOrControl+") else {
         return false;
     };
+    let rest = rest.strip_prefix("Control+").unwrap_or(rest);
     let rest = rest.strip_prefix("Shift+").unwrap_or(rest);
     let rest = rest.strip_prefix("Alt+").unwrap_or(rest);
     if matches!(rest, "Space" | "Tab") {
@@ -711,6 +712,8 @@ mod tests {
 
     #[test]
     fn shortcut_validator_rejects_malformed_function_keys() {
+        assert!(is_valid_shortcut("CommandOrControl+Shift+Alt+G"));
+        assert!(is_valid_shortcut("CommandOrControl+Control+Alt+N"));
         assert!(is_valid_shortcut("CommandOrControl+Shift+G"));
         assert!(is_valid_shortcut("CommandOrControl+F12"));
         assert!(is_valid_shortcut("CommandOrControl+Alt+Space"));

@@ -1144,10 +1144,10 @@ public sealed class PlatformSettingsDto
     public string OpenLinks { get; set; } = "FOREGROUND";
 
     [JsonPropertyName("keyboardShortcut")]
-    public bool KeyboardShortcut { get; set; } = true;
+    public bool KeyboardShortcut { get; set; } = false;
 
     [JsonPropertyName("openShortcut")]
-    public string OpenShortcut { get; set; } = "CommandOrControl+Shift+G";
+    public string OpenShortcut { get; set; } = "CommandOrControl+Shift+Alt+G";
 
     [JsonPropertyName("keepWindowOnBlur")]
     public bool KeepWindowOnBlur { get; set; }
