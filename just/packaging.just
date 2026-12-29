@@ -1688,7 +1688,7 @@ generate-aur version checksums output pkgrel="1":
       cat <<EOF
     url='${REPO_URL}'
     license=('MIT')
-    depends=('glibc' 'gcc-libs')
+    depends=('glibc' 'libgcc')
     optdepends=('libsecret: system keyring credential storage via Secret Service')
     provides=('forgecue-cli')
     conflicts=('forgecue-cli')
@@ -1725,7 +1725,7 @@ generate-aur version checksums output pkgrel="1":
       printf '\tpkgdesc = Unified multi-source developer notification CLI client (prebuilt binary)\n'
       printf '\tpkgver = %s\n\tpkgrel = %s\n\turl = %s\n\tarch = x86_64\n' "$PKGVER" "$PKGREL" "$REPO_URL"
       [[ -n "$CLI_ARM64_FILE" ]] && printf '\tarch = aarch64\n'
-      printf '\tlicense = MIT\n\tdepends = glibc\n\tdepends = gcc-libs\n'
+      printf '\tlicense = MIT\n\tdepends = glibc\n\tdepends = libgcc\n'
       printf '\toptdepends = libsecret: system keyring credential storage via Secret Service\n'
       printf '\tprovides = forgecue-cli\n\tconflicts = forgecue-cli\n\toptions = !strip\n\toptions = !debug\n'
       printf '\tsource_x86_64 = %s::%s/%s\n\tsha256sums_x86_64 = %s\n' "$CLI_X64_FILE" "$RELEASE_BASE" "$CLI_X64_FILE" "$CLI_X64_SHA"
@@ -1760,7 +1760,7 @@ generate-aur version checksums output pkgrel="1":
     license=('MIT')
     depends=(
       'glibc'
-      'gcc-libs'
+      'libgcc'
       'glib2'
       'gtk4'
       'libadwaita'
@@ -1808,7 +1808,7 @@ generate-aur version checksums output pkgrel="1":
       printf '\tpkgdesc = Native GNOME (GTK 4 + Libadwaita) developer notification inbox (prebuilt binary)\n'
       printf '\tpkgver = %s\n\tpkgrel = %s\n\turl = %s\n\tarch = x86_64\n' "$PKGVER" "$PKGREL" "$REPO_URL"
       [[ -n "$GNOME_ARM64_FILE" ]] && printf '\tarch = aarch64\n'
-      printf '\tlicense = MIT\n\tdepends = glibc\n\tdepends = gcc-libs\n\tdepends = glib2\n\tdepends = gtk4\n'
+      printf '\tlicense = MIT\n\tdepends = glibc\n\tdepends = libgcc\n\tdepends = glib2\n\tdepends = gtk4\n'
       printf '\tdepends = libadwaita\n\tdepends = adwaita-icon-theme\n\tdepends = gsettings-desktop-schemas\n\tdepends = hicolor-icon-theme\n'
       printf '\toptdepends = gnome-keyring: Secret Service credential storage\n'
       printf '\toptdepends = xdg-utils: open notification URLs in default browser\n'
@@ -1845,7 +1845,8 @@ generate-aur version checksums output pkgrel="1":
     license=('MIT')
     depends=(
       'glibc'
-      'gcc-libs'
+      'libgcc'
+      'libstdc++'
       'qt6-base'
       'qt6-declarative'
       'qt6-svg'
@@ -1908,7 +1909,7 @@ generate-aur version checksums output pkgrel="1":
       printf '\tpkgdesc = Native KDE Plasma 6 (Qt 6 + Kirigami 6) developer notification hub (prebuilt binary)\n'
       printf '\tpkgver = %s\n\tpkgrel = %s\n\turl = %s\n\tarch = x86_64\n' "$PKGVER" "$PKGREL" "$REPO_URL"
       [[ -n "$KDE_ARM64_FILE" ]] && printf '\tarch = aarch64\n'
-      printf '\tlicense = MIT\n\tdepends = glibc\n\tdepends = gcc-libs\n\tdepends = qt6-base\n\tdepends = qt6-declarative\n'
+      printf '\tlicense = MIT\n\tdepends = glibc\n\tdepends = libgcc\n\tdepends = libstdc++\n\tdepends = qt6-base\n\tdepends = qt6-declarative\n'
       printf '\tdepends = qt6-svg\n\tdepends = kirigami\n\tdepends = kirigami-addons\n\tdepends = kstatusnotifieritem\n'
       printf '\tdepends = knotifications\n\tdepends = kwindowsystem\n\tdepends = kiconthemes\n\tdepends = kcolorscheme\n'
       printf '\tdepends = ki18n\n\tdepends = kcoreaddons\n\tdepends = kconfig\n\tdepends = qqc2-desktop-style\n'
