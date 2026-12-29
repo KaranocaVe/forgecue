@@ -153,13 +153,39 @@ public enum PresentationHost: Equatable, Sendable {
     case settings
 }
 
-/// Pending destructive remote deletion requiring explicit user confirmation (e.g., Gotify `DELETE /message/{id}`).
-public struct PendingRemoteDelete: Identifiable, Equatable, Sendable {
-    public let id: String
+/// Single account's destructive remote delete batch inside a potentially multi-account selection.
+public struct PendingRemoteDeleteGroup: Equatable, Sendable {
     public let accountId: String
     public let notificationIds: [String]
+
+    public init(accountId: String, notificationIds: [String]) {
+        self.accountId = accountId
+        self.notificationIds = notificationIds
+    }
+}
+
+/// Pending destructive remote deletion requiring explicit user confirmation (e.g., Gotify `DELETE /message/{id}`).
+/// Preserves per-account groups so multi-account selections never silently drop secondary accounts.
+public struct PendingRemoteDelete: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let groups: [PendingRemoteDeleteGroup]
     public let displayTitle: String
     public let host: PresentationHost
+
+    public var accountId: String { groups.first?.accountId ?? "" }
+    public var notificationIds: [String] { groups.flatMap(\.notificationIds) }
+    public var totalCount: Int { groups.reduce(0) { $0 + $1.notificationIds.count } }
+
+    public init(
+        groups: [PendingRemoteDeleteGroup],
+        displayTitle: String,
+        host: PresentationHost = .mainWindow
+    ) {
+        self.groups = groups
+        self.id = groups.map { "\($0.accountId):\($0.notificationIds.joined(separator: ","))" }.joined(separator: ";")
+        self.displayTitle = displayTitle
+        self.host = host
+    }
 
     public init(
         accountId: String,
@@ -167,11 +193,11 @@ public struct PendingRemoteDelete: Identifiable, Equatable, Sendable {
         displayTitle: String,
         host: PresentationHost = .mainWindow
     ) {
-        self.id = "\(accountId):\(notificationIds.joined(separator: ","))"
-        self.accountId = accountId
-        self.notificationIds = notificationIds
-        self.displayTitle = displayTitle
-        self.host = host
+        self.init(
+            groups: [PendingRemoteDeleteGroup(accountId: accountId, notificationIds: notificationIds)],
+            displayTitle: displayTitle,
+            host: host
+        )
     }
 }
 

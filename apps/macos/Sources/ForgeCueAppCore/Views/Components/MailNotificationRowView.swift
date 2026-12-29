@@ -41,7 +41,7 @@ public struct MailNotificationRowView: View {
         let isInFlight = store.inFlightNotificationKeys.contains(notification.compositeKey)
         let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
         let isDestructive = PresentationMapping.isDestructiveDone(account)
-        let doneLabel = L10n.doneActionLabel(doneSemantics: account?.capabilities.doneSemantics, language: lang)
+        let doneLabel = L10n.doneActionLabel(capabilities: account?.capabilities, language: lang)
         let transferItem = NotificationTransferItem(notification: notification)
 
         HStack(spacing: 0) {
@@ -90,7 +90,7 @@ public struct MailNotificationRowView: View {
                 } label: {
                     Label(
                         doneLabel,
-                        systemImage: isDestructive ? "trash" : L10n.doneActionSymbol(doneSemantics: account?.capabilities.doneSemantics)
+                        systemImage: L10n.doneActionSymbol(capabilities: account?.capabilities)
                     )
                 }
                 .tint(isDestructive ? .red : .green)
@@ -129,13 +129,10 @@ public struct MailNotificationRowView: View {
         var parts: [String] = [
             notification.title,
             L10n.subjectTypeLabel(notification.subjectType, language: lang),
-            PresentationMapping.displayContainerName(notification.repoFullName),
+            PresentationMapping.displayContainerName(for: notification),
         ]
-        if let rawActor = notification.actorLogin {
-            let actor = PresentationMapping.displayActorHandle(rawActor, forge: notification.forge)
-            if !actor.isEmpty {
-                parts.append(actor)
-            }
+        if let actor = notification.displayActorLabel, !actor.isEmpty {
+            parts.append(actor)
         }
         parts.append(L10n.reasonTitle(notification.reason, language: lang))
         if notification.urgency == "urgent" || notification.urgency == "high" {
@@ -160,7 +157,7 @@ struct RowOptionalAccessibilityActions: ViewModifier {
 
     func body(content: Content) -> some View {
         let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
-        let doneLabel = L10n.doneActionLabel(doneSemantics: account?.capabilities.doneSemantics, language: language)
+        let doneLabel = L10n.doneActionLabel(capabilities: account?.capabilities, language: language)
         content
             .modifier(ConditionalA11yAction(enabled: notification.unread, title: L10n.t("action.mark_read", language: language)) {
                 Task { await store.markAsRead(accountId: notification.accountId, ids: [notification.id]) }
@@ -308,9 +305,10 @@ private struct MailNotificationRowContent: View {
     }
 
     private var formattedActor: String? {
-        guard let raw = notification.actorLogin else { return nil }
-        let formatted = PresentationMapping.displayActorHandle(raw, forge: notification.forge)
-        return formatted.isEmpty ? nil : formatted
+        guard let label = notification.displayActorLabel?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !label.isEmpty
+        else { return nil }
+        return label
     }
 
     @ViewBuilder
@@ -360,7 +358,7 @@ private struct MailNotificationRowContent: View {
         }
 
         if showInlineRepo {
-            Text(PresentationMapping.displayContainerName(notification.repoName))
+            Text(PresentationMapping.displayContainerName(for: notification))
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .layoutPriority(1)

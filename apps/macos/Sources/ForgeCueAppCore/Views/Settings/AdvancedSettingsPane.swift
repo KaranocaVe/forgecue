@@ -90,7 +90,7 @@ public struct AdvancedSettingsPane: View {
                         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: store.configFilePath())])
                     }
                     Button(L10n.t("settings.reload_config", language: lang)) {
-                        store.reloadConfig()
+                        Task { await store.reloadConfig() }
                     }
                     Button(L10n.t("settings.import_gitify", language: lang)) {
                         presentingGitifyImporter = true
@@ -138,9 +138,11 @@ public struct AdvancedSettingsPane: View {
             switch result {
             case .success(let urls):
                 guard let url = urls.first else { return }
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                store.importGitifyConfig(path: url.path)
+                Task { @MainActor in
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    await store.importGitifyConfig(path: url.path)
+                }
             case .failure(let error):
                 store.lastErrorMessage = L10n.presentError(error, language: lang)
             }

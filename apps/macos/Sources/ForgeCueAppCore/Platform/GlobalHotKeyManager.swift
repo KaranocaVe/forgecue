@@ -1,21 +1,56 @@
 import AppKit
 import Carbon
+import ForgeCueFFI
 import Foundation
 
-/// Safe RAII box holding raw Carbon handles so `deinit` always unregisters hotkeys cleanly
-/// even if the owning `GlobalHotKeyManager` is deallocated off the MainActor.
+private struct CarbonHandleSnapshot: @unchecked Sendable {
+    let hotKey: EventHotKeyRef?
+    let eventHandler: EventHandlerRef?
+}
+
+/// Safe RAII box holding raw Carbon handles so `deinit` and `unregister()` strictly invoke
+/// non-thread-safe Carbon HIToolbox APIs (`UnregisterEventHotKey` / `RemoveEventHandler`)
+/// on the main thread, dispatching via `DispatchQueue.main.async` if deallocated off-main.
 private final class CarbonHotKeyHandles: @unchecked Sendable {
-    var hotKeyRef: EventHotKeyRef?
-    var eventHandlerRef: EventHandlerRef?
+    private let lock = NSLock()
+    private var hotKeyRef: EventHotKeyRef?
+    private var eventHandlerRef: EventHandlerRef?
+
+    var hasHotKey: Bool {
+        lock.withLock { hotKeyRef != nil }
+    }
+
+    func setEventHandler(_ ref: EventHandlerRef?) {
+        lock.withLock { eventHandlerRef = ref }
+    }
+
+    func setHotKey(_ ref: EventHotKeyRef?) {
+        lock.withLock { hotKeyRef = ref }
+    }
 
     func unregister() {
-        if let hk = hotKeyRef {
-            UnregisterEventHotKey(hk)
+        let snapshot = lock.withLock { () -> CarbonHandleSnapshot in
+            let snap = CarbonHandleSnapshot(hotKey: hotKeyRef, eventHandler: eventHandlerRef)
             hotKeyRef = nil
-        }
-        if let eh = eventHandlerRef {
-            RemoveEventHandler(eh)
             eventHandlerRef = nil
+            return snap
+        }
+        guard snapshot.hotKey != nil || snapshot.eventHandler != nil else { return }
+        if Thread.isMainThread {
+            Self.releaseOnMainThread(snapshot)
+        } else {
+            DispatchQueue.main.async {
+                Self.releaseOnMainThread(snapshot)
+            }
+        }
+    }
+
+    private static func releaseOnMainThread(_ snapshot: CarbonHandleSnapshot) {
+        if let hk = snapshot.hotKey {
+            UnregisterEventHotKey(hk)
+        }
+        if let eh = snapshot.eventHandler {
+            RemoveEventHandler(eh)
         }
     }
 
@@ -26,9 +61,10 @@ private final class CarbonHotKeyHandles: @unchecked Sendable {
 
 /// Carbon global hotkey registration (e.g., `CommandOrControl+Shift+Alt+G`) for toggling ForgeCue.
 ///
-/// Resolves keycodes dynamically against the user's active ASCII-capable macOS keyboard layout
-/// (`TISCopyCurrentASCIICapableKeyboardLayoutInputSource` + `UCKeyTranslate`) so non-QWERTY
-/// layouts (AZERTY, QWERTZ, Dvorak, Colemak) bind the expected character rather than raw ANSI positions.
+/// Validates and normalizes shortcut strings through Rust Core's canonical `ffiValidateShortcut`
+/// grammar so macOS and Windows enforce identical rules, and resolves keycodes dynamically against
+/// the user's active ASCII-capable macOS keyboard layout (`TISCopyCurrentASCIICapableKeyboardLayoutInputSource`
+/// + `UCKeyTranslate`) so non-QWERTY layouts bind the expected character rather than raw ANSI positions.
 @MainActor
 public final class GlobalHotKeyManager {
     private static let hotKeySignature: OSType = 0x4643_5545 // 'FCUE'
@@ -47,8 +83,12 @@ public final class GlobalHotKeyManager {
     }
 
     public func register(accelerator: String, onTrigger: @escaping () -> Void) -> Bool {
-        let normalized = accelerator.trimmingCharacters(in: .whitespacesAndNewlines)
-        if registeredAccelerator == normalized, handles.hotKeyRef != nil {
+        guard let validated = try? ffiValidateShortcut(raw: accelerator) else {
+            unregister()
+            return false
+        }
+        let normalized = validated.canonical
+        if registeredAccelerator == normalized, handles.hasHotKey {
             self.callback = onTrigger
             return true
         }
@@ -65,6 +105,7 @@ public final class GlobalHotKeyManager {
             eventKind: UInt32(kEventHotKeyPressed)
         )
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
+        var handlerRef: EventHandlerRef?
         let installStatus = InstallEventHandler(
             GetApplicationEventTarget(),
             { _, eventRef, userData in
@@ -94,23 +135,26 @@ public final class GlobalHotKeyManager {
             1,
             &eventType,
             selfPtr,
-            &handles.eventHandlerRef
+            &handlerRef
         )
         guard installStatus == noErr else { return false }
+        handles.setEventHandler(handlerRef)
 
         let hotKeyId = EventHotKeyID(signature: Self.hotKeySignature, id: Self.hotKeyIdValue)
+        var hotKeyRef: EventHotKeyRef?
         let regStatus = RegisterEventHotKey(
             keyCode,
             modifiers,
             hotKeyId,
             GetApplicationEventTarget(),
             0,
-            &handles.hotKeyRef
+            &hotKeyRef
         )
         if regStatus != noErr {
             unregister()
             return false
         }
+        handles.setHotKey(hotKeyRef)
         registeredAccelerator = normalized
         return true
     }
@@ -121,62 +165,33 @@ public final class GlobalHotKeyManager {
         callback = nil
     }
 
-    /// Parses a portable accelerator string (e.g., `CommandOrControl+Shift+Alt+G`) into
-    /// `(macVirtualKeyCode, carbonModifiers)`. Requires at least one modifier key.
+    /// Validates and parses a portable accelerator string via Rust Core (`ffiValidateShortcut`)
+    /// into `(macVirtualKeyCode, carbonModifiers)`.
     public static func parseAccelerator(_ accel: String) -> (UInt32, UInt32)? {
-        let parts = accel
-            .split(separator: "+")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        guard parts.count >= 2, let key = parts.last else { return nil }
-
-        var mods: UInt32 = 0
-        for part in parts.dropLast() {
-            switch part.lowercased() {
-            case "commandorcontrol", "cmdorctrl", "cmd", "command", "super", "meta":
-                mods |= UInt32(cmdKey)
-            case "shift":
-                mods |= UInt32(shiftKey)
-            case "alt", "option", "opt":
-                mods |= UInt32(optionKey)
-            case "control", "ctrl":
-                mods |= UInt32(controlKey)
-            default:
-                return nil
-            }
+        guard let parsed = try? ffiValidateShortcut(raw: accel) else {
+            return nil
         }
-        guard mods != 0, let code = macKeyCode(for: key) else { return nil }
+        var mods: UInt32 = 0
+        if parsed.hasCommandOrControl { mods |= UInt32(cmdKey) }
+        if parsed.hasControl { mods |= UInt32(controlKey) }
+        if parsed.hasShift { mods |= UInt32(shiftKey) }
+        if parsed.hasAlt { mods |= UInt32(optionKey) }
+        guard mods != 0, let code = macKeyCode(for: parsed.key) else { return nil }
         return (code, mods)
     }
 
-    /// Detects standard macOS system-wide and universal application shortcuts that a global
-    /// hotkey must not hijack (`keyboards.md › Standard keyboard shortcuts`).
+    /// Detects invalid accelerators (per Rust Core `ffiValidateShortcut`) and standard macOS
+    /// system-wide / universal application shortcuts that a global hotkey must not hijack
+    /// (`keyboards.md › Standard keyboard shortcuts`).
     public static func isReservedSystemShortcut(_ accel: String) -> Bool {
-        let parts = accel
-            .split(separator: "+")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        guard parts.count >= 2, let rawKey = parts.last else { return true }
-        let key = rawKey.uppercased()
-
-        var hasCmd = false
-        var hasShift = false
-        var hasAlt = false
-        var hasCtrl = false
-        for part in parts.dropLast() {
-            switch part.lowercased() {
-            case "commandorcontrol", "cmdorctrl", "cmd", "command", "super", "meta":
-                hasCmd = true
-            case "shift":
-                hasShift = true
-            case "alt", "option", "opt":
-                hasAlt = true
-            case "control", "ctrl":
-                hasCtrl = true
-            default:
-                return true
-            }
+        guard let parsed = try? ffiValidateShortcut(raw: accel) else {
+            return true
         }
+        let key = parsed.key.uppercased()
+        let hasCmd = parsed.hasCommandOrControl
+        let hasShift = parsed.hasShift
+        let hasAlt = parsed.hasAlt
+        let hasCtrl = parsed.hasControl
 
         let isFunctionKey = key.hasPrefix("F")
             && key.count >= 2
@@ -226,7 +241,8 @@ public final class GlobalHotKeyManager {
     }
 
     /// Converts an `NSEvent` keyDown into Rust Core's canonical portable accelerator format
-    /// (`CommandOrControl+[Control+][Shift+][Alt+]<KEY>`), returning `nil` if unsupported or reserved.
+    /// (`CommandOrControl+[Control+][Shift+][Alt+]<KEY>`), validated by `ffiValidateShortcut`
+    /// and checked against macOS reserved shortcuts.
     public static func canonicalAccelerator(from event: NSEvent) -> String? {
         let flags = event.modifierFlags.intersection([.command, .control, .shift, .option])
         guard flags.contains(.command) else { return nil }
@@ -239,7 +255,9 @@ public final class GlobalHotKeyManager {
         if flags.contains(.option) { tokens.append("Alt") }
         tokens.append(keyToken)
 
-        let accel = tokens.joined(separator: "+")
+        let raw = tokens.joined(separator: "+")
+        guard let validated = try? ffiValidateShortcut(raw: raw) else { return nil }
+        let accel = validated.canonical
         guard !isReservedSystemShortcut(accel) else { return nil }
         return accel
     }

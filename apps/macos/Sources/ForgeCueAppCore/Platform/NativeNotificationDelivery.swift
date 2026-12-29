@@ -49,15 +49,23 @@ public struct PlannedNotificationRequest: Equatable, Sendable {
     }
 }
 
-/// Pure delivery decision for a batch of newly arrived notifications.
+/// Pure delivery and withdrawal decision produced via Rust Core's `ffiPlanNotificationDelivery`.
 ///
 /// All alert audio routes strictly through `UNUserNotificationCenter` (`content.sound = .default`)
 /// so macOS Focus / Do Not Disturb, Sound settings, and notification authorization are always respected.
 public struct NotificationDeliveryPlan: Equatable, Sendable {
     public let requests: [PlannedNotificationRequest]
+    public let withdrawIds: [String]
+    public let nextActiveBatchKeys: [String]
 
-    public init(requests: [PlannedNotificationRequest]) {
+    public init(
+        requests: [PlannedNotificationRequest],
+        withdrawIds: [String] = [],
+        nextActiveBatchKeys: [String] = []
+    ) {
         self.requests = requests
+        self.withdrawIds = withdrawIds
+        self.nextActiveBatchKeys = nextActiveBatchKeys
     }
 }
 
@@ -77,7 +85,8 @@ public enum TestNotificationOutcome: Equatable, Sendable {
     case failed(String)
 }
 
-/// Native macOS `UserNotifications` delivery, Dock badging, and quick-action handler.
+/// Native macOS `UserNotifications` delivery, Dock badging, per-key batch withdrawal tracking,
+/// and quick-action handler backed by Rust Core's `ffiPlanNotificationDelivery`.
 /// Safely no-ops in headless `swift test` runs without a bundled `.app` identifier.
 @MainActor
 public final class NativeNotificationDelivery: NSObject, UNUserNotificationCenterDelegate {
@@ -86,7 +95,7 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
     public nonisolated static let readOnlyCategoryId = "FORGECUE_NOTIF_READ_ONLY"
     public nonisolated static let markReadActionId = "FORGECUE_MARK_AS_READ"
     public nonisolated static let markDoneActionId = "FORGECUE_MARK_AS_DONE"
-    public nonisolated static let summaryIdentifier = "forgecue.summary"
+    public nonisolated static let summaryIdentifier = "forgecue-batch"
     public nonisolated static let testIdentifierPrefix = "forgecue.test."
     public nonisolated static let individualDeliveryLimit = 3
 
@@ -96,6 +105,10 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
     private var onShowInbox: (@MainActor @Sendable () -> Void)?
     private var shouldSuppressForegroundBanners: (@MainActor @Sendable () -> Bool)?
     private var configuredLanguage: AppLanguage?
+
+    /// Tracked composite keys currently represented by an active coalesced summary banner
+    /// so partial clears withdraw only individual keys and full clears withdraw the summary banner.
+    public private(set) var activeBatchKeys: [String] = []
 
     public var isBundledApp: Bool {
         Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil
@@ -214,23 +227,51 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         }
     }
 
-    /// Pure delivery planner for incoming notification batches (unit-tested without `UNUserNotificationCenter`).
+    /// Pure delivery planner delegating burst coalescing (`<= 3` individual vs summary batch) and
+    /// active-batch withdrawal tracking directly to Rust Core (`ffiPlanNotificationDelivery`).
     public nonisolated static func buildDeliveryPlan(
         notifications: [FfiNotification],
+        activeBatchKeys: [String] = [],
+        removedKeys: [String] = [],
         language: AppLanguage,
         showSystemAlert: Bool,
         playSound: Bool,
-        doneSemanticsForAccount: (String) -> String? = { _ in nil }
+        capabilitiesForAccount: (String) -> FfiCapabilities? = { _ in nil }
     ) -> NotificationDeliveryPlan {
-        guard !notifications.isEmpty, showSystemAlert else {
-            return NotificationDeliveryPlan(requests: [])
+        guard showSystemAlert else {
+            let withdrawOnly = ffiPlanNotificationDelivery(
+                newItems: [],
+                activeBatchKeys: activeBatchKeys,
+                removedKeys: removedKeys
+            )
+            return NotificationDeliveryPlan(
+                requests: [],
+                withdrawIds: withdrawOnly.withdrawIds,
+                nextActiveBatchKeys: withdrawOnly.nextActiveBatchKeys
+            )
         }
 
-        if notifications.count <= Self.individualDeliveryLimit {
-            let requests = notifications.enumerated().map { index, n -> PlannedNotificationRequest in
+        let newKeys = notifications.map {
+            FfiNotificationKey(accountId: $0.accountId, notificationId: $0.id)
+        }
+        let corePlan = ffiPlanNotificationDelivery(
+            newItems: newKeys,
+            activeBatchKeys: activeBatchKeys,
+            removedKeys: removedKeys
+        )
+
+        var byKey: [String: FfiNotification] = [:]
+        byKey.reserveCapacity(notifications.count)
+        for n in notifications where byKey[n.compositeKey] == nil {
+            byKey[n.compositeKey] = n
+        }
+
+        if !corePlan.individualKeys.isEmpty {
+            let selected = corePlan.individualKeys.compactMap { byKey[$0] }
+            let requests = selected.enumerated().map { index, n -> PlannedNotificationRequest in
                 let reasonText = L10n.reasonTitle(n.reason, language: language)
-                let actorDisplay = n.actorLogin
-                    .map { PresentationMapping.displayActorHandle($0, forge: n.forge) }
+                let actorDisplay = n.displayActorLabel
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                     .flatMap { $0.isEmpty ? nil : $0 }
                 let subtitle = actorDisplay.map { "\(reasonText) · \($0)" } ?? reasonText
                 let body: String
@@ -240,16 +281,16 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
                     body = n.title
                 }
                 let categoryId: String
-                switch doneSemanticsForAccount(n.accountId) {
-                case "archive_inbox":
-                    categoryId = Self.archiveCategoryId
-                case "local_dismiss":
-                    categoryId = Self.dismissCategoryId
-                default:
-                    // Both `none` and destructive `delete_remote` intentionally restrict banner actions to safe Mark as Read.
+                if let caps = capabilitiesForAccount(n.accountId), caps.isSafeForAutoDone {
+                    categoryId = caps.doneSemantics == "local_dismiss"
+                        ? Self.dismissCategoryId
+                        : Self.archiveCategoryId
+                } else {
+                    // Providers with `isSafeForAutoDone == false` (including destructive `delete_remote`
+                    // and `none`) intentionally restrict banner actions to safe Mark as Read.
                     categoryId = Self.readOnlyCategoryId
                 }
-                let displayContainer = PresentationMapping.displayContainerName(n.repoFullName)
+                let displayContainer = PresentationMapping.displayContainerName(for: n)
                 return PlannedNotificationRequest(
                     identifier: n.compositeKey,
                     title: displayContainer,
@@ -264,34 +305,78 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
                     ]
                 )
             }
-            return NotificationDeliveryPlan(requests: requests)
+            return NotificationDeliveryPlan(
+                requests: requests,
+                withdrawIds: corePlan.withdrawIds,
+                nextActiveBatchKeys: corePlan.nextActiveBatchKeys
+            )
         }
 
-        let previewTitles = notifications.prefix(3).compactMap { n -> String? in
-            let trimmed = n.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? nil : trimmed
+        if let batch = corePlan.summary {
+            let batchItems = batch.compositeKeys.compactMap { byKey[$0] }
+            let previewTitles = batchItems.prefix(3).compactMap { n -> String? in
+                let trimmed = n.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.isEmpty ? nil : trimmed
+            }
+
+            let count = Int(batch.count)
+            let body: String
+            if previewTitles.isEmpty {
+                body = L10n.plural("notification.summary_body", count: count, language: language)
+            } else {
+                // Let macOS truncate naturally rather than manually hard-chopping at a fixed character count (`notifications.md › Content`).
+                let preview = previewTitles.joined(separator: " · ")
+                body = L10n.f("notification.summary_body_preview", language: language, count, preview)
+            }
+
+            let summary = PlannedNotificationRequest(
+                identifier: batch.notificationId,
+                title: L10n.t("notification.summary_title", language: language),
+                subtitle: nil,
+                body: body,
+                threadIdentifier: nil,
+                categoryIdentifier: nil,
+                playSystemSound: playSound,
+                userInfo: [:]
+            )
+            return NotificationDeliveryPlan(
+                requests: [summary],
+                withdrawIds: corePlan.withdrawIds,
+                nextActiveBatchKeys: corePlan.nextActiveBatchKeys
+            )
         }
 
-        let body: String
-        if previewTitles.isEmpty {
-            body = L10n.plural("notification.summary_body", count: notifications.count, language: language)
-        } else {
-            // Let macOS truncate naturally rather than manually hard-chopping at a fixed character count (`notifications.md › Content`).
-            let preview = previewTitles.joined(separator: " · ")
-            body = L10n.f("notification.summary_body_preview", language: language, notifications.count, preview)
-        }
-
-        let summary = PlannedNotificationRequest(
-            identifier: Self.summaryIdentifier,
-            title: L10n.t("notification.summary_title", language: language),
-            subtitle: nil,
-            body: body,
-            threadIdentifier: nil,
-            categoryIdentifier: nil,
-            playSystemSound: playSound,
-            userInfo: [:]
+        return NotificationDeliveryPlan(
+            requests: [],
+            withdrawIds: corePlan.withdrawIds,
+            nextActiveBatchKeys: corePlan.nextActiveBatchKeys
         )
-        return NotificationDeliveryPlan(requests: [summary])
+    }
+
+    /// Pure withdrawal planner delegating per-key active-batch tracking to Rust Core
+    /// (`ffiPlanNotificationDelivery`). Only withdraws the coalesced summary banner when every
+    /// batch member has been cleared or no unread notifications remain.
+    public nonisolated static func planRemoval(
+        compositeKeys: [String],
+        activeBatchKeys: [String],
+        hasRemainingUnread: Bool
+    ) -> (withdrawIds: [String], nextActiveBatchKeys: [String]) {
+        let corePlan = ffiPlanNotificationDelivery(
+            newItems: [],
+            activeBatchKeys: activeBatchKeys,
+            removedKeys: compositeKeys
+        )
+        var withdrawIds = corePlan.withdrawIds
+        var nextBatch = corePlan.nextActiveBatchKeys
+
+        if !hasRemainingUnread {
+            if (!activeBatchKeys.isEmpty || !withdrawIds.isEmpty) && !withdrawIds.contains(Self.summaryIdentifier) {
+                withdrawIds.append(Self.summaryIdentifier)
+            }
+            nextBatch = []
+        }
+
+        return (withdrawIds, nextBatch)
     }
 
     /// Pure foreground presentation policy (`notifications.md › Best practices`).
@@ -397,17 +482,24 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         language: AppLanguage,
         showSystemAlert: Bool,
         playSound: Bool,
-        doneSemanticsForAccount: (String) -> String? = { _ in nil }
+        capabilitiesForAccount: (String) -> FfiCapabilities? = { _ in nil }
     ) {
         let plan = Self.buildDeliveryPlan(
             notifications: notifications,
+            activeBatchKeys: activeBatchKeys,
+            removedKeys: [],
             language: language,
             showSystemAlert: showSystemAlert,
             playSound: playSound,
-            doneSemanticsForAccount: doneSemanticsForAccount
+            capabilitiesForAccount: capabilitiesForAccount
         )
+        activeBatchKeys = plan.nextActiveBatchKeys
 
-        guard isBundledApp, !plan.requests.isEmpty else { return }
+        guard isBundledApp else { return }
+        if !plan.withdrawIds.isEmpty {
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: plan.withdrawIds)
+        }
+        guard !plan.requests.isEmpty else { return }
         let requests = plan.requests
         Task.detached(priority: .utility) {
             for planned in requests {
@@ -452,18 +544,22 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         }
     }
 
-    /// Directly remove cleared notification identifiers (and any stale summary banner) from Notification Center.
+    /// Withdraw cleared notification identifiers and (when every batch key is cleared or no unread
+    /// items remain) any coalesced summary banner using Rust Core's active-batch withdrawal tracker.
     public func removeCleared(compositeKeys: [String], hasRemainingUnread: Bool) {
-        guard isBundledApp else { return }
-        var toRemove = compositeKeys
-        if !compositeKeys.isEmpty || !hasRemainingUnread {
-            toRemove.append(Self.summaryIdentifier)
-        }
-        guard !toRemove.isEmpty else { return }
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: toRemove)
+        let planned = Self.planRemoval(
+            compositeKeys: compositeKeys,
+            activeBatchKeys: activeBatchKeys,
+            hasRemainingUnread: hasRemainingUnread
+        )
+        activeBatchKeys = planned.nextActiveBatchKeys
+
+        guard isBundledApp, !planned.withdrawIds.isEmpty else { return }
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: planned.withdrawIds)
     }
 
     public func removeAll() {
+        activeBatchKeys = []
         guard isBundledApp else { return }
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
         syncBadgeCount(0)

@@ -253,6 +253,7 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
             }
         }
         sharedStore?.isMenuBarPopoverActive = false
+        sharedStore?.isPopoverOpen = false
     }
 
     private static func isMenuBarPopoverWindow(_ window: NSWindow) -> Bool {
@@ -438,6 +439,7 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
             }
             if wasPopover {
                 Self.sharedStore?.isMenuBarPopoverActive = false
+                Self.sharedStore?.isPopoverOpen = false
             }
             try? await Task.sleep(for: .milliseconds(80))
             Self.syncActivationPolicyFromWindows()

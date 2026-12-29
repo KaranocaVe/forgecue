@@ -4,8 +4,9 @@ import Foundation
 /// Resilient, lossless Swift `Codable` mirror of Rust Core's `ForgeCueConfig` JSON document.
 ///
 /// Rust Core remains the sole validator, migrator, and owner of `config.json`.
-/// Every struct uses `decodeIfPresent` with exact Rust defaults and preserves `$schema`
-/// so partial/hand-edited configs never reset unrelated user preferences.
+/// Every struct uses `decodeIfPresent` with exact Rust defaults, and mutations generate minimal
+/// RFC 7396 JSON Merge Patches via `mergePatchJson(from:to:)` so unknown forward-compatible keys
+/// in `config.json` are NEVER overwritten or dropped.
 public struct AppConfigModel: Codable, Equatable, Sendable {
     public var schema: String?
     public var schemaVersion: UInt32
@@ -68,6 +69,49 @@ public struct AppConfigModel: Codable, Equatable, Sendable {
         }
         return str
     }
+
+    /// Computes a minimal RFC 7396 JSON Merge Patch containing ONLY fields changed between
+    /// `previous` and `next`. Unchanged fields and unknown forward-compatible keys in `config.json`
+    /// are omitted so Rust Core's `patchConfigJson` preserves them untouched.
+    /// Returns `nil` when `previous == next`.
+    public static func mergePatchJson(from previous: AppConfigModel, to next: AppConfigModel) -> String? {
+        var root: [String: Any] = [:]
+
+        if previous.schema != next.schema {
+            root["$schema"] = next.schema ?? NSNull()
+        }
+        if previous.schemaVersion != next.schemaVersion {
+            root["schemaVersion"] = next.schemaVersion
+        }
+
+        let settingsPatch = previous.settings.diffObject(to: next.settings)
+        if !settingsPatch.isEmpty {
+            root["settings"] = settingsPatch
+        }
+
+        let uiPatch = previous.ui.diffObject(to: next.ui)
+        if !uiPatch.isEmpty {
+            root["ui"] = uiPatch
+        }
+
+        let platformPatch = previous.platform.diffObject(to: next.platform)
+        if !platformPatch.isEmpty {
+            root["platform"] = platformPatch
+        }
+
+        let filtersPatch = previous.filters.diffObject(to: next.filters)
+        if !filtersPatch.isEmpty {
+            root["filters"] = filtersPatch
+        }
+
+        guard !root.isEmpty,
+              let data = try? JSONSerialization.data(withJSONObject: root, options: [.sortedKeys]),
+              let json = String(data: data, encoding: .utf8)
+        else {
+            return nil
+        }
+        return json
+    }
 }
 
 public struct CrossPlatformSettingsModel: Codable, Equatable, Sendable {
@@ -96,6 +140,21 @@ public struct CrossPlatformSettingsModel: Codable, Equatable, Sendable {
         delayNotificationState = try c.decodeIfPresent(Bool.self, forKey: .delayNotificationState) ?? false
         maxConcurrentRequests = try c.decodeIfPresent(Int.self, forKey: .maxConcurrentRequests) ?? 6
         maxPagesPerSync = try c.decodeIfPresent(UInt32.self, forKey: .maxPagesPerSync) ?? 20
+    }
+
+    func diffObject(to next: CrossPlatformSettingsModel) -> [String: Any] {
+        var patch: [String: Any] = [:]
+        if fetchIntervalMs != next.fetchIntervalMs { patch["fetchIntervalMs"] = next.fetchIntervalMs }
+        if fetchAllNotifications != next.fetchAllNotifications { patch["fetchAllNotifications"] = next.fetchAllNotifications }
+        if detailedNotifications != next.detailedNotifications { patch["detailedNotifications"] = next.detailedNotifications }
+        if participating != next.participating { patch["participating"] = next.participating }
+        if fetchReadNotifications != next.fetchReadNotifications { patch["fetchReadNotifications"] = next.fetchReadNotifications }
+        if markAsDoneOnOpen != next.markAsDoneOnOpen { patch["markAsDoneOnOpen"] = next.markAsDoneOnOpen }
+        if markAsDoneOnUnsubscribe != next.markAsDoneOnUnsubscribe { patch["markAsDoneOnUnsubscribe"] = next.markAsDoneOnUnsubscribe }
+        if delayNotificationState != next.delayNotificationState { patch["delayNotificationState"] = next.delayNotificationState }
+        if maxConcurrentRequests != next.maxConcurrentRequests { patch["maxConcurrentRequests"] = next.maxConcurrentRequests }
+        if maxPagesPerSync != next.maxPagesPerSync { patch["maxPagesPerSync"] = next.maxPagesPerSync }
+        return patch
     }
 }
 
@@ -130,6 +189,23 @@ public struct UiPreferencesModel: Codable, Equatable, Sendable {
         showPills = try c.decodeIfPresent(Bool.self, forKey: .showPills) ?? true
         showNumber = try c.decodeIfPresent(Bool.self, forKey: .showNumber) ?? true
     }
+
+    func diffObject(to next: UiPreferencesModel) -> [String: Any] {
+        var patch: [String: Any] = [:]
+        if language != next.language { patch["language"] = next.language ?? NSNull() }
+        if designLanguage != next.designLanguage { patch["designLanguage"] = next.designLanguage }
+        if theme != next.theme { patch["theme"] = next.theme }
+        if increaseContrast != next.increaseContrast { patch["increaseContrast"] = next.increaseContrast }
+        if showStatusIconColors != next.showStatusIconColors { patch["showStatusIconColors"] = next.showStatusIconColors }
+        if zoomPercentage != next.zoomPercentage { patch["zoomPercentage"] = next.zoomPercentage }
+        if showAccountHeader != next.showAccountHeader { patch["showAccountHeader"] = next.showAccountHeader }
+        if wrapNotificationTitle != next.wrapNotificationTitle { patch["wrapNotificationTitle"] = next.wrapNotificationTitle }
+        if groupBy != next.groupBy { patch["groupBy"] = next.groupBy }
+        if stickyRepositoryHeaders != next.stickyRepositoryHeaders { patch["stickyRepositoryHeaders"] = next.stickyRepositoryHeaders }
+        if showPills != next.showPills { patch["showPills"] = next.showPills }
+        if showNumber != next.showNumber { patch["showNumber"] = next.showNumber }
+        return patch
+    }
 }
 
 public struct PlatformSettingsModel: Codable, Equatable, Sendable {
@@ -163,6 +239,23 @@ public struct PlatformSettingsModel: Codable, Equatable, Sendable {
         automaticUpdates = try c.decodeIfPresent(String.self, forKey: .automaticUpdates) ?? "default"
         showUpdateNotifications = try c.decodeIfPresent(Bool.self, forKey: .showUpdateNotifications) ?? true
     }
+
+    func diffObject(to next: PlatformSettingsModel) -> [String: Any] {
+        var patch: [String: Any] = [:]
+        if showNotifications != next.showNotifications { patch["showNotifications"] = next.showNotifications }
+        if playSound != next.playSound { patch["playSound"] = next.playSound }
+        if notificationVolume != next.notificationVolume { patch["notificationVolume"] = next.notificationVolume }
+        if showNotificationsCountInTray != next.showNotificationsCountInTray { patch["showNotificationsCountInTray"] = next.showNotificationsCountInTray }
+        if useUnreadActiveIcon != next.useUnreadActiveIcon { patch["useUnreadActiveIcon"] = next.useUnreadActiveIcon }
+        if trayIconAppearance != next.trayIconAppearance { patch["trayIconAppearance"] = next.trayIconAppearance }
+        if openLinks != next.openLinks { patch["openLinks"] = next.openLinks }
+        if keyboardShortcut != next.keyboardShortcut { patch["keyboardShortcut"] = next.keyboardShortcut }
+        if openShortcut != next.openShortcut { patch["openShortcut"] = next.openShortcut }
+        if keepWindowOnBlur != next.keepWindowOnBlur { patch["keepWindowOnBlur"] = next.keepWindowOnBlur }
+        if automaticUpdates != next.automaticUpdates { patch["automaticUpdates"] = next.automaticUpdates }
+        if showUpdateNotifications != next.showUpdateNotifications { patch["showUpdateNotifications"] = next.showUpdateNotifications }
+        return patch
+    }
 }
 
 public struct PortableFiltersModel: Codable, Equatable, Hashable, Sendable {
@@ -195,6 +288,23 @@ public struct PortableFiltersModel: Codable, Equatable, Hashable, Sendable {
         sourceCategories = try c.decodeIfPresent([String].self, forKey: .sourceCategories) ?? []
         urgencies = try c.decodeIfPresent([String].self, forKey: .urgencies) ?? []
         hideBots = try c.decodeIfPresent(Bool.self, forKey: .hideBots) ?? false
+    }
+
+    func diffObject(to next: PortableFiltersModel) -> [String: Any] {
+        var patch: [String: Any] = [:]
+        if includeSearchTokens != next.includeSearchTokens { patch["includeSearchTokens"] = next.includeSearchTokens }
+        if excludeSearchTokens != next.excludeSearchTokens { patch["excludeSearchTokens"] = next.excludeSearchTokens }
+        if userTypes != next.userTypes { patch["userTypes"] = next.userTypes }
+        if subjectTypes != next.subjectTypes { patch["subjectTypes"] = next.subjectTypes }
+        if states != next.states { patch["states"] = next.states }
+        if issueStatuses != next.issueStatuses { patch["issueStatuses"] = next.issueStatuses }
+        if reasons != next.reasons { patch["reasons"] = next.reasons }
+        if reviewRequestTypes != next.reviewRequestTypes { patch["reviewRequestTypes"] = next.reviewRequestTypes }
+        if forges != next.forges { patch["forges"] = next.forges }
+        if sourceCategories != next.sourceCategories { patch["sourceCategories"] = next.sourceCategories }
+        if urgencies != next.urgencies { patch["urgencies"] = next.urgencies }
+        if hideBots != next.hideBots { patch["hideBots"] = next.hideBots }
+        return patch
     }
 
     public var activeCount: Int {

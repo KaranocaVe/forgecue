@@ -26,10 +26,10 @@ struct PendingUndoableCommit {
 @Observable
 @MainActor
 public final class AppStore {
-    private static let sidebarDefaultsKey = "forgecue.nav.sidebarSelection"
-    private static let popoverScopeDefaultsKey = "forgecue.nav.popoverScope"
-    private static let collapsedAccountsDefaultsKey = "forgecue.nav.collapsedAccountIds"
-    private static let collapsedReposDefaultsKey = "forgecue.nav.collapsedRepoKeys"
+    static let sidebarDefaultsKey = "forgecue.nav.sidebarSelection"
+    static let popoverScopeDefaultsKey = "forgecue.nav.popoverScope"
+    static let collapsedAccountsDefaultsKey = "forgecue.nav.collapsedAccountIds"
+    static let collapsedReposDefaultsKey = "forgecue.nav.collapsedRepoKeys"
 
     public internal(set) var snapshot: FfiStateSnapshot
     public internal(set) var providers: [FfiProviderDescriptor]
@@ -51,6 +51,10 @@ public final class AppStore {
     /// Periodic 60-second clock updated once per minute while running so relative timestamps stay live
     /// without creating per-row `TimelineView` wakeups.
     public internal(set) var relativeClockDate: Date = Date()
+
+    /// Most recent Core-level global error delivered via `FfiStateEvent.statusChanged(..., globalError:)`
+    /// or snapshot refresh.
+    public internal(set) var activeGlobalError: FfiErrorInfo?
 
     // Pre-indexed O(1) lookup caches (rebuilt only on snapshot refresh)
     public internal(set) var accountsById: [String: FfiAccount] = [:]
@@ -135,7 +139,12 @@ public final class AppStore {
         didSet {
             UserDefaults.standard.set(popoverScope.rawValue, forKey: Self.popoverScopeDefaultsKey)
             if !suppressRequery {
-                requeryPopoverNotifications(preserveAdjacentSelection: false)
+                if isPopoverOpen {
+                    popoverNeedsRequery = false
+                    requeryPopoverNotifications(preserveAdjacentSelection: false)
+                } else {
+                    popoverNeedsRequery = true
+                }
             }
         }
     }
@@ -183,6 +192,17 @@ public final class AppStore {
     public var expandedPopoverNotificationKey: String?
     public var popoverSelectedKey: String?
     public var isMenuBarPopoverActive: Bool = false
+
+    /// Tracks whether the Menu Bar popover window is currently open/visible so background refreshes
+    /// skip redundant popover queries while closed and refresh immediately upon opening.
+    public var isPopoverOpen: Bool = false {
+        didSet {
+            if isPopoverOpen && !oldValue && popoverNeedsRequery {
+                popoverNeedsRequery = false
+                requeryPopoverNotifications()
+            }
+        }
+    }
 
     public var collapsedAccountIds: Set<String> = Set(
         UserDefaults.standard.stringArray(forKey: AppStore.collapsedAccountsDefaultsKey) ?? []
@@ -266,17 +286,24 @@ public final class AppStore {
     var mainSearchDebounceTask: Task<Void, Never>?
     var popoverSearchDebounceTask: Task<Void, Never>?
     var relativeClockTask: Task<Void, Never>?
+    var lastConfigMutationTask: Task<Void, Never>?
+    var configMutationGeneration: UInt64 = 0
     var pendingCommits: [UUID: PendingUndoableCommit] = [:]
     var lastSelectedByDestination: [SidebarDestination: String] = [:]
     var localAccountFilterGeneration: UInt64 = 0
     var pendingLocalAccountFilters: [String]?
     var lastShortcutConfig: (enabled: Bool, accelerator: String)?
     var suppressRequery: Bool = false
+    var popoverNeedsRequery: Bool = true
+    var popoverQueryCount: Int = 0
+    var lastErrorWasFromGlobalStatus: Bool = false
     private var startTask: Task<Void, Never>?
 
     public init(engine: FfiEngine) {
         self.engine = engine
-        self.snapshot = engine.snapshot()
+        let initialSnapshot = engine.snapshot()
+        self.snapshot = initialSnapshot
+        self.activeGlobalError = initialSnapshot.globalError
         self.providers = engine.listProviders()
         self.config = AppConfigModel.decode(from: (try? engine.getConfigJson()) ?? "{}")
         self.facetCounts = FacetCountsModel(ffi: engine.facetCounts())
@@ -320,25 +347,12 @@ public final class AppStore {
         config.filters.activeCount + localAccountFilters.count
     }
 
-    public var reviewRequestsCount: Int {
-        facetCounts.categories["reviews"] ?? 0
-    }
-
-    public var mentionsCount: Int {
-        facetCounts.categories["mentions"] ?? 0
-    }
-
-    public var alertsCount: Int {
-        facetCounts.categories["alerts"] ?? 0
-    }
-
-    public var tasksCount: Int {
-        facetCounts.categories["tasks"] ?? 0
-    }
-
-    public var feedsCount: Int {
-        facetCounts.categories["feeds"] ?? 0
-    }
+    public var reviewRequestsCount: Int { facetCounts.categories["reviews"] ?? 0 }
+    public var mentionsCount: Int { facetCounts.categories["mentions"] ?? 0 }
+    public var alertsCount: Int { facetCounts.categories["alerts"] ?? 0 }
+    public var tasksCount: Int { facetCounts.categories["tasks"] ?? 0 }
+    public var feedsCount: Int { facetCounts.categories["feeds"] ?? 0 }
+    public var assignedCount: Int { facetCounts.reasons["assign"] ?? 0 }
 
     public func provider(for id: String) -> FfiProviderDescriptor? {
         providers.first(where: { $0.id == id })
@@ -346,10 +360,6 @@ public final class AppStore {
 
     public func accountWebUrls(for accountId: String) -> FfiAccountWebUrls? {
         try? engine.accountWebUrls(accountId: accountId)
-    }
-
-    public var assignedCount: Int {
-        facetCounts.reasons["assign"] ?? 0
     }
 
     public var primaryAccount: FfiAccount? {
@@ -390,70 +400,17 @@ public final class AppStore {
         return visiblePopoverItems.first(where: { $0.compositeKey == key })
     }
 
-    /// Currently visible (uncollapsed) items in the Menu Bar Popover in exact visual order so
-    /// keyboard `↑`/`↓` navigation never targets notifications hidden inside collapsed sections.
-    public var visiblePopoverItems: [FfiNotification] {
-        let groupBy = config.ui.groupBy
-        if groupBy == "DATE" {
-            return popoverItems
-        }
-        if ["ACCOUNT", "SOURCE_CATEGORY", "URGENCY"].contains(groupBy) {
-            if popoverGroups.isEmpty {
-                return popoverItems
-            }
-            return popoverGroups
-                .filter { !collapsedRepoKeys.contains($0.id) }
-                .flatMap(\.notifications)
-        }
-        if popoverAccountSections.isEmpty {
-            return popoverItems
-        }
-        var out: [FfiNotification] = []
-        let showAccountHeader = snapshot.accounts.count > 1 || config.ui.showAccountHeader
-        for acctSection in popoverAccountSections {
-            if showAccountHeader && collapsedAccountIds.contains(acctSection.account.id) {
-                continue
-            }
-            if !acctSection.repoSections.isEmpty {
-                for repoSection in acctSection.repoSections {
-                    let redundantHeader = showAccountHeader && (
-                        repoSection.repoFullName == acctSection.account.login
-                            || PresentationMapping.displayContainerName(repoSection.repoFullName)
-                            == PresentationMapping.displayAccountHandle(acctSection.account)
-                    )
-                    if !redundantHeader && collapsedRepoKeys.contains(repoSection.id) {
-                        continue
-                    }
-                    out.append(contentsOf: repoSection.notifications)
-                }
-            } else {
-                out.append(contentsOf: acctSection.notifications)
-            }
-        }
-        return out
-    }
-
     /// Active single notification target used by tests and fallback command wiring.
     public var activeActionNotification: FfiNotification? {
         isMenuBarPopoverActive ? selectedPopoverNotification : selectedNotification
     }
 
-    public func account(for id: String) -> FfiAccount? {
-        accountsById[id]
-    }
-
-    public func bucket(for accountId: String) -> FfiAccountNotifications? {
-        bucketsByAccountId[accountId]
-    }
-
-    public func actionFailure(for compositeKey: String) -> FfiActionFailure? {
-        actionFailuresByKey[compositeKey]
-    }
+    public func account(for id: String) -> FfiAccount? { accountsById[id] }
+    public func bucket(for accountId: String) -> FfiAccountNotifications? { bucketsByAccountId[accountId] }
+    public func actionFailure(for compositeKey: String) -> FfiActionFailure? { actionFailuresByKey[compositeKey] }
 
     /// Cached popover notification list (zero FFI call inside SwiftUI `body`).
-    public func popoverNotifications() -> [FfiNotification] {
-        popoverItems
-    }
+    public func popoverNotifications() -> [FfiNotification] { popoverItems }
 
     /// Apple Mail-style window toolbar subtitle (e.g., "12 notifications, 5 unread").
     public func currentWindowSubtitle(language: AppLanguage) -> String {
@@ -472,156 +429,13 @@ public final class AppStore {
     }
 
     public func openSettings(pane: SettingsPane? = nil) {
-        if let pane {
-            selectedSettingsPane = pane
-        }
+        if let pane { selectedSettingsPane = pane }
         onOpenSettings?(pane)
     }
 
     public func presentHelpSheet() {
         onOpenMainWindow?()
         presentingHelpSheet = true
-    }
-
-    public func presentAddAccountSheet(
-        forge: String = "github",
-        hostname: String? = nil,
-        host: AddAccountSheetHost
-    ) {
-        deferredSheetTask?.cancel()
-        deferredSheetTask = nil
-
-        // Never stack a second modal sheet over an already open sheet (`sheets.md › Best practices`).
-        if let existing = addAccountSheetRequest, existing.host == host {
-            addAccountSheetRequest = AddAccountSheetRequest(forge: forge, hostname: hostname, host: host)
-            return
-        }
-
-        if host == .settings {
-            openSettings(pane: .accounts)
-            if onOpenSettings != nil {
-                // Wait for the Settings NSWindow before attaching `.sheet(item:)` and abort cleanly
-                // if it does not materialize instead of leaving stale sheet state behind.
-                deferredSheetTask = Task { @MainActor [weak self] in
-                    var windowReady = true
-                    if let app = NSApp, !app.windows.isEmpty {
-                        windowReady = false
-                        for _ in 0..<24 {
-                            if let win = app.windows.first(where: { win in
-                                guard win.isVisible else { return false }
-                                let id = (win.identifier?.rawValue ?? "").lowercased()
-                                let cls = NSStringFromClass(type(of: win))
-                                return id.contains("settings") || id.contains("preferences")
-                                    || cls.contains("Settings") || cls.contains("Preferences")
-                            }) {
-                                // Do not stack if Settings already presents a sheet/panel
-                                if win.attachedSheet != nil {
-                                    self?.deferredSheetTask = nil
-                                    return
-                                }
-                                windowReady = true
-                                break
-                            }
-                            try? await Task.sleep(for: .milliseconds(25))
-                            if Task.isCancelled { return }
-                        }
-                        if windowReady {
-                            try? await Task.sleep(for: .milliseconds(30))
-                        }
-                    } else {
-                        try? await Task.sleep(for: .milliseconds(50))
-                    }
-                    guard !Task.isCancelled, let self, windowReady else {
-                        self?.deferredSheetTask = nil
-                        return
-                    }
-                    self.deferredSheetTask = nil
-                    self.addAccountSheetRequest = AddAccountSheetRequest(
-                        forge: forge,
-                        hostname: hostname,
-                        host: host
-                    )
-                }
-                return
-            }
-        }
-        addAccountSheetRequest = AddAccountSheetRequest(
-            forge: forge,
-            hostname: hostname,
-            host: host
-        )
-    }
-
-    public func dismissAddAccountSheet() {
-        deferredSheetTask?.cancel()
-        deferredSheetTask = nil
-        cancelDeviceFlow()
-        addAccountSheetRequest = nil
-    }
-
-    /// Must be called synchronously inside `applicationDidFinishLaunching` BEFORE any `await`
-    /// so macOS never drops cold-launch notification clicks or quick-action responses.
-    public func installNotificationDelegateEarly() {
-        notificationsDelivery.installCallbacks(
-            onMarkAsRead: { [weak self] aid, nid in
-                await self?.start()
-                await self?.markAsRead(accountId: aid, ids: [nid])
-            },
-            onMarkAsDone: { [weak self] aid, nid in
-                await self?.start()
-                await self?.markAsDone(accountId: aid, ids: [nid])
-            },
-            onOpenNotification: { [weak self] aid, nid in
-                await self?.start()
-                await self?.openNotification(accountId: aid, notificationId: nid)
-            },
-            onShowInbox: { [weak self] in
-                guard let self else { return }
-                if let openMain = self.onOpenMainWindow {
-                    openMain()
-                } else {
-                    self.pendingOpenMainWindow = true
-                }
-            },
-            shouldSuppressForegroundBanners: { [weak self] in
-                guard let self else { return false }
-                return self.isMenuBarPopoverActive || (self.isViewingInboxWindow?() == true)
-            }
-        )
-        notificationsDelivery.installDelegateIfBundled(language: effectiveLanguage)
-    }
-
-    /// Refreshes both Launch at Login (`SMAppService`) and live macOS notification authorization status.
-    public func refreshSystemIntegrationStatuses() {
-        loginItemStatus = LoginItemController.currentStatus()
-        systemStatusRefreshTask?.cancel()
-        systemStatusRefreshTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            let status = await self.notificationsDelivery.currentAuthorizationStatus()
-            guard !Task.isCancelled else { return }
-            self.osNotificationStatus = status
-        }
-    }
-
-    /// Prompts macOS for notification authorization in context and updates `osNotificationStatus`.
-    public func requestNotificationPermission() async {
-        let status = await notificationsDelivery.requestAuthorization()
-        osNotificationStatus = status
-        if status == .authorized {
-            lastErrorMessage = nil
-            notificationsDelivery.syncBadgeCount(Int(snapshot.badgeCount))
-        }
-    }
-
-    /// Requests notification permission ONLY in context (e.g., right after enrolling the first account
-    /// or enabling banners in Settings), never on cold launch (`privacy.md › Requesting permission`).
-    public func requestNotificationPermissionInContextIfNeeded() async {
-        guard config.platform.showNotifications else { return }
-        let current = await notificationsDelivery.currentAuthorizationStatus()
-        osNotificationStatus = current
-        if current == .notDetermined {
-            await requestNotificationPermission()
-        }
     }
 
     // MARK: - Engine Lifecycle (Strict FIFO AsyncStream Event Processing)
@@ -660,13 +474,13 @@ public final class AppStore {
             let sub = try await engine.subscribe(observer: observer)
             self.subscription = sub
             self.snapshot = sub.initialSnapshot()
+            self.activeGlobalError = self.snapshot.globalError
             try await engine.start()
         } catch {
             self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
         }
 
         self.loginItemStatus = LoginItemController.currentStatus()
-        // Never prompt for notification authorization on cold launch; query status only.
         self.osNotificationStatus = await notificationsDelivery.configure(
             language: effectiveLanguage,
             onMarkAsRead: { [weak self] aid, nid in
@@ -717,9 +531,9 @@ public final class AppStore {
     }
 
     public func shutdown() async {
-        // Flush any pending delayed-commit Undo actions before shutting down Core so quitting
-        // within the 4.5s undo window never silently drops user actions.
+        // Flush pending delayed-commit Undo actions and serialized config writes before stopping Core.
         await flushPendingUndoCommits()
+        await flushPendingConfigMutations()
 
         cancelDeviceFlow()
         transientStatusTask?.cancel()
@@ -766,10 +580,30 @@ public final class AppStore {
         }
     }
 
-    // MARK: - Core Snapshot & Zero-Duplication Querying
-
-    private func handleCoreEvent(_ event: FfiStateEvent) {
+    func handleCoreEvent(_ event: FfiStateEvent) {
         switch event {
+        case .statusChanged(let revision, let status, let isOnline, let isPaused, let globalError):
+            refreshSnapshotFromCore()
+            if revision >= snapshot.revision {
+                snapshot.status = status
+                snapshot.isOnline = isOnline
+                snapshot.isPaused = isPaused
+                snapshot.globalError = globalError
+                activeGlobalError = globalError
+            } else {
+                activeGlobalError = snapshot.globalError
+            }
+            if let effectiveError = activeGlobalError {
+                let msg = L10n.errorDescription(effectiveError.kind, language: effectiveLanguage)
+                if !visibleNotifications.isEmpty {
+                    lastErrorMessage = msg
+                    lastErrorWasFromGlobalStatus = true
+                }
+                postAccessibilityAnnouncement(msg)
+            } else if snapshot.status == "success" && lastErrorWasFromGlobalStatus {
+                lastErrorMessage = nil
+                lastErrorWasFromGlobalStatus = false
+            }
         case .newNotificationsArrived(_, let arriving):
             // Refresh snapshot & account index BEFORE delivering banners so newly added accounts resolve capabilities cleanly.
             refreshSnapshotFromCore()
@@ -778,8 +612,8 @@ public final class AppStore {
                 language: effectiveLanguage,
                 showSystemAlert: config.platform.showNotifications,
                 playSound: config.platform.playSound,
-                doneSemanticsForAccount: { [weak self] aid in
-                    self?.accountsById[aid]?.capabilities.doneSemantics
+                capabilitiesForAccount: { [weak self] aid in
+                    self?.accountsById[aid]?.capabilities
                 }
             )
         case .notificationsCleared(_, let keys):
@@ -797,443 +631,6 @@ public final class AppStore {
             refreshSnapshotFromCore()
         default:
             refreshSnapshotFromCore()
-        }
-    }
-
-    public func refreshSnapshotFromCore() {
-        let wasEmpty = visibleNotifications.isEmpty
-        self.snapshot = engine.snapshot()
-        self.facetCounts = FacetCountsModel(ffi: engine.facetCounts())
-        self.localAccountFilters = pendingLocalAccountFilters ?? engine.localAccountFilters()
-        self.rebuildSnapshotIndexes()
-        self.validateRestoredSidebarDestination()
-        self.requeryAllSurfaces()
-        self.notificationsDelivery.syncBadgeCount(Int(snapshot.badgeCount))
-
-        // On cold launch initial sync population, select the first item without stealing focus
-        if wasEmpty && selectedNotificationKeys.isEmpty && !visibleNotifications.isEmpty {
-            restoreOrSelectInitialMainItem()
-        }
-    }
-
-    private func validateRestoredSidebarDestination() {
-        switch sidebarSelection {
-        case .account(let aid) where !snapshot.accounts.isEmpty && accountsById[aid] == nil:
-            suppressRequery = true
-            sidebarSelection = .inbox
-            suppressRequery = false
-        case .container(let aid, _) where !snapshot.accounts.isEmpty && accountsById[aid] == nil:
-            suppressRequery = true
-            sidebarSelection = .inbox
-            suppressRequery = false
-        default:
-            break
-        }
-    }
-
-    func rebuildSnapshotIndexes() {
-        var acctMap: [String: FfiAccount] = [:]
-        acctMap.reserveCapacity(snapshot.accounts.count)
-        for acct in snapshot.accounts {
-            acctMap[acct.id] = acct
-        }
-        accountsById = acctMap
-
-        var bucketMap: [String: FfiAccountNotifications] = [:]
-        bucketMap.reserveCapacity(snapshot.accountNotifications.count)
-        for bucket in snapshot.accountNotifications {
-            bucketMap[bucket.accountId] = bucket
-        }
-        bucketsByAccountId = bucketMap
-        availableContainers = engine.containerSummaries()
-
-        var failMap: [String: FfiActionFailure] = [:]
-        failMap.reserveCapacity(snapshot.actionFailures.count)
-        for fail in snapshot.actionFailures {
-            failMap["\(fail.accountId):\(fail.notificationId)"] = fail
-        }
-        actionFailuresByKey = failMap
-
-        var unreadMap: [String: Int] = [:]
-        unreadMap.reserveCapacity(snapshot.perAccountUnread.count)
-        for entry in snapshot.perAccountUnread {
-            unreadMap[entry.key] = Int(entry.count)
-        }
-        perAccountUnreadById = unreadMap
-    }
-
-    func requeryAllSurfaces() {
-        requeryVisibleNotifications()
-        requeryPopoverNotifications()
-    }
-
-    private func scheduleDebouncedMainSearch() {
-        mainSearchDebounceTask?.cancel()
-        if mainSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            requeryVisibleNotifications(preserveAdjacentSelection: false)
-            return
-        }
-        mainSearchDebounceTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(110))
-            guard !Task.isCancelled, let self else { return }
-            self.requeryVisibleNotifications(preserveAdjacentSelection: false)
-            let count = self.visibleNotifications.count
-            self.postAccessibilityAnnouncement(
-                L10n.plural("inbox.subtitle_filtered", count: count, language: self.effectiveLanguage)
-            )
-        }
-    }
-
-    private func scheduleDebouncedPopoverSearch() {
-        popoverSearchDebounceTask?.cancel()
-        if popoverSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            requeryPopoverNotifications(preserveAdjacentSelection: false)
-            return
-        }
-        popoverSearchDebounceTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(110))
-            guard !Task.isCancelled, let self else { return }
-            self.requeryPopoverNotifications(preserveAdjacentSelection: false)
-            let count = self.visiblePopoverItems.count
-            self.postAccessibilityAnnouncement(
-                L10n.plural("inbox.subtitle_filtered", count: count, language: self.effectiveLanguage)
-            )
-        }
-    }
-
-    /// Query visible notifications via Rust Core (`FfiEngine.queryNotifications` / `queryGroups`),
-    /// delegating ALL sidebar destination and Apple Mail category predicates to Rust Core.
-    public func requeryVisibleNotifications(preserveAdjacentSelection: Bool = true) {
-        let previousItems = self.visibleNotifications
-        let previousSingleIndex: Int? = {
-            guard selectedNotificationKeys.count == 1, let key = selectedNotificationKeys.first else {
-                return nil
-            }
-            return previousItems.firstIndex(where: { $0.compositeKey == key })
-        }()
-
-        let trimmed = mainSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let broadenToAll = !trimmed.isEmpty && mainSearchScope == .allNotifications
-
-        var queryAccountIds = localAccountFilters
-        var unreadOnly: Bool? = (!broadenToAll && activeCategory == .unread) ? true : nil
-        var repository: String? = nil
-        var categorySlug: String? = (!broadenToAll && activeCategory != .all && activeCategory != .unread)
-            ? activeCategory.rawValue
-            : nil
-
-        if !broadenToAll {
-            switch sidebarSelection {
-            case .inbox:
-                break
-            case .unread:
-                unreadOnly = true
-            case .reviewRequests:
-                categorySlug = "reviews"
-            case .mentions:
-                categorySlug = "mentions"
-            case .alerts:
-                categorySlug = "alerts"
-            case .tasks:
-                categorySlug = "tasks"
-            case .feeds:
-                categorySlug = "feeds"
-            case .account(let aid):
-                queryAccountIds = [aid]
-            case .container(let aid, let fullName):
-                queryAccountIds = [aid]
-                repository = fullName
-            }
-        }
-
-        let sortOrder: String = switch config.ui.groupBy {
-        case "DATE": "updated_desc"
-        case "URGENCY": "urgency_then_updated"
-        default: "stabilized"
-        }
-
-        let params = FfiQueryParams(
-            searchQuery: trimmed.isEmpty ? nil : trimmed,
-            accountIds: queryAccountIds,
-            unreadOnly: unreadOnly,
-            reasons: [],
-            forges: [],
-            sourceCategories: [],
-            urgencies: [],
-            repository: repository,
-            category: categorySlug,
-            groupBy: config.ui.groupBy,
-            sortOrder: sortOrder,
-            applyAccountFilter: true,
-            deduplicateByUrl: false,
-            limit: nil
-        )
-
-        let hidden = pendingOptimisticHiddenKeys
-        let decorate = screenshotDemoNotificationDecorator
-        if config.ui.groupBy == "DATE" {
-            let rawResults = ((try? engine.queryNotifications(params: params)) ?? [])
-                .filter { !hidden.contains($0.compositeKey) }
-            self.visibleNotifications = decorate.map { fn in rawResults.map(fn) } ?? rawResults
-            self.groupedVisibleSections = []
-        } else {
-            let coreGroups = (try? engine.queryGroups(params: params)) ?? []
-            let sections = coreGroups.compactMap { group -> RepoNotificationSection? in
-                let filtered = group.notifications.filter { !hidden.contains($0.compositeKey) }
-                guard !filtered.isEmpty else { return nil }
-                var mutated = group
-                mutated.notifications = decorate.map { fn in filtered.map(fn) } ?? filtered
-                mutated.unreadCount = UInt64(mutated.notifications.filter(\.unread).count)
-                return RepoNotificationSection(group: mutated)
-            }
-            self.groupedVisibleSections = sections
-            self.visibleNotifications = sections.flatMap(\.notifications)
-        }
-        let results = self.visibleNotifications
-        let validKeys = Set(results.map(\.compositeKey))
-
-        if !selectedNotificationKeys.isEmpty {
-            let surviving = selectedNotificationKeys.intersection(validKeys)
-            if !surviving.isEmpty {
-                if surviving != selectedNotificationKeys {
-                    selectedNotificationKeys = surviving
-                }
-            } else if preserveAdjacentSelection, let oldIdx = previousSingleIndex, !results.isEmpty {
-                selectedNotificationKeys = [results[min(oldIdx, results.count - 1)].compositeKey]
-            } else {
-                selectedNotificationKeys = []
-            }
-        } else if previousItems.isEmpty, !results.isEmpty {
-            restoreOrSelectInitialMainItem()
-        }
-    }
-
-    func restoreOrSelectInitialMainItem() {
-        guard !visibleNotifications.isEmpty else {
-            selectedNotificationKeys = []
-            return
-        }
-        if let cached = lastSelectedByDestination[sidebarSelection],
-           visibleNotifications.contains(where: { $0.compositeKey == cached })
-        {
-            selectedNotificationKeys = [cached]
-        } else if let first = visibleNotifications.first {
-            selectedNotificationKeys = [first.compositeKey]
-        }
-    }
-
-    /// Re-query and cache notifications for the Menu Bar Window so SwiftUI `body` never invokes FFI.
-    /// Supports all 5 Rust Core grouping modes (`REPOSITORY`, `DATE`, `ACCOUNT`, `SOURCE_CATEGORY`, `URGENCY`).
-    public func requeryPopoverNotifications(preserveAdjacentSelection: Bool = true) {
-        let previousItems = self.visiblePopoverItems
-        let previousSelectedIndex = popoverSelectedKey.flatMap { key in
-            previousItems.firstIndex(where: { $0.compositeKey == key })
-        }
-
-        let trimmed = popoverSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let groupBy = config.ui.groupBy
-        let sortOrder: String = switch groupBy {
-        case "DATE": "updated_desc"
-        case "URGENCY": "urgency_then_updated"
-        default: "stabilized"
-        }
-        let params = FfiQueryParams(
-            searchQuery: trimmed.isEmpty ? nil : trimmed,
-            accountIds: localAccountFilters,
-            unreadOnly: popoverScope == .unread ? true : nil,
-            reasons: [],
-            forges: [],
-            sourceCategories: [],
-            urgencies: [],
-            repository: nil,
-            category: popoverScope == .reviews ? "reviews" : nil,
-            groupBy: groupBy,
-            sortOrder: sortOrder,
-            applyAccountFilter: true,
-            deduplicateByUrl: false,
-            limit: nil
-        )
-
-        let hidden = pendingOptimisticHiddenKeys
-        let decorate = screenshotDemoNotificationDecorator
-        let mappedGroups: [RepoNotificationSection]
-        let results: [FfiNotification]
-        if groupBy == "DATE" {
-            mappedGroups = []
-            let rawResults = ((try? engine.queryNotifications(params: params)) ?? [])
-                .filter { !hidden.contains($0.compositeKey) }
-            results = decorate.map { fn in rawResults.map(fn) } ?? rawResults
-        } else {
-            let coreGroups = (try? engine.queryGroups(params: params)) ?? []
-            mappedGroups = coreGroups.compactMap { group -> RepoNotificationSection? in
-                let filtered = group.notifications.filter { !hidden.contains($0.compositeKey) }
-                guard !filtered.isEmpty else { return nil }
-                var mutated = group
-                mutated.notifications = decorate.map { fn in filtered.map(fn) } ?? filtered
-                mutated.unreadCount = UInt64(mutated.notifications.filter(\.unread).count)
-                return RepoNotificationSection(group: mutated)
-            }
-            results = mappedGroups.flatMap(\.notifications)
-        }
-        self.popoverItems = results
-        self.popoverGroups = mappedGroups
-
-        let groupedByAccount = Dictionary(grouping: results, by: \.accountId)
-        let repoSectionsByAccount = Dictionary(
-            grouping: groupBy == "REPOSITORY" ? self.popoverGroups : [],
-            by: { $0.accountId ?? "" }
-        )
-        var sections: [AccountPopoverSection] = []
-        sections.reserveCapacity(snapshot.accounts.count)
-        for account in snapshot.accounts {
-            let acctItems = groupedByAccount[account.id] ?? []
-            let bucketErr = bucketsByAccountId[account.id]?.error
-            guard !acctItems.isEmpty || bucketErr != nil else { continue }
-            let repos = groupBy == "REPOSITORY" ? (repoSectionsByAccount[account.id] ?? []) : []
-            sections.append(AccountPopoverSection(
-                id: account.id,
-                account: account,
-                error: bucketErr,
-                notifications: acctItems,
-                repoSections: repos
-            ))
-        }
-        self.popoverAccountSections = sections
-
-        let visibleNow = self.visiblePopoverItems
-        if let exp = expandedPopoverNotificationKey,
-           !visibleNow.contains(where: { $0.compositeKey == exp })
-        {
-            expandedPopoverNotificationKey = nil
-        }
-        if let sel = popoverSelectedKey,
-           !visibleNow.contains(where: { $0.compositeKey == sel })
-        {
-            if preserveAdjacentSelection, let oldIdx = previousSelectedIndex, !visibleNow.isEmpty {
-                popoverSelectedKey = visibleNow[min(oldIdx, visibleNow.count - 1)].compositeKey
-            } else {
-                popoverSelectedKey = nil
-            }
-        }
-    }
-
-    private func pruneHiddenPopoverSelection() {
-        let visibleKeys = Set(visiblePopoverItems.map(\.compositeKey))
-        if let sel = popoverSelectedKey, !visibleKeys.contains(sel) {
-            popoverSelectedKey = nil
-        }
-        if let exp = expandedPopoverNotificationKey, !visibleKeys.contains(exp) {
-            expandedPopoverNotificationKey = nil
-        }
-    }
-
-    // MARK: - Transient Feedback, Delayed-Commit Undo & VoiceOver Announcements
-
-    public func postAccessibilityAnnouncement(_ message: String) {
-        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        AccessibilityNotification.Announcement(trimmed).post()
-    }
-
-    public func showTransientStatus(_ message: String, undoActionId: UUID? = nil, durationSeconds: Double = 3.0) {
-        transientStatusTask?.cancel()
-        let toast = TransientToastState(message: message, undoActionId: undoActionId)
-        transientToast = toast
-        postAccessibilityAnnouncement(message)
-        transientStatusTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(durationSeconds))
-            guard !Task.isCancelled, let self, self.transientToast?.id == toast.id else { return }
-            self.transientToast = nil
-        }
-    }
-
-    public func dismissTransientStatus() {
-        transientStatusTask?.cancel()
-        transientStatusTask = nil
-        transientToast = nil
-    }
-
-    /// Schedules an irreversible remote triage mutation behind a 4.5-second Undo window while
-    /// optimistically hiding the target rows immediately, registering `UndoManager` (`⌘Z`) and
-    /// surfacing an inline Undo button (`undo-and-redo.md`).
-    func enqueueUndoableMutation(
-        actionName: String,
-        toastMessage: String,
-        hiddenKeys: Set<String>,
-        undoManager: UndoManager?,
-        delaySeconds: Double = 4.5,
-        perform: @escaping @MainActor () async -> Void
-    ) {
-        let commitId = UUID()
-        pendingOptimisticHiddenKeys.formUnion(hiddenKeys)
-        requeryAllSurfaces()
-
-        let executeNow: @MainActor () async -> Void = { [weak self] in
-            guard let self else { return }
-            guard let entry = self.pendingCommits.removeValue(forKey: commitId) else { return }
-            entry.task.cancel()
-            await perform()
-            self.pendingOptimisticHiddenKeys.subtract(entry.hiddenKeys)
-            self.refreshSnapshotFromCore()
-        }
-
-        let task = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(delaySeconds))
-            guard !Task.isCancelled, self != nil else { return }
-            await executeNow()
-        }
-
-        pendingCommits[commitId] = PendingUndoableCommit(
-            id: commitId,
-            actionName: actionName,
-            hiddenKeys: hiddenKeys,
-            task: task,
-            executeNow: executeNow
-        )
-
-        undoManager?.registerUndo(withTarget: self) { target in
-            MainActor.assumeIsolated {
-                target.undoPendingCommit(id: commitId)
-            }
-        }
-        undoManager?.setActionName(actionName)
-
-        showTransientStatus(toastMessage, undoActionId: commitId, durationSeconds: delaySeconds + 0.25)
-    }
-
-    public func undoPendingCommit(id: UUID) {
-        guard let entry = pendingCommits.removeValue(forKey: id) else { return }
-        entry.task.cancel()
-        pendingOptimisticHiddenKeys.subtract(entry.hiddenKeys)
-        requeryAllSurfaces()
-        restoreSelectionAfterUndo(restoredHiddenKeys: entry.hiddenKeys)
-        showTransientStatus(
-            L10n.f("status.undone", language: effectiveLanguage, entry.actionName),
-            undoActionId: nil,
-            durationSeconds: 2.5
-        )
-    }
-
-    func restoreSelectionAfterUndo(restoredHiddenKeys: Set<String>) {
-        let restoredMainKeys = Set(
-            visibleNotifications
-                .map(\.compositeKey)
-                .filter { restoredHiddenKeys.contains($0) }
-        )
-        if !restoredMainKeys.isEmpty {
-            selectedNotificationKeys = restoredMainKeys
-        }
-        if let firstRestoredPopover = visiblePopoverItems.first(where: {
-            restoredHiddenKeys.contains($0.compositeKey)
-        }) {
-            popoverSelectedKey = firstRestoredPopover.compositeKey
-        }
-    }
-
-    public func flushPendingUndoCommits() async {
-        let entries = Array(pendingCommits.values)
-        for entry in entries {
-            await entry.executeNow()
         }
     }
 }

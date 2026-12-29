@@ -38,6 +38,35 @@ public extension AppStore {
         }
     }
 
+    /// Enrolls a public / unauthenticated source directly via Rust Core's `addAccountPublic`
+    /// (e.g., Atom/RSS feeds or public ntfy topics without credentials).
+    func addAccountPublic(
+        forge: String,
+        hostname: String
+    ) async throws {
+        let wasFirstAccount = snapshot.accounts.isEmpty
+        let cleanHost = hostname.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cancelToken = FfiCancelToken()
+
+        _ = try await withTaskCancellationHandler {
+            try await engine.addAccountPublic(
+                forge: forge,
+                hostname: cleanHost,
+                cancel: cancelToken
+            )
+        } onCancel: {
+            cancelToken.cancel()
+        }
+        try Task.checkCancellation()
+
+        lastErrorMessage = nil
+        addAccountSheetRequest = nil
+        await refreshNow(force: true)
+        if wasFirstAccount {
+            await requestNotificationPermissionInContextIfNeeded()
+        }
+    }
+
     func discoverGitHubCliAccounts(hostname: String) async throws -> [FfiGhCliAccount] {
         let cleanHost = hostname.trimmingCharacters(in: .whitespacesAndNewlines)
         let cancelToken = FfiCancelToken()

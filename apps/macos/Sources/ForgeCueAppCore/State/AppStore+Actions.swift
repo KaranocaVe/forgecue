@@ -7,9 +7,11 @@ import Foundation
 public extension AppStore {
     func refreshNow(force: Bool = true) async {
         lastErrorMessage = nil
+        lastErrorWasFromGlobalStatus = false
         dismissedSsoBanner = false
         do {
             self.snapshot = try await engine.refresh(force: force, cancel: nil)
+            self.activeGlobalError = self.snapshot.globalError
             self.facetCounts = FacetCountsModel(ffi: engine.facetCounts())
             self.rebuildSnapshotIndexes()
             self.requeryAllSurfaces()
@@ -330,14 +332,25 @@ public extension AppStore {
         let destructive = eligible.filter { PresentationMapping.isDestructiveDone(account(for: $0.accountId)) }
         let safe = eligible.filter { !PresentationMapping.isDestructiveDone(account(for: $0.accountId)) }
 
-        if let firstDestructive = destructive.first {
-            let sameAccount = destructive.filter { $0.accountId == firstDestructive.accountId }
-            let title = sameAccount.count == 1
-                ? firstDestructive.title
-                : L10n.plural("alert.delete_remote.batch_title", count: sameAccount.count, language: effectiveLanguage)
+        if !destructive.isEmpty {
+            var accountOrder: [String] = []
+            var idsByAccount: [String: [String]] = [:]
+            for item in destructive {
+                if idsByAccount[item.accountId] == nil {
+                    accountOrder.append(item.accountId)
+                }
+                idsByAccount[item.accountId, default: []].append(item.id)
+            }
+            let groups = accountOrder.compactMap { aid -> PendingRemoteDeleteGroup? in
+                guard let ids = idsByAccount[aid], !ids.isEmpty else { return nil }
+                return PendingRemoteDeleteGroup(accountId: aid, notificationIds: ids)
+            }
+            let totalCount = destructive.count
+            let title = totalCount == 1
+                ? destructive[0].title
+                : L10n.plural("alert.delete_remote.batch_title", count: totalCount, language: effectiveLanguage)
             pendingRemoteDelete = PendingRemoteDelete(
-                accountId: firstDestructive.accountId,
-                notificationIds: sameAccount.map(\.id),
+                groups: groups,
                 displayTitle: title,
                 host: host
             )
@@ -348,7 +361,7 @@ public extension AppStore {
             let hiddenKeys = Set(safe.map(\.compositeKey))
             let firstAccount = account(for: safe[0].accountId)
             let actionName = L10n.doneActionLabel(
-                doneSemantics: firstAccount?.capabilities.doneSemantics,
+                capabilities: firstAccount?.capabilities,
                 language: effectiveLanguage
             )
             let toastMsg = safe.count == 1
@@ -455,8 +468,8 @@ public extension AppStore {
     }
 
     /// Safety-aware Done/Dismiss/Delete entry point: requires explicit user confirmation when the
-    /// account's `doneSemantics == "delete_remote"` (e.g., Gotify `DELETE /message/{id}`), and
-    /// uses an optimistic 4.5s Undo window (`⌘Z` + Toast Undo) for all other Done actions.
+    /// account's `capabilities.isDestructiveDone == true` (e.g., Gotify `DELETE /message/{id}`), and
+    /// uses an optimistic 4.5s Undo window (`⌘Z` + Toast Undo) for all non-destructive Done actions.
     func requestMarkAsDone(
         accountId: String,
         ids: [String],
@@ -475,7 +488,7 @@ public extension AppStore {
         }
         let hiddenKeys = Set(ids.map { "\(accountId):\($0)" })
         let acct = account(for: accountId)
-        let actionName = L10n.doneActionLabel(doneSemantics: acct?.capabilities.doneSemantics, language: effectiveLanguage)
+        let actionName = L10n.doneActionLabel(capabilities: acct?.capabilities, language: effectiveLanguage)
         let toastMsg = ids.count == 1
             ? L10n.t(
                 acct?.capabilities.doneSemantics == "local_dismiss" ? "status.dismissed" : "status.marked_done",
@@ -495,7 +508,9 @@ public extension AppStore {
     func confirmPendingRemoteDelete() async {
         guard let pending = pendingRemoteDelete else { return }
         pendingRemoteDelete = nil
-        await markAsDone(accountId: pending.accountId, ids: pending.notificationIds)
+        for group in pending.groups {
+            await markAsDone(accountId: group.accountId, ids: group.notificationIds)
+        }
     }
 
     func confirmPendingAction(undoManager: UndoManager? = nil) async {
@@ -505,9 +520,9 @@ public extension AppStore {
         case .markAllRead:
             await markAllRead()
         case .resetSettings:
-            resetSettings(undoManager: undoManager)
+            await resetSettings(undoManager: undoManager)
         case .resetConfigFile:
-            resetConfigFile(undoManager: undoManager)
+            await resetConfigFile(undoManager: undoManager)
         case .clearPortableFilters:
             clearAllFilters(undoManager: undoManager)
         }

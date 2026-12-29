@@ -1,9 +1,22 @@
 import ForgeCueFFI
 import Foundation
 
-// MARK: - Configuration, Filters, Shortcuts, Undo & Resets
+// MARK: - Lossless Configuration Patching, Filters, Shortcuts, Undo & Resets
 
 public extension AppStore {
+    /// Awaits completion of all in-flight FIFO configuration mutations (`patchConfigJson`, resets, reloads).
+    func flushPendingConfigMutations() async {
+        while let pending = lastConfigMutationTask {
+            await pending.value
+            if lastConfigMutationTask == pending {
+                break
+            }
+        }
+    }
+
+    /// Applies an optimistic configuration change and persists ONLY the minimal RFC 7396 JSON Merge
+    /// Patch via `engine.patchConfigJson(patchJson:)` so unknown forward-compatible keys in `config.json`
+    /// are never overwritten or dropped.
     func updateConfig(
         undoManager: UndoManager? = nil,
         actionName: String? = nil,
@@ -14,34 +27,56 @@ public extension AppStore {
         let previousShowNotifications = self.config.platform.showNotifications
         var next = self.config
         mutate(&next)
-        guard next != self.config else { return }
-        do {
-            let saved = try engine.updateConfigJson(jsonStr: next.encodePretty())
-            self.config = AppConfigModel.decode(from: saved)
-            if self.config.platform.automaticUpdates != previousAutomaticUpdates {
-                updater.applyAutomaticUpdatesPolicy(self.config.platform.automaticUpdates)
-            }
-            if !previousShowNotifications && self.config.platform.showNotifications {
-                Task { @MainActor [weak self] in
-                    await self?.requestNotificationPermissionInContextIfNeeded()
-                }
-            }
-            notificationsDelivery.refreshCategories(language: effectiveLanguage)
-            syncGlobalShortcutIfChanged()
-            refreshSnapshotFromCore()
+        guard let patchJson = AppConfigModel.mergePatchJson(from: previousConfig, to: next) else { return }
 
-            if let undoManager {
-                undoManager.registerUndo(withTarget: self) { target in
-                    MainActor.assumeIsolated {
-                        target.restoreConfigSnapshot(previousConfig, undoManager: undoManager, actionName: actionName)
-                    }
-                }
-                if let actionName {
-                    undoManager.setActionName(actionName)
+        configMutationGeneration &+= 1
+        let generation = configMutationGeneration
+
+        // Apply optimistic state immediately on @MainActor so SwiftUI bindings never snap back.
+        self.config = next
+        applyLocalConfigSideEffects(
+            previousAutomaticUpdates: previousAutomaticUpdates,
+            previousShowNotifications: previousShowNotifications
+        )
+
+        if let undoManager {
+            undoManager.registerUndo(withTarget: self) { target in
+                MainActor.assumeIsolated {
+                    target.restoreConfigSnapshot(previousConfig, undoManager: undoManager, actionName: actionName)
                 }
             }
-        } catch {
-            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
+            if let actionName {
+                undoManager.setActionName(actionName)
+            }
+        }
+
+        enqueueConfigMutation { [weak self] in
+            guard let self else { return }
+            do {
+                let saved = try await self.engine.patchConfigJson(patchJson: patchJson)
+                if generation == self.configMutationGeneration {
+                    self.config = AppConfigModel.decode(from: saved)
+                    self.applyLocalConfigSideEffects(
+                        previousAutomaticUpdates: previousAutomaticUpdates,
+                        previousShowNotifications: previousShowNotifications
+                    )
+                    self.lastErrorMessage = nil
+                    self.refreshSnapshotFromCore()
+                }
+            } catch {
+                if generation == self.configMutationGeneration {
+                    if let currentRaw = try? self.engine.getConfigJson() {
+                        self.config = AppConfigModel.decode(from: currentRaw)
+                    } else {
+                        self.config = previousConfig
+                    }
+                    self.updater.applyAutomaticUpdatesPolicy(self.config.platform.automaticUpdates)
+                    self.notificationsDelivery.refreshCategories(language: self.effectiveLanguage)
+                    self.syncGlobalShortcutIfChanged()
+                    self.lastErrorMessage = L10n.presentError(error, language: self.effectiveLanguage)
+                    self.refreshSnapshotFromCore()
+                }
+            }
         }
     }
 
@@ -51,30 +86,86 @@ public extension AppStore {
         actionName: String?
     ) {
         let current = self.config
-        do {
-            let saved = try engine.updateConfigJson(jsonStr: snapshotConfig.encodePretty())
-            self.config = AppConfigModel.decode(from: saved)
-            updater.applyAutomaticUpdatesPolicy(self.config.platform.automaticUpdates)
-            notificationsDelivery.refreshCategories(language: effectiveLanguage)
-            syncGlobalShortcutIfChanged()
-            refreshSnapshotFromCore()
-            if let undoManager {
-                undoManager.registerUndo(withTarget: self) { target in
-                    MainActor.assumeIsolated {
-                        target.restoreConfigSnapshot(current, undoManager: undoManager, actionName: actionName)
-                    }
-                }
-                if let actionName {
-                    undoManager.setActionName(actionName)
+        guard let patchJson = AppConfigModel.mergePatchJson(from: current, to: snapshotConfig) else { return }
+
+        let previousAutomaticUpdates = current.platform.automaticUpdates
+        let previousShowNotifications = current.platform.showNotifications
+        configMutationGeneration &+= 1
+        let generation = configMutationGeneration
+
+        self.config = snapshotConfig
+        applyLocalConfigSideEffects(
+            previousAutomaticUpdates: previousAutomaticUpdates,
+            previousShowNotifications: previousShowNotifications
+        )
+
+        if let undoManager {
+            undoManager.registerUndo(withTarget: self) { target in
+                MainActor.assumeIsolated {
+                    target.restoreConfigSnapshot(current, undoManager: undoManager, actionName: actionName)
                 }
             }
-        } catch {
-            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
+            if let actionName {
+                undoManager.setActionName(actionName)
+            }
+        }
+
+        enqueueConfigMutation { [weak self] in
+            guard let self else { return }
+            do {
+                let saved = try await self.engine.patchConfigJson(patchJson: patchJson)
+                if generation == self.configMutationGeneration {
+                    self.config = AppConfigModel.decode(from: saved)
+                    self.applyLocalConfigSideEffects(
+                        previousAutomaticUpdates: previousAutomaticUpdates,
+                        previousShowNotifications: previousShowNotifications
+                    )
+                    self.lastErrorMessage = nil
+                    self.refreshSnapshotFromCore()
+                }
+            } catch {
+                if generation == self.configMutationGeneration {
+                    if let currentRaw = try? self.engine.getConfigJson() {
+                        self.config = AppConfigModel.decode(from: currentRaw)
+                    } else {
+                        self.config = current
+                    }
+                    self.lastErrorMessage = L10n.presentError(error, language: self.effectiveLanguage)
+                    self.refreshSnapshotFromCore()
+                }
+            }
         }
     }
 
+    private func applyLocalConfigSideEffects(
+        previousAutomaticUpdates: String,
+        previousShowNotifications: Bool
+    ) {
+        if self.config.platform.automaticUpdates != previousAutomaticUpdates {
+            updater.applyAutomaticUpdatesPolicy(self.config.platform.automaticUpdates)
+        }
+        if !previousShowNotifications && self.config.platform.showNotifications {
+            Task { @MainActor [weak self] in
+                await self?.requestNotificationPermissionInContextIfNeeded()
+            }
+        }
+        notificationsDelivery.refreshCategories(language: effectiveLanguage)
+        syncGlobalShortcutIfChanged()
+    }
+
+    @discardableResult
+    func enqueueConfigMutation(_ operation: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        let previous = lastConfigMutationTask
+        let task = Task { @MainActor in
+            await previous?.value
+            await operation()
+        }
+        lastConfigMutationTask = task
+        return task
+    }
+
     func toggleParticipating(undoManager: UndoManager? = nil) {
-        // Rust Core `update_config` wakes background sync when `participating` changes.
+        // Rust Core `patch_config_json` wakes background sync when `participating` changes.
         updateConfig(
             undoManager: undoManager,
             actionName: L10n.t("menu.participating_only", language: effectiveLanguage)
@@ -262,13 +353,27 @@ public extension AppStore {
         if hadPortableFilters && !readOnly {
             var next = self.config
             next.filters = PortableFiltersModel()
-            do {
-                let saved = try engine.updateConfigJson(jsonStr: next.encodePretty())
-                self.config = AppConfigModel.decode(from: saved)
-                notificationsDelivery.refreshCategories(language: effectiveLanguage)
-                syncGlobalShortcutIfChanged()
-            } catch {
-                self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
+            if let patchJson = AppConfigModel.mergePatchJson(from: prevConfig, to: next) {
+                configMutationGeneration &+= 1
+                let generation = configMutationGeneration
+                self.config = next
+                enqueueConfigMutation { [weak self] in
+                    guard let self else { return }
+                    do {
+                        let saved = try await self.engine.patchConfigJson(patchJson: patchJson)
+                        if generation == self.configMutationGeneration {
+                            self.config = AppConfigModel.decode(from: saved)
+                            self.notificationsDelivery.refreshCategories(language: self.effectiveLanguage)
+                            self.syncGlobalShortcutIfChanged()
+                            self.refreshSnapshotFromCore()
+                        }
+                    } catch {
+                        if generation == self.configMutationGeneration {
+                            self.lastErrorMessage = L10n.presentError(error, language: self.effectiveLanguage)
+                            self.refreshSnapshotFromCore()
+                        }
+                    }
+                }
             }
         }
 
@@ -324,37 +429,49 @@ public extension AppStore {
         engine.configPath()
     }
 
-    func reloadConfig() {
-        do {
-            let json = try engine.reloadConfigJson()
-            self.config = AppConfigModel.decode(from: json)
-            updater.applyAutomaticUpdatesPolicy(self.config.platform.automaticUpdates)
-            notificationsDelivery.refreshCategories(language: effectiveLanguage)
-            syncGlobalShortcutIfChanged()
-            refreshSnapshotFromCore()
-            showTransientStatus(L10n.t("status.config_reloaded", language: effectiveLanguage))
-        } catch {
-            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
+    func reloadConfig() async {
+        let task = enqueueConfigMutation { [weak self] in
+            guard let self else { return }
+            do {
+                let json = try await self.engine.reloadConfigJson()
+                self.configMutationGeneration &+= 1
+                self.config = AppConfigModel.decode(from: json)
+                self.updater.applyAutomaticUpdatesPolicy(self.config.platform.automaticUpdates)
+                self.notificationsDelivery.refreshCategories(language: self.effectiveLanguage)
+                self.syncGlobalShortcutIfChanged()
+                self.refreshSnapshotFromCore()
+                self.showTransientStatus(L10n.t("status.config_reloaded", language: self.effectiveLanguage))
+            } catch {
+                self.lastErrorMessage = L10n.presentError(error, language: self.effectiveLanguage)
+            }
         }
+        await task.value
     }
 
-    func importGitifyConfig(path: String) {
-        do {
-            let warnings = try engine.importGitifyConfig(path: path)
-            let json = try engine.getConfigJson()
-            self.config = AppConfigModel.decode(from: json)
-            updater.applyAutomaticUpdatesPolicy(self.config.platform.automaticUpdates)
-            notificationsDelivery.refreshCategories(language: effectiveLanguage)
-            syncGlobalShortcutIfChanged()
-            refreshSnapshotFromCore()
-            if warnings.isEmpty {
-                showTransientStatus(L10n.t("status.gitify_imported", language: effectiveLanguage))
-            } else {
-                showTransientStatus(L10n.plural("status.gitify_imported_warnings", count: warnings.count, language: effectiveLanguage))
+    func importGitifyConfig(path: String) async {
+        let task = enqueueConfigMutation { [weak self] in
+            guard let self else { return }
+            do {
+                let warnings = try await self.engine.importGitifyConfig(path: path)
+                let json = try self.engine.getConfigJson()
+                self.configMutationGeneration &+= 1
+                self.config = AppConfigModel.decode(from: json)
+                self.updater.applyAutomaticUpdatesPolicy(self.config.platform.automaticUpdates)
+                self.notificationsDelivery.refreshCategories(language: self.effectiveLanguage)
+                self.syncGlobalShortcutIfChanged()
+                self.refreshSnapshotFromCore()
+                if warnings.isEmpty {
+                    self.showTransientStatus(L10n.t("status.gitify_imported", language: self.effectiveLanguage))
+                } else {
+                    self.showTransientStatus(
+                        L10n.plural("status.gitify_imported_warnings", count: warnings.count, language: self.effectiveLanguage)
+                    )
+                }
+            } catch {
+                self.lastErrorMessage = L10n.presentError(error, language: self.effectiveLanguage)
             }
-        } catch {
-            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
         }
+        await task.value
     }
 
     func requestResetSettings() {
@@ -365,58 +482,70 @@ public extension AppStore {
         pendingConfirmation = .resetConfigFile
     }
 
-    func resetSettings(undoManager: UndoManager? = nil) {
+    func resetSettings(undoManager: UndoManager? = nil) async {
         let previous = self.config
-        do {
-            let json = try engine.resetSettings()
-            self.config = AppConfigModel.decode(from: json)
-            updater.applyAutomaticUpdatesPolicy(self.config.platform.automaticUpdates)
-            notificationsDelivery.refreshCategories(language: effectiveLanguage)
-            syncGlobalShortcutIfChanged()
-            refreshSnapshotFromCore()
-            showTransientStatus(L10n.t("status.settings_reset", language: effectiveLanguage))
-            if let undoManager {
-                let name = L10n.t("settings.reset_settings", language: effectiveLanguage)
-                undoManager.registerUndo(withTarget: self) { target in
-                    MainActor.assumeIsolated {
-                        target.restoreConfigSnapshot(previous, undoManager: undoManager, actionName: name)
+        let task = enqueueConfigMutation { [weak self] in
+            guard let self else { return }
+            do {
+                let json = try await self.engine.resetSettings()
+                self.configMutationGeneration &+= 1
+                self.config = AppConfigModel.decode(from: json)
+                self.updater.applyAutomaticUpdatesPolicy(self.config.platform.automaticUpdates)
+                self.notificationsDelivery.refreshCategories(language: self.effectiveLanguage)
+                self.syncGlobalShortcutIfChanged()
+                self.refreshSnapshotFromCore()
+                self.showTransientStatus(L10n.t("status.settings_reset", language: self.effectiveLanguage))
+                if let undoManager {
+                    let name = L10n.t("settings.reset_settings", language: self.effectiveLanguage)
+                    undoManager.registerUndo(withTarget: self) { target in
+                        MainActor.assumeIsolated {
+                            target.restoreConfigSnapshot(previous, undoManager: undoManager, actionName: name)
+                        }
                     }
+                    undoManager.setActionName(name)
                 }
-                undoManager.setActionName(name)
+            } catch {
+                self.lastErrorMessage = L10n.presentError(error, language: self.effectiveLanguage)
             }
-        } catch {
-            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
         }
+        await task.value
     }
 
-    func resetConfigFile(undoManager: UndoManager? = nil) {
+    func resetConfigFile(undoManager: UndoManager? = nil) async {
         let previous = self.config
-        do {
-            let json = try engine.resetConfigFile()
-            self.config = AppConfigModel.decode(from: json)
-            updater.applyAutomaticUpdatesPolicy(self.config.platform.automaticUpdates)
-            notificationsDelivery.refreshCategories(language: effectiveLanguage)
-            syncGlobalShortcutIfChanged()
-            refreshSnapshotFromCore()
-            showTransientStatus(L10n.t("status.config_reset", language: effectiveLanguage))
-            if let undoManager {
-                let name = L10n.t("settings.reset_file", language: effectiveLanguage)
-                undoManager.registerUndo(withTarget: self) { target in
-                    MainActor.assumeIsolated {
-                        target.restoreConfigSnapshot(previous, undoManager: undoManager, actionName: name)
+        let task = enqueueConfigMutation { [weak self] in
+            guard let self else { return }
+            do {
+                let json = try await self.engine.resetConfigFile()
+                self.configMutationGeneration &+= 1
+                self.config = AppConfigModel.decode(from: json)
+                self.updater.applyAutomaticUpdatesPolicy(self.config.platform.automaticUpdates)
+                self.notificationsDelivery.refreshCategories(language: self.effectiveLanguage)
+                self.syncGlobalShortcutIfChanged()
+                self.refreshSnapshotFromCore()
+                self.showTransientStatus(L10n.t("status.config_reset", language: self.effectiveLanguage))
+                if let undoManager {
+                    let name = L10n.t("settings.reset_file", language: self.effectiveLanguage)
+                    undoManager.registerUndo(withTarget: self) { target in
+                        MainActor.assumeIsolated {
+                            target.restoreConfigSnapshot(previous, undoManager: undoManager, actionName: name)
+                        }
                     }
+                    undoManager.setActionName(name)
                 }
-                undoManager.setActionName(name)
+            } catch {
+                self.lastErrorMessage = L10n.presentError(error, language: self.effectiveLanguage)
             }
-        } catch {
-            self.lastErrorMessage = L10n.presentError(error, language: effectiveLanguage)
         }
+        await task.value
     }
 
     func fullReset() async {
+        await flushPendingConfigMutations()
         do {
             try await engine.fullReset()
             let json = try engine.getConfigJson()
+            self.configMutationGeneration &+= 1
             self.config = AppConfigModel.decode(from: json)
             updater.applyAutomaticUpdatesPolicy(self.config.platform.automaticUpdates)
             notificationsDelivery.removeAll()
@@ -481,7 +610,9 @@ public extension AppStore {
     }
 
     func syncGlobalShortcutIfChanged() {
-        let desired = (config.platform.keyboardShortcut, config.platform.openShortcut)
+        let rawAccel = config.platform.openShortcut
+        let canonical = (try? ffiValidateShortcut(raw: rawAccel))?.canonical ?? rawAccel
+        let desired = (config.platform.keyboardShortcut, canonical)
         if let last = lastShortcutConfig, last.enabled == desired.0, last.accelerator == desired.1 {
             return
         }
@@ -490,6 +621,11 @@ public extension AppStore {
         guard desired.0 else {
             hotKeyManager.unregister()
             globalShortcutConflict = false
+            return
+        }
+        guard (try? ffiValidateShortcut(raw: rawAccel)) != nil else {
+            hotKeyManager.unregister()
+            globalShortcutConflict = true
             return
         }
         guard Bundle.main.bundleURL.pathExtension == "app" else { return }

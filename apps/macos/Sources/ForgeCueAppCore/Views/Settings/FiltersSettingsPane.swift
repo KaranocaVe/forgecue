@@ -134,7 +134,7 @@ public struct FiltersSettingsPane: View {
                         selected: store.config.filters.forges,
                         counts: store.facetCounts.forges,
                         labelFor: { id in
-                            store.provider(for: id)?.displayName ?? PresentationMapping.forgeDisplayName(id)
+                            PresentationMapping.providerDisplayName(for: id, providers: store.providers)
                         },
                         keyPath: \.filters.forges
                     )

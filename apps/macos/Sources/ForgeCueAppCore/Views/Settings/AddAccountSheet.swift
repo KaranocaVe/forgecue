@@ -543,12 +543,21 @@ public struct AddAccountSheet: View {
             let effectiveHost = hostname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 ? (selectedProvider?.defaultHostname ?? "")
                 : hostname
-            try await store.addAccountPAT(
-                forge: selectedForge,
-                hostname: effectiveHost,
-                token: token,
-                username: showsUsernameField ? username : nil
-            )
+            let trimmedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedUser = username.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !requiresToken && trimmedToken.isEmpty && trimmedUser.isEmpty {
+                try await store.addAccountPublic(
+                    forge: selectedForge,
+                    hostname: effectiveHost
+                )
+            } else {
+                try await store.addAccountPAT(
+                    forge: selectedForge,
+                    hostname: effectiveHost,
+                    token: token,
+                    username: showsUsernameField ? username : nil
+                )
+            }
             token = ""
             dismiss()
         } catch {

@@ -233,7 +233,7 @@ public struct MenuBarNotificationCardRow: View {
         var parts: [String] = [
             notification.title,
             L10n.subjectTypeLabel(notification.subjectType, language: lang),
-            PresentationMapping.displayContainerName(notification.repoFullName),
+            PresentationMapping.displayContainerName(for: notification),
         ]
         if let actor = formattedActor {
             parts.append(actor)
@@ -254,9 +254,10 @@ public struct MenuBarNotificationCardRow: View {
     }
 
     private var formattedActor: String? {
-        guard let raw = notification.actorLogin else { return nil }
-        let formatted = PresentationMapping.displayActorHandle(raw, forge: notification.forge)
-        return formatted.isEmpty ? nil : formatted
+        guard let label = notification.displayActorLabel?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !label.isEmpty
+        else { return nil }
+        return label
     }
 
     @ViewBuilder
@@ -289,7 +290,7 @@ public struct MenuBarNotificationCardRow: View {
         }
 
         if showInlineRepo {
-            Text(PresentationMapping.displayContainerName(notification.repoName))
+            Text(PresentationMapping.displayContainerName(for: notification))
                 .font(.callout)
                 .foregroundStyle(textStyle)
                 .lineLimit(1)
@@ -388,9 +389,9 @@ public struct MenuBarNotificationCardRow: View {
         return HStack(spacing: 2) {
             if !isDestructive && canDone {
                 CompactHoverIconButton(
-                    systemImage: L10n.doneActionSymbol(doneSemantics: account?.capabilities.doneSemantics),
+                    systemImage: L10n.doneActionSymbol(capabilities: account?.capabilities),
                     helpText: L10n.t("tooltip.mark_done", language: lang),
-                    accessibilityLabel: L10n.doneActionLabel(doneSemantics: account?.capabilities.doneSemantics, language: lang),
+                    accessibilityLabel: L10n.doneActionLabel(capabilities: account?.capabilities, language: lang),
                     symbolWeight: .semibold,
                     tint: iconTint
                 ) {
@@ -492,7 +493,7 @@ public struct MenuBarNotificationCardRow: View {
             if !notification.reactions.isEmpty {
                 FlowLayout(spacing: 5, lineSpacing: 5) {
                     ForEach(Array(notification.reactions.enumerated()), id: \.offset) { _, rx in
-                        Text("\(PresentationMapping.reactionEmoji(for: rx.content)) \(rx.count)")
+                        Text("\(rx.emoji) \(rx.count)")
                             .font(.caption.monospacedDigit())
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
@@ -532,10 +533,10 @@ public struct MenuBarNotificationCardRow: View {
                         )
                     } label: {
                         HStack(spacing: 4) {
-                            Image(systemName: L10n.doneActionSymbol(doneSemantics: account?.capabilities.doneSemantics))
+                            Image(systemName: L10n.doneActionSymbol(capabilities: account?.capabilities))
                                 .font(.caption2.weight(.semibold))
                                 .accessibilityHidden(true)
-                            Text(L10n.doneActionLabel(doneSemantics: account?.capabilities.doneSemantics, short: true, language: lang))
+                            Text(L10n.doneActionLabel(capabilities: account?.capabilities, short: true, language: lang))
                         }
                         .fixedSize()
                     }
@@ -599,7 +600,7 @@ public struct MenuBarNotificationCardRow: View {
                         CompactHoverIconButton(
                             systemImage: "trash",
                             helpText: L10n.t("tooltip.delete_remote", language: lang),
-                            accessibilityLabel: L10n.doneActionLabel(doneSemantics: "delete_remote", language: lang),
+                            accessibilityLabel: L10n.doneActionLabel(capabilities: account?.capabilities, language: lang),
                             tint: .red
                         ) {
                             store.requestMarkAsDone(
@@ -678,8 +679,8 @@ public struct MenuBarNotificationCardRow: View {
                 )
             } label: {
                 Label(
-                    L10n.doneActionLabel(doneSemantics: account?.capabilities.doneSemantics, language: lang),
-                    systemImage: L10n.doneActionSymbol(doneSemantics: account?.capabilities.doneSemantics)
+                    L10n.doneActionLabel(capabilities: account?.capabilities, language: lang),
+                    systemImage: L10n.doneActionSymbol(capabilities: account?.capabilities)
                 )
             }
         }
@@ -714,8 +715,8 @@ public struct MenuBarNotificationCardRow: View {
                     )
                 } label: {
                     Label(
-                        L10n.doneActionLabel(doneSemantics: "delete_remote", language: lang),
-                        systemImage: "trash"
+                        L10n.doneActionLabel(capabilities: account?.capabilities, language: lang),
+                        systemImage: L10n.doneActionSymbol(capabilities: account?.capabilities)
                     )
                 }
             }

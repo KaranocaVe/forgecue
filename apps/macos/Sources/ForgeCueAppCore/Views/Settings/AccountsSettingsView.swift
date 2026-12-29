@@ -280,8 +280,7 @@ public struct AccountsSettingsView: View {
         let headerTitle = hasDistinctDisplayName ? (trimmedDisplayName ?? handle) : handle
         let hostText = PresentationMapping.displayHost(account.hostname, forge: account.forge)
         let headerSubtitle = hasDistinctDisplayName ? "\(handle) · \(hostText)" : hostText
-        let providerName = store.provider(for: account.forge)?.displayName
-            ?? PresentationMapping.forgeDisplayName(account.forge)
+        let providerName = PresentationMapping.providerDisplayName(for: account.forge, providers: store.providers)
         let isRefreshing = (refreshingAccountId == account.id)
 
         return Form {

@@ -337,25 +337,15 @@ public enum PresentationMapping {
         }
     }
 
-    public static func forgeDisplayName(_ forge: String) -> String {
-        switch forge.lowercased() {
-        case "github": return "GitHub"
-        case "gitlab": return "GitLab"
-        case "gitea": return "Gitea / Forgejo"
-        case "bitbucket": return "Bitbucket Cloud"
-        case "bitbucket_dc": return "Bitbucket Data Center"
-        case "gitee": return "Gitee"
-        case "gitcode": return "GitCode"
-        case "huggingface": return "Hugging Face Hub"
-        case "gerrit": return "Gerrit"
-        case "linear": return "Linear"
-        case "discourse": return "Discourse"
-        case "sentry": return "Sentry"
-        case "gotify": return "Gotify"
-        case "ntfy": return "ntfy"
-        case "feed": return "Atom / RSS Feed"
-        default: return forge.capitalized
+    /// Resolves a provider's canonical display name directly from Rust Core's `FfiProviderDescriptor` list.
+    public static func providerDisplayName(
+        for forge: String,
+        providers: [FfiProviderDescriptor]
+    ) -> String {
+        if let match = providers.first(where: { $0.id.caseInsensitiveCompare(forge) == .orderedSame }) {
+            return match.displayName
         }
+        return forge.capitalized
     }
 
     /// SF Symbol representing the semantic kind of container (repo, project, team, forum, app, topic, feed).
@@ -428,7 +418,13 @@ public enum PresentationMapping {
         }
     }
 
-    /// Clean user-facing container/repository name.
+    /// Clean user-facing container/repository name sourced directly from Core `notification.displayContainerName`.
+    /// Applies opt-in loopback host sanitization strictly during showcase screenshot demo runs.
+    public static func displayContainerName(for notification: FfiNotification) -> String {
+        displayContainerName(notification.displayContainerName)
+    }
+
+    /// Clean user-facing container/repository name for container summaries and section headers.
     /// Outside opt-in screenshot demo mode, returns `raw` verbatim; in demo mode, strips
     /// ephemeral loopback host prefixes (e.g. `127.0.0.1/Homelab Rack` -> `Homelab Rack`).
     public static func displayContainerName(_ raw: String) -> String {
@@ -538,17 +534,6 @@ public enum PresentationMapping {
         return isIpAddress(lower)
     }
 
-    /// Formats a notification actor handle without prepending `@` to Atom/RSS feed authors
-    /// or multi-word display names containing spaces.
-    public static func displayActorHandle(_ raw: String, forge: String) -> String {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "" }
-        if forge.lowercased() == "feed" || trimmed.contains(" ") || trimmed.hasPrefix("@") {
-            return trimmed
-        }
-        return "@\(trimmed)"
-    }
-
     /// Computes WCAG 2.1 relative luminance for sRGB channels in `0...1`.
     public static func relativeLuminance(red: Double, green: Double, blue: Double) -> Double {
         func linearize(_ c: Double) -> Double {
@@ -625,7 +610,7 @@ public enum PresentationMapping {
     }
 
     /// Ultra-compact Linear/Apple-Mail style relative timestamp (`now`, `4m`, `8h`, `3d`, `2w`)
-    /// so trailing row columns stay narrow and scannable without `"8 hr. ago"` bloat.
+    /// resolved from `Localizable.xcstrings` across all 12 supported languages.
     public static func compactRelativeTime(fromEpochMs epochMs: Int64, language: AppLanguage, now: Date = Date()) -> String {
         let elapsed = max(0, Int(now.timeIntervalSince1970 - Double(epochMs) / 1000.0))
         let mins = elapsed / 60
@@ -635,104 +620,13 @@ public enum PresentationMapping {
         let months = max(1, days / 30)
         let years = max(1, days / 365)
 
-        switch language {
-        case .simplifiedChinese:
-            if elapsed < 60 { return "刚刚" }
-            if mins < 60 { return "\(mins)分" }
-            if hours < 24 { return "\(hours)时" }
-            if days < 14 { return "\(days)天" }
-            if weeks < 8 { return "\(weeks)周" }
-            if months < 12 { return "\(months)月" }
-            return "\(years)年"
-        case .traditionalChinese:
-            if elapsed < 60 { return "剛剛" }
-            if mins < 60 { return "\(mins)分" }
-            if hours < 24 { return "\(hours)時" }
-            if days < 14 { return "\(days)天" }
-            if weeks < 8 { return "\(weeks)週" }
-            if months < 12 { return "\(months)月" }
-            return "\(years)年"
-        case .japanese:
-            if elapsed < 60 { return "今" }
-            if mins < 60 { return "\(mins)分" }
-            if hours < 24 { return "\(hours)時間" }
-            if days < 14 { return "\(days)日" }
-            if weeks < 8 { return "\(weeks)週" }
-            if months < 12 { return "\(months)か月" }
-            return "\(years)年"
-        case .korean:
-            if elapsed < 60 { return "방금" }
-            if mins < 60 { return "\(mins)분" }
-            if hours < 24 { return "\(hours)시간" }
-            if days < 14 { return "\(days)일" }
-            if weeks < 8 { return "\(weeks)주" }
-            if months < 12 { return "\(months)개월" }
-            return "\(years)년"
-        case .german:
-            if elapsed < 60 { return "jetzt" }
-            if mins < 60 { return "\(mins)m" }
-            if hours < 24 { return "\(hours)h" }
-            if days < 14 { return "\(days)T" }
-            if weeks < 8 { return "\(weeks)W" }
-            if months < 12 { return "\(months)M" }
-            return "\(years)J"
-        case .french:
-            if elapsed < 60 { return "maint." }
-            if mins < 60 { return "\(mins)m" }
-            if hours < 24 { return "\(hours)h" }
-            if days < 14 { return "\(days)j" }
-            if weeks < 8 { return "\(weeks)sem" }
-            if months < 12 { return "\(months)mois" }
-            return "\(years)a"
-        case .spanish:
-            if elapsed < 60 { return "ahora" }
-            if mins < 60 { return "\(mins)m" }
-            if hours < 24 { return "\(hours)h" }
-            if days < 14 { return "\(days)d" }
-            if weeks < 8 { return "\(weeks)sem" }
-            if months < 12 { return months == 1 ? "1 mes" : "\(months) meses" }
-            return "\(years)a"
-        case .portugueseBrazil:
-            if elapsed < 60 { return "agora" }
-            if mins < 60 { return "\(mins)m" }
-            if hours < 24 { return "\(hours)h" }
-            if days < 14 { return "\(days)d" }
-            if weeks < 8 { return "\(weeks)sem" }
-            if months < 12 { return months == 1 ? "1 mês" : "\(months) meses" }
-            return "\(years)a"
-        case .russian:
-            if elapsed < 60 { return "сейчас" }
-            if mins < 60 { return "\(mins)м" }
-            if hours < 24 { return "\(hours)ч" }
-            if days < 14 { return "\(days)д" }
-            if weeks < 8 { return "\(weeks)нед" }
-            if months < 12 { return "\(months)мес" }
-            return "\(years)г"
-        case .italian:
-            if elapsed < 60 { return "ora" }
-            if mins < 60 { return "\(mins)m" }
-            if hours < 24 { return "\(hours)h" }
-            if days < 14 { return "\(days)g" }
-            if weeks < 8 { return "\(weeks)sett" }
-            if months < 12 { return months == 1 ? "1 mese" : "\(months) mesi" }
-            return "\(years)a"
-        case .polish:
-            if elapsed < 60 { return "teraz" }
-            if mins < 60 { return "\(mins)m" }
-            if hours < 24 { return "\(hours)h" }
-            if days < 14 { return "\(days)d" }
-            if weeks < 8 { return "\(weeks)tyg" }
-            if months < 12 { return "\(months)mies" }
-            return "\(years)r"
-        case .system, .english:
-            if elapsed < 60 { return "now" }
-            if mins < 60 { return "\(mins)m" }
-            if hours < 24 { return "\(hours)h" }
-            if days < 14 { return "\(days)d" }
-            if weeks < 8 { return "\(weeks)w" }
-            if months < 12 { return "\(months)mo" }
-            return "\(years)y"
-        }
+        if elapsed < 60 { return L10n.t("time.compact.now", language: language) }
+        if mins < 60 { return L10n.f("time.compact.minutes", language: language, mins) }
+        if hours < 24 { return L10n.f("time.compact.hours", language: language, hours) }
+        if days < 14 { return L10n.f("time.compact.days", language: language, days) }
+        if weeks < 8 { return L10n.f("time.compact.weeks", language: language, weeks) }
+        if months < 12 { return L10n.plural("time.compact.months", count: months, language: language) }
+        return L10n.f("time.compact.years", language: language, years)
     }
 
     /// Zero-parse localized abbreviated relative time from Rust Unix epoch milliseconds.
@@ -812,23 +706,18 @@ public enum PresentationMapping {
         return base
     }
 
-    public static func reactionEmoji(for content: String) -> String {
-        switch content.lowercased() {
-        case "thumbsup", "thumbs_up", "+1": return "👍"
-        case "thumbsdown", "thumbs_down", "-1": return "👎"
-        case "laugh": return "😄"
-        case "hooray": return "🎉"
-        case "confused": return "😕"
-        case "heart": return "❤️"
-        case "rocket": return "🚀"
-        case "eyes": return "👀"
-        default: return "✨"
-        }
-    }
-
     /// Formats a portable accelerator string (e.g. `CommandOrControl+Shift+G`) using
-    /// standard macOS modifier symbol ordering (`⌃⌥⇧⌘` per `keyboards.md › Custom keyboard shortcuts`).
+    /// standard macOS modifier symbol ordering (`⌃⌥⇧⌘` per `keyboards.md › Custom keyboard shortcuts`),
+    /// normalizing valid portable accelerators through Rust Core's `ffiValidateShortcut`.
     public static func formattedShortcut(_ accelerator: String) -> String {
+        if let parsed = try? ffiValidateShortcut(raw: accelerator) {
+            var out = ""
+            if parsed.hasControl { out += "⌃" }
+            if parsed.hasAlt { out += "⌥" }
+            if parsed.hasShift { out += "⇧" }
+            if parsed.hasCommandOrControl { out += "⌘" }
+            return out + parsed.key.uppercased()
+        }
         let parts = accelerator.split(separator: "+").map(String.init)
         guard let key = parts.last, !key.isEmpty else { return accelerator }
         let mods = Set(parts.dropLast().map { $0.lowercased() })
@@ -851,20 +740,23 @@ public enum PresentationMapping {
         return "@\(account.login)"
     }
 
-    /// True when the provider's `mark_as_done` permanently deletes remote payloads (e.g., Gotify).
+    /// True when Rust Core marks the provider's Done action as destructive remote deletion (e.g., Gotify).
     public static func isDestructiveDone(_ account: FfiAccount?) -> Bool {
-        account?.capabilities.doneSemantics == "delete_remote"
+        account?.capabilities.isDestructiveDone == true
+    }
+
+    /// True when Rust Core marks the provider's Done action as safe for automatic / unguarded Done.
+    public static func isSafeForAutoDone(_ account: FfiAccount?) -> Bool {
+        account?.capabilities.isSafeForAutoDone == true
     }
 
     /// True when the notification may invoke Done/Dismiss/Delete on this account.
-    /// Allows archiving/dismissing already-read items on non-destructive providers (matching Core).
+    /// Delegates destructive & safe-auto-done checks directly to Rust Core capability booleans.
     public static func canMarkAsDone(_ notification: FfiNotification, account: FfiAccount?) -> Bool {
         guard let account, account.capabilities.markAsDone else { return false }
-        if account.capabilities.doneSemantics == "delete_remote" {
+        if account.capabilities.isDestructiveDone {
             return true
         }
-        return notification.unread
-            || account.capabilities.doneSemantics == "archive_inbox"
-            || account.capabilities.doneSemantics == "local_dismiss"
+        return notification.unread || account.capabilities.isSafeForAutoDone
     }
 }

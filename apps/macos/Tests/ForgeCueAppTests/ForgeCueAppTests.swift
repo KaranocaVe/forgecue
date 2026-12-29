@@ -274,12 +274,14 @@ struct ForgeCueAppTests {
         #expect(PresentationMapping.subjectColor(subjectType: "PullRequest", state: "reopened", monochrome: false) == .green)
     }
 
-    @Test("GlobalHotKeyManager parses modifiers case-insensitively and rejects unmodified keys")
+    @Test("GlobalHotKeyManager delegates shortcut grammar to Rust Core ffiValidateShortcut")
     @MainActor
     func globalHotKeyParsing() {
         #expect(GlobalHotKeyManager.parseAccelerator("CommandOrControl+Shift+G") != nil)
-        #expect(GlobalHotKeyManager.parseAccelerator("cmd+alt+F5") != nil)
-        #expect(GlobalHotKeyManager.parseAccelerator("cmd+shift+F19") != nil)
+        #expect(GlobalHotKeyManager.parseAccelerator("commandorcontrol+alt+F5") != nil)
+        #expect(GlobalHotKeyManager.parseAccelerator("Alt+CommandOrControl+Shift+F19") != nil)
+        #expect(GlobalHotKeyManager.parseAccelerator("cmd+alt+F5") == nil)
+        #expect(GlobalHotKeyManager.parseAccelerator("Shift+G") == nil)
         #expect(GlobalHotKeyManager.parseAccelerator("G") == nil)
         #expect(GlobalHotKeyManager.parseAccelerator("InvalidMod+G") == nil)
     }
@@ -356,15 +358,17 @@ struct ForgeCueAppTests {
         #expect(store.selectedNotification == nil)
         #expect(store.currentWindowSubtitle(language: .english) == "No notifications")
 
-        // Verify ALL 3 AdvancedSettingsPane Picker tags round-trip cleanly through Rust Core!
+        // Verify ALL 3 AdvancedSettingsPane Picker tags round-trip cleanly through Rust Core via patchConfigJson!
         for policy in ["default", "enabled", "disabled"] {
             store.updateConfig { $0.platform.automaticUpdates = policy }
+            await store.flushPendingConfigMutations()
             #expect(store.lastErrorMessage == nil)
             #expect(store.config.platform.automaticUpdates == policy)
         }
 
         // Core search token validation
         let err1 = store.addSearchToken(raw: "ORG:ForgeCue", exclude: false)
+        await store.flushPendingConfigMutations()
         #expect(err1 == nil)
         #expect(store.config.filters.includeSearchTokens == ["org:ForgeCue"])
         #expect(store.hasActiveFilters)
@@ -381,6 +385,7 @@ struct ForgeCueAppTests {
 
         // Language switch updates effectiveLanguage immediately
         store.updateConfig { $0.ui.language = "zh-Hans" }
+        await store.flushPendingConfigMutations()
         #expect(store.effectiveLanguage == .simplifiedChinese)
 
         // Settings pane routing & single-host Add Account sheet targeting
@@ -396,6 +401,7 @@ struct ForgeCueAppTests {
         #expect(store.addAccountSheetHost == nil)
 
         store.clearAllFilters()
+        await store.flushPendingConfigMutations()
         #expect(!store.hasActiveFilters)
         #expect(store.activeCategory == .all)
         #expect(store.popoverScope == .all)
@@ -405,6 +411,28 @@ struct ForgeCueAppTests {
 
     // MARK: - System Notification Delivery, Permission Classification & Runtime Bug Regression Tests
 
+    private static func makeTestCapabilities(
+        doneSemantics: String = "archive_inbox",
+        markAsDone: Bool = true
+    ) -> FfiCapabilities {
+        let isDestructive = (doneSemantics == "delete_remote")
+        let isSafe = markAsDone && !isDestructive && doneSemantics != "none"
+        return FfiCapabilities(
+            readStateOwnership: "server",
+            markAsDone: markAsDone,
+            doneSemantics: doneSemantics,
+            isDestructiveDone: isDestructive,
+            isSafeForAutoDone: isSafe,
+            remoteResolve: false,
+            unsubscribeThread: true,
+            detailedEnrichment: true,
+            participatingFilter: true,
+            oauthScopes: true,
+            deviceFlowAuth: true,
+            cliAuth: true
+        )
+    }
+
     private static func makeTestNotification(
         id: String,
         accountId: String = "acct-gh",
@@ -412,9 +440,18 @@ struct ForgeCueAppTests {
         title: String = "Fix auth token refresh",
         reason: String = "review_requested",
         identifier: String? = "#42",
-        actorLogin: String? = "octocat"
+        actorLogin: String? = "octocat",
+        displayContainerName: String? = nil,
+        displayActorLabel: String? = nil
     ) -> FfiNotification {
-        FfiNotification(
+        let effectiveContainer = displayContainerName ?? repoFullName
+        let effectiveActorLabel: String? = displayActorLabel ?? actorLogin.map { login in
+            if login.hasPrefix("@") || login.contains("@") || login.contains(" ") {
+                return login
+            }
+            return "@\(login)"
+        }
+        return FfiNotification(
             id: id,
             compositeKey: "\(accountId):\(id)",
             accountId: accountId,
@@ -437,10 +474,12 @@ struct ForgeCueAppTests {
             repoHtmlUrl: "https://github.com/\(repoFullName)",
             repoOwnerLogin: repoFullName.split(separator: "/").first.map(String.init) ?? "acme",
             repoOwnerAvatarUrl: nil,
+            displayContainerName: effectiveContainer,
             actorLogin: actorLogin,
             actorName: nil,
             actorAvatarUrl: nil,
             actorIsBot: false,
+            displayActorLabel: effectiveActorLabel,
             commentCount: nil,
             reactionsCount: nil,
             reactions: [],
@@ -472,7 +511,7 @@ struct ForgeCueAppTests {
         )
     }
 
-    @Test("NotificationDeliveryPlan delivers up to 3 items individually with account-scoped thread grouping and Focus-respecting sound")
+    @Test("NotificationDeliveryPlan delegates burst coalescing and active-batch withdrawal to Rust Core")
     func notificationDeliveryPlanIndividualAndBurst() {
         // Empty input produces a no-op plan
         let empty = NativeNotificationDelivery.buildDeliveryPlan(
@@ -482,6 +521,7 @@ struct ForgeCueAppTests {
             playSound: true
         )
         #expect(empty.requests.isEmpty)
+        #expect(empty.nextActiveBatchKeys.isEmpty)
 
         // 3 notifications -> 3 individual requests, threadIdentifier == "\(accountId):\(repoFullName)", sound ONLY on first item
         let batch3 = [
@@ -494,11 +534,11 @@ struct ForgeCueAppTests {
             language: .english,
             showSystemAlert: true,
             playSound: true,
-            doneSemanticsForAccount: { aid in
+            capabilitiesForAccount: { aid in
                 switch aid {
-                case "gh": return "archive_inbox"
-                case "sentry": return "local_dismiss"
-                case "gotify": return "delete_remote"
+                case "gh": return Self.makeTestCapabilities(doneSemantics: "archive_inbox")
+                case "sentry": return Self.makeTestCapabilities(doneSemantics: "local_dismiss")
+                case "gotify": return Self.makeTestCapabilities(doneSemantics: "delete_remote")
                 default: return nil
                 }
             }
@@ -514,7 +554,7 @@ struct ForgeCueAppTests {
         #expect(plan3.requests[1].categoryIdentifier == NativeNotificationDelivery.dismissCategoryId)
         #expect(plan3.requests[1].playSystemSound == false)
 
-        // Destructive delete_remote MUST map to readOnlyCategoryId (never expose unguarded remote delete on banner)
+        // Destructive delete_remote (isSafeForAutoDone == false) MUST map to readOnlyCategoryId
         #expect(plan3.requests[2].threadIdentifier == "gotify:ops/alerts")
         #expect(plan3.requests[2].categoryIdentifier == NativeNotificationDelivery.readOnlyCategoryId)
         #expect(plan3.requests[2].playSystemSound == false)
@@ -529,7 +569,7 @@ struct ForgeCueAppTests {
         #expect(mutedPlan.requests.count == 1)
         #expect(mutedPlan.requests[0].playSystemSound == false)
 
-        // Burst > 3 (5 items) -> single summary request with localized title (never app name) and preview of first 3 titles
+        // Burst > 3 (5 items) -> single Core coalesced batch summary ("forgecue-batch") tracking all 5 keys
         let batch5 = [
             Self.makeTestNotification(id: "1", title: "Fix auth bug"),
             Self.makeTestNotification(id: "2", title: "Release v1.2"),
@@ -552,6 +592,26 @@ struct ForgeCueAppTests {
         #expect(summaryEn.requests[0].body.contains("Fix auth bug"))
         #expect(summaryEn.requests[0].body.contains("Release v1.2"))
         #expect(summaryEn.requests[0].body.contains("Bump deps"))
+        #expect(summaryEn.nextActiveBatchKeys == batch5.map(\.compositeKey))
+
+        // Partial clear of 1 batch key while unread remains does NOT withdraw the summary banner yet
+        let partialRemoval = NativeNotificationDelivery.planRemoval(
+            compositeKeys: ["acct-gh:1"],
+            activeBatchKeys: summaryEn.nextActiveBatchKeys,
+            hasRemainingUnread: true
+        )
+        #expect(partialRemoval.withdrawIds == ["acct-gh:1"])
+        #expect(!partialRemoval.withdrawIds.contains(NativeNotificationDelivery.summaryIdentifier))
+        #expect(partialRemoval.nextActiveBatchKeys == ["acct-gh:2", "acct-gh:3", "acct-gh:4", "acct-gh:5"])
+
+        // Clearing the remaining batch keys withdraws both the keys AND the coalesced summary banner
+        let fullRemoval = NativeNotificationDelivery.planRemoval(
+            compositeKeys: ["acct-gh:2", "acct-gh:3", "acct-gh:4", "acct-gh:5"],
+            activeBatchKeys: partialRemoval.nextActiveBatchKeys,
+            hasRemainingUnread: true
+        )
+        #expect(fullRemoval.withdrawIds.contains(NativeNotificationDelivery.summaryIdentifier))
+        #expect(fullRemoval.nextActiveBatchKeys.isEmpty)
 
         let summaryZh = NativeNotificationDelivery.buildDeliveryPlan(
             notifications: batch5,
@@ -1014,7 +1074,7 @@ struct ForgeCueAppTests {
         return []
     }
 
-    @Test("String Catalog covers all 578 keys across all 12 languages with exact format specifier parity")
+    @Test("String Catalog covers all 585 keys across all 12 languages with exact format specifier parity")
     func stringCatalogCompletenessAndFormatSpecifierParity() throws {
         let catalogURL = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
@@ -1024,7 +1084,7 @@ struct ForgeCueAppTests {
         let data = try Data(contentsOf: catalogURL)
         let catalog = try JSONDecoder().decode(RawXcstringsCatalog.self, from: data)
 
-        #expect(catalog.strings.count == 578)
+        #expect(catalog.strings.count == 585)
         let expectedCodes = Set(AppLanguage.localizedCases.map(\.rawValue))
         #expect(expectedCodes.count == 12)
 
@@ -1228,13 +1288,16 @@ struct ForgeCueAppTests {
         #expect(PresentationMapping.initials(for: "Alice Chen") == "AC")
         #expect(PresentationMapping.initials(for: "@octocat") == "OC")
 
-        // Actor handle formatting omits `@` for Atom/RSS feeds and names containing spaces
-        #expect(PresentationMapping.displayActorHandle("Swift Core Team", forge: "feed") == "Swift Core Team")
-        #expect(PresentationMapping.displayActorHandle("KaranocaVe", forge: "feed") == "KaranocaVe")
-        #expect(PresentationMapping.displayActorHandle("Alex Chen", forge: "github") == "Alex Chen")
-        #expect(PresentationMapping.displayActorHandle("linus-l10n", forge: "github") == "@linus-l10n")
-        #expect(PresentationMapping.displayActorHandle("@already", forge: "gitea") == "@already")
-        #expect(PresentationMapping.displayActorHandle("   ", forge: "github") == "")
+        // Core-provided displayContainerName & displayActorLabel flow cleanly into PresentationMapping
+        let coreNotif = Self.makeTestNotification(
+            id: "c1",
+            repoFullName: "push.example.com/Prod Cluster",
+            actorLogin: "Swift Core Team",
+            displayContainerName: "Prod Cluster",
+            displayActorLabel: "Swift Core Team"
+        )
+        #expect(PresentationMapping.displayContainerName(for: coreNotif) == "Prod Cluster")
+        #expect(coreNotif.displayActorLabel == "Swift Core Team")
 
         // WCAG tile darkening guarantees >= 4.5:1 contrast with pure white text for bright system tints
         let brightSamples: [(Double, Double, Double)] = [
@@ -1511,18 +1574,7 @@ struct ForgeCueAppTests {
         let sec2 = RepoNotificationSection(id: "s2", accountId: "a1", repoFullName: "org/repo-b", notifications: [n2])
         let sec3 = RepoNotificationSection(id: "s3", accountId: "a2", repoFullName: "other/repo-c", notifications: [n3])
 
-        let caps = FfiCapabilities(
-            readStateOwnership: "server",
-            markAsDone: true,
-            doneSemantics: "archive_inbox",
-            remoteResolve: false,
-            unsubscribeThread: true,
-            detailedEnrichment: true,
-            participatingFilter: true,
-            oauthScopes: true,
-            deviceFlowAuth: true,
-            cliAuth: true
-        )
+        let caps = Self.makeTestCapabilities(doneSemantics: "archive_inbox")
         let scopeStatus = FfiScopeStatus(
             applicable: true,
             hasRequired: true,
@@ -1618,7 +1670,9 @@ struct ForgeCueAppTests {
             subjectType: "Issue", identifier: nil, state: "open",
             htmlUrl: "javascript:alert(1)", repoName: "repo", repoFullName: "org/repo",
             repoHtmlUrl: "file:///etc/passwd", repoOwnerLogin: "org", repoOwnerAvatarUrl: nil,
+            displayContainerName: "org/repo",
             actorLogin: nil, actorName: nil, actorAvatarUrl: nil, actorIsBot: false,
+            displayActorLabel: nil,
             commentCount: nil, reactionsCount: nil, reactions: [], labels: [], labelCount: nil,
             milestoneTitle: nil, milestoneOpen: nil, checksStatus: nil, checksPassed: 0,
             checksFailed: 0, checksTotal: 0, reviewDecision: nil, reviewRequested: [],
@@ -1636,5 +1690,266 @@ struct ForgeCueAppTests {
         #expect(PendingConfirmation.markAllRead(unreadCount: 5, host: .mainWindow).host == .mainWindow)
         #expect(PendingConfirmation.resetSettings.host == .settings)
         #expect(PendingConfirmation.resetConfigFile.host == .settings)
+    }
+
+    // MARK: - Step 5 Remediation Tests (Multi-Account Delete, Lossless Config Patch, Lazy Popover, 12-Language Compact Time)
+
+    @Test("Multi-account destructive Done preserves ALL accounts in PendingRemoteDelete without dropping secondary accounts")
+    @MainActor
+    func multiAccountDestructiveDeletePreservesAllAccounts() async throws {
+        let engine = try FfiEngine(config: FfiEngineConfig(
+            storageDir: nil,
+            configPath: nil,
+            inMemoryStorage: true,
+            inMemoryCredentials: true,
+            enableBackgroundScheduler: false
+        ))
+        let store = AppStore(engine: engine)
+        await store.start()
+        defer { Task { await store.shutdown() } }
+
+        let scopeStatus = FfiScopeStatus(
+            applicable: false, hasRequired: true, hasRecommended: true, hasAlternate: false,
+            externallyManagedCli: false, granted: [], missingRequired: [], missingRecommended: []
+        )
+        let destructiveCaps = Self.makeTestCapabilities(doneSemantics: "delete_remote")
+        let safeCaps = Self.makeTestCapabilities(doneSemantics: "archive_inbox")
+
+        let gotifyA = FfiAccount(
+            id: "gotify-a", forge: "gotify", method: "Token", methodCompact: "PAT", methodSlug: "pat",
+            platform: "Gotify", hostname: "gotify-a.lan", version: nil, userId: "1", login: "ops-a",
+            displayName: nil, avatarUrl: nil, scopes: [], isPrimary: true, includeInBadge: true,
+            notifyOs: true, minNotifyUrgency: nil, capabilities: destructiveCaps, scopeStatus: scopeStatus
+        )
+        let gotifyB = FfiAccount(
+            id: "gotify-b", forge: "gotify", method: "Token", methodCompact: "PAT", methodSlug: "pat",
+            platform: "Gotify", hostname: "gotify-b.lan", version: nil, userId: "2", login: "ops-b",
+            displayName: nil, avatarUrl: nil, scopes: [], isPrimary: false, includeInBadge: true,
+            notifyOs: true, minNotifyUrgency: nil, capabilities: destructiveCaps, scopeStatus: scopeStatus
+        )
+        let ghSafe = FfiAccount(
+            id: "gh-safe", forge: "github", method: "Token", methodCompact: "PAT", methodSlug: "pat",
+            platform: "GitHub", hostname: "github.com", version: nil, userId: "3", login: "dev",
+            displayName: nil, avatarUrl: nil, scopes: [], isPrimary: false, includeInBadge: true,
+            notifyOs: true, minNotifyUrgency: nil, capabilities: safeCaps, scopeStatus: scopeStatus
+        )
+
+        store.accountsById = [
+            gotifyA.id: gotifyA,
+            gotifyB.id: gotifyB,
+            ghSafe.id: ghSafe,
+        ]
+
+        let dA1 = Self.makeTestNotification(id: "m1", accountId: "gotify-a", title: "Disk full on A1")
+        let dB1 = Self.makeTestNotification(id: "m2", accountId: "gotify-b", title: "OOM on B1")
+        let dA2 = Self.makeTestNotification(id: "m3", accountId: "gotify-a", title: "Disk full on A2")
+        let dB2 = Self.makeTestNotification(id: "m4", accountId: "gotify-b", title: "OOM on B2")
+        let safeItem = Self.makeTestNotification(id: "gh1", accountId: "gh-safe", title: "PR ready")
+
+        #expect(PresentationMapping.isDestructiveDone(gotifyA) == true)
+        #expect(PresentationMapping.isSafeForAutoDone(gotifyA) == false)
+        #expect(PresentationMapping.isDestructiveDone(ghSafe) == false)
+        #expect(PresentationMapping.isSafeForAutoDone(ghSafe) == true)
+
+        store.requestMarkNotificationsAsDone([dA1, dB1, dA2, dB2, safeItem], host: .mainWindow)
+
+        let pending = try #require(store.pendingRemoteDelete)
+        #expect(pending.host == .mainWindow)
+        #expect(pending.groups.count == 2)
+        #expect(pending.groups[0] == PendingRemoteDeleteGroup(accountId: "gotify-a", notificationIds: ["m1", "m3"]))
+        #expect(pending.groups[1] == PendingRemoteDeleteGroup(accountId: "gotify-b", notificationIds: ["m2", "m4"]))
+        #expect(pending.totalCount == 4)
+        #expect(pending.displayTitle.contains("4"))
+
+        // Non-destructive safe item was queued optimistically without waiting on the destructive alert
+        #expect(store.pendingOptimisticHiddenKeys.contains(safeItem.compositeKey))
+        #expect(!store.pendingOptimisticHiddenKeys.contains(dA1.compositeKey))
+        #expect(!store.pendingOptimisticHiddenKeys.contains(dB1.compositeKey))
+    }
+
+    @Test("Lossless patchConfigJson preserves unknown forward-compatible keys in config.json across updates and Undo")
+    @MainActor
+    func losslessPatchConfigPreservesUnknownKeys() async throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("forgecue-patch-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let configFile = tmpDir.appendingPathComponent("config.json")
+        let initialJson = """
+        {
+          "$schema": "https://forgecue.dev/schema/v1.json",
+          "schemaVersion": 1,
+          "futureTopLevelKey": "preserve-me",
+          "settings": {
+            "participating": false,
+            "futureSettingFlag": 42
+          },
+          "ui": {
+            "groupBy": "REPOSITORY",
+            "futureUiPalette": "nord"
+          },
+          "platform": {
+            "automaticUpdates": "default",
+            "futureWindowsOption": true
+          },
+          "filters": {
+            "hideBots": false,
+            "futureFilterRule": ["keep"]
+          }
+        }
+        """
+        try initialJson.write(to: configFile, atomically: true, encoding: .utf8)
+
+        let engine = try FfiEngine(config: FfiEngineConfig(
+            storageDir: tmpDir.path,
+            configPath: configFile.path,
+            inMemoryStorage: true,
+            inMemoryCredentials: true,
+            enableBackgroundScheduler: false
+        ))
+        let store = AppStore(engine: engine)
+        await store.start()
+        defer { Task { await store.shutdown() } }
+
+        let undoManager = UndoManager()
+        undoManager.groupsByEvent = false
+        undoManager.beginUndoGrouping()
+        store.updateConfig(undoManager: undoManager, actionName: "Change UI") {
+            $0.ui.language = "ja"
+            $0.settings.participating = true
+            $0.filters.hideBots = true
+        }
+        undoManager.endUndoGrouping()
+        await store.flushPendingConfigMutations()
+        #expect(store.lastErrorMessage == nil)
+
+        let rawAfterUpdate = try Data(contentsOf: configFile)
+        let docAfterUpdate = try #require(try JSONSerialization.jsonObject(with: rawAfterUpdate) as? [String: Any])
+        #expect(docAfterUpdate["futureTopLevelKey"] as? String == "preserve-me")
+        #expect((docAfterUpdate["settings"] as? [String: Any])?["futureSettingFlag"] as? Int == 42)
+        #expect((docAfterUpdate["settings"] as? [String: Any])?["participating"] as? Bool == true)
+        #expect((docAfterUpdate["ui"] as? [String: Any])?["futureUiPalette"] as? String == "nord")
+        #expect((docAfterUpdate["ui"] as? [String: Any])?["language"] as? String == "ja")
+        #expect((docAfterUpdate["platform"] as? [String: Any])?["futureWindowsOption"] as? Bool == true)
+        #expect((docAfterUpdate["filters"] as? [String: Any])?["futureFilterRule"] as? [String] == ["keep"])
+        #expect((docAfterUpdate["filters"] as? [String: Any])?["hideBots"] as? Bool == true)
+
+        // Undo (restoring ui.language -> nil via RFC 7396 null) must ALSO preserve every unknown key!
+        undoManager.undo()
+        await store.flushPendingConfigMutations()
+        #expect(store.lastErrorMessage == nil)
+
+        let rawAfterUndo = try Data(contentsOf: configFile)
+        let docAfterUndo = try #require(try JSONSerialization.jsonObject(with: rawAfterUndo) as? [String: Any])
+        #expect(docAfterUndo["futureTopLevelKey"] as? String == "preserve-me")
+        #expect((docAfterUndo["settings"] as? [String: Any])?["futureSettingFlag"] as? Int == 42)
+        #expect((docAfterUndo["settings"] as? [String: Any])?["participating"] as? Bool == false)
+        #expect((docAfterUndo["ui"] as? [String: Any])?["futureUiPalette"] as? String == "nord")
+        #expect((docAfterUndo["ui"] as? [String: Any])?["language"] == nil || (docAfterUndo["ui"] as? [String: Any])?["language"] is NSNull)
+        #expect((docAfterUndo["platform"] as? [String: Any])?["futureWindowsOption"] as? Bool == true)
+        #expect((docAfterUndo["filters"] as? [String: Any])?["futureFilterRule"] as? [String] == ["keep"])
+        #expect((docAfterUndo["filters"] as? [String: Any])?["hideBots"] as? Bool == false)
+    }
+
+    @Test("Compact relative time resolves cleanly from Localizable.xcstrings across all 12 languages and all 7 buckets")
+    func compactRelativeTimeAllTwelveLanguagesAndBuckets() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func msAgo(_ seconds: TimeInterval) -> Int64 {
+            Int64((now.timeIntervalSince1970 - seconds) * 1000)
+        }
+
+        let buckets: [TimeInterval] = [
+            15,                  // now
+            4 * 60,              // minutes
+            6 * 3600,            // hours
+            5 * 86_400,          // days
+            3 * 7 * 86_400,      // weeks
+            58 * 86_400,         // 1 month (>= 8 weeks, days/30 == 1)
+            95 * 86_400,         // 3 months
+            400 * 86_400,        // years
+        ]
+
+        for lang in AppLanguage.localizedCases {
+            for delta in buckets {
+                let text = PresentationMapping.compactRelativeTime(fromEpochMs: msAgo(delta), language: lang, now: now)
+                #expect(!text.isEmpty, "Empty relative time for \(lang) delta=\(delta)")
+                #expect(!text.hasPrefix("time.compact."), "Unresolved key \(text) for \(lang)")
+                #expect(!text.contains("%d") && !text.contains("#@"), "Unformatted placeholder \(text) for \(lang)")
+            }
+        }
+
+        // Verify singular/plural month forms for Romance languages and exact tokens for CJK/Slavic/EN
+        #expect(PresentationMapping.compactRelativeTime(fromEpochMs: msAgo(15), language: .english, now: now) == "now")
+        #expect(PresentationMapping.compactRelativeTime(fromEpochMs: msAgo(15), language: .simplifiedChinese, now: now) == "刚刚")
+        #expect(PresentationMapping.compactRelativeTime(fromEpochMs: msAgo(15), language: .japanese, now: now) == "今")
+        #expect(PresentationMapping.compactRelativeTime(fromEpochMs: msAgo(58 * 86_400), language: .spanish, now: now) == "1 mes")
+        #expect(PresentationMapping.compactRelativeTime(fromEpochMs: msAgo(95 * 86_400), language: .spanish, now: now) == "3 meses")
+        #expect(PresentationMapping.compactRelativeTime(fromEpochMs: msAgo(58 * 86_400), language: .portugueseBrazil, now: now) == "1 mês")
+        #expect(PresentationMapping.compactRelativeTime(fromEpochMs: msAgo(95 * 86_400), language: .portugueseBrazil, now: now) == "3 meses")
+        #expect(PresentationMapping.compactRelativeTime(fromEpochMs: msAgo(58 * 86_400), language: .italian, now: now) == "1 mese")
+        #expect(PresentationMapping.compactRelativeTime(fromEpochMs: msAgo(95 * 86_400), language: .italian, now: now) == "3 mesi")
+        #expect(PresentationMapping.compactRelativeTime(fromEpochMs: msAgo(400 * 86_400), language: .german, now: now) == "1J")
+        #expect(PresentationMapping.compactRelativeTime(fromEpochMs: msAgo(400 * 86_400), language: .polish, now: now) == "1r")
+    }
+
+    @Test("Lazy popover query skips popover re-queries while closed and refreshes immediately on open")
+    @MainActor
+    func lazyPopoverQueryGating() async throws {
+        let engine = try FfiEngine(config: FfiEngineConfig(
+            storageDir: nil,
+            configPath: nil,
+            inMemoryStorage: true,
+            inMemoryCredentials: true,
+            enableBackgroundScheduler: false
+        ))
+        let store = AppStore(engine: engine)
+        await store.start()
+        defer { Task { await store.shutdown() } }
+
+        #expect(store.isPopoverOpen == false)
+        let baselineCount = store.popoverQueryCount
+        #expect(baselineCount == 0)
+
+        // Multiple background refreshes while popover is closed must NOT re-query the popover
+        store.refreshSnapshotFromCore()
+        store.refreshSnapshotFromCore()
+        #expect(store.popoverQueryCount == 0)
+
+        // Opening the popover triggers an immediate query
+        store.isPopoverOpen = true
+        #expect(store.popoverQueryCount == 1)
+
+        // Refreshes while open DO re-query the popover
+        store.refreshSnapshotFromCore()
+        #expect(store.popoverQueryCount == 2)
+
+        // Closing the popover resumes gating
+        store.isPopoverOpen = false
+        store.refreshSnapshotFromCore()
+        #expect(store.popoverQueryCount == 2)
+    }
+
+    @Test("FfiStateEvent.statusChanged updates activeGlobalError and clears stale status errors on recovery")
+    @MainActor
+    func statusChangedEventHandlesGlobalError() async throws {
+        let engine = try FfiEngine(config: FfiEngineConfig(
+            storageDir: nil,
+            configPath: nil,
+            inMemoryStorage: true,
+            inMemoryCredentials: true,
+            enableBackgroundScheduler: false
+        ))
+        let store = AppStore(engine: engine)
+        await store.start()
+        defer { Task { await store.shutdown() } }
+
+        let err = FfiErrorInfo(kind: "NETWORK", message: "offline", httpStatus: nil, retryAfterSecs: nil, ssoRequired: false)
+        store.handleCoreEvent(.statusChanged(revision: 10, status: "error", isOnline: false, isPaused: false, globalError: err))
+        #expect(store.activeGlobalError == err)
+
+        store.handleCoreEvent(.statusChanged(revision: 11, status: "success", isOnline: true, isPaused: false, globalError: nil))
+        #expect(store.activeGlobalError == nil)
+        #expect(store.lastErrorMessage == nil)
     }
 }

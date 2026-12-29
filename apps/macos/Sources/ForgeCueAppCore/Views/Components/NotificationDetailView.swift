@@ -119,8 +119,8 @@ public struct NotificationDetailView: View {
             if let name = notification.actorName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
                 return name
             }
-            if let login = notification.actorLogin?.trimmingCharacters(in: .whitespacesAndNewlines), !login.isEmpty {
-                return PresentationMapping.displayActorHandle(login, forge: notification.forge)
+            if let label = notification.displayActorLabel?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty {
+                return label
             }
             return notification.repoOwnerLogin
         }()
@@ -207,7 +207,7 @@ public struct NotificationDetailView: View {
                     .foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
 
-                Text(PresentationMapping.displayContainerName(notification.repoFullName))
+                Text(PresentationMapping.displayContainerName(for: notification))
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .textSelection(.enabled)
@@ -251,8 +251,8 @@ public struct NotificationDetailView: View {
                     )
                 } label: {
                     Label(
-                        L10n.doneActionLabel(doneSemantics: account?.capabilities.doneSemantics, language: lang),
-                        systemImage: L10n.doneActionSymbol(doneSemantics: account?.capabilities.doneSemantics)
+                        L10n.doneActionLabel(capabilities: account?.capabilities, language: lang),
+                        systemImage: L10n.doneActionSymbol(capabilities: account?.capabilities)
                     )
                     .lineLimit(1)
                 }
@@ -281,8 +281,8 @@ public struct NotificationDetailView: View {
                     )
                 } label: {
                     Label(
-                        L10n.doneActionLabel(doneSemantics: "delete_remote", short: true, language: lang),
-                        systemImage: "trash"
+                        L10n.doneActionLabel(capabilities: account?.capabilities, short: true, language: lang),
+                        systemImage: L10n.doneActionSymbol(capabilities: account?.capabilities)
                     )
                     .lineLimit(1)
                 }
@@ -485,7 +485,7 @@ public struct NotificationDetailView: View {
 
     private func informationCard(account: FfiAccount?, lang: AppLanguage) -> some View {
         var rows: [(String, String)] = [
-            (L10n.containerKindLabel(notification.containerKind, language: lang), PresentationMapping.displayContainerName(notification.repoFullName)),
+            (L10n.containerKindLabel(notification.containerKind, language: lang), PresentationMapping.displayContainerName(for: notification)),
             (L10n.t("detail.reason", language: lang), L10n.reasonTitle(notification.reason, language: lang)),
             (
                 L10n.t("detail.updated", language: lang),
@@ -677,7 +677,7 @@ public struct NotificationDetailView: View {
         return detailCardContainer(title: L10n.t("detail.reactions", language: lang)) {
             FlowLayout(spacing: 7, lineSpacing: 7) {
                 ForEach(Array(notification.reactions.enumerated()), id: \.offset) { _, rx in
-                    Text("\(PresentationMapping.reactionEmoji(for: rx.content)) \(rx.count)")
+                    Text("\(rx.emoji) \(rx.count)")
                         .font(.callout.monospacedDigit())
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)

@@ -216,37 +216,13 @@ public enum L10n {
         return out
     }()
 
-    /// CLDR cardinal plural category for integer counts across all 12 supported languages.
+    /// CLDR cardinal plural category delegated directly to Rust Core (`ffiPluralCategory`).
     public static func pluralCategory(for count: Int, language: AppLanguage) -> PluralCategory {
-        let n = count == Int.min ? Int.max : abs(count)
-        switch language {
-        case .simplifiedChinese, .traditionalChinese, .japanese, .korean:
-            return .other
-        case .russian:
-            let mod10 = n % 10
-            let mod100 = n % 100
-            if mod10 == 1 && mod100 != 11 {
-                return .one
-            }
-            if (2...4).contains(mod10) && !(12...14).contains(mod100) {
-                return .few
-            }
-            return .many
-        case .polish:
-            if n == 1 {
-                return .one
-            }
-            let mod10 = n % 10
-            let mod100 = n % 100
-            if (2...4).contains(mod10) && !(12...14).contains(mod100) {
-                return .few
-            }
-            return .many
-        case .french, .portugueseBrazil:
-            return (n == 0 || n == 1) ? .one : .other
-        case .system, .english, .german, .spanish, .italian:
-            return n == 1 ? .one : .other
-        }
+        let magnitude: UInt64 = count == Int.min
+            ? UInt64(Int.max) + 1
+            : UInt64(abs(count))
+        let raw = ffiPluralCategory(languageCode: language.languageCode, count: magnitude)
+        return PluralCategory(rawValue: raw) ?? .other
     }
 
     private static func extractInt(_ arg: CVarArg) -> Int? {
@@ -514,6 +490,30 @@ public enum L10n {
         let key = "auth_method.\(slug.lowercased())"
         let val = t(key, language: language)
         return val == key ? slug : val
+    }
+
+    public static func doneActionLabel(
+        capabilities: FfiCapabilities?,
+        short: Bool = false,
+        language: AppLanguage
+    ) -> String {
+        if capabilities?.isDestructiveDone == true {
+            return t(short ? "action.delete_short" : "action.delete_remote", language: language)
+        }
+        if capabilities?.doneSemantics == "local_dismiss" {
+            return t(short ? "action.dismiss_short" : "action.dismiss_item", language: language)
+        }
+        return t(short ? "action.done" : "action.mark_done", language: language)
+    }
+
+    public static func doneActionSymbol(capabilities: FfiCapabilities?) -> String {
+        if capabilities?.isDestructiveDone == true {
+            return "trash"
+        }
+        if capabilities?.doneSemantics == "local_dismiss" {
+            return "checkmark.circle"
+        }
+        return "checkmark"
     }
 
     public static func doneActionLabel(
