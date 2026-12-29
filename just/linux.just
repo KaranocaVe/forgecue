@@ -89,9 +89,18 @@ kde-build mode="distro" build_dir="build-kde" stage_dir="stage-kde" run_tests="1
     fi
 
     if command -v ccache >/dev/null 2>&1; then
+      export CCACHE_BASEDIR="$PWD"
+      export CCACHE_NOHASHDIR=1
       CMAKE_ARGS+=(
         -DCMAKE_C_COMPILER_LAUNCHER=ccache
         -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      )
+    fi
+
+    if command -v mold >/dev/null 2>&1; then
+      CMAKE_ARGS+=(
+        -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=mold
+        -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=mold
       )
     fi
 

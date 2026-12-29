@@ -239,22 +239,29 @@ target_link_libraries(forgecue_kde_core
 
 add_dependencies(forgecue_kde_core forgecue_kde_build_mo)
 
-target_compile_definitions(forgecue_kde_core
-    PUBLIC
-        FORGECUE_ENABLE_VELOPACK=${FORGECUE_VELOPACK_ENABLED}
-        FORGECUE_KDE_BUILD_LOCALEDIR="${FORGECUE_KDE_BUILD_LOCALEDIR}"
+# Scope build-directory and Velopack definitions strictly to the few source files that consume them
+# so all other translation units (including Qt QML AOT .cpp files) share identical compiler flags
+# and achieve ~95% ccache hits between distro and Velopack builds.
+set_source_files_properties(src/platform/I18nHelper.cpp
+    PROPERTIES
+        COMPILE_DEFINITIONS "FORGECUE_KDE_BUILD_LOCALEDIR=\"${FORGECUE_KDE_BUILD_LOCALEDIR}\""
+)
+
+set(_velopack_sources
+    src/platform/UpdateController.cpp
+    src/main.cpp
+)
+set_source_files_properties(${_velopack_sources}
+    PROPERTIES
+        COMPILE_DEFINITIONS "FORGECUE_ENABLE_VELOPACK=${FORGECUE_VELOPACK_ENABLED}"
 )
 
 if(FORGECUE_VELOPACK_ENABLED)
     # Velopack.hpp throws std::runtime_error on FFI failures; KDECompilerSettings disables
-    # exceptions by default, so re-enable them for targets consuming Velopack.hpp.
-    target_compile_options(forgecue_kde_core
-        PUBLIC
-            -fexceptions
-    )
-    target_include_directories(forgecue_kde_core
-        SYSTEM PUBLIC
-            "${VELOPACK_LIBC_INCLUDE_DIR}"
+    # exceptions by default, so re-enable them strictly for the two files consuming Velopack.hpp.
+    set_source_files_properties(${_velopack_sources}
+        PROPERTIES
+            COMPILE_OPTIONS "-fexceptions;-isystem;${VELOPACK_LIBC_INCLUDE_DIR}"
     )
     if("${VELOPACK_LIBC_FILENAME}" MATCHES "\\.so(\\.[0-9]+)*$")
         # Official velopack_libc_linux_*_gnu.so has no DT_SONAME; link via -L/-l:filename

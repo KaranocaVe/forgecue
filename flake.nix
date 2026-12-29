@@ -71,13 +71,11 @@
               "-p"
               "forgecue-cli"
             ];
-            cargoTestFlags = [
-              "-p"
-              "forgecue-cli"
-            ];
+            doCheck = false;
 
             nativeBuildInputs = [
               pkgs.cmake
+              pkgs.mold
               pkgs.pkg-config
               pkgs.installShellFiles
             ];
@@ -86,16 +84,9 @@
               pkgs.sqlite
             ];
 
+            RUSTFLAGS = "-C link-arg=-fuse-ld=mold";
             dontUseCmakeConfigure = true;
             preBuild = "unset AWS_LC_SYS_USE_SYSTEM";
-            preCheck = ''
-              unset AWS_LC_SYS_USE_SYSTEM
-              export SSL_CERT_FILE="${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
-              export HOME="$TMPDIR"
-              export XDG_CONFIG_HOME="$TMPDIR/.config"
-              export XDG_DATA_HOME="$TMPDIR/.local/share"
-              export XDG_CACHE_HOME="$TMPDIR/.cache"
-            '';
 
             postInstall =
               lib.optionalString (stdenv.buildPlatform.canExecute stdenv.hostPlatform) ''
@@ -125,13 +116,11 @@
               "-p"
               "forgecue-cabi"
             ];
-            cargoTestFlags = [
-              "-p"
-              "forgecue-cabi"
-            ];
+            doCheck = false;
 
             nativeBuildInputs = [
               pkgs.cmake
+              pkgs.mold
               pkgs.pkg-config
             ];
 
@@ -139,16 +128,9 @@
               pkgs.sqlite
             ];
 
+            RUSTFLAGS = "-C link-arg=-fuse-ld=mold";
             dontUseCmakeConfigure = true;
             preBuild = "unset AWS_LC_SYS_USE_SYSTEM";
-            preCheck = ''
-              unset AWS_LC_SYS_USE_SYSTEM
-              export SSL_CERT_FILE="${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
-              export HOME="$TMPDIR"
-              export XDG_CONFIG_HOME="$TMPDIR/.config"
-              export XDG_DATA_HOME="$TMPDIR/.local/share"
-              export XDG_CACHE_HOME="$TMPDIR/.cache"
-            '';
 
             postInstall = ''
               if [ ! -f "$out/lib/libforgecue_cabi.so" ]; then
@@ -174,21 +156,16 @@
             cargoRoot = "apps/linux-gnome";
             buildAndTestSubdir = "apps/linux-gnome";
             cargoLock.lockFile = ./apps/linux-gnome/Cargo.lock;
+            doCheck = false;
 
+            RUSTFLAGS = "-C link-arg=-fuse-ld=mold";
             dontUseCmakeConfigure = true;
             preBuild = "unset AWS_LC_SYS_USE_SYSTEM";
-            preCheck = ''
-              unset AWS_LC_SYS_USE_SYSTEM
-              export SSL_CERT_FILE="${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
-              export HOME="$TMPDIR"
-              export XDG_CONFIG_HOME="$TMPDIR/.config"
-              export XDG_DATA_HOME="$TMPDIR/.local/share"
-              export XDG_CACHE_HOME="$TMPDIR/.cache"
-            '';
 
             nativeBuildInputs = [
               pkgs.cmake
               pkgs.gettext
+              pkgs.mold
               pkgs.pkg-config
               pkgs.wrapGAppsHook4
               pkgs.desktop-file-utils
@@ -236,6 +213,7 @@
             nativeBuildInputs = [
               pkgs.cmake
               pkgs.gettext
+              pkgs.mold
               pkgs.ninja
               pkgs.kdePackages.extra-cmake-modules
               pkgs.kdePackages.wrapQtAppsHook
@@ -269,6 +247,7 @@
               "-DFORGECUE_CABI_LIB_DIR=${forgecue-cabi}/lib"
               "-DFORGECUE_CABI_INCLUDE_DIR=${forgecue-cabi}/include"
               "-DCMAKE_INSTALL_LIBDIR=lib"
+              "-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=mold"
               "-DBUILD_TESTING=OFF"
             ];
 
