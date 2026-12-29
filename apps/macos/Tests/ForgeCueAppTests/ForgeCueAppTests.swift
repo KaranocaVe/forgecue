@@ -472,20 +472,18 @@ struct ForgeCueAppTests {
         )
     }
 
-    @Test("NotificationDeliveryPlan delivers up to 3 items individually with thread grouping and single chime")
+    @Test("NotificationDeliveryPlan delivers up to 3 items individually with account-scoped thread grouping and Focus-respecting sound")
     func notificationDeliveryPlanIndividualAndBurst() {
         // Empty input produces a no-op plan
         let empty = NativeNotificationDelivery.buildDeliveryPlan(
             notifications: [],
             language: .english,
             showSystemAlert: true,
-            playSound: true,
-            volume: 60
+            playSound: true
         )
         #expect(empty.requests.isEmpty)
-        #expect(empty.playFallbackSoundVolume == nil)
 
-        // 3 notifications -> 3 individual requests, threadIdentifier == repoFullName, sound ONLY on first item
+        // 3 notifications -> 3 individual requests, threadIdentifier == "\(accountId):\(repoFullName)", sound ONLY on first item
         let batch3 = [
             Self.makeTestNotification(id: "1", accountId: "gh", repoFullName: "acme/core", title: "Fix auth bug", identifier: "#10"),
             Self.makeTestNotification(id: "2", accountId: "sentry", repoFullName: "acme/api", title: "Release v1.2", identifier: nil),
@@ -496,7 +494,6 @@ struct ForgeCueAppTests {
             language: .english,
             showSystemAlert: true,
             playSound: true,
-            volume: 40,
             doneSemanticsForAccount: { aid in
                 switch aid {
                 case "gh": return "archive_inbox"
@@ -506,36 +503,33 @@ struct ForgeCueAppTests {
                 }
             }
         )
-        #expect(plan3.playFallbackSoundVolume == nil)
         #expect(plan3.requests.count == 3)
         #expect(plan3.requests[0].identifier == "gh:1")
-        #expect(plan3.requests[0].threadIdentifier == "acme/core")
+        #expect(plan3.requests[0].threadIdentifier == "gh:acme/core")
         #expect(plan3.requests[0].categoryIdentifier == NativeNotificationDelivery.archiveCategoryId)
         #expect(plan3.requests[0].body == "Fix auth bug (#10)")
         #expect(plan3.requests[0].playSystemSound == true)
 
-        #expect(plan3.requests[1].threadIdentifier == "acme/api")
+        #expect(plan3.requests[1].threadIdentifier == "sentry:acme/api")
         #expect(plan3.requests[1].categoryIdentifier == NativeNotificationDelivery.dismissCategoryId)
         #expect(plan3.requests[1].playSystemSound == false)
 
         // Destructive delete_remote MUST map to readOnlyCategoryId (never expose unguarded remote delete on banner)
-        #expect(plan3.requests[2].threadIdentifier == "ops/alerts")
+        #expect(plan3.requests[2].threadIdentifier == "gotify:ops/alerts")
         #expect(plan3.requests[2].categoryIdentifier == NativeNotificationDelivery.readOnlyCategoryId)
         #expect(plan3.requests[2].playSystemSound == false)
 
-        // Volume == 0 disables system sound even when playSound == true
+        // playSound == false disables system sound cleanly
         let mutedPlan = NativeNotificationDelivery.buildDeliveryPlan(
             notifications: [batch3[0]],
             language: .english,
             showSystemAlert: true,
-            playSound: true,
-            volume: 0
+            playSound: false
         )
         #expect(mutedPlan.requests.count == 1)
         #expect(mutedPlan.requests[0].playSystemSound == false)
-        #expect(mutedPlan.playFallbackSoundVolume == nil)
 
-        // Burst > 3 (5 items) -> single summary request with preview of first 3 titles
+        // Burst > 3 (5 items) -> single summary request with localized title (never app name) and preview of first 3 titles
         let batch5 = [
             Self.makeTestNotification(id: "1", title: "Fix auth bug"),
             Self.makeTestNotification(id: "2", title: "Release v1.2"),
@@ -547,12 +541,12 @@ struct ForgeCueAppTests {
             notifications: batch5,
             language: .english,
             showSystemAlert: true,
-            playSound: true,
-            volume: 50
+            playSound: true
         )
-        #expect(summaryEn.playFallbackSoundVolume == nil)
         #expect(summaryEn.requests.count == 1)
         #expect(summaryEn.requests[0].identifier == NativeNotificationDelivery.summaryIdentifier)
+        #expect(summaryEn.requests[0].title == "New Notifications")
+        #expect(!summaryEn.requests[0].title.contains("ForgeCue"))
         #expect(summaryEn.requests[0].playSystemSound == true)
         #expect(summaryEn.requests[0].body.contains("5"))
         #expect(summaryEn.requests[0].body.contains("Fix auth bug"))
@@ -563,35 +557,22 @@ struct ForgeCueAppTests {
             notifications: batch5,
             language: .simplifiedChinese,
             showSystemAlert: true,
-            playSound: false,
-            volume: 50
+            playSound: false
         )
         #expect(summaryZh.requests.count == 1)
+        #expect(summaryZh.requests[0].title == "新通知")
         #expect(summaryZh.requests[0].playSystemSound == false)
         #expect(summaryZh.requests[0].body.contains("5 条新通知"))
         #expect(summaryZh.requests[0].body.contains("Fix auth bug"))
 
-        // Sound-only mode (showSystemAlert == false && playSound == true && volume > 0) uses fallback NSSound
-        let soundOnly = NativeNotificationDelivery.buildDeliveryPlan(
+        // showSystemAlert == false delivers no requests (never bypasses Focus/DND via direct NSSound)
+        let alertsDisabled = NativeNotificationDelivery.buildDeliveryPlan(
             notifications: [batch3[0]],
             language: .english,
             showSystemAlert: false,
-            playSound: true,
-            volume: 75
+            playSound: true
         )
-        #expect(soundOnly.requests.isEmpty)
-        #expect(soundOnly.playFallbackSoundVolume == 75)
-
-        // Sound-only mode with playSound == false or volume == 0 plays nothing
-        let silent = NativeNotificationDelivery.buildDeliveryPlan(
-            notifications: [batch3[0]],
-            language: .english,
-            showSystemAlert: false,
-            playSound: true,
-            volume: 0
-        )
-        #expect(silent.requests.isEmpty)
-        #expect(silent.playFallbackSoundVolume == nil)
+        #expect(alertsDisabled.requests.isEmpty)
     }
 
     @Test("Notification response action mapping ignores dismiss and routes quick actions accurately")
@@ -1033,7 +1014,7 @@ struct ForgeCueAppTests {
         return []
     }
 
-    @Test("String Catalog covers all 466 keys across all 12 languages with exact format specifier parity")
+    @Test("String Catalog covers all 578 keys across all 12 languages with exact format specifier parity")
     func stringCatalogCompletenessAndFormatSpecifierParity() throws {
         let catalogURL = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
@@ -1043,7 +1024,7 @@ struct ForgeCueAppTests {
         let data = try Data(contentsOf: catalogURL)
         let catalog = try JSONDecoder().decode(RawXcstringsCatalog.self, from: data)
 
-        #expect(catalog.strings.count == 466)
+        #expect(catalog.strings.count == 578)
         let expectedCodes = Set(AppLanguage.localizedCases.map(\.rawValue))
         #expect(expectedCodes.count == 12)
 
@@ -1325,5 +1306,318 @@ struct ForgeCueAppTests {
         #expect(store.popoverScope == .all)
         // Must NOT attempt to overwrite read-only portable config or raise CONFIG_READ_ONLY error
         #expect(store.lastErrorMessage == nil)
+    }
+
+    // MARK: - Dynamic Apple HIG Behavioral Regression Tests
+
+    @Test("Global shortcut defaults opt-in to conflict-free ⌥⇧⌘G and rejects reserved macOS system shortcuts")
+    @MainActor
+    func globalShortcutDefaultsAndReservedGuard() {
+        let cfg = AppConfigModel()
+        #expect(cfg.platform.keyboardShortcut == false)
+        #expect(cfg.platform.openShortcut == "CommandOrControl+Shift+Alt+G")
+        #expect(GlobalHotKeyManager.defaultShortcut == "CommandOrControl+Shift+Alt+G")
+        #expect(GlobalHotKeyManager.parseAccelerator(GlobalHotKeyManager.defaultShortcut) != nil)
+
+        // Reserved system/Finder shortcuts must be rejected
+        #expect(GlobalHotKeyManager.isReservedSystemShortcut("CommandOrControl+Shift+G") == true)
+        #expect(GlobalHotKeyManager.isReservedSystemShortcut("CommandOrControl+C") == true)
+        #expect(GlobalHotKeyManager.isReservedSystemShortcut("CommandOrControl+Q") == true)
+        #expect(GlobalHotKeyManager.isReservedSystemShortcut("CommandOrControl+H") == true)
+        #expect(GlobalHotKeyManager.isReservedSystemShortcut("CommandOrControl+W") == true)
+        #expect(GlobalHotKeyManager.isReservedSystemShortcut("CommandOrControl+Space") == true)
+        #expect(GlobalHotKeyManager.isReservedSystemShortcut("CommandOrControl+Shift+3") == true)
+        #expect(GlobalHotKeyManager.isReservedSystemShortcut("CommandOrControl+Shift+4") == true)
+        #expect(GlobalHotKeyManager.isReservedSystemShortcut("Control+CommandOrControl+D") == true)
+
+        // Safe multi-modifier shortcuts are allowed
+        #expect(GlobalHotKeyManager.isReservedSystemShortcut("CommandOrControl+Shift+Alt+G") == false)
+        #expect(GlobalHotKeyManager.isReservedSystemShortcut("Control+Alt+CommandOrControl+N") == false)
+        #expect(GlobalHotKeyManager.isReservedSystemShortcut("CommandOrControl+Shift+F9") == false)
+    }
+
+    @Test("SidebarDestination persistenceKey round-trips across categories, accounts, and containers")
+    func sidebarDestinationPersistenceRoundTrip() {
+        let cases: [SidebarDestination] = [
+            .inbox,
+            .unread,
+            .reviewRequests,
+            .mentions,
+            .alerts,
+            .tasks,
+            .feeds,
+            .account("acct-gh-123"),
+            .container(accountId: "acct-gl", fullName: "team/sub:project"),
+        ]
+        for destination in cases {
+            let encoded = destination.persistenceKey
+            let decoded = SidebarDestination(persistenceKey: encoded)
+            #expect(decoded == destination, "Round-trip failed for \(destination) via \(encoded)")
+        }
+        #expect(SidebarDestination(persistenceKey: "invalid") == nil)
+        #expect(SidebarDestination(persistenceKey: "container:missing-separator") == nil)
+    }
+
+    @Test("Foreground banner suppression hides live banners while viewing inbox but always allows test notifications")
+    func foregroundBannerSuppressionBehavior() {
+        // Live notification suppressed when user is actively viewing ForgeCue inbox
+        let suppressedLive = NativeNotificationDelivery.foregroundPresentationOptions(
+            identifier: "gh:12345",
+            hasSound: true,
+            isViewingInbox: true
+        )
+        #expect(suppressedLive == [])
+
+        // Live notification shown when user is outside inbox (e.g. Settings or background)
+        let visibleLive = NativeNotificationDelivery.foregroundPresentationOptions(
+            identifier: "gh:12345",
+            hasSound: true,
+            isViewingInbox: false
+        )
+        #expect(visibleLive.contains(.banner))
+        #expect(visibleLive.contains(.list))
+        #expect(visibleLive.contains(.sound))
+
+        // Sound omitted when notification request itself is silent
+        let silentLive = NativeNotificationDelivery.foregroundPresentationOptions(
+            identifier: "gh:12345",
+            hasSound: false,
+            isViewingInbox: false
+        )
+        #expect(silentLive.contains(.banner))
+        #expect(!silentLive.contains(.sound))
+
+        // User-triggered test notification ALWAYS presents even while viewing the app
+        let testWhileViewing = NativeNotificationDelivery.foregroundPresentationOptions(
+            identifier: "forgecue.test.abc",
+            hasSound: true,
+            isViewingInbox: true
+        )
+        #expect(testWhileViewing.contains(.banner))
+        #expect(testWhileViewing.contains(.sound))
+    }
+
+    @Test("Delayed-commit Undo hides items optimistically and restores them cleanly when undone before commit")
+    @MainActor
+    func delayedCommitUndoCancelsRemoteActionAndRestoresItem() async throws {
+        let engine = try FfiEngine(config: FfiEngineConfig(
+            storageDir: nil,
+            configPath: nil,
+            inMemoryStorage: true,
+            inMemoryCredentials: true,
+            enableBackgroundScheduler: false
+        ))
+        let store = AppStore(engine: engine)
+        await store.start()
+        defer { Task { await store.shutdown() } }
+
+        var remoteCommitted = false
+        let hiddenKey = "acct-1:notif-42"
+
+        store.enqueueUndoableMutation(
+            actionName: "Mark as Done",
+            toastMessage: "Marked as done",
+            hiddenKeys: [hiddenKey],
+            undoManager: nil,
+            delaySeconds: 10.0
+        ) {
+            remoteCommitted = true
+        }
+
+        #expect(store.pendingOptimisticHiddenKeys.contains(hiddenKey))
+        let toast = try #require(store.transientToast)
+        let undoId = try #require(toast.undoActionId)
+        #expect(toast.message == "Marked as done")
+
+        // Undoing before the grace window expires cancels the scheduled remote commit
+        store.undoPendingCommit(id: undoId)
+        #expect(!store.pendingOptimisticHiddenKeys.contains(hiddenKey))
+        #expect(remoteCommitted == false)
+        #expect(store.transientToast?.undoActionId == nil)
+        #expect(store.transientToast?.message.contains("Mark as Done") == true)
+    }
+
+    @Test("Main Window and Menu Bar search queries stay isolated and Clear Search preserves active portable filters")
+    @MainActor
+    func isolatedSearchSurfacesAndFilterTokenSplitting() async throws {
+        let engine = try FfiEngine(config: FfiEngineConfig(
+            storageDir: nil,
+            configPath: nil,
+            inMemoryStorage: true,
+            inMemoryCredentials: true,
+            enableBackgroundScheduler: false
+        ))
+        let store = AppStore(engine: engine)
+        await store.start()
+        defer { Task { await store.shutdown() } }
+
+        store.updateConfig { $0.filters.hideBots = true }
+        store.mainSearchText = "main-query"
+        store.popoverSearchText = "popover-query"
+
+        #expect(store.mainSearchText == "main-query")
+        #expect(store.popoverSearchText == "popover-query")
+
+        store.clearMainSearchOnly()
+        #expect(store.mainSearchText.isEmpty)
+        #expect(store.popoverSearchText == "popover-query")
+        #expect(store.config.filters.hideBots == true)
+
+        store.clearPopoverSearchOnly()
+        #expect(store.popoverSearchText.isEmpty)
+        #expect(store.config.filters.hideBots == true)
+
+        // Multi-token paste splitting preserves quoted commas/spaces while splitting unquoted commas/newlines
+        let split = AppStore.splitFilterTokenCandidates("org:acme, repo:acme/core\ncontainer:\"Ops, Prod\", author:octocat")
+        #expect(split == ["org:acme", "repo:acme/core", "container:\"Ops, Prod\"", "author:octocat"])
+    }
+
+    @Test("visiblePopoverItems excludes notifications inside collapsed accounts and collapsed repository sections")
+    @MainActor
+    func visiblePopoverItemsExcludesCollapsedGroups() async throws {
+        let engine = try FfiEngine(config: FfiEngineConfig(
+            storageDir: nil,
+            configPath: nil,
+            inMemoryStorage: true,
+            inMemoryCredentials: true,
+            enableBackgroundScheduler: false
+        ))
+        let store = AppStore(engine: engine)
+        await store.start()
+        defer { Task { await store.shutdown() } }
+
+        let n1 = Self.makeTestNotification(id: "1", accountId: "a1", repoFullName: "org/repo-a")
+        let n2 = Self.makeTestNotification(id: "2", accountId: "a1", repoFullName: "org/repo-b")
+        let n3 = Self.makeTestNotification(id: "3", accountId: "a2", repoFullName: "other/repo-c")
+
+        let sec1 = RepoNotificationSection(id: "s1", accountId: "a1", repoFullName: "org/repo-a", notifications: [n1])
+        let sec2 = RepoNotificationSection(id: "s2", accountId: "a1", repoFullName: "org/repo-b", notifications: [n2])
+        let sec3 = RepoNotificationSection(id: "s3", accountId: "a2", repoFullName: "other/repo-c", notifications: [n3])
+
+        let caps = FfiCapabilities(
+            readStateOwnership: "server",
+            markAsDone: true,
+            doneSemantics: "archive_inbox",
+            remoteResolve: false,
+            unsubscribeThread: true,
+            detailedEnrichment: true,
+            participatingFilter: true,
+            oauthScopes: true,
+            deviceFlowAuth: true,
+            cliAuth: true
+        )
+        let scopeStatus = FfiScopeStatus(
+            applicable: true,
+            hasRequired: true,
+            hasRecommended: true,
+            hasAlternate: false,
+            externallyManagedCli: false,
+            granted: ["notifications"],
+            missingRequired: [],
+            missingRecommended: []
+        )
+        let acct1 = FfiAccount(
+            id: "a1", forge: "github", method: "Personal Access Token", methodCompact: "PAT",
+            methodSlug: "pat", platform: "GitHub Cloud", hostname: "github.com", version: nil,
+            userId: "1", login: "alice", displayName: "Alice", avatarUrl: nil, scopes: ["notifications"],
+            isPrimary: true, includeInBadge: true, notifyOs: true, minNotifyUrgency: nil,
+            capabilities: caps, scopeStatus: scopeStatus
+        )
+        let acct2 = FfiAccount(
+            id: "a2", forge: "gitlab", method: "Personal Access Token", methodCompact: "PAT",
+            methodSlug: "pat", platform: "GitLab Cloud", hostname: "gitlab.com", version: nil,
+            userId: "2", login: "bob", displayName: "Bob", avatarUrl: nil, scopes: ["api"],
+            isPrimary: false, includeInBadge: true, notifyOs: true, minNotifyUrgency: nil,
+            capabilities: caps, scopeStatus: scopeStatus
+        )
+
+        store.updateConfig {
+            $0.ui.groupBy = "REPOSITORY"
+            $0.ui.showAccountHeader = true
+        }
+        store.popoverItems = [n1, n2, n3]
+        store.popoverGroups = [sec1, sec2, sec3]
+        store.popoverAccountSections = [
+            AccountPopoverSection(id: "a1", account: acct1, error: nil, notifications: [n1, n2], repoSections: [sec1, sec2]),
+            AccountPopoverSection(id: "a2", account: acct2, error: nil, notifications: [n3], repoSections: [sec3]),
+        ]
+
+        store.collapsedAccountIds = []
+        store.collapsedRepoKeys = []
+        #expect(store.visiblePopoverItems.map(\.compositeKey) == [n1.compositeKey, n2.compositeKey, n3.compositeKey])
+
+        // Collapsing repo section s2 removes n2 from keyboard traversal
+        store.collapsedRepoKeys = ["s2"]
+        #expect(store.visiblePopoverItems.map(\.compositeKey) == [n1.compositeKey, n3.compositeKey])
+
+        // Collapsing account a1 removes both n1 and n2
+        store.collapsedAccountIds = ["a1"]
+        #expect(store.visiblePopoverItems.map(\.compositeKey) == [n3.compositeKey])
+
+        // In URGENCY / ACCOUNT group mode, collapsing a group excludes its items too
+        store.updateConfig { $0.ui.groupBy = "URGENCY" }
+        store.popoverGroups = [sec1, sec2, sec3]
+        store.collapsedAccountIds = []
+        store.collapsedRepoKeys = ["s1"]
+        #expect(store.visiblePopoverItems.map(\.compositeKey) == [n2.compositeKey, n3.compositeKey])
+    }
+
+    @Test("Enrollment error mapping, NotificationTransferItem URL safety, and host-scoped confirmations work accurately")
+    func enrollmentErrorsTransferableAndHostScopedAlerts() {
+        let expired = FfiError.Core(
+            kind: "BAD_CREDENTIALS", message: "device code expired_token",
+            httpStatus: 400, retryAfterSecs: nil, ssoRequired: false
+        )
+        #expect(L10n.presentEnrollmentError(expired, language: .english) == L10n.t("login.error.device_expired", language: .english))
+
+        let denied = FfiError.Core(
+            kind: "BAD_CREDENTIALS", message: "access_denied by user",
+            httpStatus: 403, retryAfterSecs: nil, ssoRequired: false
+        )
+        #expect(L10n.presentEnrollmentError(denied, language: .english) == L10n.t("login.error.device_denied", language: .english))
+
+        let badToken = FfiError.Core(
+            kind: "BAD_CREDENTIALS", message: "401 unauthorized",
+            httpStatus: 401, retryAfterSecs: nil, ssoRequired: false
+        )
+        #expect(L10n.presentEnrollmentError(badToken, language: .english) == L10n.t("login.error.invalid_credentials", language: .english))
+
+        let notFound = FfiError.Core(
+            kind: "NOT_FOUND", message: "404 page not found",
+            httpStatus: 404, retryAfterSecs: nil, ssoRequired: false
+        )
+        #expect(L10n.presentEnrollmentError(notFound, language: .english) == L10n.t("login.error.endpoint_not_found", language: .english))
+
+        // NotificationTransferItem rejects non-HTTP(S) schemes cleanly
+        let safeItem = NotificationTransferItem(title: "Fix race", url: URL(string: "https://github.com/org/repo/pull/1"))
+        #expect(safeItem.copyableString == "https://github.com/org/repo/pull/1")
+        #expect(safeItem.plainTextRepresentation == "Fix race\nhttps://github.com/org/repo/pull/1")
+
+        let unsafeNotif = FfiNotification(
+            id: "x", compositeKey: "a:x", accountId: "a", forge: "github",
+            sourceCategory: "git_forge", containerKind: "repository", urgency: "normal",
+            excerpt: nil, unread: true, updatedAtIso: "2026-12-26T00:00:00Z",
+            updatedAtEpochMs: 1_798_243_200_000, reason: "mention", title: "Unsafe Link",
+            subjectType: "Issue", identifier: nil, state: "open",
+            htmlUrl: "javascript:alert(1)", repoName: "repo", repoFullName: "org/repo",
+            repoHtmlUrl: "file:///etc/passwd", repoOwnerLogin: "org", repoOwnerAvatarUrl: nil,
+            actorLogin: nil, actorName: nil, actorAvatarUrl: nil, actorIsBot: false,
+            commentCount: nil, reactionsCount: nil, reactions: [], labels: [], labelCount: nil,
+            milestoneTitle: nil, milestoneOpen: nil, checksStatus: nil, checksPassed: 0,
+            checksFailed: 0, checksTotal: 0, reviewDecision: nil, reviewRequested: [],
+            reviewers: [], issueTypeName: nil, issueStatusName: nil, issueStatusKind: nil,
+            issueFields: [], parentIssueNumber: nil, parentIssueUrl: nil,
+            subIssuesCompleted: nil, subIssuesTotal: nil, linkedIssuesCount: 0,
+            isStacked: false, stackPosition: nil, stackDepth: nil, order: 0, enriched: false
+        )
+        let sanitizedTransfer = NotificationTransferItem(notification: unsafeNotif)
+        #expect(sanitizedTransfer.url == nil)
+        #expect(sanitizedTransfer.copyableString == "Unsafe Link")
+
+        // Host-scoped confirmations prevent cross-window alert duplication
+        #expect(PendingConfirmation.markAllRead(unreadCount: 5, host: .menuBarPopover).host == .menuBarPopover)
+        #expect(PendingConfirmation.markAllRead(unreadCount: 5, host: .mainWindow).host == .mainWindow)
+        #expect(PendingConfirmation.resetSettings.host == .settings)
+        #expect(PendingConfirmation.resetConfigFile.host == .settings)
     }
 }
