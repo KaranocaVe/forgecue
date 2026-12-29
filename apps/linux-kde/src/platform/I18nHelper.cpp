@@ -12,7 +12,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
-#include <QRegularExpression>
 #include <QStandardPaths>
 
 #include <clocale>
@@ -402,12 +401,7 @@ QString I18nHelper::localizeGroupTitle(
         return rawTitle;
     }
 
-    static const QRegularExpression kLocalHostPrefix(
-        QStringLiteral(R"(^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?/)")
-    );
-    QString cleaned = rawTitle;
-    cleaned.remove(kLocalHostPrefix);
-    return cleaned;
+    return rawTitle;
 }
 
 QString I18nHelper::formatShortMonthDay(const QDate &date) const {
@@ -474,7 +468,6 @@ void I18nHelper::rebuildStrings() {
     tr("sources", "Repositories & Sources");
     tr("toggleSidebar", "Toggle Sidebar");
     tr("showSidebar", "Show Sidebar");
-    tr("addAccount", "Add Account");
     tr("addAccountEllipsis", "Add Account…");
     tr("addAccountTooltip", "Connect a new notification source");
     tr("settings", "Settings");
@@ -483,7 +476,6 @@ void I18nHelper::rebuildStrings() {
 
     // Toolbar & List
     tr("refresh", "Refresh");
-    tr("groupBy", "Group By");
     tr("groupShort", "Group");
     tr("sortBy", "Sort");
     tr("select", "Select");
@@ -507,7 +499,6 @@ void I18nHelper::rebuildStrings() {
     tr("densityDesc", "Switch between comfortable 2-line rows and Dolphin-style alternating compact rows.");
     tr("offlineBanner", "Offline — showing cached notifications.");
     tr("ssoErrorBanner", "SSO authorization required for one or more connected accounts.");
-    tr1("syncFailedAccountsBanner", "%1 account(s) failed to synchronize.");
     tr("configReadOnlyBanner", "Configuration file is in read-only mode.");
 
     // Semantic Status, Reason & Reviewer Labels
@@ -558,16 +549,11 @@ void I18nHelper::rebuildStrings() {
     tr1("relShortDay", "%1d");
     tr("trayOffline", "Offline");
     tr("trayAllCaughtUp", "All caught up");
-    tr("trayOneUnread", "1 unread notification");
-    tr1("trayManyUnread", "%1 unread notifications");
-    tr1("notifBurstText", "%1 new notifications arrived");
 
     // Toasts & Engine Feedback
     tr("deviceFlowWaiting", "Waiting for browser authorization…");
     tr("toastMarkedRead", "Marked as read");
     tr("toastMarkedDone", "Marked as done");
-    tr1("toastBatchMarkedRead", "Marked %1 notification(s) as read");
-    tr1("toastBatchMarkedDone", "Completed %1 notification(s)");
     tr("toastResolved", "Resolved remotely");
     tr("toastUnsubscribed", "Unsubscribed from thread");
     tr("toastLinkCopied", "Link copied to clipboard");
@@ -593,13 +579,8 @@ void I18nHelper::rebuildStrings() {
     tr("statusSyncing", "Syncing");
     tr2("statusSyncingFmt", "Syncing %1 / %2 sources…");
     tr("statusOffline", "Offline · Cached view");
-    tr("statusSources", "sources");
-    tr1("statusSourcesFmt", "%1 sources");
-    tr("statusUnread", "unread");
     tr1("statusUnreadFmt", "%1 unread");
-    tr("statusUrgent", "urgent");
     tr1("statusUrgentFmt", "%1 urgent");
-    trCtx("statusFailed", "status bar account failure unit", "failed");
     tr1("statusFailedFmt", "%1 failed");
     tr("shortcutsHint", "J/K · R · E · O · ?");
     tr("shortcutsTooltip", "View keyboard triage shortcuts (?)");
@@ -624,8 +605,6 @@ void I18nHelper::rebuildStrings() {
     tr("groupAccount", "Account");
     tr("groupCategory", "Source Category");
     tr("groupUrgency", "Urgency");
-    tr("dateToday", "Today");
-    tr("dateYesterday", "Yesterday");
     tr("urgencyGroup_urgent", "Urgent");
     tr("urgencyGroup_high", "High");
     tr("urgencyGroup_normal", "Normal");
@@ -675,7 +654,6 @@ void I18nHelper::rebuildStrings() {
     tr("inboxAllClearDesc", "You have no notifications right now.");
     tr("noAccountsTitle", "Connect Your First Source");
     tr("noAccountsDesc", "Add GitHub, GitLab, Gitea, Linear, Sentry, Gotify, or RSS feeds to unify your developer inbox.");
-    tr("summary", "Summary");
     tr("ciChecks", "CI Checks");
     tr("passed", "passed");
     trCtx("failed", "CI checks status", "failed");
@@ -683,13 +661,11 @@ void I18nHelper::rebuildStrings() {
     tr("checksTotal", "checks total");
     tr("reviewers", "Reviewers");
     tr("threads", "threads");
-    tr("labelsAndMilestone", "Labels, Milestone & Reactions");
     tr("milestone", "Milestone");
     tr("details", "Source & Synchronization");
     tr("issueFieldsTitle", "Issue Fields & Progress");
     tr("alertDetailsTitle", "Alert Details");
     tr("messageDetailsTitle", "Message Details");
-    tr("reactions", "Reactions");
     tr("linkedIssues", "Linked Issues");
     tr("linkedIssuesCount", "linked issues");
     tr("commentsLabel", "comments");
@@ -703,12 +679,10 @@ void I18nHelper::rebuildStrings() {
     tr("readStateLocalWatermark", "Local watermark (non-destructive)");
     tr("readStateServer", "Synchronized with server");
     tr("doneSemArchive", "Archive / Mark as Done");
-    tr("doneSemMarkDone", "Mark as Done");
     tr("doneSemLocalDismiss", "Local dismiss (non-destructive)");
     tr("doneSemDeleteRemote", "Remote delete (confirmation required)");
     tr("doneSemNone", "Read-only / browser open");
     tr("availableActions", "Actions");
-    tr("localWatermarkShort", "Local watermark · Remote read state is not modified");
     tr("localWatermarkHint", "This source does not expose a remote read-state API. Marking items read or dismissing them is tracked safely in ForgeCue's local watermark database without altering remote data.");
 
     // Destructive confirm
@@ -754,6 +728,9 @@ void I18nHelper::rebuildStrings() {
     tr("markDoneOnOpenDesc", "Automatically complete or dismiss threads after opening them in your browser.");
     tr("delayState", "Delay Notification State Change");
     tr("delayStateDesc", "Hold read and done transitions briefly so rows do not jump immediately while triaging.");
+    tr("globalShortcut", "Global keyboard shortcut");
+    tr("shortcutAccelerator", "Shortcut accelerator");
+    tr("invalidShortcut", "Invalid shortcut accelerator");
     tr("desktopAlerts", "Desktop Notifications & Tray");
     tr("showOsNotifications", "Show Plasma Notifications");
     tr("showOsNotificationsDesc", "Deliver native Plasma desktop alerts via KNotification with Open and Mark Read actions.");
@@ -773,13 +750,11 @@ void I18nHelper::rebuildStrings() {
     tr("minNotifyUrgency", "Minimum Notification Urgency");
     tr("minNotifyUrgencyDesc", "Only deliver desktop notifications at or above this urgency tier.");
     tr("urgencyAll", "All urgencies");
-    tr("urgencyLow", "Low and above");
     tr("urgencyNormal", "Normal and above");
     tr("urgencyHigh", "High and above");
     tr("urgencyUrgent", "Urgent only");
     tr("oauthScopeHealth", "OAuth Scope Health");
     tr("missingScopesPrefix", "Missing scopes:");
-    tr1("runCliRefreshHint", "run: %1");
     tr("copyCommand", "Copy Command");
     tr("setPrimaryAccount", "Set as Primary Account");
     tr("openWebNotifications", "Open Web Notifications");
@@ -840,7 +815,6 @@ void I18nHelper::rebuildStrings() {
     // Add Account
     tr("addAccountTitle", "Add Notification Source");
     tr("searchProviders", "Filter 15 sources");
-    tr("allCategories", "All");
     tr("hostname", "Host / URL");
     tr("token", "Access Token");
     tr("username", "Username");
@@ -848,7 +822,6 @@ void I18nHelper::rebuildStrings() {
     tr("usernameOptionalPlaceholder", "Optional (for Basic Auth / admin API)");
     tr("tokenPlaceholder", "Paste personal access token or API key");
     tr("clientIdPlaceholder", "GitHub OAuth App Client ID");
-    tr("authMode", "Authentication Method");
     tr("authPat", "Access Token");
     tr("authPublic", "Public URL");
     tr("authDeviceFlow", "Device Flow");

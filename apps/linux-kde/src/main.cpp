@@ -1,6 +1,8 @@
 #include "core/CoreBridge.h"
+#if defined(FORGECUE_ENABLE_DEMO_HARNESS) && FORGECUE_ENABLE_DEMO_HARNESS
 #include "demo/DemoMockServer.h"
 #include "demo/ScreenshotRunner.h"
+#endif
 #include "platform/I18nHelper.h"
 #include "platform/NotificationController.h"
 #include "platform/SystemMonitor.h"
@@ -37,6 +39,10 @@
 
 #ifndef FORGECUE_KDE_VERSION
 #define FORGECUE_KDE_VERSION "0.6.4" // x-release-please-version
+#endif
+
+#ifndef FORGECUE_ENABLE_DEMO_HARNESS
+#define FORGECUE_ENABLE_DEMO_HARNESS 0
 #endif
 
 namespace forgecue {
@@ -83,7 +89,7 @@ private:
 
 } // namespace forgecue
 
-#if defined(FORGECUE_ENABLE_VELOPACK) && FORGECUE_ENABLE_VELOPACK
+#if defined(FORGECUE_ENABLE_VELOPACK) && FORGECUE_ENABLE_VELOPACK && FORGECUE_ENABLE_DEMO_HARNESS
 namespace {
 
 bool hasScreenshotDemoArg(int argc, char *argv[]) {
@@ -104,9 +110,13 @@ bool hasScreenshotDemoArg(int argc, char *argv[]) {
 
 int main(int argc, char *argv[]) {
 #if defined(FORGECUE_ENABLE_VELOPACK) && FORGECUE_ENABLE_VELOPACK
+#if FORGECUE_ENABLE_DEMO_HARNESS
     if (!hasScreenshotDemoArg(argc, argv)) {
         Velopack::VelopackApp::Build().Run();
     }
+#else
+    Velopack::VelopackApp::Build().Run();
+#endif
 #endif
 
     // CRITICAL KF6 startup order: initialize KDE icon theme BEFORE constructing QApplication
@@ -140,33 +150,44 @@ int main(int argc, char *argv[]) {
 
     QCommandLineParser parser;
     aboutData.setupCommandLine(&parser);
+#if FORGECUE_ENABLE_DEMO_HARNESS
     QCommandLineOption screenshotOption(
         QStringLiteral("screenshot-demo"),
         QStringLiteral("Run real-engine demo server and capture Breeze QA screenshots to <dir>."),
         QStringLiteral("dir")
     );
+    parser.addOption(screenshotOption);
+#endif
     QCommandLineOption inMemoryOption(
         QStringLiteral("in-memory"),
         QStringLiteral("Use ephemeral in-memory storage and credentials.")
     );
-    parser.addOption(screenshotOption);
     parser.addOption(inMemoryOption);
     parser.process(app);
     aboutData.processCommandLine(&parser);
 
+#if FORGECUE_ENABLE_DEMO_HARNESS
+    const bool demoHarnessEnabled = true;
     const bool screenshotDemo = parser.isSet(screenshotOption);
+#else
+    const bool demoHarnessEnabled = false;
+    const bool screenshotDemo = false;
+#endif
     const bool inMemory = screenshotDemo || parser.isSet(inMemoryOption);
     const bool trayActive = !screenshotDemo;
 
     // Keep running in the Plasma system tray when the main window is closed (except in --screenshot-demo)
     QApplication::setQuitOnLastWindowClosed(!trayActive);
 
+#if FORGECUE_ENABLE_DEMO_HARNESS
     std::unique_ptr<forgecue::DemoMockServer> demoMockServer;
+#endif
     QJsonObject engineCfg;
     engineCfg.insert(QStringLiteral("inMemoryStorage"), inMemory);
     engineCfg.insert(QStringLiteral("inMemoryCredentials"), inMemory);
     engineCfg.insert(QStringLiteral("enableBackgroundScheduler"), !screenshotDemo);
 
+#if FORGECUE_ENABLE_DEMO_HARNESS
     if (screenshotDemo) {
         demoMockServer = std::make_unique<forgecue::DemoMockServer>();
         if (!demoMockServer->start()) {
@@ -178,6 +199,7 @@ int main(int argc, char *argv[]) {
             QStringLiteral("%1/").arg(demoMockServer->baseUrl())
         );
     }
+#endif
 
     forgecue::I18nHelper i18nHelper;
     forgecue::CoreBridge bridge;
@@ -245,6 +267,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("I18n"), &i18nHelper);
     engine.rootContext()->setContextProperty(QStringLiteral("AppAbout"), &aboutProvider);
     engine.rootContext()->setContextProperty(QStringLiteral("Updater"), &updateController);
+    engine.rootContext()->setContextProperty(QStringLiteral("demoHarnessEnabled"), demoHarnessEnabled);
     engine.rootContext()->setContextProperty(QStringLiteral("DemoMode"), screenshotDemo);
     engine.rootContext()->setContextProperty(QStringLiteral("TrayActive"), trayActive);
 
@@ -352,6 +375,7 @@ int main(int argc, char *argv[]) {
         }
     }
 
+#if FORGECUE_ENABLE_DEMO_HARNESS
     std::unique_ptr<forgecue::ScreenshotRunner> screenshotRunner;
     if (screenshotDemo) {
         screenshotRunner = std::make_unique<forgecue::ScreenshotRunner>(
@@ -362,7 +386,9 @@ int main(int argc, char *argv[]) {
             demoMockServer.get()
         );
         screenshotRunner->start();
-    } else {
+    } else
+#endif
+    {
         QObject::connect(
             &bridge,
             &forgecue::CoreBridge::engineStarted,

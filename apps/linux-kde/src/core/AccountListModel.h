@@ -38,6 +38,8 @@ public:
         MinNotifyUrgencyRole,
         // Capabilities
         DoneSemanticsRole,
+        IsDestructiveDoneRole,
+        IsSafeForAutoDoneRole,
         MarkAsDoneRole,
         RemoteResolveRole,
         UnsubscribeThreadRole,

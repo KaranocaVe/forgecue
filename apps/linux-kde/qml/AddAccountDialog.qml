@@ -117,6 +117,7 @@ Kirigami.Dialog {
     }
 
     function openWithDemoSelection(providerId, mode) {
+        if (!demoHarnessEnabled) return
         if (dialog.visible) {
             Core.providers.categoryFilter = ""
             Core.providers.searchFilter = ""
@@ -559,7 +560,7 @@ Kirigami.Dialog {
                                 }
 
                                 Row {
-                                    visible: Boolean(dialog.selectedProvider && dialog.selectedProvider.doneSemantics === "delete_remote")
+                                    visible: Boolean(dialog.selectedProvider && dialog.selectedProvider.isDestructiveDone)
                                     spacing: 5
 
                                     Kirigami.Icon {

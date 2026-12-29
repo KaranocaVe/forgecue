@@ -1,15 +1,44 @@
 #include "NotificationController.h"
 
 #include "I18nHelper.h"
+#include "core/CabiHelpers.h"
 #include "core/CoreBridge.h"
 
 #include <KNotification>
 
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QVariantMap>
 
-#include <algorithm>
-
 namespace forgecue {
+
+namespace {
+
+QStringList toStringList(const QJsonArray &arr) {
+    QStringList out;
+    out.reserve(arr.size());
+    for (const auto &v : arr) {
+        if (v.isString()) {
+            out.append(v.toString());
+        }
+    }
+    return out;
+}
+
+QString itemCompositeKey(const QVariantMap &item) {
+    QString key = item.value(QStringLiteral("compositeKey")).toString();
+    if (key.isEmpty()) {
+        const QString aid = item.value(QStringLiteral("accountId")).toString();
+        const QString nid = item.value(QStringLiteral("id")).toString();
+        if (!aid.isEmpty() && !nid.isEmpty()) {
+            key = aid + QStringLiteral(":") + nid;
+        }
+    }
+    return key;
+}
+
+} // namespace
 
 NotificationController::NotificationController(
     CoreBridge *bridge,
@@ -35,11 +64,86 @@ NotificationController::NotificationController(
     }
 }
 
+DeliveryPlan NotificationController::planDelivery(
+    const QVariantList &newItems,
+    const QStringList &activeBatchKeys,
+    const QStringList &removedKeys
+) {
+    QJsonArray itemsArr;
+    for (const QVariant &v : newItems) {
+        const QVariantMap item = v.toMap();
+        const QString accountId = item.value(QStringLiteral("accountId")).toString();
+        const QString notificationId = item.contains(QStringLiteral("notificationId"))
+            ? item.value(QStringLiteral("notificationId")).toString()
+            : item.value(QStringLiteral("id")).toString();
+        if (!accountId.isEmpty() && !notificationId.isEmpty()) {
+            itemsArr.append(QJsonObject{
+                {QStringLiteral("accountId"), accountId},
+                {QStringLiteral("notificationId"), notificationId},
+            });
+        }
+    }
+
+    const QJsonObject req{
+        {QStringLiteral("newItems"), itemsArr},
+        {QStringLiteral("activeBatchKeys"), QJsonArray::fromStringList(activeBatchKeys)},
+        {QStringLiteral("removedKeys"), QJsonArray::fromStringList(removedKeys)},
+    };
+    const QByteArray payload = cabi::toCompactJson(req);
+    const auto res = cabi::takeJsonResult(
+        forgecue_plan_notification_delivery(payload.constData())
+    );
+
+    DeliveryPlan plan;
+    if (!res.ok || !res.document().isObject()) {
+        return plan;
+    }
+
+    const auto obj = res.document().object();
+    plan.individualKeys = toStringList(obj.value(QStringLiteral("individualKeys")).toArray());
+    plan.withdrawIds = toStringList(obj.value(QStringLiteral("withdrawIds")).toArray());
+    plan.nextActiveBatchKeys = toStringList(obj.value(QStringLiteral("nextActiveBatchKeys")).toArray());
+
+    const auto summaryVal = obj.value(QStringLiteral("summary"));
+    if (summaryVal.isObject()) {
+        const auto sObj = summaryVal.toObject();
+        plan.hasSummary = true;
+        plan.summary.notificationId = sObj.value(QStringLiteral("notificationId")).toString();
+        plan.summary.count = sObj.value(QStringLiteral("count")).toInt(0);
+        plan.summary.compositeKeys = toStringList(sObj.value(QStringLiteral("compositeKeys")).toArray());
+    }
+
+    return plan;
+}
+
 QString NotificationController::trStr(const char *key, const char *fallback) const {
     if (m_i18n) {
         return m_i18n->trKeyOr(QString::fromLatin1(key), QString::fromUtf8(fallback));
     }
     return QString::fromUtf8(fallback);
+}
+
+void NotificationController::applyWithdrawals(const QStringList &withdrawIds) {
+    for (const QString &id : withdrawIds) {
+        if ((!m_activeBatchId.isEmpty() && id == m_activeBatchId)
+            || id == QStringLiteral("forgecue-batch")) {
+            QPointer<KNotification> batch = m_activeBatchNotification;
+            m_activeBatchNotification.clear();
+            m_activeBatchId.clear();
+            if (batch) {
+                batch->close();
+            }
+            continue;
+        }
+        const auto it = m_activeNotifications.find(id);
+        if (it != m_activeNotifications.end()) {
+            QPointer<KNotification> notif = it.value();
+            m_activeNotifications.erase(it);
+            if (notif) {
+                notif->close();
+            }
+        }
+    }
 }
 
 void NotificationController::trackIndividual(const QString &compositeKey, KNotification *notif) {
@@ -65,15 +169,12 @@ void NotificationController::removeIndividual(const QString &compositeKey, KNoti
     }
 }
 
-void NotificationController::removeBurst(KNotification *notif) {
-    m_burstNotifications.erase(
-        std::remove_if(
-            m_burstNotifications.begin(),
-            m_burstNotifications.end(),
-            [notif](const BurstEntry &e) { return !e.notif || e.notif == notif; }
-        ),
-        m_burstNotifications.end()
-    );
+void NotificationController::clearActiveBatch(KNotification *notif) {
+    if (m_activeBatchNotification == notif) {
+        m_activeBatchNotification.clear();
+        m_activeBatchId.clear();
+        m_activeBatchKeys.clear();
+    }
 }
 
 void NotificationController::onNewNotifications(const QVariantList &notifications) {
@@ -87,30 +188,37 @@ void NotificationController::onNewNotifications(const QVariantList &notification
     }
     const bool playSound = platformCfg.value(QStringLiteral("playSound"), true).toBool();
 
-    // Coalesce burst batches cleanly to avoid spamming Plasma OSD
-    constexpr int kMaxIndividual = 3;
-    const int count = notifications.size();
+    QHash<QString, QVariantMap> itemsByKey;
+    itemsByKey.reserve(notifications.size());
+    for (const QVariant &v : notifications) {
+        const QVariantMap item = v.toMap();
+        const QString key = itemCompositeKey(item);
+        if (!key.isEmpty() && !itemsByKey.contains(key)) {
+            itemsByKey.insert(key, item);
+        }
+    }
 
-    if (count > kMaxIndividual) {
+    const DeliveryPlan plan = planDelivery(notifications, m_activeBatchKeys, {});
+    applyWithdrawals(plan.withdrawIds);
+    m_activeBatchKeys = plan.nextActiveBatchKeys;
+
+    if (plan.hasSummary && plan.summary.count > 0) {
         bool hasUrgent = false;
-        QSet<QString> burstKeys;
-        for (const auto &v : notifications) {
-            const auto item = v.toMap();
-            const QString urgency = item.value(QStringLiteral("urgency")).toString();
-            if (urgency == QStringLiteral("urgent") || urgency == QStringLiteral("high")) {
-                hasUrgent = true;
-            }
-            QString key = item.value(QStringLiteral("compositeKey")).toString();
-            if (key.isEmpty()) {
-                const QString aid = item.value(QStringLiteral("accountId")).toString();
-                const QString nid = item.value(QStringLiteral("id")).toString();
-                if (!aid.isEmpty() && !nid.isEmpty()) {
-                    key = aid + QStringLiteral(":") + nid;
+        for (const QString &key : plan.summary.compositeKeys) {
+            const auto it = itemsByKey.constFind(key);
+            if (it != itemsByKey.constEnd()) {
+                const QString urgency = it->value(QStringLiteral("urgency")).toString();
+                if (urgency == QStringLiteral("urgent") || urgency == QStringLiteral("high")) {
+                    hasUrgent = true;
+                    break;
                 }
             }
-            if (!key.isEmpty()) {
-                burstKeys.insert(key);
-            }
+        }
+
+        if (m_activeBatchNotification) {
+            QPointer<KNotification> prev = m_activeBatchNotification;
+            m_activeBatchNotification.clear();
+            prev->close();
         }
 
         const QString eventId = hasUrgent
@@ -129,9 +237,9 @@ void NotificationController::onNewNotifications(const QVariantList &notification
             ? m_i18n->trPlural(
                   QStringLiteral("%1 new notification arrived"),
                   QStringLiteral("%1 new notifications arrived"),
-                  count
+                  plan.summary.count
               )
-            : QStringLiteral("%1 new notifications arrived").arg(count);
+            : QStringLiteral("%1 new notifications arrived").arg(plan.summary.count);
         notif->setText(burstText.toHtmlEscaped());
 
         auto *showAct = notif->addDefaultAction(trStr("showForgeCue", "Show ForgeCue"));
@@ -139,32 +247,34 @@ void NotificationController::onNewNotifications(const QVariantList &notification
             Q_EMIT focusWindowRequested();
         });
 
-        if (!burstKeys.isEmpty()) {
-            m_burstNotifications.push_back(BurstEntry{notif, std::move(burstKeys)});
-            connect(notif, &KNotification::closed, this, [this, notif]() {
-                removeBurst(notif);
-            });
-            connect(notif, &QObject::destroyed, this, [this, notif]() {
-                removeBurst(notif);
-            });
-        }
+        m_activeBatchNotification = notif;
+        m_activeBatchId = plan.summary.notificationId;
+        connect(notif, &KNotification::closed, this, [this, notif]() {
+            clearActiveBatch(notif);
+        });
+        connect(notif, &QObject::destroyed, this, [this, notif]() {
+            clearActiveBatch(notif);
+        });
 
         notif->sendEvent();
         return;
     }
 
-    for (const auto &v : notifications) {
-        const auto item = v.toMap();
+    for (const QString &key : plan.individualKeys) {
+        const auto it = itemsByKey.constFind(key);
+        if (it == itemsByKey.constEnd()) {
+            continue;
+        }
+        const QVariantMap &item = it.value();
         const QString accountId = item.value(QStringLiteral("accountId")).toString();
         const QString notifId = item.value(QStringLiteral("id")).toString();
-        QString compositeKey = item.value(QStringLiteral("compositeKey")).toString();
-        if (compositeKey.isEmpty() && !accountId.isEmpty() && !notifId.isEmpty()) {
-            compositeKey = accountId + QStringLiteral(":") + notifId;
-        }
         const QString urgency = item.value(QStringLiteral("urgency")).toString();
-        const QString repo = item.value(QStringLiteral("repoFullName")).toString();
+        QString container = item.value(QStringLiteral("displayContainerName")).toString();
+        if (container.isEmpty()) {
+            container = item.value(QStringLiteral("repoFullName")).toString();
+        }
         const QString title = item.value(QStringLiteral("title")).toString();
-        const QString actor = item.value(QStringLiteral("actorLogin")).toString();
+        const QString actorLabel = item.value(QStringLiteral("displayActorLabel")).toString();
 
         const bool isUrgent = (urgency == QStringLiteral("urgent") || urgency == QStringLiteral("high"));
         const QString eventId = isUrgent
@@ -174,15 +284,15 @@ void NotificationController::onNewNotifications(const QVariantList &notification
         auto *notif = new KNotification(eventId, KNotification::CloseOnTimeout, this);
         notif->setComponentName(QStringLiteral("forgecue"));
         notif->setIconName(QStringLiteral("org.forgecue.kde"));
-        notif->setTitle(repo.isEmpty() ? trStr("appName", "ForgeCue") : repo);
+        notif->setTitle(container.isEmpty() ? trStr("appName", "ForgeCue") : container);
 
         // Escape untrusted text because KNotification::setText() renders HTML/RichText markup on Plasma.
-        const QString safeActor = actor.toHtmlEscaped();
-        const QString safeRepo = repo.toHtmlEscaped();
-        const QString safeTitle = title.isEmpty() ? safeRepo : title.toHtmlEscaped();
+        const QString safeActor = actorLabel.toHtmlEscaped();
+        const QString safeContainer = container.toHtmlEscaped();
+        const QString safeTitle = title.isEmpty() ? safeContainer : title.toHtmlEscaped();
         notif->setText(safeActor.isEmpty()
             ? safeTitle
-            : QStringLiteral("@%1: %2").arg(safeActor, safeTitle));
+            : QStringLiteral("%1: %2").arg(safeActor, safeTitle));
 
         if (!accountId.isEmpty() && !notifId.isEmpty()) {
             auto *openAct = notif->addDefaultAction(trStr("openInBrowser", "Open"));
@@ -200,7 +310,7 @@ void NotificationController::onNewNotifications(const QVariantList &notification
             });
         }
 
-        trackIndividual(compositeKey, notif);
+        trackIndividual(key, notif);
 
         // Always use sendEvent() in KF6 (never deprecated send())
         notif->sendEvent();
@@ -208,43 +318,12 @@ void NotificationController::onNewNotifications(const QVariantList &notification
 }
 
 void NotificationController::onNotificationsCleared(const QStringList &compositeKeys) {
-    for (const QString &key : compositeKeys) {
-        const auto it = m_activeNotifications.find(key);
-        if (it != m_activeNotifications.end()) {
-            QPointer<KNotification> notif = it.value();
-            m_activeNotifications.erase(it);
-            if (notif) {
-                notif->close();
-            }
-        }
-    }
-
-    if (m_burstNotifications.empty()) {
+    if (compositeKeys.isEmpty()) {
         return;
     }
-
-    QList<QPointer<KNotification>> burstsToClose;
-    for (auto &entry : m_burstNotifications) {
-        for (const QString &key : compositeKeys) {
-            entry.keys.remove(key);
-        }
-        if (entry.keys.isEmpty() && entry.notif) {
-            burstsToClose.append(entry.notif);
-        }
-    }
-    m_burstNotifications.erase(
-        std::remove_if(
-            m_burstNotifications.begin(),
-            m_burstNotifications.end(),
-            [](const BurstEntry &e) { return !e.notif || e.keys.isEmpty(); }
-        ),
-        m_burstNotifications.end()
-    );
-    for (const auto &notif : burstsToClose) {
-        if (notif) {
-            notif->close();
-        }
-    }
+    const DeliveryPlan plan = planDelivery({}, m_activeBatchKeys, compositeKeys);
+    m_activeBatchKeys = plan.nextActiveBatchKeys;
+    applyWithdrawals(plan.withdrawIds);
 }
 
 } // namespace forgecue

@@ -16,10 +16,7 @@ Rectangle {
     property int checkedCount: 0
     property var contextMenuItem: ({})
 
-    readonly property bool contextMenuHasDoneAction: {
-        const s = (contextMenuItem && contextMenuItem.doneSemantics) || "none"
-        return s === "archive_inbox" || s === "mark_done" || s === "local_dismiss" || s === "delete_remote"
-    }
+    readonly property bool contextMenuHasDoneAction: Boolean(contextMenuItem && contextMenuItem.canMarkDone)
 
     signal openSidebarRequested()
     signal showSidebarRequested()
@@ -96,18 +93,18 @@ Rectangle {
         QQC2.MenuItem {
             visible: page.contextMenuHasDoneAction
             height: visible ? implicitHeight : 0
-            text: page.contextMenuItem && page.contextMenuItem.doneSemantics === "delete_remote"
+            text: Boolean(page.contextMenuItem && page.contextMenuItem.isDestructiveDone)
                 ? (I18n.strings.deleteMessage + "…")
                 : (page.contextMenuItem && page.contextMenuItem.doneSemantics === "local_dismiss"
                     ? I18n.strings.dismiss
                     : I18n.strings.markDone)
-            icon.name: page.contextMenuItem && page.contextMenuItem.doneSemantics === "delete_remote"
+            icon.name: Boolean(page.contextMenuItem && page.contextMenuItem.isDestructiveDone)
                 ? "edit-delete"
                 : (page.contextMenuItem && page.contextMenuItem.doneSemantics === "local_dismiss"
                     ? "archive-insert-symbolic"
                     : "dialog-ok-apply")
             onTriggered: {
-                if (page.contextMenuItem.doneSemantics === "delete_remote") {
+                if (Boolean(page.contextMenuItem && page.contextMenuItem.isDestructiveDone)) {
                     page.deleteMessageRequested(
                         page.contextMenuItem.accountId,
                         page.contextMenuItem.id,
@@ -274,8 +271,7 @@ Rectangle {
     function hasSelectedDoneEligible() {
         const items = selectedBatchItems()
         for (let i = 0; i < items.length; ++i) {
-            const s = items[i].doneSemantics || "none"
-            if (s === "archive_inbox" || s === "mark_done" || s === "local_dismiss" || s === "delete_remote") {
+            if (Boolean(items[i].canMarkDone)) {
                 return true
             }
         }
@@ -290,12 +286,9 @@ Rectangle {
     }
 
     function triggerBatchMarkDone() {
-        const eligible = selectedBatchItems().filter(it => {
-            const s = it.doneSemantics || "none"
-            return s === "archive_inbox" || s === "mark_done" || s === "local_dismiss" || s === "delete_remote"
-        })
+        const eligible = selectedBatchItems().filter(it => Boolean(it.canMarkDone))
         if (eligible.length === 0) return
-        const hasRemoteDelete = eligible.some(it => it.doneSemantics === "delete_remote")
+        const hasRemoteDelete = eligible.some(it => Boolean(it.isDestructiveDone))
         if (hasRemoteDelete) {
             page.batchDeleteRequested(eligible)
         } else {
@@ -305,6 +298,7 @@ Rectangle {
     }
 
     function selectDemoBatchItems(limitCount) {
+        if (!demoHarnessEnabled) return
         let next = ({})
         const total = Math.min(limitCount || 3, Core.notifications.count)
         for (let i = 0; i < total; ++i) {
@@ -351,10 +345,9 @@ Rectangle {
         }
         const item = Core.selectedNotification
         if (!item || !item.accountId || !item.id) return
-        const sem = item.doneSemantics || "none"
-        if (sem === "delete_remote") {
+        if (Boolean(item.isDestructiveDone)) {
             page.deleteMessageRequested(item.accountId, item.id, item.title || "")
-        } else if (sem === "archive_inbox" || sem === "mark_done" || sem === "local_dismiss") {
+        } else if (Boolean(item.canMarkDone)) {
             Core.markAsDone(item.accountId, item.id)
         }
     }
@@ -387,25 +380,33 @@ Rectangle {
         }
     }
 
+    function pruneBatchSelection() {
+        if (page.checkedCount === 0) return
+        let pruned = ({})
+        const total = Core.notifications.count
+        for (let i = 0; i < total; ++i) {
+            const row = Core.notifications.get(i)
+            if (row && row.compositeKey && page.checkedKeys[row.compositeKey]) {
+                pruned[row.compositeKey] = true
+            }
+        }
+        page.checkedKeys = pruned
+        page.checkedCount = Object.keys(pruned).length
+    }
+
     Connections {
         target: Core.notifications
         function onModelReset() {
             if (rowContextMenu.visible) {
                 rowContextMenu.close()
             }
+            page.pruneBatchSelection()
+        }
+        function onRowsRemoved() {
+            page.pruneBatchSelection()
         }
         function onCountChanged() {
-            if (page.checkedCount === 0) return
-            let pruned = ({})
-            const total = Core.notifications.count
-            for (let i = 0; i < total; ++i) {
-                const row = Core.notifications.get(i)
-                if (row && row.compositeKey && page.checkedKeys[row.compositeKey]) {
-                    pruned[row.compositeKey] = true
-                }
-            }
-            page.checkedKeys = pruned
-            page.checkedCount = Object.keys(pruned).length
+            page.pruneBatchSelection()
         }
     }
 
@@ -987,7 +988,10 @@ Rectangle {
                 section.delegate: Kirigami.ListSectionHeader {
                     id: secHeader
                     required property string section
-                    readonly property var groupMeta: Core.notifications.groupInfoForKey(section)
+                    readonly property var groupMeta: {
+                        void(Core.notifications.groupRevision)
+                        return Core.notifications.groupInfoForKey(section)
+                    }
                     readonly property string rawTitle: secHeader.groupMeta.title || section
 
                     width: notifListView.width
@@ -1065,8 +1069,8 @@ Rectangle {
                     }
                     onToggleBatchChecked: (compositeKey) => page.toggleBatchKey(compositeKey)
                     onMarkReadClicked: (accountId, notificationId) => Core.markAsRead(accountId, notificationId)
-                    onDoneClicked: (accountId, notificationId, doneSemantics) => {
-                        if (doneSemantics === "delete_remote") {
+                    onDoneClicked: (accountId, notificationId, isDestructiveDone) => {
+                        if (isDestructiveDone) {
                             page.deleteMessageRequested(accountId, notificationId, model.title)
                         } else {
                             Core.markAsDone(accountId, notificationId)

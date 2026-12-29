@@ -47,6 +47,8 @@ QHash<int, QByteArray> ProviderListModel::roleNames() const {
         {SupportsCliAuthRole, "supportsCliAuth"},
         {SupportsMarkAsDoneRole, "supportsMarkAsDone"},
         {DoneSemanticsRole, "doneSemantics"},
+        {IsDestructiveDoneRole, "isDestructiveDone"},
+        {IsSafeForAutoDoneRole, "isSafeForAutoDone"},
         {SupportsRemoteResolveRole, "supportsRemoteResolve"},
         {SupportsUnsubscribeRole, "supportsUnsubscribe"},
         {IdentifierPrefixRole, "identifierPrefix"},
@@ -99,6 +101,8 @@ void ProviderListModel::setProviders(const QJsonArray &providersJson) {
         row.insert(QStringLiteral("supportsCliAuth"), obj.value(QStringLiteral("supportsCliAuth")).toBool(false));
         row.insert(QStringLiteral("supportsMarkAsDone"), obj.value(QStringLiteral("supportsMarkAsDone")).toBool(false));
         row.insert(QStringLiteral("doneSemantics"), obj.value(QStringLiteral("doneSemantics")).toString());
+        row.insert(QStringLiteral("isDestructiveDone"), obj.value(QStringLiteral("isDestructiveDone")).toBool(false));
+        row.insert(QStringLiteral("isSafeForAutoDone"), obj.value(QStringLiteral("isSafeForAutoDone")).toBool(false));
         row.insert(QStringLiteral("supportsRemoteResolve"), obj.value(QStringLiteral("supportsRemoteResolve")).toBool(false));
         row.insert(QStringLiteral("supportsUnsubscribe"), obj.value(QStringLiteral("supportsUnsubscribe")).toBool(false));
         row.insert(QStringLiteral("identifierPrefix"), obj.value(QStringLiteral("identifierPrefix")).toString());

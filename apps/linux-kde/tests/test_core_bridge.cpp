@@ -1,29 +1,121 @@
 #include "core/AccountListModel.h"
+#include "core/CabiHelpers.h"
 #include "core/ContainerListModel.h"
 #include "core/CoreBridge.h"
 #include "core/NotificationListModel.h"
 #include "core/ProviderListModel.h"
+#if defined(FORGECUE_ENABLE_DEMO_HARNESS) && FORGECUE_ENABLE_DEMO_HARNESS
 #include "demo/DemoMockServer.h"
+#endif
 #include "platform/I18nHelper.h"
+#include "platform/NotificationController.h"
+#include "platform/ThemeController.h"
+#include "platform/UpdateController.h"
 
 #include <forgecue_cabi.h>
 
+#include <KAboutData>
+#include <KLocalizedContext>
+
+#include <QAbstractItemModelTester>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQuickStyle>
+#include <QQuickWindow>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QUrl>
 #include <QtTest/QtTest>
 
+#include <memory>
+
 using namespace forgecue;
+
+namespace {
+
+class TestAboutProvider : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(KAboutData aboutData READ aboutData CONSTANT)
+
+public:
+    explicit TestAboutProvider(QObject *parent = nullptr)
+        : QObject(parent)
+        , m_about(
+              QStringLiteral("forgecue-kde"),
+              QStringLiteral("ForgeCue"),
+              QStringLiteral("0.7.0"),
+              QStringLiteral("Unified native developer notification hub for KDE Plasma"),
+              KAboutLicense::MIT
+          ) {}
+
+    KAboutData aboutData() const { return m_about; }
+
+private:
+    KAboutData m_about;
+};
+
+QJsonObject makeTestNotif(
+    const QString &accountId,
+    const QString &id,
+    const QString &title,
+    bool unread,
+    const QString &repoFullName = QStringLiteral("org/repo")
+) {
+    const QString compositeKey = accountId + QStringLiteral(":") + id;
+    return QJsonObject{
+        {QStringLiteral("id"), id},
+        {QStringLiteral("compositeKey"), compositeKey},
+        {QStringLiteral("accountId"), accountId},
+        {QStringLiteral("forge"), QStringLiteral("github")},
+        {QStringLiteral("sourceCategory"), QStringLiteral("git_forge")},
+        {QStringLiteral("containerKind"), QStringLiteral("repository")},
+        {QStringLiteral("urgency"), QStringLiteral("normal")},
+        {QStringLiteral("unread"), unread},
+        {QStringLiteral("updatedAtIso"), QStringLiteral("2026-12-29T10:00:00Z")},
+        {QStringLiteral("updatedAtEpochMs"), 1798538400000LL},
+        {QStringLiteral("reason"), QStringLiteral("mention")},
+        {QStringLiteral("title"), title},
+        {QStringLiteral("subjectType"), QStringLiteral("Issue")},
+        {QStringLiteral("repoName"), QStringLiteral("repo")},
+        {QStringLiteral("repoFullName"), repoFullName},
+        {QStringLiteral("displayContainerName"), repoFullName},
+        {QStringLiteral("actorLogin"), QStringLiteral("octocat")},
+        {QStringLiteral("displayActorLabel"), QStringLiteral("@octocat")},
+    };
+}
+
+QJsonArray makeSingleGroup(const QString &key, const QJsonArray &notifs) {
+    return QJsonArray{
+        QJsonObject{
+            {QStringLiteral("key"), key},
+            {QStringLiteral("groupBy"), QStringLiteral("REPOSITORY")},
+            {QStringLiteral("title"), QStringLiteral("org/repo")},
+            {QStringLiteral("accountId"), QStringLiteral("acct-1")},
+            {QStringLiteral("notifications"), notifs},
+        },
+    };
+}
+
+} // namespace
 
 class CoreBridgeTest : public QObject {
     Q_OBJECT
 
 private Q_SLOTS:
+    void initTestCase() {
+        KLocalizedString::setApplicationDomain(QByteArrayLiteral("forgecue-kde"));
+    }
+
     void testEngineLifecycleAndZeroLeaks() {
         const uint64_t before = forgecue_cabi_active_engine_count();
         {
             CoreBridge bridge;
-            QCOMPARE(bridge.contractVersion(), QStringLiteral("0.6.0"));
+            QCOMPARE(bridge.contractVersion(), QStringLiteral("0.7.0"));
 
             QJsonObject cfg{
                 {QStringLiteral("inMemoryStorage"), true},
@@ -48,7 +140,7 @@ private Q_SLOTS:
         QCOMPARE(forgecue_cabi_active_engine_count(), before);
     }
 
-    void testProviderListModelHasAll15ProvidersAndFiltering() {
+    void testProviderListModelHasAll15ProvidersAndCapabilities() {
         CoreBridge bridge;
         QJsonObject cfg{
             {QStringLiteral("inMemoryStorage"), true},
@@ -65,13 +157,19 @@ private Q_SLOTS:
         const auto gh = providers->findById(QStringLiteral("github"));
         QCOMPARE(gh.value(QStringLiteral("displayName")).toString(), QStringLiteral("GitHub"));
         QCOMPARE(gh.value(QStringLiteral("doneSemantics")).toString(), QStringLiteral("archive_inbox"));
+        QVERIFY(!gh.value(QStringLiteral("isDestructiveDone")).toBool());
+        QVERIFY(gh.value(QStringLiteral("isSafeForAutoDone")).toBool());
         QVERIFY(gh.value(QStringLiteral("supportsDeviceFlow")).toBool());
 
         const auto gotify = providers->findById(QStringLiteral("gotify"));
         QCOMPARE(gotify.value(QStringLiteral("doneSemantics")).toString(), QStringLiteral("delete_remote"));
+        QVERIFY(gotify.value(QStringLiteral("isDestructiveDone")).toBool());
+        QVERIFY(!gotify.value(QStringLiteral("isSafeForAutoDone")).toBool());
 
         const auto sentry = providers->findById(QStringLiteral("sentry"));
         QCOMPARE(sentry.value(QStringLiteral("doneSemantics")).toString(), QStringLiteral("local_dismiss"));
+        QVERIFY(!sentry.value(QStringLiteral("isDestructiveDone")).toBool());
+        QVERIFY(sentry.value(QStringLiteral("isSafeForAutoDone")).toBool());
         QVERIFY(sentry.value(QStringLiteral("supportsRemoteResolve")).toBool());
 
         providers->setCategoryFilter(QStringLiteral("observability"));
@@ -84,14 +182,33 @@ private Q_SLOTS:
         QCOMPARE(providers->get(0).value(QStringLiteral("id")).toString(), QStringLiteral("gotify"));
     }
 
-    void testConfigRoundtripAndStrictValidation() {
+    void testConfigPatchPreservesUnknownKeysAndValidatesShortcuts() {
         QTemporaryDir tempDir;
         QVERIFY(tempDir.isValid());
+        const QString cfgPath = tempDir.filePath(QStringLiteral("config.json"));
+
+        // Seed config.json with an unknown forward-compatible key before initialization
+        {
+            QFile f(cfgPath);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(R"({
+  "schemaVersion": 1,
+  "futureForwardCompatKey": "preserve-me",
+  "settings": {
+    "fetchIntervalMs": 60000,
+    "participating": false
+  },
+  "ui": {
+    "theme": "SYSTEM",
+    "groupBy": "REPOSITORY"
+  }
+})");
+        }
 
         CoreBridge bridge;
         QJsonObject initCfg{
             {QStringLiteral("storageDir"), tempDir.path()},
-            {QStringLiteral("configPath"), tempDir.filePath(QStringLiteral("config.json"))},
+            {QStringLiteral("configPath"), cfgPath},
             {QStringLiteral("inMemoryStorage"), false},
             {QStringLiteral("inMemoryCredentials"), true},
             {QStringLiteral("enableBackgroundScheduler"), false},
@@ -99,23 +216,37 @@ private Q_SLOTS:
         QVERIFY(bridge.initialize(initCfg));
         QVERIFY(bridge.configValid());
 
-        QVariantMap cfg = bridge.config();
-        QVariantMap settings = cfg.value(QStringLiteral("settings")).toMap();
-        settings.insert(QStringLiteral("fetchIntervalMs"), 180000);
-        settings.insert(QStringLiteral("participating"), true);
-        cfg.insert(QStringLiteral("settings"), settings);
-
-        QVariantMap ui = cfg.value(QStringLiteral("ui")).toMap();
-        ui.insert(QStringLiteral("theme"), QStringLiteral("DARK"));
-        ui.insert(QStringLiteral("groupBy"), QStringLiteral("URGENCY"));
-        cfg.insert(QStringLiteral("ui"), ui);
-
-        QVERIFY(bridge.updateConfig(cfg));
+        // Async merge patch updates known fields without blocking UI thread and preserves unknown keys
+        QSignalSpy patchSpy(&bridge, &CoreBridge::configPatchCompleted);
+        bridge.patchConfigAsync(QVariantMap{
+            {QStringLiteral("settings"), QVariantMap{
+                {QStringLiteral("fetchIntervalMs"), 180000},
+                {QStringLiteral("participating"), true},
+            }},
+            {QStringLiteral("ui"), QVariantMap{
+                {QStringLiteral("theme"), QStringLiteral("DARK")},
+                {QStringLiteral("groupBy"), QStringLiteral("URGENCY")},
+            }},
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(patchSpy.count() == 1, 5000);
+        QVERIFY(patchSpy.first().first().toBool());
         QCOMPARE(bridge.groupBy(), QStringLiteral("URGENCY"));
 
-        // Toolbar groupBy change persists to config and survives reloadConfig()
+        // Verify unknown forward-compatible key survived on disk
+        {
+            QFile f(cfgPath);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const auto diskObj = QJsonDocument::fromJson(f.readAll()).object();
+            QCOMPARE(diskObj.value(QStringLiteral("futureForwardCompatKey")).toString(), QStringLiteral("preserve-me"));
+            QCOMPARE(diskObj.value(QStringLiteral("ui")).toObject().value(QStringLiteral("groupBy")).toString(), QStringLiteral("URGENCY"));
+        }
+
+        // Toolbar groupBy change persists asynchronously and survives reloadConfig()
+        patchSpy.clear();
         bridge.setGroupBy(QStringLiteral("DATE"));
         QCOMPARE(bridge.groupBy(), QStringLiteral("DATE"));
+        QTRY_VERIFY_WITH_TIMEOUT(patchSpy.count() == 1, 5000);
+        QVERIFY(patchSpy.first().first().toBool());
         QCOMPARE(
             bridge.config().value(QStringLiteral("ui")).toMap().value(QStringLiteral("groupBy")).toString(),
             QStringLiteral("DATE")
@@ -124,11 +255,9 @@ private Q_SLOTS:
         QCOMPARE(bridge.groupBy(), QStringLiteral("DATE"));
 
         // Invalid config rejected strictly (fetchIntervalMs = 500ms < 60,000ms)
-        QVariantMap badCfg = bridge.config();
-        QVariantMap badSettings = badCfg.value(QStringLiteral("settings")).toMap();
-        badSettings.insert(QStringLiteral("fetchIntervalMs"), 500);
-        badCfg.insert(QStringLiteral("settings"), badSettings);
-        QVERIFY(!bridge.updateConfig(badCfg));
+        QVERIFY(!bridge.patchConfig(QVariantMap{
+            {QStringLiteral("settings"), QVariantMap{{QStringLiteral("fetchIntervalMs"), 500}}},
+        }));
 
         // Search token validation via core
         const auto validTok = bridge.validateSearchToken(QStringLiteral("org:kde"));
@@ -139,11 +268,201 @@ private Q_SLOTS:
         QVERIFY(!invalidTok.value(QStringLiteral("ok")).toBool());
         QVERIFY(!invalidTok.value(QStringLiteral("error")).toString().isEmpty());
 
+        // Shortcut validation via forgecue_validate_shortcut (0.7.0)
+        const auto validSc = bridge.validateShortcut(QStringLiteral("alt+commandorcontrol+shift+g"));
+        QVERIFY(validSc.value(QStringLiteral("ok")).toBool());
+        QCOMPARE(validSc.value(QStringLiteral("canonical")).toString(), QStringLiteral("CommandOrControl+Shift+Alt+G"));
+        QVERIFY(validSc.value(QStringLiteral("hasCommandOrControl")).toBool());
+        QVERIFY(validSc.value(QStringLiteral("hasShift")).toBool());
+        QVERIFY(validSc.value(QStringLiteral("hasAlt")).toBool());
+        QCOMPARE(validSc.value(QStringLiteral("key")).toString(), QStringLiteral("G"));
+
+        const auto invalidSc = bridge.validateShortcut(QStringLiteral("Shift+G"));
+        QVERIFY(!invalidSc.value(QStringLiteral("ok")).toBool());
+        QVERIFY(!invalidSc.value(QStringLiteral("error")).toString().isEmpty());
+
         // Reset settings restores defaults cleanly
         QVERIFY(bridge.resetSettings());
         QCOMPARE(bridge.config().value(QStringLiteral("settings")).toMap().value(QStringLiteral("fetchIntervalMs")).toInt(), 60000);
     }
 
+    void testNotificationListModelKeyedIncrementalDiffing() {
+        NotificationListModel model;
+        QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+
+        QSignalSpy resetSpy(&model, &QAbstractItemModel::modelReset);
+        QSignalSpy insertSpy(&model, &QAbstractItemModel::rowsInserted);
+        QSignalSpy removeSpy(&model, &QAbstractItemModel::rowsRemoved);
+        QSignalSpy moveSpy(&model, &QAbstractItemModel::rowsMoved);
+        QSignalSpy dataChangedSpy(&model, &QAbstractItemModel::dataChanged);
+
+        AccountCapabilityOverlay ov;
+        ov.login = QStringLiteral("alice");
+        ov.platform = QStringLiteral("GitHub");
+        ov.doneSemantics = QStringLiteral("archive_inbox");
+        ov.isDestructiveDone = false;
+        ov.isSafeForAutoDone = true;
+        ov.markAsDone = true;
+        const QHash<QString, AccountCapabilityOverlay> overlays{{QStringLiteral("acct-1"), ov}};
+
+        // 1. Initial insert [1, 2, 3] — zero modelReset!
+        model.replaceFromGroups(
+            makeSingleGroup(QStringLiteral("repo:1"), QJsonArray{
+                makeTestNotif(QStringLiteral("acct-1"), QStringLiteral("1"), QStringLiteral("First"), true),
+                makeTestNotif(QStringLiteral("acct-1"), QStringLiteral("2"), QStringLiteral("Second"), true),
+                makeTestNotif(QStringLiteral("acct-1"), QStringLiteral("3"), QStringLiteral("Third"), true),
+            }),
+            overlays
+        );
+        QCOMPARE(resetSpy.count(), 0);
+        QCOMPARE(insertSpy.count(), 1);
+        QCOMPARE(model.rowCount(), 3);
+        QCOMPARE(model.get(0).value(QStringLiteral("displayActorLabel")).toString(), QStringLiteral("@octocat"));
+        QVERIFY(model.get(0).value(QStringLiteral("isSafeForAutoDone")).toBool());
+        QVERIFY(!model.get(0).value(QStringLiteral("isDestructiveDone")).toBool());
+
+        // 2. Reorder + modify + remove + insert: [3 (updated title), 4 (new), 1 (read)] (2 removed)
+        insertSpy.clear();
+        removeSpy.clear();
+        moveSpy.clear();
+        dataChangedSpy.clear();
+
+        model.replaceFromGroups(
+            makeSingleGroup(QStringLiteral("repo:1"), QJsonArray{
+                makeTestNotif(QStringLiteral("acct-1"), QStringLiteral("3"), QStringLiteral("Third Edited"), true),
+                makeTestNotif(QStringLiteral("acct-1"), QStringLiteral("4"), QStringLiteral("Fourth"), true),
+                makeTestNotif(QStringLiteral("acct-1"), QStringLiteral("1"), QStringLiteral("First"), false),
+            }),
+            overlays
+        );
+        QCOMPARE(resetSpy.count(), 0);
+        QCOMPARE(removeSpy.count(), 1);
+        QVERIFY(moveSpy.count() >= 1);
+        QCOMPARE(insertSpy.count(), 1);
+        QVERIFY(dataChangedSpy.count() >= 2);
+        QCOMPARE(model.rowCount(), 3);
+        QCOMPARE(model.get(0).value(QStringLiteral("id")).toString(), QStringLiteral("3"));
+        QCOMPARE(model.get(0).value(QStringLiteral("title")).toString(), QStringLiteral("Third Edited"));
+        QCOMPARE(model.get(1).value(QStringLiteral("id")).toString(), QStringLiteral("4"));
+        QCOMPARE(model.get(2).value(QStringLiteral("id")).toString(), QStringLiteral("1"));
+        QCOMPARE(model.get(2).value(QStringLiteral("unread")).toBool(), false);
+
+        // 3. Clear uses beginRemoveRows, never beginResetModel
+        model.clear();
+        QCOMPARE(resetSpy.count(), 0);
+        QCOMPARE(model.rowCount(), 0);
+    }
+
+    void testDeliveryPlannerDelegatesToCoreBurstThreshold() {
+        // <= 3 items deliver individually
+        QVariantList small{
+            QVariantMap{{QStringLiteral("accountId"), QStringLiteral("a1")}, {QStringLiteral("id"), QStringLiteral("1")}},
+            QVariantMap{{QStringLiteral("accountId"), QStringLiteral("a1")}, {QStringLiteral("id"), QStringLiteral("2")}},
+            QVariantMap{{QStringLiteral("accountId"), QStringLiteral("a1")}, {QStringLiteral("id"), QStringLiteral("3")}},
+        };
+        const auto smallPlan = NotificationController::planDelivery(small, {}, {});
+        QCOMPARE(smallPlan.individualKeys.size(), 3);
+        QVERIFY(!smallPlan.hasSummary);
+        QVERIFY(smallPlan.nextActiveBatchKeys.isEmpty());
+
+        // > 3 items coalesce into summary batch via Core BurstNotificationPlanner
+        QVariantList burst = small;
+        burst.append(QVariantMap{{QStringLiteral("accountId"), QStringLiteral("a1")}, {QStringLiteral("id"), QStringLiteral("4")}});
+        const auto burstPlan = NotificationController::planDelivery(burst, {}, {});
+        QVERIFY(burstPlan.individualKeys.isEmpty());
+        QVERIFY(burstPlan.hasSummary);
+        QCOMPARE(burstPlan.summary.count, 4);
+        QCOMPARE(burstPlan.summary.notificationId, QStringLiteral("forgecue-batch"));
+        QCOMPARE(burstPlan.nextActiveBatchKeys.size(), 4);
+
+        // Clearing partial batch keeps batch alive; clearing final keys withdraws batch ID
+        const auto partial = NotificationController::planDelivery(
+            {},
+            burstPlan.nextActiveBatchKeys,
+            {QStringLiteral("a1:1"), QStringLiteral("a1:2")}
+        );
+        QVERIFY(!partial.withdrawIds.contains(QStringLiteral("forgecue-batch")));
+        QCOMPARE(partial.nextActiveBatchKeys.size(), 2);
+
+        const auto finalClear = NotificationController::planDelivery(
+            {},
+            partial.nextActiveBatchKeys,
+            {QStringLiteral("a1:3"), QStringLiteral("a1:4")}
+        );
+        QVERIFY(finalClear.withdrawIds.contains(QStringLiteral("forgecue-batch")));
+        QVERIFY(finalClear.nextActiveBatchKeys.isEmpty());
+    }
+
+    void testSettingsWindowInstantiatesWithZeroQmlWarnings() {
+        QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
+
+        I18nHelper i18n;
+        CoreBridge bridge;
+        bridge.setI18nHelper(&i18n);
+        QJsonObject cfg{
+            {QStringLiteral("inMemoryStorage"), true},
+            {QStringLiteral("inMemoryCredentials"), true},
+            {QStringLiteral("enableBackgroundScheduler"), false},
+        };
+        QVERIFY(bridge.initialize(cfg));
+
+        ThemeController theme;
+        UpdateController updater(&i18n);
+        TestAboutProvider about;
+
+        QQmlEngine engine;
+        engine.rootContext()->setContextObject(new KLocalizedContext(&engine));
+        engine.rootContext()->setContextProperty(QStringLiteral("Core"), &bridge);
+        engine.rootContext()->setContextProperty(QStringLiteral("ThemeCtrl"), &theme);
+        engine.rootContext()->setContextProperty(QStringLiteral("I18n"), &i18n);
+        engine.rootContext()->setContextProperty(QStringLiteral("AppAbout"), &about);
+        engine.rootContext()->setContextProperty(QStringLiteral("Updater"), &updater);
+        engine.rootContext()->setContextProperty(QStringLiteral("demoHarnessEnabled"), false);
+        engine.rootContext()->setContextProperty(QStringLiteral("DemoMode"), false);
+        engine.rootContext()->setContextProperty(QStringLiteral("TrayActive"), false);
+
+        QStringList qmlWarnings;
+        QObject::connect(&engine, &QQmlEngine::warnings, &engine, [&qmlWarnings](const QList<QQmlError> &errs) {
+            for (const auto &e : errs) {
+                qmlWarnings.append(e.toString());
+            }
+        });
+
+        const QString qmlDir = QStringLiteral(FORGECUE_KDE_QML_DIR);
+        QQmlComponent settingsComp(&engine, QUrl::fromLocalFile(qmlDir + QStringLiteral("/SettingsDialog.qml")));
+        QVERIFY2(!settingsComp.isError(), qPrintable(settingsComp.errorString()));
+
+        std::unique_ptr<QObject> settingsObj(settingsComp.create());
+        QVERIFY2(settingsObj != nullptr, qPrintable(settingsComp.errorString()));
+        auto *settingsWin = qobject_cast<QQuickWindow *>(settingsObj.get());
+        QVERIFY(settingsWin != nullptr);
+
+        // Switch through all 6 public settings pages and verify zero QML errors/warnings
+        const QStringList modules = {
+            QStringLiteral("general"),
+            QStringLiteral("notifications"),
+            QStringLiteral("filters"),
+            QStringLiteral("accounts"),
+            QStringLiteral("advanced"),
+            QStringLiteral("about"),
+        };
+        for (const QString &mod : modules) {
+            QVERIFY(QMetaObject::invokeMethod(settingsWin, "selectModule", Q_ARG(QVariant, mod)));
+            QCoreApplication::processEvents();
+            QCOMPARE(settingsWin->property("currentModuleId").toString(), mod);
+        }
+
+        // Also instantiate NotificationDetailPage cleanly
+        QQmlComponent detailComp(&engine, QUrl::fromLocalFile(qmlDir + QStringLiteral("/NotificationDetailPage.qml")));
+        QVERIFY2(!detailComp.isError(), qPrintable(detailComp.errorString()));
+        std::unique_ptr<QObject> detailObj(detailComp.create());
+        QVERIFY2(detailObj != nullptr, qPrintable(detailComp.errorString()));
+        QCoreApplication::processEvents();
+
+        QVERIFY2(qmlWarnings.isEmpty(), qPrintable(qmlWarnings.join(QStringLiteral("\n"))));
+    }
+
+#if defined(FORGECUE_ENABLE_DEMO_HARNESS) && FORGECUE_ENABLE_DEMO_HARNESS
     void testEndToEndMockServerModelsAndErrorHandling() {
         DemoMockServer server;
         QVERIFY(server.start());
@@ -195,9 +514,17 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(syncSpy.count() >= 1, 10000);
         QVERIFY(syncSpy.first().first().toBool());
 
-        QVERIFY(bridge.notifications()->rowCount() >= 10);
+        // With default showRead == false and delayNotificationState == false, unreadOnly filters out read items
+        const int unreadOnlyVisible = bridge.notifications()->rowCount();
+        QVERIFY(unreadOnlyVisible >= 10);
         QVERIFY(bridge.containers()->rowCount() >= 5);
         QVERIFY(bridge.unreadCount() >= 9);
+
+        // Toggling showRead == true reveals already-read items (matching Windows & GNOME)
+        bridge.setShowRead(true);
+        QVERIFY(bridge.notifications()->rowCount() >= unreadOnlyVisible);
+        bridge.setShowRead(false);
+        QCOMPARE(bridge.notifications()->rowCount(), unreadOnlyVisible);
 
         // Verify GitHub PR #666 real-engine GraphQL enrichment and joined capabilities
         bool sawRichGitHubPr = false;
@@ -226,8 +553,12 @@ private Q_SLOTS:
                 QCOMPARE(row.value(QStringLiteral("reviewers")).toList().size(), 3);
                 QCOMPARE(row.value(QStringLiteral("labels")).toList().size(), 4);
                 QCOMPARE(row.value(QStringLiteral("milestoneTitle")).toString(), QStringLiteral("Y2K38 Readiness"));
-                QCOMPARE(row.value(QStringLiteral("reactions")).toList().size(), 3);
+                const auto reactions = row.value(QStringLiteral("reactions")).toList();
+                QCOMPARE(reactions.size(), 3);
+                QVERIFY(!reactions.first().toMap().value(QStringLiteral("emoji")).toString().isEmpty());
                 QCOMPARE(row.value(QStringLiteral("doneSemantics")).toString(), QStringLiteral("archive_inbox"));
+                QVERIFY(!row.value(QStringLiteral("isDestructiveDone")).toBool());
+                QVERIFY(row.value(QStringLiteral("isSafeForAutoDone")).toBool());
                 QVERIFY(grp.value(QStringLiteral("safeDoneCount")).toInt() > 0);
                 QVERIFY(!bridge.notifications()->safeDoneItemsForGroup(groupKey).isEmpty());
                 sawRichGitHubPr = true;
@@ -235,11 +566,15 @@ private Q_SLOTS:
             if (forge == QStringLiteral("sentry")) {
                 QVERIFY(row.value(QStringLiteral("canResolve")).toBool());
                 QCOMPARE(row.value(QStringLiteral("doneSemantics")).toString(), QStringLiteral("local_dismiss"));
+                QVERIFY(!row.value(QStringLiteral("isDestructiveDone")).toBool());
+                QVERIFY(row.value(QStringLiteral("isSafeForAutoDone")).toBool());
                 QVERIFY(grp.value(QStringLiteral("allSafeDoneLocalDismiss")).toBool());
                 sawSentryResolve = true;
             }
             if (forge == QStringLiteral("gotify")) {
                 QCOMPARE(row.value(QStringLiteral("doneSemantics")).toString(), QStringLiteral("delete_remote"));
+                QVERIFY(row.value(QStringLiteral("isDestructiveDone")).toBool());
+                QVERIFY(!row.value(QStringLiteral("isSafeForAutoDone")).toBool());
                 QCOMPARE(grp.value(QStringLiteral("safeDoneCount")).toInt(), 0);
                 QVERIFY(bridge.notifications()->safeDoneItemsForGroup(groupKey).isEmpty());
                 gotifyGroupKey = groupKey;
@@ -312,6 +647,7 @@ private Q_SLOTS:
             QVERIFY(bridge.activeRepository().isEmpty());
         }
     }
+#endif
 
     void testI18nLanguageSwitching() {
         I18nHelper i18n;
@@ -410,8 +746,20 @@ private Q_SLOTS:
             QVERIFY(!dlFmt.contains(QStringLiteral("I18N_ARGUMENT_MISSING")));
         }
 
-        // Verify Simplified Chinese platform, auth method, and group title helpers
+        // Verify loopback repository names are NOT stripped in production
+        QCOMPARE(
+            i18n.localizeGroupTitle(
+                QStringLiteral("REPOSITORY"),
+                QStringLiteral("repo:localhost/my-repo"),
+                QStringLiteral("localhost/my-repo"),
+                QStringLiteral("en")
+            ),
+            QStringLiteral("localhost/my-repo")
+        );
+
+        // Verify Simplified Chinese platform, auth method, localized Unknown error, and group title helpers
         i18n.setLanguage(QStringLiteral("zh-Hans"));
+        QCOMPARE(cabi::ParsedError::fromJsonBytes(QByteArray()).message, QStringLiteral("未知错误"));
         QCOMPARE(i18n.trKey(QStringLiteral("sourceCat_issue_tracker")), QStringLiteral("问题追踪"));
         QCOMPARE(i18n.localizePlatform(QStringLiteral("GitLab Self-Managed"), QStringLiteral("zh-Hans")),
                  QStringLiteral("GitLab 自托管"));
@@ -449,6 +797,7 @@ private Q_SLOTS:
 
         // Switching back to English restores untranslated source strings cleanly
         i18n.setLanguage(QStringLiteral("en"));
+        QCOMPARE(cabi::ParsedError::fromJsonBytes(QByteArray()).message, QStringLiteral("Unknown error"));
         QCOMPARE(i18n.trKey(QStringLiteral("settings")), QStringLiteral("Settings"));
         QCOMPARE(i18n.trPlural(QStringLiteral("%1 unread notification"), QStringLiteral("%1 unread notifications"), 1),
                  QStringLiteral("1 unread notification"));

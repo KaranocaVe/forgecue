@@ -53,8 +53,17 @@ find_package(KF6 6.0 REQUIRED COMPONENTS
 
 ecm_find_qmlmodule(org.kde.kirigamiaddons.components REQUIRED)
 ecm_find_qmlmodule(org.kde.kirigamiaddons.formcard REQUIRED)
-ecm_find_qmlmodule(org.kde.kirigamiaddons.settings REQUIRED)
 ecm_find_qmlmodule(org.kde.kirigamiaddons.delegates REQUIRED)
+
+# Compile-time gate for screenshot demo mock server & runner (OFF by default for production releases)
+option(FORGECUE_ENABLE_DEMO_HARNESS "Build screenshot demo mock server & runner" OFF)
+set(FORGECUE_DEMO_HARNESS_ENABLED 0)
+if(FORGECUE_ENABLE_DEMO_HARNESS)
+    set(FORGECUE_DEMO_HARNESS_ENABLED 1)
+    message(STATUS "ForgeCue KDE demo harness: ENABLED (DemoMockServer + ScreenshotRunner)")
+else()
+    message(STATUS "ForgeCue KDE demo harness: DISABLED (production release build)")
+endif()
 
 # Locate ForgeCue Rust C ABI library and header
 set(FORGECUE_CABI_INCLUDE_DIR
@@ -177,11 +186,15 @@ add_custom_target(forgecue_kde_build_mo ALL
     DEPENDS ${_forgecue_kde_build_mo_outputs}
 )
 
-# Core + Platform + Demo library shared by app executable and QTest targets
+# Core + Platform library shared by app executable and QTest targets
 add_library(forgecue_kde_core STATIC
     src/core/CabiHelpers.h
     src/core/CoreBridge.h
     src/core/CoreBridge.cpp
+    src/core/CoreBridgeQuery.cpp
+    src/core/CoreBridgeActions.cpp
+    src/core/CoreBridgeAccounts.cpp
+    src/core/CoreBridgeConfig.cpp
     src/core/NotificationListModel.h
     src/core/NotificationListModel.cpp
     src/core/AccountListModel.h
@@ -202,11 +215,17 @@ add_library(forgecue_kde_core STATIC
     src/platform/I18nHelper.cpp
     src/platform/UpdateController.h
     src/platform/UpdateController.cpp
-    src/demo/DemoMockServer.h
-    src/demo/DemoMockServer.cpp
-    src/demo/ScreenshotRunner.h
-    src/demo/ScreenshotRunner.cpp
 )
+
+if(FORGECUE_ENABLE_DEMO_HARNESS)
+    target_sources(forgecue_kde_core
+        PRIVATE
+            src/demo/DemoMockServer.h
+            src/demo/DemoMockServer.cpp
+            src/demo/ScreenshotRunner.h
+            src/demo/ScreenshotRunner.cpp
+    )
+endif()
 
 target_include_directories(forgecue_kde_core
     PUBLIC
@@ -239,9 +258,9 @@ target_link_libraries(forgecue_kde_core
 
 add_dependencies(forgecue_kde_core forgecue_kde_build_mo)
 
-# Scope build-directory and Velopack definitions strictly to the few source files that consume them
-# so all other translation units (including Qt QML AOT .cpp files) share identical compiler flags
-# and achieve ~95% ccache hits between distro and Velopack builds.
+# Scope build-directory, demo-harness, and Velopack definitions strictly to the few source files
+# that consume them so all other translation units (including Qt QML AOT .cpp files) share
+# identical compiler flags and achieve ~95% ccache hits between distro and Velopack builds.
 set_source_files_properties(src/platform/I18nHelper.cpp
     PROPERTIES
         COMPILE_DEFINITIONS "FORGECUE_KDE_BUILD_LOCALEDIR=\"${FORGECUE_KDE_BUILD_LOCALEDIR}\""
@@ -254,6 +273,12 @@ set(_velopack_sources
 set_source_files_properties(${_velopack_sources}
     PROPERTIES
         COMPILE_DEFINITIONS "FORGECUE_ENABLE_VELOPACK=${FORGECUE_VELOPACK_ENABLED}"
+)
+
+set_source_files_properties(src/main.cpp
+    APPEND
+    PROPERTIES
+        COMPILE_DEFINITIONS "FORGECUE_ENABLE_DEMO_HARNESS=${FORGECUE_DEMO_HARNESS_ENABLED}"
 )
 
 if(FORGECUE_VELOPACK_ENABLED)
@@ -333,6 +358,18 @@ qt_add_qml_module(forgecue-kde
         qml/components/NotificationRowDelegate.qml
         qml/components/StatusBar.qml
         qml/components/ShortcutsDialog.qml
+        qml/settings/SettingsGeneralPage.qml
+        qml/settings/SettingsNotificationsPage.qml
+        qml/settings/SettingsFiltersPage.qml
+        qml/settings/SettingsAccountsPage.qml
+        qml/settings/SettingsAdvancedPage.qml
+        qml/detail/DetailActionsBar.qml
+        qml/detail/DetailHeader.qml
+        qml/detail/DetailChecksSection.qml
+        qml/detail/DetailReviewersSection.qml
+        qml/detail/DetailLabelsSection.qml
+        qml/detail/DetailIssueFieldsSection.qml
+        qml/detail/DetailMetadataSection.qml
     RESOURCES
         data/icons/hicolor/scalable/apps/org.forgecue.kde.svg
         data/icons/providers/github.svg

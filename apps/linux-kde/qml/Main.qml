@@ -56,6 +56,7 @@ Kirigami.ApplicationWindow {
     }
 
     function openAddAccountDemo(providerId, authMode) {
+        if (!demoHarnessEnabled) return
         addAccountDialog.openWithDemoSelection(providerId || "", authMode || "")
     }
 
@@ -83,20 +84,23 @@ Kirigami.ApplicationWindow {
         batchDeleteDialog.open()
     }
 
-    // ---- ScreenshotRunner Demo Hooks (contract preserved 100%) ----
+    // ---- ScreenshotRunner Demo Hooks (compile-time gated via demoHarnessEnabled) ----
     function prepareNarrowDemoView() {
+        if (!demoHarnessEnabled) return
         root.multiSelectMode = false
         root.narrowDetailOpen = false
         sidebarDrawer.close()
     }
 
     function prepareNarrowDetailDemoView() {
+        if (!demoHarnessEnabled) return
         root.multiSelectMode = false
         sidebarDrawer.close()
         root.narrowDetailOpen = true
     }
 
     function restoreWideDemoView() {
+        if (!demoHarnessEnabled) return
         sidebarDrawer.close()
         root.narrowDetailOpen = false
         root.sidebarVisible = true
@@ -105,12 +109,14 @@ Kirigami.ApplicationWindow {
     }
 
     function prepareCompactMultiSelectDemoView() {
+        if (!demoHarnessEnabled) return
         Core.compactDensity = true
         root.multiSelectMode = true
         listPage.selectDemoBatchItems(3)
     }
 
     function exitCompactMultiSelectDemoView() {
+        if (!demoHarnessEnabled) return
         root.multiSelectMode = false
         listPage.clearBatchSelection()
         Core.compactDensity = false
@@ -118,6 +124,7 @@ Kirigami.ApplicationWindow {
 
     function requestQuit() {
         quitting = true
+        settingsView.closeSettings()
         Qt.quit()
     }
 
@@ -125,6 +132,8 @@ Kirigami.ApplicationWindow {
         if (TrayActive && !quitting) {
             close.accepted = false
             root.hide()
+        } else {
+            settingsView.closeSettings()
         }
     }
 
@@ -431,10 +440,9 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    // Modern KF6 Settings.ConfigurationView (880x620 Plasma 6 System Settings proportions)
+    // Pure public Kirigami.ApplicationWindow Settings window (880x620 Plasma 6 System Settings proportions)
     SettingsDialog {
         id: settingsView
-        window: root
         onAddAccountRequested: root.openAddAccount()
     }
 

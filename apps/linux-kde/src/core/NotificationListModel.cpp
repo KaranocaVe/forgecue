@@ -5,6 +5,10 @@
 #include <QDateTime>
 #include <QJsonValue>
 #include <QLocale>
+#include <QSet>
+
+#include <iterator>
+#include <utility>
 
 namespace forgecue {
 
@@ -63,10 +67,12 @@ QVariantMap buildRow(
     row.insert(QStringLiteral("repoHtmlUrl"), n.value(QStringLiteral("repoHtmlUrl")).toString());
     row.insert(QStringLiteral("repoOwnerLogin"), n.value(QStringLiteral("repoOwnerLogin")).toString());
     row.insert(QStringLiteral("repoOwnerAvatarUrl"), n.value(QStringLiteral("repoOwnerAvatarUrl")).toString());
+    row.insert(QStringLiteral("displayContainerName"), n.value(QStringLiteral("displayContainerName")).toString());
     row.insert(QStringLiteral("actorLogin"), n.value(QStringLiteral("actorLogin")).toString());
     row.insert(QStringLiteral("actorName"), n.value(QStringLiteral("actorName")).toString());
     row.insert(QStringLiteral("actorAvatarUrl"), n.value(QStringLiteral("actorAvatarUrl")).toString());
     row.insert(QStringLiteral("actorIsBot"), n.value(QStringLiteral("actorIsBot")).toBool(false));
+    row.insert(QStringLiteral("displayActorLabel"), n.value(QStringLiteral("displayActorLabel")).toString());
     row.insert(QStringLiteral("commentCount"), n.value(QStringLiteral("commentCount")).toInt(-1));
     row.insert(QStringLiteral("reactionsCount"), n.value(QStringLiteral("reactionsCount")).toInt(0));
     row.insert(QStringLiteral("reactions"), jsonArrayToVariantList(n.value(QStringLiteral("reactions")).toArray()));
@@ -105,10 +111,12 @@ QVariantMap buildRow(
     row.insert(QStringLiteral("groupRepoFullName"), group.repoFullName);
     row.insert(QStringLiteral("groupHtmlUrl"), group.htmlUrl);
 
-    // Account capabilities overlay
+    // Account capabilities overlay (strictly Core capability booleans)
     const auto it = overlays.constFind(accountId);
     if (it != overlays.constEnd()) {
         row.insert(QStringLiteral("doneSemantics"), it->doneSemantics);
+        row.insert(QStringLiteral("isDestructiveDone"), it->isDestructiveDone);
+        row.insert(QStringLiteral("isSafeForAutoDone"), it->isSafeForAutoDone);
         row.insert(QStringLiteral("canMarkDone"), it->markAsDone);
         row.insert(QStringLiteral("canResolve"), it->remoteResolve);
         row.insert(QStringLiteral("canUnsubscribe"), it->unsubscribeThread);
@@ -117,6 +125,8 @@ QVariantMap buildRow(
         row.insert(QStringLiteral("accountPlatform"), it->platform);
     } else {
         row.insert(QStringLiteral("doneSemantics"), QStringLiteral("none"));
+        row.insert(QStringLiteral("isDestructiveDone"), false);
+        row.insert(QStringLiteral("isSafeForAutoDone"), false);
         row.insert(QStringLiteral("canMarkDone"), false);
         row.insert(QStringLiteral("canResolve"), false);
         row.insert(QStringLiteral("canUnsubscribe"), false);
@@ -126,6 +136,25 @@ QVariantMap buildRow(
     }
 
     return row;
+}
+
+QList<int> diffChangedRoles(
+    const QVariantMap &oldRow,
+    const QVariantMap &newRow,
+    const QHash<int, QByteArray> &roles
+) {
+    QList<int> changed;
+    for (auto it = roles.cbegin(); it != roles.cend(); ++it) {
+        const QString key = QString::fromUtf8(it.value());
+        if (oldRow.value(key) != newRow.value(key)) {
+            changed.append(it.key());
+        }
+    }
+    return changed;
+}
+
+QString rowKey(const QVariantMap &row) {
+    return row.value(QStringLiteral("compositeKey")).toString();
 }
 
 } // namespace
@@ -201,10 +230,12 @@ QHash<int, QByteArray> NotificationListModel::roleNames() const {
         {RepoHtmlUrlRole, "repoHtmlUrl"},
         {RepoOwnerLoginRole, "repoOwnerLogin"},
         {RepoOwnerAvatarUrlRole, "repoOwnerAvatarUrl"},
+        {DisplayContainerNameRole, "displayContainerName"},
         {ActorLoginRole, "actorLogin"},
         {ActorNameRole, "actorName"},
         {ActorAvatarUrlRole, "actorAvatarUrl"},
         {ActorIsBotRole, "actorIsBot"},
+        {DisplayActorLabelRole, "displayActorLabel"},
         {CommentCountRole, "commentCount"},
         {ReactionsCountRole, "reactionsCount"},
         {ReactionsRole, "reactions"},
@@ -241,6 +272,8 @@ QHash<int, QByteArray> NotificationListModel::roleNames() const {
         {GroupRepoFullNameRole, "groupRepoFullName"},
         {GroupHtmlUrlRole, "groupHtmlUrl"},
         {DoneSemanticsRole, "doneSemantics"},
+        {IsDestructiveDoneRole, "isDestructiveDone"},
+        {IsSafeForAutoDoneRole, "isSafeForAutoDone"},
         {CanMarkDoneRole, "canMarkDone"},
         {CanResolveRole, "canResolve"},
         {CanUnsubscribeRole, "canUnsubscribe"},
@@ -251,18 +284,13 @@ QHash<int, QByteArray> NotificationListModel::roleNames() const {
     return kRoles;
 }
 
-bool NotificationListModel::isSafeDoneSemantics(const QString &doneSemantics) {
-    return doneSemantics == QStringLiteral("archive_inbox")
-        || doneSemantics == QStringLiteral("mark_done")
-        || doneSemantics == QStringLiteral("local_dismiss");
-}
-
 void NotificationListModel::replaceFromGroups(
     const QJsonArray &groupsJson,
     const QHash<QString, AccountCapabilityOverlay> &accountOverlays
 ) {
     std::vector<QVariantMap> nextItems;
     QHash<QString, NotificationGroupMeta> nextGroupsByKey;
+    QSet<QString> seenKeys;
 
     for (const auto &gVal : groupsJson) {
         if (!gVal.isObject()) {
@@ -304,14 +332,19 @@ void NotificationListModel::replaceFromGroups(
                 continue;
             }
             QVariantMap row = buildRow(nVal.toObject(), meta, accountOverlays, m_i18n.data());
+            const QString key = rowKey(row);
+            if (key.isEmpty() || seenKeys.contains(key)) {
+                continue;
+            }
+            seenKeys.insert(key);
+
             meta.totalCount++;
             if (row.value(QStringLiteral("unread")).toBool()) {
                 meta.unreadCount++;
             }
-            const QString sem = row.value(QStringLiteral("doneSemantics")).toString();
-            if (isSafeDoneSemantics(sem)) {
+            if (row.value(QStringLiteral("isSafeForAutoDone")).toBool()) {
                 meta.safeDoneCount++;
-                if (sem == QStringLiteral("local_dismiss")) {
+                if (row.value(QStringLiteral("doneSemantics")).toString() == QStringLiteral("local_dismiss")) {
                     localDismissCount++;
                 }
             }
@@ -326,21 +359,146 @@ void NotificationListModel::replaceFromGroups(
         nextGroupsByKey.insert(meta.key, meta);
     }
 
-    beginResetModel();
-    m_items = std::move(nextItems);
+    const int oldCount = static_cast<int>(m_items.size());
+    const auto roles = roleNames();
+
+    // Merge upcoming group metadata before row mutations so live section delegates
+    // never read empty metadata mid-transition.
+    for (auto it = nextGroupsByKey.cbegin(); it != nextGroupsByKey.cend(); ++it) {
+        m_groupsByKey.insert(it.key(), it.value());
+    }
+
+    // Step 1: Remove obsolete rows in contiguous ranges from back to front.
+    int idx = static_cast<int>(m_items.size()) - 1;
+    while (idx >= 0) {
+        if (seenKeys.contains(rowKey(m_items[static_cast<std::size_t>(idx)]))) {
+            --idx;
+            continue;
+        }
+        const int removeLast = idx;
+        while (idx > 0 && !seenKeys.contains(rowKey(m_items[static_cast<std::size_t>(idx - 1)]))) {
+            --idx;
+        }
+        const int removeFirst = idx;
+        beginRemoveRows(QModelIndex(), removeFirst, removeLast);
+        m_items.erase(m_items.begin() + removeFirst, m_items.begin() + removeLast + 1);
+        endRemoveRows();
+        --idx;
+    }
+
+    // Step 2: Reorder surviving rows, insert new rows in contiguous batches, and emit
+    // granular dataChanged for any modified role values.
+    QSet<QString> survivingKeys;
+    survivingKeys.reserve(static_cast<int>(m_items.size()));
+    for (const auto &row : m_items) {
+        survivingKeys.insert(rowKey(row));
+    }
+
+    const int targetCount = static_cast<int>(nextItems.size());
+    int targetIdx = 0;
+    while (targetIdx < targetCount) {
+        const QString desiredKey = rowKey(nextItems[static_cast<std::size_t>(targetIdx)]);
+
+        if (targetIdx < static_cast<int>(m_items.size())
+            && rowKey(m_items[static_cast<std::size_t>(targetIdx)]) == desiredKey) {
+            const QList<int> changed = diffChangedRoles(
+                m_items[static_cast<std::size_t>(targetIdx)],
+                nextItems[static_cast<std::size_t>(targetIdx)],
+                roles
+            );
+            if (!changed.isEmpty()) {
+                m_items[static_cast<std::size_t>(targetIdx)] =
+                    std::move(nextItems[static_cast<std::size_t>(targetIdx)]);
+                const QModelIndex modelIdx = index(targetIdx);
+                Q_EMIT dataChanged(modelIdx, modelIdx, changed);
+            }
+            ++targetIdx;
+            continue;
+        }
+
+        if (survivingKeys.contains(desiredKey)) {
+            int existingIdx = -1;
+            for (int search = targetIdx + 1; search < static_cast<int>(m_items.size()); ++search) {
+                if (rowKey(m_items[static_cast<std::size_t>(search)]) == desiredKey) {
+                    existingIdx = search;
+                    break;
+                }
+            }
+            if (existingIdx > targetIdx) {
+                const bool moved = beginMoveRows(
+                    QModelIndex(),
+                    existingIdx,
+                    existingIdx,
+                    QModelIndex(),
+                    targetIdx
+                );
+                Q_ASSERT(moved);
+                Q_UNUSED(moved);
+                QVariantMap movedRow = std::move(m_items[static_cast<std::size_t>(existingIdx)]);
+                m_items.erase(m_items.begin() + existingIdx);
+                m_items.insert(m_items.begin() + targetIdx, std::move(movedRow));
+                endMoveRows();
+
+                const QList<int> changed = diffChangedRoles(
+                    m_items[static_cast<std::size_t>(targetIdx)],
+                    nextItems[static_cast<std::size_t>(targetIdx)],
+                    roles
+                );
+                if (!changed.isEmpty()) {
+                    m_items[static_cast<std::size_t>(targetIdx)] =
+                        std::move(nextItems[static_cast<std::size_t>(targetIdx)]);
+                    const QModelIndex modelIdx = index(targetIdx);
+                    Q_EMIT dataChanged(modelIdx, modelIdx, changed);
+                }
+                ++targetIdx;
+                continue;
+            }
+        }
+
+        // Batch consecutive brand-new items at targetIdx.
+        int batchEnd = targetIdx;
+        while (batchEnd + 1 < targetCount) {
+            const QString nextKey = rowKey(nextItems[static_cast<std::size_t>(batchEnd + 1)]);
+            if (survivingKeys.contains(nextKey)) {
+                break;
+            }
+            ++batchEnd;
+        }
+
+        beginInsertRows(QModelIndex(), targetIdx, batchEnd);
+        m_items.insert(
+            m_items.begin() + targetIdx,
+            std::make_move_iterator(nextItems.begin() + targetIdx),
+            std::make_move_iterator(nextItems.begin() + batchEnd + 1)
+        );
+        endInsertRows();
+        targetIdx = batchEnd + 1;
+    }
+
     m_groupsByKey = std::move(nextGroupsByKey);
-    endResetModel();
-    Q_EMIT countChanged();
+    ++m_groupRevision;
+    Q_EMIT groupMetadataChanged();
+
+    if (static_cast<int>(m_items.size()) != oldCount) {
+        Q_EMIT countChanged();
+    }
 }
 
 void NotificationListModel::clear() {
     if (m_items.empty()) {
+        if (!m_groupsByKey.isEmpty()) {
+            m_groupsByKey.clear();
+            ++m_groupRevision;
+            Q_EMIT groupMetadataChanged();
+        }
         return;
     }
-    beginResetModel();
+    beginRemoveRows(QModelIndex(), 0, static_cast<int>(m_items.size()) - 1);
     m_items.clear();
     m_groupsByKey.clear();
-    endResetModel();
+    endRemoveRows();
+    ++m_groupRevision;
+    Q_EMIT groupMetadataChanged();
     Q_EMIT countChanged();
 }
 
@@ -417,7 +575,7 @@ QVariantList NotificationListModel::safeDoneItemsForGroup(const QString &groupKe
     QVariantList out;
     for (const auto &row : m_items) {
         if (row.value(QStringLiteral("groupKey")).toString() == groupKey
-            && isSafeDoneSemantics(row.value(QStringLiteral("doneSemantics")).toString())) {
+            && row.value(QStringLiteral("isSafeForAutoDone")).toBool()) {
             out.append(QVariantMap{
                 {QStringLiteral("accountId"), row.value(QStringLiteral("accountId"))},
                 {QStringLiteral("id"), row.value(QStringLiteral("id"))},

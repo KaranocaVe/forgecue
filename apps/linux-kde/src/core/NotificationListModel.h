@@ -21,6 +21,8 @@ struct AccountCapabilityOverlay {
     QString platform;
     QString doneSemantics;
     QString readStateOwnership;
+    bool isDestructiveDone = false;
+    bool isSafeForAutoDone = false;
     bool markAsDone = false;
     bool remoteResolve = false;
     bool unsubscribeThread = false;
@@ -44,6 +46,7 @@ struct NotificationGroupMeta {
 class NotificationListModel : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
+    Q_PROPERTY(int groupRevision READ groupRevision NOTIFY groupMetadataChanged)
 
 public:
     enum Roles {
@@ -70,10 +73,12 @@ public:
         RepoHtmlUrlRole,
         RepoOwnerLoginRole,
         RepoOwnerAvatarUrlRole,
+        DisplayContainerNameRole,
         ActorLoginRole,
         ActorNameRole,
         ActorAvatarUrlRole,
         ActorIsBotRole,
+        DisplayActorLabelRole,
         CommentCountRole,
         ReactionsCountRole,
         ReactionsRole,
@@ -112,6 +117,8 @@ public:
         GroupHtmlUrlRole,
         // Joined account capability roles
         DoneSemanticsRole,
+        IsDestructiveDoneRole,
+        IsSafeForAutoDoneRole,
         CanMarkDoneRole,
         CanResolveRole,
         CanUnsubscribeRole,
@@ -129,6 +136,8 @@ public:
     int rowCount(const QModelIndex &parent = QModelIndex()) const override;
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
     QHash<int, QByteArray> roleNames() const override;
+
+    int groupRevision() const { return m_groupRevision; }
 
     void replaceFromGroups(
         const QJsonArray &groupsJson,
@@ -148,14 +157,15 @@ public:
 
 Q_SIGNALS:
     void countChanged();
+    void groupMetadataChanged();
 
 private:
     static QVariantMap groupMetaToMap(const NotificationGroupMeta &meta);
-    static bool isSafeDoneSemantics(const QString &doneSemantics);
 
     QPointer<I18nHelper> m_i18n;
     std::vector<QVariantMap> m_items;
     QHash<QString, NotificationGroupMeta> m_groupsByKey;
+    int m_groupRevision = 0;
 };
 
 } // namespace forgecue

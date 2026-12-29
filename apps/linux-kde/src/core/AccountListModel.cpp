@@ -62,6 +62,8 @@ QHash<int, QByteArray> AccountListModel::roleNames() const {
         {NotifyOsRole, "notifyOs"},
         {MinNotifyUrgencyRole, "minNotifyUrgency"},
         {DoneSemanticsRole, "doneSemantics"},
+        {IsDestructiveDoneRole, "isDestructiveDone"},
+        {IsSafeForAutoDoneRole, "isSafeForAutoDone"},
         {MarkAsDoneRole, "markAsDone"},
         {RemoteResolveRole, "remoteResolve"},
         {UnsubscribeThreadRole, "unsubscribeThread"},
@@ -153,6 +155,8 @@ void AccountListModel::replaceFromSnapshot(const QJsonObject &snapshotJson) {
         row.insert(QStringLiteral("minNotifyUrgency"), a.value(QStringLiteral("minNotifyUrgency")).toString());
 
         row.insert(QStringLiteral("doneSemantics"), caps.value(QStringLiteral("doneSemantics")).toString(QStringLiteral("none")));
+        row.insert(QStringLiteral("isDestructiveDone"), caps.value(QStringLiteral("isDestructiveDone")).toBool(false));
+        row.insert(QStringLiteral("isSafeForAutoDone"), caps.value(QStringLiteral("isSafeForAutoDone")).toBool(false));
         row.insert(QStringLiteral("markAsDone"), caps.value(QStringLiteral("markAsDone")).toBool(false));
         row.insert(QStringLiteral("remoteResolve"), caps.value(QStringLiteral("remoteResolve")).toBool(false));
         row.insert(QStringLiteral("unsubscribeThread"), caps.value(QStringLiteral("unsubscribeThread")).toBool(false));
@@ -191,6 +195,8 @@ QHash<QString, AccountCapabilityOverlay> AccountListModel::capabilityOverlays() 
         ov.login = row.value(QStringLiteral("login")).toString();
         ov.platform = row.value(QStringLiteral("platform")).toString();
         ov.doneSemantics = row.value(QStringLiteral("doneSemantics")).toString();
+        ov.isDestructiveDone = row.value(QStringLiteral("isDestructiveDone")).toBool();
+        ov.isSafeForAutoDone = row.value(QStringLiteral("isSafeForAutoDone")).toBool();
         ov.readStateOwnership = row.value(QStringLiteral("readStateOwnership")).toString();
         ov.markAsDone = row.value(QStringLiteral("markAsDone")).toBool();
         ov.remoteResolve = row.value(QStringLiteral("remoteResolve")).toBool();

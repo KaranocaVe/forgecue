@@ -425,7 +425,6 @@ Rectangle {
                             QQC2.Label {
                                 Layout.fillWidth: true
                                 text: String(model.displayName || model.fullName || "")
-                                    .replace(/^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\//, "")
                                 textFormat: Text.PlainText
                                 font.pointSize: ThemeCtrl.smallFontPointSize
                                 font.weight: isCurrent ? Font.DemiBold : Font.Normal

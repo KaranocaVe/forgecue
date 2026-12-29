@@ -42,7 +42,7 @@ msgstr "Умные представления"
 msgid "All Inbox"
 msgstr "Все входящие"
 
-#. viewAllShort, allCategories
+#. viewAllShort
 #: src/platform/I18nHelper.cpp
 msgid "All"
 msgstr "Все"
@@ -102,11 +102,6 @@ msgstr "Показать/скрыть боковую панель"
 msgid "Show Sidebar"
 msgstr "Показать боковую панель"
 
-#. addAccount
-#: src/platform/I18nHelper.cpp
-msgid "Add Account"
-msgstr "Добавить учётную запись"
-
 #. addAccountEllipsis
 #: src/platform/I18nHelper.cpp
 msgid "Add Account…"
@@ -136,11 +131,6 @@ msgstr "Настроить ForgeCue (Ctrl+,)"
 #: src/platform/I18nHelper.cpp
 msgid "Refresh"
 msgstr "Обновить"
-
-#. groupBy
-#: src/platform/I18nHelper.cpp
-msgid "Group By"
-msgstr "Группировать по"
 
 #. groupShort
 #: src/platform/I18nHelper.cpp
@@ -256,11 +246,6 @@ msgstr "Нет сети — показаны кэшированные уведо
 #: src/platform/I18nHelper.cpp
 msgid "SSO authorization required for one or more connected accounts."
 msgstr "Для одной или нескольких подключённых учётных записей требуется авторизация SSO."
-
-#. syncFailedAccountsBanner
-#: src/platform/I18nHelper.cpp
-msgid "%1 account(s) failed to synchronize."
-msgstr "Не удалось синхронизировать учётные записи: %1."
 
 #. configReadOnlyBanner
 #: src/platform/I18nHelper.cpp
@@ -495,21 +480,6 @@ msgstr "Нет сети"
 msgid "All caught up"
 msgstr "Всё разобрано"
 
-#. trayOneUnread
-#: src/platform/I18nHelper.cpp
-msgid "1 unread notification"
-msgstr "1 непрочитанное уведомление"
-
-#. trayManyUnread
-#: src/platform/I18nHelper.cpp
-msgid "%1 unread notifications"
-msgstr "Непрочитанных уведомлений: %1"
-
-#. notifBurstText
-#: src/platform/I18nHelper.cpp
-msgid "%1 new notifications arrived"
-msgstr "Поступило новых уведомлений: %1"
-
 #. deviceFlowWaiting
 #: src/platform/I18nHelper.cpp
 msgid "Waiting for browser authorization…"
@@ -524,16 +494,6 @@ msgstr "Отмечено как прочитанное"
 #: src/platform/I18nHelper.cpp
 msgid "Marked as done"
 msgstr "Отмечено как выполненное"
-
-#. toastBatchMarkedRead
-#: src/platform/I18nHelper.cpp
-msgid "Marked %1 notification(s) as read"
-msgstr "Отмечено как прочитанные: %1"
-
-#. toastBatchMarkedDone
-#: src/platform/I18nHelper.cpp
-msgid "Completed %1 notification(s)"
-msgstr "Отмечено как выполненные: %1"
 
 #. toastResolved
 #: src/platform/I18nHelper.cpp
@@ -650,41 +610,15 @@ msgstr "Синхронизация источников: %1 / %2…"
 msgid "Offline · Cached view"
 msgstr "Нет сети · Кэш"
 
-#. statusSources
-#: src/platform/I18nHelper.cpp
-msgid "sources"
-msgstr "источников"
-
-#. statusSourcesFmt
-#: src/platform/I18nHelper.cpp
-msgid "%1 sources"
-msgstr "%1 источников"
-
-#. statusUnread
-#: src/platform/I18nHelper.cpp
-msgid "unread"
-msgstr "непрочитанных"
-
 #. statusUnreadFmt
 #: src/platform/I18nHelper.cpp
 msgid "%1 unread"
 msgstr "%1 непрочитанных"
 
-#. statusUrgent
-#: src/platform/I18nHelper.cpp
-msgid "urgent"
-msgstr "срочных"
-
 #. statusUrgentFmt
 #: src/platform/I18nHelper.cpp
 msgid "%1 urgent"
 msgstr "%1 срочных"
-
-#. statusFailed
-#: src/platform/I18nHelper.cpp
-msgctxt "status bar account failure unit"
-msgid "failed"
-msgstr "с ошибкой"
 
 #. statusFailedFmt
 #: src/platform/I18nHelper.cpp
@@ -901,7 +835,7 @@ msgstr "Сначала срочные"
 msgid "Mark Read"
 msgstr "Отметить как прочитанное"
 
-#. markDone, doneSemMarkDone
+#. markDone
 #: src/platform/I18nHelper.cpp
 msgid "Mark as Done"
 msgstr "Отметить как выполненное"
@@ -1017,11 +951,6 @@ msgstr "Подключите первый источник"
 msgid "Add GitHub, GitLab, Gitea, Linear, Sentry, Gotify, or RSS feeds to unify your developer inbox."
 msgstr "Добавьте GitHub, GitLab, Gitea, Linear, Sentry, Gotify или ленты RSS, чтобы объединить уведомления разработчика."
 
-#. summary
-#: src/platform/I18nHelper.cpp
-msgid "Summary"
-msgstr "Сводка"
-
 #. ciChecks
 #: src/platform/I18nHelper.cpp
 msgid "CI Checks"
@@ -1058,11 +987,6 @@ msgstr "Ревьюеры"
 msgid "threads"
 msgstr "веток"
 
-#. labelsAndMilestone
-#: src/platform/I18nHelper.cpp
-msgid "Labels, Milestone & Reactions"
-msgstr "Метки, веха и реакции"
-
 #. milestone
 #: src/platform/I18nHelper.cpp
 msgid "Milestone"
@@ -1087,11 +1011,6 @@ msgstr "Сведения об оповещении"
 #: src/platform/I18nHelper.cpp
 msgid "Message Details"
 msgstr "Сведения о сообщении"
-
-#. reactions
-#: src/platform/I18nHelper.cpp
-msgid "Reactions"
-msgstr "Реакции"
 
 #. linkedIssues
 #: src/platform/I18nHelper.cpp
@@ -1177,11 +1096,6 @@ msgstr "Только чтение / открытие в браузере"
 #: src/platform/I18nHelper.cpp
 msgid "Actions"
 msgstr "Действия"
-
-#. localWatermarkShort
-#: src/platform/I18nHelper.cpp
-msgid "Local watermark · Remote read state is not modified"
-msgstr "Локальная отметка · Состояние прочтения на сервере не изменяется"
 
 #. localWatermarkHint
 #: src/platform/I18nHelper.cpp
@@ -1478,11 +1392,6 @@ msgstr "Отправлять уведомления рабочего стола 
 msgid "All urgencies"
 msgstr "Любая срочность"
 
-#. urgencyLow
-#: src/platform/I18nHelper.cpp
-msgid "Low and above"
-msgstr "Низкая и выше"
-
 #. urgencyNormal
 #: src/platform/I18nHelper.cpp
 msgid "Normal and above"
@@ -1507,11 +1416,6 @@ msgstr "Состояние прав доступа OAuth"
 #: src/platform/I18nHelper.cpp
 msgid "Missing scopes:"
 msgstr "Отсутствуют права доступа:"
-
-#. runCliRefreshHint
-#: src/platform/I18nHelper.cpp
-msgid "run: %1"
-msgstr "выполните: %1"
 
 #. copyCommand
 #: src/platform/I18nHelper.cpp
@@ -1837,11 +1741,6 @@ msgstr "Вставьте личный токен доступа или ключ 
 #: src/platform/I18nHelper.cpp
 msgid "GitHub OAuth App Client ID"
 msgstr "Client ID приложения GitHub OAuth"
-
-#. authMode
-#: src/platform/I18nHelper.cpp
-msgid "Authentication Method"
-msgstr "Способ аутентификации"
 
 #. authPublic
 #: src/platform/I18nHelper.cpp
@@ -2177,3 +2076,23 @@ msgid_plural "%1 sources"
 msgstr[0] "%1 источник"
 msgstr[1] "%1 источника"
 msgstr[2] "%1 источников"
+
+#. unknownError
+#: src/core/CabiHelpers.h
+msgid "Unknown error"
+msgstr "Неизвестная ошибка"
+
+#. globalShortcut
+#: src/platform/I18nHelper.cpp
+msgid "Global keyboard shortcut"
+msgstr "Глобальное сочетание клавиш"
+
+#. shortcutAccelerator
+#: src/platform/I18nHelper.cpp
+msgid "Shortcut accelerator"
+msgstr "Комбинация клавиш"
+
+#. invalidShortcut
+#: src/platform/I18nHelper.cpp
+msgid "Invalid shortcut accelerator"
+msgstr "Недопустимая комбинация клавиш"

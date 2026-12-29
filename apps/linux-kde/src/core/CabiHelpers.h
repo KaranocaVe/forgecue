@@ -2,6 +2,8 @@
 
 #include <forgecue_cabi.h>
 
+#include <KLocalizedString>
+
 #include <QByteArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -55,7 +57,7 @@ struct ParsedError {
     static ParsedError fromJsonBytes(const QByteArray &raw) {
         ParsedError out;
         if (raw.isEmpty()) {
-            out.message = QStringLiteral("Unknown error");
+            out.message = ki18nd("forgecue-kde", "Unknown error").ignoreMarkup().toString();
             return out;
         }
         QJsonParseError parseErr{};

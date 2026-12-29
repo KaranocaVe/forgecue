@@ -79,6 +79,7 @@ class CoreBridge : public QObject {
     Q_PROPERTY(QString searchQuery READ searchQuery WRITE setSearchQuery NOTIFY queryChanged)
     Q_PROPERTY(QString groupBy READ groupBy WRITE setGroupBy NOTIFY queryChanged)
     Q_PROPERTY(QString sortOrder READ sortOrder WRITE setSortOrder NOTIFY queryChanged)
+    Q_PROPERTY(bool showRead READ showRead WRITE setShowRead NOTIFY queryChanged)
     Q_PROPERTY(QString selectedCompositeKey READ selectedCompositeKey NOTIFY selectionChanged)
     Q_PROPERTY(QVariantMap selectedNotification READ selectedNotification NOTIFY selectionChanged)
 
@@ -159,6 +160,9 @@ public:
     QString sortOrder() const { return m_sortOrder; }
     void setSortOrder(const QString &sortOrder);
 
+    bool showRead() const { return m_showRead; }
+    void setShowRead(bool showRead);
+
     QString selectedCompositeKey() const { return m_selectedCompositeKey; }
     QVariantMap selectedNotification() const { return m_selectedNotification; }
 
@@ -178,14 +182,14 @@ public:
     Q_INVOKABLE void requeryNotifications();
     Q_INVOKABLE void refreshSnapshotSync();
 
-    // Sync & platform hooks
+    // Sync & platform hooks (CoreBridgeActions.cpp)
     Q_INVOKABLE void refresh(bool force = false);
     Q_INVOKABLE void notifySystemSleep();
     Q_INVOKABLE void notifySystemWake();
     Q_INVOKABLE void notifyNetworkChange(bool online);
     Q_INVOKABLE void notifyWindowFocused();
 
-    // Notification actions
+    // Notification actions (CoreBridgeActions.cpp)
     Q_INVOKABLE void markAsRead(const QString &accountId, const QString &notificationId);
     Q_INVOKABLE void markAsDone(const QString &accountId, const QString &notificationId);
     Q_INVOKABLE void markBatchAsRead(const QVariantList &items);
@@ -197,7 +201,7 @@ public:
     Q_INVOKABLE void markRepository(const QString &accountId, const QString &repoFullName, bool asDone);
     Q_INVOKABLE void markAll(bool asDone);
 
-    // Account management
+    // Account management (CoreBridgeAccounts.cpp)
     Q_INVOKABLE void addAccountPat(
         const QString &forge,
         const QString &hostname,
@@ -230,11 +234,15 @@ public:
     Q_INVOKABLE void refreshAccountMetadata(const QString &accountId);
     Q_INVOKABLE QVariantMap accountWebUrls(const QString &accountId) const;
 
-    // Configuration & diagnostics
+    // Configuration & diagnostics (CoreBridgeConfig.cpp)
+    Q_INVOKABLE bool patchConfig(const QVariantMap &patchMap);
+    Q_INVOKABLE void patchConfigAsync(const QVariantMap &patchMap);
+    Q_INVOKABLE void patchConfigFieldAsync(const QString &section, const QString &field, const QVariant &value);
     Q_INVOKABLE bool updateConfig(const QVariantMap &configMap);
     Q_INVOKABLE bool reloadConfig();
     Q_INVOKABLE QVariantMap checkConfigStrict() const;
     Q_INVOKABLE QVariantMap validateSearchToken(const QString &rawToken) const;
+    Q_INVOKABLE QVariantMap validateShortcut(const QString &rawShortcut) const;
     Q_INVOKABLE QVariantMap importGitifyConfig(const QString &filePath);
     Q_INVOKABLE bool resetSettings();
     Q_INVOKABLE bool resetConfigFile();
@@ -250,6 +258,7 @@ Q_SIGNALS:
     void snapshotUpdated();
     void lastSyncRelativeTimeChanged();
     void configChanged();
+    void configPatchCompleted(bool ok, const QString &errorMessage);
     void queryChanged();
     void selectionChanged();
     void syncProgressChanged();
@@ -308,6 +317,7 @@ private:
     void applySnapshotJson(const QJsonObject &snap);
     void loadProvidersSync();
     void loadConfigSync();
+    void applyConfigObject(const QJsonObject &cfgObj, bool emitQueryIfChanged);
     void loadContainersAndFacetsSync();
     void syncSelectedNotification();
     void pollDeviceFlowStep();
@@ -360,6 +370,8 @@ private:
     QString m_searchQuery;
     QString m_groupBy = QStringLiteral("REPOSITORY");
     QString m_sortOrder = QStringLiteral("stabilized");
+    bool m_showRead = false;
+    bool m_lastConfigFetchRead = false;
     QString m_selectedCompositeKey;
     QVariantMap m_selectedNotification;
 

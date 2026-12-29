@@ -33,6 +33,8 @@ public:
         SupportsCliAuthRole,
         SupportsMarkAsDoneRole,
         DoneSemanticsRole,
+        IsDestructiveDoneRole,
+        IsSafeForAutoDoneRole,
         SupportsRemoteResolveRole,
         SupportsUnsubscribeRole,
         IdentifierPrefixRole,

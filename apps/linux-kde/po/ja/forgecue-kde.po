@@ -42,7 +42,7 @@ msgstr "スマートビュー"
 msgid "All Inbox"
 msgstr "すべての受信トレイ"
 
-#. viewAllShort, allCategories
+#. viewAllShort
 #: src/platform/I18nHelper.cpp
 msgid "All"
 msgstr "すべて"
@@ -102,11 +102,6 @@ msgstr "サイドバーを切り替え"
 msgid "Show Sidebar"
 msgstr "サイドバーを表示"
 
-#. addAccount
-#: src/platform/I18nHelper.cpp
-msgid "Add Account"
-msgstr "アカウントを追加"
-
 #. addAccountEllipsis
 #: src/platform/I18nHelper.cpp
 msgid "Add Account…"
@@ -136,11 +131,6 @@ msgstr "ForgeCue を設定 (Ctrl+,)"
 #: src/platform/I18nHelper.cpp
 msgid "Refresh"
 msgstr "更新"
-
-#. groupBy
-#: src/platform/I18nHelper.cpp
-msgid "Group By"
-msgstr "グループ化"
 
 #. groupShort
 #: src/platform/I18nHelper.cpp
@@ -256,11 +246,6 @@ msgstr "オフライン — キャッシュされた通知を表示していま�
 #: src/platform/I18nHelper.cpp
 msgid "SSO authorization required for one or more connected accounts."
 msgstr "接続済みアカウントの 1 つ以上で SSO 認証が必要です。"
-
-#. syncFailedAccountsBanner
-#: src/platform/I18nHelper.cpp
-msgid "%1 account(s) failed to synchronize."
-msgstr "%1 件のアカウントの同期に失敗しました。"
 
 #. configReadOnlyBanner
 #: src/platform/I18nHelper.cpp
@@ -495,21 +480,6 @@ msgstr "オフライン"
 msgid "All caught up"
 msgstr "すべて確認済み"
 
-#. trayOneUnread
-#: src/platform/I18nHelper.cpp
-msgid "1 unread notification"
-msgstr "1 件の未読通知"
-
-#. trayManyUnread
-#: src/platform/I18nHelper.cpp
-msgid "%1 unread notifications"
-msgstr "%1 件の未読通知"
-
-#. notifBurstText
-#: src/platform/I18nHelper.cpp
-msgid "%1 new notifications arrived"
-msgstr "%1 件の新しい通知が届きました"
-
 #. deviceFlowWaiting
 #: src/platform/I18nHelper.cpp
 msgid "Waiting for browser authorization…"
@@ -524,16 +494,6 @@ msgstr "既読にしました"
 #: src/platform/I18nHelper.cpp
 msgid "Marked as done"
 msgstr "完了にしました"
-
-#. toastBatchMarkedRead
-#: src/platform/I18nHelper.cpp
-msgid "Marked %1 notification(s) as read"
-msgstr "%1 件の通知を既読にしました"
-
-#. toastBatchMarkedDone
-#: src/platform/I18nHelper.cpp
-msgid "Completed %1 notification(s)"
-msgstr "%1 件の通知を完了にしました"
 
 #. toastResolved
 #: src/platform/I18nHelper.cpp
@@ -650,41 +610,15 @@ msgstr "%1 / %2 件のソースを同期中…"
 msgid "Offline · Cached view"
 msgstr "オフライン · キャッシュ表示"
 
-#. statusSources
-#: src/platform/I18nHelper.cpp
-msgid "sources"
-msgstr "件のソース"
-
-#. statusSourcesFmt
-#: src/platform/I18nHelper.cpp
-msgid "%1 sources"
-msgstr "%1 件のソース"
-
-#. statusUnread
-#: src/platform/I18nHelper.cpp
-msgid "unread"
-msgstr "件の未読"
-
 #. statusUnreadFmt
 #: src/platform/I18nHelper.cpp
 msgid "%1 unread"
 msgstr "%1 件の未読"
 
-#. statusUrgent
-#: src/platform/I18nHelper.cpp
-msgid "urgent"
-msgstr "件の緊急"
-
 #. statusUrgentFmt
 #: src/platform/I18nHelper.cpp
 msgid "%1 urgent"
 msgstr "%1 件の緊急"
-
-#. statusFailed
-#: src/platform/I18nHelper.cpp
-msgctxt "status bar account failure unit"
-msgid "failed"
-msgstr "件失敗"
 
 #. statusFailedFmt
 #: src/platform/I18nHelper.cpp
@@ -901,7 +835,7 @@ msgstr "緊急度順"
 msgid "Mark Read"
 msgstr "既読にする"
 
-#. markDone, doneSemMarkDone
+#. markDone
 #: src/platform/I18nHelper.cpp
 msgid "Mark as Done"
 msgstr "完了にする"
@@ -1017,11 +951,6 @@ msgstr "最初のソースを接続"
 msgid "Add GitHub, GitLab, Gitea, Linear, Sentry, Gotify, or RSS feeds to unify your developer inbox."
 msgstr "GitHub、GitLab、Gitea、Linear、Sentry、Gotify、または RSS フィードを追加して、開発者向け受信トレイを一元化しましょう。"
 
-#. summary
-#: src/platform/I18nHelper.cpp
-msgid "Summary"
-msgstr "概要"
-
 #. ciChecks
 #: src/platform/I18nHelper.cpp
 msgid "CI Checks"
@@ -1058,11 +987,6 @@ msgstr "レビュアー"
 msgid "threads"
 msgstr "件のスレッド"
 
-#. labelsAndMilestone
-#: src/platform/I18nHelper.cpp
-msgid "Labels, Milestone & Reactions"
-msgstr "ラベル・マイルストーン・リアクション"
-
 #. milestone
 #: src/platform/I18nHelper.cpp
 msgid "Milestone"
@@ -1087,11 +1011,6 @@ msgstr "アラート詳細"
 #: src/platform/I18nHelper.cpp
 msgid "Message Details"
 msgstr "メッセージ詳細"
-
-#. reactions
-#: src/platform/I18nHelper.cpp
-msgid "Reactions"
-msgstr "リアクション"
 
 #. linkedIssues
 #: src/platform/I18nHelper.cpp
@@ -1177,11 +1096,6 @@ msgstr "読み取り専用 / ブラウザで開く"
 #: src/platform/I18nHelper.cpp
 msgid "Actions"
 msgstr "操作"
-
-#. localWatermarkShort
-#: src/platform/I18nHelper.cpp
-msgid "Local watermark · Remote read state is not modified"
-msgstr "ローカルウォーターマーク · リモートの既読状態は変更されません"
 
 #. localWatermarkHint
 #: src/platform/I18nHelper.cpp
@@ -1478,11 +1392,6 @@ msgstr "この緊急度レベル以上のデスクトップ通知のみを配信
 msgid "All urgencies"
 msgstr "すべての緊急度"
 
-#. urgencyLow
-#: src/platform/I18nHelper.cpp
-msgid "Low and above"
-msgstr "低以上"
-
 #. urgencyNormal
 #: src/platform/I18nHelper.cpp
 msgid "Normal and above"
@@ -1507,11 +1416,6 @@ msgstr "OAuth スコープの状態"
 #: src/platform/I18nHelper.cpp
 msgid "Missing scopes:"
 msgstr "不足しているスコープ:"
-
-#. runCliRefreshHint
-#: src/platform/I18nHelper.cpp
-msgid "run: %1"
-msgstr "実行: %1"
 
 #. copyCommand
 #: src/platform/I18nHelper.cpp
@@ -1838,11 +1742,6 @@ msgstr "パーソナルアクセストークンまたは API キーを貼り付�
 msgid "GitHub OAuth App Client ID"
 msgstr "GitHub OAuth App Client ID"
 
-#. authMode
-#: src/platform/I18nHelper.cpp
-msgid "Authentication Method"
-msgstr "認証方式"
-
 #. authPublic
 #: src/platform/I18nHelper.cpp
 msgid "Public URL"
@@ -2165,3 +2064,23 @@ msgstr[0] "%1 件のアカウントの同期に失敗しました。"
 msgid "%1 source"
 msgid_plural "%1 sources"
 msgstr[0] "%1 件のソース"
+
+#. unknownError
+#: src/core/CabiHelpers.h
+msgid "Unknown error"
+msgstr "不明なエラー"
+
+#. globalShortcut
+#: src/platform/I18nHelper.cpp
+msgid "Global keyboard shortcut"
+msgstr "グローバルショートカット"
+
+#. shortcutAccelerator
+#: src/platform/I18nHelper.cpp
+msgid "Shortcut accelerator"
+msgstr "ショートカットキー"
+
+#. invalidShortcut
+#: src/platform/I18nHelper.cpp
+msgid "Invalid shortcut accelerator"
+msgstr "ショートカットキーが無効です"

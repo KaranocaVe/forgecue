@@ -23,13 +23,10 @@ QQC2.ItemDelegate {
     signal activated(string compositeKey)
     signal toggleBatchChecked(string compositeKey)
     signal markReadClicked(string accountId, string notificationId)
-    signal doneClicked(string accountId, string notificationId, string doneSemantics)
+    signal doneClicked(string accountId, string notificationId, bool isDestructiveDone)
     signal contextMenuRequested(var itemData, Item anchorItem, real x, real y)
 
-    readonly property bool hasDoneAction: model.doneSemantics === "archive_inbox"
-        || model.doneSemantics === "mark_done"
-        || model.doneSemantics === "local_dismiss"
-        || model.doneSemantics === "delete_remote"
+    readonly property bool hasDoneAction: Boolean(model.canMarkDone)
 
     readonly property bool sameSectionAsNext: rowDelegate.ListView.nextSection !== ""
         && rowDelegate.ListView.nextSection === rowDelegate.ListView.section
@@ -285,13 +282,12 @@ QQC2.ItemDelegate {
                     textFormat: Text.PlainText
                     text: {
                         let parts = []
-                        if (model.groupBy !== "REPOSITORY" && model.repoFullName) {
-                            parts.push(
-                                String(model.repoFullName).replace(/^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\//, "")
-                            )
+                        const container = model.displayContainerName || model.repoFullName || ""
+                        if (model.groupBy !== "REPOSITORY" && container.length > 0) {
+                            parts.push(String(container))
                         }
-                        if (model.actorLogin) {
-                            parts.push("@" + model.actorLogin)
+                        if (model.displayActorLabel) {
+                            parts.push(model.displayActorLabel)
                         } else if (model.groupBy === "REPOSITORY" && model.accountPlatform) {
                             parts.push(I18n.localizePlatform(model.accountPlatform, I18n.language))
                         }
@@ -473,15 +469,15 @@ QQC2.ItemDelegate {
 
             QQC2.ToolButton {
                 visible: rowDelegate.hasDoneAction
-                icon.name: model.doneSemantics === "delete_remote"
+                icon.name: Boolean(model.isDestructiveDone)
                     ? "edit-delete"
                     : (model.doneSemantics === "local_dismiss" ? "archive-insert-symbolic" : "dialog-ok-apply")
                 display: QQC2.AbstractButton.IconOnly
                 QQC2.ToolTip.visible: hovered
-                QQC2.ToolTip.text: model.doneSemantics === "delete_remote"
+                QQC2.ToolTip.text: Boolean(model.isDestructiveDone)
                     ? (I18n.strings.deleteMessage + "…")
                     : (model.doneSemantics === "local_dismiss" ? I18n.strings.dismiss : I18n.strings.markDone)
-                onClicked: rowDelegate.doneClicked(model.accountId, model.id, model.doneSemantics)
+                onClicked: rowDelegate.doneClicked(model.accountId, model.id, Boolean(model.isDestructiveDone))
             }
         }
     }

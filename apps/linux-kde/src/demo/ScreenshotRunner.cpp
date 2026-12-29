@@ -138,15 +138,13 @@ QString ScreenshotRunner::findNotificationKey(const QString &forge, const QStrin
 }
 
 void ScreenshotRunner::setDemoLanguage(const QString &lang) {
-    QVariantMap cfg = m_bridge->config();
-    QVariantMap ui = cfg.value(QStringLiteral("ui")).toMap();
+    QVariantMap uiPatch;
     if (lang.isEmpty() || lang == QStringLiteral("system")) {
-        ui.remove(QStringLiteral("language"));
+        uiPatch.insert(QStringLiteral("language"), QVariant());
     } else {
-        ui.insert(QStringLiteral("language"), lang);
+        uiPatch.insert(QStringLiteral("language"), lang);
     }
-    cfg.insert(QStringLiteral("ui"), ui);
-    m_bridge->updateConfig(cfg);
+    m_bridge->patchConfig(QVariantMap{{QStringLiteral("ui"), uiPatch}});
     if (auto *i18n = m_bridge->i18nHelper()) {
         i18n->setLanguage(lang);
     }
@@ -414,24 +412,20 @@ void ScreenshotRunner::startCaptureSequence() {
         QStringLiteral("kde-settings-filters-light.png"),
         [this]() {
             m_theme->applyTheme(QStringLiteral("LIGHT"));
-            QVariantMap cfg = m_bridge->config();
-            QVariantMap filters = cfg.value(QStringLiteral("filters")).toMap();
-            filters.insert(
-                QStringLiteral("includeSearchTokens"),
-                QStringList{QStringLiteral("org:legacy"), QStringLiteral("urgency:high")}
-            );
-            filters.insert(
-                QStringLiteral("excludeSearchTokens"),
-                QStringList{QStringLiteral("source:feed"), QStringLiteral("author:dependabot")}
-            );
-            cfg.insert(QStringLiteral("filters"), filters);
-            m_bridge->updateConfig(cfg);
+            m_bridge->patchConfig(QVariantMap{{
+                QStringLiteral("filters"),
+                QVariantMap{
+                    {QStringLiteral("includeSearchTokens"), QStringList{QStringLiteral("org:legacy"), QStringLiteral("urgency:high")}},
+                    {QStringLiteral("excludeSearchTokens"), QStringList{QStringLiteral("source:feed"), QStringLiteral("author:dependabot")}},
+                },
+            }});
         },
         [this]() {
-            // Restore clean config immediately after capturing Filters tab
-            if (!m_savedConfig.isEmpty()) {
-                m_bridge->updateConfig(m_savedConfig);
-            }
+            // Restore clean filters immediately after capturing Filters tab
+            m_bridge->patchConfig(QVariantMap{{
+                QStringLiteral("filters"),
+                m_savedConfig.value(QStringLiteral("filters")).toMap(),
+            }});
             setDemoLanguage(QStringLiteral("en"));
         }
     );
