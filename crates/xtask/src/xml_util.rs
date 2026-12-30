@@ -146,7 +146,7 @@ pub(crate) fn parse_xml(xml: &str) -> Result<XmlElement, String> {
 
 /// Serialize `root` as UTF-8 XML with 2-space indentation and an XML declaration.
 pub(crate) fn write_xml(root: &XmlElement) -> Result<String, String> {
-    let mut writer = Writer::new_with_indent(Cursor::new(Vec::new()), b' ', 2);
+    let mut writer = Writer::new_with_indent(Cursor::new(Vec::new()), ' ', 2);
     writer
         .write_event(Event::Decl(BytesDecl::new("1.0", Some("utf-8"), None)))
         .map_err(|err| format!("failed to write XML declaration: {err}"))?;

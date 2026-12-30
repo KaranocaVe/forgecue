@@ -92,18 +92,29 @@ pub(crate) enum CliForge {
     Gitlab,
     #[value(name = "gitea", alias = "forgejo", alias = "codeberg")]
     Gitea,
-    #[value(name = "bitbucket", alias = "bb", alias = "bitbucket-cloud")]
+    #[value(
+        name = "bitbucket",
+        alias = "bb",
+        alias = "bitbucket-cloud",
+        alias = "bitbucket_cloud"
+    )]
     Bitbucket,
     #[value(
         name = "bitbucket-dc",
         alias = "bitbucket_dc",
         alias = "bbdc",
-        alias = "bitbucket-server"
+        alias = "bitbucket-server",
+        alias = "bitbucket_server"
     )]
     BitbucketDc,
     Gitee,
     Gitcode,
-    #[value(name = "huggingface", alias = "hf", alias = "hugging-face")]
+    #[value(
+        name = "huggingface",
+        alias = "hf",
+        alias = "hugging-face",
+        alias = "hugging_face"
+    )]
     Huggingface,
     Gerrit,
     Linear,

@@ -54,6 +54,7 @@ pub(crate) fn run(root: &Path) -> Result<(), String> {
 
     let gnome_count = check_gnome(root, &expected_posix_non_en, has_msgfmt)?;
     let kde_count = check_kde(root, &expected_posix_non_en, has_msgfmt)?;
+    check_domain_error_glossary(root)?;
 
     let msgfmt_note = if has_msgfmt {
         "msgfmt --check --strict verified"
@@ -648,6 +649,126 @@ pub(crate) fn parse_po(content: &str) -> Result<BTreeMap<PoKey, PoEntry>, String
     );
 
     Ok(entries)
+}
+
+fn check_domain_error_glossary(root: &Path) -> Result<(), String> {
+    const CORE_ERROR_SLUGS: &[&str] = &[
+        "bad_credentials",
+        "missing_scopes",
+        "ip_allowlist",
+        "action_forbidden",
+        "rate_limited",
+        "network",
+        "offline",
+        "cancelled",
+        "config_invalid",
+        "config_read_only",
+        "credential_store_unavailable",
+        "not_found",
+        "not_running",
+        "unsupported_capability",
+        "persistence",
+        "validation",
+        "unknown",
+    ];
+    const WINDOWS_ERROR_KEYS: &[&str] = &[
+        "Error_BadCredentials",
+        "Error_MissingScopes",
+        "Error_SsoRequired",
+        "Error_IpAllowlist",
+        "Error_ActionForbidden",
+        "Error_RateLimited",
+        "Error_Network",
+        "Error_Offline",
+        "Error_Timeout",
+        "Error_ServerError",
+        "Error_NotFound",
+        "Error_Validation",
+        "Error_Storage",
+        "Error_CredentialStore",
+        "Error_Config",
+        "Error_ConfigReadOnly",
+        "Error_NotRunning",
+        "Error_Cancelled",
+        "Error_Unsupported",
+        "Error_Unknown",
+    ];
+    const GNOME_ERROR_MSGIDS: &[&str] = &[
+        "Access token is missing required permissions.",
+        "Permission denied for this action.",
+        "API rate limit exceeded. Try again later.",
+        "Network error while contacting the server.",
+        "You are currently offline.",
+        "Configuration file is invalid.",
+        "Configuration file is read-only.",
+        "System keyring is unavailable.",
+        "Requested item could not be found.",
+        "This action is not supported by this provider.",
+        "Failed to save local data.",
+    ];
+    const KDE_ERROR_MSGIDS: &[&str] = &[
+        "Authentication failed. Check your access token or credentials.",
+        "Token is missing required permissions or OAuth scopes.",
+        "SSO authorization is required for this account.",
+        "Access blocked by organization IP allow-list.",
+        "This action was rejected by the server.",
+    ];
+
+    let xc_raw = fs::read_to_string(
+        root.join("apps/macos/Sources/ForgeCueAppCore/Resources/Localizable.xcstrings"),
+    )
+    .map_err(|err| format!("failed to read macOS xcstrings: {err}"))?;
+    let xc: Value = serde_json::from_str(&xc_raw)
+        .map_err(|err| format!("invalid macOS xcstrings JSON: {err}"))?;
+    let xc_strings = xc
+        .get("strings")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "macOS Localizable.xcstrings missing strings object".to_string())?;
+    for slug in CORE_ERROR_SLUGS {
+        for suffix in ["title", "desc"] {
+            let key = format!("error.{slug}.{suffix}");
+            if !xc_strings.contains_key(&key) {
+                return Err(format!(
+                    "macOS Localizable.xcstrings missing required ErrorKind key {key:?}"
+                ));
+            }
+        }
+    }
+
+    let win_en_resw =
+        load_resw(&root.join("apps/windows/ForgeCue.App/Strings/en-US/Resources.resw"))?;
+    for key in WINDOWS_ERROR_KEYS {
+        if !win_en_resw.contains_key(*key) {
+            return Err(format!(
+                "Windows Resources.resw missing required ErrorKind key {key:?}"
+            ));
+        }
+    }
+
+    let gnome_pot = parse_po(
+        &fs::read_to_string(root.join("apps/linux-gnome/po/forgecue-gnome.pot"))
+            .map_err(|err| format!("failed to read GNOME POT: {err}"))?,
+    )?;
+    for msgid in GNOME_ERROR_MSGIDS {
+        if !gnome_pot.keys().any(|k| k.msgid == *msgid) {
+            return Err(format!(
+                "GNOME forgecue-gnome.pot missing required ErrorKind msgid {msgid:?}"
+            ));
+        }
+    }
+
+    let kde_pot = parse_po(
+        &fs::read_to_string(root.join("apps/linux-kde/po/forgecue-kde.pot"))
+            .map_err(|err| format!("failed to read KDE POT: {err}"))?,
+    )?;
+    for msgid in KDE_ERROR_MSGIDS {
+        if !kde_pot.keys().any(|k| k.msgid == *msgid) {
+            return Err(format!(
+                "KDE forgecue-kde.pot missing required ErrorKind msgid {msgid:?}"
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn command_available(bin: &str) -> bool {

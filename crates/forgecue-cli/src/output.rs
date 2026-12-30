@@ -1,6 +1,6 @@
 //! JSON/human output formatting, exit-code mapping, and secure masked token input.
 
-use std::io::{self, IsTerminal, Read, Write};
+use std::io::{self, IsTerminal, Read};
 use std::process::ExitCode;
 
 use forgecue::{ErrorKind, ForgeCueError, InboxStatus, SecretToken};
@@ -112,24 +112,8 @@ pub(crate) async fn read_token_securely(
 }
 
 fn prompt_hidden_token() -> Result<SecretToken, ForgeCueError> {
-    eprint!("Enter access token: ");
-    let _ = io::stderr().flush();
-
-    #[cfg(unix)]
-    let echo_guard = UnixNoEchoGuard::disable();
-
-    let mut buf = String::new();
-    let res = io::stdin()
-        .read_line(&mut buf)
-        .map_err(|e| ForgeCueError::validation(format!("failed reading token: {e}")));
-
-    #[cfg(unix)]
-    {
-        drop(echo_guard);
-        eprintln!();
-    }
-
-    res?;
+    let buf = rpassword::prompt_password("Enter access token: ")
+        .map_err(|e| ForgeCueError::validation(format!("failed reading token: {e}")))?;
     Ok(into_trimmed_secret(buf))
 }
 
@@ -143,29 +127,4 @@ fn into_trimmed_secret(mut buf: String) -> SecretToken {
         buf.drain(..start);
     }
     SecretToken::from(buf)
-}
-
-#[cfg(unix)]
-struct UnixNoEchoGuard {
-    disabled: bool,
-}
-
-#[cfg(unix)]
-impl UnixNoEchoGuard {
-    fn disable() -> Self {
-        let disabled = std::process::Command::new("stty")
-            .arg("-echo")
-            .status()
-            .is_ok_and(|s| s.success());
-        Self { disabled }
-    }
-}
-
-#[cfg(unix)]
-impl Drop for UnixNoEchoGuard {
-    fn drop(&mut self) {
-        if self.disabled {
-            let _ = std::process::Command::new("stty").arg("echo").status();
-        }
-    }
 }

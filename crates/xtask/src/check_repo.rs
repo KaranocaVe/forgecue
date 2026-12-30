@@ -514,7 +514,7 @@ fn check_stale_scripts_and_just_defaults(root: &Path) -> Result<(), String> {
     for path in paths {
         let txt = fs::read_to_string(&path)
             .map_err(|err| format!("failed to read {}: {err}", path.display()))?;
-        if stale_script_re.search_match(&txt) {
+        if stale_script_re.is_match(&txt) {
             return Err(format!(
                 "stale scripts/ reference found in {}",
                 path.display()
@@ -530,16 +530,6 @@ fn check_stale_scripts_and_just_defaults(root: &Path) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-trait RegexExt {
-    fn search_match(&self, text: &str) -> bool;
-}
-
-impl RegexExt for Regex {
-    fn search_match(&self, text: &str) -> bool {
-        self.is_match(text)
-    }
 }
 
 fn check_cross_file_drift(root: &Path) -> Result<(), String> {
@@ -695,6 +685,9 @@ fn check_linux_gnome_workspace_inheritance(root: &Path) -> Result<(), String> {
     let pkg = gnome_cargo
         .get("package")
         .ok_or_else(|| "apps/linux-gnome/Cargo.toml missing [package]".to_string())?;
+    if pkg.get("publish").and_then(toml::Value::as_bool) != Some(false) {
+        return Err("apps/linux-gnome/Cargo.toml must set `publish = false`".to_string());
+    }
     for field in ["version", "edition", "license", "repository"] {
         let inherited = pkg
             .get(field)
@@ -707,6 +700,26 @@ fn check_linux_gnome_workspace_inheritance(root: &Path) -> Result<(), String> {
             ));
         }
     }
+    let root_deps = root_cargo
+        .get("workspace")
+        .and_then(|w| w.get("dependencies"))
+        .and_then(toml::Value::as_table)
+        .ok_or_else(|| "Cargo.toml missing [workspace.dependencies]".to_string())?;
+    if let Some(gnome_deps) = gnome_cargo
+        .get("dependencies")
+        .and_then(toml::Value::as_table)
+    {
+        for (dep_name, dep_val) in gnome_deps {
+            if root_deps.contains_key(dep_name) {
+                let uses_ws = dep_val.get("workspace").and_then(toml::Value::as_bool) == Some(true);
+                if !uses_ws {
+                    return Err(format!(
+                        "apps/linux-gnome/Cargo.toml dependency `{dep_name}` must inherit `workspace = true`"
+                    ));
+                }
+            }
+        }
+    }
     Ok(())
 }
 
@@ -714,6 +727,8 @@ fn check_bridge_contract_version_parity(root: &Path) -> Result<(), String> {
     let bridge_re = Regex::new(r#"pub\s+const\s+BRIDGE_CONTRACT_VERSION:\s*&str\s*=\s*"([^"]+)";"#)
         .map_err(|e| e.to_string())?;
     let cabi_re = Regex::new(r"Contract Version (\d+\.\d+\.\d+)").map_err(|e| e.to_string())?;
+    let swift_hardcoded_re =
+        Regex::new(r#"ffiContractVersion\s*=\s*"[^"]+""#).map_err(|e| e.to_string())?;
 
     let bridge_ver = capture_single(
         root,
@@ -731,6 +746,15 @@ fn check_bridge_contract_version_parity(root: &Path) -> Result<(), String> {
         return Err(format!(
             "BRIDGE_CONTRACT_VERSION drift detected: crates/forgecue-bridge/src/lib.rs ({bridge_ver:?}) != crates/forgecue-cabi/include/forgecue_cabi.h ({cabi_ver:?})"
         ));
+    }
+    let metadata_swift =
+        fs::read_to_string(root.join("bindings/swift/Sources/ForgeCueFFI/Metadata.swift"))
+            .map_err(|err| format!("failed to read Metadata.swift: {err}"))?;
+    if swift_hardcoded_re.is_match(&metadata_swift) {
+        return Err(
+            "bindings/swift/Sources/ForgeCueFFI/Metadata.swift must delegate to ForgeCueFFI.ffiContractVersion() instead of hardcoding a version string"
+                .to_string(),
+        );
     }
     Ok(())
 }
@@ -1175,9 +1199,11 @@ body:
 
         fs::create_dir_all(root.join("crates/forgecue-bridge/src")).map_err(|e| e.to_string())?;
         fs::create_dir_all(root.join("crates/forgecue-cabi/include")).map_err(|e| e.to_string())?;
+        fs::create_dir_all(root.join("bindings/swift/Sources/ForgeCueFFI"))
+            .map_err(|e| e.to_string())?;
         fs::write(
             root.join("crates/forgecue-bridge/src/lib.rs"),
-            "pub const BRIDGE_CONTRACT_VERSION: &str = \"0.7.0\";\n",
+            "pub const BRIDGE_CONTRACT_VERSION: &str = \"0.8.0\";\n",
         )
         .map_err(|e| e.to_string())?;
         fs::write(
@@ -1185,10 +1211,22 @@ body:
             "/* ForgeCue C99 ABI (Contract Version 0.6.0) */\n",
         )
         .map_err(|e| e.to_string())?;
+        fs::write(
+            root.join("bindings/swift/Sources/ForgeCueFFI/Metadata.swift"),
+            "public enum ForgeCueFFIMetadata { public static let ffiContractVersion = \"0.6.0\" }\n",
+        )
+        .map_err(|e| e.to_string())?;
         assert!(check_bridge_contract_version_parity(root).is_err());
         fs::write(
             root.join("crates/forgecue-cabi/include/forgecue_cabi.h"),
-            "/* ForgeCue C99 ABI (Contract Version 0.7.0) */\n",
+            "/* ForgeCue C99 ABI (Contract Version 0.8.0) */\n",
+        )
+        .map_err(|e| e.to_string())?;
+        // Hardcoded Swift version string must still fail parity check.
+        assert!(check_bridge_contract_version_parity(root).is_err());
+        fs::write(
+            root.join("bindings/swift/Sources/ForgeCueFFI/Metadata.swift"),
+            "public enum ForgeCueFFIMetadata { public static var ffiContractVersion: String { ForgeCueFFI.ffiContractVersion() } }\n",
         )
         .map_err(|e| e.to_string())?;
         check_bridge_contract_version_parity(root)?;

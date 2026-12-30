@@ -1,0 +1,18 @@
+[package]
+name = "forgecue-demo-server"
+description = "Unified loopback HTTP/1.1 mock server and fixture catalog for ForgeCue visual QA and screenshot harnesses."
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
