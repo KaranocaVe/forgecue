@@ -76,6 +76,7 @@ swift-bindings profile=env("FORGECUE_BUILD_PROFILE", "debug") universal=env("FOR
     cargo run --locked -p forgecue-bindgen --bin uniffi-bindgen -- \
       generate \
       --library "$DYLIB" \
+      --metadata-no-deps \
       --language swift \
       --out-dir "$TMP_GEN"
 

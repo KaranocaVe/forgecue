@@ -3,6 +3,8 @@
 //!
 //! Strict architectural rules:
 //! - Depends ONLY on `forgecue` + `forgecue-bridge` (zero duplicated business or projection logic).
+//! - Zero DTO duplication: all shared `Bridge*` records & [`FfiStateEvent`] are bound directly via
+//!   UniFFI 0.33 `#[uniffi::remote]`.
 //! - Zero panics across FFI (`#![deny(clippy::panic)]`); every fallible op maps to [`FfiError`].
 //! - Never blocks Swift `MainActor`; async methods execute on Tokio and foreign callbacks run on
 //!   Tokio's blocking pool so slow observers cannot starve workers or deadlock shutdown.
@@ -18,12 +20,13 @@ pub use engine::{FfiEngine, active_ffi_engine_count};
 pub use error::{FfiError, FfiErrorInfo};
 pub use events::{FfiCancelToken, FfiEventObserver, FfiStateEvent, FfiSubscription};
 pub use types::{
-    FfiAccount, FfiAccountNotifications, FfiAccountWebUrls, FfiActionFailure, FfiBulkActionReport,
-    FfiCapabilities, FfiCoalescedBatch, FfiConfigStatus, FfiContainerSummary, FfiDeliveryPlan,
-    FfiDeviceFlowPollResult, FfiDeviceFlowSession, FfiEngineConfig, FfiFacetCounts, FfiFacetEntry,
-    FfiGhCliAccount, FfiIssueField, FfiLabel, FfiLanguageDescriptor, FfiNotification,
-    FfiNotificationGroup, FfiNotificationKey, FfiProviderDescriptor, FfiQueryParams, FfiReaction,
-    FfiRepositoryGroup, FfiReviewer, FfiScopeStatus, FfiShortcut, FfiStateSnapshot,
+    FfiAccount, FfiAccountNotifications, FfiAccountWebUrls, FfiActionEligibility, FfiActionFailure,
+    FfiBatchDoneItem, FfiBatchDoneSummary, FfiBulkActionReport, FfiCapabilities, FfiCoalescedBatch,
+    FfiConfigStatus, FfiContainerSummary, FfiDateGroup, FfiDeliveryPlan, FfiDeviceFlowPollResult,
+    FfiDeviceFlowSession, FfiEngineConfig, FfiFacetCounts, FfiFacetEntry, FfiGhCliAccount,
+    FfiIssueField, FfiLabel, FfiLanguageDescriptor, FfiNotification, FfiNotificationGroup,
+    FfiNotificationKey, FfiProviderDescriptor, FfiQueryParams, FfiReaction, FfiRelativeTime,
+    FfiRepositoryGroup, FfiReviewer, FfiRgb, FfiScopeStatus, FfiShortcut, FfiStateSnapshot,
     FfiSyncProgress,
 };
 
@@ -39,9 +42,6 @@ pub fn ffi_contract_version() -> String {
 #[uniffi::export]
 pub fn supported_languages() -> Vec<FfiLanguageDescriptor> {
     forgecue_bridge::supported_languages()
-        .into_iter()
-        .map(FfiLanguageDescriptor::from)
-        .collect()
 }
 
 /// Resolve an optional UI language preference against ordered OS locale tags.
@@ -63,11 +63,9 @@ pub fn ffi_plural_category(language_code: String, count: u64) -> String {
 #[uniffi::export]
 #[allow(clippy::needless_pass_by_value)]
 pub fn ffi_validate_shortcut(raw: String) -> Result<FfiShortcut, FfiError> {
-    forgecue_bridge::parse_and_normalize_shortcut(&raw)
-        .map(FfiShortcut::from)
-        .map_err(|info| FfiError::InvalidInput {
-            message: info.message,
-        })
+    forgecue_bridge::parse_and_normalize_shortcut(&raw).map_err(|info| FfiError::InvalidInput {
+        message: info.message,
+    })
 }
 
 /// Plan OS notification delivery and withdrawal via Core's `BurstNotificationPlanner`.
@@ -77,12 +75,100 @@ pub fn ffi_plan_notification_delivery(
     new_items: Vec<FfiNotificationKey>,
     active_batch_keys: Vec<String>,
     removed_keys: Vec<String>,
+    has_remaining_unread: bool,
 ) -> FfiDeliveryPlan {
-    let keys: Vec<forgecue_bridge::NotificationKey> = new_items
-        .into_iter()
-        .map(forgecue_bridge::NotificationKey::from)
-        .collect();
-    forgecue_bridge::plan_notification_delivery(&keys, &active_batch_keys, &removed_keys).into()
+    forgecue_bridge::plan_notification_delivery(
+        &new_items,
+        &active_batch_keys,
+        &removed_keys,
+        has_remaining_unread,
+    )
+}
+
+/// Classify a heterogeneous selection for batch "Mark as Done / Dismiss / Delete" confirmation gating.
+#[uniffi::export]
+#[allow(clippy::needless_pass_by_value)]
+pub fn ffi_classify_batch_done(items: Vec<FfiBatchDoneItem>) -> FfiBatchDoneSummary {
+    forgecue_bridge::classify_batch_done(&items)
+}
+
+/// Classify elapsed time between `updated_at_epoch_ms` and `now_epoch_ms` into a locale-independent bucket.
+#[uniffi::export]
+pub fn ffi_classify_relative_time(
+    updated_at_epoch_ms: i64,
+    now_epoch_ms: i64,
+    use_calendar_after_days: Option<u64>,
+) -> FfiRelativeTime {
+    forgecue_bridge::classify_relative_time(
+        updated_at_epoch_ms,
+        now_epoch_ms,
+        use_calendar_after_days,
+    )
+}
+
+/// Classify a `YYYY-MM-DD` date group header against the caller's local `YYYY-MM-DD` today string.
+#[uniffi::export]
+#[allow(clippy::needless_pass_by_value)]
+pub fn ffi_classify_date_group(iso_date: String, local_today_iso: String) -> Option<FfiDateGroup> {
+    forgecue_bridge::classify_date_group(&iso_date, &local_today_iso)
+}
+
+/// Parse a quote-aware whitespace- and/or comma-separated list of search filter tokens into canonical strings.
+#[uniffi::export]
+#[allow(clippy::needless_pass_by_value)]
+pub fn ffi_parse_filter_token_list(input: String) -> Result<Vec<String>, FfiError> {
+    forgecue_bridge::parse_filter_token_list(&input).map_err(|info| FfiError::InvalidInput {
+        message: info.message,
+    })
+}
+
+/// Returns `true` when `label` represents a network host literal (`localhost`, IPv4, IPv6, or `host:port`).
+#[uniffi::export]
+#[allow(clippy::needless_pass_by_value)]
+pub fn ffi_is_network_host_label(label: String) -> bool {
+    forgecue_bridge::is_network_host_label(&label)
+}
+
+/// Deterministic avatar palette index derived from `seed` via canonical 64-bit DJB2 hashing.
+#[uniffi::export]
+#[allow(clippy::needless_pass_by_value)]
+pub fn ffi_avatar_palette_index(seed: String, palette_len: u32) -> u32 {
+    forgecue_bridge::avatar_palette_index(&seed, palette_len)
+}
+
+/// Adjust a 6-character RGB hex label color minimally to achieve >= 4.5:1 WCAG AA contrast.
+#[uniffi::export]
+#[allow(clippy::needless_pass_by_value)]
+pub fn ffi_wcag_adjusted_label_rgb(hex: String, is_dark: bool) -> Option<FfiRgb> {
+    forgecue_bridge::wcag_adjusted_label_rgb(&hex, is_dark)
+}
+
+/// Map a `(state, subject_type)` wire string pair to its canonical semantic tone.
+#[uniffi::export]
+#[allow(clippy::needless_pass_by_value)]
+pub fn ffi_semantic_tone_for_subject_state(state: String, subject_type: String) -> String {
+    forgecue_bridge::semantic_tone_for_subject_state(&state, &subject_type)
+}
+
+/// Map an urgency wire string (`"urgent"`, `"high"`, `"normal"`, `"low"`) to its semantic tone.
+#[uniffi::export]
+#[allow(clippy::needless_pass_by_value)]
+pub fn ffi_semantic_tone_for_urgency(urgency: String) -> String {
+    forgecue_bridge::semantic_tone_for_urgency(&urgency)
+}
+
+/// Map a CI check status wire string (`"success"`, `"failure"`, `"pending"`) to its semantic tone.
+#[uniffi::export]
+#[allow(clippy::needless_pass_by_value)]
+pub fn ffi_semantic_tone_for_check_status(status: String) -> String {
+    forgecue_bridge::semantic_tone_for_check_status(&status)
+}
+
+/// Map a PR review decision wire string (`"approved"`, `"changes_requested"`, `"review_required"`) to its tone.
+#[uniffi::export]
+#[allow(clippy::needless_pass_by_value)]
+pub fn ffi_semantic_tone_for_review_decision(decision: String) -> String {
+    forgecue_bridge::semantic_tone_for_review_decision(&decision)
 }
 
 #[cfg(test)]
@@ -124,7 +210,7 @@ mod tests {
 
     #[tokio::test]
     async fn ffi_engine_ephemeral_lifecycle_and_config_roundtrip() {
-        assert_eq!(ffi_contract_version(), "0.7.0");
+        assert_eq!(ffi_contract_version(), "0.8.0");
         let engine = FfiEngine::new(ephemeral_cfg()).expect("new ffi engine");
 
         engine.start().await.expect("start");
@@ -154,6 +240,8 @@ mod tests {
         let facets = engine.facet_counts();
         assert_eq!(facets.reasons, Vec::new());
         assert_eq!(facets.accounts, Vec::new());
+        let unread_facets = engine.facet_counts_filtered(Some(true));
+        assert_eq!(unread_facets.reasons, Vec::new());
         assert_eq!(snap.per_account_unread, Vec::new());
 
         let bad_query = FfiQueryParams {
@@ -207,7 +295,7 @@ mod tests {
     }
 
     #[test]
-    fn ffi_language_plural_shortcut_and_delivery_helpers() {
+    fn ffi_language_plural_shortcut_delivery_and_presentation_helpers() {
         let langs = supported_languages();
         assert_eq!(langs.len(), 12);
         assert_eq!(langs[0].code, "en");
@@ -266,11 +354,86 @@ mod tests {
             ],
             vec![],
             vec![],
+            true,
         );
         assert_eq!(plan.individual_keys, Vec::<String>::new());
         let summary = plan.summary.expect("coalesced batch");
         assert_eq!(summary.notification_id, forgecue::BATCH_NOTIFICATION_ID);
         assert_eq!(summary.count, 4);
+
+        let cleared =
+            ffi_plan_notification_delivery(vec![], plan.next_active_batch_keys, vec![], false);
+        assert!(
+            cleared
+                .withdraw_ids
+                .contains(&forgecue::BATCH_NOTIFICATION_ID.to_string())
+        );
+        assert_eq!(cleared.next_active_batch_keys, Vec::<String>::new());
+
+        let batch = ffi_classify_batch_done(vec![
+            FfiBatchDoneItem {
+                account_id: "gh:1".to_string(),
+                eligibility: FfiActionEligibility {
+                    can_mark_read: true,
+                    can_mark_done: true,
+                    is_destructive_done: false,
+                    is_safe_for_auto_done: true,
+                    done_semantics: "archive_inbox".to_string(),
+                    can_resolve: false,
+                    can_unsubscribe: true,
+                },
+            },
+            FfiBatchDoneItem {
+                account_id: "gotify:1".to_string(),
+                eligibility: FfiActionEligibility {
+                    can_mark_read: true,
+                    can_mark_done: true,
+                    is_destructive_done: true,
+                    is_safe_for_auto_done: false,
+                    done_semantics: "delete_remote".to_string(),
+                    can_resolve: false,
+                    can_unsubscribe: false,
+                },
+            },
+        ]);
+        assert_eq!(batch.eligible_count, 2);
+        assert!(batch.is_mixed_destructive);
+        assert!(batch.requires_confirmation);
+        assert_eq!(batch.distinct_destructive_accounts, 1);
+
+        let rel = ffi_classify_relative_time(1_000_000, 1_300_000, None);
+        assert_eq!(rel.bucket, "minutes");
+        assert_eq!(rel.count, 5);
+        assert_eq!(
+            ffi_classify_date_group("2026-06-19".to_string(), "2026-06-20".to_string())
+                .expect("yesterday")
+                .bucket,
+            "yesterday"
+        );
+        assert_eq!(
+            ffi_parse_filter_token_list(r#"ORG:Acme, repo:"my repo""#.to_string()).expect("tokens"),
+            vec!["org:Acme", r#"repo:"my repo""#]
+        );
+        assert!(ffi_is_network_host_label("127.0.0.1:8080".to_string()));
+        assert!(!ffi_is_network_host_label("octocat".to_string()));
+        assert!(ffi_avatar_palette_index("octocat".to_string(), 8) < 8);
+        assert!(ffi_wcag_adjusted_label_rgb("#000000".to_string(), true).is_some());
+        assert_eq!(
+            ffi_semantic_tone_for_subject_state("merged".to_string(), "PullRequest".to_string()),
+            "merged"
+        );
+        assert_eq!(
+            ffi_semantic_tone_for_urgency("urgent".to_string()),
+            "critical"
+        );
+        assert_eq!(
+            ffi_semantic_tone_for_check_status("failure".to_string()),
+            "critical"
+        );
+        assert_eq!(
+            ffi_semantic_tone_for_review_decision("approved".to_string()),
+            "positive"
+        );
     }
 
     #[tokio::test]

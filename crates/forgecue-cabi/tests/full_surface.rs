@@ -18,16 +18,18 @@ use std::time::Duration;
 
 use forgecue_cabi::{
     ForgeCueAsyncCallback, ForgeCueDeviceFlowSession, ForgeCueEngine, ForgeCueJsonResult,
-    forgecue_cabi_active_engine_count, forgecue_cabi_contract_version,
-    forgecue_cancel_token_cancel, forgecue_cancel_token_free, forgecue_cancel_token_is_cancelled,
-    forgecue_cancel_token_new, forgecue_device_flow_session_free,
-    forgecue_device_flow_session_info, forgecue_engine_account_web_urls,
-    forgecue_engine_add_account_github_cli, forgecue_engine_add_account_pat,
-    forgecue_engine_add_account_public, forgecue_engine_config_check, forgecue_engine_config_path,
-    forgecue_engine_config_schema_json, forgecue_engine_container_summaries,
-    forgecue_engine_discover_github_cli_accounts, forgecue_engine_facet_counts,
-    forgecue_engine_free, forgecue_engine_full_reset, forgecue_engine_get_config,
-    forgecue_engine_get_notification, forgecue_engine_import_gitify_config,
+    forgecue_avatar_palette_index, forgecue_cabi_active_engine_count,
+    forgecue_cabi_contract_version, forgecue_cancel_token_cancel, forgecue_cancel_token_free,
+    forgecue_cancel_token_is_cancelled, forgecue_cancel_token_new, forgecue_classify_batch_done,
+    forgecue_classify_date_group, forgecue_classify_relative_time,
+    forgecue_device_flow_session_free, forgecue_device_flow_session_info,
+    forgecue_engine_account_web_urls, forgecue_engine_add_account_github_cli,
+    forgecue_engine_add_account_pat, forgecue_engine_add_account_public,
+    forgecue_engine_config_check, forgecue_engine_config_path, forgecue_engine_config_schema_json,
+    forgecue_engine_container_summaries, forgecue_engine_discover_github_cli_accounts,
+    forgecue_engine_facet_counts, forgecue_engine_facet_counts_filtered, forgecue_engine_free,
+    forgecue_engine_full_reset, forgecue_engine_get_config, forgecue_engine_get_notification,
+    forgecue_engine_import_gitify_config, forgecue_engine_import_gitify_config_async,
     forgecue_engine_is_running, forgecue_engine_list_accounts, forgecue_engine_list_providers,
     forgecue_engine_local_account_filters, forgecue_engine_mark_all, forgecue_engine_mark_as_done,
     forgecue_engine_mark_as_read, forgecue_engine_mark_repository, forgecue_engine_new,
@@ -38,19 +40,21 @@ use forgecue_cabi::{
     forgecue_engine_query_grouped_notifications, forgecue_engine_query_groups,
     forgecue_engine_query_notifications, forgecue_engine_refresh,
     forgecue_engine_refresh_account_async, forgecue_engine_refresh_account_metadata,
-    forgecue_engine_reload_config, forgecue_engine_remove_account,
-    forgecue_engine_reset_account_delivery_policy, forgecue_engine_reset_config_file,
-    forgecue_engine_reset_settings, forgecue_engine_resolve_notification_url,
-    forgecue_engine_resolve_notifications, forgecue_engine_set_account_delivery_policy,
-    forgecue_engine_set_local_account_filters, forgecue_engine_set_primary_account,
-    forgecue_engine_shutdown, forgecue_engine_snapshot, forgecue_engine_start,
-    forgecue_engine_start_github_device_flow, forgecue_engine_subscribe,
+    forgecue_engine_reload_config, forgecue_engine_reload_config_async,
+    forgecue_engine_remove_account, forgecue_engine_reset_account_delivery_policy,
+    forgecue_engine_reset_config_file, forgecue_engine_reset_config_file_async,
+    forgecue_engine_reset_settings, forgecue_engine_reset_settings_async,
+    forgecue_engine_resolve_notification_url, forgecue_engine_resolve_notifications,
+    forgecue_engine_set_account_delivery_policy, forgecue_engine_set_local_account_filters,
+    forgecue_engine_set_primary_account, forgecue_engine_shutdown, forgecue_engine_snapshot,
+    forgecue_engine_start, forgecue_engine_start_github_device_flow, forgecue_engine_subscribe,
     forgecue_engine_unsubscribe, forgecue_engine_update_config,
     forgecue_engine_update_config_json_async, forgecue_engine_validate_search_token,
-    forgecue_json_result_free, forgecue_plan_notification_delivery, forgecue_plural_category,
-    forgecue_resolve_language, forgecue_string_free, forgecue_subscription_free,
+    forgecue_is_network_host_label, forgecue_json_result_free, forgecue_parse_filter_token_list,
+    forgecue_plan_notification_delivery, forgecue_plural_category, forgecue_resolve_language,
+    forgecue_semantic_tone, forgecue_string_free, forgecue_subscription_free,
     forgecue_subscription_initial_snapshot, forgecue_subscription_unsubscribe,
-    forgecue_supported_languages, forgecue_validate_shortcut,
+    forgecue_supported_languages, forgecue_validate_shortcut, forgecue_wcag_adjusted_label_rgb,
 };
 use serde_json::Value;
 
@@ -425,9 +429,9 @@ fn new_mock_engine(server: &MockForgeServer) -> *mut ForgeCueEngine {
     engine
 }
 
-/* ---- 1. Header Manifest Parity Check (All 75 Symbols) ---- */
+/* ---- 1. Header Manifest Parity Check (All 88 Symbols) ---- */
 
-const ALL_75_HEADER_SYMBOLS: [&str; 75] = [
+const ALL_88_HEADER_SYMBOLS: [&str; 88] = [
     "forgecue_cabi_contract_version",
     "forgecue_cabi_active_engine_count",
     "forgecue_string_free",
@@ -437,6 +441,14 @@ const ALL_75_HEADER_SYMBOLS: [&str; 75] = [
     "forgecue_plural_category",
     "forgecue_validate_shortcut",
     "forgecue_plan_notification_delivery",
+    "forgecue_parse_filter_token_list",
+    "forgecue_classify_relative_time",
+    "forgecue_classify_date_group",
+    "forgecue_classify_batch_done",
+    "forgecue_is_network_host_label",
+    "forgecue_avatar_palette_index",
+    "forgecue_wcag_adjusted_label_rgb",
+    "forgecue_semantic_tone",
     "forgecue_cancel_token_new",
     "forgecue_cancel_token_cancel",
     "forgecue_cancel_token_is_cancelled",
@@ -464,6 +476,7 @@ const ALL_75_HEADER_SYMBOLS: [&str; 75] = [
     "forgecue_engine_query_groups",
     "forgecue_engine_container_summaries",
     "forgecue_engine_facet_counts",
+    "forgecue_engine_facet_counts_filtered",
     "forgecue_engine_get_config",
     "forgecue_engine_update_config",
     "forgecue_engine_patch_config_json",
@@ -502,11 +515,15 @@ const ALL_75_HEADER_SYMBOLS: [&str; 75] = [
     "forgecue_engine_set_local_account_filters",
     "forgecue_engine_update_config_json_async",
     "forgecue_engine_patch_config_json_async",
+    "forgecue_engine_reload_config_async",
+    "forgecue_engine_import_gitify_config_async",
+    "forgecue_engine_reset_settings_async",
+    "forgecue_engine_reset_config_file_async",
     "forgecue_engine_full_reset",
 ];
 
 #[test]
-fn header_declares_exact_75_exported_symbols() {
+fn header_declares_exact_88_exported_symbols() {
     let header = include_str!("../include/forgecue_cabi.h");
     let mut parsed = BTreeSet::new();
     for line in header.lines() {
@@ -524,15 +541,15 @@ fn header_declares_exact_75_exported_symbols() {
             }
         }
     }
-    let expected: BTreeSet<String> = ALL_75_HEADER_SYMBOLS
+    let expected: BTreeSet<String> = ALL_88_HEADER_SYMBOLS
         .iter()
         .map(|s| (*s).to_string())
         .collect();
-    assert_eq!(parsed.len(), 75, "expected 75 symbols in forgecue_cabi.h");
+    assert_eq!(parsed.len(), 88, "expected 88 symbols in forgecue_cabi.h");
     assert_eq!(parsed, expected);
 }
 
-/* ---- 2. Contract, Memory, Pure Helpers, and Cancel Tokens (13 symbols) ---- */
+/* ---- 2. Contract, Memory, Pure Helpers, and Cancel Tokens (21 symbols) ---- */
 
 #[test]
 fn surface_contract_helpers_and_cancel_tokens() {
@@ -540,7 +557,7 @@ fn surface_contract_helpers_and_cancel_tokens() {
     let ver = unsafe { CStr::from_ptr(forgecue_cabi_contract_version()) }
         .to_str()
         .expect("utf8");
-    assert_eq!(ver, "0.7.0");
+    assert_eq!(ver, "0.8.0");
     let _ = forgecue_cabi_active_engine_count();
 
     let (ok, langs_json, _) = take_json(forgecue_supported_languages());
@@ -580,7 +597,7 @@ fn surface_contract_helpers_and_cancel_tokens() {
     assert!(!take_json(unsafe { forgecue_validate_shortcut(ptr::null()) }).0);
 
     let plan_req = cstr(
-        r#"{"newItems":[{"accountId":"a","notificationId":"1"},{"accountId":"a","notificationId":"2"},{"accountId":"a","notificationId":"3"},{"accountId":"a","notificationId":"4"}],"activeBatchKeys":[],"removedKeys":[]}"#,
+        r#"{"newItems":[{"accountId":"a","notificationId":"1"},{"accountId":"a","notificationId":"2"},{"accountId":"a","notificationId":"3"},{"accountId":"a","notificationId":"4"}],"activeBatchKeys":[],"removedKeys":[],"hasRemainingUnread":true}"#,
     );
     // SAFETY: Valid C string.
     let (ok, plan_json, _) =
@@ -589,11 +606,186 @@ fn surface_contract_helpers_and_cancel_tokens() {
     let plan: Value = serde_json::from_str(&plan_json.expect("plan")).expect("json");
     assert_eq!(plan["summary"]["notificationId"], "forgecue-batch");
     assert_eq!(plan["summary"]["count"], 4);
+
+    // P0-6: hasRemainingUnread = false withdraws active summary batch
+    let clear_req = cstr(
+        r#"{"newItems":[],"activeBatchKeys":["a:1","a:2"],"removedKeys":[],"hasRemainingUnread":false}"#,
+    );
+    // SAFETY: Valid C string.
+    let (ok, cleared_json, _) =
+        take_json(unsafe { forgecue_plan_notification_delivery(clear_req.as_ptr()) });
+    assert!(ok);
+    let cleared: Value = serde_json::from_str(&cleared_json.expect("cleared")).expect("json");
+    assert_eq!(
+        cleared["withdrawIds"],
+        serde_json::json!(["forgecue-batch"])
+    );
+    assert_eq!(cleared["nextActiveBatchKeys"], serde_json::json!([]));
+
     // SAFETY: NULL -> empty plan, invalid JSON -> error.
     assert!(take_json(unsafe { forgecue_plan_notification_delivery(ptr::null()) }).0);
     let bad_plan = cstr("{not-json");
     // SAFETY: Valid C string with invalid JSON.
     assert!(!take_json(unsafe { forgecue_plan_notification_delivery(bad_plan.as_ptr()) }).0);
+
+    // 8 new pure presentation helpers
+    let tok_list = cstr(r#"ORG:Acme, repo:"Release notes, v2" org:acme"#);
+    // SAFETY: Valid C string.
+    let (ok, tok_list_json, _) =
+        take_json(unsafe { forgecue_parse_filter_token_list(tok_list.as_ptr()) });
+    assert!(ok);
+    let parsed_toks: Vec<String> =
+        serde_json::from_str(&tok_list_json.expect("toks")).expect("json");
+    assert_eq!(parsed_toks, vec!["org:Acme", r#"repo:"Release notes, v2""#]);
+    // SAFETY: NULL handled safely.
+    assert!(!take_json(unsafe { forgecue_parse_filter_token_list(ptr::null()) }).0);
+
+    let (ok, rel_json, _) = take_json(forgecue_classify_relative_time(1_000_000, 1_300_000, -1));
+    assert!(ok);
+    let rel: Value = serde_json::from_str(&rel_json.expect("rel")).expect("json");
+    assert_eq!(rel["bucket"], "minutes");
+    assert_eq!(rel["count"], 5);
+    let (ok, cal_json, _) = take_json(forgecue_classify_relative_time(
+        1_780_000_000_000,
+        1_781_000_000_000,
+        7,
+    ));
+    assert!(ok);
+    let cal: Value = serde_json::from_str(&cal_json.expect("cal")).expect("json");
+    assert_eq!(cal["bucket"], "calendar_date");
+
+    let d1 = cstr("2026-06-19");
+    let today = cstr("2026-06-20");
+    // SAFETY: Valid C strings.
+    let (ok, dg_json, _) =
+        take_json(unsafe { forgecue_classify_date_group(d1.as_ptr(), today.as_ptr()) });
+    assert!(ok);
+    let dg: Value = serde_json::from_str(&dg_json.expect("dg")).expect("json");
+    assert_eq!(dg["bucket"], "yesterday");
+    let bad_date = cstr("not-a-date");
+    // SAFETY: Valid C strings.
+    let (ok, null_dg, _) =
+        take_json(unsafe { forgecue_classify_date_group(bad_date.as_ptr(), today.as_ptr()) });
+    assert!(ok);
+    assert_eq!(null_dg.expect("null"), "null");
+    // SAFETY: NULL handled safely.
+    assert!(!take_json(unsafe { forgecue_classify_date_group(ptr::null(), today.as_ptr()) }).0);
+
+    let batch_items = cstr(
+        r#"[{"accountId":"gotify:1","eligibility":{"canMarkRead":true,"canMarkDone":true,"isDestructiveDone":true,"isSafeForAutoDone":false,"doneSemantics":"delete_remote","canResolve":false,"canUnsubscribe":false}}]"#,
+    );
+    // SAFETY: Valid C string.
+    let (ok, batch_json, _) =
+        take_json(unsafe { forgecue_classify_batch_done(batch_items.as_ptr()) });
+    assert!(ok);
+    let batch: Value = serde_json::from_str(&batch_json.expect("batch")).expect("json");
+    assert_eq!(batch["eligibleCount"], 1);
+    assert_eq!(batch["destructiveCount"], 1);
+    assert_eq!(batch["dominantSemantics"], "delete_remote");
+    assert_eq!(batch["requiresConfirmation"], true);
+    // SAFETY: NULL -> empty summary.
+    assert!(take_json(unsafe { forgecue_classify_batch_done(ptr::null()) }).0);
+    // SAFETY: Valid C string with invalid JSON -> structured error.
+    assert!(!take_json(unsafe { forgecue_classify_batch_done(bad_plan.as_ptr()) }).0);
+
+    let host_yes = cstr("127.0.0.1:8080");
+    let host_no = cstr("octocat");
+    // SAFETY: Valid C strings / NULL.
+    unsafe {
+        assert_eq!(forgecue_is_network_host_label(host_yes.as_ptr()), 1);
+        assert_eq!(forgecue_is_network_host_label(host_no.as_ptr()), 0);
+        assert_eq!(forgecue_is_network_host_label(ptr::null()), 0);
+
+        let idx = forgecue_avatar_palette_index(host_no.as_ptr(), 12);
+        assert!(idx < 12);
+        assert_eq!(forgecue_avatar_palette_index(host_no.as_ptr(), 0), 0);
+        assert_eq!(forgecue_avatar_palette_index(ptr::null(), 12), 0);
+    }
+
+    let hex = cstr("#112233");
+    let bad_hex = cstr("zzzzzz");
+    // SAFETY: Valid C strings / NULL.
+    let (ok, rgb_json, _) = take_json(unsafe { forgecue_wcag_adjusted_label_rgb(hex.as_ptr(), 1) });
+    assert!(ok);
+    let rgb: Value = serde_json::from_str(&rgb_json.expect("rgb")).expect("json");
+    assert!(rgb["r"].is_u64() && rgb["g"].is_u64() && rgb["b"].is_u64());
+    // SAFETY: Valid invalid hex returns JSON null.
+    let (ok, null_rgb, _) =
+        take_json(unsafe { forgecue_wcag_adjusted_label_rgb(bad_hex.as_ptr(), 0) });
+    assert!(ok);
+    assert_eq!(null_rgb.expect("null"), "null");
+    // SAFETY: NULL handled safely.
+    assert!(!take_json(unsafe { forgecue_wcag_adjusted_label_rgb(ptr::null(), 1) }).0);
+
+    let k_state = cstr("subject_state");
+    let v_open = cstr("open");
+    let st_alert = cstr("Alert");
+    let k_urg = cstr("urgency");
+    let v_urg = cstr("urgent");
+    let k_chk = cstr("check_status");
+    let v_chk = cstr("success");
+    let k_rev = cstr("review_decision");
+    let v_rev = cstr("changes_requested");
+    let k_bad = cstr("bogus_kind");
+    // SAFETY: Valid C strings / NULL.
+    unsafe {
+        assert_eq!(
+            take_json(forgecue_semantic_tone(
+                k_state.as_ptr(),
+                v_open.as_ptr(),
+                st_alert.as_ptr()
+            ))
+            .1
+            .expect("tone"),
+            r#""critical""#
+        );
+        assert_eq!(
+            take_json(forgecue_semantic_tone(
+                k_urg.as_ptr(),
+                v_urg.as_ptr(),
+                ptr::null()
+            ))
+            .1
+            .expect("tone"),
+            r#""critical""#
+        );
+        assert_eq!(
+            take_json(forgecue_semantic_tone(
+                k_chk.as_ptr(),
+                v_chk.as_ptr(),
+                ptr::null()
+            ))
+            .1
+            .expect("tone"),
+            r#""positive""#
+        );
+        assert_eq!(
+            take_json(forgecue_semantic_tone(
+                k_rev.as_ptr(),
+                v_rev.as_ptr(),
+                ptr::null()
+            ))
+            .1
+            .expect("tone"),
+            r#""critical""#
+        );
+        assert!(
+            !take_json(forgecue_semantic_tone(
+                k_bad.as_ptr(),
+                v_urg.as_ptr(),
+                ptr::null()
+            ))
+            .0
+        );
+        assert!(
+            !take_json(forgecue_semantic_tone(
+                ptr::null(),
+                ptr::null(),
+                ptr::null()
+            ))
+            .0
+        );
+    }
 
     let tok = forgecue_cancel_token_new();
     assert!(!tok.is_null());
@@ -702,6 +894,7 @@ fn enroll_and_manage_accounts(
     assert!(ok, "add_account_pat failed: {err:?}");
     let gh_acct: Value = serde_json::from_str(&gh_json.expect("gh")).expect("json");
     let gh_id = gh_acct["id"].as_str().expect("gh id").to_string();
+    assert_eq!(gh_acct["displayHandle"], "@octocat");
     assert_eq!(gh_acct["capabilities"]["isDestructiveDone"], false);
     assert_eq!(gh_acct["capabilities"]["isSafeForAutoDone"], true);
 
@@ -797,6 +990,11 @@ fn exercise_sync_queries_and_actions(engine: *mut ForgeCueEngine, gh_id: &str) {
     let single: Value = serde_json::from_str(&single_json.expect("single")).expect("json");
     assert_eq!(single["id"], "notif-1");
     assert_eq!(single["displayContainerName"], "acme/forgecue");
+    assert_eq!(single["eligibility"]["canMarkRead"], true);
+    assert_eq!(single["eligibility"]["canMarkDone"], true);
+    assert_eq!(single["eligibility"]["doneSemantics"], "archive_inbox");
+    assert_eq!(single["stateTone"], "neutral");
+    assert!(single["urgencyTone"].is_string());
 
     let page_q = cstr(r#"{"offset":1,"limit":1,"applyAccountFilter":false}"#);
     // SAFETY: Valid engine and query JSON.
@@ -818,6 +1016,12 @@ fn exercise_sync_queries_and_actions(engine: *mut ForgeCueEngine, gh_id: &str) {
         assert!(take_json(forgecue_engine_query_groups(engine, ptr::null())).0);
         assert!(take_json(forgecue_engine_container_summaries(engine)).0);
         assert!(take_json(forgecue_engine_facet_counts(engine)).0);
+        assert!(take_json(forgecue_engine_facet_counts_filtered(engine, -1)).0);
+        assert!(take_json(forgecue_engine_facet_counts_filtered(engine, 1)).0);
+        let (ok, read_only_facets, _) = take_json(forgecue_engine_facet_counts_filtered(engine, 0));
+        assert!(ok);
+        let ro_val: Value = serde_json::from_str(&read_only_facets.expect("ro")).expect("json");
+        assert_eq!(ro_val["reasons"].as_array().expect("arr").len(), 0);
         assert!(take_json(forgecue_engine_snapshot(engine)).0);
         assert!(take_json(forgecue_engine_list_providers(engine)).0);
     }
@@ -1116,6 +1320,31 @@ fn exercise_config_writes_and_resets(engine: *mut ForgeCueEngine, gitify_path: &
     assert!(take_json(unsafe { forgecue_engine_reset_settings(engine) }).0);
     // SAFETY: Valid engine pointer.
     assert!(take_json(unsafe { forgecue_engine_reset_config_file(engine) }).0);
+
+    // 4 new non-blocking async configuration endpoints
+    let (ok, _, err) = call_async(|cb, ud| {
+        // SAFETY: Valid engine and callback.
+        unsafe { forgecue_engine_reload_config_async(engine, cb, ud) };
+    });
+    assert!(ok, "reload_config_async failed: {err:?}");
+
+    let (ok, _, err) = call_async(|cb, ud| {
+        // SAFETY: Valid engine, path, and callback.
+        unsafe { forgecue_engine_import_gitify_config_async(engine, gp_c.as_ptr(), cb, ud) };
+    });
+    assert!(ok, "import_gitify_config_async failed: {err:?}");
+
+    let (ok, _, err) = call_async(|cb, ud| {
+        // SAFETY: Valid engine and callback.
+        unsafe { forgecue_engine_reset_settings_async(engine, cb, ud) };
+    });
+    assert!(ok, "reset_settings_async failed: {err:?}");
+
+    let (ok, _, err) = call_async(|cb, ud| {
+        // SAFETY: Valid engine and callback.
+        unsafe { forgecue_engine_reset_config_file_async(engine, cb, ud) };
+    });
+    assert!(ok, "reset_config_file_async failed: {err:?}");
 }
 
 /* ---- 5. Panic-Free NULL & Invalid-JSON Guard Coverage Across Remaining Entrypoints ---- */
@@ -1164,6 +1393,7 @@ fn verify_null_sync_guards(bad: &CString) {
             forgecue_engine_query_groups(ptr::null(), bad.as_ptr()),
             forgecue_engine_container_summaries(ptr::null()),
             forgecue_engine_facet_counts(ptr::null()),
+            forgecue_engine_facet_counts_filtered(ptr::null(), 1),
             forgecue_engine_get_config(ptr::null()),
             forgecue_engine_update_config(ptr::null(), ptr::null()),
             forgecue_engine_patch_config_json(ptr::null(), ptr::null()),
@@ -1302,7 +1532,7 @@ fn verify_null_async_account_guards(bad: &CString) {
 }
 
 fn verify_null_async_notification_guards(bad: &CString) {
-    let calls: [fn(&CString, ForgeCueAsyncCallback, *mut c_void); 14] = [
+    let calls: [fn(&CString, ForgeCueAsyncCallback, *mut c_void); 18] = [
         |_, cb, ud| {
             // SAFETY: NULL engine handled safely.
             unsafe { forgecue_engine_refresh(ptr::null(), 0, ptr::null(), cb, ud) };
@@ -1395,6 +1625,24 @@ fn verify_null_async_notification_guards(bad: &CString) {
         |_, cb, ud| {
             // SAFETY: NULL pointers handled safely.
             unsafe { forgecue_engine_patch_config_json_async(ptr::null(), ptr::null(), cb, ud) };
+        },
+        |_, cb, ud| {
+            // SAFETY: NULL engine handled safely.
+            unsafe { forgecue_engine_reload_config_async(ptr::null(), cb, ud) };
+        },
+        |_, cb, ud| {
+            // SAFETY: NULL pointers handled safely.
+            unsafe {
+                forgecue_engine_import_gitify_config_async(ptr::null(), ptr::null(), cb, ud);
+            }
+        },
+        |_, cb, ud| {
+            // SAFETY: NULL engine handled safely.
+            unsafe { forgecue_engine_reset_settings_async(ptr::null(), cb, ud) };
+        },
+        |_, cb, ud| {
+            // SAFETY: NULL engine handled safely.
+            unsafe { forgecue_engine_reset_config_file_async(ptr::null(), cb, ud) };
         },
         |_, cb, ud| {
             // SAFETY: NULL engine handled safely.

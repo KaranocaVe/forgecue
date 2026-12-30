@@ -37,7 +37,7 @@ private final class RecordingObserver: FfiEventObserver, @unchecked Sendable {
 struct FfiEngineTests {
     @Test("Full Engine lifecycle, config updates, queries, events, power states, errors, and ARC cleanup")
     func fullProductionFfiContract() async throws {
-        #expect(ffiContractVersion() == "0.7.0")
+        #expect(ffiContractVersion() == "0.8.0")
         let baseline = activeFfiEngineCount()
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("forgecue-swift-test-\(UUID().uuidString)")
@@ -88,11 +88,17 @@ struct FfiEngineTests {
             engine.notifySystemWake()
             #expect(!engine.snapshot().isPaused)
 
-            // Typed facets & Core-driven generalized group/container queries (with offset)
+            // Typed facets (unfiltered & filtered) & Core-driven generalized group/container queries (with offset)
             let facets = engine.facetCounts()
             #expect(facets.reasons.isEmpty)
             #expect(facets.categories.isEmpty)
             #expect(facets.accounts.isEmpty)
+            let unreadFacets = engine.facetCountsFiltered(unreadOnly: true)
+            #expect(unreadFacets.reasons.isEmpty)
+            let readFacets = engine.facetCountsFiltered(unreadOnly: false)
+            #expect(readFacets.reasons.isEmpty)
+            let allFacets = engine.facetCountsFiltered(unreadOnly: nil)
+            #expect(allFacets.reasons.isEmpty)
             #expect(engine.snapshot().badgeCount == 0)
             #expect(engine.snapshot().urgentUnreadCount == 0)
             #expect(engine.snapshot().failedAccountCount == 0)
@@ -343,7 +349,8 @@ struct FfiEngineTests {
         let burstPlan = ffiPlanNotificationDelivery(
             newItems: burst,
             activeBatchKeys: [],
-            removedKeys: []
+            removedKeys: [],
+            hasRemainingUnread: true
         )
         #expect(burstPlan.individualKeys.isEmpty)
         #expect(burstPlan.summary?.notificationId == "forgecue-batch")
@@ -353,10 +360,78 @@ struct FfiEngineTests {
         let clearedPlan = ffiPlanNotificationDelivery(
             newItems: [],
             activeBatchKeys: burstPlan.nextActiveBatchKeys,
-            removedKeys: burstPlan.nextActiveBatchKeys
+            removedKeys: [],
+            hasRemainingUnread: false
         )
         #expect(clearedPlan.withdrawIds.contains("forgecue-batch"))
         #expect(clearedPlan.nextActiveBatchKeys.isEmpty)
+
+        // Presentation primitives (0.8.0)
+        let batchSummary = ffiClassifyBatchDone(items: [
+            FfiBatchDoneItem(
+                accountId: "gh:1",
+                eligibility: FfiActionEligibility(
+                    canMarkRead: true,
+                    canMarkDone: true,
+                    isDestructiveDone: false,
+                    isSafeForAutoDone: true,
+                    doneSemantics: "archive_inbox",
+                    canResolve: false,
+                    canUnsubscribe: true
+                )
+            ),
+            FfiBatchDoneItem(
+                accountId: "gotify:1",
+                eligibility: FfiActionEligibility(
+                    canMarkRead: true,
+                    canMarkDone: true,
+                    isDestructiveDone: true,
+                    isSafeForAutoDone: false,
+                    doneSemantics: "delete_remote",
+                    canResolve: false,
+                    canUnsubscribe: false
+                )
+            ),
+        ])
+        #expect(batchSummary.eligibleCount == 2)
+        #expect(batchSummary.destructiveCount == 1)
+        #expect(batchSummary.safeCount == 1)
+        #expect(batchSummary.distinctDestructiveAccounts == 1)
+        #expect(batchSummary.isMixedDestructive)
+        #expect(batchSummary.requiresConfirmation)
+        #expect(batchSummary.dominantSemantics == "archive_inbox")
+
+        let rel = ffiClassifyRelativeTime(
+            updatedAtEpochMs: 1_000_000,
+            nowEpochMs: 1_300_000,
+            useCalendarAfterDays: nil
+        )
+        #expect(rel.bucket == "minutes")
+        #expect(rel.count == 5)
+
+        let dateGroup = ffiClassifyDateGroup(isoDate: "2026-06-19", localTodayIso: "2026-06-20")
+        #expect(dateGroup?.bucket == "yesterday")
+        #expect(ffiClassifyDateGroup(isoDate: "bad", localTodayIso: "2026-06-20") == nil)
+
+        let tokens = try ffiParseFilterTokenList(input: "ORG:Acme, repo:\"Release notes, v2\" org:acme")
+        #expect(tokens == ["org:Acme", "repo:\"Release notes, v2\""])
+
+        #expect(ffiIsNetworkHostLabel(label: "localhost"))
+        #expect(ffiIsNetworkHostLabel(label: "127.0.0.1:8080"))
+        #expect(!ffiIsNetworkHostLabel(label: "octocat"))
+
+        #expect(ffiAvatarPaletteIndex(seed: "octocat", paletteLen: 0) == 0)
+        #expect(ffiAvatarPaletteIndex(seed: "octocat", paletteLen: 12) < 12)
+
+        let rgb = ffiWcagAdjustedLabelRgb(hex: "#112233", isDark: true)
+        #expect(rgb != nil)
+        #expect(ffiWcagAdjustedLabelRgb(hex: "zzzzzz", isDark: true) == nil)
+
+        #expect(ffiSemanticToneForSubjectState(state: "open", subjectType: "Alert") == "critical")
+        #expect(ffiSemanticToneForSubjectState(state: "merged", subjectType: "PullRequest") == "merged")
+        #expect(ffiSemanticToneForUrgency(urgency: "urgent") == "critical")
+        #expect(ffiSemanticToneForCheckStatus(status: "success") == "positive")
+        #expect(ffiSemanticToneForReviewDecision(decision: "changes_requested") == "critical")
     }
 
     @Test("githubApiBaseOverride fails closed on non-loopback hosts")

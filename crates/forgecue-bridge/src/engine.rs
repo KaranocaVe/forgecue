@@ -26,8 +26,9 @@ use crate::dto::{
     BridgeDeviceFlowInfo, BridgeDeviceFlowPollResult, BridgeDiscoveredGhCliAccount,
     BridgeEngineConfig, BridgeFacetCounts, BridgeNotification, BridgeNotificationGroup,
     BridgeProviderDescriptor, BridgeQueryParams, BridgeRepositoryGroup, BridgeStateEvent,
-    BridgeStateSnapshot, BridgeSyncProgress, build_provider_map, map_account, map_notification,
-    map_notification_group, map_repository_group, map_snapshot, map_state_event,
+    BridgeStateSnapshot, BridgeSyncProgress, build_account_caps_map, build_provider_map,
+    map_account, map_notification_group_with_caps, map_notification_with_caps,
+    map_repository_group_with_caps, map_snapshot, map_state_event_with_engine,
 };
 use crate::error::{BridgeError, encode_json};
 
@@ -286,10 +287,12 @@ impl BridgeEngineInner {
         let child_cancel = sub_cancel.child_token();
         let shutdown = self.shutdown_cancel.clone();
         let providers = Arc::clone(&self.providers);
+        let engine = Arc::clone(&self.engine);
         let observer = make_observer();
 
         tasks.spawn_on(
             run_observer_loop(
+                engine,
                 sub,
                 progress_rx,
                 providers,
@@ -604,10 +607,14 @@ impl BridgeEngineInner {
         account_id: &str,
         notification_id: &str,
     ) -> Option<BridgeNotification> {
-        self.engine
-            .notifications()
-            .get(&AccountId::from_raw(account_id), notification_id)
-            .map(|n| map_notification(&n, Some(&self.providers)))
+        let aid = AccountId::from_raw(account_id);
+        let n = self.engine.notifications().get(&aid, notification_id)?;
+        let caps = self.engine.capabilities().for_account(&aid).ok();
+        Some(map_notification_with_caps(
+            &n,
+            Some(&self.providers),
+            caps.as_ref(),
+        ))
     }
 
     pub fn query_notifications(
@@ -615,12 +622,19 @@ impl BridgeEngineInner {
         params: BridgeQueryParams,
     ) -> Result<Vec<BridgeNotification>, BridgeError> {
         let query = self.build_query(params)?;
+        let account_caps = build_account_caps_map(&self.engine);
         Ok(self
             .engine
             .notifications()
             .query(&query)
             .iter()
-            .map(|n| map_notification(n, Some(&self.providers)))
+            .map(|n| {
+                map_notification_with_caps(
+                    n,
+                    Some(&self.providers),
+                    account_caps.get(&n.account_id),
+                )
+            })
             .collect())
     }
 
@@ -629,12 +643,13 @@ impl BridgeEngineInner {
         params: BridgeQueryParams,
     ) -> Result<Vec<BridgeRepositoryGroup>, BridgeError> {
         let query = self.build_query(params)?;
+        let account_caps = build_account_caps_map(&self.engine);
         Ok(self
             .engine
             .notifications()
             .query_grouped(&query)
             .iter()
-            .map(|g| map_repository_group(g, Some(&self.providers)))
+            .map(|g| map_repository_group_with_caps(g, Some(&self.providers), &account_caps))
             .collect())
     }
 
@@ -643,12 +658,13 @@ impl BridgeEngineInner {
         params: BridgeQueryParams,
     ) -> Result<Vec<BridgeNotificationGroup>, BridgeError> {
         let query = self.build_query(params)?;
+        let account_caps = build_account_caps_map(&self.engine);
         Ok(self
             .engine
             .notifications()
             .query_groups(&query)
             .iter()
-            .map(|g| map_notification_group(g, Some(&self.providers)))
+            .map(|g| map_notification_group_with_caps(g, Some(&self.providers), &account_caps))
             .collect())
     }
 
@@ -661,8 +677,17 @@ impl BridgeEngineInner {
             .collect()
     }
 
+    pub fn facet_counts_filtered(&self, unread_only: Option<bool>) -> BridgeFacetCounts {
+        BridgeFacetCounts::from(
+            &self
+                .engine
+                .notifications()
+                .facet_counts_filtered(unread_only),
+        )
+    }
+
     pub fn facet_counts(&self) -> BridgeFacetCounts {
-        BridgeFacetCounts::from(&self.engine.notifications().facet_counts())
+        self.facet_counts_filtered(None)
     }
 
     pub fn facet_counts_raw(&self) -> FilterFacetCounts {
@@ -1159,6 +1184,7 @@ fn build_sdk_engine(config: &BridgeEngineConfig) -> Result<Engine, BridgeError> 
 /// Drive one observer subscription in strict FIFO order on the blocking pool so slow foreign
 /// callbacks never starve Tokio workers or deadlock graceful shutdown.
 pub async fn run_observer_loop<S: BuildHasher>(
+    engine: Arc<Engine>,
     mut sub: EventSubscription,
     mut progress_rx: ProgressSubscription,
     providers: Arc<HashMap<ForgeKind, ProviderDescriptor, S>>,
@@ -1174,7 +1200,9 @@ pub async fn run_observer_loop<S: BuildHasher>(
             item = sub.recv() => {
                 match item {
                     Some(EventStreamItem::Event(ev)) => {
-                        if let Some(bridge_ev) = map_state_event(ev, Some(&providers)) {
+                        if let Some(bridge_ev) =
+                            map_state_event_with_engine(Some(&engine), ev, Some(&providers))
+                        {
                             let obs = Arc::clone(&observer);
                             let _ = tokio::task::spawn_blocking(move || obs.on_event(bridge_ev)).await;
                         }

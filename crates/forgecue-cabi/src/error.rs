@@ -284,3 +284,31 @@ where
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guard_out_error_ptr_populates_internal_panic_on_unwind() {
+        #[allow(clippy::panic)]
+        fn trigger_panic() -> Result<u8, CabiError> {
+            panic!("simulated internal panic");
+        }
+
+        let mut panic_err: *mut c_char = ptr::dangling_mut();
+        // SAFETY: Writable out pointer.
+        let res = unsafe { guard_out_error_ptr::<u8, _>(&raw mut panic_err, trigger_panic) };
+        assert!(res.is_null());
+        assert!(!panic_err.is_null());
+        // SAFETY: Rust-owned C string.
+        let json = unsafe { CStr::from_ptr(panic_err) }
+            .to_string_lossy()
+            .into_owned();
+        // SAFETY: Releases Rust-owned error string.
+        unsafe { crate::forgecue_string_free(panic_err) };
+        let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid error json");
+        assert_eq!(parsed["code"], "internal_panic");
+        assert_eq!(parsed["kind"], "UNKNOWN");
+    }
+}

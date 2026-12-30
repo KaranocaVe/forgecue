@@ -3,25 +3,14 @@
 use std::fmt;
 
 use forgecue::{ErrorInfo, ErrorKind, ForgeCueError};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-/// Sanitized diagnostic error info embedded inside snapshots, state events, and action reports.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BridgeErrorInfo {
-    pub kind: String,
-    pub message: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub http_status: Option<u16>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub retry_after_secs: Option<u64>,
-    pub sso_required: bool,
-}
+pub use crate::dto::BridgeErrorInfo;
 
 impl From<&ErrorInfo> for BridgeErrorInfo {
     fn from(e: &ErrorInfo) -> Self {
         Self {
-            kind: e.kind.to_string(),
+            kind: e.kind.as_str().to_string(),
             message: e.message.clone(),
             http_status: e.http_status,
             retry_after_secs: e.retry_after_secs,
@@ -33,7 +22,7 @@ impl From<&ErrorInfo> for BridgeErrorInfo {
 impl From<&ForgeCueError> for BridgeErrorInfo {
     fn from(e: &ForgeCueError) -> Self {
         Self {
-            kind: e.kind.to_string(),
+            kind: e.kind.as_str().to_string(),
             message: e.message.clone(),
             http_status: e.http_status,
             retry_after_secs: e.retry_after.map(|d| d.as_secs()),
@@ -66,7 +55,7 @@ pub enum BridgeError {
 impl BridgeError {
     pub fn core(kind: ErrorKind, message: impl Into<String>) -> Self {
         Self::Core {
-            kind: kind.to_string(),
+            kind: kind.as_str().to_string(),
             message: message.into(),
             http_status: None,
             retry_after_secs: None,
@@ -100,9 +89,9 @@ impl BridgeError {
     pub fn kind_str(&self) -> &str {
         match self {
             Self::Core { kind, .. } => kind.as_str(),
-            Self::InvalidInput { .. } => "VALIDATION",
-            Self::Cancelled { .. } => "CANCELLED",
-            Self::NotRunning { .. } => "NOT_RUNNING",
+            Self::InvalidInput { .. } => ErrorKind::Validation.as_str(),
+            Self::Cancelled { .. } => ErrorKind::Cancelled.as_str(),
+            Self::NotRunning { .. } => ErrorKind::NotRunning.as_str(),
         }
     }
 
@@ -131,21 +120,21 @@ impl BridgeError {
                 sso_required: *sso_required,
             },
             Self::InvalidInput { message } => BridgeErrorInfo {
-                kind: ErrorKind::Validation.to_string(),
+                kind: ErrorKind::Validation.as_str().to_string(),
                 message: message.clone(),
                 http_status: None,
                 retry_after_secs: None,
                 sso_required: false,
             },
             Self::Cancelled { message } => BridgeErrorInfo {
-                kind: ErrorKind::Cancelled.to_string(),
+                kind: ErrorKind::Cancelled.as_str().to_string(),
                 message: message.clone(),
                 http_status: None,
                 retry_after_secs: None,
                 sso_required: false,
             },
             Self::NotRunning { message } => BridgeErrorInfo {
-                kind: ErrorKind::NotRunning.to_string(),
+                kind: ErrorKind::NotRunning.as_str().to_string(),
                 message: message.clone(),
                 http_status: None,
                 retry_after_secs: None,
@@ -181,7 +170,7 @@ impl From<ForgeCueError> for BridgeError {
                 message: err.message,
             },
             kind => Self::Core {
-                kind: kind.to_string(),
+                kind: kind.as_str().to_string(),
                 message: err.message,
                 http_status: err.http_status,
                 retry_after_secs: err.retry_after.map(|d| d.as_secs()),

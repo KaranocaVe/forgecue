@@ -18,10 +18,10 @@ pub mod helpers;
 use std::ffi::CStr;
 
 /// Canonical wire contract version shared by both `forgecue-ffi` and `forgecue-cabi`.
-pub const BRIDGE_CONTRACT_VERSION: &str = "0.7.0";
+pub const BRIDGE_CONTRACT_VERSION: &str = "0.8.0";
 
 /// Static NUL-terminated [`CStr`] matching [`BRIDGE_CONTRACT_VERSION`] byte-for-byte.
-pub const BRIDGE_CONTRACT_VERSION_CSTR: &CStr = c"0.7.0";
+pub const BRIDGE_CONTRACT_VERSION_CSTR: &CStr = c"0.8.0";
 
 const _: () = {
     let a = BRIDGE_CONTRACT_VERSION.as_bytes();
@@ -35,16 +35,18 @@ const _: () = {
 };
 
 pub use dto::{
-    BridgeAccount, BridgeAccountNotifications, BridgeAccountWebUrls, BridgeActionFailure,
-    BridgeActionReport, BridgeCapabilities, BridgeCoalescedBatch, BridgeConfigStatus,
-    BridgeContainerSummary, BridgeDeliveryPlan, BridgeDeviceFlowInfo, BridgeDeviceFlowPollResult,
+    BridgeAccount, BridgeAccountNotifications, BridgeAccountWebUrls, BridgeActionEligibility,
+    BridgeActionFailure, BridgeActionReport, BridgeBatchDoneItem, BridgeBatchDoneSummary,
+    BridgeCapabilities, BridgeCoalescedBatch, BridgeConfigStatus, BridgeContainerSummary,
+    BridgeDateGroup, BridgeDeliveryPlan, BridgeDeviceFlowInfo, BridgeDeviceFlowPollResult,
     BridgeDiscoveredGhCliAccount, BridgeEngineConfig, BridgeFacetCounts, BridgeFacetEntry,
     BridgeIssueField, BridgeLabel, BridgeLanguageDescriptor, BridgeNotification,
     BridgeNotificationGroup, BridgeOAuthScopeStatus, BridgeProviderDescriptor, BridgeQueryParams,
-    BridgeReactionGroup, BridgeRepositoryGroup, BridgeReviewer, BridgeShortcut, BridgeStateEvent,
-    BridgeStateSnapshot, BridgeSyncProgress, NotificationKey, build_provider_map, map_account,
-    map_account_notifications, map_notification, map_notification_group, map_repository_group,
-    map_snapshot, map_state_event,
+    BridgeReactionGroup, BridgeRelativeTime, BridgeRepositoryGroup, BridgeReviewer, BridgeRgb,
+    BridgeShortcut, BridgeStateEvent, BridgeStateSnapshot, BridgeSyncProgress, NotificationKey,
+    build_provider_map, map_account, map_account_notifications, map_notification,
+    map_notification_group, map_notification_with_caps, map_repository_group, map_snapshot,
+    map_state_event,
 };
 pub use engine::{
     BridgeDeviceFlowSession, BridgeEngine, BridgeEngineInner, BridgeObserver, BridgeSubscription,
@@ -52,8 +54,11 @@ pub use engine::{
 };
 pub use error::{BridgeError, BridgeErrorInfo, encode_json};
 pub use helpers::{
-    parse_and_normalize_shortcut, plan_notification_delivery, plural_category, resolve_language,
-    supported_languages, validate_search_token,
+    avatar_palette_index, classify_batch_done, classify_date_group, classify_relative_time,
+    is_network_host_label, parse_and_normalize_shortcut, parse_filter_token_list,
+    plan_notification_delivery, plural_category, resolve_language, semantic_tone_for_check_status,
+    semantic_tone_for_review_decision, semantic_tone_for_subject_state, semantic_tone_for_urgency,
+    supported_languages, validate_search_token, wcag_adjusted_label_rgb,
 };
 
 #[cfg(test)]
@@ -62,13 +67,14 @@ mod tests {
     use std::sync::Arc;
 
     use forgecue::{
-        Account, AccountId, AccountWebUrls, AuthVerifyRequest, AuthenticatedAccountInfo,
-        BATCH_NOTIFICATION_ID, CancellationToken, ContainerKind, Engine, EngineConfig, ErrorInfo,
-        ErrorKind, ForgeAdapter, ForgeCapabilities, ForgeCueError, ForgeKind, InboxStatus,
-        ListNotificationsOptions, ListNotificationsOutcome, Notification, NotificationReason,
-        ProviderDescriptor, ReactionContent, ReactionGroup, Repository, RepositoryOwner,
-        ResolvedAuth, SourceCategory, StateEvent, Subject, SubjectType, Urgency, Url, UserType,
-        Utc, async_trait,
+        Account, AccountId, AccountWebUrls, ActionEligibility, AuthVerifyRequest,
+        AuthenticatedAccountInfo, BATCH_NOTIFICATION_ID, CancellationToken, CheckStatus,
+        CheckSummary, ContainerKind, Engine, EngineConfig, ErrorInfo, ErrorKind, ForgeAdapter,
+        ForgeCapabilities, ForgeCueError, ForgeKind, InboxStatus, ListNotificationsOptions,
+        ListNotificationsOutcome, Notification, NotificationReason, ProviderDescriptor,
+        ReactionContent, ReactionGroup, Repository, RepositoryOwner, ResolvedAuth, ReviewDecision,
+        ReviewRequestType, ReviewState, SourceCategory, StateEvent, Subject, SubjectState,
+        SubjectType, Urgency, Url, UserType, Utc, async_trait, wcag_contrast_ratio,
     };
 
     use super::*;
@@ -127,9 +133,34 @@ mod tests {
         }
     }
 
+    fn mk_notif(account: &str, id: &str, forge: ForgeKind, unread: bool) -> Notification {
+        Notification {
+            id: id.to_string(),
+            account_id: AccountId::from_raw(account),
+            forge,
+            unread,
+            updated_at: Utc::now(),
+            reason: NotificationReason::Mention,
+            subject: Subject::base(format!("Item {id}"), SubjectType::Issue, None, None),
+            repository: Repository {
+                name: "repo".to_string(),
+                full_name: "org/repo".to_string(),
+                html_url: Url::parse("https://example.com/org/repo").expect("url"),
+                owner: RepositoryOwner {
+                    login: "org".to_string(),
+                    avatar_url: None,
+                    user_type: UserType::Organization,
+                },
+                kind: ContainerKind::Repository,
+            },
+            order: 0,
+            forge_metadata: None,
+        }
+    }
+
     #[test]
     fn contract_version_matches_cstr() {
-        assert_eq!(BRIDGE_CONTRACT_VERSION, "0.7.0");
+        assert_eq!(BRIDGE_CONTRACT_VERSION, "0.8.0");
         assert_eq!(
             BRIDGE_CONTRACT_VERSION_CSTR.to_str().expect("utf8"),
             BRIDGE_CONTRACT_VERSION
@@ -137,7 +168,7 @@ mod tests {
     }
 
     #[test]
-    fn custom_provider_category_urgency_presentation_and_reaction_emoji() {
+    fn custom_provider_category_urgency_eligibility_tones_and_reaction_emoji() {
         let custom_forge = ForgeKind::custom("acme_rss").expect("valid custom");
         let desc =
             ProviderDescriptor::custom(custom_forge.clone(), "Acme RSS", SourceCategory::Feed);
@@ -190,15 +221,49 @@ mod tests {
             user_type: UserType::User,
         });
 
+        let mapped_feed = map_notification(&notif, Some(&providers));
+        assert_eq!(mapped_feed.source_category, "feed");
+        assert_eq!(mapped_feed.urgency, Urgency::Low.as_str());
+        assert_eq!(mapped_feed.urgency_tone, "neutral");
+        assert_eq!(mapped_feed.state_tone, "neutral");
+        assert!(mapped_feed.eligibility.can_mark_read);
+        assert_eq!(mapped_feed.display_container_name, "Prod Cluster");
+        assert_eq!(mapped_feed.display_actor_label.as_deref(), Some("@octocat"));
+        assert_eq!(mapped_feed.reactions.len(), 1);
+        assert_eq!(mapped_feed.reactions[0].content, "rocket");
+        assert_eq!(
+            mapped_feed.reactions[0].emoji,
+            ReactionContent::Rocket.emoji()
+        );
+        assert_eq!(mapped_feed.reactions[0].count, 3);
+
+        // Verify enriched state/checks/review fields use canonical as_slug()/as_str() & semantic tones
+        notif.subject.state = Some(SubjectState::Open);
+        notif.subject.checks = Some(CheckSummary {
+            status: CheckStatus::Failure,
+            passed: 1,
+            failed: 2,
+            pending: 0,
+            total: 3,
+        });
+        notif.subject.review_decision = Some(ReviewDecision::ChangesRequested);
+        notif.subject.review_requested.push(ReviewRequestType::Team);
+        notif.subject.reviewers.push(forgecue::PullRequestReviewer {
+            user: "reviewer".to_string(),
+            state: Some(ReviewState::Approved),
+            resolved_threads: 1,
+            total_threads: 2,
+        });
+
         let mapped = map_notification(&notif, Some(&providers));
-        assert_eq!(mapped.source_category, "feed");
-        assert_eq!(mapped.urgency, Urgency::Low.as_str());
-        assert_eq!(mapped.display_container_name, "Prod Cluster");
-        assert_eq!(mapped.display_actor_label.as_deref(), Some("@octocat"));
-        assert_eq!(mapped.reactions.len(), 1);
-        assert_eq!(mapped.reactions[0].content, "rocket");
-        assert_eq!(mapped.reactions[0].emoji, ReactionContent::Rocket.emoji());
-        assert_eq!(mapped.reactions[0].count, 3);
+        assert_eq!(mapped.urgency, Urgency::High.as_str());
+        assert_eq!(mapped.urgency_tone, "warning");
+        assert_eq!(mapped.state.as_deref(), Some("open"));
+        assert_eq!(mapped.state_tone, "accent");
+        assert_eq!(mapped.checks_status.as_deref(), Some("failure"));
+        assert_eq!(mapped.review_decision.as_deref(), Some("changes_requested"));
+        assert_eq!(mapped.review_requested, vec!["team"]);
+        assert_eq!(mapped.reviewers[0].state.as_deref(), Some("approved"));
     }
 
     #[test]
@@ -232,7 +297,7 @@ mod tests {
     }
 
     #[test]
-    fn pure_helpers_plural_and_shortcut_validation() {
+    fn pure_helpers_plural_shortcut_and_presentation_primitives() {
         assert_eq!(plural_category("en", 1), "one");
         assert_eq!(plural_category("en", 2), "other");
         assert_eq!(plural_category("fr", 0), "one");
@@ -252,15 +317,150 @@ mod tests {
 
         let err = parse_and_normalize_shortcut("Shift+G").expect_err("missing primary");
         assert_eq!(err.kind, "VALIDATION");
+
+        // Filter token list parsing (quote-aware + dedup)
+        let tokens = parse_filter_token_list(r#"ORG:Acme, repo:"Release notes, v2" org:acme"#)
+            .expect("valid tokens");
+        assert_eq!(tokens, vec!["org:Acme", r#"repo:"Release notes, v2""#]);
+        let bad_tokens = parse_filter_token_list(r#"org:"unterminated"#).expect_err("bad quote");
+        assert_eq!(bad_tokens.kind, "VALIDATION");
+
+        // Relative time & calendar cutoff
+        let now = 1_781_956_800_000_i64;
+        let just_now = classify_relative_time(now - 20_000, now, None);
+        assert_eq!(just_now.bucket, "just_now");
+        let mins = classify_relative_time(now - 5 * 60_000, now, None);
+        assert_eq!(mins.bucket, "minutes");
+        assert_eq!(mins.count, 5);
+        let cal = classify_relative_time(now - 10 * 86_400_000, now, Some(7));
+        assert_eq!(cal.bucket, "calendar_date");
+        assert!(cal.year >= 2026);
+
+        // Date group bucketing
+        assert_eq!(
+            classify_date_group("2026-06-20", "2026-06-20")
+                .expect("today")
+                .bucket,
+            "today"
+        );
+        assert_eq!(
+            classify_date_group("2026-06-19", "2026-06-20")
+                .expect("yesterday")
+                .bucket,
+            "yesterday"
+        );
+        let same_yr = classify_date_group("2026-03-14", "2026-06-20").expect("same year");
+        assert_eq!(same_yr.bucket, "same_year");
+        assert_eq!((same_yr.month, same_yr.day), (3, 14));
+        let other_yr = classify_date_group("2025-12-31", "2026-06-20").expect("other year");
+        assert_eq!(other_yr.bucket, "other_year");
+        assert_eq!(
+            (other_yr.year, other_yr.month, other_yr.day),
+            (2025, 12, 31)
+        );
+        assert!(classify_date_group("not-a-date", "2026-06-20").is_none());
+
+        // Network host label detection
+        assert!(is_network_host_label("localhost"));
+        assert!(is_network_host_label("127.0.0.1:8080"));
+        assert!(is_network_host_label("[::1]:8443"));
+        assert!(!is_network_host_label("octocat"));
+
+        // Deterministic avatar palette index
+        assert_eq!(avatar_palette_index("octocat", 0), 0);
+        let idx = avatar_palette_index("octocat", 12);
+        assert!(idx < 12);
+        assert_eq!(idx, avatar_palette_index("octocat", 12));
+
+        // WCAG contrast adjustment
+        let dark_rgb = wcag_adjusted_label_rgb("#112233", true).expect("valid hex");
+        assert!(
+            wcag_contrast_ratio((dark_rgb.r, dark_rgb.g, dark_rgb.b), (0x1e, 0x1e, 0x1e)) >= 4.5
+        );
+        let light_rgb = wcag_adjusted_label_rgb("ffffaa", false).expect("valid hex");
+        assert!(
+            wcag_contrast_ratio((light_rgb.r, light_rgb.g, light_rgb.b), (0xff, 0xff, 0xff)) >= 4.5
+        );
+        assert!(wcag_adjusted_label_rgb("zzzzzz", true).is_none());
+
+        // Semantic tones
+        assert_eq!(semantic_tone_for_subject_state("open", "Alert"), "critical");
+        assert_eq!(
+            semantic_tone_for_subject_state("merged", "PullRequest"),
+            "merged"
+        );
+        assert_eq!(semantic_tone_for_urgency("urgent"), "critical");
+        assert_eq!(semantic_tone_for_urgency("high"), "warning");
+        assert_eq!(semantic_tone_for_check_status("success"), "positive");
+        assert_eq!(
+            semantic_tone_for_review_decision("changes_requested"),
+            "critical"
+        );
     }
 
     #[test]
-    fn pure_helper_delivery_plan_coalesces_and_withdraws_batch() {
+    fn classify_batch_done_matches_domain_primitive_exactly() {
+        let github_caps = ForgeKind::GitHub.descriptor().default_capabilities();
+        let gitlab_caps = ForgeKind::GitLab.descriptor().default_capabilities();
+        let sentry_caps = ForgeKind::Sentry.descriptor().default_capabilities();
+        let gotify_caps = ForgeKind::Gotify.descriptor().default_capabilities();
+
+        let github_item = mk_notif("gh:1", "1", ForgeKind::GitHub, true);
+        let gitlab_item = mk_notif("gl:1", "2", ForgeKind::GitLab, true);
+        let sentry_item = mk_notif("sentry:1", "3", ForgeKind::Sentry, true);
+        let gotify_first = mk_notif("gotify:1", "4", ForgeKind::Gotify, true);
+        let gotify_second = mk_notif("gotify:2", "5", ForgeKind::Gotify, false);
+
+        let pairs = [
+            (&github_item, &github_caps),
+            (&gitlab_item, &gitlab_caps),
+            (&sentry_item, &sentry_caps),
+            (&gotify_first, &gotify_caps),
+            (&gotify_second, &gotify_caps),
+        ];
+        let core_sum = forgecue::classify_batch_done(pairs);
+        let bridge_items: Vec<BridgeBatchDoneItem> = pairs
+            .iter()
+            .map(|(n, c)| BridgeBatchDoneItem {
+                account_id: n.account_id.as_str().to_string(),
+                eligibility: BridgeActionEligibility::from(ActionEligibility::for_notification(
+                    n, c,
+                )),
+            })
+            .collect();
+        let bridge_sum = classify_batch_done(&bridge_items);
+
+        assert_eq!(bridge_sum.eligible_count, core_sum.eligible_count as u64);
+        assert_eq!(
+            bridge_sum.destructive_count,
+            core_sum.destructive_count as u64
+        );
+        assert_eq!(bridge_sum.safe_count, core_sum.safe_count as u64);
+        assert_eq!(
+            bridge_sum.distinct_destructive_accounts,
+            core_sum.distinct_destructive_accounts as u64
+        );
+        assert_eq!(
+            bridge_sum.dominant_semantics,
+            core_sum.dominant_semantics.as_str()
+        );
+        assert_eq!(
+            bridge_sum.is_mixed_destructive,
+            core_sum.is_mixed_destructive
+        );
+        assert_eq!(
+            bridge_sum.requires_confirmation,
+            core_sum.requires_confirmation
+        );
+    }
+
+    #[test]
+    fn pure_helper_delivery_plan_coalesces_and_honors_has_remaining_unread() {
         let small = vec![
             NotificationKey::new("a", "1"),
             NotificationKey::new("a", "2"),
         ];
-        let plan_small = plan_notification_delivery(&small, &[], &[]);
+        let plan_small = plan_notification_delivery(&small, &[], &[], true);
         assert_eq!(plan_small.individual_keys, vec!["a:1", "a:2"]);
         assert!(plan_small.summary.is_none());
         assert_eq!(plan_small.withdraw_ids, Vec::<String>::new());
@@ -272,7 +472,7 @@ mod tests {
             NotificationKey::new("a", "3"),
             NotificationKey::new("a", "4"),
         ];
-        let plan_burst = plan_notification_delivery(&burst, &[], &[]);
+        let plan_burst = plan_notification_delivery(&burst, &[], &[], true);
         assert_eq!(plan_burst.individual_keys, Vec::<String>::new());
         let summary = plan_burst.summary.expect("summary batch");
         assert_eq!(summary.notification_id, BATCH_NOTIFICATION_ID);
@@ -283,20 +483,20 @@ mod tests {
             &[],
             &plan_burst.next_active_batch_keys,
             &["a:1".to_string(), "a:2".to_string()],
+            true,
         );
         assert_eq!(partial.withdraw_ids, vec!["a:1", "a:2"]);
         assert_eq!(partial.next_active_batch_keys, vec!["a:3", "a:4"]);
 
-        let final_clear = plan_notification_delivery(
-            &[],
-            &partial.next_active_batch_keys,
-            &["a:3".to_string(), "a:4".to_string()],
-        );
+        // P0-6 fix: when `has_remaining_unread` is false, the active summary batch is withdrawn
+        // even if `removed_keys` does not enumerate every remaining batch key.
+        let cleared_all_unread =
+            plan_notification_delivery(&[], &partial.next_active_batch_keys, &[], false);
+        assert_eq!(cleared_all_unread.withdraw_ids, vec![BATCH_NOTIFICATION_ID]);
         assert_eq!(
-            final_clear.withdraw_ids,
-            vec!["a:3", "a:4", BATCH_NOTIFICATION_ID]
+            cleared_all_unread.next_active_batch_keys,
+            Vec::<String>::new()
         );
-        assert_eq!(final_clear.next_active_batch_keys, Vec::<String>::new());
     }
 
     #[tokio::test]
@@ -322,6 +522,9 @@ mod tests {
             .expect("query");
         assert_eq!(q.offset, 15);
         assert_eq!(q.limit, Some(25));
+
+        let facets_unread = bridge.inner().facet_counts_filtered(Some(true));
+        assert_eq!(facets_unread.reasons, Vec::new());
 
         let providers = bridge.inner().list_providers();
         let gotify = providers.iter().find(|p| p.id == "gotify").expect("gotify");

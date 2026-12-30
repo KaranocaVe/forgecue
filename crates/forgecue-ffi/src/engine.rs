@@ -1,4 +1,4 @@
-//! Primary UniFFI object delegating all operations to [`forgecue_bridge::BridgeEngine`].
+//! Primary UniFFI object delegating all operations directly to [`forgecue_bridge::BridgeEngine`].
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -31,9 +31,9 @@ pub struct FfiEngine {
 #[uniffi::export(async_runtime = "tokio")]
 impl FfiEngine {
     #[uniffi::constructor]
+    #[allow(clippy::needless_pass_by_value)]
     pub fn new(config: FfiEngineConfig) -> Result<Arc<Self>, FfiError> {
-        let bridge_cfg: forgecue_bridge::BridgeEngineConfig = config.into();
-        let bridge = BridgeEngine::new_with_external_runtime(&bridge_cfg)?;
+        let bridge = BridgeEngine::new_with_external_runtime(&config)?;
         ACTIVE_ENGINE_INSTANCES.fetch_add(1, Ordering::SeqCst);
         Ok(Arc::new(Self { bridge }))
     }
@@ -51,7 +51,7 @@ impl FfiEngine {
     }
 
     pub fn snapshot(&self) -> FfiStateSnapshot {
-        self.bridge.inner().snapshot().into()
+        self.bridge.inner().snapshot()
     }
 
     // Kept `async` so UniFFI executes inside its Tokio runtime (providing `Handle::try_current()`)
@@ -93,21 +93,11 @@ impl FfiEngine {
     // ---- Accounts & Providers ----
 
     pub fn list_providers(&self) -> Vec<FfiProviderDescriptor> {
-        self.bridge
-            .inner()
-            .list_providers()
-            .into_iter()
-            .map(FfiProviderDescriptor::from)
-            .collect()
+        self.bridge.inner().list_providers()
     }
 
     pub fn list_accounts(&self) -> Vec<FfiAccount> {
-        self.bridge
-            .inner()
-            .list_accounts()
-            .into_iter()
-            .map(FfiAccount::from)
-            .collect()
+        self.bridge.inner().list_accounts()
     }
 
     pub async fn add_account_pat(
@@ -119,12 +109,11 @@ impl FfiEngine {
         cancel: Option<Arc<FfiCancelToken>>,
     ) -> Result<FfiAccount, FfiError> {
         let tok = cancel.as_ref().map(|c| &c.token);
-        let acct = self
-            .bridge
+        self.bridge
             .inner()
             .add_account_pat(&forge, &hostname, token, username, tok)
-            .await?;
-        Ok(acct.into())
+            .await
+            .map_err(FfiError::from)
     }
 
     pub async fn add_account_public(
@@ -134,12 +123,11 @@ impl FfiEngine {
         cancel: Option<Arc<FfiCancelToken>>,
     ) -> Result<FfiAccount, FfiError> {
         let tok = cancel.as_ref().map(|c| &c.token);
-        let acct = self
-            .bridge
+        self.bridge
             .inner()
             .add_account_public(&forge, &hostname, tok)
-            .await?;
-        Ok(acct.into())
+            .await
+            .map_err(FfiError::from)
     }
 
     pub async fn start_github_device_flow(
@@ -165,12 +153,11 @@ impl FfiEngine {
         cancel: Option<Arc<FfiCancelToken>>,
     ) -> Result<FfiDeviceFlowPollResult, FfiError> {
         let tok = cancel.as_ref().map(|c| &c.token);
-        let res = self
-            .bridge
+        self.bridge
             .inner()
             .poll_github_device_flow(&session.inner, is_custom_app, tok)
-            .await?;
-        Ok(res.into())
+            .await
+            .map_err(FfiError::from)
     }
 
     pub async fn discover_github_cli_accounts(
@@ -179,12 +166,11 @@ impl FfiEngine {
         cancel: Option<Arc<FfiCancelToken>>,
     ) -> Result<Vec<FfiGhCliAccount>, FfiError> {
         let tok = cancel.as_ref().map(|c| &c.token);
-        let found = self
-            .bridge
+        self.bridge
             .inner()
             .discover_github_cli_accounts(&hostname, tok)
-            .await?;
-        Ok(found.into_iter().map(FfiGhCliAccount::from).collect())
+            .await
+            .map_err(FfiError::from)
     }
 
     pub async fn add_account_github_cli(
@@ -195,12 +181,11 @@ impl FfiEngine {
         cancel: Option<Arc<FfiCancelToken>>,
     ) -> Result<FfiAccount, FfiError> {
         let tok = cancel.as_ref().map(|c| &c.token);
-        let acct = self
-            .bridge
+        self.bridge
             .inner()
             .add_account_github_cli(&hostname, identity_kind.as_deref(), cli_login, tok)
-            .await?;
-        Ok(acct.into())
+            .await
+            .map_err(FfiError::from)
     }
 
     pub async fn remove_account(&self, account_id: String) -> Result<bool, FfiError> {
@@ -226,8 +211,7 @@ impl FfiEngine {
         notify_os: bool,
         min_notify_urgency: Option<String>,
     ) -> Result<FfiAccount, FfiError> {
-        let acct = self
-            .bridge
+        self.bridge
             .inner()
             .set_account_delivery_policy(
                 &account_id,
@@ -235,20 +219,19 @@ impl FfiEngine {
                 notify_os,
                 min_notify_urgency.as_deref(),
             )
-            .await?;
-        Ok(acct.into())
+            .await
+            .map_err(FfiError::from)
     }
 
     pub async fn reset_account_delivery_policy(
         &self,
         account_id: String,
     ) -> Result<FfiAccount, FfiError> {
-        let acct = self
-            .bridge
+        self.bridge
             .inner()
             .reset_account_delivery_policy(&account_id)
-            .await?;
-        Ok(acct.into())
+            .await
+            .map_err(FfiError::from)
     }
 
     pub async fn refresh_account_metadata(
@@ -257,16 +240,18 @@ impl FfiEngine {
         cancel: Option<Arc<FfiCancelToken>>,
     ) -> Result<FfiAccount, FfiError> {
         let tok = cancel.as_ref().map(|c| &c.token);
-        let acct = self
-            .bridge
+        self.bridge
             .inner()
             .refresh_account_metadata(&account_id, tok)
-            .await?;
-        Ok(acct.into())
+            .await
+            .map_err(FfiError::from)
     }
 
     pub fn account_web_urls(&self, account_id: &str) -> Result<FfiAccountWebUrls, FfiError> {
-        Ok(self.bridge.inner().account_web_urls(account_id)?.into())
+        self.bridge
+            .inner()
+            .account_web_urls(account_id)
+            .map_err(FfiError::from)
     }
 
     // ---- Notifications ----
@@ -279,59 +264,48 @@ impl FfiEngine {
         self.bridge
             .inner()
             .get_notification(account_id, notification_id)
-            .map(FfiNotification::from)
     }
 
     pub fn query_notifications(
         &self,
         params: FfiQueryParams,
     ) -> Result<Vec<FfiNotification>, FfiError> {
-        Ok(self
-            .bridge
+        self.bridge
             .inner()
-            .query_notifications(params.into())?
-            .into_iter()
-            .map(FfiNotification::from)
-            .collect())
+            .query_notifications(params)
+            .map_err(FfiError::from)
     }
 
     pub fn query_grouped_notifications(
         &self,
         params: FfiQueryParams,
     ) -> Result<Vec<FfiRepositoryGroup>, FfiError> {
-        Ok(self
-            .bridge
+        self.bridge
             .inner()
-            .query_grouped_notifications(params.into())?
-            .into_iter()
-            .map(FfiRepositoryGroup::from)
-            .collect())
+            .query_grouped_notifications(params)
+            .map_err(FfiError::from)
     }
 
     pub fn query_groups(
         &self,
         params: FfiQueryParams,
     ) -> Result<Vec<FfiNotificationGroup>, FfiError> {
-        Ok(self
-            .bridge
+        self.bridge
             .inner()
-            .query_groups(params.into())?
-            .into_iter()
-            .map(FfiNotificationGroup::from)
-            .collect())
+            .query_groups(params)
+            .map_err(FfiError::from)
     }
 
     pub fn container_summaries(&self) -> Vec<FfiContainerSummary> {
-        self.bridge
-            .inner()
-            .container_summaries()
-            .into_iter()
-            .map(FfiContainerSummary::from)
-            .collect()
+        self.bridge.inner().container_summaries()
     }
 
     pub fn facet_counts(&self) -> FfiFacetCounts {
-        self.bridge.inner().facet_counts().into()
+        self.bridge.inner().facet_counts()
+    }
+
+    pub fn facet_counts_filtered(&self, unread_only: Option<bool>) -> FfiFacetCounts {
+        self.bridge.inner().facet_counts_filtered(unread_only)
     }
 
     pub fn facet_counts_json(&self) -> Result<String, FfiError> {
@@ -345,8 +319,11 @@ impl FfiEngine {
         cancel: Option<Arc<FfiCancelToken>>,
     ) -> Result<FfiStateSnapshot, FfiError> {
         let tok = cancel.as_ref().map(|c| &c.token);
-        let snap = self.bridge.inner().refresh(force, tok).await?;
-        Ok(snap.into())
+        self.bridge
+            .inner()
+            .refresh(force, tok)
+            .await
+            .map_err(FfiError::from)
     }
 
     pub async fn refresh_account(
@@ -370,12 +347,11 @@ impl FfiEngine {
         cancel: Option<Arc<FfiCancelToken>>,
     ) -> Result<FfiBulkActionReport, FfiError> {
         let tok = cancel.as_ref().map(|c| &c.token);
-        let report = self
-            .bridge
+        self.bridge
             .inner()
             .mark_as_read(&account_id, &notification_ids, tok)
-            .await?;
-        Ok(report.into())
+            .await
+            .map_err(FfiError::from)
     }
 
     pub async fn mark_as_done(
@@ -385,12 +361,11 @@ impl FfiEngine {
         cancel: Option<Arc<FfiCancelToken>>,
     ) -> Result<FfiBulkActionReport, FfiError> {
         let tok = cancel.as_ref().map(|c| &c.token);
-        let report = self
-            .bridge
+        self.bridge
             .inner()
             .mark_as_done(&account_id, &notification_ids, tok)
-            .await?;
-        Ok(report.into())
+            .await
+            .map_err(FfiError::from)
     }
 
     pub async fn resolve_notifications(
@@ -400,12 +375,11 @@ impl FfiEngine {
         cancel: Option<Arc<FfiCancelToken>>,
     ) -> Result<FfiBulkActionReport, FfiError> {
         let tok = cancel.as_ref().map(|c| &c.token);
-        let report = self
-            .bridge
+        self.bridge
             .inner()
             .resolve_notifications(&account_id, &notification_ids, tok)
-            .await?;
-        Ok(report.into())
+            .await
+            .map_err(FfiError::from)
     }
 
     pub async fn mark_repository(
@@ -416,12 +390,11 @@ impl FfiEngine {
         cancel: Option<Arc<FfiCancelToken>>,
     ) -> Result<FfiBulkActionReport, FfiError> {
         let tok = cancel.as_ref().map(|c| &c.token);
-        let report = self
-            .bridge
+        self.bridge
             .inner()
             .mark_repository(&account_id, &repository_full_name, as_done, tok)
-            .await?;
-        Ok(report.into())
+            .await
+            .map_err(FfiError::from)
     }
 
     pub async fn mark_all(
@@ -430,8 +403,11 @@ impl FfiEngine {
         cancel: Option<Arc<FfiCancelToken>>,
     ) -> Result<FfiBulkActionReport, FfiError> {
         let tok = cancel.as_ref().map(|c| &c.token);
-        let report = self.bridge.inner().mark_all(as_done, tok).await?;
-        Ok(report.into())
+        self.bridge
+            .inner()
+            .mark_all(as_done, tok)
+            .await
+            .map_err(FfiError::from)
     }
 
     pub async fn unsubscribe(

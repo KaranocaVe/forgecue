@@ -1,7 +1,9 @@
-//! Thin opaque C handles, callback guards, and request DTOs delegating to `forgecue-bridge`.
+//! Thin opaque C handles, unified callback guards, and request DTOs delegating to `forgecue-bridge`.
 
 use std::ffi::{c_char, c_void};
 use std::future::Future;
+use std::marker::PhantomData;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -13,7 +15,6 @@ use forgecue_bridge::{
     NotificationKey,
 };
 use serde::{Deserialize, Serialize};
-use tokio::runtime::Handle;
 
 use crate::error::{CabiError, to_c_string};
 
@@ -119,12 +120,29 @@ pub(crate) struct MarkRepositoryRequest {
     pub as_done: bool,
 }
 
-#[derive(Debug, Default, Deserialize)]
+const fn default_has_remaining_unread() -> bool {
+    true
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct PlanDeliveryRequest {
     pub new_items: Vec<NotificationKey>,
     pub active_batch_keys: Vec<String>,
     pub removed_keys: Vec<String>,
+    #[serde(default = "default_has_remaining_unread")]
+    pub has_remaining_unread: bool,
+}
+
+impl Default for PlanDeliveryRequest {
+    fn default() -> Self {
+        Self {
+            new_items: Vec::new(),
+            active_batch_keys: Vec::new(),
+            removed_keys: Vec::new(),
+            has_remaining_unread: true,
+        }
+    }
 }
 
 /* ---- Opaque Handles ---- */
@@ -182,6 +200,27 @@ impl ForgeCueEngine {
         self.bridge.block_on(fut).map_err(CabiError::from)
     }
 
+    /// Spawn an async operation and deliver its outcome strictly once via `deliver_fn` on
+    /// Tokio's blocking pool (falling back cleanly if the runtime tears down mid-flight).
+    pub(crate) fn spawn_callback<T, Op, Fut, Deliver>(&self, deliver_fn: Deliver, op: Op)
+    where
+        T: Send + 'static,
+        Op: FnOnce(Arc<BridgeEngineInner>) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<T, CabiError>> + Send + 'static,
+        Deliver: FnOnce(Result<T, CabiError>) + Send + 'static,
+    {
+        let guard = CallbackGuard::new(deliver_fn);
+        let Some(handle) = self.bridge.runtime_handle() else {
+            guard.deliver(Err(CabiError::not_running()));
+            return;
+        };
+        let inner = Arc::clone(self.bridge.inner());
+        handle.spawn(async move {
+            let res = op(inner).await;
+            deliver_on_blocking_pool(guard, res).await;
+        });
+    }
+
     pub(crate) fn spawn_json<F, Fut, T>(
         &self,
         cb: ForgeCueAsyncCallback,
@@ -192,35 +231,8 @@ impl ForgeCueEngine {
         Fut: Future<Output = Result<T, CabiError>> + Send + 'static,
         T: Serialize + Send + 'static,
     {
-        let mut guard = AsyncCallbackGuard::new(cb, user_data as usize);
-        let Some(handle) = self.bridge.runtime_handle() else {
-            guard.deliver::<T>(Err(CabiError::not_running()));
-            return;
-        };
-        let inner = Arc::clone(self.bridge.inner());
-        handle.spawn(async move {
-            let res = op(inner).await;
-            let slot = Arc::new(Mutex::new(Some((guard, res))));
-            let slot_bg = Arc::clone(&slot);
-            if tokio::task::spawn_blocking(move || {
-                if let Some((mut guard, res)) = slot_bg
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .take()
-                {
-                    guard.deliver(res);
-                }
-            })
-            .await
-            .is_err()
-                && let Some((mut guard, res)) = slot
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .take()
-            {
-                guard.deliver(res);
-            }
-        });
+        let ud_bits = user_data as usize;
+        self.spawn_callback(move |res| deliver_async_result(cb, ud_bits, res), op);
     }
 
     pub(crate) fn spawn_device_flow_start(
@@ -230,44 +242,22 @@ impl ForgeCueEngine {
         cb: ForgeCueDeviceFlowStartCallback,
         user_data: *mut c_void,
     ) {
-        let mut guard = DeviceFlowStartCallbackGuard::new(cb, user_data as usize);
-        let Some(handle) = self.bridge.runtime_handle() else {
-            guard.deliver(Err(CabiError::not_running()));
-            return;
-        };
-        let inner = Arc::clone(self.bridge.inner());
-        handle.spawn(async move {
-            let res = inner
-                .start_github_device_flow(
-                    &req.hostname,
-                    &req.client_id,
-                    req.full_scopes,
-                    cancel.as_ref(),
-                )
-                .await
-                .map(ForgeCueDeviceFlowSession::from_bridge)
-                .map_err(CabiError::from);
-            let slot = Arc::new(Mutex::new(Some((guard, res))));
-            let slot_bg = Arc::clone(&slot);
-            if tokio::task::spawn_blocking(move || {
-                if let Some((mut guard, res)) = slot_bg
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .take()
-                {
-                    guard.deliver(res);
-                }
-            })
-            .await
-            .is_err()
-                && let Some((mut guard, res)) = slot
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .take()
-            {
-                guard.deliver(res);
-            }
-        });
+        let ud_bits = user_data as usize;
+        self.spawn_callback(
+            move |res| deliver_device_flow_start(cb, ud_bits, res),
+            move |inner| async move {
+                inner
+                    .start_github_device_flow(
+                        &req.hostname,
+                        &req.client_id,
+                        req.full_scopes,
+                        cancel.as_ref(),
+                    )
+                    .await
+                    .map(ForgeCueDeviceFlowSession::from_bridge)
+                    .map_err(CabiError::from)
+            },
+        );
     }
 
     pub(crate) fn subscribe(
@@ -279,14 +269,13 @@ impl ForgeCueEngine {
         user_data: *mut c_void,
     ) -> Result<ForgeCueSubscription, CabiError> {
         let ud_bits = user_data as usize;
-        let sub = self.bridge.subscribe(|handle| {
+        let sub = self.bridge.subscribe(|_handle| {
             Arc::new(CabiObserver {
                 on_event,
                 on_progress,
                 on_resync,
                 on_drop: Mutex::new(on_drop),
                 user_data: ud_bits,
-                runtime_handle: handle.clone(),
             })
         })?;
         Ok(ForgeCueSubscription { inner: sub })
@@ -299,110 +288,76 @@ impl Drop for ForgeCueEngine {
     }
 }
 
-/* ---- Callback Delivery & Finalizer Guards ---- */
+/* ---- Unified Callback Delivery & Finalizer Guards ---- */
 
-struct AsyncCallbackGuard {
-    cb: ForgeCueAsyncCallback,
-    user_data_bits: usize,
-    delivered: bool,
+/// Generic one-shot callback guard guaranteeing every async C-ABI callback fires strictly once —
+/// even if the spawned future is aborted on runtime teardown or panics.
+struct CallbackGuard<T, F>
+where
+    F: FnOnce(Result<T, CabiError>) + Send + 'static,
+{
+    deliver_fn: Option<F>,
+    _marker: PhantomData<fn() -> T>,
 }
 
-impl AsyncCallbackGuard {
-    const fn new(cb: ForgeCueAsyncCallback, user_data_bits: usize) -> Self {
+impl<T, F> CallbackGuard<T, F>
+where
+    F: FnOnce(Result<T, CabiError>) + Send + 'static,
+{
+    const fn new(deliver_fn: F) -> Self {
         Self {
-            cb,
-            user_data_bits,
-            delivered: false,
+            deliver_fn: Some(deliver_fn),
+            _marker: PhantomData,
         }
     }
 
-    fn deliver<T: Serialize>(&mut self, res: Result<T, CabiError>) {
-        if !self.delivered {
-            self.delivered = true;
-            deliver_async_result(self.cb, self.user_data_bits, res);
+    fn deliver(mut self, res: Result<T, CabiError>) {
+        if let Some(f) = self.deliver_fn.take() {
+            let _ = catch_unwind(AssertUnwindSafe(move || f(res)));
         }
     }
 }
 
-impl Drop for AsyncCallbackGuard {
+impl<T, F> Drop for CallbackGuard<T, F>
+where
+    F: FnOnce(Result<T, CabiError>) + Send + 'static,
+{
     fn drop(&mut self) {
-        if !self.delivered {
-            self.delivered = true;
+        if let Some(f) = self.deliver_fn.take() {
             let err = if std::thread::panicking() {
                 CabiError::internal_panic()
             } else {
                 CabiError::not_running()
             };
-            deliver_async_result::<()>(self.cb, self.user_data_bits, Err(err));
+            let _ = catch_unwind(AssertUnwindSafe(move || f(Err(err))));
         }
     }
 }
 
-struct DeviceFlowStartCallbackGuard {
-    cb: ForgeCueDeviceFlowStartCallback,
-    user_data_bits: usize,
-    delivered: bool,
-}
-
-impl DeviceFlowStartCallbackGuard {
-    const fn new(cb: ForgeCueDeviceFlowStartCallback, user_data_bits: usize) -> Self {
-        Self {
-            cb,
-            user_data_bits,
-            delivered: false,
+async fn deliver_on_blocking_pool<T, F>(guard: CallbackGuard<T, F>, res: Result<T, CabiError>)
+where
+    T: Send + 'static,
+    F: FnOnce(Result<T, CabiError>) + Send + 'static,
+{
+    let slot = Arc::new(Mutex::new(Some((guard, res))));
+    let slot_bg = Arc::clone(&slot);
+    if tokio::task::spawn_blocking(move || {
+        if let Some((guard, res)) = slot_bg
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        {
+            guard.deliver(res);
         }
-    }
-
-    fn deliver(&mut self, res: Result<ForgeCueDeviceFlowSession, CabiError>) {
-        if !self.delivered {
-            self.delivered = true;
-            deliver_device_flow_start(self.cb, self.user_data_bits, res);
-        }
-    }
-}
-
-impl Drop for DeviceFlowStartCallbackGuard {
-    fn drop(&mut self) {
-        if !self.delivered {
-            self.delivered = true;
-            let err = if std::thread::panicking() {
-                CabiError::internal_panic()
-            } else {
-                CabiError::not_running()
-            };
-            deliver_device_flow_start(self.cb, self.user_data_bits, Err(err));
-        }
-    }
-}
-
-struct DropFinalizerGuard {
-    on_drop: unsafe extern "C" fn(*mut c_void),
-    user_data: usize,
-    called: bool,
-}
-
-impl DropFinalizerGuard {
-    const fn new(on_drop: unsafe extern "C" fn(*mut c_void), user_data: usize) -> Self {
-        Self {
-            on_drop,
-            user_data,
-            called: false,
-        }
-    }
-
-    fn run(&mut self) {
-        if !self.called {
-            self.called = true;
-            // SAFETY: Caller contract guarantees `on_drop` safely releases `user_data` once.
-            unsafe { (self.on_drop)(self.user_data as *mut c_void) };
-        }
-    }
-}
-
-impl Drop for DropFinalizerGuard {
-    fn drop(&mut self) {
-        // Fallback when `spawn_blocking` drops the closure without running it (e.g. runtime shut down).
-        self.run();
+    })
+    .await
+    .is_err()
+        && let Some((guard, res)) = slot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+    {
+        guard.deliver(res);
     }
 }
 
@@ -412,7 +367,6 @@ struct CabiObserver {
     on_resync: ForgeCueResyncCallback,
     on_drop: Mutex<ForgeCueUserDataDrop>,
     user_data: usize,
-    runtime_handle: Handle,
 }
 
 impl BridgeObserver for CabiObserver {
@@ -421,8 +375,10 @@ impl BridgeObserver for CabiObserver {
             && let Ok(json) = serde_json::to_string(&event)
         {
             let cstr = to_c_string(json);
-            // SAFETY: Borrowed CString pointer stays valid for callback duration.
-            unsafe { on_event(self.user_data as *mut c_void, cstr.as_ptr()) };
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                // SAFETY: Borrowed CString pointer stays valid for callback duration.
+                unsafe { on_event(self.user_data as *mut c_void, cstr.as_ptr()) };
+            }));
         }
     }
 
@@ -431,15 +387,19 @@ impl BridgeObserver for CabiObserver {
             && let Ok(json) = serde_json::to_string(&progress)
         {
             let cstr = to_c_string(json);
-            // SAFETY: Borrowed CString pointer stays valid for callback duration.
-            unsafe { on_progress(self.user_data as *mut c_void, cstr.as_ptr()) };
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                // SAFETY: Borrowed CString pointer stays valid for callback duration.
+                unsafe { on_progress(self.user_data as *mut c_void, cstr.as_ptr()) };
+            }));
         }
     }
 
     fn on_resync_required(&self, latest_revision: u64) {
         if let Some(on_resync) = self.on_resync {
-            // SAFETY: Caller guarantees `on_resync` accepts `user_data`.
-            unsafe { on_resync(self.user_data as *mut c_void, latest_revision) };
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                // SAFETY: Caller guarantees `on_resync` accepts `user_data`.
+                unsafe { on_resync(self.user_data as *mut c_void, latest_revision) };
+            }));
         }
     }
 
@@ -450,24 +410,36 @@ impl BridgeObserver for CabiObserver {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take()
         {
-            // SAFETY: Already running on Tokio's blocking pool; invokes `on_drop` strictly once.
-            unsafe { drop_fn(self.user_data as *mut c_void) };
+            let ud = self.user_data;
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                // SAFETY: Already running on Tokio's blocking pool; invokes `on_drop` strictly once.
+                unsafe { drop_fn(ud as *mut c_void) };
+            }));
         }
     }
 }
 
 impl Drop for CabiObserver {
     fn drop(&mut self) {
+        // Only reached with `Some(drop_fn)` if the observer task was aborted during runtime
+        // teardown before reaching `on_finished()`. Dispatch on a detached OS thread so dropping
+        // during Tokio shutdown can never invoke a foreign callback recursively on the dropping
+        // thread or panic across `Drop`.
         if let Some(drop_fn) = self
             .on_drop
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take()
         {
-            let mut guard = DropFinalizerGuard::new(drop_fn, self.user_data);
-            drop(self.runtime_handle.spawn_blocking(move || {
-                guard.run();
-            }));
+            let ud = self.user_data;
+            let _ = std::thread::Builder::new()
+                .name("forgecue-cabi-drop".to_string())
+                .spawn(move || {
+                    let _ = catch_unwind(AssertUnwindSafe(|| {
+                        // SAFETY: Caller contract guarantees `drop_fn` releases `user_data` once.
+                        unsafe { drop_fn(ud as *mut c_void) };
+                    }));
+                });
         }
     }
 }

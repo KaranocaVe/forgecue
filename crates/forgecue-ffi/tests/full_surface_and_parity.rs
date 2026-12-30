@@ -22,17 +22,26 @@ use forgecue::{
 };
 use forgecue_bridge::{BRIDGE_CONTRACT_VERSION, map_state_event};
 use forgecue_cabi::{
-    ForgeCueAsyncCallback, ForgeCueJsonResult, forgecue_cabi_contract_version,
-    forgecue_engine_add_account_pat, forgecue_engine_free, forgecue_engine_get_notification,
+    ForgeCueAsyncCallback, ForgeCueJsonResult, forgecue_avatar_palette_index,
+    forgecue_cabi_contract_version, forgecue_classify_batch_done, forgecue_classify_date_group,
+    forgecue_classify_relative_time, forgecue_engine_add_account_pat,
+    forgecue_engine_facet_counts_filtered, forgecue_engine_free, forgecue_engine_get_notification,
     forgecue_engine_list_providers, forgecue_engine_new, forgecue_engine_refresh,
     forgecue_engine_shutdown, forgecue_engine_snapshot, forgecue_engine_start,
-    forgecue_json_result_free, forgecue_plan_notification_delivery, forgecue_plural_category,
-    forgecue_resolve_language, forgecue_supported_languages, forgecue_validate_shortcut,
+    forgecue_is_network_host_label, forgecue_json_result_free, forgecue_parse_filter_token_list,
+    forgecue_plan_notification_delivery, forgecue_plural_category, forgecue_resolve_language,
+    forgecue_semantic_tone, forgecue_supported_languages, forgecue_validate_shortcut,
+    forgecue_wcag_adjusted_label_rgb,
 };
 use forgecue_ffi::{
-    FfiCancelToken, FfiEngine, FfiEngineConfig, FfiError, FfiNotificationKey, FfiQueryParams,
-    FfiStateEvent, ffi_contract_version, ffi_plan_notification_delivery, ffi_plural_category,
-    ffi_validate_shortcut, resolve_language, supported_languages,
+    FfiActionEligibility, FfiBatchDoneItem, FfiCancelToken, FfiEngine, FfiEngineConfig, FfiError,
+    FfiNotificationKey, FfiQueryParams, FfiStateEvent, ffi_avatar_palette_index,
+    ffi_classify_batch_done, ffi_classify_date_group, ffi_classify_relative_time,
+    ffi_contract_version, ffi_is_network_host_label, ffi_parse_filter_token_list,
+    ffi_plan_notification_delivery, ffi_plural_category, ffi_semantic_tone_for_check_status,
+    ffi_semantic_tone_for_review_decision, ffi_semantic_tone_for_subject_state,
+    ffi_semantic_tone_for_urgency, ffi_validate_shortcut, ffi_wcag_adjusted_label_rgb,
+    resolve_language, supported_languages,
 };
 use serde_json::Value;
 
@@ -609,9 +618,10 @@ fn parity_contract_version_pure_helpers_and_state_event_variants() {
             .collect(),
         vec![],
         vec![],
+        true,
     );
     let req_c = CString::new(
-        r#"{"newItems":[{"accountId":"acct","notificationId":"1"},{"accountId":"acct","notificationId":"2"},{"accountId":"acct","notificationId":"3"},{"accountId":"acct","notificationId":"4"}],"activeBatchKeys":[],"removedKeys":[]}"#,
+        r#"{"newItems":[{"accountId":"acct","notificationId":"1"},{"accountId":"acct","notificationId":"2"},{"accountId":"acct","notificationId":"3"},{"accountId":"acct","notificationId":"4"}],"activeBatchKeys":[],"removedKeys":[],"hasRemainingUnread":true}"#,
     )
     .expect("cstr");
     // SAFETY: Valid C string.
@@ -627,6 +637,137 @@ fn parity_contract_version_pure_helpers_and_state_event_variants() {
         ffi_plan.summary.as_ref().expect("summary").count,
         cabi_plan["summary"]["count"].as_u64().expect("u64")
     );
+
+    // Presentation helper parity (FFI <-> C-ABI)
+    let filter_raw = r#"ORG:Acme, repo:"Release notes, v2" org:acme"#;
+    let filter_c = CString::new(filter_raw).expect("cstr");
+    let ffi_toks = ffi_parse_filter_token_list(filter_raw.to_string()).expect("ffi toks");
+    // SAFETY: Valid C string.
+    let (ok, cabi_toks_json, _) =
+        cabi_take(unsafe { forgecue_parse_filter_token_list(filter_c.as_ptr()) });
+    assert!(ok);
+    let cabi_toks: Vec<String> =
+        serde_json::from_str(&cabi_toks_json.expect("toks")).expect("json");
+    assert_eq!(ffi_toks, cabi_toks);
+
+    let ffi_relative_time = ffi_classify_relative_time(1_000_000, 1_300_000, None);
+    let (ok, cabi_relative_json, _) =
+        cabi_take(forgecue_classify_relative_time(1_000_000, 1_300_000, -1));
+    assert!(ok);
+    let cabi_relative_time: Value =
+        serde_json::from_str(&cabi_relative_json.expect("rel")).expect("json");
+    assert_eq!(ffi_relative_time.bucket, cabi_relative_time["bucket"]);
+    assert_eq!(
+        ffi_relative_time.count,
+        cabi_relative_time["count"].as_u64().expect("u64")
+    );
+
+    let d1 = CString::new("2026-06-19").expect("cstr");
+    let d_today = CString::new("2026-06-20").expect("cstr");
+    let ffi_dg =
+        ffi_classify_date_group("2026-06-19".to_string(), "2026-06-20".to_string()).expect("dg");
+    // SAFETY: Valid C strings.
+    let (ok, cabi_dg_json, _) =
+        cabi_take(unsafe { forgecue_classify_date_group(d1.as_ptr(), d_today.as_ptr()) });
+    assert!(ok);
+    let cabi_dg: Value = serde_json::from_str(&cabi_dg_json.expect("dg")).expect("json");
+    assert_eq!(ffi_dg.bucket, cabi_dg["bucket"]);
+
+    let batch_items = vec![FfiBatchDoneItem {
+        account_id: "gotify:1".to_string(),
+        eligibility: FfiActionEligibility {
+            can_mark_read: true,
+            can_mark_done: true,
+            is_destructive_done: true,
+            is_safe_for_auto_done: false,
+            done_semantics: "delete_remote".to_string(),
+            can_resolve: false,
+            can_unsubscribe: false,
+        },
+    }];
+    let ffi_batch = ffi_classify_batch_done(batch_items.clone());
+    let batch_c = CString::new(serde_json::to_string(&batch_items).expect("json")).expect("cstr");
+    // SAFETY: Valid C string.
+    let (ok, cabi_batch_json, _) =
+        cabi_take(unsafe { forgecue_classify_batch_done(batch_c.as_ptr()) });
+    assert!(ok);
+    let cabi_batch: Value = serde_json::from_str(&cabi_batch_json.expect("batch")).expect("json");
+    assert_eq!(
+        ffi_batch.dominant_semantics,
+        cabi_batch["dominantSemantics"]
+    );
+    assert_eq!(
+        ffi_batch.requires_confirmation,
+        cabi_batch["requiresConfirmation"]
+    );
+
+    let host_c = CString::new("127.0.0.1:8080").expect("cstr");
+    let seed_c = CString::new("octocat").expect("cstr");
+    let hex_c = CString::new("#112233").expect("cstr");
+    // SAFETY: Valid C strings.
+    unsafe {
+        assert_eq!(
+            i32::from(ffi_is_network_host_label("127.0.0.1:8080".to_string())),
+            forgecue_is_network_host_label(host_c.as_ptr())
+        );
+        assert_eq!(
+            ffi_avatar_palette_index("octocat".to_string(), 12),
+            forgecue_avatar_palette_index(seed_c.as_ptr(), 12)
+        );
+        let ffi_rgb = ffi_wcag_adjusted_label_rgb("#112233".to_string(), true).expect("rgb");
+        let (ok, cabi_rgb_json, _) = cabi_take(forgecue_wcag_adjusted_label_rgb(hex_c.as_ptr(), 1));
+        assert!(ok);
+        let cabi_rgb: Value = serde_json::from_str(&cabi_rgb_json.expect("rgb")).expect("json");
+        assert_eq!(u64::from(ffi_rgb.r), cabi_rgb["r"].as_u64().expect("r"));
+        assert_eq!(u64::from(ffi_rgb.g), cabi_rgb["g"].as_u64().expect("g"));
+        assert_eq!(u64::from(ffi_rgb.b), cabi_rgb["b"].as_u64().expect("b"));
+
+        let k_s = CString::new("subject_state").expect("cstr");
+        let v_s = CString::new("merged").expect("cstr");
+        let t_s = CString::new("PullRequest").expect("cstr");
+        let (_, cs, _) = cabi_take(forgecue_semantic_tone(
+            k_s.as_ptr(),
+            v_s.as_ptr(),
+            t_s.as_ptr(),
+        ));
+        assert_eq!(
+            ffi_semantic_tone_for_subject_state("merged".to_string(), "PullRequest".to_string()),
+            serde_json::from_str::<String>(&cs.expect("cs")).expect("json")
+        );
+        let k_u = CString::new("urgency").expect("cstr");
+        let v_u = CString::new("high").expect("cstr");
+        let (_, cu, _) = cabi_take(forgecue_semantic_tone(
+            k_u.as_ptr(),
+            v_u.as_ptr(),
+            ptr::null(),
+        ));
+        assert_eq!(
+            ffi_semantic_tone_for_urgency("high".to_string()),
+            serde_json::from_str::<String>(&cu.expect("cu")).expect("json")
+        );
+        let k_c = CString::new("check_status").expect("cstr");
+        let v_c = CString::new("pending").expect("cstr");
+        let (_, cc, _) = cabi_take(forgecue_semantic_tone(
+            k_c.as_ptr(),
+            v_c.as_ptr(),
+            ptr::null(),
+        ));
+        assert_eq!(
+            ffi_semantic_tone_for_check_status("pending".to_string()),
+            serde_json::from_str::<String>(&cc.expect("cc")).expect("json")
+        );
+        let k_r = CString::new("review_decision").expect("cstr");
+        let v_r = CString::new("approved").expect("cstr");
+        let (_, cr, _) = cabi_take(forgecue_semantic_tone(
+            k_r.as_ptr(),
+            v_r.as_ptr(),
+            ptr::null(),
+        ));
+        assert_eq!(
+            ffi_semantic_tone_for_review_decision("approved".to_string()),
+            serde_json::from_str::<String>(&cr.expect("cr")).expect("json")
+        );
+    }
 
     verify_all_nine_state_event_variants_parity();
 }
@@ -842,6 +983,8 @@ async fn parity_live_engine_providers_capabilities_and_notifications() {
     }
 
     assert_eq!(ffi_acct.id, cabi_acct["id"]);
+    assert_eq!(ffi_acct.display_handle, cabi_acct["displayHandle"]);
+    assert_eq!(ffi_acct.display_handle, "@parity-user");
     assert_eq!(
         ffi_acct.capabilities.is_destructive_done,
         cabi_acct["capabilities"]["isDestructiveDone"]
@@ -849,6 +992,19 @@ async fn parity_live_engine_providers_capabilities_and_notifications() {
     assert_eq!(
         ffi_acct.capabilities.is_safe_for_auto_done,
         cabi_acct["capabilities"]["isSafeForAutoDone"]
+    );
+
+    // Filtered facet counts parity
+    let ffi_unread_facets = ffi.facet_counts_filtered(Some(true));
+    // SAFETY: Valid engine handle.
+    let (ok, cabi_unread_facets_json, _) =
+        cabi_take(unsafe { forgecue_engine_facet_counts_filtered(cabi, 1) });
+    assert!(ok);
+    let cabi_unread_facets: Value =
+        serde_json::from_str(&cabi_unread_facets_json.expect("facets")).expect("json");
+    assert_eq!(
+        ffi_unread_facets.reasons.len(),
+        cabi_unread_facets["reasons"].as_array().expect("arr").len()
     );
 
     assert_eq!(
@@ -872,6 +1028,16 @@ async fn parity_live_engine_providers_capabilities_and_notifications() {
     );
     assert_eq!(ffi_notif.source_category, cabi_notif["sourceCategory"]);
     assert_eq!(ffi_notif.urgency, cabi_notif["urgency"]);
+    assert_eq!(ffi_notif.state_tone, cabi_notif["stateTone"]);
+    assert_eq!(ffi_notif.urgency_tone, cabi_notif["urgencyTone"]);
+    assert_eq!(
+        ffi_notif.eligibility.done_semantics,
+        cabi_notif["eligibility"]["doneSemantics"]
+    );
+    assert_eq!(
+        ffi_notif.eligibility.can_mark_done,
+        cabi_notif["eligibility"]["canMarkDone"]
+    );
 
     ffi.shutdown().await.expect("ffi shutdown");
     assert!(
