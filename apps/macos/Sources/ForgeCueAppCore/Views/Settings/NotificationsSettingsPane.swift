@@ -74,10 +74,21 @@ public struct NotificationsSettingsPane: View {
                     Text(L10n.t("grouping.urgency", language: lang)).tag("URGENCY")
                 }
 
-                Toggle(L10n.t("settings.show_account_header", language: lang), isOn: Binding(
-                    get: { store.config.ui.showAccountHeader },
+                let hasMultipleAccounts = store.snapshot.accounts.count > 1
+                Toggle(isOn: Binding(
+                    get: { hasMultipleAccounts ? true : store.config.ui.showAccountHeader },
                     set: { v in store.updateConfig(undoManager: undoManager) { $0.ui.showAccountHeader = v } }
-                ))
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.t("settings.show_account_header", language: lang))
+                        if hasMultipleAccounts {
+                            Text(L10n.t("settings.show_account_header_multi_hint", language: lang))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .disabled(hasMultipleAccounts)
 
                 Toggle(L10n.t("settings.show_numbers", language: lang), isOn: Binding(
                     get: { store.config.ui.showNumber },

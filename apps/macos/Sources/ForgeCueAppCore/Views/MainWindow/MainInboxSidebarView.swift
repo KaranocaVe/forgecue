@@ -17,9 +17,7 @@ extension MainInboxView {
             },
             set: { newVal in
                 guard let newVal, newVal != store.sidebarSelection else { return }
-                DispatchQueue.main.async {
-                    store.sidebarSelection = newVal
-                }
+                store.sidebarSelection = newVal
             }
         )
         return List(selection: selectionBinding) {
@@ -91,6 +89,7 @@ extension MainInboxView {
                         store.sidebarSelection = .tasks
                     }
                 }
+                .selectionDisabled(true)
                 .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 10, trailing: 0))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)

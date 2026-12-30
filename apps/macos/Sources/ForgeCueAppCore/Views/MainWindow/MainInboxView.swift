@@ -24,8 +24,10 @@ public struct MainInboxView: View {
     }()
     @State var isSearchPresented: Bool = false
     @State var hoveredRepoSectionId: String?
-    @State var touchRevealedRepoSectionId: String?
     @State var autoCollapsedSidebar: Bool = false
+    @State var isAutoUpdatingVisibility: Bool = false
+    @State var lastObservedWidth: CGFloat?
+    @FocusState var isInboxListFocused: Bool
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.colorSchemeContrast) var contrast
     @Environment(\.accessibilityReduceTransparency) var reduceTransparency
@@ -57,11 +59,18 @@ public struct MainInboxView: View {
                 )
             }
             .sheet(isPresented: $store.presentingHelpSheet) {
-                HelpShortcutsSheet(language: lang)
+                HelpShortcutsSheet(
+                    language: lang,
+                    globalShortcut: store.config.platform.openShortcut
+                )
             }
             .modifier(HostScopedConfirmationModifier(store: store, host: .mainWindow))
             .onChange(of: columnVisibility) { _, newValue in
-                guard !autoCollapsedSidebar else { return }
+                if isAutoUpdatingVisibility {
+                    isAutoUpdatingVisibility = false
+                    return
+                }
+                autoCollapsedSidebar = false
                 let encoded: String = switch newValue {
                 case .doubleColumn: "doubleColumn"
                 case .detailOnly: "detailOnly"
@@ -72,20 +81,26 @@ public struct MainInboxView: View {
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.width
             } action: { newWidth in
-                // Keep 3-column layout clipped-free on narrow windows / Split View (`sidebars.md`).
-                // Sum of 3-column minimums = 196 + 272 + 332 = 800pt; auto-collapse sidebar below 840pt.
-                if newWidth < 840 && columnVisibility == .all {
+                guard newWidth > 0 else { return }
+                let previousWidth = lastObservedWidth
+                lastObservedWidth = newWidth
+                // Keep 3-column layout clip-free on narrow windows / Split View (`sidebars.md`).
+                // Sum of 3-column minimums = 210 + 264 + 326 = 800pt; auto-collapse when opening below
+                // 820pt or crossing below 820pt from >= 820pt, and restore at >= 840pt so 850pt stays 3-column.
+                let enteredNarrowMode = (previousWidth == nil || previousWidth! >= 820) && newWidth < 820
+                if enteredNarrowMode, columnVisibility == .all {
                     autoCollapsedSidebar = true
+                    isAutoUpdatingVisibility = true
                     columnVisibility = .doubleColumn
-                } else if newWidth >= 880 && autoCollapsedSidebar && columnVisibility == .doubleColumn {
+                } else if newWidth >= 840 && autoCollapsedSidebar && columnVisibility == .doubleColumn {
                     autoCollapsedSidebar = false
+                    isAutoUpdatingVisibility = true
                     columnVisibility = .all
                 }
             }
             .onChange(of: controlActiveState) { _, state in
                 if state != .key {
                     hoveredRepoSectionId = nil
-                    touchRevealedRepoSectionId = nil
                 }
             }
             .onAppear {
@@ -126,7 +141,7 @@ public struct MainInboxView: View {
                 if let first = store.visibleNotifications.first {
                     store.selectedNotificationKeys = [first.compositeKey]
                 }
-                NSApp.keyWindow?.makeFirstResponder(nil)
+                focusInboxList()
             }
     }
 
@@ -134,16 +149,16 @@ public struct MainInboxView: View {
     private func splitViewContent(lang: AppLanguage, selectedItems: [FfiNotification]) -> some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             sidebar(lang: lang)
-                .navigationSplitViewColumnWidth(min: 196, ideal: 232, max: 280)
+                .navigationSplitViewColumnWidth(min: 210, ideal: 232, max: 280)
         } content: {
             contentColumn(lang: lang)
-                .navigationSplitViewColumnWidth(min: 272, ideal: 360, max: 480)
+                .navigationSplitViewColumnWidth(min: 264, ideal: 360, max: 480)
                 .toolbar {
                     contentToolbar(lang: lang)
                 }
         } detail: {
             detailColumn(lang: lang)
-                .navigationSplitViewColumnWidth(min: 332, ideal: 480)
+                .navigationSplitViewColumnWidth(min: 326, ideal: 480)
                 .toolbar {
                     detailToolbar(lang: lang, selectedItems: selectedItems)
                 }
@@ -168,7 +183,7 @@ public struct MainInboxView: View {
             Menu {
                 InboxFilterMenuContent(store: store, language: lang, host: .mainWindow)
             } label: {
-                let filterActive = store.activeFilterCount > 0 || store.config.settings.participating
+                let filterActive = store.activeFilterCount > 0
                 Label(
                     L10n.t("nav.filters", language: lang),
                     systemImage: filterActive
@@ -189,28 +204,24 @@ public struct MainInboxView: View {
     @ToolbarContentBuilder
     private func detailToolbar(lang: AppLanguage, selectedItems: [FfiNotification]) -> some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            let single = store.selectedNotification
-            let singleAccount = single.flatMap { store.account(for: $0.accountId) }
-            let canDone = selectedItems.contains {
-                PresentationMapping.canMarkAsDone($0, account: store.account(for: $0.accountId))
-            }
+            let batchDone = L10n.batchDonePresentation(
+                items: selectedItems,
+                accountFor: store.account(for:),
+                language: lang
+            )
+            let canDone = batchDone.eligibleCount > 0
             let canRead = selectedItems.contains(where: \.unread)
             let canUnsub = selectedItems.contains {
                 store.account(for: $0.accountId)?.capabilities.unsubscribeThread == true
             }
-            let doneLabel = L10n.doneActionLabel(
-                capabilities: singleAccount?.capabilities,
-                language: lang
-            )
-            let doneSymbol = L10n.doneActionSymbol(capabilities: singleAccount?.capabilities)
 
-            Button {
+            Button(role: (batchDone.isDestructive && !batchDone.isMixedDestructive) ? .destructive : nil) {
                 store.markSelectedAsDone(undoManager: undoManager)
             } label: {
-                Label(doneLabel, systemImage: doneSymbol)
+                Label(batchDone.label, systemImage: batchDone.symbolName)
             }
             .disabled(!canDone)
-            .help(L10n.t("tooltip.mark_done", language: lang))
+            .help(batchDone.tooltip)
 
             Button {
                 store.markSelectedAsRead()
@@ -333,28 +344,59 @@ public struct MainInboxView: View {
         }
     }
 
-    private func isEditingTextField() -> Bool {
-        guard let responder = NSApp.keyWindow?.firstResponder else { return false }
-        return responder is NSTextView || responder is NSTextField
+    func focusInboxList() {
+        isInboxListFocused = true
+        DispatchQueue.main.async {
+            guard let window = NSApp.keyWindow,
+                  let contentView = window.contentView
+            else { return }
+            if let current = window.firstResponder, !(current is NSTextView || current is NSTextField) {
+                return
+            }
+            let tables = Self.findFocusableTableViews(in: contentView)
+                .sorted { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }
+            // In 3-column mode, the leftmost NSTableView is the sidebar outline view and the next is the inbox list.
+            let target = tables.count > 1 ? tables[1] : tables.first
+            if let target {
+                window.makeFirstResponder(target)
+            }
+        }
+    }
+
+    private static func findFocusableTableViews(in root: NSView) -> [NSTableView] {
+        var result: [NSTableView] = []
+        if let table = root as? NSTableView, !table.isHiddenOrHasHiddenAncestor, table.acceptsFirstResponder {
+            result.append(table)
+        }
+        for subview in root.subviews {
+            result.append(contentsOf: findFocusableTableViews(in: subview))
+        }
+        return result
     }
 
     private func buildCommandContext(lang: AppLanguage) -> InboxCommandContext {
         let items = store.selectedNotifications
-        let first = items.first
-        let firstAccount = first.flatMap { store.account(for: $0.accountId) }
-        let canDone = items.contains { PresentationMapping.canMarkAsDone($0, account: store.account(for: $0.accountId)) }
+        let batchDone = L10n.batchDonePresentation(
+            items: items,
+            accountFor: store.account(for:),
+            language: lang
+        )
+        let canDone = batchDone.eligibleCount > 0
         let canRead = items.contains(where: \.unread)
         let canUnsub = items.contains { store.account(for: $0.accountId)?.capabilities.unsubscribeThread == true }
         let canResolve = items.contains { store.account(for: $0.accountId)?.capabilities.remoteResolve == true }
-        let doneLabel = L10n.doneActionLabel(capabilities: firstAccount?.capabilities, language: lang)
-        let doneSymbol = L10n.doneActionSymbol(capabilities: firstAccount?.capabilities)
 
-        let repoUnread = first.map { item in
+        let distinctRepos = Set(items.map { "\($0.accountId):\($0.repoFullName)" })
+        let isSingleRepoGrouped = (store.config.ui.groupBy == "REPOSITORY") && distinctRepos.count == 1
+        let singleRepoItem = isSingleRepoGrouped ? items.first : nil
+        let singleRepoAccount = singleRepoItem.flatMap { store.account(for: $0.accountId) }
+        let repoUnread = singleRepoItem.map { item in
             store.visibleNotifications.contains {
                 $0.accountId == item.accountId && $0.repoFullName == item.repoFullName && $0.unread
             }
         } ?? false
-        let repoAllowSafeDone = repoUnread && PresentationMapping.isSafeForAutoDone(firstAccount)
+        let repoAllowSafeDone = repoUnread && PresentationMapping.isSafeForAutoDone(singleRepoAccount)
+        let repoDoneUsesDismiss = singleRepoAccount?.capabilities.doneSemantics == "local_dismiss"
 
         return InboxCommandContext(
             host: .mainWindow,
@@ -363,51 +405,47 @@ public struct MainInboxView: View {
             canCopy: !items.isEmpty,
             canMarkRead: canRead,
             canMarkDone: canDone,
-            doneLabel: doneLabel,
-            doneSymbol: doneSymbol,
+            doneLabel: batchDone.label,
+            doneSymbol: batchDone.symbolName,
             canUnsubscribe: canUnsub,
             canResolve: canResolve,
             canMarkRepoRead: repoUnread,
             canMarkRepoDone: repoAllowSafeDone,
-            selectedRepoLabel: first.map { PresentationMapping.displayContainerName(for: $0) },
+            repoDoneUsesDismiss: repoDoneUsesDismiss,
+            selectedRepoLabel: singleRepoItem.map { PresentationMapping.displayContainerName(for: $0) },
             canSelectAll: !store.visibleNotifications.isEmpty,
             openSelected: {
-                guard !isEditingTextField() else { return }
                 store.openSelectedNotification()
             },
             copySelected: {
                 store.copySelectedNotificationLink()
             },
             markSelectedRead: {
-                guard !isEditingTextField() else { return }
                 store.markSelectedAsRead()
             },
             markSelectedDone: {
-                guard !isEditingTextField() else { return }
                 store.markSelectedAsDone(undoManager: undoManager)
             },
             unsubscribeSelected: {
-                guard !isEditingTextField() else { return }
                 store.unsubscribeSelected(undoManager: undoManager)
             },
             resolveSelected: {
-                guard !isEditingTextField() else { return }
                 store.resolveSelectedNotification(undoManager: undoManager)
             },
             markRepoRead: {
-                guard let first else { return }
+                guard let singleRepoItem else { return }
                 store.requestMarkRepository(
-                    accountId: first.accountId,
-                    repoFullName: first.repoFullName,
+                    accountId: singleRepoItem.accountId,
+                    repoFullName: singleRepoItem.repoFullName,
                     asDone: false,
                     undoManager: undoManager
                 )
             },
             markRepoDone: {
-                guard let first else { return }
+                guard let singleRepoItem else { return }
                 store.requestMarkRepository(
-                    accountId: first.accountId,
-                    repoFullName: first.repoFullName,
+                    accountId: singleRepoItem.accountId,
+                    repoFullName: singleRepoItem.repoFullName,
                     asDone: true,
                     undoManager: undoManager
                 )

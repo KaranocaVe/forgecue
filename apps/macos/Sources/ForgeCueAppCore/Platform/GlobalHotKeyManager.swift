@@ -197,13 +197,13 @@ public final class GlobalHotKeyManager {
             && key.count >= 2
             && Int(key.dropFirst()).map({ (1...24).contains($0) }) == true
 
-        // Global shortcuts on macOS must include Command (unless using an F-key with modifiers)
-        // and must not use Shift alone on a typing key.
-        if !hasCmd && !isFunctionKey {
+        // Rust Core `Shortcut::parse` requires `CommandOrControl` (`⌘` on macOS) on all global shortcuts.
+        if !hasCmd {
             return true
         }
 
-        // Single-modifier Command + letter/punctuation/system key collides with standard app commands.
+        // Single-modifier Command + letter/punctuation/system key collides with standard app commands;
+        // Command + F-key (e.g. `⌘F5`, `⌘F9`) and multi-modifier + F-key chords are permitted.
         if hasCmd && !hasShift && !hasAlt && !hasCtrl && !isFunctionKey {
             return true
         }
@@ -241,15 +241,31 @@ public final class GlobalHotKeyManager {
     }
 
     /// Converts an `NSEvent` keyDown into Rust Core's canonical portable accelerator format
-    /// (`CommandOrControl+[Control+][Shift+][Alt+]<KEY>`), validated by `ffiValidateShortcut`
-    /// and checked against macOS reserved shortcuts.
+    /// (`[CommandOrControl+][Control+][Shift+][Alt+]<KEY>`), allowing modifier+F-key chords
+    /// matching `isReservedSystemShortcut`, validated by `ffiValidateShortcut`.
     public static func canonicalAccelerator(from event: NSEvent) -> String? {
-        let flags = event.modifierFlags.intersection([.command, .control, .shift, .option])
-        guard flags.contains(.command) else { return nil }
-
         guard let keyToken = canonicalKeyToken(for: event) else { return nil }
+        return canonicalAccelerator(keyToken: keyToken, modifierFlags: event.modifierFlags)
+    }
 
-        var tokens: [String] = ["CommandOrControl"]
+    /// Pure testable conversion from canonical key token + AppKit modifier flags into a validated
+    /// portable accelerator string.
+    public static func canonicalAccelerator(
+        keyToken: String,
+        modifierFlags: NSEvent.ModifierFlags
+    ) -> String? {
+        let flags = modifierFlags.intersection([.command, .control, .shift, .option])
+        guard !flags.isEmpty else { return nil }
+
+        let upper = keyToken.uppercased()
+        let isFunctionKey = upper.hasPrefix("F")
+            && upper.count >= 2
+            && Int(upper.dropFirst()).map({ (1...24).contains($0) }) == true
+
+        guard flags.contains(.command) || isFunctionKey else { return nil }
+
+        var tokens: [String] = []
+        if flags.contains(.command) { tokens.append("CommandOrControl") }
         if flags.contains(.control) { tokens.append("Control") }
         if flags.contains(.shift) { tokens.append("Shift") }
         if flags.contains(.option) { tokens.append("Alt") }

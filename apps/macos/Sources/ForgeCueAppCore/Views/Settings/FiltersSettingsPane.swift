@@ -71,7 +71,7 @@ public struct FiltersSettingsPane: View {
 
                 tokenEditorRow(
                     label: L10n.t("filters.include_tokens", language: lang),
-                    placeholder: "org:name  (e.g. source:sentry, urgency:high)",
+                    placeholder: L10n.t("filters.include_tokens_placeholder", language: lang),
                     input: $includeTokenInput,
                     tokens: store.config.filters.includeSearchTokens,
                     exclude: false,
@@ -80,7 +80,7 @@ public struct FiltersSettingsPane: View {
 
                 tokenEditorRow(
                     label: L10n.t("filters.exclude_tokens", language: lang),
-                    placeholder: "author:dependabot[bot]  (e.g. source:feed)",
+                    placeholder: L10n.t("filters.exclude_tokens_placeholder", language: lang),
                     input: $excludeTokenInput,
                     tokens: store.config.filters.excludeSearchTokens,
                     exclude: true,
@@ -242,14 +242,11 @@ public struct FiltersSettingsPane: View {
         .onChange(of: includeTokenInput) { _, _ in tokenValidationError = nil }
         .onChange(of: excludeTokenInput) { _, _ in tokenValidationError = nil }
         .onDisappear {
-            // Preserve valid uncommitted tokens if user switches tabs or closes Settings (`entering-data.md`).
+            // Silently preserve valid uncommitted tokens if user switches tabs or closes Settings (`entering-data.md`),
+            // without posting validation error announcements for an unmounted pane.
             if !store.snapshot.configStatus.readOnly {
-                if !includeTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    commitToken(input: $includeTokenInput, exclude: false)
-                }
-                if !excludeTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    commitToken(input: $excludeTokenInput, exclude: true)
-                }
+                commitValidTokensSilently(input: $includeTokenInput, exclude: false)
+                commitValidTokensSilently(input: $excludeTokenInput, exclude: true)
             }
         }
     }
@@ -364,6 +361,18 @@ public struct FiltersSettingsPane: View {
             store.postAccessibilityAnnouncement(err)
         } else {
             tokenValidationError = nil
+            input.wrappedValue = ""
+        }
+    }
+
+    private func commitValidTokensSilently(input: Binding<String>, exclude: Bool) {
+        let raw = input.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return }
+        let candidates = AppStore.splitFilterTokenCandidates(raw)
+        guard !candidates.isEmpty,
+              candidates.allSatisfy({ store.validateSearchTokenInput($0) == nil })
+        else { return }
+        if store.addSearchToken(raw: raw, exclude: exclude, undoManager: undoManager) == nil {
             input.wrappedValue = ""
         }
     }

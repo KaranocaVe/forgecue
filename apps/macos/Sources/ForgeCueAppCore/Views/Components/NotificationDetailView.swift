@@ -255,7 +255,10 @@ public struct NotificationDetailView: View {
                     )
                     .lineLimit(1)
                 }
-            } else if notification.unread {
+                .help(L10n.doneActionTooltip(capabilities: account?.capabilities, language: lang))
+            }
+
+            if notification.unread {
                 AppleCapsuleActionButton(prominent: false, isDisabled: isInFlight) {
                     Task {
                         await store.markAsRead(
@@ -267,9 +270,10 @@ public struct NotificationDetailView: View {
                     Label(L10n.t("action.mark_read", language: lang), systemImage: "envelope.open")
                         .lineLimit(1)
                 }
+                .help(L10n.t("tooltip.mark_read", language: lang))
             }
 
-            if isDestructive {
+            if isDestructive && canDone {
                 AppleCapsuleActionButton(prominent: false, destructive: true, isDisabled: isInFlight) {
                     store.requestMarkAsDone(
                         accountId: notification.accountId,
@@ -548,7 +552,7 @@ public struct NotificationDetailView: View {
                             .font(.body.monospacedDigit())
                             .foregroundStyle(.primary)
                             .multilineTextAlignment(.trailing)
-                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                             .layoutPriority(1)
                             .textSelection(.enabled)
                     }
@@ -704,9 +708,24 @@ public struct MultiSelectionDetailView: View {
     public var body: some View {
         let lang = store.effectiveLanguage
         let unreadCount = items.filter(\.unread).count
-        let canDoneCount = items.filter {
-            PresentationMapping.canMarkAsDone($0, account: store.account(for: $0.accountId))
-        }.count
+        let safeDoneItems = items.filter {
+            let acct = store.account(for: $0.accountId)
+            return PresentationMapping.canMarkAsDone($0, account: acct) && !PresentationMapping.isDestructiveDone(acct)
+        }
+        let destructiveItems = items.filter {
+            let acct = store.account(for: $0.accountId)
+            return PresentationMapping.canMarkAsDone($0, account: acct) && PresentationMapping.isDestructiveDone(acct)
+        }
+        let safeBatch = L10n.batchDonePresentation(
+            items: safeDoneItems,
+            accountFor: store.account(for:),
+            language: lang
+        )
+        let destructiveBatch = L10n.batchDonePresentation(
+            items: destructiveItems,
+            accountFor: store.account(for:),
+            language: lang
+        )
         let canUnsubCount = items.filter {
             store.account(for: $0.accountId)?.capabilities.unsubscribeThread == true
         }.count
@@ -723,19 +742,17 @@ public struct MultiSelectionDetailView: View {
                     : L10n.t("detail.multi_selection.all_read_subtitle", language: lang)
             )
         } actions: {
-            FlowLayout(spacing: 8, lineSpacing: 8) {
-                if canDoneCount > 0 {
+            FlowLayout(spacing: 8, lineSpacing: 8, alignment: .center) {
+                if !safeDoneItems.isEmpty {
                     AppleCapsuleActionButton(prominent: true) {
-                        store.requestMarkNotificationsAsDone(items, host: .mainWindow, undoManager: undoManager)
+                        store.requestMarkNotificationsAsDone(safeDoneItems, host: .mainWindow, undoManager: undoManager)
                     } label: {
-                        Label(
-                            L10n.plural("action.mark_done_count", count: canDoneCount, language: lang),
-                            systemImage: "checkmark"
-                        )
+                        Label(safeBatch.label, systemImage: safeBatch.symbolName)
                     }
+                    .help(safeBatch.tooltip)
                 }
                 if unreadCount > 0 {
-                    AppleCapsuleActionButton(prominent: false) {
+                    AppleCapsuleActionButton(prominent: safeDoneItems.isEmpty) {
                         store.markNotificationsAsRead(items)
                     } label: {
                         Label(
@@ -743,11 +760,21 @@ public struct MultiSelectionDetailView: View {
                             systemImage: "envelope.open"
                         )
                     }
+                    .help(L10n.t("tooltip.mark_read", language: lang))
                 }
                 AppleCapsuleActionButton(prominent: false) {
                     store.copyShareableLinks(items)
                 } label: {
                     Label(L10n.t("action.copy_links", language: lang), systemImage: "link")
+                }
+                .help(L10n.t("tooltip.copy_link", language: lang))
+                if !destructiveItems.isEmpty {
+                    AppleCapsuleActionButton(prominent: false, destructive: true) {
+                        store.requestMarkNotificationsAsDone(destructiveItems, host: .mainWindow, undoManager: undoManager)
+                    } label: {
+                        Label(destructiveBatch.label, systemImage: destructiveBatch.symbolName)
+                    }
+                    .help(destructiveBatch.tooltip)
                 }
                 if canUnsubCount > 0 {
                     AppleCapsuleActionButton(prominent: false, destructive: true) {
@@ -755,6 +782,7 @@ public struct MultiSelectionDetailView: View {
                     } label: {
                         Label(L10n.t("action.unsubscribe", language: lang), systemImage: "bell.slash")
                     }
+                    .help(L10n.t("tooltip.unsubscribe", language: lang))
                 }
             }
             .frame(maxWidth: 420)

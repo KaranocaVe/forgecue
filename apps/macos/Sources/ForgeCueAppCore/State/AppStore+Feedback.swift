@@ -13,9 +13,15 @@ public extension AppStore {
         deferredSheetTask?.cancel()
         deferredSheetTask = nil
 
-        // Never stack a second modal sheet over an already open sheet (`sheets.md › Best practices`).
-        if let existing = addAccountSheetRequest, existing.host == host {
-            addAccountSheetRequest = AddAccountSheetRequest(forge: forge, hostname: hostname, host: host)
+        if presentingHelpSheet {
+            presentingHelpSheet = false
+        }
+
+        // Never stack a second modal sheet over an already open sheet across any host (`sheets.md › Best practices`).
+        if let existing = addAccountSheetRequest {
+            if existing.host == host {
+                addAccountSheetRequest = AddAccountSheetRequest(forge: forge, hostname: hostname, host: host)
+            }
             return
         }
 
@@ -146,6 +152,9 @@ public extension AppStore {
     func undoPendingCommit(id: UUID) {
         guard let entry = pendingCommits.removeValue(forKey: id) else { return }
         entry.task.cancel()
+        if entry.undoManager?.isUndoing != true {
+            entry.undoManager?.removeAllActions(withTarget: entry.undoToken)
+        }
         pendingOptimisticHiddenKeys.subtract(entry.hiddenKeys)
         requeryAllSurfaces()
         restoreSelectionAfterUndo(restoredHiddenKeys: entry.hiddenKeys)
@@ -202,6 +211,7 @@ extension AppStore {
         perform: @escaping @MainActor () async -> Void
     ) {
         let commitId = UUID()
+        let undoToken = UndoCommitToken()
         pendingOptimisticHiddenKeys.formUnion(hiddenKeys)
         requeryAllSurfaces()
 
@@ -209,6 +219,7 @@ extension AppStore {
             guard let self else { return }
             guard let entry = self.pendingCommits.removeValue(forKey: commitId) else { return }
             entry.task.cancel()
+            entry.undoManager?.removeAllActions(withTarget: entry.undoToken)
             await perform()
             self.pendingOptimisticHiddenKeys.subtract(entry.hiddenKeys)
             self.refreshSnapshotFromCore()
@@ -225,15 +236,19 @@ extension AppStore {
             actionName: actionName,
             hiddenKeys: hiddenKeys,
             task: task,
+            undoToken: undoToken,
+            undoManager: undoManager,
             executeNow: executeNow
         )
 
-        undoManager?.registerUndo(withTarget: self) { target in
-            MainActor.assumeIsolated {
-                target.undoPendingCommit(id: commitId)
+        if let undoManager {
+            undoManager.registerUndo(withTarget: undoToken) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.undoPendingCommit(id: commitId)
+                }
             }
+            undoManager.setActionName(actionName)
         }
-        undoManager?.setActionName(actionName)
 
         showTransientStatus(toastMessage, undoActionId: commitId, durationSeconds: delaySeconds + 0.25)
     }

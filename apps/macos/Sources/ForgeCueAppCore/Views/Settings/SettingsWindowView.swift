@@ -82,39 +82,35 @@ private struct SettingsFeedbackModifier: ViewModifier {
     let language: AppLanguage
 
     func body(content: Content) -> some View {
-        content
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if store.transientToast != nil || store.lastErrorMessage != nil {
-                    VStack(spacing: 8) {
-                        if let toast = store.transientToast {
-                            TransientToastPill(
-                                toast: toast,
+        ZStack(alignment: .bottom) {
+            content
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if store.lastErrorMessage != nil {
+                        VStack(spacing: 0) {
+                            Divider()
+                            InboxBannerStack(
+                                store: store,
                                 language: language,
-                                onGlassSurface: false,
-                                onUndo: { id in store.undoPendingCommit(id: id) },
-                                onDismiss: { store.dismissTransientStatus() }
+                                includeSso: false,
+                                compact: true
                             )
-                            .padding(.top, 6)
-                        }
-
-                        if store.lastErrorMessage != nil {
-                            VStack(spacing: 0) {
-                                Divider()
-                                InboxBannerStack(
-                                    store: store,
-                                    language: language,
-                                    includeSso: false,
-                                    compact: true
-                                )
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 10)
-                            }
-                            .background(.bar)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
                         }
                     }
-                    .padding(.bottom, store.lastErrorMessage == nil ? 12 : 0)
                 }
+
+            if let toast = store.transientToast {
+                TransientToastPill(
+                    toast: toast,
+                    language: language,
+                    onGlassSurface: false,
+                    onUndo: { id in store.undoPendingCommit(id: id) },
+                    onDismiss: { store.dismissTransientStatus() }
+                )
+                .padding(.bottom, store.lastErrorMessage != nil ? 62 : 14)
             }
+        }
     }
 }
 

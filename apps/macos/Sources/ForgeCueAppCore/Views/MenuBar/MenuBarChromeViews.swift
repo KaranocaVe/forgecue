@@ -52,16 +52,6 @@ extension MenuBarInboxView {
             }
         }
         .padding(.bottom, 10)
-        .background(
-            reduceTransparency
-                ? AnyShapeStyle(Color(nsColor: .windowBackgroundColor))
-                : AnyShapeStyle(.bar)
-        )
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Color(nsColor: .separatorColor).opacity(colorScheme == .dark ? 0.35 : 0.45))
-                .frame(height: 0.5)
-        }
     }
 
     private func headerActionCluster(lang: AppLanguage) -> some View {
@@ -83,7 +73,7 @@ extension MenuBarInboxView {
 
                 PopoverCircleMenuButton(
                     systemImage: "line.3.horizontal.decrease",
-                    isActive: store.activeFilterCount > 0 || store.config.settings.participating,
+                    isActive: store.activeFilterCount > 0,
                     helpText: L10n.t("tooltip.filters", language: lang),
                     accessibilityLabel: L10n.t("nav.filters", language: lang),
                     accessibilityValue: store.activeFilterCount > 0
@@ -205,7 +195,8 @@ extension MenuBarInboxView {
                         .truncationMode(.tail)
                 }
             }
-            .layoutPriority(0)
+            .frame(minWidth: 68)
+            .layoutPriority(1)
             .help(status.tooltip)
             .accessibilityHint(L10n.t("tooltip.refresh", language: lang))
 
@@ -217,9 +208,11 @@ extension MenuBarInboxView {
                 } label: {
                     Text(L10n.t("action.mark_all_read_ellipsis", language: lang))
                         .lineLimit(1)
+                        .truncationMode(.tail)
+                        .minimumScaleFactor(0.85)
+                        .allowsTightening(true)
                 }
-                .fixedSize()
-                .layoutPriority(1)
+                .layoutPriority(0.5)
                 .help(L10n.t("tooltip.mark_all_read", language: lang))
             }
 
@@ -283,16 +276,6 @@ extension MenuBarInboxView {
         .padding(.horizontal, 14)
         .padding(.top, 10)
         .padding(.bottom, 12)
-        .background(
-            reduceTransparency
-                ? AnyShapeStyle(Color(nsColor: .windowBackgroundColor))
-                : AnyShapeStyle(.bar)
-        )
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(Color(nsColor: .separatorColor).opacity(colorScheme == .dark ? 0.35 : 0.45))
-                .frame(height: 0.5)
-        }
     }
 
     /// Single unified footer status state machine with context-sensitive tooltips (`offering-help.md`).

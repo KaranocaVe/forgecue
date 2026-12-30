@@ -211,61 +211,84 @@ public struct NativeStatusBanner<TrailingContent: View, BottomContent: View>: Vi
 
 // MARK: - Native SwiftUI Wrapping Flow Layout (Labels, Reactions, Tokens)
 
-/// Genuine SwiftUI `Layout` that wraps heterogeneous pill chips cleanly across rows
-/// and clamps unusually wide chips to the available container width.
+/// Genuine SwiftUI `Layout` that wraps heterogeneous pill chips cleanly across rows,
+/// supports `.leading` / `.center` / `.trailing` horizontal row alignment, and clamps
+/// unusually wide chips to the available container width.
 public struct FlowLayout: Layout {
     public var spacing: CGFloat
     public var lineSpacing: CGFloat
+    public var alignment: HorizontalAlignment
 
-    public init(spacing: CGFloat = 6, lineSpacing: CGFloat = 6) {
+    public init(spacing: CGFloat = 6, lineSpacing: CGFloat = 6, alignment: HorizontalAlignment = .leading) {
         self.spacing = spacing
         self.lineSpacing = lineSpacing
+        self.alignment = alignment
+    }
+
+    private struct Row {
+        var items: [(subview: LayoutSubview, size: CGSize)] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func computeRows(maxWidth: CGFloat, subviews: Subviews) -> [Row] {
+        let childProposal = ProposedViewSize(width: maxWidth.isFinite ? maxWidth : nil, height: nil)
+        var rows: [Row] = []
+        var current = Row()
+
+        for subview in subviews {
+            let natural = subview.sizeThatFits(childProposal)
+            let clampedW = min(natural.width, maxWidth)
+            let itemSize = CGSize(width: clampedW, height: natural.height)
+            let neededWidth = current.items.isEmpty ? clampedW : current.width + spacing + clampedW
+            if !current.items.isEmpty && neededWidth > maxWidth {
+                rows.append(current)
+                current = Row(items: [(subview, itemSize)], width: clampedW, height: natural.height)
+            } else {
+                current.items.append((subview, itemSize))
+                current.width = neededWidth
+                current.height = max(current.height, natural.height)
+            }
+        }
+        if !current.items.isEmpty {
+            rows.append(current)
+        }
+        return rows
     }
 
     public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let maxWidth = proposal.width ?? .infinity
-        let childProposal = ProposedViewSize(width: maxWidth.isFinite ? maxWidth : nil, height: nil)
-        var currentX: CGFloat = 0
-        var currentY: CGFloat = 0
-        var rowHeight: CGFloat = 0
-        var totalWidth: CGFloat = 0
-
-        for subview in subviews {
-            let natural = subview.sizeThatFits(childProposal)
-            let clampedW = min(natural.width, maxWidth)
-            if currentX > 0 && currentX + clampedW > maxWidth {
-                currentX = 0
-                currentY += rowHeight + lineSpacing
-                rowHeight = 0
-            }
-            currentX += clampedW + spacing
-            rowHeight = max(rowHeight, natural.height)
-            totalWidth = max(totalWidth, currentX - spacing)
+        let rows = computeRows(maxWidth: maxWidth, subviews: subviews)
+        let widestRow = rows.map(\.width).max() ?? 0
+        let totalHeight = rows.enumerated().reduce(CGFloat(0)) { acc, pair in
+            acc + pair.element.height + (pair.offset > 0 ? lineSpacing : 0)
         }
-        return CGSize(width: min(maxWidth, totalWidth), height: currentY + rowHeight)
+        return CGSize(width: min(maxWidth, widestRow), height: totalHeight)
     }
 
     public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let maxWidth = bounds.width
-        let childProposal = ProposedViewSize(width: maxWidth, height: nil)
-        var currentX = bounds.minX
+        let rows = computeRows(maxWidth: bounds.width, subviews: subviews)
         var currentY = bounds.minY
-        var rowHeight: CGFloat = 0
 
-        for subview in subviews {
-            let natural = subview.sizeThatFits(childProposal)
-            let clampedW = min(natural.width, maxWidth)
-            if currentX > bounds.minX && currentX + clampedW > bounds.maxX {
-                currentX = bounds.minX
-                currentY += rowHeight + lineSpacing
-                rowHeight = 0
+        for row in rows {
+            let startX: CGFloat = switch alignment {
+            case .center:
+                bounds.minX + max(0, (bounds.width - row.width) / 2)
+            case .trailing:
+                bounds.maxX - row.width
+            default:
+                bounds.minX
             }
-            subview.place(
-                at: CGPoint(x: currentX, y: currentY),
-                proposal: ProposedViewSize(width: clampedW, height: natural.height)
-            )
-            currentX += clampedW + spacing
-            rowHeight = max(rowHeight, natural.height)
+            var currentX = startX
+            for item in row.items {
+                let yOffset = (row.height - item.size.height) / 2
+                item.subview.place(
+                    at: CGPoint(x: currentX, y: currentY + yOffset),
+                    proposal: ProposedViewSize(width: item.size.width, height: item.size.height)
+                )
+                currentX += item.size.width + spacing
+            }
+            currentY += row.height + lineSpacing
         }
     }
 }

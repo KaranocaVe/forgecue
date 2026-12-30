@@ -430,6 +430,7 @@ public struct TransientToastPill: View {
 public struct HostScopedConfirmationModifier: ViewModifier {
     @Bindable var store: AppStore
     let host: PresentationHost
+    @State private var cachedConfirmationTitle: String = ""
     @Environment(\.undoManager) private var undoManager
 
     public init(store: AppStore, host: PresentationHost) {
@@ -439,7 +440,15 @@ public struct HostScopedConfirmationModifier: ViewModifier {
 
     public func body(content: Content) -> some View {
         let lang = store.effectiveLanguage
+        let activeConfirmation = store.pendingConfirmation?.host == host ? store.pendingConfirmation : nil
+        let resolvedTitle = activeConfirmation.map { confirmationTitle(for: $0, lang: lang) } ?? cachedConfirmationTitle
+
         content
+            .onChange(of: store.pendingConfirmation) { _, newValue in
+                if let newValue, newValue.host == host {
+                    cachedConfirmationTitle = confirmationTitle(for: newValue, lang: lang)
+                }
+            }
             .alert(
                 L10n.t("alert.delete_remote.title", language: lang),
                 isPresented: Binding(
@@ -458,12 +467,12 @@ public struct HostScopedConfirmationModifier: ViewModifier {
                 Text(L10n.f("alert.delete_remote.message", language: lang, pending.displayTitle))
             }
             .alert(
-                confirmationTitle(lang: lang),
+                resolvedTitle,
                 isPresented: Binding(
                     get: { store.pendingConfirmation?.host == host },
                     set: { if !$0 && store.pendingConfirmation?.host == host { store.pendingConfirmation = nil } }
                 ),
-                presenting: store.pendingConfirmation?.host == host ? store.pendingConfirmation : nil
+                presenting: activeConfirmation
             ) { pending in
                 Button(L10n.t("action.cancel", language: lang), role: .cancel) {
                     store.pendingConfirmation = nil
@@ -476,8 +485,7 @@ public struct HostScopedConfirmationModifier: ViewModifier {
             }
     }
 
-    private func confirmationTitle(lang: AppLanguage) -> String {
-        guard let pending = store.pendingConfirmation else { return "" }
+    private func confirmationTitle(for pending: PendingConfirmation, lang: AppLanguage) -> String {
         switch pending {
         case .markAllRead:
             return L10n.t("alert.mark_all_read.title", language: lang)

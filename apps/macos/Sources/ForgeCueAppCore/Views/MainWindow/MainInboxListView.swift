@@ -18,10 +18,11 @@ extension MainInboxView {
             listBody(lang: lang)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    let hasAccountErr = selectedAccountError != nil && !store.visibleNotifications.isEmpty
-                    if store.needsSsoBanner || store.lastErrorMessage != nil || store.activeFilterCount > 0 || hasAccountErr {
+                    let showAccountErrorRibbon = selectedAccountError != nil
+                        && (!store.visibleNotifications.isEmpty || store.hasActiveMainSearch || store.activeFilterCount > 0)
+                    if store.needsSsoBanner || store.lastErrorMessage != nil || store.activeFilterCount > 0 || showAccountErrorRibbon {
                         VStack(spacing: 6) {
-                            if let acctErr = selectedAccountError, !store.visibleNotifications.isEmpty {
+                            if let acctErr = selectedAccountError, showAccountErrorRibbon {
                                 accountInlineErrorRibbon(account: acctErr.account, error: acctErr.error, lang: lang)
                             }
                             if store.activeFilterCount > 0 {
@@ -127,7 +128,7 @@ extension MainInboxView {
     @ViewBuilder
     private func listBody(lang: AppLanguage) -> some View {
         if store.visibleNotifications.isEmpty {
-            if let acctErr = selectedAccountError {
+            if let acctErr = selectedAccountError, !store.hasActiveMainSearch && store.activeFilterCount == 0 {
                 ContentUnavailableView {
                     Label(L10n.errorTitle(acctErr.error.kind, language: lang), systemImage: "exclamationmark.triangle")
                 } description: {
@@ -153,25 +154,31 @@ extension MainInboxView {
                     store: store,
                     language: lang,
                     searchQuery: store.mainSearchText,
-                    isFiltered: store.activeFilterCount > 0 || store.activeCategory != .all,
+                    isFiltered: store.activeFilterCount > 0,
                     addAccountHost: .mainWindow,
                     confirmationHost: .mainWindow,
                     emptyDestinationTitle: store.sidebarSelection == .inbox ? nil : currentWindowTitle(lang: lang),
                     onClearSearch: {
                         store.clearMainSearchOnly()
                         isSearchPresented = false
-                        NSApp.keyWindow?.makeFirstResponder(nil)
+                        focusInboxList()
                     }
                 )
             }
         } else {
             let showGrouped = store.config.ui.groupBy != "DATE"
             let hideRedundantSingleContainerHeader: Bool = {
-                guard case .container = store.sidebarSelection,
-                      store.groupedVisibleSections.count == 1,
-                      store.groupedVisibleSections.first?.groupBy == "REPOSITORY"
+                guard store.groupedVisibleSections.count == 1,
+                      let onlySection = store.groupedVisibleSections.first
                 else { return false }
-                return true
+                switch store.sidebarSelection {
+                case .container:
+                    return onlySection.groupBy == "REPOSITORY"
+                case .account:
+                    return onlySection.groupBy == "ACCOUNT"
+                default:
+                    return false
+                }
             }()
 
             // Avoid `Section(header:)` inside macOS 26/27 `List(.inset)` because AppKit attaches
@@ -238,6 +245,7 @@ extension MainInboxView {
             // Only swap `NSTableView` structure when toggling flat DATE vs grouped list;
             // never tear down scroll position or focus on sync, triage, or search typing.
             .id(store.config.ui.groupBy == "DATE")
+            .focused($isInboxListFocused)
             .listStyle(.inset)
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             .forgeCueScrollEdge(.top, soft: true)
@@ -246,6 +254,14 @@ extension MainInboxView {
             } primaryAction: { keys in
                 let items = store.notifications(forKeys: keys)
                 store.openNotifications(items)
+            }
+            .onCopyCommand {
+                let items = store.selectedNotifications
+                guard !items.isEmpty else { return [] }
+                let text = items
+                    .map { NotificationTransferItem(notification: $0).copyableString }
+                    .joined(separator: "\n")
+                return [NSItemProvider(object: text as NSString)]
             }
             .onDeleteCommand {
                 store.markSelectedAsDone(undoManager: undoManager)
@@ -264,7 +280,6 @@ extension MainInboxView {
         if !items.isEmpty {
             let isBatch = items.count > 1
             let single = items.count == 1 ? items[0] : nil
-            let singleAccount = single.flatMap { store.account(for: $0.accountId) }
             let unreadItems = items.filter(\.unread)
             let safeDoneItems = items.filter {
                 let acct = store.account(for: $0.accountId)
@@ -321,15 +336,15 @@ extension MainInboxView {
             }
 
             if !safeDoneItems.isEmpty {
+                let safeBatch = L10n.batchDonePresentation(
+                    items: safeDoneItems,
+                    accountFor: store.account(for:),
+                    language: lang
+                )
                 Button {
                     store.requestMarkNotificationsAsDone(safeDoneItems, host: .mainWindow, undoManager: undoManager)
                 } label: {
-                    Label(
-                        isBatch
-                            ? L10n.plural("action.mark_done_count", count: safeDoneItems.count, language: lang)
-                            : L10n.doneActionLabel(capabilities: singleAccount?.capabilities, language: lang),
-                        systemImage: L10n.doneActionSymbol(capabilities: singleAccount?.capabilities)
-                    )
+                    Label(safeBatch.label, systemImage: safeBatch.symbolName)
                 }
             }
 
@@ -357,7 +372,9 @@ extension MainInboxView {
                         store.requestMarkNotificationsAsDone(destructiveItems, host: .mainWindow, undoManager: undoManager)
                     } label: {
                         Label(
-                            L10n.doneActionLabel(doneSemantics: "delete_remote", language: lang),
+                            destructiveItems.count > 1
+                                ? L10n.plural("action.delete_remote_count", count: destructiveItems.count, language: lang)
+                                : L10n.doneActionLabel(doneSemantics: "delete_remote", language: lang),
                             systemImage: "trash"
                         )
                     }
@@ -393,7 +410,7 @@ extension MainInboxView {
         let _ = isFirstSection
         let account = section.accountId.flatMap { store.account(for: $0) }
         let hasUnread = section.unreadCount > 0
-        let isRevealed = (hoveredRepoSectionId == section.id) || (touchRevealedRepoSectionId == section.id)
+        let isRevealed = (hoveredRepoSectionId == section.id)
         let supportsRepoActions = (section.groupBy == "REPOSITORY" && section.accountId != nil)
         let allowSafeBulkDone = PresentationMapping.isSafeForAutoDone(account)
         let bulkDoneKey = account?.capabilities.doneSemantics == "local_dismiss"
@@ -419,15 +436,16 @@ extension MainInboxView {
             Text("\(section.notifications.count)")
                 .font(.caption.weight(.medium).monospacedDigit())
                 .foregroundStyle(.tertiary)
+                .fixedSize()
 
             Spacer(minLength: 6)
 
-            if hasUnread, supportsRepoActions, let aid = section.accountId {
+            if hasUnread, supportsRepoActions, isRevealed, let aid = section.accountId {
                 HStack(spacing: 2) {
                     if allowSafeBulkDone {
                         CompactHoverIconButton(
                             systemImage: bulkDoneSymbol,
-                            helpText: L10n.t("tooltip.mark_group_done", language: lang),
+                            helpText: L10n.groupDoneActionTooltip(capabilities: account?.capabilities, language: lang),
                             accessibilityLabel: L10n.t(bulkDoneKey, language: lang),
                             symbolSize: 11.5,
                             symbolWeight: .semibold,
@@ -457,21 +475,12 @@ extension MainInboxView {
                         )
                     }
                 }
-                .opacity(isRevealed ? 1.0 : 0.0)
-                // Critical touch & pointer safety: invisible buttons must NEVER be hit-testable (`pointing-devices.md`).
-                .allowsHitTesting(isRevealed)
-                .accessibilityHidden(!isRevealed)
             }
         }
-        .padding(.vertical, 2)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
         .contentShape(Rectangle())
         .onHover { hovering in
             hoveredRepoSectionId = hovering ? section.id : (hoveredRepoSectionId == section.id ? nil : hoveredRepoSectionId)
-        }
-        .onTapGesture {
-            guard hasUnread, supportsRepoActions else { return }
-            touchRevealedRepoSectionId = (touchRevealedRepoSectionId == section.id) ? nil : section.id
         }
         .contextMenu {
             if hasUnread, supportsRepoActions, let aid = section.accountId {
@@ -502,9 +511,19 @@ extension MainInboxView {
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
-        .accessibilityAction(named: Text(L10n.t("action.mark_group_read", language: lang))) {
-            guard hasUnread, supportsRepoActions, let aid = section.accountId else { return }
+        .modifier(ConditionalA11yAction(
+            enabled: hasUnread && supportsRepoActions,
+            title: L10n.t("action.mark_group_read", language: lang)
+        ) {
+            guard let aid = section.accountId else { return }
             store.requestMarkRepository(accountId: aid, repoFullName: section.repoFullName, asDone: false, undoManager: undoManager)
-        }
+        })
+        .modifier(ConditionalA11yAction(
+            enabled: hasUnread && supportsRepoActions && allowSafeBulkDone,
+            title: L10n.t(bulkDoneKey, language: lang)
+        ) {
+            guard let aid = section.accountId else { return }
+            store.requestMarkRepository(accountId: aid, repoFullName: section.repoFullName, asDone: true, undoManager: undoManager)
+        })
     }
 }

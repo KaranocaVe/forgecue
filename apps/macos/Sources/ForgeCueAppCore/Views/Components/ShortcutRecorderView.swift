@@ -9,34 +9,52 @@ public struct ShortcutRecorderButton: View {
     let language: AppLanguage
     let onChange: (String) -> Void
     let onReservedRejected: (String) -> Void
+    let onCancel: () -> Void
 
     @State private var isRecording: Bool = false
+    @State private var resignedAt: Date?
 
     public init(
         accelerator: String,
         disabled: Bool,
         language: AppLanguage,
         onChange: @escaping (String) -> Void,
-        onReservedRejected: @escaping (String) -> Void
+        onReservedRejected: @escaping (String) -> Void,
+        onCancel: @escaping () -> Void = {}
     ) {
         self.accelerator = accelerator
         self.disabled = disabled
         self.language = language
         self.onChange = onChange
         self.onReservedRejected = onReservedRejected
+        self.onCancel = onCancel
     }
 
     public var body: some View {
         HStack(spacing: 6) {
             Button {
-                isRecording.toggle()
+                if isRecording {
+                    isRecording = false
+                    resignedAt = nil
+                    onCancel()
+                } else if let resigned = resignedAt, Date().timeIntervalSince(resigned) < 0.25 {
+                    // Clicking the active recorder button first triggers `resignFirstResponder()` on mouseDown;
+                    // suppress immediate re-entry so the click cleanly cancels recording.
+                    resignedAt = nil
+                    onCancel()
+                } else {
+                    resignedAt = nil
+                    isRecording = true
+                }
             } label: {
                 Text(
                     isRecording
                         ? L10n.t("settings.shortcut_recording", language: language)
                         : PresentationMapping.formattedShortcut(accelerator)
                 )
-                .font(.callout.monospaced().weight(.medium))
+                .font(.callout.weight(.medium))
+                .monospacedDigit()
+                .tracking(isRecording ? 0 : 0.8)
                 .frame(minWidth: 96)
             }
             .buttonStyle(.bordered)
@@ -47,12 +65,15 @@ public struct ShortcutRecorderButton: View {
                 if isRecording {
                     KeyCaptureRepresentable(
                         onKeyDown: { event in
-                            if event.keyCode == 0x35 { // Escape cancels recording
+                            if event.keyCode == 0x35 { // Escape cancels recording and clears warning
                                 isRecording = false
+                                resignedAt = nil
+                                onCancel()
                                 return true
                             }
                             if let recorded = GlobalHotKeyManager.canonicalAccelerator(from: event) {
                                 isRecording = false
+                                resignedAt = nil
                                 onChange(recorded)
                                 return true
                             }
@@ -60,19 +81,32 @@ public struct ShortcutRecorderButton: View {
                                 onReservedRejected(L10n.t("settings.shortcut_reserved", language: language))
                                 return true
                             }
-                            return false
+                            onReservedRejected(L10n.t("settings.shortcut_requires_command", language: language))
+                            return true
                         },
                         onResign: {
-                            isRecording = false
+                            if isRecording {
+                                resignedAt = Date()
+                                isRecording = false
+                            }
                         }
                     )
                     .frame(width: 0, height: 0)
                 }
             }
 
-            if accelerator != GlobalHotKeyManager.defaultShortcut {
+            if isRecording {
+                Button(L10n.t("action.cancel", language: language)) {
+                    isRecording = false
+                    resignedAt = nil
+                    onCancel()
+                }
+                .controlSize(.small)
+                .disabled(disabled)
+            } else if accelerator != GlobalHotKeyManager.defaultShortcut {
                 Button(L10n.t("settings.shortcut_reset", language: language)) {
                     isRecording = false
+                    resignedAt = nil
                     onChange(GlobalHotKeyManager.defaultShortcut)
                 }
                 .controlSize(.small)
@@ -82,6 +116,7 @@ public struct ShortcutRecorderButton: View {
         }
         .onDisappear {
             isRecording = false
+            resignedAt = nil
         }
     }
 }

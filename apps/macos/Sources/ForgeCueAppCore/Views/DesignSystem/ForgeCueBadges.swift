@@ -135,8 +135,8 @@ public struct CategoryIconBadge: View {
                     .fill(
                         LinearGradient(
                             colors: [
-                                calibrated.mix(with: .white, by: colorScheme == .dark ? 0.10 : 0.12),
                                 calibrated,
+                                calibrated.mix(with: .black, by: colorScheme == .dark ? 0.14 : 0.12),
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -230,13 +230,14 @@ public struct CircularAvatarView: View {
     }
 
     private func fallbackCircle(tint: Color) -> some View {
-        ZStack {
+        let calibrated = SidebarSmartTile.accessibleTileColor(for: tint, colorScheme: colorScheme)
+        return ZStack {
             Circle()
                 .fill(
                     LinearGradient(
                         colors: [
-                            tint.mix(with: .white, by: colorScheme == .dark ? 0.12 : 0.14),
-                            tint,
+                            calibrated,
+                            calibrated.mix(with: .black, by: colorScheme == .dark ? 0.16 : 0.12),
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing

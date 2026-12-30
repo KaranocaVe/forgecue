@@ -186,7 +186,7 @@ struct RowOptionalAccessibilityActions: ViewModifier {
     }
 }
 
-private struct ConditionalA11yAction: ViewModifier {
+struct ConditionalA11yAction: ViewModifier {
     let enabled: Bool
     let title: String
     let action: () -> Void
@@ -388,7 +388,7 @@ private struct MailNotificationRowContent: View {
         Text(L10n.reasonTitle(notification.reason, language: lang))
             .lineLimit(1)
             .truncationMode(.tail)
-            .layoutPriority(1)
+            .layoutPriority(2)
     }
 
     @ViewBuilder

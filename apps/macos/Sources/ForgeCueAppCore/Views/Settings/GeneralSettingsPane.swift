@@ -64,6 +64,9 @@ public struct GeneralSettingsPane: View {
                             },
                             onReservedRejected: { message in
                                 shortcutWarning = message
+                            },
+                            onCancel: {
+                                shortcutWarning = nil
                             }
                         )
                     }

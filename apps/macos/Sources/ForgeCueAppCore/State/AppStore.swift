@@ -10,11 +10,15 @@ enum CoreObserverMessage: Sendable {
     case resync(UInt64)
 }
 
+final class UndoCommitToken: NSObject {}
+
 struct PendingUndoableCommit {
     let id: UUID
     let actionName: String
     let hiddenKeys: Set<String>
     let task: Task<Void, Never>
+    let undoToken: UndoCommitToken
+    weak var undoManager: UndoManager?
     let executeNow: @MainActor () async -> Void
 }
 
@@ -244,7 +248,13 @@ public final class AppStore {
 
     // Add Account identifiable modal sheet, host-scoped confirmations & OAuth Device Flow state
     public var addAccountSheetRequest: AddAccountSheetRequest?
-    public var pendingRemoteDelete: PendingRemoteDelete?
+    public var pendingRemoteDelete: PendingRemoteDelete? {
+        didSet {
+            if pendingRemoteDelete == nil {
+                pendingDeferredSafeDone = nil
+            }
+        }
+    }
     public var pendingConfirmation: PendingConfirmation?
     public var activeDeviceFlow: FfiDeviceFlowSession?
     public var deviceFlowPolling: Bool = false
@@ -260,6 +270,7 @@ public final class AppStore {
     public var onOpenMainWindow: (() -> Void)?
     public var onOpenSettings: ((SettingsPane?) -> Void)?
     public var onDismissMenuBarPopover: (() -> Void)?
+    public var onSwiftUIDismissMenuBarPopover: (() -> Void)?
     public var onBeforePresentUpdaterUI: (() -> Void)?
     public var isViewingInboxWindow: (() -> Bool)?
 
@@ -289,6 +300,7 @@ public final class AppStore {
     var lastConfigMutationTask: Task<Void, Never>?
     var configMutationGeneration: UInt64 = 0
     var pendingCommits: [UUID: PendingUndoableCommit] = [:]
+    var pendingDeferredSafeDone: (items: [FfiNotification], undoManager: UndoManager?)?
     var lastSelectedByDestination: [SidebarDestination: String] = [:]
     var localAccountFilterGeneration: UInt64 = 0
     var pendingLocalAccountFilters: [String]?
@@ -331,6 +343,7 @@ public final class AppStore {
     /// True when portable/local filter rules OR category/search filters narrow the main inbox.
     public var hasActiveFilters: Bool {
         config.filters.hasActivePortableFilters
+            || config.settings.participating
             || !localAccountFilters.isEmpty
             || activeCategory != .all
             || hasActiveMainSearch
@@ -338,13 +351,16 @@ public final class AppStore {
 
     public var hasActivePopoverFilters: Bool {
         config.filters.hasActivePortableFilters
+            || config.settings.participating
             || !localAccountFilters.isEmpty
             || popoverScope != .all
             || hasActivePopoverSearch
     }
 
     public var activeFilterCount: Int {
-        config.filters.activeCount + localAccountFilters.count
+        config.filters.activeCount
+            + (config.settings.participating ? 1 : 0)
+            + localAccountFilters.count
     }
 
     public var reviewRequestsCount: Int { facetCounts.categories["reviews"] ?? 0 }
@@ -434,6 +450,7 @@ public final class AppStore {
     }
 
     public func presentHelpSheet() {
+        guard addAccountSheetRequest == nil else { return }
         onOpenMainWindow?()
         presentingHelpSheet = true
     }
@@ -595,7 +612,7 @@ public final class AppStore {
             }
             if let effectiveError = activeGlobalError {
                 let msg = L10n.errorDescription(effectiveError.kind, language: effectiveLanguage)
-                if !visibleNotifications.isEmpty {
+                if !visibleNotifications.isEmpty || !popoverItems.isEmpty {
                     lastErrorMessage = msg
                     lastErrorWasFromGlobalStatus = true
                 }

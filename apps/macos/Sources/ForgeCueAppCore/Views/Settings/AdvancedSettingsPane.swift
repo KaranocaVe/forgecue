@@ -38,7 +38,7 @@ public struct AdvancedSettingsPane: View {
                 .disabled(readOnly || !updatesAvailable)
 
                 Toggle(L10n.t("settings.update_notifications", language: lang), isOn: Binding(
-                    get: { store.config.platform.showUpdateNotifications },
+                    get: { updatesAvailable && store.config.platform.showUpdateNotifications },
                     set: { v in store.updateConfig(undoManager: undoManager) { $0.platform.showUpdateNotifications = v } }
                 ))
                 .disabled(readOnly || !updatesAvailable)
@@ -62,32 +62,50 @@ public struct AdvancedSettingsPane: View {
                     }
                 }
 
-                HStack(spacing: 8) {
-                    if store.updater.hasPendingScheduledUpdate {
-                        Label(L10n.t("settings.update_available_badge", language: lang), systemImage: "arrow.down.circle.fill")
-                            .font(.callout)
-                            .foregroundStyle(Color.accentColor)
-                    }
-                    Spacer()
+                let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+                LabeledContent {
                     Button(L10n.t("settings.check_for_updates", language: lang)) {
                         store.updater.checkForUpdates()
                     }
                     .disabled(!store.updater.canCheckForUpdates)
+                } label: {
+                    if store.updater.hasPendingScheduledUpdate {
+                        Label(L10n.t("settings.update_available_badge", language: lang), systemImage: "arrow.down.circle.fill")
+                            .font(.callout)
+                            .foregroundStyle(Color.accentColor)
+                    } else if let appVersion, !appVersion.isEmpty {
+                        Text(L10n.f("settings.app_version", language: lang, appVersion))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text(L10n.t("settings.update_status_current", language: lang))
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
 
             Section(L10n.t("settings.section.config_file", language: lang)) {
+                let configPath = store.configFilePath()
                 LabeledContent(L10n.t("settings.config_path", language: lang)) {
-                    Text(store.configFilePath())
+                    Text(configPath)
                         .font(.callout.monospaced())
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                         .textSelection(.enabled)
-                        .multilineTextAlignment(.trailing)
+                        .help(configPath)
                 }
 
                 FlowLayout(spacing: 8, lineSpacing: 8) {
                     Button(L10n.t("settings.reveal_in_finder", language: lang)) {
-                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: store.configFilePath())])
+                        let fileUrl = URL(fileURLWithPath: configPath)
+                        if FileManager.default.fileExists(atPath: configPath) {
+                            NSWorkspace.shared.activateFileViewerSelecting([fileUrl])
+                        } else {
+                            let parentUrl = fileUrl.deletingLastPathComponent()
+                            if FileManager.default.fileExists(atPath: parentUrl.path) {
+                                NSWorkspace.shared.open(parentUrl)
+                            }
+                        }
                     }
                     Button(L10n.t("settings.reload_config", language: lang)) {
                         Task { await store.reloadConfig() }

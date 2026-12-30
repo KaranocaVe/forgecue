@@ -408,6 +408,7 @@ public struct InboxCommandContext {
     public let canResolve: Bool
     public let canMarkRepoRead: Bool
     public let canMarkRepoDone: Bool
+    public let repoDoneUsesDismiss: Bool
     public let selectedRepoLabel: String?
     public let canSelectAll: Bool
     public let openSelected: @MainActor () -> Void
@@ -435,6 +436,7 @@ public struct InboxCommandContext {
         canResolve: Bool,
         canMarkRepoRead: Bool,
         canMarkRepoDone: Bool,
+        repoDoneUsesDismiss: Bool = false,
         selectedRepoLabel: String?,
         canSelectAll: Bool,
         openSelected: @escaping @MainActor () -> Void,
@@ -461,6 +463,7 @@ public struct InboxCommandContext {
         self.canResolve = canResolve
         self.canMarkRepoRead = canMarkRepoRead
         self.canMarkRepoDone = canMarkRepoDone
+        self.repoDoneUsesDismiss = repoDoneUsesDismiss
         self.selectedRepoLabel = selectedRepoLabel
         self.canSelectAll = canSelectAll
         self.openSelected = openSelected

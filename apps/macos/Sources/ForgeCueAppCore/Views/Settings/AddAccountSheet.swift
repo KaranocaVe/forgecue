@@ -85,36 +85,119 @@ public struct AddAccountSheet: View {
         isSubmitting || store.deviceFlowPolling
     }
 
-    /// Lightweight live validation hint before submission (`entering-data.md › Best practices`).
-    private func liveValidationHint(lang: AppLanguage) -> String? {
+    /// Pure input validation error classification for deterministic unit testing.
+    enum InputValidationError: Equatable {
+        case invalidHost
+        case invalidUrl
+        case invalidEmail
+        case usernameRequiresToken
+    }
+
+    static func validateInputs(
+        forge: String,
+        hostnameEditable: Bool,
+        hostname: String,
+        credentialRequirement: String,
+        username: String,
+        token: String,
+        isPatFlow: Bool
+    ) -> InputValidationError? {
         let trimmedHost = hostname.trimmingCharacters(in: .whitespacesAndNewlines)
-        if (selectedProvider?.hostnameEditable ?? true), !trimmedHost.isEmpty {
+        if hostnameEditable, !trimmedHost.isEmpty {
             if trimmedHost.contains(" ") {
-                return L10n.t("login.validation.invalid_host", language: lang)
+                return .invalidHost
             }
-            if (selectedForge == "feed" || selectedForge == "ntfy"),
-               let url = URL(string: trimmedHost),
-               let scheme = url.scheme?.lowercased(),
-               scheme != "http" && scheme != "https"
-            {
-                return L10n.t("login.validation.invalid_url", language: lang)
+            if (forge == "feed" || forge == "ntfy"), trimmedHost.contains("://") {
+                let lower = trimmedHost.lowercased()
+                if !lower.hasPrefix("http://") && !lower.hasPrefix("https://") {
+                    return .invalidUrl
+                }
+                if let url = URL(string: trimmedHost),
+                   let scheme = url.scheme?.lowercased(),
+                   scheme != "http" && scheme != "https"
+                {
+                    return .invalidUrl
+                }
             }
         }
-        let trimmedUser = username.trimmingCharacters(in: .whitespacesAndNewlines)
-        if requiresUsername, !trimmedUser.isEmpty, !trimmedUser.contains("@") {
-            return L10n.t("login.validation.invalid_email", language: lang)
+        if isPatFlow {
+            let trimmedUser = username.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+            if credentialRequirement == "basic_required", !trimmedUser.isEmpty, !trimmedUser.contains("@") {
+                return .invalidEmail
+            }
+            if credentialRequirement == "optional", !trimmedUser.isEmpty, trimmedToken.isEmpty {
+                return .usernameRequiresToken
+            }
         }
         return nil
     }
 
+    private var isPatFlow: Bool {
+        let isDevice = selectedProvider?.supportsDeviceFlow == true && githubMethod == "device"
+        let isCli = selectedProvider?.supportsCliAuth == true && githubMethod == "cli"
+        return !isDevice && !isCli
+    }
+
+    /// Lightweight live validation hint before submission (`entering-data.md › Best practices`).
+    private func liveValidationHint(lang: AppLanguage) -> String? {
+        guard let err = Self.validateInputs(
+            forge: selectedForge,
+            hostnameEditable: selectedProvider?.hostnameEditable ?? true,
+            hostname: hostname,
+            credentialRequirement: selectedProvider?.credentialRequirement ?? "token_required",
+            username: username,
+            token: token,
+            isPatFlow: isPatFlow
+        ) else {
+            return nil
+        }
+        switch err {
+        case .invalidHost:
+            return L10n.t("login.validation.invalid_host", language: lang)
+        case .invalidUrl:
+            return L10n.t("login.validation.invalid_url", language: lang)
+        case .invalidEmail:
+            return L10n.t("login.validation.invalid_email", language: lang)
+        case .usernameRequiresToken:
+            return L10n.t("login.validation.username_requires_token", language: lang)
+        }
+    }
+
+    private var hasValidHost: Bool {
+        let editable = selectedProvider?.hostnameEditable ?? true
+        let trimmedHost = hostname.trimmingCharacters(in: .whitespacesAndNewlines)
+        if editable && trimmedHost.isEmpty {
+            return false
+        }
+        return liveValidationHint(lang: store.effectiveLanguage) == nil
+    }
+
     private var canSubmitPat: Bool {
-        let hasHost = (selectedProvider?.hostnameEditable == false)
-            || !hostname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let hasToken = !requiresToken
             || !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let hasUser = !requiresUsername
             || !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return !isBusy && hasHost && hasToken && hasUser && liveValidationHint(lang: store.effectiveLanguage) == nil
+        return !isBusy && hasValidHost && hasToken && hasUser
+    }
+
+    private var computedIdealHeight: CGFloat {
+        let isLocalWatermark = selectedProvider?.readStateOwnership == "local_watermark"
+        let isDeviceFlow = selectedProvider?.supportsDeviceFlow == true && githubMethod == "device"
+        var height: CGFloat = 470
+        if isPatFlow && showsUsernameField {
+            height += 52
+        }
+        if isLocalWatermark {
+            height += 54
+        }
+        if isDeviceFlow {
+            height += 110
+        }
+        if store.activeDeviceFlow != nil {
+            height += 120
+        }
+        return min(720, height)
     }
 
     public var body: some View {
@@ -217,6 +300,7 @@ public struct AddAccountSheet: View {
                             text: $hostname,
                             prompt: Text(selectedProvider?.hostnamePlaceholder ?? "")
                         )
+                        .textContentType(.URL)
                         .focused($focusedField, equals: .hostname)
                         .disabled(isBusy)
                     }
@@ -273,9 +357,9 @@ public struct AddAccountSheet: View {
         }
         .frame(width: 500)
         .frame(
-            minHeight: 460,
-            idealHeight: (selectedProvider?.supportsDeviceFlow == true && githubMethod == "device") ? 560 : 480,
-            maxHeight: 640
+            minHeight: min(computedIdealHeight, 580),
+            idealHeight: computedIdealHeight,
+            maxHeight: 720
         )
         .onAppear {
             focusPrimaryField()
@@ -429,11 +513,15 @@ public struct AddAccountSheet: View {
         }
     }
 
+    private static let isoFractionalFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    private static let isoStandardFormatter = ISO8601DateFormatter()
+
     private static func parseIsoDate(_ raw: String) -> Date? {
-        let frac = ISO8601DateFormatter()
-        frac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = frac.date(from: raw) { return d }
-        return ISO8601DateFormatter().date(from: raw)
+        isoFractionalFormatter.date(from: raw) ?? isoStandardFormatter.date(from: raw)
     }
 
     @ViewBuilder
@@ -461,7 +549,7 @@ public struct AddAccountSheet: View {
                             }
                         }
                     }
-                    .disabled(isDiscoveringCli || isSubmitting)
+                    .disabled(isDiscoveringCli || isSubmitting || !hasValidHost)
                 }
             } label: {
                 Text(PresentationMapping.formattedTitle(
@@ -512,7 +600,7 @@ public struct AddAccountSheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(isSubmitting || clientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(isSubmitting || !hasValidHost || clientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         } else if selectedProvider?.supportsCliAuth == true && githubMethod == "cli" {
             Button(L10n.t("login.use_gh_cli", language: lang)) {
@@ -521,7 +609,7 @@ public struct AddAccountSheet: View {
             }
             .buttonStyle(.borderedProminent)
             .keyboardShortcut(.defaultAction)
-            .disabled(isSubmitting)
+            .disabled(isSubmitting || !hasValidHost)
         } else {
             let connectLabel = requiresToken ? "login.sign_in" : "login.subscribe"
             Button(L10n.t(connectLabel, language: lang)) {

@@ -354,35 +354,49 @@ public extension AppStore {
                 displayTitle: title,
                 host: host
             )
+            // Defer safe items until the blocking modal confirmation resolves so their 4.5s
+            // Undo timer never expires silently behind the alert (and Cancel leaves them intact).
+            pendingDeferredSafeDone = safe.isEmpty ? nil : (items: safe, undoManager: undoManager)
+            return
         }
 
         if !safe.isEmpty {
-            let grouped = Dictionary(grouping: safe, by: \.accountId)
-            let hiddenKeys = Set(safe.map(\.compositeKey))
-            let firstAccount = account(for: safe[0].accountId)
-            let actionName = L10n.doneActionLabel(
-                capabilities: firstAccount?.capabilities,
+            enqueueSafeDoneBatch(safe, undoManager: undoManager)
+        }
+    }
+
+    private func enqueueSafeDoneBatch(_ safe: [FfiNotification], undoManager: UndoManager?) {
+        let grouped = Dictionary(grouping: safe, by: \.accountId)
+        let hiddenKeys = Set(safe.map(\.compositeKey))
+        let firstAccount = account(for: safe[0].accountId)
+        let allDismiss = safe.allSatisfy {
+            account(for: $0.accountId)?.capabilities.doneSemantics == "local_dismiss"
+        }
+        let actionName: String = if safe.count == 1 {
+            L10n.doneActionLabel(capabilities: firstAccount?.capabilities, language: effectiveLanguage)
+        } else if allDismiss {
+            L10n.t("action.dismiss_item", language: effectiveLanguage)
+        } else {
+            L10n.t("action.mark_done", language: effectiveLanguage)
+        }
+        let toastMsg = safe.count == 1
+            ? L10n.t(
+                firstAccount?.capabilities.doneSemantics == "local_dismiss"
+                    ? "status.dismissed"
+                    : "status.marked_done",
                 language: effectiveLanguage
             )
-            let toastMsg = safe.count == 1
-                ? L10n.t(
-                    firstAccount?.capabilities.doneSemantics == "local_dismiss"
-                        ? "status.dismissed"
-                        : "status.marked_done",
-                    language: effectiveLanguage
-                )
-                : L10n.plural("status.marked_done_batch", count: safe.count, language: effectiveLanguage)
+            : L10n.plural("status.marked_done_batch", count: safe.count, language: effectiveLanguage)
 
-            enqueueUndoableMutation(
-                actionName: actionName,
-                toastMessage: toastMsg,
-                hiddenKeys: hiddenKeys,
-                undoManager: undoManager
-            ) { [weak self] in
-                guard let self else { return }
-                for (aid, group) in grouped {
-                    await self.markAsDone(accountId: aid, ids: group.map(\.id))
-                }
+        enqueueUndoableMutation(
+            actionName: actionName,
+            toastMessage: toastMsg,
+            hiddenKeys: hiddenKeys,
+            undoManager: undoManager
+        ) { [weak self] in
+            guard let self else { return }
+            for (aid, group) in grouped {
+                await self.markAsDone(accountId: aid, ids: group.map(\.id))
             }
         }
     }
@@ -507,9 +521,14 @@ public extension AppStore {
 
     func confirmPendingRemoteDelete() async {
         guard let pending = pendingRemoteDelete else { return }
+        let deferredSafe = pendingDeferredSafeDone
+        pendingDeferredSafeDone = nil
         pendingRemoteDelete = nil
         for group in pending.groups {
             await markAsDone(accountId: group.accountId, ids: group.notificationIds)
+        }
+        if let deferredSafe, !deferredSafe.items.isEmpty {
+            enqueueSafeDoneBatch(deferredSafe.items, undoManager: deferredSafe.undoManager)
         }
     }
 

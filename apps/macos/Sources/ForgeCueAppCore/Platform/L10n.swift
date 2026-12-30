@@ -539,6 +539,151 @@ public enum L10n {
         }
     }
 
+    public static func doneActionTooltip(
+        capabilities: FfiCapabilities?,
+        language: AppLanguage
+    ) -> String {
+        if capabilities?.isDestructiveDone == true {
+            return t("tooltip.delete_remote", language: language)
+        }
+        if capabilities?.doneSemantics == "local_dismiss" {
+            return t("tooltip.dismiss_item", language: language)
+        }
+        return t("tooltip.mark_done", language: language)
+    }
+
+    public static func groupDoneActionTooltip(
+        capabilities: FfiCapabilities?,
+        language: AppLanguage
+    ) -> String {
+        if capabilities?.doneSemantics == "local_dismiss" {
+            return t("tooltip.mark_group_dismiss", language: language)
+        }
+        return t("tooltip.mark_group_done", language: language)
+    }
+
+    /// Unified semantic summary for single or multi-selection Done/Dismiss/Delete UI controls.
+    public struct BatchDonePresentation: Equatable, Sendable {
+        public let eligibleCount: Int
+        public let safeCount: Int
+        public let dismissCount: Int
+        public let archiveCount: Int
+        public let destructiveCount: Int
+        public let label: String
+        public let symbolName: String
+        public let tooltip: String
+        public let isDestructive: Bool
+        public let isMixedDestructive: Bool
+    }
+
+    public static func batchDonePresentation(
+        items: [FfiNotification],
+        accountFor: (String) -> FfiAccount?,
+        language: AppLanguage
+    ) -> BatchDonePresentation {
+        var archiveCount = 0
+        var dismissCount = 0
+        var destructiveCount = 0
+
+        for item in items {
+            let acct = accountFor(item.accountId)
+            guard PresentationMapping.canMarkAsDone(item, account: acct) else { continue }
+            if PresentationMapping.isDestructiveDone(acct) {
+                destructiveCount += 1
+            } else if acct?.capabilities.doneSemantics == "local_dismiss" {
+                dismissCount += 1
+            } else {
+                archiveCount += 1
+            }
+        }
+
+        let safeCount = archiveCount + dismissCount
+        let eligibleCount = safeCount + destructiveCount
+
+        if eligibleCount == 0 {
+            return BatchDonePresentation(
+                eligibleCount: 0,
+                safeCount: 0,
+                dismissCount: 0,
+                archiveCount: 0,
+                destructiveCount: 0,
+                label: t("action.mark_done", language: language),
+                symbolName: "checkmark",
+                tooltip: t("tooltip.mark_done", language: language),
+                isDestructive: false,
+                isMixedDestructive: false
+            )
+        }
+
+        if destructiveCount == eligibleCount {
+            let label = eligibleCount > 1
+                ? plural("action.delete_remote_count", count: eligibleCount, language: language)
+                : t("action.delete_remote", language: language)
+            return BatchDonePresentation(
+                eligibleCount: eligibleCount,
+                safeCount: 0,
+                dismissCount: 0,
+                archiveCount: 0,
+                destructiveCount: destructiveCount,
+                label: label,
+                symbolName: "trash",
+                tooltip: t("tooltip.delete_remote", language: language),
+                isDestructive: true,
+                isMixedDestructive: false
+            )
+        }
+
+        if dismissCount == eligibleCount {
+            let label = eligibleCount > 1
+                ? plural("action.dismiss_count", count: eligibleCount, language: language)
+                : t("action.dismiss_item", language: language)
+            return BatchDonePresentation(
+                eligibleCount: eligibleCount,
+                safeCount: safeCount,
+                dismissCount: dismissCount,
+                archiveCount: 0,
+                destructiveCount: 0,
+                label: label,
+                symbolName: "checkmark.circle",
+                tooltip: t("tooltip.dismiss_item", language: language),
+                isDestructive: false,
+                isMixedDestructive: false
+            )
+        }
+
+        if destructiveCount > 0 {
+            let label = plural("action.mark_done_count", count: eligibleCount, language: language)
+            return BatchDonePresentation(
+                eligibleCount: eligibleCount,
+                safeCount: safeCount,
+                dismissCount: dismissCount,
+                archiveCount: archiveCount,
+                destructiveCount: destructiveCount,
+                label: label,
+                symbolName: "checkmark",
+                tooltip: t("tooltip.mark_done_mixed", language: language),
+                isDestructive: true,
+                isMixedDestructive: true
+            )
+        }
+
+        let label = eligibleCount > 1
+            ? plural("action.mark_done_count", count: eligibleCount, language: language)
+            : t("action.mark_done", language: language)
+        return BatchDonePresentation(
+            eligibleCount: eligibleCount,
+            safeCount: safeCount,
+            dismissCount: dismissCount,
+            archiveCount: archiveCount,
+            destructiveCount: 0,
+            label: label,
+            symbolName: "checkmark",
+            tooltip: t("tooltip.mark_done", language: language),
+            isDestructive: false,
+            isMixedDestructive: false
+        )
+    }
+
     /// Format a pluralized localization key using Apple-native `variations.plural`
     /// (compiled `.stringsdict` or `Localizable.xcstrings` JSON fallback with exact CLDR rules),
     /// with seamless fallback to legacy `"\(baseKey)_one"` / `baseKey` entries.

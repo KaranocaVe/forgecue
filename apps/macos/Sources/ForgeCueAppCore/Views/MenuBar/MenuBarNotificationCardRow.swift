@@ -147,7 +147,7 @@ public struct MenuBarNotificationCardRow: View {
             .overlay(alignment: .topTrailing) {
                 if showQuickActions && !isInFlight {
                     quickActionCluster(lang: lang, isFocusedSelected: isProminentFill)
-                        .padding(.top, 6)
+                        .padding(.top, 7)
                         .padding(.trailing, 8)
                 }
             }
@@ -164,6 +164,7 @@ public struct MenuBarNotificationCardRow: View {
             rowBackground(isProminentFill: isProminentFill, isFocusedExpanded: isFocusedSelected && isExpanded),
             in: rowShape
         )
+        .clipShape(rowShape)
         .overlay {
             if isFocusedSelected && isExpanded {
                 rowShape.strokeBorder(Color.accentColor.opacity(0.65), lineWidth: 1)
@@ -305,6 +306,7 @@ public struct MenuBarNotificationCardRow: View {
                 isFocusedSelected: isFocusedSelected
             )
             .fixedSize()
+            Text("·").font(.callout).foregroundStyle(dotColor).fixedSize().accessibilityHidden(true)
         }
 
         if showInlineRepo {
@@ -313,7 +315,7 @@ public struct MenuBarNotificationCardRow: View {
                 .foregroundStyle(textStyle)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .layoutPriority(0)
+                .layoutPriority(1)
             Text("·").font(.callout).foregroundStyle(dotColor).fixedSize().accessibilityHidden(true)
         }
 
@@ -340,7 +342,7 @@ public struct MenuBarNotificationCardRow: View {
             .foregroundStyle(textStyle)
             .lineLimit(1)
             .truncationMode(.tail)
-            .layoutPriority(1)
+            .layoutPriority(2)
     }
 
     @ViewBuilder
@@ -396,19 +398,22 @@ public struct MenuBarNotificationCardRow: View {
         }
     }
 
-    // MARK: - Non-Overlapping Quick Triage Actions (Semantic Surface, Reduce Transparency Safe)
+    // MARK: - Non-Overlapping Quick Triage Actions (Crisp Opaque Floating Capsule, Zero Reflow)
 
     private func quickActionCluster(lang: AppLanguage, isFocusedSelected: Bool) -> some View {
         let increased = (contrast == .increased)
         let isDestructive = PresentationMapping.isDestructiveDone(account)
         let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
         let iconTint: Color? = isFocusedSelected ? Color(nsColor: .alternateSelectedControlTextColor) : nil
+        let pillFill: Color = isFocusedSelected
+            ? Color.accentColor.mix(with: .black, by: 0.16)
+            : Color(nsColor: .controlBackgroundColor)
 
         return HStack(spacing: 2) {
             if !isDestructive && canDone {
                 CompactHoverIconButton(
                     systemImage: L10n.doneActionSymbol(capabilities: account?.capabilities),
-                    helpText: L10n.t("tooltip.mark_done", language: lang),
+                    helpText: L10n.doneActionTooltip(capabilities: account?.capabilities, language: lang),
                     accessibilityLabel: L10n.doneActionLabel(capabilities: account?.capabilities, language: lang),
                     symbolWeight: .semibold,
                     tint: iconTint
@@ -443,23 +448,26 @@ public struct MenuBarNotificationCardRow: View {
                 onToggleExpand()
             }
         }
-        .padding(.horizontal, 2)
-        .padding(.vertical, 1)
-        .background(
-            isFocusedSelected
-                ? Color(nsColor: .alternateSelectedControlTextColor).opacity(0.16)
-                : (reduceTransparency
-                    ? Color(nsColor: .controlBackgroundColor)
-                    : Color(nsColor: .controlBackgroundColor).opacity(0.90)),
-            in: Capsule()
-        )
+        .padding(.horizontal, 3)
+        .padding(.vertical, 2)
+        .background(pillFill, in: Capsule())
         .overlay {
             if increased && !isFocusedSelected {
                 Capsule().strokeBorder(Color.primary.opacity(0.45), lineWidth: 1)
-            } else if colorScheme == .dark && !isFocusedSelected {
-                Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5)
+            } else if !isFocusedSelected {
+                Capsule().strokeBorder(
+                    colorScheme == .dark ? Color.white.opacity(0.16) : Color.primary.opacity(0.10),
+                    lineWidth: 0.5
+                )
             }
         }
+        .shadow(
+            color: Color.black.opacity(colorScheme == .dark ? 0.36 : 0.14),
+            radius: 4,
+            x: 0,
+            y: 1
+        )
+        .fixedSize()
     }
 
     // MARK: - Calendar-Style Soft Capsule Inline Detail Tray
@@ -524,10 +532,10 @@ public struct MenuBarNotificationCardRow: View {
                 }
             }
 
-            HStack(spacing: 6) {
-                let isDestructive = PresentationMapping.isDestructiveDone(account)
-                let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
+            let isDestructive = PresentationMapping.isDestructiveDone(account)
+            let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
 
+            FlowLayout(spacing: 6, lineSpacing: 6) {
                 AppleCapsuleActionButton(prominent: true, compact: true) {
                     onOpen()
                 } label: {
@@ -574,8 +582,6 @@ public struct MenuBarNotificationCardRow: View {
                     }
                 }
 
-                Spacer(minLength: 4)
-
                 HStack(spacing: 4) {
                     if account?.capabilities.remoteResolve == true {
                         CompactHoverIconButton(
@@ -613,7 +619,7 @@ public struct MenuBarNotificationCardRow: View {
                         onToggleExpand()
                     }
 
-                    if isDestructive {
+                    if canDone && isDestructive {
                         // Separate destructive remote delete clearly (>= 8pt gap per `accessibility.md › Mobility`)
                         CompactHoverIconButton(
                             systemImage: "trash",
@@ -633,6 +639,7 @@ public struct MenuBarNotificationCardRow: View {
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.top, 2)
     }

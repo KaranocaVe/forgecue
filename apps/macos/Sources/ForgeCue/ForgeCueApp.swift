@@ -247,6 +247,7 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
     /// Dismisses any visible `MenuBarExtra(.window)` panel so app windows, Settings, or Sparkle
     /// never open underneath a lingering menu bar popover (`popovers.md › Best practices`).
     static func dismissMenuBarPopover() {
+        sharedStore?.onSwiftUIDismissMenuBarPopover?()
         for win in NSApp.windows where isMenuBarPopoverWindow(win) {
             if win.isVisible {
                 win.orderOut(nil)

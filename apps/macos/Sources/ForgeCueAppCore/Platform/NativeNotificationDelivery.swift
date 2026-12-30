@@ -25,6 +25,7 @@ public struct PlannedNotificationRequest: Equatable, Sendable {
     public let body: String
     public let threadIdentifier: String?
     public let categoryIdentifier: String?
+    public let interruptionLevel: UNNotificationInterruptionLevel
     public let playSystemSound: Bool
     public let userInfo: [String: String]
 
@@ -35,6 +36,7 @@ public struct PlannedNotificationRequest: Equatable, Sendable {
         body: String,
         threadIdentifier: String?,
         categoryIdentifier: String?,
+        interruptionLevel: UNNotificationInterruptionLevel = .active,
         playSystemSound: Bool,
         userInfo: [String: String]
     ) {
@@ -44,6 +46,7 @@ public struct PlannedNotificationRequest: Equatable, Sendable {
         self.body = body
         self.threadIdentifier = threadIdentifier
         self.categoryIdentifier = categoryIdentifier
+        self.interruptionLevel = interruptionLevel
         self.playSystemSound = playSystemSound
         self.userInfo = userInfo
     }
@@ -268,6 +271,7 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
 
         if !corePlan.individualKeys.isEmpty {
             let selected = corePlan.individualKeys.compactMap { byKey[$0] }
+            let firstActiveIndex = selected.firstIndex { $0.urgency.lowercased() != "low" }
             let requests = selected.enumerated().map { index, n -> PlannedNotificationRequest in
                 let reasonText = L10n.reasonTitle(n.reason, language: language)
                 let actorDisplay = n.displayActorLabel
@@ -291,6 +295,8 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
                     categoryId = Self.readOnlyCategoryId
                 }
                 let displayContainer = PresentationMapping.displayContainerName(for: n)
+                let interruptionLevel: UNNotificationInterruptionLevel =
+                    (n.urgency.lowercased() == "low") ? .passive : .active
                 return PlannedNotificationRequest(
                     identifier: n.compositeKey,
                     title: displayContainer,
@@ -298,7 +304,8 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
                     body: body,
                     threadIdentifier: "\(n.accountId):\(n.repoFullName)",
                     categoryIdentifier: categoryId,
-                    playSystemSound: playSound && index == 0,
+                    interruptionLevel: interruptionLevel,
+                    playSystemSound: playSound && firstActiveIndex == index,
                     userInfo: [
                         "accountId": n.accountId,
                         "notificationId": n.id,
@@ -324,10 +331,14 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
             if previewTitles.isEmpty {
                 body = L10n.plural("notification.summary_body", count: count, language: language)
             } else {
-                // Let macOS truncate naturally rather than manually hard-chopping at a fixed character count (`notifications.md › Content`).
-                let preview = previewTitles.joined(separator: " · ")
+                // Append ellipsis when additional batch items extend beyond the preview titles (`notifications.md › Content`).
+                let joined = previewTitles.joined(separator: " · ")
+                let preview = count > previewTitles.count ? "\(joined)…" : joined
                 body = L10n.f("notification.summary_body_preview", language: language, count, preview)
             }
+
+            let allLowUrgency = !batchItems.isEmpty && batchItems.allSatisfy { $0.urgency.lowercased() == "low" }
+            let batchInterruption: UNNotificationInterruptionLevel = allLowUrgency ? .passive : .active
 
             let summary = PlannedNotificationRequest(
                 identifier: batch.notificationId,
@@ -336,7 +347,8 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
                 body: body,
                 threadIdentifier: nil,
                 categoryIdentifier: nil,
-                playSystemSound: playSound,
+                interruptionLevel: batchInterruption,
+                playSystemSound: playSound && batchInterruption != .passive,
                 userInfo: [:]
             )
             return NotificationDeliveryPlan(
@@ -643,7 +655,7 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         if let categoryId = planned.categoryIdentifier {
             content.categoryIdentifier = categoryId
         }
-        content.interruptionLevel = .active
+        content.interruptionLevel = planned.interruptionLevel
         if planned.playSystemSound {
             content.sound = .default
         }

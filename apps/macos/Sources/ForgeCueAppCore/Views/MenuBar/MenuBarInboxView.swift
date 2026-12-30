@@ -16,7 +16,6 @@ public struct MenuBarInboxView: View {
 
     @State var isSearchExpanded: Bool = false
     @State var hoveredRepoKey: String?
-    @State var touchRevealedRepoKey: String?
     @FocusState var isContainerFocused: Bool
     @FocusState var isSearchFocused: Bool
 
@@ -33,22 +32,25 @@ public struct MenuBarInboxView: View {
     }
 
     private var adaptiveHeight: CGFloat {
+        let bannerExtra: CGFloat = (store.needsSsoBanner ? 48 : 0) + (store.lastErrorMessage != nil ? 48 : 0)
+        let base: CGFloat
         if store.snapshot.accounts.isEmpty {
-            return 340
+            base = 340
+        } else if isSearchExpanded || store.hasActivePopoverSearch || store.activeFilterCount > 0 {
+            // Keep height steady while typing or filtering so the popover never jumps per keystroke.
+            base = 540
+        } else {
+            let count = store.visiblePopoverItems.count
+            let hasErrorCards = store.popoverAccountSections.contains(where: { $0.error != nil })
+            if count == 0 && !hasErrorCards {
+                base = 360
+            } else if count <= 2 && !hasErrorCards {
+                base = 440
+            } else {
+                base = 560
+            }
         }
-        // Keep height steady while typing or filtering so the popover never jumps per keystroke.
-        if isSearchExpanded || store.hasActivePopoverSearch || store.activeFilterCount > 0 {
-            return 540
-        }
-        let count = store.visiblePopoverItems.count
-        let hasErrorCards = store.popoverAccountSections.contains(where: { $0.error != nil })
-        if count == 0 && !hasErrorCards {
-            return 360
-        }
-        if count <= 2 && !hasErrorCards {
-            return 440
-        }
-        return 560
+        return min(620, base + bannerExtra)
     }
 
     public var body: some View {
@@ -70,6 +72,7 @@ public struct MenuBarInboxView: View {
             }
         }
         .frame(width: 420, height: adaptiveHeight)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: adaptiveHeight)
         .background(MenuBarShellBackground())
         .focusable()
         .focused($isContainerFocused)
@@ -90,29 +93,6 @@ public struct MenuBarInboxView: View {
             movePopoverSelection(delta: -1)
             return .handled
         }
-        .onKeyPress(.return) {
-            guard !isSearchFocused, let notif = store.selectedPopoverNotification else { return .ignored }
-            Task { await store.openNotification(accountId: notif.accountId, notificationId: notif.id) }
-            return .handled
-        }
-        .onKeyPress(.space) {
-            guard !isSearchFocused, let key = store.popoverSelectedKey else { return .ignored }
-            toggleExpanded(key)
-            return .handled
-        }
-        .onKeyPress(.delete) {
-            guard !isSearchFocused, let notif = store.selectedPopoverNotification else { return .ignored }
-            let account = store.account(for: notif.accountId)
-            guard PresentationMapping.canMarkAsDone(notif, account: account) else { return .ignored }
-            store.requestMarkAsDone(
-                accountId: notif.accountId,
-                ids: [notif.id],
-                title: notif.title,
-                host: .menuBarPopover,
-                undoManager: undoManager
-            )
-            return .handled
-        }
         .onKeyPress(.escape) {
             if isSearchExpanded {
                 if !store.popoverSearchText.isEmpty {
@@ -130,7 +110,7 @@ public struct MenuBarInboxView: View {
             return .handled
         }
         .onKeyPress(phases: .down) { press in
-            handlePopoverCommandShortcut(press)
+            handlePopoverKeyPress(press)
         }
         .modifier(HostScopedConfirmationModifier(store: store, host: .menuBarPopover))
         .focusedSceneValue(\.focusSearchAction) {
@@ -140,12 +120,14 @@ public struct MenuBarInboxView: View {
         .onChange(of: controlActiveState) { _, state in
             if state != .key {
                 hoveredRepoKey = nil
-                touchRevealedRepoKey = nil
             }
         }
         .onAppear {
             store.isPopoverOpen = true
             store.isMenuBarPopoverActive = true
+            store.onSwiftUIDismissMenuBarPopover = {
+                dismiss()
+            }
             store.handleSurfaceFocused()
             if !store.popoverSearchText.isEmpty {
                 isSearchExpanded = true
@@ -156,8 +138,14 @@ public struct MenuBarInboxView: View {
         .onDisappear {
             store.isMenuBarPopoverActive = false
             store.isPopoverOpen = false
+            store.onSwiftUIDismissMenuBarPopover = nil
             hoveredRepoKey = nil
-            touchRevealedRepoKey = nil
+            if store.pendingRemoteDelete?.host == .menuBarPopover {
+                store.pendingRemoteDelete = nil
+            }
+            if store.pendingConfirmation?.host == .menuBarPopover {
+                store.pendingConfirmation = nil
+            }
         }
     }
 
@@ -175,11 +163,12 @@ public struct MenuBarInboxView: View {
         let doneLabel = L10n.doneActionLabel(capabilities: account?.capabilities, language: lang)
         let doneSymbol = L10n.doneActionSymbol(capabilities: account?.capabilities)
 
-        let repoUnread = selected.map { item in
+        let isRepoGrouped = (store.config.ui.groupBy == "REPOSITORY")
+        let repoUnread = isRepoGrouped && (selected.map { item in
             store.visiblePopoverItems.contains {
                 $0.accountId == item.accountId && $0.repoFullName == item.repoFullName && $0.unread
             }
-        } ?? false
+        } ?? false)
         let repoAllowSafeDone = repoUnread && PresentationMapping.isSafeForAutoDone(account)
 
         return InboxCommandContext(
@@ -195,7 +184,8 @@ public struct MenuBarInboxView: View {
             canResolve: selected != nil && account?.capabilities.remoteResolve == true,
             canMarkRepoRead: repoUnread,
             canMarkRepoDone: repoAllowSafeDone,
-            selectedRepoLabel: selected.map { PresentationMapping.displayContainerName(for: $0) },
+            repoDoneUsesDismiss: account?.capabilities.doneSemantics == "local_dismiss",
+            selectedRepoLabel: isRepoGrouped ? selected.map { PresentationMapping.displayContainerName(for: $0) } : nil,
             canSelectAll: false,
             openSelected: {
                 guard !isSearchFocused, let notif = store.selectedPopoverNotification else { return }
@@ -267,95 +257,110 @@ public struct MenuBarInboxView: View {
             : store.popoverAccountSections
         let showGlobalErrorInEmpty = (store.snapshot.status == "error" && store.snapshot.globalError != nil)
 
-        Group {
-            if store.popoverItems.isEmpty {
-                VStack(spacing: 0) {
-                    if !failedAccountSections.isEmpty && !showGlobalErrorInEmpty {
-                        VStack(spacing: 8) {
-                            ForEach(failedAccountSections) { failed in
-                                if let acctErr = failed.error {
-                                    accountErrorCard(account: failed.account, error: acctErr, lang: lang)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.top, 10)
-                        .padding(.bottom, 6)
-                    }
-
-                    InboxEmptyStateView(
-                        store: store,
-                        language: lang,
-                        searchQuery: store.popoverSearchText,
-                        isFiltered: store.activeFilterCount > 0,
-                        addAccountHost: .settings,
-                        confirmationHost: .menuBarPopover,
-                        emptyDestinationTitle: store.popoverScope == .all ? nil : store.popoverScope.title(language: lang),
-                        onClearSearch: {
-                            store.clearPopoverSearchOnly()
-                            if isSearchExpanded { isSearchFocused = true }
-                        }
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.horizontal, 16)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    ScrollViewReader { proxy in
-                        LazyVStack(alignment: .leading, spacing: 14) {
-                            if store.config.ui.groupBy == "DATE" {
-                                ForEach(failedAccountSections) { failed in
-                                    if let acctErr = failed.error {
-                                        accountErrorCard(account: failed.account, error: acctErr, lang: lang)
-                                    }
-                                }
-                                InsetSurfaceCard(cornerRadius: 16) {
-                                    notificationCardBody(
-                                        notifications: store.popoverItems,
-                                        account: nil,
-                                        showInlineRepo: true
-                                    )
-                                }
-                            } else if usesGeneralizedGroups {
-                                ForEach(failedAccountSections) { failed in
-                                    if let acctErr = failed.error {
-                                        accountErrorCard(account: failed.account, error: acctErr, lang: lang)
-                                    }
-                                }
-                                ForEach(store.popoverGroups) { group in
-                                    generalizedPopoverGroup(group: group, lang: lang)
-                                }
-                            } else {
-                                let showAccountHeader = store.snapshot.accounts.count > 1 || store.config.ui.showAccountHeader
-                                ForEach(displayedAccountSections) { acctSection in
-                                    accountSectionView(
-                                        acctSection: acctSection,
-                                        showAccountHeader: showAccountHeader,
-                                        showErrorCard: !isSearching,
-                                        lang: lang
-                                    )
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.top, 8)
-                        .padding(.bottom, 12)
-                        .onChange(of: store.popoverSelectedKey) { _, newKey in
-                            guard let newKey else { return }
-                            // Scroll minimally without animated center-lurch on frequent arrow-key taps (`motion.md`, `scroll-views.md`).
-                            proxy.scrollTo(newKey)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .forgeCueScrollEdge([.top, .bottom], soft: true)
-            }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        VStack(spacing: 0) {
             headerChrome(lang: lang)
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor).opacity(colorScheme == .dark ? 0.35 : 0.45))
+                .frame(height: 0.5)
+
+            Group {
+                if store.popoverItems.isEmpty {
+                    GeometryReader { geo in
+                        ScrollView {
+                            VStack(spacing: 0) {
+                                if !failedAccountSections.isEmpty && !showGlobalErrorInEmpty {
+                                    VStack(spacing: 8) {
+                                        ForEach(failedAccountSections) { failed in
+                                            if let acctErr = failed.error {
+                                                accountErrorCard(account: failed.account, error: acctErr, lang: lang)
+                                            }
+                                        }
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .padding(.top, 10)
+                                    .padding(.bottom, 6)
+                                }
+
+                                InboxEmptyStateView(
+                                    store: store,
+                                    language: lang,
+                                    searchQuery: store.popoverSearchText,
+                                    isFiltered: store.activeFilterCount > 0,
+                                    addAccountHost: .settings,
+                                    confirmationHost: .menuBarPopover,
+                                    emptyDestinationTitle: store.popoverScope == .all ? nil : store.popoverScope.title(language: lang),
+                                    onClearSearch: {
+                                        store.clearPopoverSearchOnly()
+                                        if isSearchExpanded { isSearchFocused = true }
+                                    }
+                                )
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .padding(.horizontal, 16)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: geo.size.height)
+                        }
+                        .forgeCueScrollEdge([.top, .bottom], soft: true)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        ScrollViewReader { proxy in
+                            LazyVStack(alignment: .leading, spacing: 14) {
+                                if store.config.ui.groupBy == "DATE" {
+                                    ForEach(failedAccountSections) { failed in
+                                        if let acctErr = failed.error {
+                                            accountErrorCard(account: failed.account, error: acctErr, lang: lang)
+                                        }
+                                    }
+                                    InsetSurfaceCard(cornerRadius: 16) {
+                                        notificationCardBody(
+                                            notifications: store.popoverItems,
+                                            account: nil,
+                                            showInlineRepo: true
+                                        )
+                                    }
+                                } else if usesGeneralizedGroups {
+                                    ForEach(failedAccountSections) { failed in
+                                        if let acctErr = failed.error {
+                                            accountErrorCard(account: failed.account, error: acctErr, lang: lang)
+                                        }
+                                    }
+                                    ForEach(store.popoverGroups) { group in
+                                        generalizedPopoverGroup(group: group, lang: lang)
+                                    }
+                                } else {
+                                    let showAccountHeader = store.snapshot.accounts.count > 1 || store.config.ui.showAccountHeader
+                                    ForEach(displayedAccountSections) { acctSection in
+                                        accountSectionView(
+                                            acctSection: acctSection,
+                                            showAccountHeader: showAccountHeader,
+                                            showErrorCard: !isSearching,
+                                            lang: lang
+                                        )
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.top, 8)
+                            .padding(.bottom, 12)
+                            .onChange(of: store.popoverSelectedKey) { _, newKey in
+                                guard let newKey else { return }
+                                // Scroll minimally without animated center-lurch on frequent arrow-key taps (`motion.md`, `scroll-views.md`).
+                                proxy.scrollTo(newKey)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .forgeCueScrollEdge([.top, .bottom], soft: true)
+                }
+            }
+            .clipped()
+
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor).opacity(colorScheme == .dark ? 0.35 : 0.45))
+                .frame(height: 0.5)
+
             capsuleFooter(lang: lang)
         }
     }
@@ -363,6 +368,10 @@ public struct MenuBarInboxView: View {
     // MARK: - Search & Keyboard Navigation Helpers
 
     func openSearch() {
+        if isSearchExpanded {
+            isSearchFocused = true
+            return
+        }
         if reduceMotion {
             isSearchExpanded = true
         } else {
@@ -394,6 +403,34 @@ public struct MenuBarInboxView: View {
         // Always sync keyboard selection to the inspected row so subsequent shortcuts target the visible card.
         store.popoverSelectedKey = key
         store.expandedPopoverNotificationKey = (store.expandedPopoverNotificationKey == key) ? nil : key
+    }
+
+    private func handlePopoverKeyPress(_ press: KeyPress) -> KeyPress.Result {
+        if press.modifiers.isEmpty {
+            guard !isSearchFocused else { return .ignored }
+            if press.key == .return, let notif = store.selectedPopoverNotification {
+                Task { await store.openNotification(accountId: notif.accountId, notificationId: notif.id) }
+                return .handled
+            }
+            if press.key == .space, let key = store.popoverSelectedKey {
+                toggleExpanded(key)
+                return .handled
+            }
+            if press.key == .delete, let notif = store.selectedPopoverNotification {
+                let account = store.account(for: notif.accountId)
+                guard PresentationMapping.canMarkAsDone(notif, account: account) else { return .ignored }
+                store.requestMarkAsDone(
+                    accountId: notif.accountId,
+                    ids: [notif.id],
+                    title: notif.title,
+                    host: .menuBarPopover,
+                    undoManager: undoManager
+                )
+                return .handled
+            }
+            return .ignored
+        }
+        return handlePopoverCommandShortcut(press)
     }
 
     private func handlePopoverCommandShortcut(_ press: KeyPress) -> KeyPress.Result {
@@ -445,9 +482,24 @@ public struct MenuBarInboxView: View {
             return .handled
         }
 
+        if key == "z" && !hasShift && !hasOption && !isSearchFocused {
+            guard let undoManager, undoManager.canUndo else { return .ignored }
+            undoManager.undo()
+            return .handled
+        }
+        if key == "z" && hasShift && !hasOption && !isSearchFocused {
+            guard let undoManager, undoManager.canRedo else { return .ignored }
+            undoManager.redo()
+            return .handled
+        }
+
         guard !isSearchFocused, let notif = store.selectedPopoverNotification else { return .ignored }
         let account = store.account(for: notif.accountId)
 
+        if press.key == .return && !hasShift && !hasOption {
+            Task { await store.openNotification(accountId: notif.accountId, notificationId: notif.id) }
+            return .handled
+        }
         if key == "d" && !hasShift && !hasOption {
             guard PresentationMapping.canMarkAsDone(notif, account: account) else { return .ignored }
             store.requestMarkAsDone(

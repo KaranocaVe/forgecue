@@ -4,6 +4,13 @@ import Foundation
 // MARK: - Snapshot Indexing, Lazy Popover Gating & Zero-Duplication Core Queries
 
 public extension AppStore {
+    /// True when the account's body rows should render in the Menu Bar Popover.
+    /// Single-account popovers with hidden account headers must NEVER trap the user in a blank
+    /// state even if that account ID was previously persisted in `collapsedAccountIds`.
+    func shouldShowPopoverAccountBody(accountId: String, showAccountHeader: Bool) -> Bool {
+        !showAccountHeader || !collapsedAccountIds.contains(accountId)
+    }
+
     /// Currently visible (uncollapsed) items in the Menu Bar Popover in exact visual order so
     /// keyboard `↑`/`↓` navigation never targets notifications hidden inside collapsed sections.
     var visiblePopoverItems: [FfiNotification] {
@@ -25,7 +32,7 @@ public extension AppStore {
         var out: [FfiNotification] = []
         let showAccountHeader = snapshot.accounts.count > 1 || config.ui.showAccountHeader
         for acctSection in popoverAccountSections {
-            if showAccountHeader && collapsedAccountIds.contains(acctSection.account.id) {
+            if !shouldShowPopoverAccountBody(accountId: acctSection.account.id, showAccountHeader: showAccountHeader) {
                 continue
             }
             if !acctSection.repoSections.isEmpty {

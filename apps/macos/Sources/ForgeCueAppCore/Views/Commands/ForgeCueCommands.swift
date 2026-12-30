@@ -53,9 +53,10 @@ public struct ForgeCueCommands: Commands {
                 Label(L10n.t("accounts.add_button", language: lang), systemImage: "person.badge.plus")
             }
             .keyboardShortcut("n", modifiers: [.command, .shift])
+            .disabled(store.addAccountSheetRequest != nil)
         }
 
-        // Edit > Find (`⌘F` & `⌥⌘F`), strictly enabled only when an inbox search surface owns focus
+        // Edit > Find (`⌘F`), strictly enabled only when an inbox search surface owns focus
         CommandGroup(after: .textEditing) {
             Divider()
             Button {
@@ -64,14 +65,6 @@ public struct ForgeCueCommands: Commands {
                 Label(L10n.t("menu.find", language: lang), systemImage: "magnifyingglass")
             }
             .keyboardShortcut("f", modifiers: .command)
-            .disabled(inboxContext == nil && focusSearchAction == nil)
-
-            Button {
-                (inboxContext?.focusSearch ?? focusSearchAction)?()
-            } label: {
-                Label(L10n.t("menu.jump_to_search", language: lang), systemImage: "magnifyingglass")
-            }
-            .keyboardShortcut("f", modifiers: [.command, .option])
             .disabled(inboxContext == nil && focusSearchAction == nil)
         }
 
@@ -105,7 +98,12 @@ public struct ForgeCueCommands: Commands {
                 L10n.t("menu.group_by", language: lang),
                 selection: Binding(
                     get: { store.config.ui.groupBy },
-                    set: { val in store.updateConfig { $0.ui.groupBy = val } }
+                    set: { val in
+                        store.updateConfig(
+                            undoManager: activeUndoManager,
+                            actionName: L10n.t("menu.group_by", language: lang)
+                        ) { $0.ui.groupBy = val }
+                    }
                 )
             ) {
                 Text(L10n.t("grouping.repository", language: lang)).tag("REPOSITORY")
@@ -120,7 +118,7 @@ public struct ForgeCueCommands: Commands {
                 L10n.t("menu.participating_only", language: lang),
                 isOn: Binding(
                     get: { store.config.settings.participating },
-                    set: { _ in store.toggleParticipating() }
+                    set: { _ in store.toggleParticipating(undoManager: activeUndoManager) }
                 )
             )
             .keyboardShortcut("p", modifiers: [.command, .option])
@@ -130,10 +128,18 @@ public struct ForgeCueCommands: Commands {
                 L10n.t("filters.hide_bots", language: lang),
                 isOn: Binding(
                     get: { store.config.filters.hideBots },
-                    set: { val in store.updateConfig { $0.filters.hideBots = val } }
+                    set: { val in
+                        store.updateConfig(
+                            undoManager: activeUndoManager,
+                            actionName: L10n.t("filters.hide_bots", language: lang)
+                        ) { $0.filters.hideBots = val }
+                    }
                 )
             )
             .disabled(readOnly)
+
+            // Keep menu groups visually uniform (`menus.md › Icons`): separate iconless Pickers/Toggles from iconful Filter actions.
+            Divider()
 
             if store.snapshot.accounts.count > 1 {
                 Menu {
@@ -142,7 +148,7 @@ public struct ForgeCueCommands: Commands {
                             "\(PresentationMapping.displayAccountHandle(acct)) (\(PresentationMapping.displayHost(acct.hostname, forge: acct.forge)))",
                             isOn: Binding(
                                 get: { store.localAccountFilters.contains(acct.id) },
-                                set: { _ in store.toggleLocalAccountFilter(acct.id) }
+                                set: { _ in store.toggleLocalAccountFilter(acct.id, undoManager: activeUndoManager) }
                             )
                         )
                     }
@@ -158,13 +164,12 @@ public struct ForgeCueCommands: Commands {
             }
 
             Button {
-                let host = inboxContext?.host ?? .mainWindow
-                store.requestClearAllFilters(host: host)
+                store.requestClearAllFilters(host: activeConfirmationHost, undoManager: activeUndoManager)
             } label: {
-                Label(L10n.t("filters.clear_all", language: lang), systemImage: "xmark.circle")
+                Label(L10n.t("filters.clear_all_ellipsis", language: lang), systemImage: "xmark.circle")
             }
             .keyboardShortcut("x", modifiers: [.command, .option])
-            .disabled(!store.hasActiveFilters || inboxContext == nil)
+            .disabled(!store.hasActiveFilters)
 
             Divider()
         }
@@ -228,17 +233,35 @@ public struct ForgeCueCommands: Commands {
 
             Divider()
 
+            let repoReadTitle: String = if let repo = ctx?.selectedRepoLabel, !repo.isEmpty {
+                L10n.f("action.mark_repo_read_named", language: lang, repo)
+            } else {
+                L10n.t("action.mark_group_read", language: lang)
+            }
             Button {
                 ctx?.markRepoRead()
             } label: {
-                Label(L10n.t("action.mark_group_read", language: lang), systemImage: "envelope.open")
+                Label(repoReadTitle, systemImage: "envelope.open")
             }
             .disabled(ctx?.canMarkRepoRead != true)
 
+            let repoDoneUsesDismiss = ctx?.repoDoneUsesDismiss == true
+            let repoDoneTitle: String = if let repo = ctx?.selectedRepoLabel, !repo.isEmpty {
+                L10n.f(
+                    repoDoneUsesDismiss ? "action.mark_repo_dismiss_named" : "action.mark_repo_done_named",
+                    language: lang,
+                    repo
+                )
+            } else {
+                L10n.t(
+                    repoDoneUsesDismiss ? "action.mark_group_dismiss" : "action.mark_group_done",
+                    language: lang
+                )
+            }
             Button {
                 ctx?.markRepoDone()
             } label: {
-                Label(L10n.t("action.mark_group_done", language: lang), systemImage: "checkmark")
+                Label(repoDoneTitle, systemImage: repoDoneUsesDismiss ? "checkmark.circle" : "checkmark")
             }
             .disabled(ctx?.canMarkRepoDone != true)
 
@@ -278,7 +301,7 @@ public struct ForgeCueCommands: Commands {
             } label: {
                 Label(L10n.t("menu.forgecue_help", language: lang), systemImage: "questionmark.circle")
             }
-            .keyboardShortcut("/", modifiers: [.command, .shift])
+            .keyboardShortcut("?", modifiers: .command)
 
             Divider()
 
@@ -296,16 +319,39 @@ public struct ForgeCueCommands: Commands {
         }
     }
 
+    private var activeUndoManager: UndoManager? {
+        NSApp.keyWindow?.undoManager
+    }
+
+    private var activeConfirmationHost: PresentationHost {
+        if let ctxHost = inboxContext?.host {
+            return ctxHost
+        }
+        if let keyWin = NSApp.keyWindow {
+            let id = (keyWin.identifier?.rawValue ?? "").lowercased()
+            let cls = NSStringFromClass(type(of: keyWin))
+            if id.contains("settings") || id.contains("preferences") || cls.contains("Settings") {
+                return .settings
+            }
+        }
+        return .mainWindow
+    }
+
     private func smartDestinationButton(
         _ destination: SidebarDestination,
         key: KeyEquivalent,
         title: String,
         symbol: String
     ) -> some View {
-        Button {
-            store.sidebarSelection = destination
-            openInboxWindow()
-        } label: {
+        Toggle(
+            isOn: Binding(
+                get: { store.sidebarSelection == destination },
+                set: { _ in
+                    store.sidebarSelection = destination
+                    openInboxWindow()
+                }
+            )
+        ) {
             Label(title, systemImage: symbol)
         }
         .keyboardShortcut(key, modifiers: .command)

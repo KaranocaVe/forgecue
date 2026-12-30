@@ -441,6 +441,7 @@ struct ForgeCueAppTests {
         reason: String = "review_requested",
         identifier: String? = "#42",
         actorLogin: String? = "octocat",
+        urgency: String = "normal",
         displayContainerName: String? = nil,
         displayActorLabel: String? = nil
     ) -> FfiNotification {
@@ -458,7 +459,7 @@ struct ForgeCueAppTests {
             forge: "github",
             sourceCategory: "git_forge",
             containerKind: "repository",
-            urgency: "normal",
+            urgency: urgency,
             excerpt: nil,
             unread: true,
             updatedAtIso: "2026-12-26T00:00:00Z",
@@ -1074,7 +1075,7 @@ struct ForgeCueAppTests {
         return []
     }
 
-    @Test("String Catalog covers all 585 keys across all 12 languages with exact format specifier parity")
+    @Test("String Catalog covers all 602 keys across all 12 languages with exact format specifier parity")
     func stringCatalogCompletenessAndFormatSpecifierParity() throws {
         let catalogURL = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
@@ -1084,7 +1085,7 @@ struct ForgeCueAppTests {
         let data = try Data(contentsOf: catalogURL)
         let catalog = try JSONDecoder().decode(RawXcstringsCatalog.self, from: data)
 
-        #expect(catalog.strings.count == 585)
+        #expect(catalog.strings.count == 602)
         let expectedCodes = Set(AppLanguage.localizedCases.map(\.rawValue))
         #expect(expectedCodes.count == 12)
 
@@ -1761,10 +1762,26 @@ struct ForgeCueAppTests {
         #expect(pending.totalCount == 4)
         #expect(pending.displayTitle.contains("4"))
 
-        // Non-destructive safe item was queued optimistically without waiting on the destructive alert
-        #expect(store.pendingOptimisticHiddenKeys.contains(safeItem.compositeKey))
+        // Safe item is deferred behind the blocking modal confirmation so its 4.5s Undo timer
+        // never expires silently behind the alert (and cancelling leaves it completely intact).
+        #expect(!store.pendingOptimisticHiddenKeys.contains(safeItem.compositeKey))
         #expect(!store.pendingOptimisticHiddenKeys.contains(dA1.compositeKey))
         #expect(!store.pendingOptimisticHiddenKeys.contains(dB1.compositeKey))
+        #expect(store.pendingDeferredSafeDone?.items.map(\.compositeKey) == [safeItem.compositeKey])
+
+        // Cancelling the destructive alert discards deferred safe items cleanly
+        store.pendingRemoteDelete = nil
+        #expect(store.pendingDeferredSafeDone == nil)
+        #expect(!store.pendingOptimisticHiddenKeys.contains(safeItem.compositeKey))
+
+        // Re-triggering and confirming executes destructive items and starts a fresh Undo window for safe items
+        store.requestMarkNotificationsAsDone([dA1, safeItem], host: .mainWindow)
+        #expect(store.pendingRemoteDelete != nil)
+        await store.confirmPendingRemoteDelete()
+        #expect(store.pendingRemoteDelete == nil)
+        #expect(store.pendingDeferredSafeDone == nil)
+        #expect(store.pendingOptimisticHiddenKeys.contains(safeItem.compositeKey))
+        #expect(store.transientToast?.undoActionId != nil)
     }
 
     @Test("Lossless patchConfigJson preserves unknown forward-compatible keys in config.json across updates and Undo")
@@ -1951,5 +1968,437 @@ struct ForgeCueAppTests {
         store.handleCoreEvent(.statusChanged(revision: 11, status: "success", isOnline: true, isPaused: false, globalError: nil))
         #expect(store.activeGlobalError == nil)
         #expect(store.lastErrorMessage == nil)
+
+        // Global status error surfaces banner when visibleNotifications is empty but popoverItems is non-empty
+        store.visibleNotifications = []
+        store.popoverItems = [Self.makeTestNotification(id: "pop-err-1")]
+        store.handleCoreEvent(.statusChanged(revision: 12, status: "error", isOnline: true, isPaused: false, globalError: err))
+        #expect(store.lastErrorMessage == L10n.errorDescription("NETWORK", language: store.effectiveLanguage))
+    }
+
+    // MARK: - Apple HIG & Visual Remediation Regression Tests
+
+    @Test("SidebarSmartTile.accessibleTileRgb calibrates pink, yellow, mint, and gray to WCAG >= 4.7:1 without defaulting to blue")
+    func accessibleTileColorCoversAllForgeAndSubjectTints() {
+        let blue = SidebarSmartTile.accessibleTileRgb(for: .blue, colorScheme: .light)
+        let tints: [(String, Color)] = [
+            ("blue", .blue),
+            ("cyan", .cyan),
+            ("orange", .orange),
+            ("indigo", .indigo),
+            ("red", .red),
+            ("teal", .teal),
+            ("green", .green),
+            ("purple", .purple),
+            ("pink", .pink),
+            ("yellow", .yellow),
+            ("mint", .mint),
+            ("gray", .gray),
+            ("secondary", .secondary),
+        ]
+
+        for scheme in [ColorScheme.light, ColorScheme.dark] {
+            for (name, tint) in tints {
+                let rgb = SidebarSmartTile.accessibleTileRgb(for: tint, colorScheme: scheme)
+                let lum = PresentationMapping.relativeLuminance(red: rgb.red, green: rgb.green, blue: rgb.blue)
+                let contrast = 1.05 / (lum + 0.05)
+                #expect(contrast >= 4.69, "Tint \(name) (\(scheme)) contrast \(contrast) < 4.7:1")
+            }
+        }
+
+        let pink = SidebarSmartTile.accessibleTileRgb(for: .pink, colorScheme: .light)
+        let yellow = SidebarSmartTile.accessibleTileRgb(for: .yellow, colorScheme: .light)
+        let mint = SidebarSmartTile.accessibleTileRgb(for: .mint, colorScheme: .light)
+        let gray = SidebarSmartTile.accessibleTileRgb(for: .gray, colorScheme: .light)
+        let secondary = SidebarSmartTile.accessibleTileRgb(for: .secondary, colorScheme: .light)
+
+        // None of Sentry (.pink), Hugging Face (.yellow), Discourse (.mint), or neutral (.gray/.secondary) may default to blue
+        #expect(abs(pink.red - blue.red) > 0.5)
+        #expect(pink.red > pink.blue && pink.blue > pink.green)
+
+        #expect(abs(yellow.red - blue.red) > 0.4)
+        #expect(yellow.red > yellow.green && yellow.blue < 0.05)
+
+        #expect(abs(mint.blue - blue.blue) > 0.3)
+        #expect(mint.green > mint.red)
+
+        #expect(abs(gray.blue - blue.blue) > 0.3)
+        #expect(abs(gray.red - gray.green) < 0.08 && abs(gray.green - gray.blue) < 0.08)
+        #expect(abs(secondary.red - gray.red) < 0.001 && abs(secondary.blue - gray.blue) < 0.001)
+    }
+
+    @Test("AddAccountSheet validation accepts host:port/path without scheme, rejects invalid schemes, and requires token when username is set")
+    @MainActor
+    func addAccountSheetValidationRules() {
+        // Host:port/path without scheme must be accepted for feed and ntfy
+        #expect(
+            AddAccountSheet.validateInputs(
+                forge: "feed",
+                hostnameEditable: true,
+                hostname: "localhost:8080/feed.xml",
+                credentialRequirement: "optional",
+                username: "",
+                token: "",
+                isPatFlow: true
+            ) == nil
+        )
+        #expect(
+            AddAccountSheet.validateInputs(
+                forge: "ntfy",
+                hostnameEditable: true,
+                hostname: "ntfy.local:8090/ops",
+                credentialRequirement: "optional",
+                username: "",
+                token: "",
+                isPatFlow: true
+            ) == nil
+        )
+        #expect(
+            AddAccountSheet.validateInputs(
+                forge: "feed",
+                hostnameEditable: true,
+                hostname: "https://blog.rust-lang.org/feed.xml",
+                credentialRequirement: "optional",
+                username: "",
+                token: "",
+                isPatFlow: true
+            ) == nil
+        )
+
+        // Explicit non-http(s) URL schemes must be rejected
+        #expect(
+            AddAccountSheet.validateInputs(
+                forge: "feed",
+                hostnameEditable: true,
+                hostname: "ftp://example.com/feed.xml",
+                credentialRequirement: "optional",
+                username: "",
+                token: "",
+                isPatFlow: true
+            ) == .invalidUrl
+        )
+        #expect(
+            AddAccountSheet.validateInputs(
+                forge: "ntfy",
+                hostnameEditable: true,
+                hostname: "file:///tmp/topic",
+                credentialRequirement: "optional",
+                username: "",
+                token: "",
+                isPatFlow: true
+            ) == .invalidUrl
+        )
+
+        // Spaces in hostname rejected across all flows (including Device Flow / CLI)
+        #expect(
+            AddAccountSheet.validateInputs(
+                forge: "github",
+                hostnameEditable: true,
+                hostname: "bad host.com",
+                credentialRequirement: "token_required",
+                username: "",
+                token: "",
+                isPatFlow: false
+            ) == .invalidHost
+        )
+
+        // Optional providers require a token/password when a username is entered
+        #expect(
+            AddAccountSheet.validateInputs(
+                forge: "ntfy",
+                hostnameEditable: true,
+                hostname: "ntfy.local:8090/ops",
+                credentialRequirement: "optional",
+                username: "alice",
+                token: "",
+                isPatFlow: true
+            ) == .usernameRequiresToken
+        )
+        #expect(
+            AddAccountSheet.validateInputs(
+                forge: "ntfy",
+                hostnameEditable: true,
+                hostname: "ntfy.local:8090/ops",
+                credentialRequirement: "optional",
+                username: "alice",
+                token: "tk_12345",
+                isPatFlow: true
+            ) == nil
+        )
+
+        // Basic-auth providers require email-formatted username
+        #expect(
+            AddAccountSheet.validateInputs(
+                forge: "bitbucket",
+                hostnameEditable: false,
+                hostname: "bitbucket.org",
+                credentialRequirement: "basic_required",
+                username: "not-an-email",
+                token: "tok",
+                isPatFlow: true
+            ) == .invalidEmail
+        )
+    }
+
+    @Test("UndoManager prunes expired delayed-commit tokens after execution without touching unrelated undo entries")
+    @MainActor
+    func undoManagerPrunesExpiredCommitTokens() async throws {
+        let engine = try FfiEngine(config: FfiEngineConfig(
+            storageDir: nil,
+            configPath: nil,
+            inMemoryStorage: true,
+            inMemoryCredentials: true,
+            enableBackgroundScheduler: false
+        ))
+        let store = AppStore(engine: engine)
+        await store.start()
+        defer { Task { await store.shutdown() } }
+
+        let undoManager = UndoManager()
+        undoManager.groupsByEvent = false
+
+        var committed = false
+        undoManager.beginUndoGrouping()
+        store.enqueueUndoableMutation(
+            actionName: "Mark as Done",
+            toastMessage: "Marked as done",
+            hiddenKeys: ["acct:1"],
+            undoManager: undoManager,
+            delaySeconds: 0.05
+        ) {
+            committed = true
+        }
+        undoManager.endUndoGrouping()
+
+        #expect(undoManager.canUndo == true)
+
+        // Wait for the delayed commit to fire and prune its per-commit UndoManager token
+        for _ in 0..<40 {
+            if committed { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(committed == true)
+        #expect(undoManager.canUndo == false)
+
+        // Toast-button Undo also prunes the UndoManager entry cleanly
+        undoManager.beginUndoGrouping()
+        store.enqueueUndoableMutation(
+            actionName: "Dismiss",
+            toastMessage: "Dismissed",
+            hiddenKeys: ["acct:2"],
+            undoManager: undoManager,
+            delaySeconds: 10.0
+        ) {}
+        undoManager.endUndoGrouping()
+        let toastUndoId = try #require(store.transientToast?.undoActionId)
+        #expect(undoManager.canUndo == true)
+        store.undoPendingCommit(id: toastUndoId)
+        #expect(undoManager.canUndo == false)
+    }
+
+    @Test("NativeNotificationDelivery maps low urgency to .passive interruptionLevel and appends ellipsis to truncated summaries")
+    func nativeNotificationInterruptionLevelAndSummaryEllipsis() {
+        let lowNotif = Self.makeTestNotification(id: "low-1", title: "Routine digest", urgency: "low")
+        let highNotif = Self.makeTestNotification(id: "high-1", title: "Prod outage", urgency: "high")
+        let urgentNotif = Self.makeTestNotification(id: "urg-1", title: "DB down", urgency: "urgent")
+
+        let mixedPlan = NativeNotificationDelivery.buildDeliveryPlan(
+            notifications: [lowNotif, highNotif, urgentNotif],
+            language: .english,
+            showSystemAlert: true,
+            playSound: true
+        )
+        #expect(mixedPlan.requests.count == 3)
+        #expect(mixedPlan.requests[0].interruptionLevel == .passive)
+        #expect(mixedPlan.requests[0].playSystemSound == false)
+        #expect(mixedPlan.requests[1].interruptionLevel == .active)
+        #expect(mixedPlan.requests[1].playSystemSound == true)
+        #expect(mixedPlan.requests[2].interruptionLevel == .active)
+        #expect(mixedPlan.requests[2].playSystemSound == false)
+
+        // Summary batch of 5 items (> 3 preview titles) appends trailing ellipsis
+        let batch5 = (1...5).map { idx in
+            Self.makeTestNotification(id: "b\(idx)", title: "Item \(idx)", urgency: "low")
+        }
+        let summaryPlan = NativeNotificationDelivery.buildDeliveryPlan(
+            notifications: batch5,
+            language: .english,
+            showSystemAlert: true,
+            playSound: true
+        )
+        #expect(summaryPlan.requests.count == 1)
+        #expect(summaryPlan.requests[0].body.contains("Item 1 · Item 2 · Item 3…"))
+        #expect(summaryPlan.requests[0].interruptionLevel == .passive)
+        #expect(summaryPlan.requests[0].playSystemSound == false)
+    }
+
+    @Test("GlobalHotKeyManager accepts Command+F-key and multi-modifier+F-key chords while rejecting non-Command and reserved chords")
+    @MainActor
+    func globalHotKeyAcceptsModifierFunctionKeys() {
+        // Single-modifier Command+F-key and multi-modifier Command+F-key chords match Rust Core Shortcut::parse & isReservedSystemShortcut
+        #expect(GlobalHotKeyManager.canonicalAccelerator(keyToken: "F9", modifierFlags: [.command]) == "CommandOrControl+F9")
+        #expect(GlobalHotKeyManager.canonicalAccelerator(keyToken: "F9", modifierFlags: [.command, .shift]) == "CommandOrControl+Shift+F9")
+        #expect(GlobalHotKeyManager.canonicalAccelerator(keyToken: "F5", modifierFlags: [.command, .option]) == "CommandOrControl+Alt+F5")
+        #expect(GlobalHotKeyManager.canonicalAccelerator(keyToken: "F12", modifierFlags: [.command, .control, .shift]) == "CommandOrControl+Control+Shift+F12")
+
+        // Chords without Command are rejected by Rust Core Shortcut::parse
+        #expect(GlobalHotKeyManager.canonicalAccelerator(keyToken: "G", modifierFlags: [.option]) == nil)
+        #expect(GlobalHotKeyManager.canonicalAccelerator(keyToken: "G", modifierFlags: [.control, .shift]) == nil)
+        #expect(GlobalHotKeyManager.canonicalAccelerator(keyToken: "F12", modifierFlags: [.option]) == nil)
+
+        // Reserved Command+C rejected, safe Option+Shift+Command+G accepted
+        #expect(GlobalHotKeyManager.canonicalAccelerator(keyToken: "C", modifierFlags: [.command]) == nil)
+        #expect(
+            GlobalHotKeyManager.canonicalAccelerator(keyToken: "G", modifierFlags: [.command, .shift, .option])
+                == "CommandOrControl+Shift+Alt+G"
+        )
+    }
+
+    @Test("Single previously-collapsed account remains visible when account header is hidden")
+    @MainActor
+    func singleCollapsedAccountRemainsVisibleWithoutAccountHeader() async throws {
+        let engine = try FfiEngine(config: FfiEngineConfig(
+            storageDir: nil,
+            configPath: nil,
+            inMemoryStorage: true,
+            inMemoryCredentials: true,
+            enableBackgroundScheduler: false
+        ))
+        let store = AppStore(engine: engine)
+        await store.start()
+        defer { Task { await store.shutdown() } }
+
+        let n1 = Self.makeTestNotification(id: "s1", accountId: "solo", repoFullName: "org/repo")
+        let repoSec = RepoNotificationSection(id: "sec1", accountId: "solo", repoFullName: "org/repo", notifications: [n1])
+        let caps = Self.makeTestCapabilities(doneSemantics: "archive_inbox")
+        let scopeStatus = FfiScopeStatus(
+            applicable: false, hasRequired: true, hasRecommended: true, hasAlternate: false,
+            externallyManagedCli: false, granted: [], missingRequired: [], missingRecommended: []
+        )
+        let soloAccount = FfiAccount(
+            id: "solo", forge: "github", method: "PAT", methodCompact: "PAT", methodSlug: "pat",
+            platform: "GitHub", hostname: "github.com", version: nil, userId: "1", login: "solo",
+            displayName: nil, avatarUrl: nil, scopes: [], isPrimary: true, includeInBadge: true,
+            notifyOs: true, minNotifyUrgency: nil, capabilities: caps, scopeStatus: scopeStatus
+        )
+
+        store.updateConfig {
+            $0.ui.groupBy = "REPOSITORY"
+            $0.ui.showAccountHeader = false
+        }
+        store.popoverItems = [n1]
+        store.popoverGroups = [repoSec]
+        store.popoverAccountSections = [
+            AccountPopoverSection(id: "solo", account: soloAccount, error: nil, notifications: [n1], repoSections: [repoSec]),
+        ]
+        store.collapsedAccountIds = ["solo"]
+
+        // With showAccountHeader == false, account body and visiblePopoverItems MUST remain visible
+        #expect(store.shouldShowPopoverAccountBody(accountId: "solo", showAccountHeader: false) == true)
+        #expect(store.visiblePopoverItems.map(\.compositeKey) == [n1.compositeKey])
+
+        // With showAccountHeader == true, collapsing hides the account body as expected
+        #expect(store.shouldShowPopoverAccountBody(accountId: "solo", showAccountHeader: true) == false)
+    }
+
+    @Test("Participating Only syncs filter count/active state, BatchDonePresentation handles all provider semantics, and help.token.urgency mentions urgent")
+    @MainActor
+    func participatingFilterSyncBatchDoneSemanticsAndUrgencyHelpCopy() async throws {
+        let engine = try FfiEngine(config: FfiEngineConfig(
+            storageDir: nil,
+            configPath: nil,
+            inMemoryStorage: true,
+            inMemoryCredentials: true,
+            enableBackgroundScheduler: false
+        ))
+        let store = AppStore(engine: engine)
+        await store.start()
+        defer { Task { await store.shutdown() } }
+
+        // Participating Only is counted in activeFilterCount, hasActiveFilters, hasActivePopoverFilters, and cleared by clearAllFilters
+        #expect(store.activeFilterCount == 0)
+        store.updateConfig { $0.settings.participating = true }
+        await store.flushPendingConfigMutations()
+        #expect(store.activeFilterCount == 1)
+        #expect(store.hasActiveFilters == true)
+        #expect(store.hasActivePopoverFilters == true)
+
+        store.clearAllFilters()
+        await store.flushPendingConfigMutations()
+        #expect(store.config.settings.participating == false)
+        #expect(store.activeFilterCount == 0)
+        #expect(store.hasActiveFilters == false)
+
+        // Sheet stacking guard: Help cannot open over AddAccountSheet, and AddAccountSheet closes Help
+        store.presentAddAccountSheet(forge: "github", host: .mainWindow)
+        #expect(store.addAccountSheetRequest != nil)
+        store.presentHelpSheet()
+        #expect(store.presentingHelpSheet == false)
+        store.dismissAddAccountSheet()
+        store.presentHelpSheet()
+        #expect(store.presentingHelpSheet == true)
+        store.presentAddAccountSheet(forge: "gitlab", host: .mainWindow)
+        #expect(store.presentingHelpSheet == false)
+        #expect(store.addAccountSheetRequest?.forge == "gitlab")
+        store.dismissAddAccountSheet()
+
+        // BatchDonePresentation accurately labels all-destructive, all-dismiss, all-archive, and mixed selections
+        let scopeStatus = FfiScopeStatus(
+            applicable: false, hasRequired: true, hasRecommended: true, hasAlternate: false,
+            externallyManagedCli: false, granted: [], missingRequired: [], missingRecommended: []
+        )
+        let gotifyAcct = FfiAccount(
+            id: "g", forge: "gotify", method: "PAT", methodCompact: "PAT", methodSlug: "pat",
+            platform: "Gotify", hostname: "gotify.lan", version: nil, userId: "1", login: "ops",
+            displayName: nil, avatarUrl: nil, scopes: [], isPrimary: true, includeInBadge: true,
+            notifyOs: true, minNotifyUrgency: nil,
+            capabilities: Self.makeTestCapabilities(doneSemantics: "delete_remote"),
+            scopeStatus: scopeStatus
+        )
+        let sentryAcct = FfiAccount(
+            id: "s", forge: "sentry", method: "PAT", methodCompact: "PAT", methodSlug: "pat",
+            platform: "Sentry", hostname: "sentry.io", version: nil, userId: "2", login: "sre",
+            displayName: nil, avatarUrl: nil, scopes: [], isPrimary: false, includeInBadge: true,
+            notifyOs: true, minNotifyUrgency: nil,
+            capabilities: Self.makeTestCapabilities(doneSemantics: "local_dismiss"),
+            scopeStatus: scopeStatus
+        )
+        let ghAcct = FfiAccount(
+            id: "h", forge: "github", method: "PAT", methodCompact: "PAT", methodSlug: "pat",
+            platform: "GitHub", hostname: "github.com", version: nil, userId: "3", login: "dev",
+            displayName: nil, avatarUrl: nil, scopes: [], isPrimary: false, includeInBadge: true,
+            notifyOs: true, minNotifyUrgency: nil,
+            capabilities: Self.makeTestCapabilities(doneSemantics: "archive_inbox"),
+            scopeStatus: scopeStatus
+        )
+        let acctMap = ["g": gotifyAcct, "s": sentryAcct, "h": ghAcct]
+        let g1 = Self.makeTestNotification(id: "1", accountId: "g")
+        let g2 = Self.makeTestNotification(id: "2", accountId: "g")
+        let s1 = Self.makeTestNotification(id: "3", accountId: "s")
+        let s2 = Self.makeTestNotification(id: "4", accountId: "s")
+        let h1 = Self.makeTestNotification(id: "5", accountId: "h")
+
+        let allDestructive = L10n.batchDonePresentation(items: [g1, g2], accountFor: { acctMap[$0] }, language: .english)
+        #expect(allDestructive.symbolName == "trash")
+        #expect(allDestructive.isDestructive == true)
+        #expect(allDestructive.isMixedDestructive == false)
+        #expect(allDestructive.label == "Delete 2 on Server")
+
+        let allDismiss = L10n.batchDonePresentation(items: [s1, s2], accountFor: { acctMap[$0] }, language: .english)
+        #expect(allDismiss.symbolName == "checkmark.circle")
+        #expect(allDismiss.isDestructive == false)
+        #expect(allDismiss.label == "Dismiss 2")
+        #expect(allDismiss.tooltip == L10n.t("tooltip.dismiss_item", language: .english))
+
+        let mixed = L10n.batchDonePresentation(items: [g1, h1], accountFor: { acctMap[$0] }, language: .english)
+        #expect(mixed.isMixedDestructive == true)
+        #expect(mixed.safeCount == 1 && mixed.destructiveCount == 1)
+        #expect(mixed.tooltip == L10n.t("tooltip.mark_done_mixed", language: .english))
+
+        // help.token.urgency mentions urgent across all 12 locales
+        for lang in AppLanguage.localizedCases {
+            let copy = L10n.t("help.token.urgency", language: lang)
+            #expect(copy.contains("urgent"), "help.token.urgency missing 'urgent' in \(lang.rawValue): \(copy)")
+        }
     }
 }

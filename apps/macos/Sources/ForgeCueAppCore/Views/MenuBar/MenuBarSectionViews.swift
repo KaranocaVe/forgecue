@@ -150,7 +150,7 @@ extension MenuBarInboxView {
                 accountEyebrow(account: account, count: acctSection.notifications.count, lang: lang)
             }
 
-            if !store.collapsedAccountIds.contains(account.id) {
+            if store.shouldShowPopoverAccountBody(accountId: account.id, showAccountHeader: showAccountHeader) {
                 if showErrorCard, let acctErr = acctSection.error {
                     accountErrorCard(account: account, error: acctErr, lang: lang)
                 }
@@ -204,7 +204,7 @@ extension MenuBarInboxView {
                         .accessibilityHidden(true)
                     Image(systemName: PresentationMapping.forgeSymbol(account.forge))
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(PresentationMapping.forgeTint(account.forge))
+                        .foregroundStyle(PresentationMapping.adaptiveForgeTint(account.forge, colorScheme: colorScheme))
                         .accessibilityHidden(true)
                     Text(PresentationMapping.displayAccountHandle(account))
                         .font(.callout.weight(.semibold))
@@ -242,7 +242,7 @@ extension MenuBarInboxView {
     ) -> some View {
         let collapsed = store.collapsedRepoKeys.contains(repoSection.id)
         let hasUnread = repoSection.notifications.contains(where: \.unread)
-        let isRevealed = (hoveredRepoKey == repoSection.id) || (touchRevealedRepoKey == repoSection.id)
+        let isRevealed = (hoveredRepoKey == repoSection.id)
         let allowSafeBulkDone = PresentationMapping.isSafeForAutoDone(account)
         let bulkDoneKey = account.capabilities.doneSemantics == "local_dismiss"
             ? "action.mark_group_dismiss"
@@ -273,21 +273,43 @@ extension MenuBarInboxView {
                             .foregroundStyle(.secondary)
                             .fixedSize()
                     }
-                    .frame(minHeight: 24)
+                    .frame(minHeight: 28)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(TactilePressButtonStyle())
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityValue(L10n.t(collapsed ? "a11y.collapsed" : "a11y.expanded", language: lang))
+                .modifier(ConditionalA11yAction(
+                    enabled: hasUnread,
+                    title: L10n.t("action.mark_group_read", language: lang)
+                ) {
+                    store.requestMarkRepository(
+                        accountId: account.id,
+                        repoFullName: repoSection.repoFullName,
+                        asDone: false,
+                        undoManager: undoManager
+                    )
+                })
+                .modifier(ConditionalA11yAction(
+                    enabled: hasUnread && allowSafeBulkDone,
+                    title: L10n.t(bulkDoneKey, language: lang)
+                ) {
+                    store.requestMarkRepository(
+                        accountId: account.id,
+                        repoFullName: repoSection.repoFullName,
+                        asDone: true,
+                        undoManager: undoManager
+                    )
+                })
 
                 Spacer(minLength: 6)
 
-                if hasUnread {
+                if hasUnread && isRevealed {
                     HStack(spacing: 2) {
                         if allowSafeBulkDone {
                             CompactHoverIconButton(
                                 systemImage: bulkDoneSymbol,
-                                helpText: L10n.t("tooltip.mark_group_done", language: lang),
+                                helpText: L10n.groupDoneActionTooltip(capabilities: account.capabilities, language: lang),
                                 accessibilityLabel: L10n.t(bulkDoneKey, language: lang),
                                 symbolSize: 11.5,
                                 symbolWeight: .semibold,
@@ -317,12 +339,11 @@ extension MenuBarInboxView {
                             )
                         }
                     }
-                    .opacity(isRevealed ? 1.0 : 0.0)
-                    .allowsHitTesting(isRevealed)
-                    .accessibilityHidden(!isRevealed)
                 }
             }
+            .frame(minHeight: 28)
             .padding(.horizontal, 4)
+            .contentShape(Rectangle())
             .onHover { hovering in
                 hoveredRepoKey = hovering ? repoSection.id : (hoveredRepoKey == repoSection.id ? nil : hoveredRepoKey)
             }
@@ -384,6 +405,8 @@ extension MenuBarInboxView {
                     isExpanded: store.expandedPopoverNotificationKey == key,
                     onSelect: {
                         store.popoverSelectedKey = key
+                        isSearchFocused = false
+                        isContainerFocused = true
                     },
                     onToggleExpand: { toggleExpanded(key) },
                     onOpen: {

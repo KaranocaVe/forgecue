@@ -315,7 +315,7 @@ public extension AppStore {
     /// Requests confirmation before wiping persistent portable filters from `config.json`;
     /// immediately clears transient search/scope filters without confirmation if no portable filters exist.
     func requestClearAllFilters(host: PresentationHost, undoManager: UndoManager? = nil) {
-        if config.filters.hasActivePortableFilters && !snapshot.configStatus.readOnly {
+        if (config.filters.hasActivePortableFilters || config.settings.participating) && !snapshot.configStatus.readOnly {
             pendingConfirmation = .clearPortableFilters(filterCount: activeFilterCount, host: host)
         } else {
             clearAllFilters(undoManager: undoManager)
@@ -325,7 +325,7 @@ public extension AppStore {
     func clearAllFilters(undoManager: UndoManager? = nil) {
         let readOnly = snapshot.configStatus.readOnly
         let hadLocalAccountFilters = !localAccountFilters.isEmpty || !engine.localAccountFilters().isEmpty
-        let hadPortableFilters = config.filters.hasActivePortableFilters
+        let hadPortableFilters = config.filters.hasActivePortableFilters || config.settings.participating
 
         let prevConfig = self.config
         let prevLocalAccounts = self.localAccountFilters
@@ -353,6 +353,7 @@ public extension AppStore {
         if hadPortableFilters && !readOnly {
             var next = self.config
             next.filters = PortableFiltersModel()
+            next.settings.participating = false
             if let patchJson = AppConfigModel.mergePatchJson(from: prevConfig, to: next) {
                 configMutationGeneration &+= 1
                 let generation = configMutationGeneration

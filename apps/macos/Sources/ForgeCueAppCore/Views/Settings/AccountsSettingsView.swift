@@ -47,20 +47,23 @@ public struct AccountsSettingsView: View {
                 .frame(width: 640)
                 .frame(minHeight: 520, idealHeight: 580)
             } else {
-                HStack(alignment: .top, spacing: 0) {
-                    accountsMasterCard(lang: lang)
-                        .frame(width: 214)
-                        .padding(.leading, 20)
-                        .padding(.vertical, 20)
+                VStack(spacing: 0) {
+                    Divider()
+                    HStack(alignment: .top, spacing: 0) {
+                        accountsMasterCard(lang: lang)
+                            .frame(width: 214)
+                            .padding(.leading, 20)
+                            .padding(.vertical, 20)
 
-                    if let account = selectedAccount {
-                        accountDetailView(account: account, lang: lang)
+                        if let account = selectedAccount {
+                            accountDetailView(account: account, lang: lang)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            ContentUnavailableView {
+                                Label(L10n.t("settings.pane.accounts", language: lang), systemImage: "person.crop.circle")
+                            }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        ContentUnavailableView {
-                            Label(L10n.t("settings.pane.accounts", language: lang), systemImage: "person.crop.circle")
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
                 .frame(width: 640)
@@ -314,11 +317,13 @@ public struct AccountsSettingsView: View {
 
                     Text(headerTitle)
                         .font(.title3.weight(.bold))
+                        .multilineTextAlignment(.center)
                         .accessibilityAddTraits(.isHeader)
 
                     Text(headerSubtitle)
                         .font(.callout)
                         .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
@@ -484,7 +489,8 @@ public struct AccountsSettingsView: View {
                                     : Color.orange.mix(with: .white, by: 0.16)
                             )
                         Button(L10n.t("accounts.open_token_settings", language: lang)) {
-                            store.openAccountWebShortcut("pat", accountId: account.id)
+                            let shortcutKind = (account.methodSlug == "pat") ? "pat" : "settings"
+                            store.openAccountWebShortcut(shortcutKind, accountId: account.id)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -572,6 +578,7 @@ public struct AccountsSettingsView: View {
                 }
             }
         }
+        .id(account.id)
         .formStyle(.grouped)
         .forgeCueSplitInnerScrollChrome()
     }
@@ -595,11 +602,16 @@ private struct AccountMasterRow: View {
         let isFocusedSelected = isSelected && isListFocused && controlActiveState == .key
         let prominentFg = Color(nsColor: .alternateSelectedControlTextColor)
         let rowShape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        let handle = PresentationMapping.displayAccountHandle(account)
         let titleText: String = {
-            if let name = account.displayName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            if let name = account.displayName?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !name.isEmpty,
+               name.caseInsensitiveCompare(handle) != .orderedSame,
+               name.caseInsensitiveCompare(account.login) != .orderedSame
+            {
                 return name
             }
-            return PresentationMapping.displayAccountHandle(account)
+            return handle
         }()
 
         Button(action: onSelect) {

@@ -58,6 +58,8 @@ public struct MailCategoryCapsuleBar<Option: Identifiable & Hashable>: View {
                         Text(title(option))
                             .font(.callout.weight(isSelected ? .semibold : .medium))
                             .lineLimit(1)
+                            .minimumScaleFactor(0.80)
+                            .allowsTightening(true)
 
                         if itemCount > 0 {
                             Text("\(itemCount)")
@@ -67,11 +69,12 @@ public struct MailCategoryCapsuleBar<Option: Identifiable & Hashable>: View {
                                         ? (colorScheme == .dark ? Color.primary.opacity(0.84) : Color.accentColor)
                                         : Color.secondary
                                 )
+                                .fixedSize()
                         }
                     }
                     .foregroundStyle(isSelected ? Color.primary : (isHovered ? Color.primary : Color.primary.opacity(0.78)))
                     .frame(maxWidth: .infinity, minHeight: 26)
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, 7)
                     .padding(.vertical, 3)
                     .background(
                         segmentFill(isSelected: isSelected, isHovered: isHovered),
@@ -200,10 +203,11 @@ public struct SidebarSmartTile: View {
 
                     Spacer(minLength: 4)
 
-                    Text("\(count)")
+                    Text(count > 999 ? "999+" : "\(count)")
                         .font(.headline.weight(.bold).monospacedDigit())
                         .foregroundStyle(countColor)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.72)
                 }
 
                 Text(title)
@@ -264,12 +268,20 @@ public struct SidebarSmartTile: View {
 
     private var countColor: Color {
         if isSelected { return .white }
-        return count > 0 ? .primary : Color.primary.opacity(colorScheme == .dark ? 0.44 : 0.36)
+        if count > 0 { return .primary }
+        if contrast == .increased {
+            return Color.primary.opacity(colorScheme == .dark ? 0.84 : 0.78)
+        }
+        return Color.primary.opacity(colorScheme == .dark ? 0.66 : 0.62)
     }
 
-    /// Deterministic WCAG >= 4.7:1 white-foreground tile colors matching Apple system hues
+    /// Deterministic WCAG >= 4.7:1 white-foreground sRGB channels matching Apple system hues
     /// without subscribing the sidebar to `@Environment(\.self)`.
-    static func accessibleTileColor(for tint: Color, colorScheme: ColorScheme) -> Color {
+    nonisolated static func accessibleTileRgb(
+        for tint: Color,
+        colorScheme: ColorScheme
+    ) -> (red: Double, green: Double, blue: Double) {
+        let _ = colorScheme
         let baseRgb: (Double, Double, Double) = switch tint {
         case .blue: (0.0, 112.0 / 255.0, 240.0 / 255.0)
         case .cyan: (0.0, 146.0 / 255.0, 206.0 / 255.0)
@@ -279,14 +291,24 @@ public struct SidebarSmartTile: View {
         case .teal: (0.0, 134.0 / 255.0, 152.0 / 255.0)
         case .green: (26.0 / 255.0, 146.0 / 255.0, 62.0 / 255.0)
         case .purple: (146.0 / 255.0, 64.0 / 255.0, 204.0 / 255.0)
-        default: (0.0, 112.0 / 255.0, 240.0 / 255.0)
+        case .pink: (214.0 / 255.0, 36.0 / 255.0, 102.0 / 255.0)
+        case .yellow: (196.0 / 255.0, 134.0 / 255.0, 0.0)
+        case .mint: (0.0, 152.0 / 255.0, 124.0 / 255.0)
+        case .gray, .secondary: (106.0 / 255.0, 112.0 / 255.0, 122.0 / 255.0)
+        default: (106.0 / 255.0, 112.0 / 255.0, 122.0 / 255.0)
         }
-        let adjusted = PresentationMapping.accessibleWhiteTextRgb(
+        return PresentationMapping.accessibleWhiteTextRgb(
             red: baseRgb.0,
             green: baseRgb.1,
             blue: baseRgb.2,
             targetContrast: 4.7
         )
+    }
+
+    /// Deterministic WCAG >= 4.7:1 white-foreground tile colors matching Apple system hues
+    /// without subscribing the sidebar to `@Environment(\.self)`.
+    static func accessibleTileColor(for tint: Color, colorScheme: ColorScheme) -> Color {
+        let adjusted = accessibleTileRgb(for: tint, colorScheme: colorScheme)
         return Color(.sRGB, red: adjusted.red, green: adjusted.green, blue: adjusted.blue, opacity: 1.0)
     }
 }
