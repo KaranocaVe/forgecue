@@ -15,12 +15,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use forgecue_models::{
-    AutomaticUpdates, CONFIG_SCHEMA_VERSION, ConfigStatus, CoreError, CrossPlatformSettings,
-    DesignLanguage, ErrorKind, ForgeCueConfig, ForgeKind, GroupBy, IssueStatusFilter, Language,
-    MAX_CONFIG_FILE_BYTES, NotificationReason, OpenPreference, PlatformSettings, PortableFilters,
-    ReviewRequestFilter, SearchToken, SourceCategory, StateFilter, SubjectType, Theme,
-    TrayIconAppearance, UiPreferences, Urgency, UserTypeFilter,
+    CONFIG_SCHEMA_VERSION, ConfigStatus, CoreError, ErrorKind, ForgeCueConfig,
+    MAX_CONFIG_FILE_BYTES,
 };
+use serde::de::{DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tempfile::NamedTempFile;
@@ -291,28 +289,25 @@ impl ConfigService {
             };
         }
 
-        match serde_json::from_value::<StrictForgeCueConfig>(val) {
-            Ok(strict_cfg) => {
-                let cfg: ForgeCueConfig = strict_cfg.into();
-                match cfg.validate() {
-                    Ok(()) => ConfigCheckReport {
-                        path: path_str,
-                        valid: true,
-                        read_only,
-                        newer_schema: false,
-                        error: None,
-                        detail: None,
-                    },
-                    Err(e) => ConfigCheckReport {
-                        path: path_str,
-                        valid: false,
-                        read_only,
-                        newer_schema: false,
-                        error: Some("invalid".to_string()),
-                        detail: Some(e.message),
-                    },
-                }
-            }
+        match ForgeCueConfig::deserialize(DenyUnknownValueDeserializer::root(val)) {
+            Ok(cfg) => match cfg.validate() {
+                Ok(()) => ConfigCheckReport {
+                    path: path_str,
+                    valid: true,
+                    read_only,
+                    newer_schema: false,
+                    error: None,
+                    detail: None,
+                },
+                Err(e) => ConfigCheckReport {
+                    path: path_str,
+                    valid: false,
+                    read_only,
+                    newer_schema: false,
+                    error: Some("invalid".to_string()),
+                    detail: Some(e.message),
+                },
+            },
             Err(e) => ConfigCheckReport {
                 path: path_str,
                 valid: false,
@@ -669,249 +664,236 @@ fn is_file_read_only(path: &Path) -> bool {
     }
 }
 
-// ---- Strict `deny_unknown_fields` deserialization mirror ----
+// ---- Zero-mirror strict unknown-field deserializer ----
 //
-// The exhaustive `From` conversions below guarantee at compile time that adding any field to
-// `ForgeCueConfig` or its nested sections in `forgecue-models` cannot drift out of sync here.
+// Wraps `serde_json::Value` and intercepts `deserialize_ignored_any`, which Serde's derived
+// `Deserialize` calls for every unrecognized struct field at any nesting depth. This keeps
+// strict `--config-check` 100% single-source-of-truth with `ForgeCueConfig` with zero mirror
+// structs and zero extra dependencies.
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
-struct StrictCrossPlatformSettings {
-    fetch_interval_ms: u64,
-    fetch_all_notifications: bool,
-    detailed_notifications: bool,
-    participating: bool,
-    fetch_read_notifications: bool,
-    mark_as_done_on_open: bool,
-    mark_as_done_on_unsubscribe: bool,
-    delay_notification_state: bool,
-    max_concurrent_requests: usize,
-    max_pages_per_sync: u32,
+struct DenyUnknownValueDeserializer {
+    value: Value,
+    path: String,
 }
 
-impl Default for StrictCrossPlatformSettings {
-    fn default() -> Self {
-        let d = CrossPlatformSettings::default();
+impl DenyUnknownValueDeserializer {
+    const fn root(value: Value) -> Self {
         Self {
-            fetch_interval_ms: d.fetch_interval_ms,
-            fetch_all_notifications: d.fetch_all_notifications,
-            detailed_notifications: d.detailed_notifications,
-            participating: d.participating,
-            fetch_read_notifications: d.fetch_read_notifications,
-            mark_as_done_on_open: d.mark_as_done_on_open,
-            mark_as_done_on_unsubscribe: d.mark_as_done_on_unsubscribe,
-            delay_notification_state: d.delay_notification_state,
-            max_concurrent_requests: d.max_concurrent_requests,
-            max_pages_per_sync: d.max_pages_per_sync,
+            value,
+            path: String::new(),
+        }
+    }
+
+    fn child_path(prefix: &str, segment: &str) -> String {
+        if prefix.is_empty() {
+            segment.to_string()
+        } else {
+            format!("{prefix}.{segment}")
         }
     }
 }
 
-impl From<StrictCrossPlatformSettings> for CrossPlatformSettings {
-    fn from(s: StrictCrossPlatformSettings) -> Self {
+impl<'de> Deserializer<'de> for DenyUnknownValueDeserializer {
+    type Error = serde_json::Error;
+
+    fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+        match self.value {
+            Value::Object(map) => visitor.visit_map(DenyUnknownMapAccess::new(map, self.path)),
+            Value::Array(items) => visitor.visit_seq(DenyUnknownSeqAccess::new(items, self.path)),
+            other => other.deserialize_any(visitor),
+        }
+    }
+
+    fn deserialize_ignored_any<V: Visitor<'de>>(
+        self,
+        _visitor: V,
+    ) -> Result<V::Value, Self::Error> {
+        if self.path.is_empty() {
+            Err(serde::de::Error::custom("unknown field"))
+        } else {
+            Err(serde::de::Error::custom(format!(
+                "unknown field `{}`",
+                self.path
+            )))
+        }
+    }
+
+    fn deserialize_option<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+        match self.value {
+            Value::Null => visitor.visit_none(),
+            other => visitor.visit_some(Self {
+                value: other,
+                path: self.path,
+            }),
+        }
+    }
+
+    fn deserialize_newtype_struct<V: Visitor<'de>>(
+        self,
+        _name: &'static str,
+        visitor: V,
+    ) -> Result<V::Value, Self::Error> {
+        visitor.visit_newtype_struct(self)
+    }
+
+    fn deserialize_seq<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+        match self.value {
+            Value::Array(items) => visitor.visit_seq(DenyUnknownSeqAccess::new(items, self.path)),
+            other => other.deserialize_seq(visitor),
+        }
+    }
+
+    fn deserialize_tuple<V: Visitor<'de>>(
+        self,
+        len: usize,
+        visitor: V,
+    ) -> Result<V::Value, Self::Error> {
+        match self.value {
+            Value::Array(items) => visitor.visit_seq(DenyUnknownSeqAccess::new(items, self.path)),
+            other => other.deserialize_tuple(len, visitor),
+        }
+    }
+
+    fn deserialize_tuple_struct<V: Visitor<'de>>(
+        self,
+        name: &'static str,
+        len: usize,
+        visitor: V,
+    ) -> Result<V::Value, Self::Error> {
+        match self.value {
+            Value::Array(items) => visitor.visit_seq(DenyUnknownSeqAccess::new(items, self.path)),
+            other => other.deserialize_tuple_struct(name, len, visitor),
+        }
+    }
+
+    fn deserialize_map<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+        match self.value {
+            Value::Object(map) => visitor.visit_map(DenyUnknownMapAccess::new(map, self.path)),
+            other => other.deserialize_map(visitor),
+        }
+    }
+
+    fn deserialize_struct<V: Visitor<'de>>(
+        self,
+        name: &'static str,
+        fields: &'static [&'static str],
+        visitor: V,
+    ) -> Result<V::Value, Self::Error> {
+        match self.value {
+            Value::Object(map) => visitor.visit_map(DenyUnknownMapAccess::new(map, self.path)),
+            other => other.deserialize_struct(name, fields, visitor),
+        }
+    }
+
+    fn deserialize_enum<V: Visitor<'de>>(
+        self,
+        name: &'static str,
+        variants: &'static [&'static str],
+        visitor: V,
+    ) -> Result<V::Value, Self::Error> {
+        self.value.deserialize_enum(name, variants, visitor)
+    }
+
+    serde::forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+        bytes byte_buf unit unit_struct identifier
+    }
+}
+
+struct DenyUnknownMapAccess {
+    iter: serde_json::map::IntoIter,
+    prefix: String,
+    pending_key: Option<String>,
+    pending_value: Option<Value>,
+}
+
+impl DenyUnknownMapAccess {
+    fn new(map: serde_json::Map<String, Value>, prefix: String) -> Self {
         Self {
-            fetch_interval_ms: s.fetch_interval_ms,
-            fetch_all_notifications: s.fetch_all_notifications,
-            detailed_notifications: s.detailed_notifications,
-            participating: s.participating,
-            fetch_read_notifications: s.fetch_read_notifications,
-            mark_as_done_on_open: s.mark_as_done_on_open,
-            mark_as_done_on_unsubscribe: s.mark_as_done_on_unsubscribe,
-            delay_notification_state: s.delay_notification_state,
-            max_concurrent_requests: s.max_concurrent_requests,
-            max_pages_per_sync: s.max_pages_per_sync,
+            iter: map.into_iter(),
+            prefix,
+            pending_key: None,
+            pending_value: None,
         }
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
-struct StrictUiPreferences {
-    language: Option<Language>,
-    design_language: DesignLanguage,
-    theme: Theme,
-    increase_contrast: bool,
-    show_status_icon_colors: bool,
-    zoom_percentage: u8,
-    show_account_header: bool,
-    wrap_notification_title: bool,
-    group_by: GroupBy,
-    sticky_repository_headers: bool,
-    show_pills: bool,
-    show_number: bool,
+impl<'de> MapAccess<'de> for DenyUnknownMapAccess {
+    type Error = serde_json::Error;
+
+    fn next_key_seed<K: DeserializeSeed<'de>>(
+        &mut self,
+        seed: K,
+    ) -> Result<Option<K::Value>, Self::Error> {
+        match self.iter.next() {
+            Some((k, v)) => {
+                self.pending_key = Some(k.clone());
+                self.pending_value = Some(v);
+                seed.deserialize(serde::de::value::StringDeserializer::new(k))
+                    .map(Some)
+            }
+            None => Ok(None),
+        }
+    }
+
+    fn next_value_seed<V: DeserializeSeed<'de>>(
+        &mut self,
+        seed: V,
+    ) -> Result<V::Value, Self::Error> {
+        let key = self.pending_key.take().unwrap_or_default();
+        let value = self.pending_value.take().ok_or_else(|| {
+            serde::de::Error::custom("map value requested before key during strict check")
+        })?;
+        seed.deserialize(DenyUnknownValueDeserializer {
+            value,
+            path: DenyUnknownValueDeserializer::child_path(&self.prefix, &key),
+        })
+    }
 }
 
-impl Default for StrictUiPreferences {
-    fn default() -> Self {
-        let d = UiPreferences::default();
+struct DenyUnknownSeqAccess {
+    iter: std::vec::IntoIter<Value>,
+    prefix: String,
+    index: usize,
+}
+
+impl DenyUnknownSeqAccess {
+    fn new(items: Vec<Value>, prefix: String) -> Self {
         Self {
-            language: d.language,
-            design_language: d.design_language,
-            theme: d.theme,
-            increase_contrast: d.increase_contrast,
-            show_status_icon_colors: d.show_status_icon_colors,
-            zoom_percentage: d.zoom_percentage,
-            show_account_header: d.show_account_header,
-            wrap_notification_title: d.wrap_notification_title,
-            group_by: d.group_by,
-            sticky_repository_headers: d.sticky_repository_headers,
-            show_pills: d.show_pills,
-            show_number: d.show_number,
+            iter: items.into_iter(),
+            prefix,
+            index: 0,
         }
     }
 }
 
-impl From<StrictUiPreferences> for UiPreferences {
-    fn from(s: StrictUiPreferences) -> Self {
-        Self {
-            language: s.language,
-            design_language: s.design_language,
-            theme: s.theme,
-            increase_contrast: s.increase_contrast,
-            show_status_icon_colors: s.show_status_icon_colors,
-            zoom_percentage: s.zoom_percentage,
-            show_account_header: s.show_account_header,
-            wrap_notification_title: s.wrap_notification_title,
-            group_by: s.group_by,
-            sticky_repository_headers: s.sticky_repository_headers,
-            show_pills: s.show_pills,
-            show_number: s.show_number,
-        }
-    }
-}
+impl<'de> SeqAccess<'de> for DenyUnknownSeqAccess {
+    type Error = serde_json::Error;
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
-struct StrictPlatformSettings {
-    show_notifications: bool,
-    play_sound: bool,
-    notification_volume: u8,
-    show_notifications_count_in_tray: bool,
-    use_unread_active_icon: bool,
-    tray_icon_appearance: TrayIconAppearance,
-    open_links: OpenPreference,
-    keyboard_shortcut: bool,
-    open_shortcut: String,
-    keep_window_on_blur: bool,
-    automatic_updates: AutomaticUpdates,
-    show_update_notifications: bool,
-}
-
-impl Default for StrictPlatformSettings {
-    fn default() -> Self {
-        let d = PlatformSettings::default();
-        Self {
-            show_notifications: d.show_notifications,
-            play_sound: d.play_sound,
-            notification_volume: d.notification_volume,
-            show_notifications_count_in_tray: d.show_notifications_count_in_tray,
-            use_unread_active_icon: d.use_unread_active_icon,
-            tray_icon_appearance: d.tray_icon_appearance,
-            open_links: d.open_links,
-            keyboard_shortcut: d.keyboard_shortcut,
-            open_shortcut: d.open_shortcut,
-            keep_window_on_blur: d.keep_window_on_blur,
-            automatic_updates: d.automatic_updates,
-            show_update_notifications: d.show_update_notifications,
-        }
-    }
-}
-
-impl From<StrictPlatformSettings> for PlatformSettings {
-    fn from(s: StrictPlatformSettings) -> Self {
-        Self {
-            show_notifications: s.show_notifications,
-            play_sound: s.play_sound,
-            notification_volume: s.notification_volume,
-            show_notifications_count_in_tray: s.show_notifications_count_in_tray,
-            use_unread_active_icon: s.use_unread_active_icon,
-            tray_icon_appearance: s.tray_icon_appearance,
-            open_links: s.open_links,
-            keyboard_shortcut: s.keyboard_shortcut,
-            open_shortcut: s.open_shortcut,
-            keep_window_on_blur: s.keep_window_on_blur,
-            automatic_updates: s.automatic_updates,
-            show_update_notifications: s.show_update_notifications,
-        }
-    }
-}
-
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
-struct StrictPortableFilters {
-    include_search_tokens: Vec<SearchToken>,
-    exclude_search_tokens: Vec<SearchToken>,
-    user_types: Vec<UserTypeFilter>,
-    subject_types: Vec<SubjectType>,
-    states: Vec<StateFilter>,
-    issue_statuses: Vec<IssueStatusFilter>,
-    reasons: Vec<NotificationReason>,
-    review_request_types: Vec<ReviewRequestFilter>,
-    forges: Vec<ForgeKind>,
-    source_categories: Vec<SourceCategory>,
-    urgencies: Vec<Urgency>,
-    hide_bots: bool,
-}
-
-impl From<StrictPortableFilters> for PortableFilters {
-    fn from(s: StrictPortableFilters) -> Self {
-        Self {
-            include_search_tokens: s.include_search_tokens,
-            exclude_search_tokens: s.exclude_search_tokens,
-            user_types: s.user_types,
-            subject_types: s.subject_types,
-            states: s.states,
-            issue_statuses: s.issue_statuses,
-            reasons: s.reasons,
-            review_request_types: s.review_request_types,
-            forges: s.forges,
-            source_categories: s.source_categories,
-            urgencies: s.urgencies,
-            hide_bots: s.hide_bots,
-        }
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
-struct StrictForgeCueConfig {
-    #[serde(rename = "$schema")]
-    schema: Option<String>,
-    schema_version: u32,
-    settings: StrictCrossPlatformSettings,
-    ui: StrictUiPreferences,
-    platform: StrictPlatformSettings,
-    filters: StrictPortableFilters,
-}
-
-impl Default for StrictForgeCueConfig {
-    fn default() -> Self {
-        Self {
-            schema: None,
-            schema_version: CONFIG_SCHEMA_VERSION,
-            settings: StrictCrossPlatformSettings::default(),
-            ui: StrictUiPreferences::default(),
-            platform: StrictPlatformSettings::default(),
-            filters: StrictPortableFilters::default(),
-        }
-    }
-}
-
-impl From<StrictForgeCueConfig> for ForgeCueConfig {
-    fn from(s: StrictForgeCueConfig) -> Self {
-        Self {
-            schema: s.schema,
-            schema_version: s.schema_version,
-            settings: s.settings.into(),
-            ui: s.ui.into(),
-            platform: s.platform.into(),
-            filters: s.filters.into(),
+    fn next_element_seed<T: DeserializeSeed<'de>>(
+        &mut self,
+        seed: T,
+    ) -> Result<Option<T::Value>, Self::Error> {
+        match self.iter.next() {
+            Some(value) => {
+                let idx = self.index;
+                self.index += 1;
+                let path = if self.prefix.is_empty() {
+                    format!("[{idx}]")
+                } else {
+                    format!("{}[{idx}]", self.prefix)
+                };
+                seed.deserialize(DenyUnknownValueDeserializer { value, path })
+                    .map(Some)
+            }
+            None => Ok(None),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use forgecue_models::Language;
     use serde_json::json;
     use tempfile::TempDir;
 

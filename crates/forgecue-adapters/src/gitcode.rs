@@ -5,8 +5,6 @@
 //! HTML-stripped title fallback, `local_read_only` metadata for non-repository
 //! system notifications, and repository-grouped `PUT /api/v5/repos/{owner}/{repo}/notifications`.
 
-use std::collections::BTreeMap;
-
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use forgecue_models::{
@@ -18,16 +16,18 @@ use reqwest::Method;
 use reqwest::header::{ACCEPT, HeaderMap, HeaderValue};
 use secrecy::ExposeSecret;
 use serde::Deserialize;
-use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::common::{deserialize_id_to_string, validate_non_empty_token};
 use crate::http::{
-    ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
-    classify_http_error, extract_trailing_number, insert_auth_header, normalize_base_url,
-    normalize_instance_origin, parse_exhausted_rate_limit_reset, parse_rfc3339_or_epoch,
-    parse_safe_web_url, read_json_bounded, static_url, validate_path_segment,
+    ForgeHttpClient, MAX_METADATA_JSON_BYTES, append_path_segments, classify_http_error,
+    extract_trailing_number, insert_auth_header, normalize_base_url, normalize_instance_origin,
+    parse_rfc3339_or_epoch, parse_safe_web_url, static_url, validate_path_segment,
+};
+use crate::ops::{
+    ChunkedItemPlan, PageResponse, classify_and_read_json, execute_grouped_chunked_actions,
+    send_page_json,
 };
 use crate::traits::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
@@ -228,17 +228,16 @@ impl ForgeAdapter for GitCodeAdapter {
             .http
             .send(Method::GET, user_url, headers, None, cancel)
             .await?;
-        if !resp.status().is_success() {
-            return Err(classify_http_error(
-                "GitCode",
-                resp.status(),
-                resp.headers(),
-                None,
-            ));
-        }
-
-        let user_dto: GitCodeUserDto =
-            read_json_bounded(resp, MAX_METADATA_JSON_BYTES, "GitCode /user", cancel).await?;
+        let user_dto: GitCodeUserDto = classify_and_read_json(
+            resp,
+            "GitCode",
+            "GitCode /user",
+            MAX_METADATA_JSON_BYTES,
+            false,
+            cancel,
+        )
+        .await?
+        .data;
 
         Ok(AuthenticatedAccountInfo {
             user: AuthenticatedUser {
@@ -275,48 +274,22 @@ impl ForgeAdapter for GitCodeAdapter {
 
         for page in 1..=max_pages {
             let url = build_gitcode_notifications_url(&base, page, options)?;
-            let resp = match self
-                .http
-                .send(Method::GET, url, headers.clone(), None, cancel)
-                .await
-            {
-                Ok(r) => r,
-                Err(err) => {
-                    return Err(if page > 1 {
-                        err.with_page_error(true)
-                    } else {
-                        err
-                    });
-                }
-            };
+            let resp_page: PageResponse<GitCodeNotificationsResponseDto> = send_page_json(
+                &self.http,
+                url,
+                headers.clone(),
+                "GitCode",
+                "GitCode notifications",
+                page > 1,
+                cancel,
+            )
+            .await?;
 
-            let resp_headers = resp.headers().clone();
-            if let Some(rl) = parse_exhausted_rate_limit_reset(&resp_headers) {
+            if let Some(rl) = resp_page.rate_limit_reset_at {
                 rate_limit_reset_at = Some(rl);
             }
 
-            if !resp.status().is_success() {
-                let mut err = classify_http_error("GitCode", resp.status(), &resp_headers, None);
-                if page > 1 {
-                    err = err.with_page_error(true);
-                }
-                return Err(err);
-            }
-
-            let envelope: GitCodeNotificationsResponseDto =
-                match read_json_bounded(resp, MAX_LIST_JSON_BYTES, "GitCode notifications", cancel)
-                    .await
-                {
-                    Ok(v) => v,
-                    Err(err) => {
-                        return Err(if page > 1 {
-                            err.with_page_error(true)
-                        } else {
-                            err
-                        });
-                    }
-                };
-
+            let envelope = resp_page.data;
             let batch_len = envelope.list.len();
             fetched_so_far = fetched_so_far.saturating_add(batch_len);
             for dto in envelope.list {
@@ -362,68 +335,52 @@ impl ForgeAdapter for GitCodeAdapter {
             Err(e) => return ActionOutcome::all_failed(&ids, &e),
         };
 
-        let mut results: Vec<Option<Result<(), CoreError>>> = vec![None; notifications.len()];
-        let mut grouped: BTreeMap<(String, String), Vec<(usize, String)>> = BTreeMap::new();
-
-        for (idx, notif) in notifications.iter().enumerate() {
-            if is_local_read_only(notif) {
-                results[idx] = Some(Ok(()));
-                continue;
-            }
-            let Some((raw_owner, raw_repo)) = notif.repository.full_name.split_once('/') else {
-                // Non-repo / system notification without owner/repo path: handled via local watermark.
-                results[idx] = Some(Ok(()));
-                continue;
-            };
-            match (
-                validate_path_segment(raw_owner),
-                validate_path_segment(raw_repo),
-                validate_path_segment(&notif.id),
-            ) {
-                (Ok(owner), Ok(repo), Ok(clean_id)) => {
-                    grouped
-                        .entry((owner.to_string(), repo.to_string()))
-                        .or_default()
-                        .push((idx, clean_id.to_string()));
+        let base_ref = &base;
+        let headers_ref = &headers;
+        execute_grouped_chunked_actions(
+            notifications,
+            GITCODE_BATCH_SIZE,
+            cancel,
+            |n| n.id.clone(),
+            |notif| {
+                if notif.is_local_read_only() {
+                    return ChunkedItemPlan::Immediate(Ok(()));
                 }
-                (Err(err), _, _) | (_, Err(err), _) | (_, _, Err(err)) => {
-                    results[idx] = Some(Err(err));
-                }
-            }
-        }
-
-        'outer: for ((owner, repo), items) in grouped {
-            for chunk in items.chunks(GITCODE_BATCH_SIZE) {
-                if cancel.is_cancelled() {
-                    for (idx, _) in chunk {
-                        results[*idx] = Some(Err(CoreError::cancelled()));
+                let Some((raw_owner, raw_repo)) = notif.repository.full_name.split_once('/') else {
+                    // Non-repo / system notification without owner/repo path: handled via local watermark.
+                    return ChunkedItemPlan::Immediate(Ok(()));
+                };
+                match (
+                    validate_path_segment(raw_owner),
+                    validate_path_segment(raw_repo),
+                    validate_path_segment(&notif.id),
+                ) {
+                    (Ok(owner), Ok(repo), Ok(clean_id)) => ChunkedItemPlan::Batch {
+                        key: (owner.to_string(), repo.to_string()),
+                        id: clean_id.to_string(),
+                    },
+                    (Err(err), _, _) | (_, Err(err), _) | (_, _, Err(err)) => {
+                        ChunkedItemPlan::Immediate(Err(err))
                     }
-                    break 'outer;
                 }
-                let chunk_ids: Vec<String> = chunk.iter().map(|(_, id)| id.clone()).collect();
-                let res = self
-                    .mark_repo_chunk_read(&base, &headers, &owner, &repo, &chunk_ids, cancel)
-                    .await;
-                let was_cancelled = res.as_ref().is_err_and(CoreError::is_cancelled);
-                for (idx, _) in chunk {
-                    results[*idx] = Some(res.clone());
+            },
+            |(owner, repo), chunk_ids| {
+                let owner = owner.clone();
+                let repo = repo.clone();
+                async move {
+                    self.mark_repo_chunk_read(
+                        base_ref,
+                        headers_ref,
+                        &owner,
+                        &repo,
+                        &chunk_ids,
+                        cancel,
+                    )
+                    .await
                 }
-                if was_cancelled {
-                    break 'outer;
-                }
-            }
-        }
-
-        notifications
-            .iter()
-            .zip(results)
-            .filter_map(|(n, res)| {
-                res.map(|result| ActionOutcome {
-                    notification_id: n.id.clone(),
-                    result,
-                })
-            })
-            .collect()
+            },
+        )
+        .await
     }
 
     fn account_web_urls(&self, account: &Account) -> AccountWebUrls {
@@ -441,15 +398,6 @@ impl ForgeAdapter for GitCodeAdapter {
             pat_settings: Some(token_settings),
         }
     }
-}
-
-fn is_local_read_only(notification: &Notification) -> bool {
-    notification
-        .forge_metadata
-        .as_ref()
-        .and_then(|m| m.get("local_read_only"))
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false)
 }
 
 fn build_gitcode_notifications_url(
@@ -613,8 +561,6 @@ fn transform_gitcode_notification(account: &Account, dto: GitCodeNotificationDto
         .or_else(|| dto.updated_at.as_deref().filter(|s| !s.trim().is_empty()))
         .unwrap_or("");
 
-    let forge_metadata = local_read_only.then(|| json!({ "local_read_only": true }));
-
     Notification {
         id: dto.id,
         account_id: account.id.clone(),
@@ -625,8 +571,9 @@ fn transform_gitcode_notification(account: &Account, dto: GitCodeNotificationDto
         subject,
         repository,
         order: 0,
-        forge_metadata,
+        forge_metadata: None,
     }
+    .with_local_read_only(local_read_only)
 }
 
 #[cfg(test)]

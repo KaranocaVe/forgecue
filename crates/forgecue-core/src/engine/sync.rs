@@ -15,7 +15,7 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
-use super::{CoreEngine, InFlightSyncEntry};
+use super::{CoreEngine, InFlightSyncEntry, LifecycleState};
 use crate::state::reconcile::apply_local_watermarks;
 use crate::storage::SyncCheckpoint;
 
@@ -259,6 +259,46 @@ impl CoreEngine {
             return Ok(());
         };
         let captured_gen = account.credential_generation;
+
+        let res = self
+            .sync_single_account_once_inner(
+                &account,
+                captured_gen,
+                captured_epoch,
+                force_refresh,
+                cancel,
+            )
+            .await;
+
+        // Defensive guard: guarantee EVERY non-cancelled exit path for a still-enrolled
+        // current-generation account leaves a strictly future poll deadline, mathematically
+        // eliminating infinite 0ms scheduler spin-loops.
+        let cancelled_or_stopped = cancel.is_cancelled()
+            || self.lifecycle_state() == LifecycleState::ShutDown
+            || matches!(
+                &res,
+                Err(err) if matches!(err.kind, ErrorKind::Cancelled | ErrorKind::NotRunning)
+            );
+        if !cancelled_or_stopped
+            && self
+                .state
+                .is_generation_current(&account.id, captured_gen, captured_epoch)
+        {
+            self.ensure_future_poll_deadline(&account.id);
+        }
+
+        res
+    }
+
+    async fn sync_single_account_once_inner(
+        &self,
+        account: &Account,
+        captured_gen: u64,
+        captured_epoch: u64,
+        force_refresh: bool,
+        cancel: &CancellationToken,
+    ) -> Result<(), CoreError> {
+        let account_id = &account.id;
         let sync_start_mutation_seq = self.state.current_mutation_seq();
         let cfg = self.state.config();
         let fingerprint = format!(
@@ -293,16 +333,23 @@ impl CoreEngine {
             return Ok(());
         }
 
-        let auth = match self.resolve_account_auth(&account).await {
+        let adapter = match self.registry.get(&account.forge) {
             Ok(a) => a,
             Err(err) => {
-                self.record_account_sync_error(&account, captured_gen, captured_epoch, &err);
+                self.record_account_sync_error(account, captured_gen, captured_epoch, &err);
                 self.schedule_next_poll_for_account(&account.id, self.clock.now(), None);
                 return Err(err);
             }
         };
 
-        let adapter = self.registry.get(&account.forge)?;
+        let auth = match self.resolve_account_auth(account).await {
+            Ok(a) => a,
+            Err(err) => {
+                self.record_account_sync_error(account, captured_gen, captured_epoch, &err);
+                self.schedule_next_poll_for_account(&account.id, self.clock.now(), None);
+                return Err(err);
+            }
+        };
         let list_opts = ListNotificationsOptions {
             fetch_all_pages: cfg.settings.fetch_all_notifications,
             fetch_read: cfg.settings.fetch_read_notifications,
@@ -317,14 +364,14 @@ impl CoreEngine {
         };
 
         let outcome = match adapter
-            .list_notifications(&account, &auth, &list_opts, cancel)
+            .list_notifications(account, &auth, &list_opts, cancel)
             .await
         {
             Ok(o) => o,
             Err(err) => {
                 return Err(self
                     .handle_list_notifications_error(
-                        &account,
+                        account,
                         captured_gen,
                         captured_epoch,
                         &checkpoint,
@@ -349,7 +396,7 @@ impl CoreEngine {
                 rate_limit_reset_at,
             } => {
                 self.record_poll_interval(&account.id, poll_interval_secs);
-                let watermarks = if adapter.capabilities(&account).read_state_ownership
+                let watermarks = if adapter.capabilities(account).read_state_ownership
                     == ReadStateOwnership::LocalWatermark
                 {
                     let aid_wm = account.id.clone();
@@ -422,11 +469,11 @@ impl CoreEngine {
                 self.record_poll_interval(&account.id, poll_interval_secs);
 
                 let enrichment_complete = if cfg.settings.detailed_notifications
-                    && adapter.capabilities(&account).detailed_enrichment
+                    && adapter.capabilities(account).detailed_enrichment
                     && !notifications.is_empty()
                 {
                     self.enrich_with_cache(
-                        &account,
+                        account,
                         &auth,
                         adapter.as_ref(),
                         &cfg.filters,
@@ -533,13 +580,7 @@ impl CoreEngine {
             .await
             .unwrap_or_default();
 
-        let providers: HashMap<_, _> = self
-            .registry
-            .descriptors()
-            .into_iter()
-            .map(|d| (d.forge.clone(), d))
-            .collect();
-        let prov_ref = (!providers.is_empty()).then_some(&providers);
+        let prov_ref = (!self.providers.is_empty()).then_some(&*self.providers);
         let mut live_keys = Vec::with_capacity(notifications.len());
         let mut misses = Vec::new();
         for n in notifications.iter_mut() {

@@ -77,6 +77,13 @@ impl<'a> NotificationsApi<'a> {
         self.inner.facet_counts()
     }
 
+    /// Compute filter facet counts optionally restricted to unread (`Some(true)`) or read
+    /// (`Some(false)`) notifications in a single zero-clone pass.
+    #[must_use]
+    pub fn facet_counts_filtered(&self, unread_only: Option<bool>) -> FilterFacetCounts {
+        self.inner.facet_counts_filtered(unread_only)
+    }
+
     /// Synchronize all accounts (pass `force_refresh = true` to bypass conditional ETag cache).
     pub async fn refresh(
         &self,

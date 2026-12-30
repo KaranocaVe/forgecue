@@ -1267,3 +1267,42 @@ async fn github_bounded_concurrent_mutations_and_rest_enrichment_preserve_order(
         );
     }
 }
+
+#[tokio::test]
+async fn gitlab_concurrent_mark_as_read_preserves_order_and_isolates_errors() {
+    let server = MockServer::start().await;
+    let base = Url::parse(&format!("{}/api/v4/", server.uri())).expect("base url");
+    let adapter = GitLabAdapter::with_base_url_override(fast_http(), base);
+    let account = sample_account(ForgeKind::GitLab, "gitlab.com");
+    let auth = ResolvedAuth::Token(SecretString::from("glpat-concurrent-test"));
+    let cancel = CancellationToken::new();
+
+    let ids: Vec<String> = (1..=8).map(|i| format!("{i}")).collect();
+    for (idx, id) in ids.iter().enumerate() {
+        let delay_ms = u64::try_from((8 - idx) * 6).expect("delay");
+        let status = if idx == 3 { 404 } else { 200 };
+        Mock::given(method("POST"))
+            .and(path(format!("/api/v4/todos/{id}/mark_as_done")))
+            .respond_with(
+                ResponseTemplate::new(status).set_delay(std::time::Duration::from_millis(delay_ms)),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+
+    let outcomes = adapter.mark_as_read(&account, &auth, &ids, &cancel).await;
+    assert_eq!(outcomes.len(), 8);
+    let returned_ids: Vec<String> = outcomes.iter().map(|o| o.notification_id.clone()).collect();
+    assert_eq!(returned_ids, ids);
+    for (idx, outcome) in outcomes.iter().enumerate() {
+        if idx == 3 {
+            assert_eq!(
+                outcome.result.as_ref().expect_err("404").kind,
+                ErrorKind::NotFound
+            );
+        } else {
+            assert!(outcome.result.is_ok(), "todo {} should succeed", ids[idx]);
+        }
+    }
+}

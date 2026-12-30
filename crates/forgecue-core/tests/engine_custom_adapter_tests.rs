@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
 
 use chrono::Utc;
 use forgecue_adapters::{
@@ -10,15 +11,16 @@ use forgecue_adapters::{
     ForgeAdapter, ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth,
     UrlResolveIntent,
 };
-use forgecue_core::{CoreEngine, CoreEngineOptions};
+use forgecue_core::{CoreEngine, CoreEngineOptions, Storage};
 use forgecue_models::{
-    Account, AccountDeliveryPolicy, AuthenticatedUser, ContainerKind, CoreError,
-    CredentialRequirement, DoneSemantics, ForgeCapabilities, ForgeKind, GroupBy, Notification,
-    NotificationQuery, NotificationReason, PlatformKind, ProviderDescriptor, ReadStateOwnership,
-    Repository, RepositoryOwner, SourceCategory, Subject, SubjectType, Urgency, UserType,
+    Account, AccountDeliveryPolicy, AccountId, AuthMethod, AuthenticatedUser, ContainerKind,
+    CoreError, CredentialRequirement, DoneSemantics, ErrorKind, ForgeCapabilities, ForgeKind,
+    GroupBy, Notification, NotificationQuery, NotificationReason, PlatformKind, ProviderDescriptor,
+    ReadStateOwnership, Repository, RepositoryOwner, SourceCategory, Subject, SubjectType, Urgency,
+    UserType,
 };
-use forgecue_platform::{AppPaths, InMemoryCredentialStore};
-use secrecy::SecretString;
+use forgecue_platform::{AppPaths, CredentialStore, InMemoryCredentialStore, MockClock};
+use secrecy::{ExposeSecret, SecretString};
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -612,4 +614,191 @@ async fn consistency_done_semantics_custom_metrics_304_watermarks_and_reauth_pre
     );
     assert_eq!(snap_after.unread_count, 0);
     engine2.shutdown().await.expect("shutdown2");
+}
+
+/// P0.2 regression: an enrolled account whose adapter is NOT registered (e.g., compiled without
+/// its feature or a removed custom adapter) MUST record the registry error (`ErrorKind::NotFound`)
+/// on the account bucket AND advance `next_scheduler_wait()` to a non-zero poll interval after
+/// one sync cycle, never spinning at `Duration::ZERO`.
+#[tokio::test]
+async fn unregistered_adapter_records_sync_error_and_advances_scheduler_backoff() {
+    let tmp = TempDir::new().expect("tmp");
+    let paths = AppPaths::in_directory(tmp.path());
+    let missing_kind = ForgeKind::custom("removed-provider").expect("custom kind");
+    let acct = Account {
+        id: AccountId::generate(
+            &missing_kind,
+            "removed.example.com",
+            "user-42",
+            AuthMethod::PersonalAccessToken,
+        ),
+        forge: missing_kind,
+        method: AuthMethod::PersonalAccessToken,
+        platform: PlatformKind::custom("removed-provider").expect("platform"),
+        hostname: "removed.example.com".to_string(),
+        version: None,
+        client_id: None,
+        username: None,
+        cli_identity: None,
+        user: AuthenticatedUser {
+            id: "user-42".to_string(),
+            login: "alice".to_string(),
+            name: None,
+            avatar_url: None,
+        },
+        scopes: Vec::new(),
+        credential_generation: 1,
+        position: 0,
+        created_at: Utc::now(),
+        last_refreshed_at: None,
+        delivery_policy: None,
+    };
+    {
+        let storage = Storage::open(&paths.database_file).expect("open sqlite");
+        storage.upsert_account(&acct).expect("seed account");
+    }
+
+    let clock = Arc::new(MockClock::new(Utc::now()));
+    let mut opts = CoreEngineOptions::with_paths(paths);
+    opts.in_memory_config = true;
+    opts.credential_store = Some(Arc::new(InMemoryCredentialStore::new()));
+    opts.registry = Some(AdapterRegistry::new());
+    opts.clock = Some(clock);
+    opts.enable_background_scheduler = false;
+
+    let engine = CoreEngine::build(opts).expect("build");
+    engine.start().await.expect("start");
+
+    // Before the first sync cycle, the unpolled account is immediately due (Duration::ZERO).
+    assert_eq!(engine.next_scheduler_wait(), Duration::ZERO);
+
+    // One sync cycle fails cleanly, records the error on the account bucket,
+    // AND schedules a strictly future poll deadline instead of spinning at 0ms.
+    let snap = engine.sync_all(false, None).await.expect("sync_all");
+    assert_eq!(snap.failed_account_count, 1);
+    assert_eq!(
+        snap.account_notifications[0].error.as_ref().map(|e| e.kind),
+        Some(ErrorKind::NotFound)
+    );
+
+    let wait = engine.next_scheduler_wait();
+    let expected = Duration::from_millis(engine.config().settings.fetch_interval_ms);
+    assert!(
+        wait > Duration::ZERO && wait <= expected,
+        "scheduler must back off to a non-zero deadline after unregistered-adapter error, got {wait:?}"
+    );
+
+    engine.shutdown().await.expect("shutdown");
+}
+
+/// P0.1 regression: legacy URL secret migration runs asynchronously inside `CoreEngine::start()`
+/// directly on the caller's full Tokio runtime (zero OS threads / nested `.enable_time()`-only
+/// runtimes) and executes at most once across repeated `start()` calls.
+#[tokio::test]
+async fn legacy_url_secret_migration_runs_once_on_caller_tokio_runtime_in_start() {
+    struct RuntimeCheckingCredentialStore {
+        expected_rt_id: tokio::runtime::Id,
+        set_calls: AtomicUsize,
+        inner: InMemoryCredentialStore,
+    }
+
+    #[async_trait::async_trait]
+    impl CredentialStore for RuntimeCheckingCredentialStore {
+        async fn set_secret(&self, key: &str, secret: SecretString) -> Result<(), CoreError> {
+            assert_eq!(
+                tokio::runtime::Handle::current().id(),
+                self.expected_rt_id,
+                "legacy URL secret migration must run on the caller's active Tokio runtime"
+            );
+            self.set_calls.fetch_add(1, Ordering::SeqCst);
+            self.inner.set_secret(key, secret).await
+        }
+
+        async fn get_secret(&self, key: &str) -> Result<Option<SecretString>, CoreError> {
+            self.inner.get_secret(key).await
+        }
+
+        async fn delete_secret(&self, key: &str) -> Result<(), CoreError> {
+            self.inner.delete_secret(key).await
+        }
+
+        fn backend_name(&self) -> &'static str {
+            "runtime-checking-in-memory"
+        }
+    }
+
+    let tmp = TempDir::new().expect("tmp");
+    let paths = AppPaths::in_directory(tmp.path());
+    let legacy_url = "https://feeds.example.com/private.atom?token=topsecret123";
+    let legacy_acct = Account {
+        id: AccountId::generate(&ForgeKind::Feed, legacy_url, legacy_url, AuthMethod::None),
+        forge: ForgeKind::Feed,
+        method: AuthMethod::None,
+        platform: PlatformKind::Feed,
+        hostname: legacy_url.to_string(),
+        version: Some("Atom".to_string()),
+        client_id: None,
+        username: None,
+        cli_identity: None,
+        user: AuthenticatedUser {
+            id: forgecue_models::redacted_url_identity(legacy_url),
+            login: "Private Feed".to_string(),
+            name: None,
+            avatar_url: None,
+        },
+        scopes: Vec::new(),
+        credential_generation: 1,
+        position: 0,
+        created_at: Utc::now(),
+        last_refreshed_at: None,
+        delivery_policy: None,
+    };
+    {
+        let storage = Storage::open(&paths.database_file).expect("open sqlite");
+        storage.upsert_account(&legacy_acct).expect("seed legacy");
+    }
+
+    let creds = Arc::new(RuntimeCheckingCredentialStore {
+        expected_rt_id: tokio::runtime::Handle::current().id(),
+        set_calls: AtomicUsize::new(0),
+        inner: InMemoryCredentialStore::new(),
+    });
+
+    let mut opts = CoreEngineOptions::with_paths(paths.clone());
+    opts.in_memory_config = true;
+    opts.credential_store = Some(creds.clone());
+    opts.registry = Some(AdapterRegistry::new());
+    opts.enable_background_scheduler = false;
+
+    let engine = CoreEngine::build(opts).expect("build");
+    // Synchronous build must NOT spawn a nested runtime or invoke credential store I/O.
+    assert_eq!(creds.set_calls.load(Ordering::SeqCst), 0);
+
+    engine.start().await.expect("start #1");
+    assert_eq!(creds.set_calls.load(Ordering::SeqCst), 1);
+
+    // Repeated start() while running must NOT re-run migration.
+    engine.start().await.expect("start #2");
+    assert_eq!(creds.set_calls.load(Ordering::SeqCst), 1);
+
+    // Snapshot, StateStore, and SQLite must be stripped of `?token=topsecret123`,
+    // while CredentialStore holds the full legacy URL under `url_credential_key()`.
+    let migrated_snap = serde_json::to_string(&engine.snapshot()).expect("serialize");
+    assert!(!migrated_snap.contains("topsecret123"));
+    let stored_secret = creds
+        .get_secret(&legacy_acct.url_credential_key())
+        .await
+        .expect("get secret")
+        .expect("secret present");
+    assert_eq!(stored_secret.expose_secret(), legacy_url);
+
+    let reloaded_storage = Storage::open(&paths.database_file).expect("reopen");
+    let persisted = reloaded_storage.list_accounts().expect("list");
+    assert_eq!(persisted.len(), 1);
+    assert_eq!(
+        persisted[0].hostname,
+        "https://feeds.example.com/private.atom"
+    );
+
+    engine.shutdown().await.expect("shutdown");
 }

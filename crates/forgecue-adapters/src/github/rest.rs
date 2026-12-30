@@ -1,7 +1,5 @@
 //! GitHub REST DTOs, paginated sync, notification transformation, and thread mutations.
 
-use std::sync::Arc;
-
 use chrono::{DateTime, Utc};
 use forgecue_models::{
     Account, AuthMethod, ContainerKind, CoreError, ForgeKind, Notification, NotificationReason,
@@ -14,13 +12,12 @@ use reqwest::{Method, StatusCode};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde_json::Value;
-use tokio::sync::Semaphore;
-use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 use url::Url;
 
 use super::GitHubAdapter;
+use super::adapter_impl::GhCliCacheKey;
 use crate::http::{
     ForgeHttpClient, MAX_ERROR_JSON_BYTES, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES,
     append_path_segments, classify_http_error, ensure_same_origin, extract_trailing_number,
@@ -28,12 +25,12 @@ use crate::http::{
     parse_next_link_header_with_base, parse_poll_interval_secs, parse_rfc3339_or_epoch,
     parse_safe_web_url, read_error_json_or_cancel, read_json_bounded, static_url,
 };
+use crate::ops::{DEFAULT_ACTION_CONCURRENCY, execute_per_item_actions, tag_page_error};
 use crate::traits::{
     ActionOutcome, ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth,
 };
 
 const GITHUB_PAGE_SIZE: usize = 50;
-pub(super) const MAX_CONCURRENT_GITHUB_REQUESTS: usize = 6;
 
 #[derive(Debug, Deserialize)]
 pub(super) struct GitHubUserDto {
@@ -95,6 +92,7 @@ impl GitHubAdapter {
         &self,
         account: &Account,
         auth_header: &str,
+        cache_key: Option<&GhCliCacheKey>,
         target: &Url,
         cancel: &CancellationToken,
     ) -> Result<Value, CoreError> {
@@ -124,12 +122,9 @@ impl GitHubAdapter {
             )
             .await?
             .and_then(|b| b.message);
-            return Err(classify_http_error(
-                "GitHub",
-                status,
-                &resp_headers,
-                reason.as_deref(),
-            ));
+            let err = classify_http_error("GitHub", status, &resp_headers, reason.as_deref());
+            self.invalidate_gh_cli_cache_if_auth_error(cache_key, &err);
+            return Err(err);
         }
         read_json_bounded(resp, MAX_METADATA_JSON_BYTES, "GitHub resource", cancel).await
     }
@@ -177,10 +172,10 @@ impl GitHubAdapter {
 
         while let Some(url) = next_url.take() {
             page_num += 1;
-            if page_num > 1
-                && let Err(err) = ensure_same_origin(&rest_base, &url, require_https)
-            {
-                return Err(err.with_page_error(true));
+            let is_followup = page_num > 1;
+            if is_followup {
+                ensure_same_origin(&rest_base, &url, require_https)
+                    .map_err(|err| tag_page_error(err, true))?;
             }
 
             let mut headers = HeaderMap::new();
@@ -204,20 +199,11 @@ impl GitHubAdapter {
                 }
             }
 
-            let resp = match self
+            let resp = self
                 .http
                 .send(Method::GET, url, headers, None, cancel)
                 .await
-            {
-                Ok(r) => r,
-                Err(err) => {
-                    return Err(if page_num > 1 {
-                        err.with_page_error(true)
-                    } else {
-                        err
-                    });
-                }
-            };
+                .map_err(|err| tag_page_error(err, is_followup))?;
 
             let status = resp.status();
             let resp_headers = resp.headers().clone();
@@ -263,10 +249,13 @@ impl GitHubAdapter {
                 if sso_req {
                     err = err.with_sso_required(true);
                 }
-                if page_num > 1 {
-                    err = err.with_page_error(true);
-                }
-                return Err(err);
+                self.invalidate_gh_cli_cache_for_auth(
+                    &account.hostname,
+                    Some(&account.user.id),
+                    auth_val,
+                    &err,
+                );
+                return Err(tag_page_error(err, is_followup));
             }
 
             if is_pat && parse_sso_directive(&resp_headers).as_deref() == Some("partial-results") {
@@ -285,18 +274,9 @@ impl GitHubAdapter {
             }
 
             let items: Vec<GitHubNotificationDto> =
-                match read_json_bounded(resp, MAX_LIST_JSON_BYTES, "GitHub notifications", cancel)
+                read_json_bounded(resp, MAX_LIST_JSON_BYTES, "GitHub notifications", cancel)
                     .await
-                {
-                    Ok(v) => v,
-                    Err(err) => {
-                        return Err(if page_num > 1 {
-                            err.with_page_error(true)
-                        } else {
-                            err
-                        });
-                    }
-                };
+                    .map_err(|err| tag_page_error(err, is_followup))?;
 
             for dto in items {
                 all_notifications.push(transform_github_notification(account, dto));
@@ -340,66 +320,38 @@ impl GitHubAdapter {
             Err(e) => return ActionOutcome::all_failed(notification_ids, &e),
         };
 
-        let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_GITHUB_REQUESTS));
-        let mut join_set: JoinSet<(usize, ActionOutcome)> = JoinSet::new();
-        let mut slots: Vec<Option<ActionOutcome>> = vec![None; notification_ids.len()];
+        let cache_key = Self::gh_cli_cache_key(&account.hostname, Some(&account.user.id), auth_val);
+        let adapter = self.clone();
 
-        for (idx, id) in notification_ids.iter().enumerate() {
-            if cancel.is_cancelled() {
-                slots[idx] = Some(ActionOutcome {
-                    notification_id: id.clone(),
-                    result: Err(CoreError::cancelled()),
-                });
-                break;
-            }
-            let permit = tokio::select! {
-                () = cancel.cancelled() => {
-                    slots[idx] = Some(ActionOutcome {
-                        notification_id: id.clone(),
-                        result: Err(CoreError::cancelled()),
-                    });
-                    break;
+        execute_per_item_actions(
+            notification_ids,
+            DEFAULT_ACTION_CONCURRENCY,
+            cancel,
+            Clone::clone,
+            |id, task_cancel| {
+                let adapter = adapter.clone();
+                let rest_base = rest_base.clone();
+                let auth_header = auth_header.clone();
+                let method = method.clone();
+                let cache_key = cache_key.clone();
+                async move {
+                    let res = mutate_single_thread(
+                        &adapter.http,
+                        &rest_base,
+                        &auth_header,
+                        &method,
+                        &id,
+                        &task_cancel,
+                    )
+                    .await;
+                    if let Err(ref err) = res {
+                        adapter.invalidate_gh_cli_cache_if_auth_error(cache_key.as_ref(), err);
+                    }
+                    res
                 }
-                acquired = Arc::clone(&semaphore).acquire_owned() => match acquired {
-                    Ok(p) => p,
-                    Err(_) => break,
-                },
-            };
-
-            let http = self.http.clone();
-            let rest_base = rest_base.clone();
-            let auth_header = auth_header.clone();
-            let method = method.clone();
-            let id = id.clone();
-            let task_cancel = cancel.clone();
-            join_set.spawn(async move {
-                let _permit = permit;
-                let res = mutate_single_thread(
-                    &http,
-                    &rest_base,
-                    &auth_header,
-                    &method,
-                    &id,
-                    &task_cancel,
-                )
-                .await;
-                (
-                    idx,
-                    ActionOutcome {
-                        notification_id: id,
-                        result: res,
-                    },
-                )
-            });
-        }
-
-        while let Some(joined) = join_set.join_next().await {
-            if let Ok((idx, outcome)) = joined {
-                slots[idx] = Some(outcome);
-            }
-        }
-
-        slots.into_iter().flatten().collect()
+            },
+        )
+        .await
     }
 }
 

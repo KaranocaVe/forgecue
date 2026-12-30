@@ -62,6 +62,8 @@ impl GitHubAdapter {
         let mut resolved = if let Some(html) = &notification.subject.html_url {
             Ok(html.clone())
         } else {
+            let cache_key =
+                Self::gh_cli_cache_key(&account.hostname, Some(&account.user.id), auth_val);
             let auth_header = self
                 .resolve_auth_header(&account.hostname, Some(&account.user.id), auth_val, cancel)
                 .await;
@@ -70,7 +72,13 @@ impl GitHubAdapter {
                     let mut candidate = None;
                     if let Some(comment_url) = &notification.subject.latest_comment_api_url {
                         match self
-                            .follow_json(account, h.expose_secret(), comment_url, cancel)
+                            .follow_json(
+                                account,
+                                h.expose_secret(),
+                                cache_key.as_ref(),
+                                comment_url,
+                                cancel,
+                            )
                             .await
                         {
                             Ok(val) => {
@@ -99,7 +107,13 @@ impl GitHubAdapter {
                         && let Some(api_url) = &notification.subject.api_url
                     {
                         match self
-                            .follow_json(account, h.expose_secret(), api_url, cancel)
+                            .follow_json(
+                                account,
+                                h.expose_secret(),
+                                cache_key.as_ref(),
+                                api_url,
+                                cancel,
+                            )
                             .await
                         {
                             Ok(val) => {

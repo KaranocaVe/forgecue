@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::RwLock;
 
 use async_trait::async_trait;
-use forgecue_models::{CoreError, ErrorKind};
+use forgecue_models::{CoreError, ErrorKind, fnv1a_64_hex};
 #[cfg(all(feature = "os-keyring", not(target_os = "linux")))]
 use secrecy::ExposeSecret;
 use secrecy::SecretString;
@@ -24,12 +24,8 @@ pub const DEFAULT_KEYRING_SERVICE: &str = "io.forgecue.credentials";
 pub fn derive_keyring_service_for_dir(dir: &Path) -> String {
     let canonical = canonicalize_or_resolve_ancestor(dir);
     let raw = canonical.to_string_lossy();
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in raw.as_bytes() {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    format!("{DEFAULT_KEYRING_SERVICE}.dir-{hash:016x}")
+    let hash = fnv1a_64_hex(&raw);
+    format!("{DEFAULT_KEYRING_SERVICE}.dir-{hash}")
 }
 
 fn canonicalize_or_resolve_ancestor(path: &Path) -> std::path::PathBuf {

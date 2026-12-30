@@ -239,11 +239,6 @@ impl ForgeHttpClient {
         })
     }
 
-    #[allow(dead_code)]
-    pub(crate) const fn inner(&self) -> &Client {
-        &self.client
-    }
-
     /// Execute an HTTP request with strict same-origin redirects, cooperative cancellation,
     /// and optional bounded retry for idempotent methods (`GET` / `HEAD`).
     pub async fn send(

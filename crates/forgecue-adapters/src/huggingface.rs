@@ -22,11 +22,11 @@ use url::Url;
 
 use crate::common::{deserialize_id_to_string, validate_non_empty_token};
 use crate::http::{
-    ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
-    classify_http_error, has_http_scheme_ignore_ascii_case, insert_auth_header, normalize_base_url,
-    parse_exhausted_rate_limit_reset, parse_rfc3339_or_epoch, parse_safe_web_url,
-    read_json_bounded, static_url, validate_path_segment,
+    ForgeHttpClient, MAX_METADATA_JSON_BYTES, append_path_segments, classify_http_error,
+    has_http_scheme_ignore_ascii_case, insert_auth_header, normalize_base_url,
+    parse_rfc3339_or_epoch, parse_safe_web_url, static_url,
 };
+use crate::ops::{PageResponse, classify_and_read_json, execute_chunked_actions, send_page_json};
 use crate::traits::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
     ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth,
@@ -92,33 +92,19 @@ impl HuggingFaceAdapter {
         include_read_flag: bool,
         cancel: &CancellationToken,
     ) -> Vec<ActionOutcome> {
-        let mut results: Vec<Option<Result<(), CoreError>>> = vec![None; notification_ids.len()];
-        let mut valid_entries: Vec<(usize, String)> = Vec::with_capacity(notification_ids.len());
-
-        for (idx, id) in notification_ids.iter().enumerate() {
-            match validate_path_segment(id) {
-                Ok(clean) => valid_entries.push((idx, clean.to_string())),
-                Err(err) => results[idx] = Some(Err(err)),
-            }
-        }
-
         let mut req_headers = headers.clone();
         req_headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        let req_headers_ref = &req_headers;
+        let url_ref = &url;
 
-        for chunk in valid_entries.chunks(HF_BATCH_SIZE) {
-            if cancel.is_cancelled() {
-                for (idx, _) in chunk {
-                    results[*idx] = Some(Err(CoreError::cancelled()));
-                }
-                break;
-            }
-            let ids: Vec<&str> = chunk.iter().map(|(_, id)| id.as_str()).collect();
-            let payload = if include_read_flag {
-                json!({ "discussionIds": ids, "read": true })
-            } else {
-                json!({ "discussionIds": ids })
-            };
-            let chunk_res = async {
+        execute_chunked_actions(notification_ids, HF_BATCH_SIZE, cancel, |chunk_ids| {
+            let method = method.clone();
+            async move {
+                let payload = if include_read_flag {
+                    json!({ "discussionIds": chunk_ids, "read": true })
+                } else {
+                    json!({ "discussionIds": chunk_ids })
+                };
                 let body = serde_json::to_vec(&payload).map_err(|e| {
                     CoreError::new(
                         ErrorKind::Unknown,
@@ -128,9 +114,9 @@ impl HuggingFaceAdapter {
                 let resp = self
                     .http
                     .send(
-                        method.clone(),
-                        url.clone(),
-                        req_headers.clone(),
+                        method,
+                        url_ref.clone(),
+                        req_headers_ref.clone(),
                         Some(body),
                         cancel,
                     )
@@ -145,27 +131,8 @@ impl HuggingFaceAdapter {
                 }
                 Ok(())
             }
-            .await;
-
-            let was_cancelled = chunk_res.as_ref().is_err_and(CoreError::is_cancelled);
-            for (idx, _) in chunk {
-                results[*idx] = Some(chunk_res.clone());
-            }
-            if was_cancelled {
-                break;
-            }
-        }
-
-        notification_ids
-            .iter()
-            .zip(results)
-            .filter_map(|(id, res)| {
-                res.map(|result| ActionOutcome {
-                    notification_id: id.clone(),
-                    result,
-                })
-            })
-            .collect()
+        })
+        .await
     }
 }
 
@@ -366,22 +333,16 @@ impl ForgeAdapter for HuggingFaceAdapter {
             .http
             .send(Method::GET, whoami_url, headers, None, cancel)
             .await?;
-        if !resp.status().is_success() {
-            return Err(classify_http_error(
-                "Hugging Face",
-                resp.status(),
-                resp.headers(),
-                None,
-            ));
-        }
-
-        let dto: HfWhoAmIDto = read_json_bounded(
+        let dto: HfWhoAmIDto = classify_and_read_json(
             resp,
-            MAX_METADATA_JSON_BYTES,
+            "Hugging Face",
             "Hugging Face /whoami-v2",
+            MAX_METADATA_JSON_BYTES,
+            false,
             cancel,
         )
-        .await?;
+        .await?
+        .data;
 
         let mut scopes = Vec::new();
         if let Some(auth_meta) = &dto.auth {
@@ -463,53 +424,22 @@ impl ForgeAdapter for HuggingFaceAdapter {
 
         for page_idx in 0..max_pages {
             let url = build_hf_notifications_url(&base, page_idx, options)?;
-            let resp = match self
-                .http
-                .send(Method::GET, url, headers.clone(), None, cancel)
-                .await
-            {
-                Ok(r) => r,
-                Err(err) => {
-                    return Err(if page_idx > 0 {
-                        err.with_page_error(true)
-                    } else {
-                        err
-                    });
-                }
-            };
+            let resp_page: PageResponse<HfNotificationsResponseDto> = send_page_json(
+                &self.http,
+                url,
+                headers.clone(),
+                "Hugging Face",
+                "Hugging Face notifications",
+                page_idx > 0,
+                cancel,
+            )
+            .await?;
 
-            let resp_headers = resp.headers().clone();
-            if let Some(rl) = parse_exhausted_rate_limit_reset(&resp_headers) {
+            if let Some(rl) = resp_page.rate_limit_reset_at {
                 rate_limit_reset_at = Some(rl);
             }
 
-            if !resp.status().is_success() {
-                let mut err =
-                    classify_http_error("Hugging Face", resp.status(), &resp_headers, None);
-                if page_idx > 0 {
-                    err = err.with_page_error(true);
-                }
-                return Err(err);
-            }
-
-            let envelope: HfNotificationsResponseDto = match read_json_bounded(
-                resp,
-                MAX_LIST_JSON_BYTES,
-                "Hugging Face notifications",
-                cancel,
-            )
-            .await
-            {
-                Ok(v) => v,
-                Err(err) => {
-                    return Err(if page_idx > 0 {
-                        err.with_page_error(true)
-                    } else {
-                        err
-                    });
-                }
-            };
-
+            let envelope = resp_page.data;
             let batch_len = envelope.notifications.len();
             fetched_so_far = fetched_so_far.saturating_add(batch_len);
             for dto in envelope.notifications {

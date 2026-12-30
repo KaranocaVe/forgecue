@@ -148,6 +148,32 @@ impl StateStore {
         Some(stored)
     }
 
+    /// Update an account's stored hostname in-place (used during startup legacy URL secret
+    /// migration) without rotating `credential_generation` or clearing sync state.
+    pub(crate) fn update_account_hostname(&self, account_id: &AccountId, hostname: String) -> bool {
+        let mut g = self.write_state();
+        let Some(existing) = g.accounts.iter_mut().find(|a| &a.id == account_id) else {
+            return false;
+        };
+        if existing.hostname == hostname {
+            return false;
+        }
+        existing.hostname.clone_from(&hostname);
+        if let Some(bucket) = g
+            .account_notifications
+            .iter_mut()
+            .find(|b| &b.account_id == account_id)
+        {
+            bucket.hostname = hostname;
+        }
+        g.revision += 1;
+        let _ = self.events_tx.send(StateEvent::AccountsChanged {
+            revision: g.revision,
+            account_ids: g.accounts.iter().map(|a| a.id.clone()).collect(),
+        });
+        true
+    }
+
     /// Update an account's delivery & badge policy and notify subscribers.
     pub fn set_account_delivery_policy(
         &self,
@@ -198,8 +224,7 @@ impl StateStore {
         g.account_notifications
             .retain(|b| &b.account_id != account_id);
         g.local_account_filters.retain(|id| id != account_id);
-        let prefix = format!("{}:", account_id.as_str());
-        g.action_failures.retain(|k, _| !k.starts_with(&prefix));
+        g.action_failures.retain(|(aid, _), _| aid != account_id);
         g.mutation_epochs.retain(|(aid, _), _| aid != account_id);
         g.carried_review_requests
             .retain(|(aid, _), _| aid != account_id);

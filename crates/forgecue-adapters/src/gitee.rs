@@ -22,11 +22,11 @@ use url::Url;
 
 use crate::common::{deserialize_id_to_string, validate_non_empty_token};
 use crate::http::{
-    ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
-    classify_http_error, extract_trailing_number, insert_auth_header, normalize_base_url,
-    normalize_instance_origin, parse_exhausted_rate_limit_reset, parse_rfc3339_or_epoch,
-    parse_safe_web_url, read_json_bounded, static_url, validate_path_segment,
+    ForgeHttpClient, MAX_METADATA_JSON_BYTES, append_path_segments, classify_http_error,
+    extract_trailing_number, insert_auth_header, normalize_base_url, normalize_instance_origin,
+    parse_rfc3339_or_epoch, parse_safe_web_url, static_url, validate_path_segment,
 };
+use crate::ops::{PageResponse, classify_and_read_json, execute_chunked_actions, send_page_json};
 use crate::traits::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
     ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth,
@@ -265,17 +265,16 @@ impl ForgeAdapter for GiteeAdapter {
             .http
             .send(Method::GET, user_url, headers, None, cancel)
             .await?;
-        if !resp.status().is_success() {
-            return Err(classify_http_error(
-                "Gitee",
-                resp.status(),
-                resp.headers(),
-                None,
-            ));
-        }
-
-        let user_dto: GiteeUserDto =
-            read_json_bounded(resp, MAX_METADATA_JSON_BYTES, "Gitee /user", cancel).await?;
+        let user_dto: GiteeUserDto = classify_and_read_json(
+            resp,
+            "Gitee",
+            "Gitee /user",
+            MAX_METADATA_JSON_BYTES,
+            false,
+            cancel,
+        )
+        .await?
+        .data;
 
         Ok(AuthenticatedAccountInfo {
             user: AuthenticatedUser {
@@ -312,48 +311,22 @@ impl ForgeAdapter for GiteeAdapter {
 
         for page in 1..=max_pages {
             let url = build_gitee_threads_url(&base, page, options)?;
-            let resp = match self
-                .http
-                .send(Method::GET, url, headers.clone(), None, cancel)
-                .await
-            {
-                Ok(r) => r,
-                Err(err) => {
-                    return Err(if page > 1 {
-                        err.with_page_error(true)
-                    } else {
-                        err
-                    });
-                }
-            };
+            let resp_page: PageResponse<GiteeThreadsResponseDto> = send_page_json(
+                &self.http,
+                url,
+                headers.clone(),
+                "Gitee",
+                "Gitee notifications",
+                page > 1,
+                cancel,
+            )
+            .await?;
 
-            let resp_headers = resp.headers().clone();
-            if let Some(rl) = parse_exhausted_rate_limit_reset(&resp_headers) {
+            if let Some(rl) = resp_page.rate_limit_reset_at {
                 rate_limit_reset_at = Some(rl);
             }
 
-            if !resp.status().is_success() {
-                let mut err = classify_http_error("Gitee", resp.status(), &resp_headers, None);
-                if page > 1 {
-                    err = err.with_page_error(true);
-                }
-                return Err(err);
-            }
-
-            let envelope: GiteeThreadsResponseDto =
-                match read_json_bounded(resp, MAX_LIST_JSON_BYTES, "Gitee notifications", cancel)
-                    .await
-                {
-                    Ok(v) => v,
-                    Err(err) => {
-                        return Err(if page > 1 {
-                            err.with_page_error(true)
-                        } else {
-                            err
-                        });
-                    }
-                };
-
+            let envelope = resp_page.data;
             let batch_len = envelope.list.len();
             fetched_so_far = fetched_so_far.saturating_add(batch_len);
             for dto in envelope.list {
@@ -408,46 +381,18 @@ impl ForgeAdapter for GiteeAdapter {
             }];
         }
 
-        let mut results: Vec<Option<Result<(), CoreError>>> = vec![None; notification_ids.len()];
-        let mut valid_entries: Vec<(usize, String)> = Vec::with_capacity(notification_ids.len());
-
-        for (idx, id) in notification_ids.iter().enumerate() {
-            match validate_path_segment(id) {
-                Ok(clean) => valid_entries.push((idx, clean.to_string())),
-                Err(err) => results[idx] = Some(Err(err)),
-            }
-        }
-
-        for chunk in valid_entries.chunks(GITEE_BATCH_SIZE) {
-            if cancel.is_cancelled() {
-                for (idx, _) in chunk {
-                    results[*idx] = Some(Err(CoreError::cancelled()));
-                }
-                break;
-            }
-            let chunk_ids: Vec<String> = chunk.iter().map(|(_, id)| id.clone()).collect();
-            let chunk_res = self
-                .mark_batch_read(&base, &headers, &chunk_ids, cancel)
-                .await;
-            let was_cancelled = chunk_res.as_ref().is_err_and(CoreError::is_cancelled);
-            for (idx, _) in chunk {
-                results[*idx] = Some(chunk_res.clone());
-            }
-            if was_cancelled {
-                break;
-            }
-        }
-
-        notification_ids
-            .iter()
-            .zip(results)
-            .filter_map(|(id, res)| {
-                res.map(|result| ActionOutcome {
-                    notification_id: id.clone(),
-                    result,
-                })
-            })
-            .collect()
+        let base_ref = &base;
+        let headers_ref = &headers;
+        execute_chunked_actions(
+            notification_ids,
+            GITEE_BATCH_SIZE,
+            cancel,
+            |chunk_ids| async move {
+                self.mark_batch_read(base_ref, headers_ref, &chunk_ids, cancel)
+                    .await
+            },
+        )
+        .await
     }
 
     fn account_web_urls(&self, account: &Account) -> AccountWebUrls {

@@ -1,17 +1,16 @@
 //! Zero-full-inbox-clone read queries, grouping, container summaries, and facet counts.
 
 use std::collections::HashMap;
-use std::hash::Hash;
 use std::sync::Arc;
 
 use forgecue_models::{
     AccountId, ContainerSummary, FilterFacetCounts, ForgeKind, GroupBy, InboxCategory,
-    Notification, NotificationGroup, NotificationQuery, ProviderDescriptor, RepositoryGroup,
-    compute_container_summaries, compute_facet_counts_with_providers,
-    deduplicate_by_canonical_url_with_providers, filter_notifications_with_providers,
-    group_by_repository_with_providers, group_notifications_with_providers,
-    matches_base_filters_with_providers, matches_detailed_filters,
-    sort_notifications_with_providers,
+    IssueStatusFilter, Notification, NotificationGroup, NotificationQuery, ProviderDescriptor,
+    RepositoryGroup, ReviewRequestFilter, StateFilter, UserTypeFilter,
+    compute_container_summaries_iter, deduplicate_by_canonical_url_with_providers,
+    filter_notifications_with_providers, into_groups_with_providers,
+    into_repository_groups_with_providers, matches_base_filters_with_providers,
+    matches_detailed_filters, sort_notifications_with_providers,
 };
 
 use super::StateStore;
@@ -75,7 +74,7 @@ impl StateStore {
     pub fn query_grouped_notifications(&self, query: &NotificationQuery) -> Vec<RepositoryGroup> {
         let (items, providers) = self.query_unpaginated(query);
         let prov_ref = (!providers.is_empty()).then_some(&*providers);
-        let mut groups = group_by_repository_with_providers(&items, prov_ref);
+        let mut groups = into_repository_groups_with_providers(items, prov_ref);
         if query.offset > 0 {
             if query.offset >= groups.len() {
                 return Vec::new();
@@ -93,7 +92,7 @@ impl StateStore {
     pub fn query_groups(&self, query: &NotificationQuery) -> Vec<NotificationGroup> {
         let (items, providers) = self.query_unpaginated(query);
         let prov_ref = (!providers.is_empty()).then_some(&*providers);
-        let mut groups = group_notifications_with_providers(&items, query.group_by, prov_ref);
+        let mut groups = into_groups_with_providers(items, query.group_by, prov_ref);
         if query.group_by == GroupBy::Account {
             let g = self.read_state();
             let handles: HashMap<&AccountId, String> = g
@@ -143,26 +142,29 @@ impl StateStore {
             )
         };
         let prov_ref = (!providers.is_empty()).then_some(&*providers);
-        let mut filtered = Vec::new();
-        for list in &selected_lists {
-            for n in list.iter() {
-                if matches_base_filters_with_providers(n, &filters, prov_ref)
+        compute_container_summaries_iter(selected_lists.iter().flat_map(|list| {
+            list.iter().filter(|n| {
+                matches_base_filters_with_providers(n, &filters, prov_ref)
                     && matches_detailed_filters(n, &filters, detailed)
-                {
-                    filtered.push(n.clone());
-                }
-            }
-        }
-        compute_container_summaries(&filtered)
+            })
+        }))
     }
 
     /// Direct read-lock facet counts avoiding full-inbox notification cloning.
     ///
-    /// Disjunctive filter-picker facets (`subject_types`, `reasons`, `accounts`, `forges`, etc.)
-    /// are computed across all cached notifications so Settings -> Filters checkboxes always show
-    /// available options, while sidebar `categories` are scoped to active portable filters and
-    /// `local_account_filters` so category counts never exceed `snapshot.total_count`.
+    /// Delegates to [`Self::facet_counts_filtered`] with `unread_only = None`.
     pub fn facet_counts(&self) -> FilterFacetCounts {
+        self.facet_counts_filtered(None)
+    }
+
+    /// Direct read-lock facet counts optionally restricted to unread (`Some(true)`) or read
+    /// (`Some(false)`) notifications in a single zero-clone `O(N)` pass.
+    ///
+    /// Disjunctive filter-picker facets (`subject_types`, `reasons`, `accounts`, `forges`, etc.)
+    /// are computed across all cached notifications matching `unread_only`, while sidebar
+    /// `categories` are additionally scoped to active portable filters and `local_account_filters`
+    /// so category counts never exceed the active filtered inbox.
+    pub fn facet_counts_filtered(&self, unread_only: Option<bool>) -> FilterFacetCounts {
         let (bucket_lists, detailed, filters, account_filters, providers) = {
             let g = self.read_state();
             let lists: Vec<(AccountId, Arc<Vec<Notification>>)> = g
@@ -181,14 +183,45 @@ impl StateStore {
         let prov_ref = (!providers.is_empty()).then_some(&*providers);
         let mut facets = FilterFacetCounts::default();
         for (account_id, list) in &bucket_lists {
-            let bucket_facets = compute_facet_counts_with_providers(list.as_slice(), prov_ref);
-            merge_facet_counts(&mut facets, bucket_facets);
-
-            if !account_filters.is_empty() && !account_filters.contains(account_id) {
-                continue;
-            }
+            let account_selected =
+                account_filters.is_empty() || account_filters.contains(account_id);
             for n in list.iter() {
-                if matches_base_filters_with_providers(n, &filters, prov_ref)
+                if let Some(want_unread) = unread_only
+                    && n.unread != want_unread
+                {
+                    continue;
+                }
+                *facets
+                    .subject_types
+                    .entry(n.subject.subject_type)
+                    .or_insert(0) += 1;
+                *facets.reasons.entry(n.reason).or_insert(0) += 1;
+                *facets
+                    .user_types
+                    .entry(UserTypeFilter::classify(n))
+                    .or_insert(0) += 1;
+                *facets.states.entry(StateFilter::classify(n)).or_insert(0) += 1;
+                *facets
+                    .issue_statuses
+                    .entry(IssueStatusFilter::classify(n))
+                    .or_insert(0) += 1;
+                *facets
+                    .review_request_types
+                    .entry(ReviewRequestFilter::classify(n))
+                    .or_insert(0) += 1;
+                *facets.accounts.entry(n.account_id.clone()).or_insert(0) += 1;
+                *facets.forges.entry(n.forge.clone()).or_insert(0) += 1;
+                let source_category = prov_ref
+                    .and_then(|map| map.get(&n.forge))
+                    .map_or_else(|| n.forge.category(), |d| d.category);
+                *facets.source_categories.entry(source_category).or_insert(0) += 1;
+                *facets
+                    .urgencies
+                    .entry(n.effective_urgency_with_providers(prov_ref))
+                    .or_insert(0) += 1;
+
+                if account_selected
+                    && matches_base_filters_with_providers(n, &filters, prov_ref)
                     && matches_detailed_filters(n, &filters, detailed)
                 {
                     for &cat in InboxCategory::ALL {
@@ -239,24 +272,4 @@ impl StateStore {
             })
             .collect()
     }
-}
-
-fn add_counts<K: Eq + Hash>(dst: &mut HashMap<K, usize>, src: HashMap<K, usize>) {
-    for (k, v) in src {
-        *dst.entry(k).or_insert(0) += v;
-    }
-}
-
-fn merge_facet_counts(dst: &mut FilterFacetCounts, src: FilterFacetCounts) {
-    // Note: `categories` are recomputed under active portable/local filters by the caller.
-    add_counts(&mut dst.user_types, src.user_types);
-    add_counts(&mut dst.subject_types, src.subject_types);
-    add_counts(&mut dst.states, src.states);
-    add_counts(&mut dst.issue_statuses, src.issue_statuses);
-    add_counts(&mut dst.reasons, src.reasons);
-    add_counts(&mut dst.review_request_types, src.review_request_types);
-    add_counts(&mut dst.accounts, src.accounts);
-    add_counts(&mut dst.forges, src.forges);
-    add_counts(&mut dst.source_categories, src.source_categories);
-    add_counts(&mut dst.urgencies, src.urgencies);
 }

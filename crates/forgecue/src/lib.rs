@@ -99,7 +99,7 @@ mod engine;
 
 pub use api::{AccountsApi, CapabilitiesApi, ConfigApi, EventsApi, NotificationsApi};
 pub use builder::EngineBuilder;
-pub use config::EngineConfig;
+pub use config::{ConfigMode, CredentialMode, EngineConfig, StorageMode};
 pub use engine::Engine;
 
 // ---- Third-party contract re-exports (so downstream users need ZERO extra crates) ----
@@ -132,27 +132,32 @@ pub use forgecue_core::{
 // ---- Domain models ----
 
 pub use forgecue_models::{
-    AccentColor, Account, AccountDeliveryPolicy, AccountId, AccountNotifications, ActionFailure,
-    AuthMethod, AuthenticatedUser, AutomaticUpdates, BATCH_NOTIFICATION_ID,
-    BurstNotificationPlanner, CONFIG_SCHEMA_VERSION, CheckStatus, CheckSummary, CoalescedBatch,
-    ConfigStatus, ContainerKind, ContainerSummary, CoreError as ForgeCueError,
-    CredentialRequirement, CrossPlatformSettings, DEFAULT_FETCH_INTERVAL_MS, DOMAIN_SCHEMA_VERSION,
-    DeliveryPlan, DesignLanguage, DoneSemantics, EngineStateSnapshot, ErrorInfo, ErrorKind,
-    EventStreamItem, FETCH_INTERVAL_STEP_MS, FilterFacetCounts, FilterSet, ForgeCapabilities,
-    ForgeCueConfig, ForgeKind, GitHubCliIdentity, GitHubGraphQlCapabilities, GroupBy,
-    InboxCategory, InboxStatus, IssueField, IssueStatus, IssueStatusFilter, IssueStatusKind,
-    IssueType, Label, Language, LanguageDescriptor, LinkedIssue, MAX_CONFIG_FILE_BYTES,
-    MAX_FETCH_INTERVAL_MS, MAX_INDIVIDUAL_NOTIFICATIONS, MIN_FETCH_INTERVAL_MS, Milestone,
-    Notification, NotificationActionKind, NotificationGroup, NotificationQuery, NotificationReason,
+    AccentColor, Account, AccountDeliveryPolicy, AccountId, AccountNotifications, AccountStatusRef,
+    ActionEligibility, ActionFailure, AuthMethod, AuthenticatedUser, AutomaticUpdates,
+    BATCH_NOTIFICATION_ID, BatchDoneSummary, BurstNotificationPlanner, CONFIG_SCHEMA_VERSION,
+    CheckStatus, CheckSummary, CoalescedBatch, ConfigStatus, ContainerKind, ContainerSummary,
+    CoreError as ForgeCueError, CredentialRequirement, CrossPlatformSettings,
+    DEFAULT_FETCH_INTERVAL_MS, DOMAIN_SCHEMA_VERSION, DateGroupBucket, DeliveryPlan,
+    DesignLanguage, DoneSemantics, EngineStateSnapshot, ErrorInfo, ErrorKind, EventStreamItem,
+    FETCH_INTERVAL_STEP_MS, FilterFacetCounts, FilterSet, ForgeCapabilities, ForgeCueConfig,
+    ForgeKind, GitHubCliIdentity, GitHubGraphQlCapabilities, GroupBy, InboxCategory, InboxStatus,
+    IssueField, IssueStatus, IssueStatusFilter, IssueStatusKind, IssueType, Label, Language,
+    LanguageDescriptor, LinkedIssue, MAX_CONFIG_FILE_BYTES, MAX_FETCH_INTERVAL_MS,
+    MAX_INDIVIDUAL_NOTIFICATIONS, MIN_FETCH_INTERVAL_MS, Milestone, Notification,
+    NotificationActionKind, NotificationGroup, NotificationQuery, NotificationReason,
     NotificationUser, OAuthScopeStatus, OpenPreference, ParentIssue, PlatformKind,
     PlatformSettings, PluralCategory, PortableFilters, ProviderDescriptor, PullRequestReviewer,
-    ReactionContent, ReactionGroup, ReadStateOwnership, Repository, RepositoryGroup,
-    RepositoryOwner, ReviewDecision, ReviewRequestFilter, ReviewRequestType, ReviewState,
-    SearchQualifier, SearchToken, Shortcut, SortOrder, SourceCategory, StateEvent, StateFilter,
-    SubIssueProgress, Subject, SubjectState, SubjectType, SyncProgress, Theme, TrayIconAppearance,
-    UiPreferences, Urgency, UserType, UserTypeFilter, has_http_scheme_ignore_ascii_case,
-    has_url_query_secret, is_valid_shortcut, redact_hostname_for_display, redacted_url_identity,
-    strip_url_secret_for_storage,
+    ReactionContent, ReactionGroup, ReadStateOwnership, RelativeTimeBucket, Repository,
+    RepositoryGroup, RepositoryOwner, ReviewDecision, ReviewRequestFilter, ReviewRequestType,
+    ReviewState, SearchQualifier, SearchToken, SemanticTone, Shortcut, SortOrder, SourceCategory,
+    StateEvent, StateFilter, SubIssueProgress, Subject, SubjectState, SubjectType, SyncProgress,
+    Theme, TrayIconAppearance, UiPreferences, Urgency, UserType, UserTypeFilter,
+    avatar_palette_index, classify_batch_done, classify_date_group, classify_relative_time,
+    has_http_scheme_ignore_ascii_case, has_url_query_secret, is_network_host_label,
+    is_valid_shortcut, parse_filter_token_list, redact_hostname_for_display, redacted_url_identity,
+    semantic_tone_for_check_status, semantic_tone_for_review_decision,
+    semantic_tone_for_subject_state, semantic_tone_for_urgency, strip_url_secret_for_storage,
+    wcag_adjusted_label_rgb, wcag_contrast_ratio,
 };
 
 // ---- Platform abstractions ----
@@ -186,6 +191,15 @@ mod tests {
 
         assert_send_sync::<Engine>();
         assert_send_sync::<EngineConfig>();
+        assert_send_sync::<StorageMode>();
+        assert_send_sync::<ConfigMode>();
+        assert_send_sync::<CredentialMode>();
+        assert_send_sync::<ActionEligibility>();
+        assert_send_sync::<BatchDoneSummary>();
+        assert_send_sync::<RelativeTimeBucket>();
+        assert_send_sync::<DateGroupBucket>();
+        assert_send_sync::<SemanticTone>();
+        assert_send_sync::<AccountStatusRef<'static>>();
         assert_send_sync::<EnginePaths>();
         assert_send_sync::<HttpClientConfig>();
         assert_send_sync::<ForgeHttpClient>();

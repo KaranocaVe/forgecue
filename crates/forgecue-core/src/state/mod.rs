@@ -13,10 +13,11 @@ use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use chrono::{DateTime, Utc};
 use forgecue_models::{
-    Account, AccountId, AccountNotifications, ActionFailure, ConfigStatus, CoreError,
-    EngineStateSnapshot, ErrorInfo, ForgeCueConfig, ForgeKind, InboxStatusInput, Notification,
-    ProviderDescriptor, ReviewRequestType, StateEvent, all_accounts_lost_connection,
-    derive_global_error, derive_inbox_status,
+    Account, AccountId, AccountNotifications, AccountStatusRef, ActionFailure, ConfigStatus,
+    CoreError, EngineStateSnapshot, ErrorInfo, ForgeCueConfig, ForgeKind, InboxStatusInput,
+    Notification, ProviderDescriptor, ReviewRequestType, StateEvent,
+    all_accounts_lost_connection_refs, derive_global_error_from_refs,
+    derive_inbox_status_from_refs,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, watch};
@@ -105,24 +106,16 @@ impl AccountBucket {
         out
     }
 
-    /// Lightweight metadata-only view (empty notification Vec) for status/error derivation.
-    pub(super) fn to_status_only(&self) -> AccountNotifications {
-        let mut out = AccountNotifications::new(
-            self.account_id.clone(),
-            self.forge.clone(),
-            self.hostname.clone(),
-            self.account_login.clone(),
-        )
-        .with_sso_required(self.sso_required)
-        .with_synced_at(self.synced_at);
-        out.error.clone_from(&self.error);
-        out.transport_failure = self.transport_failure;
-        out
+    /// Zero-copy borrowed status view for inbox/error derivation.
+    pub(super) fn as_status_ref(&self) -> AccountStatusRef<'_> {
+        AccountStatusRef::new(self.error.as_ref(), self.transport_failure)
     }
 }
 
-pub(super) fn status_only_buckets(buckets: &[AccountBucket]) -> Vec<AccountNotifications> {
-    buckets.iter().map(AccountBucket::to_status_only).collect()
+pub(super) fn status_refs(
+    buckets: &[AccountBucket],
+) -> impl Iterator<Item = AccountStatusRef<'_>> + Clone {
+    buckets.iter().map(AccountBucket::as_status_ref)
 }
 
 pub(super) struct InnerState {
@@ -139,8 +132,8 @@ pub(super) struct InnerState {
     pub accounts: Vec<Account>,
     pub account_notifications: Vec<AccountBucket>,
     pub local_account_filters: Vec<AccountId>,
-    /// Failure map keyed by `<account_id>:<notification_id>`.
-    pub action_failures: HashMap<String, ActionFailure>,
+    /// Failure map keyed by `(account_id, notification_id)`.
+    pub action_failures: HashMap<(AccountId, String), ActionFailure>,
     /// Active per-account credential generation to drop stale responses after delete/re-auth.
     pub credential_generations: HashMap<AccountId, u64>,
     /// Monotonic per-account generation high-water mark so removing & re-enrolling an account
@@ -260,8 +253,16 @@ impl StateStore {
             .into_iter()
             .map(|d| (d.forge.clone(), d))
             .collect();
+        self.set_provider_descriptors_arc(Arc::new(map));
+    }
+
+    /// Share a pre-built provider descriptor map with `CoreEngine` without duplicating allocations.
+    pub(crate) fn set_provider_descriptors_arc(
+        &self,
+        descriptors: Arc<HashMap<ForgeKind, ProviderDescriptor>>,
+    ) {
         let mut g = self.write_state();
-        g.provider_descriptors = Arc::new(map);
+        g.provider_descriptors = descriptors;
     }
 
     pub fn revision(&self) -> u64 {
@@ -324,8 +325,7 @@ impl StateStore {
     /// Cheap lock-read check used by recovery-window evaluation without cloning notifications.
     pub fn all_accounts_lost_connection(&self) -> bool {
         let g = self.read_state();
-        let status_only = status_only_buckets(&g.account_notifications);
-        all_accounts_lost_connection(&status_only)
+        all_accounts_lost_connection_refs(status_refs(&g.account_notifications))
     }
 
     pub fn find_account(&self, account_id: &AccountId) -> Option<Account> {
@@ -412,17 +412,17 @@ impl StateStore {
     /// Capture an immutable point-in-time snapshot of all engine state.
     pub fn snapshot(&self) -> EngineStateSnapshot {
         let g = self.read_state();
-        let status_only = status_only_buckets(&g.account_notifications);
-        let status = derive_inbox_status(
+        let status = derive_inbox_status_from_refs(
             InboxStatusInput {
                 is_online: g.is_online,
                 is_loading: g.is_loading,
                 is_paused: g.is_paused,
                 is_recovering: g.is_recovering,
             },
-            &status_only,
+            status_refs(&g.account_notifications),
         );
-        let global_error = derive_global_error(status, &status_only);
+        let global_error =
+            derive_global_error_from_refs(status, status_refs(&g.account_notifications));
         let prov_ref = (!g.provider_descriptors.is_empty()).then_some(&*g.provider_descriptors);
         let metrics = compute_snapshot_metrics(
             &g.accounts,
@@ -491,17 +491,17 @@ impl StateStore {
             return;
         }
         g.revision += 1;
-        let status_only = status_only_buckets(&g.account_notifications);
-        let status = derive_inbox_status(
+        let status = derive_inbox_status_from_refs(
             InboxStatusInput {
                 is_online: g.is_online,
                 is_loading: g.is_loading,
                 is_paused: g.is_paused,
                 is_recovering: g.is_recovering,
             },
-            &status_only,
+            status_refs(&g.account_notifications),
         );
-        let global_error = derive_global_error(status, &status_only);
+        let global_error =
+            derive_global_error_from_refs(status, status_refs(&g.account_notifications));
         let _ = self.events_tx.send(StateEvent::StatusChanged {
             revision: g.revision,
             status,
@@ -1431,5 +1431,234 @@ mod tests {
             facets.reasons.get(&NotificationReason::ReviewRequested),
             Some(&3)
         );
+    }
+
+    #[test]
+    fn stabilize_buckets_preserves_cow_arc_on_untouched_sibling_accounts() {
+        let store = mk_store(32);
+        let acct1 = store.upsert_account(mk_account("cow-1"));
+        let acct2 = store.upsert_account(mk_account("cow-2"));
+
+        let now = Utc::now();
+        let mut n1 = mk_notif(&acct1.id, "a1");
+        n1.updated_at = now;
+        let mut n2 = mk_notif(&acct1.id, "a2");
+        n2.updated_at = now - chrono::Duration::seconds(10);
+
+        store
+            .commit_account_sync(
+                acct1.credential_generation,
+                0,
+                0,
+                AccountNotifications::new(acct1.id.clone(), ForgeKind::GitHub, "github.com", "u1")
+                    .with_notifications(vec![n1, n2])
+                    .with_synced_at(Some(now)),
+            )
+            .expect("sync acct1");
+
+        // Hold an extra Arc clone (strong_count = 2) so `Arc::make_mut` would be forced to clone
+        // if `stabilize_buckets` touched acct1's bucket!
+        let acct1_arc_before = {
+            let g = store.read_state();
+            Arc::clone(&g.account_notifications[0].notifications)
+        };
+        assert_eq!(Arc::strong_count(&acct1_arc_before), 2);
+
+        // Sync sibling account 2 under GroupBy::Repository: acct1's order (0, 1) is unchanged!
+        let mut b1 = mk_notif(&acct2.id, "b1");
+        b1.updated_at = now - chrono::Duration::seconds(60);
+        store
+            .commit_account_sync(
+                acct2.credential_generation,
+                0,
+                0,
+                AccountNotifications::new(acct2.id.clone(), ForgeKind::GitHub, "github.com", "u2")
+                    .with_notifications(vec![b1])
+                    .with_synced_at(Some(now)),
+            )
+            .expect("sync acct2");
+
+        let acct1_arc_after_repo = {
+            let g = store.read_state();
+            Arc::clone(&g.account_notifications[0].notifications)
+        };
+        assert!(
+            Arc::ptr_eq(&acct1_arc_before, &acct1_arc_after_repo),
+            "untouched sibling account bucket must keep identical Arc pointer under GroupBy::Repository"
+        );
+
+        // Also test cross-account GroupBy::Date where acct2's older item sorts AFTER acct1's items
+        let mut cfg = ForgeCueConfig::default();
+        cfg.ui.group_by = GroupBy::Date;
+        store.set_config(cfg, ConfigStatus::ok(String::new()));
+
+        let mut b2 = mk_notif(&acct2.id, "b2");
+        b2.updated_at = now - chrono::Duration::seconds(120);
+        store
+            .commit_account_sync(
+                acct2.credential_generation,
+                0,
+                0,
+                AccountNotifications::new(acct2.id.clone(), ForgeKind::GitHub, "github.com", "u2")
+                    .with_notifications(vec![b2])
+                    .with_synced_at(Some(now)),
+            )
+            .expect("sync acct2 date");
+
+        let acct1_arc_after_date = {
+            let g = store.read_state();
+            Arc::clone(&g.account_notifications[0].notifications)
+        };
+        assert!(
+            Arc::ptr_eq(&acct1_arc_before, &acct1_arc_after_date),
+            "untouched sibling account bucket must keep identical Arc pointer under GroupBy::Date"
+        );
+    }
+
+    #[test]
+    fn stabilize_buckets_matches_model_stabilize_order_across_all_group_by_modes() {
+        let now = Utc::now();
+        let a1 = AccountId::from_raw("github:github.com:1:pat");
+        let a2 = AccountId::from_raw("sentry:sentry.io:2:pat");
+
+        let mk_buckets = || {
+            let mut n1 = mk_notif(&a1, "gh-1");
+            n1.repository.full_name = "org/beta".to_string();
+            n1.updated_at = now - chrono::Duration::seconds(30);
+
+            let mut n2 = mk_notif(&a1, "gh-2");
+            n2.repository.full_name = "org/alpha".to_string();
+            n2.updated_at = now - chrono::Duration::seconds(10);
+
+            let mut n3 = mk_notif(&a1, "gh-3");
+            n3.repository.full_name = "org/beta".to_string();
+            n3.updated_at = now - chrono::Duration::seconds(20);
+
+            let mut n4 = mk_notif(&a1, "gh-4");
+            n4.repository.full_name = String::new();
+            n4.updated_at = now - chrono::Duration::seconds(5);
+
+            let mut s1 = mk_notif(&a2, "sentry-1");
+            s1.forge = ForgeKind::Sentry;
+            s1.reason = NotificationReason::Alert;
+            s1.subject.urgency = Some(Urgency::Urgent);
+            s1.updated_at = now - chrono::Duration::seconds(40);
+
+            vec![
+                AccountNotifications::new(a1.clone(), ForgeKind::GitHub, "github.com", "u1")
+                    .with_notifications(vec![n1, n2, n3, n4]),
+                AccountNotifications::new(a2.clone(), ForgeKind::Sentry, "sentry.io", "ops")
+                    .with_notifications(vec![s1]),
+            ]
+        };
+
+        for mode in [
+            GroupBy::Repository,
+            GroupBy::Date,
+            GroupBy::Account,
+            GroupBy::SourceCategory,
+            GroupBy::Urgency,
+        ] {
+            let mut expected = mk_buckets();
+            forgecue_models::stabilize_order(&mut expected, mode);
+
+            let mut actual: Vec<AccountBucket> = mk_buckets()
+                .into_iter()
+                .map(AccountBucket::from_account_notifications)
+                .collect();
+            reconcile::stabilize_buckets(&mut actual, mode, None);
+
+            let actual_converted: Vec<AccountNotifications> = actual
+                .iter()
+                .map(AccountBucket::to_account_notifications)
+                .collect();
+            assert_eq!(actual_converted, expected, "parity failed for {mode:?}");
+        }
+    }
+
+    #[test]
+    fn facet_counts_filtered_partitions_unread_and_read_without_cloning() {
+        let store = mk_store(32);
+        let acct = store.upsert_account(mk_account("fc-1"));
+
+        let mut unread_review = mk_notif(&acct.id, "u-rev");
+        unread_review.unread = true;
+        unread_review.reason = NotificationReason::ReviewRequested;
+        unread_review.subject.subject_type = SubjectType::PullRequest;
+
+        let mut read_mention = mk_notif(&acct.id, "r-men");
+        read_mention.unread = false;
+        read_mention.reason = NotificationReason::Mention;
+
+        store
+            .commit_account_sync(
+                acct.credential_generation,
+                0,
+                0,
+                AccountNotifications::new(acct.id.clone(), ForgeKind::GitHub, "github.com", "ufc")
+                    .with_notifications(vec![unread_review, read_mention])
+                    .with_synced_at(Some(Utc::now())),
+            )
+            .expect("sync");
+
+        let all = store.facet_counts();
+        assert_eq!(all, store.facet_counts_filtered(None));
+        assert_eq!(all.accounts.get(&acct.id), Some(&2));
+        assert_eq!(all.categories.get(&InboxCategory::All), Some(&2));
+        assert_eq!(all.categories.get(&InboxCategory::Unread), Some(&1));
+        assert_eq!(all.categories.get(&InboxCategory::Reviews), Some(&1));
+        assert_eq!(all.categories.get(&InboxCategory::Mentions), Some(&1));
+
+        let unread = store.facet_counts_filtered(Some(true));
+        assert_eq!(unread.accounts.get(&acct.id), Some(&1));
+        assert_eq!(unread.forges.get(&ForgeKind::GitHub), Some(&1));
+        assert_eq!(unread.categories.get(&InboxCategory::All), Some(&1));
+        assert_eq!(unread.categories.get(&InboxCategory::Unread), Some(&1));
+        assert_eq!(unread.categories.get(&InboxCategory::Reviews), Some(&1));
+        assert_eq!(unread.categories.get(&InboxCategory::Mentions), None);
+
+        let read_only = store.facet_counts_filtered(Some(false));
+        assert_eq!(read_only.accounts.get(&acct.id), Some(&1));
+        assert_eq!(read_only.categories.get(&InboxCategory::All), Some(&1));
+        assert_eq!(read_only.categories.get(&InboxCategory::Unread), None);
+        assert_eq!(read_only.categories.get(&InboxCategory::Reviews), None);
+        assert_eq!(read_only.categories.get(&InboxCategory::Mentions), Some(&1));
+    }
+
+    #[test]
+    fn removing_prefix_matching_account_does_not_delete_sibling_action_failures() {
+        let store = mk_store(32);
+
+        let mut short_acct = mk_account("short");
+        short_acct.id = AccountId::from_raw("custom:host:1");
+        let short_acct = store.upsert_account(short_acct);
+
+        let mut longer_acct = mk_account("long");
+        longer_acct.id = AccountId::from_raw("custom:host:1:extra");
+        let longer_acct = store.upsert_account(longer_acct);
+
+        assert!(store.record_action_failure(
+            &short_acct.id,
+            short_acct.credential_generation,
+            0,
+            "n1",
+            NotificationActionKind::MarkAsRead,
+            ErrorInfo::new(ErrorKind::Network, "short fail"),
+        ));
+        assert!(store.record_action_failure(
+            &longer_acct.id,
+            longer_acct.credential_generation,
+            0,
+            "n2",
+            NotificationActionKind::MarkAsRead,
+            ErrorInfo::new(ErrorKind::Network, "longer fail"),
+        ));
+
+        // Removing `custom:host:1` MUST NOT touch failures belonging to `custom:host:1:extra`!
+        assert!(store.remove_account(&short_acct.id));
+        let remaining = store.snapshot().action_failures;
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].account_id, longer_acct.id.as_str());
+        assert_eq!(remaining[0].notification_id, "n2");
     }
 }

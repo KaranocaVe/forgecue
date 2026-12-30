@@ -54,6 +54,8 @@ pub mod huggingface;
 pub mod linear;
 #[cfg(feature = "push-relays")]
 pub mod ntfy;
+#[cfg(any(feature = "git-forges", feature = "trackers", feature = "push-relays"))]
+pub(crate) mod ops;
 #[cfg(feature = "trackers")]
 pub mod sentry;
 pub mod traits;

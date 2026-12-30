@@ -6,15 +6,15 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use forgecue_models::{
     Account, AccountId, AccountNotifications, ActionFailure, ErrorInfo, InboxStatusInput,
-    Notification, NotificationActionKind, StateEvent, derive_global_error, derive_inbox_status,
-    matches_base_filters_with_providers, matches_detailed_filters,
+    Notification, NotificationActionKind, StateEvent, derive_global_error_from_refs,
+    derive_inbox_status_from_refs, matches_base_filters_with_providers, matches_detailed_filters,
 };
 
 use super::reconcile::{
     apply_local_watermarks, count_filtered, diff_bucket_cleared_keys,
     diff_bucket_new_notifications, reconcile_incoming_notifications, stabilize_buckets,
 };
-use super::{AccountBucket, InnerState, StateStore, status_only_buckets};
+use super::{AccountBucket, InnerState, StateStore, status_refs};
 use crate::storage::LocalWatermark;
 
 /// Minimal SQLite mutation delta emitted by [`StateStore::apply_action_succeeded`] so single-item
@@ -77,17 +77,17 @@ impl StateStore {
         }
 
         g.revision += 1;
-        let status_only = status_only_buckets(&g.account_notifications);
-        let status = derive_inbox_status(
+        let status = derive_inbox_status_from_refs(
             InboxStatusInput {
                 is_online: g.is_online,
                 is_loading: g.is_loading,
                 is_paused: g.is_paused,
                 is_recovering: g.is_recovering,
             },
-            &status_only,
+            status_refs(&g.account_notifications),
         );
-        let global_error = derive_global_error(status, &status_only);
+        let global_error =
+            derive_global_error_from_refs(status, status_refs(&g.account_notifications));
         let _ = self.events_tx.send(StateEvent::StatusChanged {
             revision: g.revision,
             status,
@@ -162,14 +162,22 @@ impl StateStore {
         let prov_ref = (!providers.is_empty()).then_some(&*providers);
         stabilize_buckets(&mut g.account_notifications, group_by, prov_ref);
 
-        // Prune action failures for threads no longer in unfiltered cache
-        let live_keys: HashSet<String> = g
-            .account_notifications
-            .iter()
-            .flat_map(|b| b.notifications.iter())
-            .map(Notification::composite_key)
-            .collect();
-        g.action_failures.retain(|k, _| live_keys.contains(k));
+        // Prune action failures for threads no longer live on this account
+        {
+            let InnerState {
+                ref account_notifications,
+                ref mut action_failures,
+                ..
+            } = *g;
+            let live_ids: HashSet<&str> = account_notifications
+                .iter()
+                .find(|b| b.account_id == target_account_id)
+                .map(|b| b.notifications.iter().map(|n| n.id.as_str()).collect())
+                .unwrap_or_default();
+            action_failures.retain(|(aid, nid), _| {
+                aid != &target_account_id || live_ids.contains(nid.as_str())
+            });
+        }
 
         let (new_notifs, synced_at, had_no_error) = g
             .account_notifications
@@ -350,12 +358,9 @@ impl StateStore {
                             || ep > sync_start_mutation_seq
                             || live_ids.contains(nid.as_str())
                     });
-                    let live_keys: HashSet<String> = account_notifications
-                        .iter()
-                        .flat_map(|b| b.notifications.iter())
-                        .map(Notification::composite_key)
-                        .collect();
-                    action_failures.retain(|k, _| live_keys.contains(k));
+                    action_failures.retain(|(aid, nid), _| {
+                        aid != account_id || live_ids.contains(nid.as_str())
+                    });
                 }
             }
         }
@@ -435,11 +440,10 @@ impl StateStore {
         let mut cleared_keys = Vec::with_capacity(notification_ids.len());
 
         for nid in notification_ids {
-            g.mutation_epochs
-                .insert((account_id.clone(), nid.clone()), epoch);
-            let ckey = format!("{}:{nid}", account_id.as_str());
-            g.action_failures.remove(&ckey);
-            cleared_keys.push(ckey);
+            let key = (account_id.clone(), nid.clone());
+            g.mutation_epochs.insert(key.clone(), epoch);
+            g.action_failures.remove(&key);
+            cleared_keys.push(format!("{}:{nid}", account_id.as_str()));
         }
 
         let mut delta = if remove_from_list {
@@ -526,8 +530,10 @@ impl StateStore {
             return false;
         }
         let failure = ActionFailure::new(account_id.as_str(), notification_id, action, error);
-        let key = format!("{}:{notification_id}", account_id.as_str());
-        g.action_failures.insert(key, failure.clone());
+        g.action_failures.insert(
+            (account_id.clone(), notification_id.to_string()),
+            failure.clone(),
+        );
         g.revision += 1;
         let _ = self.events_tx.send(StateEvent::ActionFailed {
             revision: g.revision,

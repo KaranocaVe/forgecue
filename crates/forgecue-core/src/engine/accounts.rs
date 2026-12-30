@@ -1,7 +1,7 @@
 //! Account enrollment, authentication flows, tokenized URL secret isolation,
 //! credential resolution, and metadata refresh.
 
-use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use forgecue_adapters::{
     AccountWebUrls, AuthVerifyRequest, AuthenticatedAccountInfo, DeviceFlowPollOutcome,
@@ -16,7 +16,7 @@ use secrecy::{ExposeSecret, SecretString};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
-use super::{CoreEngine, DeviceFlowPollResult, SchedulerWake};
+use super::{CoreEngine, DeviceFlowPollResult, LifecycleState, SchedulerWake};
 
 struct EnrollAccountParams {
     forge: ForgeKind,
@@ -491,7 +491,7 @@ impl CoreEngine {
             warn!(account = %account_id, error = %err, "failed to delete stored credential on account removal");
         }
         if has_http_scheme_ignore_ascii_case(&existing_acct.hostname)
-            || existing_acct.id.as_str().contains("#q=")
+            || existing_acct.has_isolated_url_secret()
         {
             let url_key = existing_acct.url_credential_key();
             if let Err(err) = self.credentials.delete_secret(&url_key).await
@@ -512,18 +512,7 @@ impl CoreEngine {
                 entry.pending_force = false;
             }
         }
-        {
-            let mut locks = self
-                .persistence_locks
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if locks
-                .get(account_id)
-                .is_some_and(|l| Arc::strong_count(l) == 1)
-            {
-                locks.remove(account_id);
-            }
-        }
+        self.persistence_locks.prune_if_unreferenced(account_id);
         Ok(true)
     }
 
@@ -689,7 +678,7 @@ impl CoreEngine {
             && has_http_scheme_ignore_ascii_case(&account.hostname)
         {
             let url_key = account.url_credential_key();
-            let requires_url_secret = account.id.as_str().contains("#q=");
+            let requires_url_secret = account.has_isolated_url_secret();
             match self.credentials.get_secret(&url_key).await {
                 Ok(Some(url)) => {
                     return Ok(ResolvedAuth::WithResourceUrl {
@@ -713,5 +702,66 @@ impl CoreEngine {
         }
 
         Ok(inner_auth)
+    }
+
+    /// Migrate any legacy SQLite account rows whose `hostname` still contains a URL query/userinfo
+    /// secret into `CredentialStore` under `account.url_credential_key()`, stripping `hostname`
+    /// and persisting the sanitized row back to SQLite and `StateStore`.
+    ///
+    /// Runs at most once during [`CoreEngine::start`] on the caller's full async Tokio runtime
+    /// (avoiding nested runtimes or OS threads that break Linux `secret-service` / `zbus` I/O).
+    pub(super) async fn migrate_legacy_url_secrets(&self) {
+        if self.legacy_url_migration_done.swap(true, Ordering::AcqRel) {
+            return;
+        }
+
+        let _acct_guard = self.account_write_lock.lock().await;
+        if self.lifecycle_state() == LifecycleState::ShutDown {
+            return;
+        }
+
+        let pending: Vec<Account> = self
+            .state
+            .accounts()
+            .into_iter()
+            .filter(|acct| has_url_query_secret(&acct.hostname))
+            .collect();
+        if pending.is_empty() {
+            return;
+        }
+
+        for mut acct in pending {
+            if self.lifecycle_state() == LifecycleState::ShutDown {
+                break;
+            }
+            let key = acct.url_credential_key();
+            let raw_url = acct.hostname.clone();
+            match self
+                .credentials
+                .set_secret(&key, SecretString::from(raw_url))
+                .await
+            {
+                Ok(()) => {
+                    let sanitized = strip_url_secret_for_storage(&acct.hostname);
+                    acct.hostname.clone_from(&sanitized);
+                    let to_save = acct.clone();
+                    if let Err(err) = self.storage.run(move |s| s.upsert_account(&to_save)).await {
+                        warn!(
+                            account = %acct.id,
+                            error = %err,
+                            "failed to persist migrated secret-stripped account hostname to SQLite"
+                        );
+                    }
+                    self.state.update_account_hostname(&acct.id, sanitized);
+                }
+                Err(err) => {
+                    warn!(
+                        account = %acct.id,
+                        error = %err,
+                        "could not migrate legacy tokenized URL into credential store; retaining legacy row"
+                    );
+                }
+            }
+        }
     }
 }

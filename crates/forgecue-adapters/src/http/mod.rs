@@ -17,12 +17,7 @@ mod headers;
 mod html;
 mod url_guard;
 
-#[cfg(any(
-    feature = "git-forges",
-    feature = "trackers",
-    feature = "push-relays",
-    feature = "feed"
-))]
+#[cfg(any(feature = "git-forges", feature = "trackers", feature = "push-relays"))]
 use url::Url;
 
 /// Application User-Agent sent on all forge API requests.
@@ -49,12 +44,7 @@ pub use url_guard::{
 
 /// Parse a compile-time constant valid URL literal (used strictly for static cloud fallback origins).
 #[allow(clippy::expect_used)]
-#[cfg(any(
-    feature = "git-forges",
-    feature = "trackers",
-    feature = "push-relays",
-    feature = "feed"
-))]
+#[cfg(any(feature = "git-forges", feature = "trackers", feature = "push-relays"))]
 pub(crate) fn static_url(raw: &'static str) -> Url {
     Url::parse(raw).expect("static literal URL must be valid")
 }

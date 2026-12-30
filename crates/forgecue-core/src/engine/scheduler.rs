@@ -5,15 +5,16 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use forgecue_models::AccountId;
+use forgecue_models::{AccountId, CoreError};
 use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
 use super::{
-    ACCOUNT_REFRESH_INTERVAL, CoreEngine, PowerRecoveryState, RECOVERY_POLL_INTERVAL,
-    RECOVERY_WINDOW, SchedulerWake,
+    ACCOUNT_REFRESH_INTERVAL, CoreEngine, LifecycleState, PowerRecoveryState,
+    RECOVERY_POLL_INTERVAL, RECOVERY_WINDOW, SchedulerWake,
 };
+use crate::storage::Storage;
 
 impl CoreEngine {
     fn account_poll_interval_from_state(
@@ -64,6 +65,19 @@ impl CoreEngine {
         p.next_poll_at.insert(account_id.clone(), due_at);
     }
 
+    /// Ensure `account_id` has a strictly future poll deadline (scheduling one if missing or
+    /// already elapsed). Used as a defensive invariant at the exit of every non-cancelled sync.
+    pub(super) fn ensure_future_poll_deadline(&self, account_id: &AccountId) {
+        let now = self.clock.now();
+        let needs_deadline = {
+            let p = self.lock_power();
+            p.next_poll_at.get(account_id).is_none_or(|&due| due <= now)
+        };
+        if needs_deadline {
+            self.schedule_next_poll_for_account(account_id, now, None);
+        }
+    }
+
     /// Recompute per-account deadlines when the user changes `settings.fetch_interval_ms`.
     pub(super) fn reschedule_all_poll_deadlines(&self, new_user_ms: u64) {
         let mut p = self.lock_power();
@@ -111,7 +125,8 @@ impl CoreEngine {
     }
 
     /// Compute the earliest sleep duration until at least one enrolled account is due for polling.
-    pub(super) fn next_scheduler_wait(&self) -> Duration {
+    #[doc(hidden)]
+    pub fn next_scheduler_wait(&self) -> Duration {
         let user_ms = self.state.config().settings.fetch_interval_ms;
         let now = self.clock.now();
         let accounts = self.state.accounts();
@@ -137,6 +152,114 @@ impl CoreEngine {
             min_wait = Some(min_wait.map_or(wait, |prev| prev.min(wait)));
         }
         min_wait.unwrap_or_else(|| Duration::from_millis(user_ms))
+    }
+
+    // ---- Power & Network Lifecycle Hooks (called by native frontend or tests) ----
+
+    pub fn notify_system_sleep(&self) {
+        if self.lifecycle_state() == LifecycleState::ShutDown {
+            return;
+        }
+        {
+            let mut p = self.lock_power();
+            p.recovering_since = None;
+            p.last_wake_at = None;
+        }
+        self.state.set_flags(None, Some(true), None, Some(false));
+        self.scheduler_notify.notify_one();
+    }
+
+    pub fn notify_system_wake(&self) {
+        if self.lifecycle_state() == LifecycleState::ShutDown {
+            return;
+        }
+        let now = self.clock.now();
+        let should_trigger = {
+            let mut p = self.lock_power();
+            let dedup = p.last_wake_at.is_some_and(|prev| {
+                now.signed_duration_since(prev)
+                    .to_std()
+                    .is_ok_and(|elapsed| elapsed < RECOVERY_WINDOW)
+            });
+            if dedup {
+                false
+            } else {
+                p.last_wake_at = Some(now);
+                p.recovering_since = Some(now);
+                true
+            }
+        };
+
+        // Pass `should_trigger.then_some(true)` so a deduplicated duplicate wake event does
+        // NOT clear an active recovery flag back to false.
+        self.state.set_flags(
+            Some(self.network.is_online()),
+            Some(false),
+            None,
+            should_trigger.then_some(true),
+        );
+        if should_trigger {
+            self.wake_scheduler(SchedulerWake::SyncNormal);
+        }
+    }
+
+    pub fn notify_network_change(&self, online: bool) {
+        if self.lifecycle_state() == LifecycleState::ShutDown {
+            return;
+        }
+        if !self.network.set_online(online) {
+            return;
+        }
+        {
+            let mut p = self.lock_power();
+            p.recovering_since = online.then(|| self.clock.now());
+        }
+        self.state.set_flags(Some(online), None, None, Some(online));
+        if online {
+            self.wake_scheduler(SchedulerWake::SyncNormal);
+        } else {
+            self.scheduler_notify.notify_one();
+        }
+    }
+
+    /// Throttled enrichment cache invalidation when GUI window regains focus (exact Gitify rule).
+    pub async fn notify_window_focused(&self) -> Result<bool, CoreError> {
+        self.ensure_not_shut_down()?;
+        let cfg = self.state.config();
+        if !cfg.settings.detailed_notifications {
+            return Ok(false);
+        }
+        let now = self.clock.now();
+        let interval = Duration::from_millis(cfg.settings.fetch_interval_ms);
+        let due = {
+            let mut p = self.lock_power();
+            let allow = p.last_enrichment_invalidation.is_none_or(|prev| {
+                now.signed_duration_since(prev)
+                    .to_std()
+                    .map_or(true, |elapsed| elapsed >= interval)
+            });
+            if allow {
+                p.last_enrichment_invalidation = Some(now);
+            }
+            allow
+        };
+        if due {
+            self.storage.run(Storage::clear_enrichment_cache).await?;
+            self.wake_scheduler(SchedulerWake::SyncForceOnce);
+        }
+        Ok(due)
+    }
+
+    pub(super) fn wake_scheduler(&self, kind: SchedulerWake) {
+        {
+            let mut p = self.lock_power();
+            p.pending_wake = Some(p.pending_wake.map_or(kind, |prev| prev.max(kind)));
+        }
+        self.scheduler_notify.notify_one();
+    }
+
+    pub(super) fn take_scheduler_wake(&self) -> Option<SchedulerWake> {
+        self.lock_power().pending_wake.take()
     }
 
     /// Return enrolled account IDs whose per-account poll deadline is due (or all accounts when

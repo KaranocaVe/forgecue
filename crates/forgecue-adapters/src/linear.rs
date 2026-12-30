@@ -27,9 +27,12 @@ use url::Url;
 use crate::common::validate_non_empty_token;
 use crate::http::{
     ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
-    classify_http_error, insert_auth_header, parse_exhausted_rate_limit_reset,
-    parse_rfc3339_or_epoch, parse_safe_web_url, read_json_bounded, sanitize_remote_message,
+    insert_auth_header, parse_rfc3339_or_epoch, parse_safe_web_url, sanitize_remote_message,
     static_url,
+};
+use crate::ops::{
+    DEFAULT_ACTION_CONCURRENCY, PageResponse, classify_and_read_json, execute_per_item_actions,
+    tag_page_error,
 };
 use crate::traits::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
@@ -102,34 +105,117 @@ impl LinearAdapter {
     ) -> Result<(Value, Option<DateTime<Utc>>), CoreError> {
         let url = self.graphql_url()?;
         let headers = Self::build_auth_headers(auth)?;
-        let body = serde_json::to_vec(&json!({
-            "query": query,
-            "variables": variables,
-        }))
-        .map_err(|e| CoreError::new(ErrorKind::Unknown, format!("serialize graphql: {e}")))?;
-
-        let resp = self
-            .http
-            .send(Method::POST, url, headers, Some(body), cancel)
-            .await?;
-        let status = resp.status();
-        let resp_headers = resp.headers().clone();
-        let rl_reset = parse_exhausted_rate_limit_reset(&resp_headers);
-        if !status.is_success() {
-            return Err(classify_http_error("Linear", status, &resp_headers, None));
-        }
-
-        let payload: Value = read_json_bounded(resp, max_bytes, "Linear GraphQL", cancel).await?;
-        check_linear_graphql_errors(&payload)?;
-
-        let data = payload.get("data").cloned().ok_or_else(|| {
-            CoreError::new(
-                ErrorKind::Unknown,
-                "Linear GraphQL response missing 'data' field",
-            )
-        })?;
-        Ok((data, rl_reset))
+        execute_linear_graphql_prepared(
+            &self.http, &url, &headers, query, variables, max_bytes, cancel,
+        )
+        .await
     }
+    async fn mutate_notifications_concurrent(
+        &self,
+        auth_val: &ResolvedAuth,
+        notification_ids: &[String],
+        spec: LinearMutationSpec,
+        read_at: Option<String>,
+        cancel: &CancellationToken,
+    ) -> Vec<ActionOutcome> {
+        if notification_ids.is_empty() {
+            return Vec::new();
+        }
+        let url = match self.graphql_url() {
+            Ok(u) => u,
+            Err(e) => return ActionOutcome::all_failed(notification_ids, &e),
+        };
+        let headers = match Self::build_auth_headers(auth_val) {
+            Ok(h) => h,
+            Err(e) => return ActionOutcome::all_failed(notification_ids, &e),
+        };
+        let http = self.http.clone();
+
+        execute_per_item_actions(
+            notification_ids,
+            DEFAULT_ACTION_CONCURRENCY,
+            cancel,
+            Clone::clone,
+            |id, task_cancel| {
+                let http = http.clone();
+                let url = url.clone();
+                let headers = headers.clone();
+                let vars = match &read_at {
+                    Some(ts) => json!({ "id": id, "readAt": ts }),
+                    None => json!({ "id": id }),
+                };
+                async move {
+                    let (data, _) = execute_linear_graphql_prepared(
+                        &http,
+                        &url,
+                        &headers,
+                        spec.query,
+                        vars,
+                        MAX_METADATA_JSON_BYTES,
+                        &task_cancel,
+                    )
+                    .await?;
+                    let ok = data
+                        .pointer(spec.success_pointer)
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    if ok {
+                        Ok(())
+                    } else {
+                        Err(CoreError::new(
+                            ErrorKind::ActionForbidden,
+                            spec.reject_message,
+                        ))
+                    }
+                }
+            },
+        )
+        .await
+    }
+}
+
+#[derive(Clone, Copy)]
+struct LinearMutationSpec {
+    query: &'static str,
+    success_pointer: &'static str,
+    reject_message: &'static str,
+}
+
+async fn execute_linear_graphql_prepared(
+    http: &ForgeHttpClient,
+    url: &Url,
+    headers: &HeaderMap,
+    query: &str,
+    variables: Value,
+    max_bytes: usize,
+    cancel: &CancellationToken,
+) -> Result<(Value, Option<DateTime<Utc>>), CoreError> {
+    let body = serde_json::to_vec(&json!({
+        "query": query,
+        "variables": variables,
+    }))
+    .map_err(|e| CoreError::new(ErrorKind::Unknown, format!("serialize graphql: {e}")))?;
+
+    let resp = http
+        .send(
+            Method::POST,
+            url.clone(),
+            headers.clone(),
+            Some(body),
+            cancel,
+        )
+        .await?;
+    let page: PageResponse<Value> =
+        classify_and_read_json(resp, "Linear", "Linear GraphQL", max_bytes, false, cancel).await?;
+    check_linear_graphql_errors(&page.data)?;
+
+    let data = page.data.get("data").cloned().ok_or_else(|| {
+        CoreError::new(
+            ErrorKind::Unknown,
+            "Linear GraphQL response missing 'data' field",
+        )
+    })?;
+    Ok((data, page.rate_limit_reset_at))
 }
 
 fn validate_linear_auth_value(raw: &str) -> Result<String, CoreError> {
@@ -372,7 +458,7 @@ impl ForgeAdapter for LinearAdapter {
                 "after": cursor,
                 "includeArchived": options.fetch_read,
             });
-            let (data, rl) = match self
+            let (data, rl) = self
                 .execute_graphql(
                     auth_val,
                     QUERY_NOTIFICATIONS,
@@ -381,16 +467,7 @@ impl ForgeAdapter for LinearAdapter {
                     cancel,
                 )
                 .await
-            {
-                Ok(d) => d,
-                Err(err) => {
-                    return Err(if page > 1 {
-                        err.with_page_error(true)
-                    } else {
-                        err
-                    });
-                }
-            };
+                .map_err(|err| tag_page_error(err, page > 1))?;
             if rl.is_some() {
                 rate_limit_reset_at = rl;
             }
@@ -441,55 +518,18 @@ impl ForgeAdapter for LinearAdapter {
         notification_ids: &[String],
         cancel: &CancellationToken,
     ) -> Vec<ActionOutcome> {
-        if notification_ids.is_empty() {
-            return Vec::new();
-        }
-        let read_at = Utc::now().to_rfc3339();
-        let mut outcomes = Vec::with_capacity(notification_ids.len());
-        for id in notification_ids {
-            if cancel.is_cancelled() {
-                outcomes.push(ActionOutcome {
-                    notification_id: id.clone(),
-                    result: Err(CoreError::cancelled()),
-                });
-                break;
-            }
-            let res = match self
-                .execute_graphql(
-                    auth_val,
-                    MUTATION_MARK_AS_READ,
-                    json!({ "id": id, "readAt": read_at }),
-                    MAX_METADATA_JSON_BYTES,
-                    cancel,
-                )
-                .await
-            {
-                Ok((data, _)) => {
-                    let ok = data
-                        .pointer("/notificationUpdate/success")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false);
-                    if ok {
-                        Ok(())
-                    } else {
-                        Err(CoreError::new(
-                            ErrorKind::ActionForbidden,
-                            "Linear rejected mark-as-read mutation",
-                        ))
-                    }
-                }
-                Err(e) => Err(e),
-            };
-            let was_cancelled = res.as_ref().is_err_and(CoreError::is_cancelled);
-            outcomes.push(ActionOutcome {
-                notification_id: id.clone(),
-                result: res,
-            });
-            if was_cancelled {
-                break;
-            }
-        }
-        outcomes
+        self.mutate_notifications_concurrent(
+            auth_val,
+            notification_ids,
+            LinearMutationSpec {
+                query: MUTATION_MARK_AS_READ,
+                success_pointer: "/notificationUpdate/success",
+                reject_message: "Linear rejected mark-as-read mutation",
+            },
+            Some(Utc::now().to_rfc3339()),
+            cancel,
+        )
+        .await
     }
 
     async fn mark_as_done(
@@ -499,54 +539,18 @@ impl ForgeAdapter for LinearAdapter {
         notification_ids: &[String],
         cancel: &CancellationToken,
     ) -> Vec<ActionOutcome> {
-        if notification_ids.is_empty() {
-            return Vec::new();
-        }
-        let mut outcomes = Vec::with_capacity(notification_ids.len());
-        for id in notification_ids {
-            if cancel.is_cancelled() {
-                outcomes.push(ActionOutcome {
-                    notification_id: id.clone(),
-                    result: Err(CoreError::cancelled()),
-                });
-                break;
-            }
-            let res = match self
-                .execute_graphql(
-                    auth_val,
-                    MUTATION_ARCHIVE,
-                    json!({ "id": id }),
-                    MAX_METADATA_JSON_BYTES,
-                    cancel,
-                )
-                .await
-            {
-                Ok((data, _)) => {
-                    let ok = data
-                        .pointer("/notificationArchive/success")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false);
-                    if ok {
-                        Ok(())
-                    } else {
-                        Err(CoreError::new(
-                            ErrorKind::ActionForbidden,
-                            "Linear rejected notification archive mutation",
-                        ))
-                    }
-                }
-                Err(e) => Err(e),
-            };
-            let was_cancelled = res.as_ref().is_err_and(CoreError::is_cancelled);
-            outcomes.push(ActionOutcome {
-                notification_id: id.clone(),
-                result: res,
-            });
-            if was_cancelled {
-                break;
-            }
-        }
-        outcomes
+        self.mutate_notifications_concurrent(
+            auth_val,
+            notification_ids,
+            LinearMutationSpec {
+                query: MUTATION_ARCHIVE,
+                success_pointer: "/notificationArchive/success",
+                reject_message: "Linear rejected notification archive mutation",
+            },
+            None,
+            cancel,
+        )
+        .await
     }
 
     fn account_web_urls(&self, _account: &Account) -> AccountWebUrls {

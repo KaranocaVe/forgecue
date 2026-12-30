@@ -25,10 +25,13 @@ use url::Url;
 
 use crate::common::validate_non_empty_token;
 use crate::http::{
-    ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
-    classify_http_error, ensure_same_origin, insert_sensitive_header, normalize_base_url,
-    normalize_instance_origin, parse_exhausted_rate_limit_reset, parse_rfc3339_or_epoch,
-    parse_safe_web_url, read_json_bounded, static_url,
+    ForgeHttpClient, MAX_METADATA_JSON_BYTES, append_path_segments, classify_http_error,
+    ensure_same_origin, insert_sensitive_header, normalize_base_url, normalize_instance_origin,
+    parse_rfc3339_or_epoch, parse_safe_web_url, read_json_bounded, static_url,
+};
+use crate::ops::{
+    DEFAULT_ACTION_CONCURRENCY, PageResponse, classify_and_read_json, execute_per_item_actions,
+    send_page_json,
 };
 use crate::traits::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
@@ -119,53 +122,30 @@ impl GitLabAdapter {
                 qp.append_pair("page", &page.to_string());
             }
 
-            let resp = match self
-                .http
-                .send(Method::GET, url, headers.clone(), None, cancel)
-                .await
-            {
-                Ok(r) => r,
-                Err(err) => {
-                    return Err(if page > 1 || is_followup_pass {
-                        err.with_page_error(true)
-                    } else {
-                        err
-                    });
-                }
-            };
+            // Non-2xx bodies are dropped inside `send_page_json` so echoed PRIVATE-TOKEN cannot leak
+            let resp_page: PageResponse<Vec<GitLabTodoDto>> = send_page_json(
+                &self.http,
+                url,
+                headers.clone(),
+                "GitLab",
+                "GitLab todos",
+                page > 1 || is_followup_pass,
+                cancel,
+            )
+            .await?;
 
-            let resp_headers = resp.headers().clone();
-            if let Some(rl) = parse_exhausted_rate_limit_reset(&resp_headers) {
+            if let Some(rl) = resp_page.rate_limit_reset_at {
                 rate_limit_reset_at = Some(rl);
             }
 
-            if !resp.status().is_success() {
-                // Intentionally drop body so echoed PRIVATE-TOKEN cannot leak into logs
-                let mut err = classify_http_error("GitLab", resp.status(), &resp_headers, None);
-                if page > 1 || is_followup_pass {
-                    err = err.with_page_error(true);
-                }
-                return Err(err);
-            }
-
-            let next_page_hdr = resp_headers
+            let next_page_hdr = resp_page
+                .headers
                 .get("x-next-page")
                 .and_then(|v| v.to_str().ok())
                 .map(str::trim);
 
-            let batch: Vec<GitLabTodoDto> =
-                match read_json_bounded(resp, MAX_LIST_JSON_BYTES, "GitLab todos", cancel).await {
-                    Ok(v) => v,
-                    Err(err) => {
-                        return Err(if page > 1 || is_followup_pass {
-                            err.with_page_error(true)
-                        } else {
-                            err
-                        });
-                    }
-                };
-            let count = batch.len();
-            for dto in batch {
+            let count = resp_page.data.len();
+            for dto in resp_page.data {
                 results.push(transform_gitlab_todo(account, dto));
             }
             match next_page_hdr {
@@ -288,17 +268,16 @@ impl ForgeAdapter for GitLabAdapter {
             self.http.send(Method::GET, pat_url, headers, None, cancel),
         );
 
-        let user_resp = user_res?;
-        if !user_resp.status().is_success() {
-            return Err(classify_http_error(
-                "GitLab",
-                user_resp.status(),
-                user_resp.headers(),
-                None,
-            ));
-        }
-        let user_dto: GitLabUserDto =
-            read_json_bounded(user_resp, MAX_METADATA_JSON_BYTES, "GitLab /user", cancel).await?;
+        let user_dto: GitLabUserDto = classify_and_read_json(
+            user_res?,
+            "GitLab",
+            "GitLab /user",
+            MAX_METADATA_JSON_BYTES,
+            false,
+            cancel,
+        )
+        .await?
+        .data;
 
         let version = match ver_res {
             Ok(r) if r.status().is_success() => read_json_bounded::<GitLabVersionDto>(
@@ -415,42 +394,34 @@ impl ForgeAdapter for GitLabAdapter {
             Err(e) => return ActionOutcome::all_failed(notification_ids, &e),
         };
 
-        let mut outcomes = Vec::with_capacity(notification_ids.len());
-        for id in notification_ids {
-            if cancel.is_cancelled() {
-                outcomes.push(ActionOutcome {
-                    notification_id: id.clone(),
-                    result: Err(CoreError::cancelled()),
-                });
-                break;
-            }
-            let res = async {
-                let url = append_path_segments(&base, &["todos", id, "mark_as_done"])?;
-                let resp = self
-                    .http
-                    .send(Method::POST, url, headers.clone(), None, cancel)
-                    .await?;
-                if !resp.status().is_success() {
-                    return Err(classify_http_error(
-                        "GitLab",
-                        resp.status(),
-                        resp.headers(),
-                        None,
-                    ));
+        let http = self.http.clone();
+        execute_per_item_actions(
+            notification_ids,
+            DEFAULT_ACTION_CONCURRENCY,
+            cancel,
+            Clone::clone,
+            |id, task_cancel| {
+                let http = http.clone();
+                let base = base.clone();
+                let headers = headers.clone();
+                async move {
+                    let url = append_path_segments(&base, &["todos", &id, "mark_as_done"])?;
+                    let resp = http
+                        .send(Method::POST, url, headers, None, &task_cancel)
+                        .await?;
+                    if !resp.status().is_success() {
+                        return Err(classify_http_error(
+                            "GitLab",
+                            resp.status(),
+                            resp.headers(),
+                            None,
+                        ));
+                    }
+                    Ok(())
                 }
-                Ok(())
-            }
-            .await;
-            let was_cancelled = res.as_ref().is_err_and(CoreError::is_cancelled);
-            outcomes.push(ActionOutcome {
-                notification_id: id.clone(),
-                result: res,
-            });
-            if was_cancelled {
-                break;
-            }
-        }
-        outcomes
+            },
+        )
+        .await
     }
 
     async fn resolve_notification_url(

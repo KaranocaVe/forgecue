@@ -31,10 +31,14 @@ use url::Url;
 
 use crate::common::{deserialize_id_to_string, validate_non_empty_token};
 use crate::http::{
-    ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
-    classify_http_error, ensure_same_origin, has_http_scheme_ignore_ascii_case, insert_auth_header,
-    normalize_base_url, parse_exhausted_rate_limit_reset, parse_rfc3339_or_epoch,
-    parse_safe_web_url, read_json_bounded, static_url, validate_path_segment,
+    ForgeHttpClient, MAX_METADATA_JSON_BYTES, append_path_segments, classify_http_error,
+    ensure_same_origin, has_http_scheme_ignore_ascii_case, insert_auth_header, normalize_base_url,
+    parse_exhausted_rate_limit_reset, parse_rfc3339_or_epoch, parse_safe_web_url, static_url,
+    validate_path_segment,
+};
+use crate::ops::{
+    DEFAULT_ACTION_CONCURRENCY, PageResponse, classify_and_read_json, execute_per_item_actions,
+    send_page_json, tag_page_error,
 };
 use crate::traits::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
@@ -104,21 +108,16 @@ impl SentryAdapter {
             .http
             .send(Method::GET, orgs_url, headers.clone(), None, cancel)
             .await?;
-        if !resp.status().is_success() {
-            return Err(classify_http_error(
-                "Sentry",
-                resp.status(),
-                resp.headers(),
-                None,
-            ));
-        }
-        read_json_bounded(
+        Ok(classify_and_read_json(
             resp,
-            MAX_METADATA_JSON_BYTES,
+            "Sentry",
             "Sentry /organizations/",
+            MAX_METADATA_JSON_BYTES,
+            false,
             cancel,
         )
-        .await
+        .await?
+        .data)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -161,60 +160,27 @@ impl SentryAdapter {
         while let Some(url) = next_url.take() {
             page += 1;
             let followup = page > 1 || is_followup_org;
-            if page > 1
-                && let Err(err) =
-                    ensure_same_origin(org_api_base, &url, org_api_base.scheme() == "https")
-            {
-                return Err(err.with_page_error(true));
+            if page > 1 {
+                ensure_same_origin(org_api_base, &url, org_api_base.scheme() == "https")
+                    .map_err(|err| tag_page_error(err, true))?;
             }
 
-            let resp = match self
-                .http
-                .send(Method::GET, url, headers.clone(), None, cancel)
-                .await
-            {
-                Ok(r) => r,
-                Err(err) => {
-                    return Err(if followup {
-                        err.with_page_error(true)
-                    } else {
-                        err
-                    });
-                }
-            };
+            let resp_page: PageResponse<Vec<SentryIssueDto>> = send_page_json(
+                &self.http,
+                url,
+                headers.clone(),
+                "Sentry",
+                "Sentry organization issues",
+                followup,
+                cancel,
+            )
+            .await?;
 
-            let resp_headers = resp.headers().clone();
-            if let Some(rl) = parse_sentry_rate_limit_reset(&resp_headers) {
+            if let Some(rl) = parse_sentry_rate_limit_reset(&resp_page.headers) {
                 rate_limit_reset_at = Some(rl);
             }
 
-            if !resp.status().is_success() {
-                let mut err = classify_http_error("Sentry", resp.status(), &resp_headers, None);
-                if followup {
-                    err = err.with_page_error(true);
-                }
-                return Err(err);
-            }
-
-            let batch: Vec<SentryIssueDto> = match read_json_bounded(
-                resp,
-                MAX_LIST_JSON_BYTES,
-                "Sentry organization issues",
-                cancel,
-            )
-            .await
-            {
-                Ok(v) => v,
-                Err(err) => {
-                    return Err(if followup {
-                        err.with_page_error(true)
-                    } else {
-                        err
-                    });
-                }
-            };
-
-            for issue in batch {
+            for issue in resp_page.data {
                 items.push(transform_sentry_issue(
                     account,
                     default_origin,
@@ -226,7 +192,8 @@ impl SentryAdapter {
 
             if options.fetch_all_pages
                 && page < max_pages
-                && let Some(link_next) = parse_sentry_next_link(&resp_headers, Some(org_api_base))
+                && let Some(link_next) =
+                    parse_sentry_next_link(&resp_page.headers, Some(org_api_base))
                 && seen_urls.insert(link_next.as_str().to_string())
             {
                 next_url = Some(link_next);
@@ -559,39 +526,27 @@ impl ForgeAdapter for SentryAdapter {
             self.http.send(Method::GET, orgs_url, headers, None, cancel),
         );
 
-        let me_resp = me_res?;
-        if !me_resp.status().is_success() {
-            return Err(classify_http_error(
-                "Sentry",
-                me_resp.status(),
-                me_resp.headers(),
-                None,
-            ));
-        }
-        let user_dto: SentryUserDto = read_json_bounded(
-            me_resp,
-            MAX_METADATA_JSON_BYTES,
+        let user_dto: SentryUserDto = classify_and_read_json(
+            me_res?,
+            "Sentry",
             "Sentry /users/me/",
-            cancel,
-        )
-        .await?;
-
-        let orgs_resp = orgs_res?;
-        if !orgs_resp.status().is_success() {
-            return Err(classify_http_error(
-                "Sentry",
-                orgs_resp.status(),
-                orgs_resp.headers(),
-                None,
-            ));
-        }
-        let orgs: Vec<SentryOrgDto> = read_json_bounded(
-            orgs_resp,
             MAX_METADATA_JSON_BYTES,
-            "Sentry /organizations/",
+            false,
             cancel,
         )
-        .await?;
+        .await?
+        .data;
+
+        let orgs: Vec<SentryOrgDto> = classify_and_read_json(
+            orgs_res?,
+            "Sentry",
+            "Sentry /organizations/",
+            MAX_METADATA_JSON_BYTES,
+            false,
+            cancel,
+        )
+        .await?
+        .data;
 
         if let Some(target_org) = pinned_org
             && !orgs
@@ -721,67 +676,67 @@ impl ForgeAdapter for SentryAdapter {
         };
         headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
 
-        let mut outcomes = Vec::with_capacity(notifications.len());
-        for notif in notifications {
-            if cancel.is_cancelled() {
-                outcomes.push(ActionOutcome {
-                    notification_id: notif.id.clone(),
-                    result: Err(CoreError::cancelled()),
-                });
-                break;
-            }
-            let res = async {
-                let meta = notif.forge_metadata.as_ref();
-                let org_slug = meta
-                    .and_then(|m| m.get("org_slug"))
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .or(pinned_org.as_deref())
-                    .ok_or_else(|| {
-                        CoreError::validation(
-                            "Sentry resolve requires org_slug in notification metadata",
-                        )
-                    })?;
+        let adapter = self.clone();
+        execute_per_item_actions(
+            notifications,
+            DEFAULT_ACTION_CONCURRENCY,
+            cancel,
+            |n| n.id.clone(),
+            |notif, task_cancel| {
+                let adapter = adapter.clone();
+                let default_api_base = default_api_base.clone();
+                let pinned_org = pinned_org.clone();
+                let headers = headers.clone();
+                async move {
+                    let meta = notif.forge_metadata.as_ref();
+                    let org_slug = meta
+                        .and_then(|m| m.get("org_slug"))
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .or(pinned_org.as_deref())
+                        .ok_or_else(|| {
+                            CoreError::validation(
+                                "Sentry resolve requires org_slug in notification metadata",
+                            )
+                        })?;
 
-                let target_api_base = if let Some(region_base) = meta
-                    .and_then(|m| m.get("region_base"))
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                {
-                    let validated = validate_sentry_region_url(&default_api_base, region_base)?;
-                    if self.api_base_override.is_some()
-                        && ensure_same_origin(
-                            &default_api_base,
-                            &validated,
-                            default_api_base.scheme() == "https",
-                        )
-                        .is_ok()
+                    let target_api_base = if let Some(region_base) = meta
+                        .and_then(|m| m.get("region_base"))
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
                     {
-                        default_api_base.clone()
+                        let validated = validate_sentry_region_url(&default_api_base, region_base)?;
+                        if adapter.api_base_override.is_some()
+                            && ensure_same_origin(
+                                &default_api_base,
+                                &validated,
+                                default_api_base.scheme() == "https",
+                            )
+                            .is_ok()
+                        {
+                            default_api_base.clone()
+                        } else {
+                            validated
+                        }
                     } else {
-                        validated
-                    }
-                } else {
-                    default_api_base.clone()
-                };
+                        default_api_base.clone()
+                    };
 
-                self.resolve_single_issue(&target_api_base, &headers, org_slug, &notif.id, cancel)
-                    .await
-            }
-            .await;
-
-            let was_cancelled = res.as_ref().is_err_and(CoreError::is_cancelled);
-            outcomes.push(ActionOutcome {
-                notification_id: notif.id.clone(),
-                result: res,
-            });
-            if was_cancelled {
-                break;
-            }
-        }
-        outcomes
+                    adapter
+                        .resolve_single_issue(
+                            &target_api_base,
+                            &headers,
+                            org_slug,
+                            &notif.id,
+                            &task_cancel,
+                        )
+                        .await
+                }
+            },
+        )
+        .await
     }
 
     fn account_web_urls(&self, account: &Account) -> AccountWebUrls {

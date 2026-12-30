@@ -27,11 +27,11 @@ use url::Url;
 
 use crate::common::validate_non_empty_token;
 use crate::http::{
-    ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
-    build_basic_auth_header_value, classify_http_error, insert_auth_header, normalize_base_url,
-    normalize_service_base_url, parse_exhausted_rate_limit_reset, parse_safe_web_url,
-    read_json_bounded, static_url,
+    ForgeHttpClient, MAX_METADATA_JSON_BYTES, append_path_segments, build_basic_auth_header_value,
+    classify_http_error, insert_auth_header, normalize_base_url, normalize_service_base_url,
+    parse_safe_web_url, read_json_bounded, static_url,
 };
+use crate::ops::{PageResponse, send_page_json};
 use crate::traits::{
     AccountWebUrls, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
     ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth,
@@ -381,56 +381,22 @@ impl ForgeAdapter for BitbucketDataCenterAdapter {
                 qp.append_pair("limit", &BBDC_PAGE_SIZE.to_string());
             }
 
-            let resp = match self
-                .http
-                .send(Method::GET, url, headers.clone(), None, cancel)
-                .await
-            {
-                Ok(r) => r,
-                Err(err) => {
-                    return Err(if page > 1 {
-                        err.with_page_error(true)
-                    } else {
-                        err
-                    });
-                }
-            };
+            let resp_page: PageResponse<BbdcPageDto<BbdcPullRequestDto>> = send_page_json(
+                &self.http,
+                url,
+                headers.clone(),
+                "Bitbucket Data Center",
+                "Bitbucket Data Center inbox pull requests",
+                page > 1,
+                cancel,
+            )
+            .await?;
 
-            let resp_headers = resp.headers().clone();
-            if let Some(rl) = parse_exhausted_rate_limit_reset(&resp_headers) {
+            if let Some(rl) = resp_page.rate_limit_reset_at {
                 rate_limit_reset_at = Some(rl);
             }
 
-            if !resp.status().is_success() {
-                let mut err = classify_http_error(
-                    "Bitbucket Data Center",
-                    resp.status(),
-                    &resp_headers,
-                    None,
-                );
-                if page > 1 {
-                    err = err.with_page_error(true);
-                }
-                return Err(err);
-            }
-
-            let page_dto: BbdcPageDto<BbdcPullRequestDto> = match read_json_bounded(
-                resp,
-                MAX_LIST_JSON_BYTES,
-                "Bitbucket Data Center inbox pull requests",
-                cancel,
-            )
-            .await
-            {
-                Ok(v) => v,
-                Err(err) => {
-                    return Err(if page > 1 {
-                        err.with_page_error(true)
-                    } else {
-                        err
-                    });
-                }
-            };
+            let page_dto = resp_page.data;
 
             for pr in page_dto.values {
                 all.push(transform_bbdc_pr(account, &web_base, pr));

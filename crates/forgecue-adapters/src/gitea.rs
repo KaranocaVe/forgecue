@@ -22,11 +22,14 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::http::{
-    ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
-    classify_http_error, ensure_same_origin, extract_trailing_number, insert_auth_header,
-    normalize_base_url, normalize_instance_origin, parse_exhausted_rate_limit_reset,
-    parse_next_link_header_with_base, parse_rfc3339_or_epoch, parse_safe_web_url,
-    read_json_bounded, static_url,
+    ForgeHttpClient, MAX_METADATA_JSON_BYTES, append_path_segments, classify_http_error,
+    ensure_same_origin, extract_trailing_number, insert_auth_header, normalize_base_url,
+    normalize_instance_origin, parse_next_link_header_with_base, parse_rfc3339_or_epoch,
+    parse_safe_web_url, read_json_bounded, static_url,
+};
+use crate::ops::{
+    DEFAULT_ACTION_CONCURRENCY, PageResponse, classify_and_read_json, execute_per_item_actions,
+    send_page_json, tag_page_error,
 };
 use crate::traits::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
@@ -183,17 +186,16 @@ impl ForgeAdapter for GiteaAdapter {
             self.http.send(Method::GET, ver_url, headers, None, cancel),
         );
 
-        let user_resp = user_res?;
-        if !user_resp.status().is_success() {
-            return Err(classify_http_error(
-                "Gitea",
-                user_resp.status(),
-                user_resp.headers(),
-                None,
-            ));
-        }
-        let user_dto: GiteaUserDto =
-            read_json_bounded(user_resp, MAX_METADATA_JSON_BYTES, "Gitea /user", cancel).await?;
+        let user_dto: GiteaUserDto = classify_and_read_json(
+            user_res?,
+            "Gitea",
+            "Gitea /user",
+            MAX_METADATA_JSON_BYTES,
+            false,
+            cancel,
+        )
+        .await?
+        .data;
 
         let version = match ver_res {
             Ok(r) if r.status().is_success() => read_json_bounded::<GiteaVersionDto>(
@@ -265,61 +267,34 @@ impl ForgeAdapter for GiteaAdapter {
 
         while let Some(url) = next_url.take() {
             page += 1;
-            if page > 1
-                && let Err(err) = ensure_same_origin(&base, &url, base.scheme() == "https")
-            {
-                return Err(err.with_page_error(true));
+            if page > 1 {
+                ensure_same_origin(&base, &url, base.scheme() == "https")
+                    .map_err(|err| tag_page_error(err, true))?;
             }
 
-            let resp = match self
-                .http
-                .send(Method::GET, url, headers.clone(), None, cancel)
-                .await
-            {
-                Ok(r) => r,
-                Err(err) => {
-                    return Err(if page > 1 {
-                        err.with_page_error(true)
-                    } else {
-                        err
-                    });
-                }
-            };
+            let resp_page: PageResponse<Vec<GiteaNotificationDto>> = send_page_json(
+                &self.http,
+                url,
+                headers.clone(),
+                "Gitea",
+                "Gitea notifications",
+                page > 1,
+                cancel,
+            )
+            .await?;
 
-            let resp_headers = resp.headers().clone();
-            if let Some(rl) = parse_exhausted_rate_limit_reset(&resp_headers) {
+            if let Some(rl) = resp_page.rate_limit_reset_at {
                 rate_limit_reset_at = Some(rl);
             }
 
-            if !resp.status().is_success() {
-                let mut err = classify_http_error("Gitea", resp.status(), &resp_headers, None);
-                if page > 1 {
-                    err = err.with_page_error(true);
-                }
-                return Err(err);
-            }
-
-            let batch: Vec<GiteaNotificationDto> =
-                match read_json_bounded(resp, MAX_LIST_JSON_BYTES, "Gitea notifications", cancel)
-                    .await
-                {
-                    Ok(v) => v,
-                    Err(err) => {
-                        return Err(if page > 1 {
-                            err.with_page_error(true)
-                        } else {
-                            err
-                        });
-                    }
-                };
-            let count = batch.len();
-            for dto in batch {
+            let count = resp_page.data.len();
+            for dto in resp_page.data {
                 all.push(transform_gitea_notification(account, dto));
             }
 
             if options.fetch_all_pages && page < max_pages {
                 if let Some(link_next) =
-                    parse_next_link_header_with_base(&resp_headers, Some(&base))
+                    parse_next_link_header_with_base(&resp_page.headers, Some(&base))
                 {
                     next_url = Some(link_next);
                 } else if count >= GITEA_PAGE_SIZE {
@@ -369,43 +344,35 @@ impl ForgeAdapter for GiteaAdapter {
             Err(e) => return ActionOutcome::all_failed(notification_ids, &e),
         };
 
-        let mut outcomes = Vec::with_capacity(notification_ids.len());
-        for id in notification_ids {
-            if cancel.is_cancelled() {
-                outcomes.push(ActionOutcome {
-                    notification_id: id.clone(),
-                    result: Err(CoreError::cancelled()),
-                });
-                break;
-            }
-            let res = async {
-                let mut url = append_path_segments(&base, &["notifications", "threads", id])?;
-                url.query_pairs_mut().append_pair("to-status", "read");
-                let resp = self
-                    .http
-                    .send(Method::PATCH, url, headers.clone(), None, cancel)
-                    .await?;
-                if !resp.status().is_success() {
-                    return Err(classify_http_error(
-                        "Gitea",
-                        resp.status(),
-                        resp.headers(),
-                        None,
-                    ));
+        let http = self.http.clone();
+        execute_per_item_actions(
+            notification_ids,
+            DEFAULT_ACTION_CONCURRENCY,
+            cancel,
+            Clone::clone,
+            |id, task_cancel| {
+                let http = http.clone();
+                let base = base.clone();
+                let headers = headers.clone();
+                async move {
+                    let mut url = append_path_segments(&base, &["notifications", "threads", &id])?;
+                    url.query_pairs_mut().append_pair("to-status", "read");
+                    let resp = http
+                        .send(Method::PATCH, url, headers, None, &task_cancel)
+                        .await?;
+                    if !resp.status().is_success() {
+                        return Err(classify_http_error(
+                            "Gitea",
+                            resp.status(),
+                            resp.headers(),
+                            None,
+                        ));
+                    }
+                    Ok(())
                 }
-                Ok(())
-            }
-            .await;
-            let was_cancelled = res.as_ref().is_err_and(CoreError::is_cancelled);
-            outcomes.push(ActionOutcome {
-                notification_id: id.clone(),
-                result: res,
-            });
-            if was_cancelled {
-                break;
-            }
-        }
-        outcomes
+            },
+        )
+        .await
     }
 
     async fn resolve_notification_url(

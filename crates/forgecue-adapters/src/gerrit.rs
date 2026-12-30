@@ -27,10 +27,12 @@ use url::Url;
 
 use crate::common::validate_non_empty_token;
 use crate::http::{
-    ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
-    build_basic_auth_header_value, classify_http_error, insert_auth_header, normalize_base_url,
-    normalize_service_base_url, parse_exhausted_rate_limit_reset, parse_safe_web_url,
-    read_bytes_bounded, static_url, validate_path_segment,
+    ForgeHttpClient, MAX_METADATA_JSON_BYTES, append_path_segments, build_basic_auth_header_value,
+    classify_http_error, insert_auth_header, normalize_base_url, normalize_service_base_url,
+    parse_safe_web_url, read_bytes_bounded, static_url, validate_path_segment,
+};
+use crate::ops::{
+    DEFAULT_ACTION_CONCURRENCY, execute_per_item_actions, send_page_bytes, tag_page_error,
 };
 use crate::traits::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
@@ -130,52 +132,39 @@ impl GerritAdapter {
             }
         };
 
-        let mut outcomes = Vec::with_capacity(notification_ids.len());
-        for id in notification_ids {
-            if cancel.is_cancelled() {
-                outcomes.push(ActionOutcome {
-                    notification_id: id.clone(),
-                    result: Err(CoreError::cancelled()),
-                });
-                break;
-            }
-            let res = async {
-                let clean_id = validate_path_segment(id)?;
-                let url = append_path_segments(
-                    &base,
-                    &["a", "changes", clean_id, "attention", "self", "delete"],
-                )?;
-                let resp = self
-                    .http
-                    .send(
-                        Method::POST,
-                        url,
-                        headers.clone(),
-                        Some(body.clone()),
-                        cancel,
-                    )
-                    .await?;
-                if !resp.status().is_success() {
-                    return Err(classify_http_error(
-                        "Gerrit",
-                        resp.status(),
-                        resp.headers(),
-                        None,
-                    ));
+        let http = self.http.clone();
+        execute_per_item_actions(
+            notification_ids,
+            DEFAULT_ACTION_CONCURRENCY,
+            cancel,
+            Clone::clone,
+            |id, task_cancel| {
+                let http = http.clone();
+                let base = base.clone();
+                let headers = headers.clone();
+                let body = body.clone();
+                async move {
+                    let clean_id = validate_path_segment(&id)?;
+                    let url = append_path_segments(
+                        &base,
+                        &["a", "changes", clean_id, "attention", "self", "delete"],
+                    )?;
+                    let resp = http
+                        .send(Method::POST, url, headers, Some(body), &task_cancel)
+                        .await?;
+                    if !resp.status().is_success() {
+                        return Err(classify_http_error(
+                            "Gerrit",
+                            resp.status(),
+                            resp.headers(),
+                            None,
+                        ));
+                    }
+                    Ok(())
                 }
-                Ok(())
-            }
-            .await;
-            let was_cancelled = res.as_ref().is_err_and(CoreError::is_cancelled);
-            outcomes.push(ActionOutcome {
-                notification_id: id.clone(),
-                result: res,
-            });
-            if was_cancelled {
-                break;
-            }
-        }
-        outcomes
+            },
+        )
+        .await
     }
 }
 
@@ -420,51 +409,33 @@ impl ForgeAdapter for GerritAdapter {
 
         for page in 1..=max_pages {
             let url = build_gerrit_changes_url(&base, start)?;
-            let resp = match self
-                .http
-                .send(Method::GET, url, headers.clone(), None, cancel)
-                .await
-            {
-                Ok(r) => r,
-                Err(err) => {
-                    return Err(if page > 1 {
-                        err.with_page_error(true)
-                    } else {
-                        err
-                    });
-                }
-            };
+            let is_followup = page > 1;
+            let resp_page = send_page_bytes(
+                &self.http,
+                url,
+                headers.clone(),
+                "Gerrit",
+                "Gerrit /a/changes",
+                is_followup,
+                cancel,
+            )
+            .await?;
 
-            let resp_headers = resp.headers().clone();
-            if let Some(rl) = parse_exhausted_rate_limit_reset(&resp_headers) {
+            if let Some(rl) = resp_page.rate_limit_reset_at {
                 rate_limit_reset_at = Some(rl);
             }
 
-            if !resp.status().is_success() {
-                let mut err = classify_http_error("Gerrit", resp.status(), &resp_headers, None);
-                if page > 1 {
-                    err = err.with_page_error(true);
-                }
-                return Err(err);
-            }
-
-            let batch: Vec<GerritChangeInfoDto> = match read_gerrit_json_bounded(
-                resp,
-                MAX_LIST_JSON_BYTES,
-                "Gerrit /a/changes",
-                cancel,
-            )
-            .await
-            {
-                Ok(v) => v,
-                Err(err) => {
-                    return Err(if page > 1 {
-                        err.with_page_error(true)
-                    } else {
-                        err
-                    });
-                }
-            };
+            let stripped = strip_gerrit_xssi_prefix(&resp_page.data);
+            let batch: Vec<GerritChangeInfoDto> =
+                serde_json::from_slice(stripped).map_err(|e| {
+                    tag_page_error(
+                        CoreError::new(
+                            ErrorKind::Unknown,
+                            format!("invalid Gerrit /a/changes JSON payload: {e}"),
+                        ),
+                        is_followup,
+                    )
+                })?;
 
             let batch_len = batch.len();
             let more_changes = batch.last().and_then(|c| c.more_changes).unwrap_or(false);

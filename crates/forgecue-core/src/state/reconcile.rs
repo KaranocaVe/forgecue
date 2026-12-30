@@ -4,10 +4,11 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use chrono::{DateTime, Utc};
 use forgecue_models::{
-    Account, AccountId, AccountNotifications, ForgeCueConfig, ForgeKind, GroupBy, Notification,
-    NotificationReason, ProviderDescriptor, ReviewRequestType, Urgency, deduplicate_notifications,
-    matches_base_filters_with_providers, matches_detailed_filters, stabilize_order_with_providers,
+    Account, AccountId, ForgeCueConfig, ForgeKind, GroupBy, Notification, NotificationReason,
+    ProviderDescriptor, ReviewRequestType, Urgency, deduplicate_notifications,
+    matches_base_filters_with_providers, matches_detailed_filters,
 };
 
 use super::AccountBucket;
@@ -94,31 +95,146 @@ pub(super) fn reconcile_incoming_notifications(
     reconciled
 }
 
-/// Stabilize display ordering across Copy-on-Write buckets using `forgecue-models` as the
-/// single source of truth, honoring custom provider urgency metadata.
+/// Stabilize display ordering across Copy-on-Write buckets using the same rules as
+/// `forgecue_models::stabilize_order_with_providers`, honoring custom provider urgency metadata.
+///
+/// Inspects every bucket via shared reference first and ONLY calls `Arc::make_mut` on buckets
+/// whose element order or assigned `order` indices actually changed, preserving `Arc::ptr_eq`
+/// on untouched sibling accounts.
 pub(super) fn stabilize_buckets(
     buckets: &mut [AccountBucket],
     group_by: GroupBy,
     providers: Option<&HashMap<ForgeKind, ProviderDescriptor>>,
 ) {
-    let mut temp: Vec<AccountNotifications> = buckets
-        .iter_mut()
-        .map(|b| {
-            let notifs = std::mem::take(Arc::make_mut(&mut b.notifications));
-            AccountNotifications::new(
-                b.account_id.clone(),
-                b.forge.clone(),
-                b.hostname.clone(),
-                b.account_login.clone(),
-            )
-            .with_notifications(notifs)
-            .with_sso_required(b.sso_required)
-            .with_synced_at(b.synced_at)
-        })
-        .collect();
-    stabilize_order_with_providers(&mut temp, group_by, providers);
-    for (b, an) in buckets.iter_mut().zip(temp) {
-        b.notifications = Arc::new(an.notifications);
+    match group_by {
+        GroupBy::Date | GroupBy::SourceCategory | GroupBy::Urgency => {
+            let mut refs: Vec<(usize, usize, Urgency, DateTime<Utc>, &str)> = Vec::new();
+            for (ai, b) in buckets.iter().enumerate() {
+                for (ni, n) in b.notifications.iter().enumerate() {
+                    refs.push((
+                        ai,
+                        ni,
+                        n.effective_urgency_with_providers(providers),
+                        n.updated_at,
+                        n.id.as_str(),
+                    ));
+                }
+            }
+            if group_by == GroupBy::Urgency {
+                refs.sort_by(|a, b| {
+                    b.2.cmp(&a.2)
+                        .then_with(|| b.3.cmp(&a.3))
+                        .then_with(|| a.4.cmp(b.4))
+                });
+            } else {
+                refs.sort_by(|a, b| b.3.cmp(&a.3).then_with(|| a.4.cmp(b.4)));
+            }
+
+            let mut per_bucket: Vec<Vec<(usize, u64)>> = buckets
+                .iter()
+                .map(|b| Vec::with_capacity(b.notifications.len()))
+                .collect();
+            for (ord, (ai, ni, _, _, _)) in refs.into_iter().enumerate() {
+                per_bucket[ai].push((ni, ord as u64));
+            }
+
+            for (b, plan) in buckets.iter_mut().zip(per_bucket) {
+                let unchanged = plan.iter().enumerate().all(|(pos, &(orig_idx, ord))| {
+                    orig_idx == pos && b.notifications[orig_idx].order == ord
+                });
+                if unchanged {
+                    continue;
+                }
+                let order_in_place = plan
+                    .iter()
+                    .enumerate()
+                    .all(|(pos, &(orig_idx, _))| orig_idx == pos);
+                let list = Arc::make_mut(&mut b.notifications);
+                if order_in_place {
+                    for (n, (_, ord)) in list.iter_mut().zip(plan) {
+                        n.order = ord;
+                    }
+                } else {
+                    for (orig_idx, ord) in plan {
+                        list[orig_idx].order = ord;
+                    }
+                    list.sort_by_key(|n| n.order);
+                }
+            }
+        }
+        GroupBy::Repository | GroupBy::Account | _ => {
+            let mut cursor: u64 = 0;
+            for b in buckets.iter_mut() {
+                let base = cursor;
+                let len = b.notifications.len();
+                cursor += len as u64;
+                if len == 0 {
+                    continue;
+                }
+
+                if group_by == GroupBy::Repository {
+                    let mut repo_groups: Vec<Vec<usize>> = Vec::new();
+                    let mut group_idx: HashMap<&str, usize> = HashMap::new();
+                    let mut empty_repo_indices: Vec<usize> = Vec::new();
+
+                    for (idx, n) in b.notifications.iter().enumerate() {
+                        if n.repository.full_name.is_empty() {
+                            empty_repo_indices.push(idx);
+                        } else if let Some(&gi) = group_idx.get(n.repository.full_name.as_str()) {
+                            repo_groups[gi].push(idx);
+                        } else {
+                            let gi = repo_groups.len();
+                            group_idx.insert(n.repository.full_name.as_str(), gi);
+                            repo_groups.push(vec![idx]);
+                        }
+                    }
+
+                    let mut orders = vec![0u64; len];
+                    let mut order_in_place = true;
+                    let mut exact_match = true;
+                    for (pos, idx) in repo_groups
+                        .into_iter()
+                        .flatten()
+                        .chain(empty_repo_indices)
+                        .enumerate()
+                    {
+                        let ord = base + pos as u64;
+                        orders[idx] = ord;
+                        if idx != pos {
+                            order_in_place = false;
+                            exact_match = false;
+                        } else if b.notifications[idx].order != ord {
+                            exact_match = false;
+                        }
+                    }
+                    drop(group_idx);
+
+                    if exact_match {
+                        continue;
+                    }
+                    let list = Arc::make_mut(&mut b.notifications);
+                    for (n, ord) in list.iter_mut().zip(orders) {
+                        n.order = ord;
+                    }
+                    if !order_in_place {
+                        list.sort_by_key(|n| n.order);
+                    }
+                } else {
+                    let exact_match = b
+                        .notifications
+                        .iter()
+                        .enumerate()
+                        .all(|(k, n)| n.order == base + k as u64);
+                    if exact_match {
+                        continue;
+                    }
+                    let list = Arc::make_mut(&mut b.notifications);
+                    for (k, n) in list.iter_mut().enumerate() {
+                        n.order = base + k as u64;
+                    }
+                }
+            }
+        }
     }
 }
 

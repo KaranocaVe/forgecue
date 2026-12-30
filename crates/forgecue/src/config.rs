@@ -4,6 +4,51 @@ use std::path::PathBuf;
 
 use crate::{DEFAULT_EVENT_CHANNEL_CAPACITY, EnginePaths, ForgeCueError, HttpClientConfig};
 
+/// Persistence mode for the engine's SQLite notification and account store.
+#[non_exhaustive]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum StorageMode {
+    /// Persist SQLite in the platform's standard application data directory.
+    #[default]
+    OsDefault,
+    /// Persist SQLite (and by default `config.json`) inside a custom directory, deriving an
+    /// isolated OS keyring namespace for that directory automatically.
+    Directory(PathBuf),
+    /// Persist SQLite at an explicit database file path.
+    DatabaseFile(PathBuf),
+    /// Keep SQLite strictly in process memory (zero disk writes).
+    InMemory,
+}
+
+/// Persistence mode for the engine's `config.json` document.
+#[non_exhaustive]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ConfigMode {
+    /// Follow storage mode automatically: use OS standard config path (or `storage_dir`), or keep
+    /// configuration in memory when storage is purely in-memory with no custom disk paths.
+    #[default]
+    Auto,
+    /// Persist configuration at an explicit `config.json` file path.
+    File(PathBuf),
+    /// Keep configuration strictly in process memory (zero disk reads or writes).
+    InMemory,
+}
+
+/// Credential vault mode used when no explicit [`crate::CredentialStore`] is injected on
+/// [`crate::EngineBuilder`].
+#[non_exhaustive]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum CredentialMode {
+    /// Use the native OS credential vault with the default namespace (or an isolated
+    /// directory-derived namespace when a custom storage directory is configured).
+    #[default]
+    OsKeyring,
+    /// Use the native OS credential vault isolated under an explicit service namespace.
+    OsKeyringNamespace(String),
+    /// Keep credentials strictly in process memory (ideal for tests and ephemeral runs).
+    InMemory,
+}
+
 /// High-level startup configuration for constructing an [`crate::Engine`].
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -149,6 +194,110 @@ impl EngineConfig {
         self
     }
 
+    /// Configure SQLite persistence using the algebraic [`StorageMode`] enum.
+    #[must_use]
+    pub fn with_storage_mode(mut self, mode: StorageMode) -> Self {
+        match mode {
+            StorageMode::OsDefault => {
+                self.in_memory_storage = false;
+                self.storage_dir = None;
+                self.database_path = None;
+            }
+            StorageMode::Directory(dir) => {
+                self.in_memory_storage = false;
+                self.storage_dir = Some(dir);
+                self.database_path = None;
+            }
+            StorageMode::DatabaseFile(path) => {
+                self.in_memory_storage = false;
+                self.database_path = Some(path);
+            }
+            StorageMode::InMemory => {
+                self.in_memory_storage = true;
+                self.database_path = None;
+            }
+        }
+        self
+    }
+
+    /// Configure `config.json` persistence using the algebraic [`ConfigMode`] enum.
+    #[must_use]
+    pub fn with_config_mode(mut self, mode: ConfigMode) -> Self {
+        match mode {
+            ConfigMode::Auto => {
+                self.in_memory_config = None;
+                self.config_path = None;
+            }
+            ConfigMode::File(path) => {
+                self.in_memory_config = Some(false);
+                self.config_path = Some(path);
+            }
+            ConfigMode::InMemory => {
+                self.in_memory_config = Some(true);
+                self.config_path = None;
+            }
+        }
+        self
+    }
+
+    /// Configure credential storage using the algebraic [`CredentialMode`] enum.
+    #[must_use]
+    pub fn with_credential_mode(mut self, mode: CredentialMode) -> Self {
+        match mode {
+            CredentialMode::OsKeyring => {
+                self.in_memory_credentials = false;
+                self.credential_namespace = None;
+            }
+            CredentialMode::OsKeyringNamespace(ns) => {
+                self.in_memory_credentials = false;
+                self.credential_namespace = Some(ns);
+            }
+            CredentialMode::InMemory => {
+                self.in_memory_credentials = true;
+                self.credential_namespace = None;
+            }
+        }
+        self
+    }
+
+    /// Return the effective algebraic [`StorageMode`] represented by this configuration.
+    #[must_use]
+    pub fn storage_mode(&self) -> StorageMode {
+        if self.in_memory_storage {
+            StorageMode::InMemory
+        } else if let Some(db) = &self.database_path {
+            StorageMode::DatabaseFile(db.clone())
+        } else if let Some(dir) = &self.storage_dir {
+            StorageMode::Directory(dir.clone())
+        } else {
+            StorageMode::OsDefault
+        }
+    }
+
+    /// Return the effective algebraic [`ConfigMode`] represented by this configuration.
+    #[must_use]
+    pub fn config_mode(&self) -> ConfigMode {
+        if self.uses_in_memory_config() {
+            ConfigMode::InMemory
+        } else if let Some(cfg) = &self.config_path {
+            ConfigMode::File(cfg.clone())
+        } else {
+            ConfigMode::Auto
+        }
+    }
+
+    /// Return the effective algebraic [`CredentialMode`] represented by this configuration.
+    #[must_use]
+    pub fn credential_mode(&self) -> CredentialMode {
+        if self.in_memory_credentials {
+            CredentialMode::InMemory
+        } else if let Some(ns) = &self.credential_namespace {
+            CredentialMode::OsKeyringNamespace(ns.clone())
+        } else {
+            CredentialMode::OsKeyring
+        }
+    }
+
     pub(crate) fn uses_in_memory_config(&self) -> bool {
         self.in_memory_config.unwrap_or_else(|| {
             self.in_memory_storage && self.storage_dir.is_none() && self.config_path.is_none()
@@ -176,5 +325,48 @@ impl EngineConfig {
             paths.database_file.clone_from(db);
         }
         Ok(paths)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn algebraic_modes_roundtrip_and_stay_compatible_with_ephemeral_and_field_builders() {
+        let eph = EngineConfig::ephemeral();
+        assert_eq!(eph.storage_mode(), StorageMode::InMemory);
+        assert_eq!(eph.config_mode(), ConfigMode::InMemory);
+        assert_eq!(eph.credential_mode(), CredentialMode::InMemory);
+
+        let custom = EngineConfig::new()
+            .with_storage_mode(StorageMode::Directory(PathBuf::from("/tmp/fc-dir")))
+            .with_config_mode(ConfigMode::File(PathBuf::from("/tmp/fc-cfg.json")))
+            .with_credential_mode(CredentialMode::OsKeyringNamespace(
+                "io.forgecue.custom".to_string(),
+            ));
+        assert_eq!(
+            custom.storage_mode(),
+            StorageMode::Directory(PathBuf::from("/tmp/fc-dir"))
+        );
+        assert_eq!(
+            custom.config_mode(),
+            ConfigMode::File(PathBuf::from("/tmp/fc-cfg.json"))
+        );
+        assert_eq!(
+            custom.credential_mode(),
+            CredentialMode::OsKeyringNamespace("io.forgecue.custom".to_string())
+        );
+        assert!(!custom.in_memory_storage);
+        assert!(!custom.in_memory_credentials);
+        assert_eq!(custom.in_memory_config, Some(false));
+
+        let mem = custom
+            .with_storage_mode(StorageMode::InMemory)
+            .with_config_mode(ConfigMode::InMemory)
+            .with_credential_mode(CredentialMode::InMemory);
+        assert_eq!(mem.storage_mode(), StorageMode::InMemory);
+        assert_eq!(mem.config_mode(), ConfigMode::InMemory);
+        assert_eq!(mem.credential_mode(), CredentialMode::InMemory);
     }
 }

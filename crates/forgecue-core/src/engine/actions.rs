@@ -18,15 +18,6 @@ use super::{BulkActionReport, CoreEngine};
 use crate::state::ActionSqlDelta;
 use crate::storage::LocalWatermarkUpdate;
 
-fn is_item_local_read_only(notification: &Notification) -> bool {
-    notification
-        .forge_metadata
-        .as_ref()
-        .and_then(|m| m.get("local_read_only"))
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false)
-}
-
 struct ActionBatchPartition {
     local_updates: Vec<LocalWatermarkUpdate>,
     local_outcomes: Vec<ActionOutcome>,
@@ -69,7 +60,10 @@ impl CoreEngine {
             let ts = cached.as_ref().map_or(now, |n| n.updated_at);
             ts_by_id.insert(id.clone(), ts);
 
-            let local_only = all_local || cached.as_ref().is_some_and(is_item_local_read_only);
+            let local_only = all_local
+                || cached
+                    .as_ref()
+                    .is_some_and(Notification::is_local_read_only);
             if local_only {
                 local_updates.push(LocalWatermarkUpdate {
                     notification_id: id.clone(),

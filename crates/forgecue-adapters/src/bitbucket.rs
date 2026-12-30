@@ -27,10 +27,10 @@ use url::Url;
 use crate::common::validate_non_empty_token;
 use crate::http::{
     ForgeHttpClient, MAX_LIST_JSON_BYTES, MAX_METADATA_JSON_BYTES, classify_http_error,
-    ensure_same_origin, insert_auth_header, parse_exhausted_rate_limit_reset,
-    parse_rfc3339_or_epoch, parse_safe_web_url, read_json_bounded, sanitize_remote_message,
-    static_url,
+    ensure_same_origin, insert_auth_header, parse_rfc3339_or_epoch, parse_safe_web_url,
+    read_json_bounded, sanitize_remote_message, static_url,
 };
+use crate::ops::{PageResponse, classify_and_read_json, tag_page_error};
 use crate::traits::{
     AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
     ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
@@ -120,20 +120,17 @@ impl BitbucketAdapter {
             .http
             .send(Method::POST, url, headers, Some(body), cancel)
             .await?;
-        let status = resp.status();
-        let resp_headers = resp.headers().clone();
-        let rl_reset = parse_exhausted_rate_limit_reset(&resp_headers);
-        if !status.is_success() {
-            return Err(classify_http_error(
-                "Bitbucket",
-                status,
-                &resp_headers,
-                None,
-            ));
-        }
-
-        let payload: Value =
-            read_json_bounded(resp, max_bytes, "Atlassian GraphQL", cancel).await?;
+        let page: PageResponse<Value> = classify_and_read_json(
+            resp,
+            "Bitbucket",
+            "Atlassian GraphQL",
+            max_bytes,
+            false,
+            cancel,
+        )
+        .await?;
+        let payload = page.data;
+        let rl_reset = page.rate_limit_reset_at;
 
         if let Some(errors) = payload.get("errors").and_then(Value::as_array)
             && !errors.is_empty()
@@ -338,7 +335,7 @@ impl ForgeAdapter for BitbucketAdapter {
                 "readState": read_state,
                 "after": cursor,
             });
-            let (data, rl) = match self
+            let (data, rl) = self
                 .execute_graphql(
                     auth_val,
                     QUERY_NOTIFICATIONS,
@@ -347,16 +344,7 @@ impl ForgeAdapter for BitbucketAdapter {
                     cancel,
                 )
                 .await
-            {
-                Ok(d) => d,
-                Err(err) => {
-                    return Err(if page > 1 {
-                        err.with_page_error(true)
-                    } else {
-                        err
-                    });
-                }
-            };
+                .map_err(|err| tag_page_error(err, page > 1))?;
             if rl.is_some() {
                 rate_limit_reset_at = rl;
             }

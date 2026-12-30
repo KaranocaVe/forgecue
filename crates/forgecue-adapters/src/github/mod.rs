@@ -13,7 +13,9 @@ mod urls;
 
 #[cfg(feature = "git-forges")]
 mod adapter_impl {
-    use std::sync::Arc;
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
 
     use async_trait::async_trait;
     use forgecue_models::{
@@ -29,24 +31,91 @@ mod adapter_impl {
     use tokio_util::sync::CancellationToken;
     use url::Url;
 
-    use super::rest::{GitHubApiErrorBody, GitHubUserDto, MAX_CONCURRENT_GITHUB_REQUESTS};
+    use super::rest::{GitHubApiErrorBody, GitHubUserDto};
     use super::{auth, cli, graphql, handlers};
     use crate::http::{
         ForgeHttpClient, MAX_ERROR_JSON_BYTES, MAX_METADATA_JSON_BYTES, append_path_segments,
         classify_http_error, insert_auth_header, normalize_base_url, parse_safe_web_url,
         read_error_json_or_cancel, read_json_bounded,
     };
+    use crate::ops::DEFAULT_ACTION_CONCURRENCY;
     use crate::traits::{
         AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo, ForgeAdapter,
         ListNotificationsOptions, ListNotificationsOutcome, ResolvedAuth, UrlResolveIntent,
     };
 
+    const GH_CLI_TOKEN_CACHE_TTL: Duration = Duration::from_secs(45);
+
+    #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+    pub(super) struct GhCliCacheKey {
+        hostname: String,
+        identity: Option<GitHubCliIdentity>,
+        expected_user_id: Option<String>,
+    }
+
+    impl GhCliCacheKey {
+        pub(super) fn new(
+            hostname: &str,
+            identity: Option<&GitHubCliIdentity>,
+            expected_user_id: Option<&str>,
+        ) -> Self {
+            Self {
+                hostname: hostname.trim().to_ascii_lowercase(),
+                identity: identity.cloned(),
+                expected_user_id: expected_user_id.map(ToString::to_string),
+            }
+        }
+    }
+
+    pub(super) struct CachedGhCliToken {
+        /// Stored in a zeroize-on-drop `SecretString` (`SecretToken`).
+        auth_header: SecretString,
+        expires_at: Instant,
+    }
+
+    #[cfg(test)]
+    type GhCliTokenResolverFn = Arc<
+        dyn Fn(&str, Option<&GitHubCliIdentity>) -> Result<SecretString, CoreError> + Send + Sync,
+    >;
+
     /// GitHub adapter supporting GitHub.com, Data Residency (`*.ghe.com`), and GHES.
-    #[derive(Debug, Clone)]
+    #[derive(Clone)]
     pub struct GitHubAdapter {
         pub(super) http: ForgeHttpClient,
         /// Optional API base URL override for local `wiremock` integration tests.
         pub(super) api_base_override: Option<Url>,
+        /// Short-TTL verified-token cache for `ResolvedAuth::GitHubCli` preventing redundant
+        /// `gh auth token` subprocess spawns and `GET /user` verification calls.
+        pub(super) gh_cli_cache: Arc<Mutex<HashMap<GhCliCacheKey, CachedGhCliToken>>>,
+        pub(super) gh_cli_cache_ttl: Duration,
+        #[cfg(test)]
+        pub(super) gh_cli_token_resolver: Option<GhCliTokenResolverFn>,
+    }
+
+    impl std::fmt::Debug for GitHubAdapter {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            let cached_entries = self
+                .gh_cli_cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .len();
+            let mut dbg = f.debug_struct("GitHubAdapter");
+            dbg.field("http", &self.http)
+                .field("api_base_override", &self.api_base_override)
+                .field("gh_cli_cache_entries", &cached_entries)
+                .field("gh_cli_cache_ttl", &self.gh_cli_cache_ttl);
+            #[cfg(test)]
+            dbg.field(
+                "has_test_gh_cli_token_resolver",
+                &self.gh_cli_token_resolver.is_some(),
+            );
+            dbg.finish()
+        }
+    }
+
+    pub(super) fn should_invalidate_gh_cli_cache(err: &CoreError) -> bool {
+        err.kind == ErrorKind::BadCredentials
+            || (err.http_status == Some(403) && err.kind != ErrorKind::RateLimited)
     }
 
     impl GitHubAdapter {
@@ -54,6 +123,10 @@ mod adapter_impl {
             Self {
                 http,
                 api_base_override: None,
+                gh_cli_cache: Arc::new(Mutex::new(HashMap::new())),
+                gh_cli_cache_ttl: GH_CLI_TOKEN_CACHE_TTL,
+                #[cfg(test)]
+                gh_cli_token_resolver: None,
             }
         }
 
@@ -62,7 +135,111 @@ mod adapter_impl {
             Self {
                 http,
                 api_base_override: Some(normalize_base_url(base_url)),
+                gh_cli_cache: Arc::new(Mutex::new(HashMap::new())),
+                gh_cli_cache_ttl: GH_CLI_TOKEN_CACHE_TTL,
+                #[cfg(test)]
+                gh_cli_token_resolver: None,
             }
+        }
+
+        pub(super) fn gh_cli_cache_key(
+            hostname: &str,
+            expected_user_id: Option<&str>,
+            auth_val: &ResolvedAuth,
+        ) -> Option<GhCliCacheKey> {
+            match auth_val.inner_auth() {
+                ResolvedAuth::GitHubCli { identity } => Some(GhCliCacheKey::new(
+                    hostname,
+                    identity.as_ref(),
+                    expected_user_id,
+                )),
+                _ => None,
+            }
+        }
+
+        fn get_cached_gh_cli_header(
+            &self,
+            key: &GhCliCacheKey,
+            now: Instant,
+        ) -> Option<SecretString> {
+            let mut cache = self
+                .gh_cli_cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            cache.retain(|_, entry| entry.expires_at > now);
+            cache.get(key).map(|entry| entry.auth_header.clone())
+        }
+
+        fn store_cached_gh_cli_header(
+            &self,
+            key: GhCliCacheKey,
+            auth_header: SecretString,
+            now: Instant,
+        ) {
+            let mut cache = self
+                .gh_cli_cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            cache.retain(|_, entry| entry.expires_at > now);
+            if let Some(expires_at) = now.checked_add(self.gh_cli_cache_ttl) {
+                cache.insert(
+                    key,
+                    CachedGhCliToken {
+                        auth_header,
+                        expires_at,
+                    },
+                );
+            }
+        }
+
+        pub(super) fn invalidate_gh_cli_cache(&self, key: &GhCliCacheKey) {
+            let mut cache = self
+                .gh_cli_cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            cache.remove(key);
+        }
+
+        pub(super) fn invalidate_gh_cli_cache_for_auth(
+            &self,
+            hostname: &str,
+            expected_user_id: Option<&str>,
+            auth_val: &ResolvedAuth,
+            err: &CoreError,
+        ) {
+            if should_invalidate_gh_cli_cache(err)
+                && let Some(key) = Self::gh_cli_cache_key(hostname, expected_user_id, auth_val)
+            {
+                self.invalidate_gh_cli_cache(&key);
+            }
+        }
+
+        pub(super) fn invalidate_gh_cli_cache_if_auth_error(
+            &self,
+            key: Option<&GhCliCacheKey>,
+            err: &CoreError,
+        ) {
+            if should_invalidate_gh_cli_cache(err)
+                && let Some(k) = key
+            {
+                self.invalidate_gh_cli_cache(k);
+            }
+        }
+
+        async fn fetch_raw_gh_cli_token(
+            &self,
+            hostname: &str,
+            identity: Option<&GitHubCliIdentity>,
+            cancel: &CancellationToken,
+        ) -> Result<SecretString, CoreError> {
+            #[cfg(test)]
+            if let Some(resolver) = &self.gh_cli_token_resolver {
+                if cancel.is_cancelled() {
+                    return Err(CoreError::cancelled());
+                }
+                return resolver(hostname, identity);
+            }
+            cli::resolve_gh_cli_token(hostname, identity, cancel).await
         }
 
         pub(super) async fn resolve_auth_header(
@@ -78,8 +255,16 @@ mod adapter_impl {
                     secret.expose_secret().trim()
                 ))),
                 ResolvedAuth::GitHubCli { identity } => {
-                    let secret =
-                        cli::resolve_gh_cli_token(hostname, identity.as_ref(), cancel).await?;
+                    let cache_key =
+                        GhCliCacheKey::new(hostname, identity.as_ref(), expected_user_id);
+                    if let Some(cached) = self.get_cached_gh_cli_header(&cache_key, Instant::now())
+                    {
+                        return Ok(cached);
+                    }
+
+                    let secret = self
+                        .fetch_raw_gh_cli_token(hostname, identity.as_ref(), cancel)
+                        .await?;
                     let header =
                         SecretString::from(format!("token {}", secret.expose_secret().trim()));
                     // Fail-closed User-ID mismatch guard matching Gitify's `authenticateFromCli`
@@ -132,6 +317,7 @@ mod adapter_impl {
                             .with_status(401));
                         }
                     }
+                    self.store_cached_gh_cli_header(cache_key, header.clone(), Instant::now());
                     Ok(header)
                 }
                 _ => Err(CoreError::validation(
@@ -144,11 +330,12 @@ mod adapter_impl {
             &self,
             account: &Account,
             auth_header: &SecretString,
+            cache_key: Option<GhCliCacheKey>,
             notifications: &mut [Notification],
             jobs: Vec<(usize, SubjectType, Url, Option<Url>)>,
             cancel: &CancellationToken,
         ) -> Result<(), CoreError> {
-            let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_GITHUB_REQUESTS));
+            let semaphore = Arc::new(Semaphore::new(DEFAULT_ACTION_CONCURRENCY));
             let rest_cancel = cancel.child_token();
             let mut join_set: JoinSet<(usize, Result<RestEnrichmentResult, CoreError>)> =
                 JoinSet::new();
@@ -176,6 +363,7 @@ mod adapter_impl {
                 let adapter = self.clone();
                 let account_cloned = account.clone();
                 let auth_cloned = auth_header.clone();
+                let task_cache_key = cache_key.clone();
                 let task_cancel = rest_cancel.clone();
                 join_set.spawn(async move {
                     let _permit = permit;
@@ -183,6 +371,7 @@ mod adapter_impl {
                         &adapter,
                         &account_cloned,
                         auth_cloned.expose_secret(),
+                        task_cache_key.as_ref(),
                         subject_type,
                         &api_url,
                         comment_url.as_ref(),
@@ -218,10 +407,12 @@ mod adapter_impl {
         Skipped,
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn fetch_rest_enrichment(
         adapter: &GitHubAdapter,
         account: &Account,
         auth_header: &str,
+        cache_key: Option<&GhCliCacheKey>,
         subject_type: SubjectType,
         api_url: &Url,
         comment_url: Option<&Url>,
@@ -235,14 +426,14 @@ mod adapter_impl {
         };
         match subject_type {
             SubjectType::Commit => match adapter
-                .follow_json(account, auth_header, api_url, cancel)
+                .follow_json(account, auth_header, cache_key, api_url, cancel)
                 .await
             {
                 Ok(commit_json) => {
                     let comment_json = match comment_url {
                         Some(curl) if curl != api_url => {
                             match adapter
-                                .follow_json(account, auth_header, curl, cancel)
+                                .follow_json(account, auth_header, cache_key, curl, cancel)
                                 .await
                             {
                                 Ok(v) => Some(v),
@@ -259,7 +450,7 @@ mod adapter_impl {
             },
             SubjectType::Release => {
                 match adapter
-                    .follow_json(account, auth_header, api_url, cancel)
+                    .follow_json(account, auth_header, cache_key, api_url, cancel)
                     .await
                 {
                     Ok(rel_json) => Ok(RestEnrichmentResult::Release(rel_json)),
@@ -331,6 +522,10 @@ mod adapter_impl {
                 .join("user")
                 .map_err(|e| CoreError::validation(format!("invalid GitHub /user URL: {e}")))?;
 
+            // Explicit enrollment/re-verification always resolves live CLI credentials.
+            if let Some(key) = Self::gh_cli_cache_key(&host, None, &req.auth) {
+                self.invalidate_gh_cli_cache(&key);
+            }
             let auth_header = self
                 .resolve_auth_header(&host, None, &req.auth, cancel)
                 .await?;
@@ -359,12 +554,9 @@ mod adapter_impl {
                 )
                 .await?
                 .and_then(|b| b.message);
-                return Err(classify_http_error(
-                    "GitHub",
-                    status,
-                    &resp_headers,
-                    reason.as_deref(),
-                ));
+                let err = classify_http_error("GitHub", status, &resp_headers, reason.as_deref());
+                self.invalidate_gh_cli_cache_for_auth(&host, None, &req.auth, &err);
+                return Err(err);
             }
 
             let scopes = resp_headers
@@ -440,6 +632,8 @@ mod adapter_impl {
                 return Ok(notifications);
             }
 
+            let cache_key =
+                Self::gh_cli_cache_key(&account.hostname, Some(&account.user.id), auth_val);
             let auth_header = self
                 .resolve_auth_header(&account.hostname, Some(&account.user.id), auth_val, cancel)
                 .await?;
@@ -463,7 +657,10 @@ mod adapter_impl {
                 &targets,
                 cancel,
             )
-            .await?;
+            .await
+            .inspect_err(|err| {
+                self.invalidate_gh_cli_cache_if_auth_error(cache_key.as_ref(), err);
+            })?;
 
             // 2. Apply GraphQL fragments and local handlers synchronously; collect REST jobs
             let mut rest_jobs: Vec<(usize, SubjectType, Url, Option<Url>)> = Vec::new();
@@ -513,6 +710,7 @@ mod adapter_impl {
                 self.apply_rest_enrichments_bounded(
                     account,
                     &auth_header,
+                    cache_key,
                     &mut notifications,
                     rest_jobs,
                     cancel,
@@ -592,12 +790,14 @@ mod adapter_impl {
                 )
                 .await?
                 .and_then(|b| b.message);
-                return Err(classify_http_error(
-                    "GitHub",
-                    status,
-                    &resp_headers,
-                    reason.as_deref(),
-                ));
+                let err = classify_http_error("GitHub", status, &resp_headers, reason.as_deref());
+                self.invalidate_gh_cli_cache_for_auth(
+                    &account.hostname,
+                    Some(&account.user.id),
+                    auth_val,
+                    &err,
+                );
+                return Err(err);
             }
             Ok(())
         }
@@ -616,6 +816,343 @@ mod adapter_impl {
 
         fn account_web_urls(&self, account: &Account) -> AccountWebUrls {
             Self::account_web_urls_impl(account)
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #![allow(clippy::expect_used)]
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use chrono::Utc;
+        use forgecue_models::{AccountId, AuthMethod};
+        use wiremock::matchers::{header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        use super::*;
+        use crate::http::RetryPolicy;
+
+        fn test_http() -> ForgeHttpClient {
+            ForgeHttpClient::new(RetryPolicy {
+                max_retries: 0,
+                base_delay: Duration::from_millis(1),
+                max_delay: Duration::from_millis(5),
+            })
+            .expect("http client")
+        }
+
+        fn sample_gh_cli_account(identity: GitHubCliIdentity) -> Account {
+            Account {
+                id: AccountId::generate(
+                    &ForgeKind::GitHub,
+                    "github.com",
+                    "42",
+                    AuthMethod::GitHubCli,
+                ),
+                forge: ForgeKind::GitHub,
+                method: AuthMethod::GitHubCli,
+                platform: PlatformKind::GitHubCloud,
+                hostname: "github.com".to_string(),
+                version: Some("latest".to_string()),
+                client_id: None,
+                username: None,
+                cli_identity: Some(identity),
+                user: AuthenticatedUser {
+                    id: "42".to_string(),
+                    login: "octocat".to_string(),
+                    name: Some("Octocat".to_string()),
+                    avatar_url: None,
+                },
+                scopes: vec!["notifications".to_string()],
+                credential_generation: 1,
+                position: 0,
+                created_at: Utc::now(),
+                last_refreshed_at: None,
+                delivery_policy: None,
+            }
+        }
+
+        fn default_opts() -> ListNotificationsOptions {
+            ListNotificationsOptions {
+                fetch_all_pages: false,
+                fetch_read: false,
+                participating: false,
+                max_pages: 1,
+                if_none_match: None,
+                if_modified_since: None,
+            }
+        }
+
+        #[tokio::test]
+        async fn gh_cli_token_cache_reuses_verified_token_without_second_user_request() {
+            let server = MockServer::start().await;
+            let base = Url::parse(&format!("{}/", server.uri())).expect("base url");
+            let cli_calls = Arc::new(AtomicUsize::new(0));
+            let cli_calls_ref = Arc::clone(&cli_calls);
+
+            let mut adapter = GitHubAdapter::with_base_url_override(test_http(), base);
+            adapter.gh_cli_token_resolver = Some(Arc::new(move |_host, _id| {
+                cli_calls_ref.fetch_add(1, Ordering::SeqCst);
+                Ok(SecretString::from("gho_cached_secret_v1"))
+            }));
+
+            // `/user` MUST be called ONLY ONCE across back-to-back calls
+            Mock::given(method("GET"))
+                .and(path("/user"))
+                .and(header("authorization", "token gho_cached_secret_v1"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "id": 42,
+                    "login": "octocat"
+                })))
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            Mock::given(method("GET"))
+                .and(path("/notifications"))
+                .and(header("authorization", "token gho_cached_secret_v1"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            Mock::given(method("PATCH"))
+                .and(path("/notifications/threads/999"))
+                .and(header("authorization", "token gho_cached_secret_v1"))
+                .respond_with(ResponseTemplate::new(205))
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            let identity = GitHubCliIdentity::Account {
+                login: "octocat".to_string(),
+            };
+            let account = sample_gh_cli_account(identity.clone());
+            let auth = ResolvedAuth::GitHubCli {
+                identity: Some(identity),
+            };
+            let cancel = CancellationToken::new();
+
+            // Call 1: list_notifications resolves CLI token + verifies GET /user + caches it
+            let list_res = adapter
+                .list_notifications(&account, &auth, &default_opts(), &cancel)
+                .await
+                .expect("list_notifications");
+            assert!(matches!(list_res, ListNotificationsOutcome::Fetched { .. }));
+            assert_eq!(cli_calls.load(Ordering::SeqCst), 1);
+
+            // Call 2: mark_as_read reuses cached token WITHOUT spawning CLI or hitting GET /user
+            let mark_res = adapter
+                .mark_as_read(&account, &auth, &["999".to_string()], &cancel)
+                .await;
+            assert_eq!(mark_res.len(), 1);
+            assert!(mark_res[0].result.is_ok());
+            assert_eq!(cli_calls.load(Ordering::SeqCst), 1);
+
+            // Debug formatting must never expose the cached secret token
+            let dbg = format!("{adapter:?}");
+            assert!(!dbg.contains("gho_cached_secret_v1"));
+            assert!(dbg.contains("gh_cli_cache_entries: 1"));
+        }
+
+        #[tokio::test]
+        async fn gh_cli_token_cache_invalidation_on_401_and_explicit_forces_fresh_resolution() {
+            let server = MockServer::start().await;
+            let base = Url::parse(&format!("{}/", server.uri())).expect("base url");
+            let cli_calls = Arc::new(AtomicUsize::new(0));
+            let cli_calls_ref = Arc::clone(&cli_calls);
+
+            let mut adapter = GitHubAdapter::with_base_url_override(test_http(), base);
+            adapter.gh_cli_token_resolver = Some(Arc::new(move |_host, _id| {
+                let n = cli_calls_ref.fetch_add(1, Ordering::SeqCst) + 1;
+                Ok(SecretString::from(format!("gho_rotated_v{n}")))
+            }));
+
+            // First token verifies cleanly, succeeds once on /notifications, then fails with 401
+            Mock::given(method("GET"))
+                .and(path("/user"))
+                .and(header("authorization", "token gho_rotated_v1"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "id": 42,
+                    "login": "octocat"
+                })))
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            Mock::given(method("GET"))
+                .and(path("/notifications"))
+                .and(header("authorization", "token gho_rotated_v1"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+                .up_to_n_times(1)
+                .mount(&server)
+                .await;
+
+            Mock::given(method("GET"))
+                .and(path("/notifications"))
+                .and(header("authorization", "token gho_rotated_v1"))
+                .respond_with(
+                    ResponseTemplate::new(401)
+                        .set_body_json(json!({ "message": "Bad credentials" })),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            // Second token after invalidation verifies cleanly and succeeds
+            Mock::given(method("GET"))
+                .and(path("/user"))
+                .and(header("authorization", "token gho_rotated_v2"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "id": 42,
+                    "login": "octocat"
+                })))
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            Mock::given(method("GET"))
+                .and(path("/notifications"))
+                .and(header("authorization", "token gho_rotated_v2"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            // Third token for explicit invalidation check
+            Mock::given(method("GET"))
+                .and(path("/user"))
+                .and(header("authorization", "token gho_rotated_v3"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "id": 42,
+                    "login": "octocat"
+                })))
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            let identity = GitHubCliIdentity::Account {
+                login: "octocat".to_string(),
+            };
+            let account = sample_gh_cli_account(identity.clone());
+            let auth = ResolvedAuth::GitHubCli {
+                identity: Some(identity.clone()),
+            };
+            let cancel = CancellationToken::new();
+
+            // 1. Populates cache with v1
+            adapter
+                .list_notifications(&account, &auth, &default_opts(), &cancel)
+                .await
+                .expect("initial sync succeeds");
+            assert_eq!(cli_calls.load(Ordering::SeqCst), 1);
+
+            // 2. Reuses cached v1, gets 401 BadCredentials, immediately invalidates cache entry
+            let err = adapter
+                .list_notifications(&account, &auth, &default_opts(), &cancel)
+                .await
+                .expect_err("revoked cached token must return 401");
+            assert_eq!(err.kind, ErrorKind::BadCredentials);
+            assert_eq!(cli_calls.load(Ordering::SeqCst), 1);
+            assert_eq!(
+                adapter
+                    .gh_cli_cache
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .len(),
+                0
+            );
+
+            // 3. Next call re-resolves fresh v2 via CLI + GET /user and succeeds
+            adapter
+                .list_notifications(&account, &auth, &default_opts(), &cancel)
+                .await
+                .expect("fresh token succeeds after invalidation");
+            assert_eq!(cli_calls.load(Ordering::SeqCst), 2);
+
+            // 4. Explicit cache invalidation also forces fresh resolution (v3)
+            let key = GhCliCacheKey::new("github.com", Some(&identity), Some("42"));
+            adapter.invalidate_gh_cli_cache(&key);
+            let h3 = adapter
+                .resolve_auth_header("github.com", Some("42"), &auth, &cancel)
+                .await
+                .expect("fresh resolve after explicit invalidation");
+            assert_eq!(h3.expose_secret(), "token gho_rotated_v3");
+            assert_eq!(cli_calls.load(Ordering::SeqCst), 3);
+        }
+
+        #[tokio::test]
+        async fn gh_cli_token_cache_evicts_expired_entries() {
+            let server = MockServer::start().await;
+            let base = Url::parse(&format!("{}/", server.uri())).expect("base url");
+            let cli_calls = Arc::new(AtomicUsize::new(0));
+            let cli_calls_ref = Arc::clone(&cli_calls);
+
+            let mut adapter = GitHubAdapter::with_base_url_override(test_http(), base);
+            adapter.gh_cli_cache_ttl = Duration::from_millis(30);
+            adapter.gh_cli_token_resolver = Some(Arc::new(move |_host, _id| {
+                let n = cli_calls_ref.fetch_add(1, Ordering::SeqCst) + 1;
+                Ok(SecretString::from(format!("gho_ttl_v{n}")))
+            }));
+
+            Mock::given(method("GET"))
+                .and(path("/user"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "id": 42,
+                    "login": "octocat"
+                })))
+                .expect(2)
+                .mount(&server)
+                .await;
+
+            let auth = ResolvedAuth::GitHubCli {
+                identity: Some(GitHubCliIdentity::Environment),
+            };
+            let cancel = CancellationToken::new();
+
+            // 1. Initial resolution populates cache
+            let first = adapter
+                .resolve_auth_header("github.com", Some("42"), &auth, &cancel)
+                .await
+                .expect("first resolve");
+            assert_eq!(first.expose_secret(), "token gho_ttl_v1");
+            assert_eq!(cli_calls.load(Ordering::SeqCst), 1);
+
+            // 2. Immediate follow-up reuses cached entry
+            let second = adapter
+                .resolve_auth_header("GITHUB.COM", Some("42"), &auth, &cancel)
+                .await
+                .expect("cached resolve");
+            assert_eq!(second.expose_secret(), "token gho_ttl_v1");
+            assert_eq!(cli_calls.load(Ordering::SeqCst), 1);
+
+            // 3. Wait past TTL -> expired entry is evicted on lookup and fresh token is resolved
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let key = GhCliCacheKey::new(
+                "github.com",
+                Some(&GitHubCliIdentity::Environment),
+                Some("42"),
+            );
+            assert!(
+                adapter
+                    .get_cached_gh_cli_header(&key, Instant::now())
+                    .is_none()
+            );
+            assert_eq!(
+                adapter
+                    .gh_cli_cache
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .len(),
+                0
+            );
+
+            let third = adapter
+                .resolve_auth_header("github.com", Some("42"), &auth, &cancel)
+                .await
+                .expect("fresh resolve after TTL");
+            assert_eq!(third.expose_secret(), "token gho_ttl_v2");
+            assert_eq!(cli_calls.load(Ordering::SeqCst), 2);
         }
     }
 }
