@@ -12,7 +12,7 @@ public extension AppStore {
         do {
             self.snapshot = try await engine.refresh(force: force, cancel: nil)
             self.activeGlobalError = self.snapshot.globalError
-            self.facetCounts = FacetCountsModel(ffi: engine.facetCounts())
+            self.facetCounts = self.fetchFacetCountsFromCore()
             self.rebuildSnapshotIndexes()
             self.requeryAllSurfaces()
             self.notificationsDelivery.syncBadgeCount(Int(snapshot.badgeCount))
@@ -311,7 +311,7 @@ public extension AppStore {
     }
 
     func markNotificationsAsRead(_ items: [FfiNotification]) {
-        let unread = items.filter(\.unread)
+        let unread = items.filter { $0.eligibility.canMarkRead }
         guard !unread.isEmpty else { return }
         let grouped = Dictionary(grouping: unread, by: \.accountId)
         Task {
@@ -326,11 +326,11 @@ public extension AppStore {
         host: PresentationHost,
         undoManager: UndoManager? = nil
     ) {
-        let eligible = items.filter { PresentationMapping.canMarkAsDone($0, account: account(for: $0.accountId)) }
+        let eligible = items.filter { PresentationMapping.canMarkAsDone($0) }
         guard !eligible.isEmpty else { return }
 
-        let destructive = eligible.filter { PresentationMapping.isDestructiveDone(account(for: $0.accountId)) }
-        let safe = eligible.filter { !PresentationMapping.isDestructiveDone(account(for: $0.accountId)) }
+        let destructive = eligible.filter { PresentationMapping.isDestructiveDone($0) }
+        let safe = eligible.filter { !PresentationMapping.isDestructiveDone($0) }
 
         if !destructive.isEmpty {
             var accountOrder: [String] = []
@@ -368,12 +368,10 @@ public extension AppStore {
     private func enqueueSafeDoneBatch(_ safe: [FfiNotification], undoManager: UndoManager?) {
         let grouped = Dictionary(grouping: safe, by: \.accountId)
         let hiddenKeys = Set(safe.map(\.compositeKey))
-        let firstAccount = account(for: safe[0].accountId)
-        let allDismiss = safe.allSatisfy {
-            account(for: $0.accountId)?.capabilities.doneSemantics == "local_dismiss"
-        }
+        let firstEligibility = safe[0].eligibility
+        let allDismiss = safe.allSatisfy { $0.eligibility.doneSemantics == "local_dismiss" }
         let actionName: String = if safe.count == 1 {
-            L10n.doneActionLabel(capabilities: firstAccount?.capabilities, language: effectiveLanguage)
+            L10n.doneActionLabel(eligibility: firstEligibility, language: effectiveLanguage)
         } else if allDismiss {
             L10n.t("action.dismiss_item", language: effectiveLanguage)
         } else {
@@ -381,7 +379,7 @@ public extension AppStore {
         }
         let toastMsg = safe.count == 1
             ? L10n.t(
-                firstAccount?.capabilities.doneSemantics == "local_dismiss"
+                firstEligibility.doneSemantics == "local_dismiss"
                     ? "status.dismissed"
                     : "status.marked_done",
                 language: effectiveLanguage
@@ -405,7 +403,7 @@ public extension AppStore {
         _ items: [FfiNotification],
         undoManager: UndoManager? = nil
     ) {
-        let eligible = items.filter { account(for: $0.accountId)?.capabilities.unsubscribeThread == true }
+        let eligible = items.filter { $0.eligibility.canUnsubscribe }
         guard !eligible.isEmpty else { return }
         let hiddenKeys = config.settings.markAsDoneOnUnsubscribe ? Set(eligible.map(\.compositeKey)) : []
         let actionName = L10n.t("action.unsubscribe", language: effectiveLanguage)
@@ -430,7 +428,7 @@ public extension AppStore {
         _ items: [FfiNotification],
         undoManager: UndoManager? = nil
     ) {
-        let eligible = items.filter { account(for: $0.accountId)?.capabilities.remoteResolve == true }
+        let eligible = items.filter { $0.eligibility.canResolve }
         guard !eligible.isEmpty else { return }
         let grouped = Dictionary(grouping: eligible, by: \.accountId)
         let hiddenKeys = Set(eligible.map(\.compositeKey))
@@ -477,7 +475,7 @@ public extension AppStore {
     }
 
     func markActiveAsRead() {
-        guard let item = activeActionNotification, item.unread else { return }
+        guard let item = activeActionNotification, item.eligibility.canMarkRead else { return }
         Task { await markAsRead(accountId: item.accountId, ids: [item.id]) }
     }
 
@@ -561,12 +559,10 @@ public extension AppStore {
 
     func markActiveAsDone(undoManager: UndoManager? = nil) {
         guard let item = activeActionNotification,
-              PresentationMapping.canMarkAsDone(item, account: account(for: item.accountId))
+              PresentationMapping.canMarkAsDone(item)
         else { return }
-        requestMarkAsDone(
-            accountId: item.accountId,
-            ids: [item.id],
-            title: item.title,
+        requestMarkNotificationsAsDone(
+            [item],
             host: isMenuBarPopoverActive ? .menuBarPopover : .mainWindow,
             undoManager: undoManager
         )

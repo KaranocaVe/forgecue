@@ -86,6 +86,7 @@ public struct MenuBarNotificationCardRow: View {
                         SubjectIconBadge(
                             subjectType: notification.subjectType,
                             state: notification.state,
+                            stateTone: notification.stateTone,
                             unread: notification.unread,
                             monochrome: monochrome,
                             size: 28
@@ -302,6 +303,7 @@ public struct MenuBarNotificationCardRow: View {
         if notification.urgency == "urgent" || notification.urgency == "high" {
             PopoverUrgencyBadge(
                 urgency: notification.urgency,
+                urgencyTone: notification.urgencyTone,
                 language: lang,
                 isFocusedSelected: isFocusedSelected
             )
@@ -352,11 +354,12 @@ public struct MenuBarNotificationCardRow: View {
         let prominentFg = Color(nsColor: .alternateSelectedControlTextColor)
 
         if let checkStatus = notification.checksStatus, notification.checksTotal > 0 {
-            let (sym, color): (String, Color) = switch checkStatus {
-            case "success": ("checkmark.circle.fill", .green)
-            case "failure": ("xmark.circle.fill", .red)
-            default: ("clock.fill", .orange)
+            let sym: String = switch checkStatus {
+            case "success": "checkmark.circle.fill"
+            case "failure": "xmark.circle.fill"
+            default: "clock.fill"
             }
+            let color = PresentationMapping.checkStatusColor(checkStatus)
             HStack(spacing: 2.5) {
                 Image(systemName: sym)
                     .foregroundStyle(isFocusedSelected ? prominentFg : color)
@@ -369,11 +372,12 @@ public struct MenuBarNotificationCardRow: View {
         }
 
         if let decision = notification.reviewDecision {
-            let (sym, color): (String, Color) = switch decision {
-            case "approved": ("checkmark.seal.fill", .green)
-            case "changes_requested": ("exclamationmark.bubble.fill", .red)
-            default: ("eye.fill", .orange)
+            let sym: String = switch decision {
+            case "approved": "checkmark.seal.fill"
+            case "changes_requested": "exclamationmark.bubble.fill"
+            default: "eye.fill"
             }
+            let color = PresentationMapping.reviewDecisionColor(decision)
             if hasChecks {
                 Text("·").font(.callout).foregroundStyle(dotColor).fixedSize().accessibilityHidden(true)
             }
@@ -402,8 +406,8 @@ public struct MenuBarNotificationCardRow: View {
 
     private func quickActionCluster(lang: AppLanguage, isFocusedSelected: Bool) -> some View {
         let increased = (contrast == .increased)
-        let isDestructive = PresentationMapping.isDestructiveDone(account)
-        let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
+        let isDestructive = PresentationMapping.isDestructiveDone(notification)
+        let canDone = PresentationMapping.canMarkAsDone(notification)
         let iconTint: Color? = isFocusedSelected ? Color(nsColor: .alternateSelectedControlTextColor) : nil
         let pillFill: Color = isFocusedSelected
             ? Color.accentColor.mix(with: .black, by: 0.16)
@@ -412,23 +416,21 @@ public struct MenuBarNotificationCardRow: View {
         return HStack(spacing: 2) {
             if !isDestructive && canDone {
                 CompactHoverIconButton(
-                    systemImage: L10n.doneActionSymbol(capabilities: account?.capabilities),
-                    helpText: L10n.doneActionTooltip(capabilities: account?.capabilities, language: lang),
-                    accessibilityLabel: L10n.doneActionLabel(capabilities: account?.capabilities, language: lang),
+                    systemImage: L10n.doneActionSymbol(eligibility: notification.eligibility),
+                    helpText: L10n.doneActionTooltip(eligibility: notification.eligibility, language: lang),
+                    accessibilityLabel: L10n.doneActionLabel(eligibility: notification.eligibility, language: lang),
                     symbolWeight: .semibold,
                     tint: iconTint
                 ) {
-                    store.requestMarkAsDone(
-                        accountId: notification.accountId,
-                        ids: [notification.id],
-                        title: notification.title,
+                    store.requestMarkNotificationsAsDone(
+                        [notification],
                         host: .menuBarPopover,
                         undoManager: undoManager
                     )
                 }
             }
 
-            if notification.unread {
+            if notification.eligibility.canMarkRead {
                 CompactHoverIconButton(
                     systemImage: "envelope.open",
                     helpText: L10n.t("tooltip.mark_read", language: lang),
@@ -532,8 +534,8 @@ public struct MenuBarNotificationCardRow: View {
                 }
             }
 
-            let isDestructive = PresentationMapping.isDestructiveDone(account)
-            let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
+            let isDestructive = PresentationMapping.isDestructiveDone(notification)
+            let canDone = PresentationMapping.canMarkAsDone(notification)
 
             FlowLayout(spacing: 6, lineSpacing: 6) {
                 AppleCapsuleActionButton(prominent: true, compact: true) {
@@ -550,25 +552,23 @@ public struct MenuBarNotificationCardRow: View {
 
                 if !isDestructive && canDone {
                     AppleCapsuleActionButton(prominent: false, compact: true) {
-                        store.requestMarkAsDone(
-                            accountId: notification.accountId,
-                            ids: [notification.id],
-                            title: notification.title,
+                        store.requestMarkNotificationsAsDone(
+                            [notification],
                             host: .menuBarPopover,
                             undoManager: undoManager
                         )
                     } label: {
                         HStack(spacing: 4) {
-                            Image(systemName: L10n.doneActionSymbol(capabilities: account?.capabilities))
+                            Image(systemName: L10n.doneActionSymbol(eligibility: notification.eligibility))
                                 .font(.caption2.weight(.semibold))
                                 .accessibilityHidden(true)
-                            Text(L10n.doneActionLabel(capabilities: account?.capabilities, short: true, language: lang))
+                            Text(L10n.doneActionLabel(eligibility: notification.eligibility, short: true, language: lang))
                         }
                         .fixedSize()
                     }
                 }
 
-                if notification.unread {
+                if notification.eligibility.canMarkRead {
                     AppleCapsuleActionButton(prominent: false, compact: true) {
                         Task { await store.markAsRead(accountId: notification.accountId, ids: [notification.id]) }
                     } label: {
@@ -583,7 +583,7 @@ public struct MenuBarNotificationCardRow: View {
                 }
 
                 HStack(spacing: 4) {
-                    if account?.capabilities.remoteResolve == true {
+                    if notification.eligibility.canResolve {
                         CompactHoverIconButton(
                             systemImage: "checkmark.shield",
                             helpText: L10n.t("tooltip.resolve_remote", language: lang),
@@ -593,7 +593,7 @@ public struct MenuBarNotificationCardRow: View {
                         }
                     }
 
-                    if account?.capabilities.unsubscribeThread == true {
+                    if notification.eligibility.canUnsubscribe {
                         CompactHoverIconButton(
                             systemImage: "bell.slash",
                             helpText: L10n.t("tooltip.unsubscribe", language: lang),
@@ -624,13 +624,11 @@ public struct MenuBarNotificationCardRow: View {
                         CompactHoverIconButton(
                             systemImage: "trash",
                             helpText: L10n.t("tooltip.delete_remote", language: lang),
-                            accessibilityLabel: L10n.doneActionLabel(capabilities: account?.capabilities, language: lang),
+                            accessibilityLabel: L10n.doneActionLabel(eligibility: notification.eligibility, language: lang),
                             tint: .red
                         ) {
-                            store.requestMarkAsDone(
-                                accountId: notification.accountId,
-                                ids: [notification.id],
-                                title: notification.title,
+                            store.requestMarkNotificationsAsDone(
+                                [notification],
                                 host: .menuBarPopover,
                                 undoManager: undoManager
                             )
@@ -676,16 +674,16 @@ public struct MenuBarNotificationCardRow: View {
             }
         }
 
-        let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
-        let isDestructive = PresentationMapping.isDestructiveDone(account)
-        let canResolve = account?.capabilities.remoteResolve == true
-        let canUnsubscribe = account?.capabilities.unsubscribeThread == true
+        let canDone = PresentationMapping.canMarkAsDone(notification)
+        let isDestructive = PresentationMapping.isDestructiveDone(notification)
+        let canResolve = notification.eligibility.canResolve
+        let canUnsubscribe = notification.eligibility.canUnsubscribe
 
-        if notification.unread || (canDone && !isDestructive) || canResolve {
+        if notification.eligibility.canMarkRead || (canDone && !isDestructive) || canResolve {
             Divider()
         }
 
-        if notification.unread {
+        if notification.eligibility.canMarkRead {
             Button {
                 Task { await store.markAsRead(accountId: notification.accountId, ids: [notification.id]) }
             } label: {
@@ -695,17 +693,15 @@ public struct MenuBarNotificationCardRow: View {
 
         if canDone && !isDestructive {
             Button {
-                store.requestMarkAsDone(
-                    accountId: notification.accountId,
-                    ids: [notification.id],
-                    title: notification.title,
+                store.requestMarkNotificationsAsDone(
+                    [notification],
                     host: .menuBarPopover,
                     undoManager: undoManager
                 )
             } label: {
                 Label(
-                    L10n.doneActionLabel(capabilities: account?.capabilities, language: lang),
-                    systemImage: L10n.doneActionSymbol(capabilities: account?.capabilities)
+                    L10n.doneActionLabel(eligibility: notification.eligibility, language: lang),
+                    systemImage: L10n.doneActionSymbol(eligibility: notification.eligibility)
                 )
             }
         }
@@ -731,17 +727,15 @@ public struct MenuBarNotificationCardRow: View {
 
             if canDone && isDestructive {
                 Button(role: .destructive) {
-                    store.requestMarkAsDone(
-                        accountId: notification.accountId,
-                        ids: [notification.id],
-                        title: notification.title,
+                    store.requestMarkNotificationsAsDone(
+                        [notification],
                         host: .menuBarPopover,
                         undoManager: undoManager
                     )
                 } label: {
                     Label(
-                        L10n.doneActionLabel(capabilities: account?.capabilities, language: lang),
-                        systemImage: L10n.doneActionSymbol(capabilities: account?.capabilities)
+                        L10n.doneActionLabel(eligibility: notification.eligibility, language: lang),
+                        systemImage: L10n.doneActionSymbol(eligibility: notification.eligibility)
                     )
                 }
             }
@@ -752,13 +746,14 @@ public struct MenuBarNotificationCardRow: View {
 /// Tiny leaf view for Popover urgency pills so parent rows do not subscribe to `@Environment(\.self)`.
 private struct PopoverUrgencyBadge: View {
     let urgency: String
+    let urgencyTone: String
     let language: AppLanguage
     let isFocusedSelected: Bool
 
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let tint = PresentationMapping.urgencyColor(urgency)
+        let tint = PresentationMapping.color(forSemanticTone: urgencyTone)
         let prominentFg = Color(nsColor: .alternateSelectedControlTextColor)
         let fg: Color = isFocusedSelected
             ? prominentFg

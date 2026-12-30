@@ -367,11 +367,7 @@ public struct FiltersSettingsPane: View {
 
     private func commitValidTokensSilently(input: Binding<String>, exclude: Bool) {
         let raw = input.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !raw.isEmpty else { return }
-        let candidates = AppStore.splitFilterTokenCandidates(raw)
-        guard !candidates.isEmpty,
-              candidates.allSatisfy({ store.validateSearchTokenInput($0) == nil })
-        else { return }
+        guard !raw.isEmpty, store.validateSearchTokenInput(raw) == nil else { return }
         if store.addSearchToken(raw: raw, exclude: exclude, undoManager: undoManager) == nil {
             input.wrappedValue = ""
         }

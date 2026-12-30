@@ -433,6 +433,27 @@ struct ForgeCueAppTests {
         )
     }
 
+    private static func makeTestEligibility(
+        unread: Bool = true,
+        doneSemantics: String = "archive_inbox",
+        canMarkDone: Bool? = nil,
+        canResolve: Bool = false,
+        canUnsubscribe: Bool = true
+    ) -> FfiActionEligibility {
+        let isDestructive = (doneSemantics == "delete_remote")
+        let isSafe = !isDestructive && doneSemantics != "none"
+        let effectiveCanDone = canMarkDone ?? (doneSemantics != "none" && (isDestructive || unread || isSafe))
+        return FfiActionEligibility(
+            canMarkRead: unread,
+            canMarkDone: effectiveCanDone,
+            isDestructiveDone: isDestructive,
+            isSafeForAutoDone: isSafe,
+            doneSemantics: doneSemantics,
+            canResolve: canResolve,
+            canUnsubscribe: canUnsubscribe
+        )
+    }
+
     private static func makeTestNotification(
         id: String,
         accountId: String = "acct-gh",
@@ -442,8 +463,16 @@ struct ForgeCueAppTests {
         identifier: String? = "#42",
         actorLogin: String? = "octocat",
         urgency: String = "normal",
+        unread: Bool = true,
+        subjectType: String = "PullRequest",
+        state: String? = "open",
         displayContainerName: String? = nil,
-        displayActorLabel: String? = nil
+        displayActorLabel: String? = nil,
+        doneSemantics: String = "archive_inbox",
+        canMarkDone: Bool? = nil,
+        canResolve: Bool = false,
+        canUnsubscribe: Bool = true,
+        eligibility: FfiActionEligibility? = nil
     ) -> FfiNotification {
         let effectiveContainer = displayContainerName ?? repoFullName
         let effectiveActorLabel: String? = displayActorLabel ?? actorLogin.map { login in
@@ -452,6 +481,15 @@ struct ForgeCueAppTests {
             }
             return "@\(login)"
         }
+        let effectiveEligibility = eligibility ?? makeTestEligibility(
+            unread: unread,
+            doneSemantics: doneSemantics,
+            canMarkDone: canMarkDone,
+            canResolve: canResolve,
+            canUnsubscribe: canUnsubscribe
+        )
+        let stateTone = state.map { ffiSemanticToneForSubjectState(state: $0, subjectType: subjectType) } ?? "neutral"
+        let urgencyTone = ffiSemanticToneForUrgency(urgency: urgency)
         return FfiNotification(
             id: id,
             compositeKey: "\(accountId):\(id)",
@@ -461,14 +499,14 @@ struct ForgeCueAppTests {
             containerKind: "repository",
             urgency: urgency,
             excerpt: nil,
-            unread: true,
+            unread: unread,
             updatedAtIso: "2026-12-26T00:00:00Z",
             updatedAtEpochMs: 1_798_243_200_000,
             reason: reason,
             title: title,
-            subjectType: "PullRequest",
+            subjectType: subjectType,
             identifier: identifier,
-            state: "open",
+            state: state,
             htmlUrl: "https://github.com/\(repoFullName)/pull/42",
             repoName: repoFullName.split(separator: "/").last.map(String.init) ?? repoFullName,
             repoFullName: repoFullName,
@@ -508,7 +546,10 @@ struct ForgeCueAppTests {
             stackPosition: nil,
             stackDepth: nil,
             order: 0,
-            enriched: true
+            enriched: true,
+            eligibility: effectiveEligibility,
+            stateTone: stateTone,
+            urgencyTone: urgencyTone
         )
     }
 
@@ -948,6 +989,7 @@ struct ForgeCueAppTests {
         #expect(PresentationMapping.displayHost("http://localhost:3000/gotify", forge: "gotify") == "localhost:3000/gotify")
         #expect(PresentationMapping.displayContainerName("127.0.0.1/Homelab Rack") == "127.0.0.1/Homelab Rack")
 
+        #if DEBUG || FORGECUE_DEMO_HARNESS
         PresentationMapping.isScreenshotDemoMode = true
         defer { PresentationMapping.isScreenshotDemoMode = false }
 
@@ -960,6 +1002,7 @@ struct ForgeCueAppTests {
         #expect(PresentationMapping.displayContainerName("127.0.0.1/Homelab Rack") == "Homelab Rack")
         #expect(PresentationMapping.displayContainerName("http://127.0.0.1:19881/gotify/Smart Home") == "Smart Home")
         #expect(PresentationMapping.displayContainerName("friday-ops/prod-deploy") == "friday-ops/prod-deploy")
+        #endif
     }
 
     // MARK: - 12-Language String Catalog Parity, Core Locale Resolution & Slavic Pluralization Tests
@@ -1269,15 +1312,15 @@ struct ForgeCueAppTests {
 
     @Test("Presentation helpers avoid IP monograms, skip @ on feeds/names with spaces, and enforce WCAG tile contrast")
     func presentationHelpersIpInitialsActorFormattingAndWcagContrast() {
-        // IPv4 / IPv6 / localhost detection & IP-safe initials (never render "10" for 127.0.0.1!)
-        #expect(PresentationMapping.isIpAddress("127.0.0.1"))
-        #expect(PresentationMapping.isIpAddress("127.0.0.1:18923"))
-        #expect(PresentationMapping.isIpAddress("10.0.0.5"))
-        #expect(PresentationMapping.isIpAddress("::1"))
-        #expect(PresentationMapping.isIpAddress("[::1]:8080"))
-        #expect(PresentationMapping.isIpAddress("fe80::1"))
-        #expect(!PresentationMapping.isIpAddress("forgecue"))
-        #expect(!PresentationMapping.isIpAddress("999.0.0.1"))
+        // IPv4 / IPv6 / localhost detection delegated to Rust Core ffiIsNetworkHostLabel (never render "10" for 127.0.0.1!)
+        #expect(PresentationMapping.isNetworkHostLabel("127.0.0.1"))
+        #expect(PresentationMapping.isNetworkHostLabel("127.0.0.1:18923"))
+        #expect(PresentationMapping.isNetworkHostLabel("10.0.0.5"))
+        #expect(PresentationMapping.isNetworkHostLabel("::1"))
+        #expect(PresentationMapping.isNetworkHostLabel("[::1]:8080"))
+        #expect(PresentationMapping.isNetworkHostLabel("fe80::1"))
+        #expect(!PresentationMapping.isNetworkHostLabel("forgecue"))
+        #expect(!PresentationMapping.isNetworkHostLabel("999.0.0.1"))
         #expect(PresentationMapping.isIpOrHostAddress("localhost"))
         #expect(PresentationMapping.isIpOrHostAddress("localhost:3000"))
         #expect(PresentationMapping.isIpOrHostAddress("127.0.0.1"))
@@ -1548,9 +1591,13 @@ struct ForgeCueAppTests {
         #expect(store.popoverSearchText.isEmpty)
         #expect(store.config.filters.hideBots == true)
 
-        // Multi-token paste splitting preserves quoted commas/spaces while splitting unquoted commas/newlines
-        let split = AppStore.splitFilterTokenCandidates("org:acme, repo:acme/core\ncontainer:\"Ops, Prod\", author:octocat")
-        #expect(split == ["org:acme", "repo:acme/core", "container:\"Ops, Prod\"", "author:octocat"])
+        // Multi-token paste parsing delegates quote-aware splitting, canonicalization, and deduplication to Rust Core
+        let split = try ffiParseFilterTokenList(input: "ORG:acme, repo:acme/core\nrepo:\"Ops, Prod\", author:octocat org:acme")
+        #expect(split == ["org:acme", "repo:acme/core", "repo:\"Ops, Prod\"", "author:octocat"])
+        let addErr = store.addSearchToken(raw: "ORG:acme, repo:\"Ops, Prod\"\nauthor:octocat", exclude: false)
+        await store.flushPendingConfigMutations()
+        #expect(addErr == nil)
+        #expect(store.config.filters.includeSearchTokens == ["org:acme", "repo:\"Ops, Prod\"", "author:octocat"])
     }
 
     @Test("visiblePopoverItems excludes notifications inside collapsed accounts and collapsed repository sections")
@@ -1589,14 +1636,14 @@ struct ForgeCueAppTests {
         let acct1 = FfiAccount(
             id: "a1", forge: "github", method: "Personal Access Token", methodCompact: "PAT",
             methodSlug: "pat", platform: "GitHub Cloud", hostname: "github.com", version: nil,
-            userId: "1", login: "alice", displayName: "Alice", avatarUrl: nil, scopes: ["notifications"],
+            userId: "1", login: "alice", displayName: "Alice", displayHandle: "@alice", avatarUrl: nil, scopes: ["notifications"],
             isPrimary: true, includeInBadge: true, notifyOs: true, minNotifyUrgency: nil,
             capabilities: caps, scopeStatus: scopeStatus
         )
         let acct2 = FfiAccount(
             id: "a2", forge: "gitlab", method: "Personal Access Token", methodCompact: "PAT",
             methodSlug: "pat", platform: "GitLab Cloud", hostname: "gitlab.com", version: nil,
-            userId: "2", login: "bob", displayName: "Bob", avatarUrl: nil, scopes: ["api"],
+            userId: "2", login: "bob", displayName: "Bob", displayHandle: "@bob", avatarUrl: nil, scopes: ["api"],
             isPrimary: false, includeInBadge: true, notifyOs: true, minNotifyUrgency: nil,
             capabilities: caps, scopeStatus: scopeStatus
         )
@@ -1680,7 +1727,10 @@ struct ForgeCueAppTests {
             reviewers: [], issueTypeName: nil, issueStatusName: nil, issueStatusKind: nil,
             issueFields: [], parentIssueNumber: nil, parentIssueUrl: nil,
             subIssuesCompleted: nil, subIssuesTotal: nil, linkedIssuesCount: 0,
-            isStacked: false, stackPosition: nil, stackDepth: nil, order: 0, enriched: false
+            isStacked: false, stackPosition: nil, stackDepth: nil, order: 0, enriched: false,
+            eligibility: Self.makeTestEligibility(),
+            stateTone: "positive",
+            urgencyTone: "neutral"
         )
         let sanitizedTransfer = NotificationTransferItem(notification: unsafeNotif)
         #expect(sanitizedTransfer.url == nil)
@@ -1719,19 +1769,19 @@ struct ForgeCueAppTests {
         let gotifyA = FfiAccount(
             id: "gotify-a", forge: "gotify", method: "Token", methodCompact: "PAT", methodSlug: "pat",
             platform: "Gotify", hostname: "gotify-a.lan", version: nil, userId: "1", login: "ops-a",
-            displayName: nil, avatarUrl: nil, scopes: [], isPrimary: true, includeInBadge: true,
+            displayName: nil, displayHandle: "@ops-a", avatarUrl: nil, scopes: [], isPrimary: true, includeInBadge: true,
             notifyOs: true, minNotifyUrgency: nil, capabilities: destructiveCaps, scopeStatus: scopeStatus
         )
         let gotifyB = FfiAccount(
             id: "gotify-b", forge: "gotify", method: "Token", methodCompact: "PAT", methodSlug: "pat",
             platform: "Gotify", hostname: "gotify-b.lan", version: nil, userId: "2", login: "ops-b",
-            displayName: nil, avatarUrl: nil, scopes: [], isPrimary: false, includeInBadge: true,
+            displayName: nil, displayHandle: "@ops-b", avatarUrl: nil, scopes: [], isPrimary: false, includeInBadge: true,
             notifyOs: true, minNotifyUrgency: nil, capabilities: destructiveCaps, scopeStatus: scopeStatus
         )
         let ghSafe = FfiAccount(
             id: "gh-safe", forge: "github", method: "Token", methodCompact: "PAT", methodSlug: "pat",
             platform: "GitHub", hostname: "github.com", version: nil, userId: "3", login: "dev",
-            displayName: nil, avatarUrl: nil, scopes: [], isPrimary: false, includeInBadge: true,
+            displayName: nil, displayHandle: "@dev", avatarUrl: nil, scopes: [], isPrimary: false, includeInBadge: true,
             notifyOs: true, minNotifyUrgency: nil, capabilities: safeCaps, scopeStatus: scopeStatus
         )
 
@@ -1741,12 +1791,16 @@ struct ForgeCueAppTests {
             ghSafe.id: ghSafe,
         ]
 
-        let dA1 = Self.makeTestNotification(id: "m1", accountId: "gotify-a", title: "Disk full on A1")
-        let dB1 = Self.makeTestNotification(id: "m2", accountId: "gotify-b", title: "OOM on B1")
-        let dA2 = Self.makeTestNotification(id: "m3", accountId: "gotify-a", title: "Disk full on A2")
-        let dB2 = Self.makeTestNotification(id: "m4", accountId: "gotify-b", title: "OOM on B2")
-        let safeItem = Self.makeTestNotification(id: "gh1", accountId: "gh-safe", title: "PR ready")
+        let dA1 = Self.makeTestNotification(id: "m1", accountId: "gotify-a", title: "Disk full on A1", doneSemantics: "delete_remote")
+        let dB1 = Self.makeTestNotification(id: "m2", accountId: "gotify-b", title: "OOM on B1", doneSemantics: "delete_remote")
+        let dA2 = Self.makeTestNotification(id: "m3", accountId: "gotify-a", title: "Disk full on A2", doneSemantics: "delete_remote")
+        let dB2 = Self.makeTestNotification(id: "m4", accountId: "gotify-b", title: "OOM on B2", doneSemantics: "delete_remote")
+        let safeItem = Self.makeTestNotification(id: "gh1", accountId: "gh-safe", title: "PR ready", doneSemantics: "archive_inbox")
 
+        #expect(PresentationMapping.isDestructiveDone(dA1) == true)
+        #expect(PresentationMapping.isSafeForAutoDone(dA1) == false)
+        #expect(PresentationMapping.isDestructiveDone(safeItem) == false)
+        #expect(PresentationMapping.isSafeForAutoDone(safeItem) == true)
         #expect(PresentationMapping.isDestructiveDone(gotifyA) == true)
         #expect(PresentationMapping.isSafeForAutoDone(gotifyA) == false)
         #expect(PresentationMapping.isDestructiveDone(ghSafe) == false)
@@ -2278,7 +2332,7 @@ struct ForgeCueAppTests {
         let soloAccount = FfiAccount(
             id: "solo", forge: "github", method: "PAT", methodCompact: "PAT", methodSlug: "pat",
             platform: "GitHub", hostname: "github.com", version: nil, userId: "1", login: "solo",
-            displayName: nil, avatarUrl: nil, scopes: [], isPrimary: true, includeInBadge: true,
+            displayName: nil, displayHandle: "@solo", avatarUrl: nil, scopes: [], isPrimary: true, includeInBadge: true,
             notifyOs: true, minNotifyUrgency: nil, capabilities: caps, scopeStatus: scopeStatus
         )
 
@@ -2342,56 +2396,33 @@ struct ForgeCueAppTests {
         #expect(store.addAccountSheetRequest?.forge == "gitlab")
         store.dismissAddAccountSheet()
 
-        // BatchDonePresentation accurately labels all-destructive, all-dismiss, all-archive, and mixed selections
-        let scopeStatus = FfiScopeStatus(
-            applicable: false, hasRequired: true, hasRecommended: true, hasAlternate: false,
-            externallyManagedCli: false, granted: [], missingRequired: [], missingRecommended: []
-        )
-        let gotifyAcct = FfiAccount(
-            id: "g", forge: "gotify", method: "PAT", methodCompact: "PAT", methodSlug: "pat",
-            platform: "Gotify", hostname: "gotify.lan", version: nil, userId: "1", login: "ops",
-            displayName: nil, avatarUrl: nil, scopes: [], isPrimary: true, includeInBadge: true,
-            notifyOs: true, minNotifyUrgency: nil,
-            capabilities: Self.makeTestCapabilities(doneSemantics: "delete_remote"),
-            scopeStatus: scopeStatus
-        )
-        let sentryAcct = FfiAccount(
-            id: "s", forge: "sentry", method: "PAT", methodCompact: "PAT", methodSlug: "pat",
-            platform: "Sentry", hostname: "sentry.io", version: nil, userId: "2", login: "sre",
-            displayName: nil, avatarUrl: nil, scopes: [], isPrimary: false, includeInBadge: true,
-            notifyOs: true, minNotifyUrgency: nil,
-            capabilities: Self.makeTestCapabilities(doneSemantics: "local_dismiss"),
-            scopeStatus: scopeStatus
-        )
-        let ghAcct = FfiAccount(
-            id: "h", forge: "github", method: "PAT", methodCompact: "PAT", methodSlug: "pat",
-            platform: "GitHub", hostname: "github.com", version: nil, userId: "3", login: "dev",
-            displayName: nil, avatarUrl: nil, scopes: [], isPrimary: false, includeInBadge: true,
-            notifyOs: true, minNotifyUrgency: nil,
-            capabilities: Self.makeTestCapabilities(doneSemantics: "archive_inbox"),
-            scopeStatus: scopeStatus
-        )
-        let acctMap = ["g": gotifyAcct, "s": sentryAcct, "h": ghAcct]
-        let g1 = Self.makeTestNotification(id: "1", accountId: "g")
-        let g2 = Self.makeTestNotification(id: "2", accountId: "g")
-        let s1 = Self.makeTestNotification(id: "3", accountId: "s")
-        let s2 = Self.makeTestNotification(id: "4", accountId: "s")
-        let h1 = Self.makeTestNotification(id: "5", accountId: "h")
+        // BatchDonePresentation accurately labels all-destructive, all-dismiss, all-archive, and mixed selections via ffiClassifyBatchDone
+        let g1 = Self.makeTestNotification(id: "1", accountId: "g", doneSemantics: "delete_remote")
+        let g2 = Self.makeTestNotification(id: "2", accountId: "g", doneSemantics: "delete_remote")
+        let s1 = Self.makeTestNotification(id: "3", accountId: "s", doneSemantics: "local_dismiss")
+        let s2 = Self.makeTestNotification(id: "4", accountId: "s", doneSemantics: "local_dismiss")
+        let h1 = Self.makeTestNotification(id: "5", accountId: "h", doneSemantics: "archive_inbox")
 
-        let allDestructive = L10n.batchDonePresentation(items: [g1, g2], accountFor: { acctMap[$0] }, language: .english)
+        let allDestructive = L10n.batchDonePresentation(items: [g1, g2], language: .english)
         #expect(allDestructive.symbolName == "trash")
         #expect(allDestructive.isDestructive == true)
         #expect(allDestructive.isMixedDestructive == false)
+        #expect(allDestructive.requiresConfirmation == true)
+        #expect(allDestructive.dominantSemantics == "delete_remote")
+        #expect(allDestructive.distinctDestructiveAccounts == 1)
         #expect(allDestructive.label == "Delete 2 on Server")
 
-        let allDismiss = L10n.batchDonePresentation(items: [s1, s2], accountFor: { acctMap[$0] }, language: .english)
+        let allDismiss = L10n.batchDonePresentation(items: [s1, s2], language: .english)
         #expect(allDismiss.symbolName == "checkmark.circle")
         #expect(allDismiss.isDestructive == false)
+        #expect(allDismiss.requiresConfirmation == false)
+        #expect(allDismiss.dominantSemantics == "local_dismiss")
         #expect(allDismiss.label == "Dismiss 2")
         #expect(allDismiss.tooltip == L10n.t("tooltip.dismiss_item", language: .english))
 
-        let mixed = L10n.batchDonePresentation(items: [g1, h1], accountFor: { acctMap[$0] }, language: .english)
+        let mixed = L10n.batchDonePresentation(items: [g1, h1], language: .english)
         #expect(mixed.isMixedDestructive == true)
+        #expect(mixed.requiresConfirmation == true)
         #expect(mixed.safeCount == 1 && mixed.destructiveCount == 1)
         #expect(mixed.tooltip == L10n.t("tooltip.mark_done_mixed", language: .english))
 
@@ -2400,5 +2431,387 @@ struct ForgeCueAppTests {
             let copy = L10n.t("help.token.urgency", language: lang)
             #expect(copy.contains("urgent"), "help.token.urgency missing 'urgent' in \(lang.rawValue): \(copy)")
         }
+    }
+
+    // MARK: - Bridge 0.8.0 & Architecture Coordinator Tests
+
+    @Test("UndoCoordinator manages optimistic hidden keys, overlapping commits, UndoManager pruning, and flush cleanly")
+    @MainActor
+    func undoCoordinatorDirectLifecycleAndOverlappingKeys() async throws {
+        var keysChangedCount = 0
+        var commitCompletedCount = 0
+        var lastRestoredKeys: Set<String> = []
+        var announcements: [String] = []
+
+        let coordinator = UndoCoordinator(
+            languageProvider: { .english },
+            onOptimisticKeysChanged: { keysChangedCount += 1 },
+            onCommitCompleted: { commitCompletedCount += 1 },
+            onUndoRestored: { keys in lastRestoredKeys = keys },
+            onAccessibilityAnnouncement: { msg in announcements.append(msg) }
+        )
+
+        let undoManager = UndoManager()
+        undoManager.groupsByEvent = false
+
+        var commitACalled = false
+        var commitBCalled = false
+
+        undoManager.beginUndoGrouping()
+        let idA = coordinator.enqueueUndoableMutation(
+            actionName: "Archive",
+            toastMessage: "Archived 1",
+            hiddenKeys: ["a:1", "a:shared"],
+            undoManager: undoManager,
+            delaySeconds: 10.0
+        ) {
+            commitACalled = true
+        }
+        undoManager.endUndoGrouping()
+
+        undoManager.beginUndoGrouping()
+        _ = coordinator.enqueueUndoableMutation(
+            actionName: "Dismiss",
+            toastMessage: "Dismissed 1",
+            hiddenKeys: ["a:2", "a:shared"],
+            undoManager: undoManager,
+            delaySeconds: 10.0
+        ) {
+            commitBCalled = true
+        }
+        undoManager.endUndoGrouping()
+
+        #expect(coordinator.pendingCommitCount == 2)
+        #expect(coordinator.pendingOptimisticHiddenKeys == ["a:1", "a:2", "a:shared"])
+        #expect(keysChangedCount == 2)
+        #expect(announcements.count == 2)
+
+        // Undoing commit A restores a:1 while preserving a:shared still owned by commit B
+        coordinator.undoPendingCommit(id: idA)
+        #expect(commitACalled == false)
+        #expect(coordinator.pendingCommitCount == 1)
+        #expect(coordinator.pendingOptimisticHiddenKeys == ["a:2", "a:shared"])
+        #expect(lastRestoredKeys == ["a:1", "a:shared"])
+        #expect(coordinator.transientToast?.undoActionId == nil)
+
+        // Flushing executes commit B immediately and clears all hidden keys and UndoManager entries
+        await coordinator.flushPendingCommits()
+        #expect(commitBCalled == true)
+        #expect(coordinator.pendingCommitCount == 0)
+        #expect(coordinator.pendingOptimisticHiddenKeys.isEmpty)
+        #expect(commitCompletedCount == 1)
+        #expect(undoManager.canUndo == false)
+
+        // Auto-commit timer fires cleanly when not undone
+        var timedCommitted = false
+        coordinator.enqueueUndoableMutation(
+            actionName: "Auto",
+            toastMessage: "Auto toast",
+            hiddenKeys: ["a:3"],
+            undoManager: nil,
+            delaySeconds: 0.03
+        ) {
+            timedCommitted = true
+        }
+        for _ in 0..<40 {
+            if timedCommitted { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(timedCommitted == true)
+        #expect(coordinator.pendingOptimisticHiddenKeys.isEmpty)
+
+        coordinator.dismissTransientStatus()
+        #expect(coordinator.transientToast == nil)
+        await coordinator.shutdown()
+    }
+
+    @Test("DeviceFlowCoordinator parses ISO-8601 expiry dates and resets state cleanly on cancel")
+    @MainActor
+    func deviceFlowCoordinatorStateAndExpiryParsing() throws {
+        let engine = try FfiEngine(config: FfiEngineConfig(
+            storageDir: nil,
+            configPath: nil,
+            inMemoryStorage: true,
+            inMemoryCredentials: true,
+            enableBackgroundScheduler: false
+        ))
+        let coordinator = DeviceFlowCoordinator(engine: engine)
+        #expect(coordinator.activeSession == nil)
+        #expect(coordinator.isPolling == false)
+        #expect(coordinator.expiresAt == nil)
+        #expect(coordinator.errorMessage == nil)
+
+        #expect(DeviceFlowCoordinator.parseExpiryDate("2026-12-30T12:34:56Z") != nil)
+        #expect(DeviceFlowCoordinator.parseExpiryDate("2026-12-30T12:34:56.789Z") != nil)
+        #expect(DeviceFlowCoordinator.parseExpiryDate("not-a-date") == nil)
+
+        coordinator.errorMessage = "Temporary error"
+        coordinator.cancel()
+        #expect(coordinator.errorMessage == nil)
+        #expect(coordinator.activeSession == nil)
+        #expect(coordinator.isPolling == false)
+    }
+
+    @Test("WindowRegistry tracks explicit NSUserInterfaceItemIdentifier roles and deterministically resumes awaitWindow without polling")
+    @MainActor
+    func windowRegistryDeterministicTrackingAndAwait() async {
+        let registry = WindowRegistry()
+        #expect(registry.hasAnyRegisteredWindow == false)
+        #expect(registry.hasLiveRegularAppWindow == false)
+
+        let mainWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: true
+        )
+        let settingsWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: true
+        )
+        let popoverWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: true
+        )
+
+        // Register main & popover windows and verify explicit identifiers and role classification
+        registry.register(mainWindow, as: .main)
+        registry.register(popoverWindow, as: .popover)
+        #expect(mainWindow.identifier == NSUserInterfaceItemIdentifier("forgecue.main"))
+        #expect(popoverWindow.identifier == NSUserInterfaceItemIdentifier("forgecue.popover"))
+        #expect(registry.role(for: mainWindow) == .main)
+        #expect(registry.role(for: popoverWindow) == .popover)
+        #expect(registry.window(for: .main) === mainWindow)
+        #expect(registry.window(for: .popover) === popoverWindow)
+        #expect(registry.hasAnyRegisteredWindow == true)
+
+        // Immediate awaitWindow returns already-registered window synchronously
+        let immediate = await registry.awaitWindow(for: .main, timeout: .milliseconds(200))
+        #expect(immediate === mainWindow)
+
+        // Async awaitWindow suspends until register(_:as:) runs, then resumes immediately
+        let waiterTask = Task { @MainActor in
+            await registry.awaitWindow(for: .settings, timeout: .seconds(2))
+        }
+        await Task.yield()
+        registry.register(settingsWindow, as: .settings)
+        let resolvedSettings = await waiterTask.value
+        #expect(resolvedSettings === settingsWindow)
+        #expect(settingsWindow.identifier == NSUserInterfaceItemIdentifier("forgecue.settings"))
+        #expect(registry.role(for: settingsWindow) == .settings)
+
+        // Unregistering removes window from registry while keeping other roles intact
+        registry.markWindowClosed(settingsWindow)
+        #expect(registry.window(for: .settings) == nil)
+        #expect(registry.window(for: .main) === mainWindow)
+
+        // Missing window times out cleanly and returns nil
+        let timedOut = await registry.awaitWindow(for: .settings, timeout: .milliseconds(20))
+        #expect(timedOut == nil)
+    }
+
+    @Test("InboxKeyboardShortcutRouter resolves all inbox chords, guards text focus, and ignores reserved Control+Command chords")
+    @MainActor
+    func inboxKeyboardShortcutRouterParityAndSafety() async throws {
+        // Reserved macOS Control+Command chords are NEVER hijacked
+        #expect(InboxKeyboardShortcutRouter.resolveAction(keyCharacter: "d", modifiers: [.command, .control], isTextInputFocused: false) == nil)
+        #expect(InboxKeyboardShortcutRouter.resolveAction(keyCharacter: "f", modifiers: [.command, .control], isTextInputFocused: false) == nil)
+
+        // Unmodified keys work outside text input and are suppressed while typing
+        #expect(InboxKeyboardShortcutRouter.resolveAction(keyCharacter: "\r", isReturn: true, modifiers: [], isTextInputFocused: false) == .openSelected)
+        #expect(InboxKeyboardShortcutRouter.resolveAction(keyCharacter: " ", isSpace: true, modifiers: [], isTextInputFocused: false) == .toggleExpand)
+        #expect(InboxKeyboardShortcutRouter.resolveAction(keyCharacter: "\u{7f}", isDelete: true, modifiers: [], isTextInputFocused: false) == .markSelectedDone)
+        #expect(InboxKeyboardShortcutRouter.resolveAction(keyCharacter: " ", isSpace: true, modifiers: [], isTextInputFocused: true) == nil)
+        #expect(InboxKeyboardShortcutRouter.resolveAction(keyCharacter: "\u{7f}", isDelete: true, modifiers: [], isTextInputFocused: true) == nil)
+
+        // Global shortcuts remain active in search input while triage shortcuts require list focus
+        #expect(InboxKeyboardShortcutRouter.resolveAction(keyCharacter: "f", modifiers: .command, isTextInputFocused: true) == .find)
+        #expect(InboxKeyboardShortcutRouter.resolveAction(keyCharacter: ",", modifiers: .command, isTextInputFocused: true) == .openSettings)
+        #expect(InboxKeyboardShortcutRouter.resolveAction(keyCharacter: "0", modifiers: .command, isTextInputFocused: true) == .openMainWindow)
+        #expect(InboxKeyboardShortcutRouter.resolveAction(keyCharacter: "r", modifiers: .command, isTextInputFocused: true) == .refresh)
+        #expect(InboxKeyboardShortcutRouter.resolveAction(keyCharacter: "d", modifiers: .command, isTextInputFocused: true) == nil)
+        #expect(InboxKeyboardShortcutRouter.resolveAction(keyCharacter: "c", modifiers: .command, isTextInputFocused: true) == nil)
+
+        // Command chords outside text input map accurately
+        #expect(InboxKeyboardShortcutRouter.resolveAction(keyCharacter: "d", modifiers: .command, isTextInputFocused: false) == .markSelectedDone)
+        #expect(InboxKeyboardShortcutRouter.resolveAction(keyCharacter: "r", modifiers: [.command, .shift], isTextInputFocused: false) == .markSelectedRead)
+        #expect(InboxKeyboardShortcutRouter.resolveAction(keyCharacter: "r", modifiers: [.command, .shift, .option], isTextInputFocused: false) == .resolveSelected)
+        #expect(InboxKeyboardShortcutRouter.resolveAction(keyCharacter: "u", modifiers: [.command, .shift], isTextInputFocused: false) == .unsubscribeSelected)
+        #expect(InboxKeyboardShortcutRouter.resolveAction(keyCharacter: "c", modifiers: [.command, .option], isTextInputFocused: false) == .copySelectedLink)
+        #expect(InboxKeyboardShortcutRouter.resolveAction(keyCharacter: "c", modifiers: .command, isTextInputFocused: false) == .copySelectedLink)
+        #expect(InboxKeyboardShortcutRouter.resolveAction(keyCharacter: "z", modifiers: .command, isTextInputFocused: false) == .undo)
+        #expect(InboxKeyboardShortcutRouter.resolveAction(keyCharacter: "z", modifiers: [.command, .shift], isTextInputFocused: false) == .redo)
+
+        // Dispatch honors InboxCommandContext enablement guards
+        let engine = try FfiEngine(config: FfiEngineConfig(
+            storageDir: nil,
+            configPath: nil,
+            inMemoryStorage: true,
+            inMemoryCredentials: true,
+            enableBackgroundScheduler: false
+        ))
+        let store = AppStore(engine: engine)
+        var opened = false
+        var markedDone = false
+        var toggledExpand = false
+        let context = InboxCommandContext(
+            host: .menuBarPopover,
+            selectedCount: 1,
+            canOpen: true,
+            canCopy: true,
+            canMarkRead: false,
+            canMarkDone: true,
+            doneLabel: "Mark as Done",
+            doneSymbol: "checkmark",
+            canUnsubscribe: false,
+            canResolve: false,
+            canMarkRepoRead: false,
+            canMarkRepoDone: false,
+            selectedRepoLabel: nil,
+            canSelectAll: false,
+            openSelected: { opened = true },
+            copySelected: {},
+            markSelectedRead: {},
+            markSelectedDone: { markedDone = true },
+            unsubscribeSelected: {},
+            resolveSelected: {},
+            markRepoRead: {},
+            markRepoDone: {},
+            selectAll: {},
+            requestMarkAllRead: {},
+            focusSearch: {}
+        )
+
+        #expect(InboxKeyboardShortcutRouter.dispatch(action: .openSelected, store: store, context: context, undoManager: nil, hasActiveFilters: false) == .handled)
+        #expect(opened == true)
+        #expect(InboxKeyboardShortcutRouter.dispatch(action: .markSelectedDone, store: store, context: context, undoManager: nil, hasActiveFilters: false) == .handled)
+        #expect(markedDone == true)
+        #expect(InboxKeyboardShortcutRouter.dispatch(action: .markSelectedRead, store: store, context: context, undoManager: nil, hasActiveFilters: false) == .ignored)
+        #expect(InboxKeyboardShortcutRouter.dispatch(action: .toggleExpand, store: store, context: context, undoManager: nil, hasActiveFilters: false, onToggleExpand: { toggledExpand = true; return true }) == .handled)
+        #expect(toggledExpand == true)
+    }
+
+    @Test("Bridge 0.8.0 APIs: facetCountsFiltered, displayHandle, eligibility, ffiParseFilterTokenList, date groups, WCAG swatches, and zero-unread withdrawal")
+    @MainActor
+    func bridge080PresentationAndFacetCountsFiltered() async throws {
+        #expect(ForgeCueFFIMetadata.ffiContractVersion == "0.8.0")
+
+        // 1. facetCountsFiltered & AppStore.effectiveFacetUnreadOnly tracks fetchReadNotifications & delayNotificationState
+        let engine = try FfiEngine(config: FfiEngineConfig(
+            storageDir: nil,
+            configPath: nil,
+            inMemoryStorage: true,
+            inMemoryCredentials: true,
+            enableBackgroundScheduler: false
+        ))
+        let store = AppStore(engine: engine)
+        await store.start()
+        defer { Task { await store.shutdown() } }
+
+        #expect(store.effectiveFacetUnreadOnly == true)
+        #expect(engine.facetCountsFiltered(unreadOnly: true).categories.isEmpty)
+        #expect(engine.facetCountsFiltered(unreadOnly: nil).categories.isEmpty)
+
+        store.updateConfig { $0.settings.fetchReadNotifications = true }
+        #expect(store.effectiveFacetUnreadOnly == nil)
+
+        store.updateConfig {
+            $0.settings.fetchReadNotifications = false
+            $0.settings.delayNotificationState = true
+        }
+        #expect(store.effectiveFacetUnreadOnly == nil)
+
+        store.updateConfig { $0.settings.delayNotificationState = false }
+        #expect(store.effectiveFacetUnreadOnly == true)
+
+        // 2. displayAccountHandle consumes FfiAccount.displayHandle directly
+        let scopeStatus = FfiScopeStatus(
+            applicable: false, hasRequired: true, hasRecommended: true, hasAlternate: false,
+            externallyManagedCli: false, granted: [], missingRequired: [], missingRecommended: []
+        )
+        let caps = Self.makeTestCapabilities()
+        let ghAccount = FfiAccount(
+            id: "gh:1", forge: "github", method: "PAT", methodCompact: "PAT", methodSlug: "pat",
+            platform: "GitHub", hostname: "github.com", version: nil, userId: "1", login: "octocat",
+            displayName: "Octocat", displayHandle: "@octocat", avatarUrl: nil, scopes: [],
+            isPrimary: true, includeInBadge: true, notifyOs: true, minNotifyUrgency: nil,
+            capabilities: caps, scopeStatus: scopeStatus
+        )
+        let feedAccount = FfiAccount(
+            id: "feed:1", forge: "feed", method: "Public", methodCompact: "None", methodSlug: "none",
+            platform: "Feed", hostname: "blog.rust-lang.org/feed.xml", version: nil, userId: "2",
+            login: "Rust Blog", displayName: nil, displayHandle: "Rust Blog", avatarUrl: nil, scopes: [],
+            isPrimary: false, includeInBadge: true, notifyOs: true, minNotifyUrgency: nil,
+            capabilities: caps, scopeStatus: scopeStatus
+        )
+        #expect(PresentationMapping.displayAccountHandle(ghAccount) == "@octocat")
+        #expect(PresentationMapping.displayAccountHandle(feedAccount) == "Rust Blog")
+
+        // 3. FfiActionEligibility drives canMarkAsDone / isDestructiveDone / isSafeForAutoDone
+        let localReadOnlyNotif = Self.makeTestNotification(id: "ro-1", doneSemantics: "archive_inbox", canMarkDone: false)
+        let gitlabNotif = Self.makeTestNotification(id: "gl-1", doneSemantics: "none")
+        let gotifyReadNotif = Self.makeTestNotification(id: "gt-1", unread: false, doneSemantics: "delete_remote")
+        #expect(PresentationMapping.canMarkAsDone(localReadOnlyNotif) == false)
+        #expect(PresentationMapping.canMarkAsDone(gitlabNotif) == false)
+        #expect(PresentationMapping.canMarkAsDone(gotifyReadNotif) == true)
+        #expect(PresentationMapping.isDestructiveDone(gotifyReadNotif) == true)
+        #expect(PresentationMapping.isSafeForAutoDone(gotifyReadNotif) == false)
+
+        // 4. ffiParseFilterTokenList handles quotes, dedup, and errors cleanly
+        let parsedTokens = try ffiParseFilterTokenList(input: "ORG:Acme, repo:\"Release notes, v2\" source:sentry org:acme")
+        #expect(parsedTokens == ["org:Acme", "repo:\"Release notes, v2\"", "source:sentry"])
+        #expect(store.validateSearchTokenInput("org:acme, author:octocat") == nil)
+        #expect(store.validateSearchTokenInput("repo:\"unterminated") != nil)
+        #expect(store.addSearchToken(raw: "repo:\"unterminated", exclude: false) != nil)
+
+        // 5. ffiClassifyDateGroup powers PresentationMapping.formatDateGroup
+        var comps = DateComponents()
+        comps.calendar = Calendar(identifier: .gregorian)
+        comps.timeZone = TimeZone.current
+        comps.year = 2026
+        comps.month = 6
+        comps.day = 20
+        comps.hour = 12
+        let referenceNow = try #require(comps.date)
+        #expect(PresentationMapping.formatDateGroup("2026-06-20", language: .english, now: referenceNow) == "Today")
+        #expect(PresentationMapping.formatDateGroup("2026-06-19", language: .english, now: referenceNow) == "Yesterday")
+        let sameYear = PresentationMapping.formatDateGroup("2026-03-14", language: .english, now: referenceNow)
+        #expect(sameYear.contains("March") && sameYear.contains("14"))
+        let otherYear = PresentationMapping.formatDateGroup("2025-12-26", language: .english, now: referenceNow)
+        #expect(otherYear.contains("2025"))
+        #expect(PresentationMapping.formatDateGroup("invalid-date", language: .english, now: referenceNow) == "invalid-date")
+
+        // 6. SemanticTone, WCAG label swatch, and deterministic avatarTint
+        #expect(PresentationMapping.subjectColor(for: Self.makeTestNotification(id: "st1", subjectType: "PullRequest", state: "merged"), monochrome: false) == .purple)
+        #expect(PresentationMapping.subjectColor(for: Self.makeTestNotification(id: "st2", subjectType: "Alert", state: "open"), monochrome: false) == .red)
+        #expect(PresentationMapping.urgencyColor(for: Self.makeTestNotification(id: "u1", urgency: "urgent")) == .red)
+        #expect(PresentationMapping.urgencyColor(for: Self.makeTestNotification(id: "u2", urgency: "high")) == .orange)
+        #expect(PresentationMapping.checkStatusColor("success") == .green)
+        #expect(PresentationMapping.checkStatusColor("failure") == .red)
+        #expect(PresentationMapping.checkStatusColor("pending") == .orange)
+        #expect(PresentationMapping.reviewDecisionColor("approved") == .green)
+        #expect(PresentationMapping.reviewDecisionColor("changes_requested") == .red)
+        #expect(PresentationMapping.reviewDecisionColor("review_required") == .orange)
+        #expect(PresentationMapping.labelSwatchColor("zzzzzz", colorScheme: .dark) == .accentColor)
+        let darkSwatch = PresentationMapping.labelSwatchColor("000000", colorScheme: .dark)
+        let lightSwatch = PresentationMapping.labelSwatchColor("000000", colorScheme: .light)
+        #expect(darkSwatch != lightSwatch)
+        let tint1 = PresentationMapping.avatarTint(for: "octocat")
+        #expect(PresentationMapping.avatarTint(for: "octocat") == tint1)
+        #expect(PresentationMapping.avatarTint(for: "octocat", avoiding: tint1) != tint1)
+
+        // 7. NativeNotificationDelivery.planRemoval delegates hasRemainingUnread == false directly to Rust Core
+        let zeroUnreadRemoval = NativeNotificationDelivery.planRemoval(
+            compositeKeys: ["acct-gh:1"],
+            activeBatchKeys: ["acct-gh:1", "acct-gh:2", "acct-gh:3", "acct-gh:4"],
+            hasRemainingUnread: false
+        )
+        #expect(zeroUnreadRemoval.withdrawIds.contains("acct-gh:1"))
+        #expect(zeroUnreadRemoval.withdrawIds.contains(NativeNotificationDelivery.summaryIdentifier))
+        #expect(zeroUnreadRemoval.nextActiveBatchKeys.isEmpty)
     }
 }

@@ -236,16 +236,18 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         notifications: [FfiNotification],
         activeBatchKeys: [String] = [],
         removedKeys: [String] = [],
+        hasRemainingUnread: Bool = true,
         language: AppLanguage,
         showSystemAlert: Bool,
         playSound: Bool,
-        capabilitiesForAccount: (String) -> FfiCapabilities? = { _ in nil }
+        capabilitiesForAccount: ((String) -> FfiCapabilities?)? = nil
     ) -> NotificationDeliveryPlan {
         guard showSystemAlert else {
             let withdrawOnly = ffiPlanNotificationDelivery(
                 newItems: [],
                 activeBatchKeys: activeBatchKeys,
-                removedKeys: removedKeys
+                removedKeys: removedKeys,
+                hasRemainingUnread: hasRemainingUnread
             )
             return NotificationDeliveryPlan(
                 requests: [],
@@ -260,7 +262,8 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         let corePlan = ffiPlanNotificationDelivery(
             newItems: newKeys,
             activeBatchKeys: activeBatchKeys,
-            removedKeys: removedKeys
+            removedKeys: removedKeys,
+            hasRemainingUnread: hasRemainingUnread
         )
 
         var byKey: [String: FfiNotification] = [:]
@@ -285,13 +288,21 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
                     body = n.title
                 }
                 let categoryId: String
-                if let caps = capabilitiesForAccount(n.accountId), caps.isSafeForAutoDone {
-                    categoryId = caps.doneSemantics == "local_dismiss"
+                if let lookup = capabilitiesForAccount {
+                    if let caps = lookup(n.accountId), caps.isSafeForAutoDone {
+                        categoryId = caps.doneSemantics == "local_dismiss"
+                            ? Self.dismissCategoryId
+                            : Self.archiveCategoryId
+                    } else {
+                        // Providers with `isSafeForAutoDone == false` (including destructive `delete_remote`
+                        // and `none`) intentionally restrict banner actions to safe Mark as Read.
+                        categoryId = Self.readOnlyCategoryId
+                    }
+                } else if n.eligibility.canMarkDone && n.eligibility.isSafeForAutoDone {
+                    categoryId = n.eligibility.doneSemantics == "local_dismiss"
                         ? Self.dismissCategoryId
                         : Self.archiveCategoryId
                 } else {
-                    // Providers with `isSafeForAutoDone == false` (including destructive `delete_remote`
-                    // and `none`) intentionally restrict banner actions to safe Mark as Read.
                     categoryId = Self.readOnlyCategoryId
                 }
                 let displayContainer = PresentationMapping.displayContainerName(for: n)
@@ -365,9 +376,8 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         )
     }
 
-    /// Pure withdrawal planner delegating per-key active-batch tracking to Rust Core
-    /// (`ffiPlanNotificationDelivery`). Only withdraws the coalesced summary banner when every
-    /// batch member has been cleared or no unread notifications remain.
+    /// Pure withdrawal planner delegating per-key active-batch tracking and zero-unread summary
+    /// withdrawal directly to Rust Core (`ffiPlanNotificationDelivery`).
     public nonisolated static func planRemoval(
         compositeKeys: [String],
         activeBatchKeys: [String],
@@ -376,19 +386,10 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         let corePlan = ffiPlanNotificationDelivery(
             newItems: [],
             activeBatchKeys: activeBatchKeys,
-            removedKeys: compositeKeys
+            removedKeys: compositeKeys,
+            hasRemainingUnread: hasRemainingUnread
         )
-        var withdrawIds = corePlan.withdrawIds
-        var nextBatch = corePlan.nextActiveBatchKeys
-
-        if !hasRemainingUnread {
-            if (!activeBatchKeys.isEmpty || !withdrawIds.isEmpty) && !withdrawIds.contains(Self.summaryIdentifier) {
-                withdrawIds.append(Self.summaryIdentifier)
-            }
-            nextBatch = []
-        }
-
-        return (withdrawIds, nextBatch)
+        return (corePlan.withdrawIds, corePlan.nextActiveBatchKeys)
     }
 
     /// Pure foreground presentation policy (`notifications.md › Best practices`).
@@ -494,12 +495,14 @@ public final class NativeNotificationDelivery: NSObject, UNUserNotificationCente
         language: AppLanguage,
         showSystemAlert: Bool,
         playSound: Bool,
-        capabilitiesForAccount: (String) -> FfiCapabilities? = { _ in nil }
+        hasRemainingUnread: Bool = true,
+        capabilitiesForAccount: ((String) -> FfiCapabilities?)? = nil
     ) {
         let plan = Self.buildDeliveryPlan(
             notifications: notifications,
             activeBatchKeys: activeBatchKeys,
             removedKeys: [],
+            hasRemainingUnread: hasRemainingUnread,
             language: language,
             showSystemAlert: showSystemAlert,
             playSound: playSound,

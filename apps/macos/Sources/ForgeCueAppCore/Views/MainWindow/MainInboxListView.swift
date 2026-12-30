@@ -280,17 +280,15 @@ extension MainInboxView {
         if !items.isEmpty {
             let isBatch = items.count > 1
             let single = items.count == 1 ? items[0] : nil
-            let unreadItems = items.filter(\.unread)
+            let unreadItems = items.filter { $0.eligibility.canMarkRead }
             let safeDoneItems = items.filter {
-                let acct = store.account(for: $0.accountId)
-                return PresentationMapping.canMarkAsDone($0, account: acct) && !PresentationMapping.isDestructiveDone(acct)
+                PresentationMapping.canMarkAsDone($0) && !PresentationMapping.isDestructiveDone($0)
             }
             let destructiveItems = items.filter {
-                let acct = store.account(for: $0.accountId)
-                return PresentationMapping.canMarkAsDone($0, account: acct) && PresentationMapping.isDestructiveDone(acct)
+                PresentationMapping.canMarkAsDone($0) && PresentationMapping.isDestructiveDone($0)
             }
-            let unsubItems = items.filter { store.account(for: $0.accountId)?.capabilities.unsubscribeThread == true }
-            let resolveItems = items.filter { store.account(for: $0.accountId)?.capabilities.remoteResolve == true }
+            let unsubItems = items.filter { $0.eligibility.canUnsubscribe }
+            let resolveItems = items.filter { $0.eligibility.canResolve }
 
             Button {
                 store.openNotifications(items)
@@ -338,7 +336,6 @@ extension MainInboxView {
             if !safeDoneItems.isEmpty {
                 let safeBatch = L10n.batchDonePresentation(
                     items: safeDoneItems,
-                    accountFor: store.account(for:),
                     language: lang
                 )
                 Button {
@@ -385,6 +382,8 @@ extension MainInboxView {
 
     private func sectionDisplayTitle(_ section: RepoNotificationSection, lang: AppLanguage) -> String {
         switch section.groupBy {
+        case "DATE":
+            return PresentationMapping.formatDateGroup(section.repoFullName, language: lang, now: store.relativeClockDate)
         case "URGENCY":
             return L10n.urgencyLabel(section.repoFullName, language: lang)
         case "SOURCE_CATEGORY":

@@ -110,8 +110,22 @@ public struct MenuBarInboxView: View {
             return .handled
         }
         .onKeyPress(phases: .down) { press in
-            handlePopoverKeyPress(press)
+            InboxKeyboardShortcutRouter.dispatch(
+                press,
+                store: store,
+                context: buildPopoverCommandContext(lang: lang),
+                isTextInputFocused: isSearchFocused,
+                undoManager: undoManager,
+                hasActiveFilters: store.hasActivePopoverFilters,
+                onDismissSurface: dismissPopover,
+                onToggleExpand: {
+                    guard let key = store.popoverSelectedKey else { return false }
+                    toggleExpanded(key)
+                    return true
+                }
+            )
         }
+        .registerForgeCueWindow(.popover, in: store.windowRegistry)
         .modifier(HostScopedConfirmationModifier(store: store, host: .menuBarPopover))
         .focusedSceneValue(\.focusSearchAction) {
             openSearch()
@@ -159,9 +173,10 @@ public struct MenuBarInboxView: View {
     private func buildPopoverCommandContext(lang: AppLanguage) -> InboxCommandContext {
         let selected = store.selectedPopoverNotification
         let account = selected.flatMap { store.account(for: $0.accountId) }
-        let canDone = selected.map { PresentationMapping.canMarkAsDone($0, account: account) } ?? false
-        let doneLabel = L10n.doneActionLabel(capabilities: account?.capabilities, language: lang)
-        let doneSymbol = L10n.doneActionSymbol(capabilities: account?.capabilities)
+        let canDone = selected.map { PresentationMapping.canMarkAsDone($0) } ?? false
+        let doneLabel = selected.map { L10n.doneActionLabel(eligibility: $0.eligibility, language: lang) }
+            ?? L10n.t("action.mark_done", language: lang)
+        let doneSymbol = selected.map { L10n.doneActionSymbol(eligibility: $0.eligibility) } ?? "checkmark"
 
         let isRepoGrouped = (store.config.ui.groupBy == "REPOSITORY")
         let repoUnread = isRepoGrouped && (selected.map { item in
@@ -176,12 +191,12 @@ public struct MenuBarInboxView: View {
             selectedCount: selected == nil ? 0 : 1,
             canOpen: selected != nil,
             canCopy: selected != nil,
-            canMarkRead: selected?.unread == true,
+            canMarkRead: selected?.eligibility.canMarkRead == true,
             canMarkDone: canDone,
             doneLabel: doneLabel,
             doneSymbol: doneSymbol,
-            canUnsubscribe: selected != nil && account?.capabilities.unsubscribeThread == true,
-            canResolve: selected != nil && account?.capabilities.remoteResolve == true,
+            canUnsubscribe: selected?.eligibility.canUnsubscribe == true,
+            canResolve: selected?.eligibility.canResolve == true,
             canMarkRepoRead: repoUnread,
             canMarkRepoDone: repoAllowSafeDone,
             repoDoneUsesDismiss: account?.capabilities.doneSemantics == "local_dismiss",
@@ -196,18 +211,12 @@ public struct MenuBarInboxView: View {
                 Task { await store.copyShareableLink(accountId: notif.accountId, notificationId: notif.id) }
             },
             markSelectedRead: {
-                guard !isSearchFocused, let notif = store.selectedPopoverNotification, notif.unread else { return }
+                guard !isSearchFocused, let notif = store.selectedPopoverNotification, notif.eligibility.canMarkRead else { return }
                 Task { await store.markAsRead(accountId: notif.accountId, ids: [notif.id]) }
             },
             markSelectedDone: {
                 guard !isSearchFocused, let notif = store.selectedPopoverNotification else { return }
-                store.requestMarkAsDone(
-                    accountId: notif.accountId,
-                    ids: [notif.id],
-                    title: notif.title,
-                    host: .menuBarPopover,
-                    undoManager: undoManager
-                )
+                store.requestMarkNotificationsAsDone([notif], host: .menuBarPopover, undoManager: undoManager)
             },
             unsubscribeSelected: {
                 guard !isSearchFocused, let notif = store.selectedPopoverNotification else { return }
@@ -403,136 +412,6 @@ public struct MenuBarInboxView: View {
         // Always sync keyboard selection to the inspected row so subsequent shortcuts target the visible card.
         store.popoverSelectedKey = key
         store.expandedPopoverNotificationKey = (store.expandedPopoverNotificationKey == key) ? nil : key
-    }
-
-    private func handlePopoverKeyPress(_ press: KeyPress) -> KeyPress.Result {
-        if press.modifiers.isEmpty {
-            guard !isSearchFocused else { return .ignored }
-            if press.key == .return, let notif = store.selectedPopoverNotification {
-                Task { await store.openNotification(accountId: notif.accountId, notificationId: notif.id) }
-                return .handled
-            }
-            if press.key == .space, let key = store.popoverSelectedKey {
-                toggleExpanded(key)
-                return .handled
-            }
-            if press.key == .delete, let notif = store.selectedPopoverNotification {
-                let account = store.account(for: notif.accountId)
-                guard PresentationMapping.canMarkAsDone(notif, account: account) else { return .ignored }
-                store.requestMarkAsDone(
-                    accountId: notif.accountId,
-                    ids: [notif.id],
-                    title: notif.title,
-                    host: .menuBarPopover,
-                    undoManager: undoManager
-                )
-                return .handled
-            }
-            return .ignored
-        }
-        return handlePopoverCommandShortcut(press)
-    }
-
-    private func handlePopoverCommandShortcut(_ press: KeyPress) -> KeyPress.Result {
-        guard press.modifiers.contains(.command) else { return .ignored }
-        // Never hijack macOS Control+Command chords (`⌃⌘D` Dictionary Look Up, `⌃⌘F` Full Screen).
-        guard !press.modifiers.contains(.control) else { return .ignored }
-
-        let key = String(press.key.character).lowercased()
-        let hasShift = press.modifiers.contains(.shift)
-        let hasOption = press.modifiers.contains(.option)
-
-        if key == "f" && !hasShift && !store.snapshot.accounts.isEmpty {
-            openSearch()
-            return .handled
-        }
-        if key == "," && !hasShift && !hasOption {
-            dismissPopover()
-            store.openSettings(pane: nil)
-            return .handled
-        }
-        if key == "0" && !hasShift && !hasOption {
-            dismissPopover()
-            store.onOpenMainWindow?()
-            return .handled
-        }
-        if key == "n" && hasShift && !hasOption && !isSearchFocused {
-            dismissPopover()
-            store.presentAddAccountSheet(forge: "github", host: .settings)
-            return .handled
-        }
-        if key == "p" && hasOption && !hasShift && !isSearchFocused {
-            guard !store.snapshot.accounts.isEmpty, !store.snapshot.configStatus.readOnly else { return .ignored }
-            store.toggleParticipating(undoManager: undoManager)
-            return .handled
-        }
-        if key == "x" && hasOption && !isSearchFocused {
-            guard store.hasActivePopoverFilters else { return .ignored }
-            store.requestClearAllFilters(host: .menuBarPopover, undoManager: undoManager)
-            return .handled
-        }
-        if key == "r" && !hasShift && !hasOption {
-            guard !store.snapshot.accounts.isEmpty, !store.syncProgress.inProgress else { return .ignored }
-            Task { await store.refreshNow(force: true) }
-            return .handled
-        }
-        if key == "m" && hasShift && !hasOption && !isSearchFocused {
-            guard store.snapshot.unreadCount > 0, !store.isMarkingAllRead else { return .ignored }
-            store.requestMarkAllRead(host: .menuBarPopover)
-            return .handled
-        }
-
-        if key == "z" && !hasShift && !hasOption && !isSearchFocused {
-            guard let undoManager, undoManager.canUndo else { return .ignored }
-            undoManager.undo()
-            return .handled
-        }
-        if key == "z" && hasShift && !hasOption && !isSearchFocused {
-            guard let undoManager, undoManager.canRedo else { return .ignored }
-            undoManager.redo()
-            return .handled
-        }
-
-        guard !isSearchFocused, let notif = store.selectedPopoverNotification else { return .ignored }
-        let account = store.account(for: notif.accountId)
-
-        if press.key == .return && !hasShift && !hasOption {
-            Task { await store.openNotification(accountId: notif.accountId, notificationId: notif.id) }
-            return .handled
-        }
-        if key == "d" && !hasShift && !hasOption {
-            guard PresentationMapping.canMarkAsDone(notif, account: account) else { return .ignored }
-            store.requestMarkAsDone(
-                accountId: notif.accountId,
-                ids: [notif.id],
-                title: notif.title,
-                host: .menuBarPopover,
-                undoManager: undoManager
-            )
-            return .handled
-        }
-        if key == "r" && hasShift && hasOption {
-            guard account?.capabilities.remoteResolve == true else { return .ignored }
-            store.requestResolveNotifications([notif], undoManager: undoManager)
-            return .handled
-        }
-        if key == "r" && hasShift && !hasOption {
-            guard notif.unread else { return .ignored }
-            Task { await store.markAsRead(accountId: notif.accountId, ids: [notif.id]) }
-            return .handled
-        }
-        if key == "u" && hasShift && !hasOption {
-            guard account?.capabilities.unsubscribeThread == true else { return .ignored }
-            store.requestUnsubscribeNotifications([notif], undoManager: undoManager)
-            return .handled
-        }
-        if key == "c" && !hasShift {
-            // Supports both standard `⌘C` (when not editing search text) and `⌥⌘C` (`Copy Link`).
-            Task { await store.copyShareableLink(accountId: notif.accountId, notificationId: notif.id) }
-            return .handled
-        }
-
-        return .ignored
     }
 
     private func movePopoverSelection(delta: Int) {

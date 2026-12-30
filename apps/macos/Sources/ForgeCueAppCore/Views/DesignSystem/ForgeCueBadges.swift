@@ -8,6 +8,7 @@ import SwiftUI
 public struct SubjectIconBadge: View {
     let subjectType: String
     let state: String?
+    let stateTone: String?
     let unread: Bool
     let monochrome: Bool
     var size: CGFloat = 28
@@ -18,12 +19,14 @@ public struct SubjectIconBadge: View {
     public init(
         subjectType: String,
         state: String?,
+        stateTone: String? = nil,
         unread: Bool,
         monochrome: Bool,
         size: CGFloat = 28
     ) {
         self.subjectType = subjectType
         self.state = state
+        self.stateTone = stateTone
         self.unread = unread
         self.monochrome = monochrome
         self.size = size
@@ -33,11 +36,17 @@ public struct SubjectIconBadge: View {
         let symbol = PresentationMapping.subjectSymbol(subjectType: subjectType, state: state)
         let isProminentSelection = (backgroundProminence == .increased)
         let isActiveColored = unread && !monochrome
-        let semanticTint = PresentationMapping.subjectColor(
-            subjectType: subjectType,
-            state: state,
-            monochrome: !isActiveColored
-        )
+        let semanticTint: Color = if !isActiveColored {
+            .secondary
+        } else if let state, !state.isEmpty, let stateTone {
+            PresentationMapping.color(forSemanticTone: stateTone)
+        } else {
+            PresentationMapping.subjectColor(
+                subjectType: subjectType,
+                state: state,
+                monochrome: false
+            )
+        }
 
         ZStack {
             Circle()
@@ -248,7 +257,7 @@ public struct CircularAvatarView: View {
                 Image(systemName: fallbackSymbol)
                     .font(.system(size: max(10, size * 0.44), weight: .semibold))
                     .foregroundStyle(.white)
-            } else if PresentationMapping.isIpOrHostAddress(seed) {
+            } else if PresentationMapping.isNetworkHostLabel(seed) {
                 Image(systemName: "server.rack")
                     .font(.system(size: max(10, size * 0.44), weight: .semibold))
                     .foregroundStyle(.white)

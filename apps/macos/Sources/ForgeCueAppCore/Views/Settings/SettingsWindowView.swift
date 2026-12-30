@@ -74,6 +74,7 @@ public struct SettingsWindowView: View {
             )
         }
         .modifier(HostScopedConfirmationModifier(store: store, host: .settings))
+        .registerForgeCueWindow(.settings, in: store.windowRegistry)
     }
 }
 

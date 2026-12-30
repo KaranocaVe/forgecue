@@ -1,7 +1,35 @@
 import AppKit
 import ForgeCueFFI
+#if DEBUG || FORGECUE_DEMO_HARNESS
 import os
+#endif
 import SwiftUI
+
+/// Platform-independent semantic tone wire values emitted by Rust Core (`SemanticTone`).
+public enum SemanticTone: String, Equatable, Hashable, Sendable {
+    case neutral
+    case accent
+    case positive
+    case warning
+    case critical
+    case merged
+
+    public init(wireValue: String) {
+        let normalized = wireValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        self = SemanticTone(rawValue: normalized) ?? .neutral
+    }
+
+    public var color: Color {
+        switch self {
+        case .neutral: return .secondary
+        case .accent: return .blue
+        case .positive: return .green
+        case .warning: return .orange
+        case .critical: return .red
+        case .merged: return .purple
+        }
+    }
+}
 
 /// Bounded in-memory avatar cache backed by `NSCache` with in-flight request deduplication
 /// so scrolling notification lists never repeatedly downloads or decodes actor avatars.
@@ -67,6 +95,16 @@ public enum PresentationMapping {
     // Cached MainActor ICU formatters (eliminating per-row formatter construction overhead)
     @MainActor private static var relativeFormatters: [AppLanguage: RelativeDateTimeFormatter] = [:]
     @MainActor private static var mediumDateFormatters: [AppLanguage: DateFormatter] = [:]
+    @MainActor private static var relativeDayFormatters: [AppLanguage: DateFormatter] = [:]
+    @MainActor private static var sameYearDateFormatters: [AppLanguage: DateFormatter] = [:]
+    @MainActor private static var otherYearDateFormatters: [AppLanguage: DateFormatter] = [:]
+    @MainActor private static let localIsoDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
     @MainActor private static let isoFractionalFormatter: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -96,6 +134,45 @@ public enum PresentationMapping {
         formatter.timeStyle = .short
         formatter.locale = language.locale
         mediumDateFormatters[language] = formatter
+        return formatter
+    }
+
+    @MainActor
+    private static func relativeDayFormatter(for language: AppLanguage) -> DateFormatter {
+        if let cached = relativeDayFormatters[language] {
+            return cached
+        }
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .none
+        formatter.doesRelativeDateFormatting = true
+        formatter.locale = language.locale
+        relativeDayFormatters[language] = formatter
+        return formatter
+    }
+
+    @MainActor
+    private static func sameYearDateFormatter(for language: AppLanguage) -> DateFormatter {
+        if let cached = sameYearDateFormatters[language] {
+            return cached
+        }
+        let formatter = DateFormatter()
+        formatter.locale = language.locale
+        formatter.setLocalizedDateFormatFromTemplate("MMMMd")
+        sameYearDateFormatters[language] = formatter
+        return formatter
+    }
+
+    @MainActor
+    private static func otherYearDateFormatter(for language: AppLanguage) -> DateFormatter {
+        if let cached = otherYearDateFormatters[language] {
+            return cached
+        }
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .none
+        formatter.locale = language.locale
+        otherYearDateFormatters[language] = formatter
         return formatter
     }
 
@@ -216,7 +293,29 @@ public enum PresentationMapping {
         }
     }
 
-    /// Dynamic macOS system color for notification subject state.
+    /// Maps a Rust Core semantic tone wire string (`"neutral"`, `"accent"`, `"positive"`,
+    /// `"warning"`, `"critical"`, `"merged"`) to its macOS system `Color`.
+    public static func color(forSemanticTone wireValue: String) -> Color {
+        SemanticTone(wireValue: wireValue).color
+    }
+
+    /// Dynamic macOS system color for a notification's subject state, consuming Core's pre-computed
+    /// `notification.stateTone` directly when state is present.
+    public static func subjectColor(
+        for notification: FfiNotification,
+        monochrome: Bool
+    ) -> Color {
+        if monochrome {
+            return .secondary
+        }
+        if let state = notification.state, !state.isEmpty {
+            return SemanticTone(wireValue: notification.stateTone).color
+        }
+        return statelessSubjectColor(subjectType: notification.subjectType)
+    }
+
+    /// Dynamic macOS system color for notification subject state, delegating stateful tone
+    /// classification directly to Rust Core (`ffiSemanticToneForSubjectState`).
     public static func subjectColor(
         subjectType: String,
         state: String?,
@@ -225,70 +324,31 @@ public enum PresentationMapping {
         if monochrome {
             return .secondary
         }
-        let st = state?.lowercased()
+        if let state, !state.isEmpty {
+            return SemanticTone(
+                wireValue: ffiSemanticToneForSubjectState(state: state, subjectType: subjectType)
+            ).color
+        }
+        return statelessSubjectColor(subjectType: subjectType)
+    }
+
+    private static func statelessSubjectColor(subjectType: String) -> Color {
         switch subjectType {
-        case "Issue":
-            switch st {
-            case "open", "reopened": return .green
-            case "completed": return .purple
-            case "closed": return .red
-            default: return .secondary
-            }
-        case "PullRequest":
-            switch st {
-            case "open", "reopened": return .green
-            case "merged": return .purple
-            case "closed": return .red
-            case "mergequeue", "merge_queue": return .orange
-            default: return .secondary
-            }
-        case "Discussion":
-            switch st {
-            case "answered": return .green
-            case "resolved": return .purple
-            default: return .indigo
-            }
-        case "Release":
+        case "Release", "Task", "RepositoryInvitation":
             return .blue
-        case "CheckSuite", "WorkflowRun":
-            switch st {
-            case "success": return .green
-            case "failure", "timed_out", "action_required": return .red
-            case "cancelled", "skipped": return .secondary
-            default: return .orange
-            }
-        case "AgentSessionThread":
+        case "Discussion", "AgentSessionThread", "ProjectUpdate":
             return .indigo
-        case "ChangeList":
-            switch st {
-            case "merged": return .purple
-            case "closed": return .red
-            case "draft": return .secondary
-            default: return .green
-            }
-        case "Task":
-            switch st {
-            case "completed", "resolved": return .purple
-            case "closed": return .red
-            default: return .blue
-            }
         case "Topic":
             return .teal
-        case "Alert":
-            switch st {
-            case "resolved", "closed": return .green
-            default: return .red
-            }
         case "Message":
             return .cyan
-        case "FeedEntry":
+        case "Alert":
+            return .red
+        case "FeedEntry", "CheckSuite", "WorkflowRun",
+             "RepositoryVulnerabilityAlert", "RepositoryDependabotAlertsThread", "RepositoryAdvisory":
             return .orange
-        case "ProjectUpdate":
-            return .indigo
-        case "RepositoryInvitation":
-            return .blue
-        case "RepositoryVulnerabilityAlert", "RepositoryDependabotAlertsThread", "RepositoryAdvisory":
-            return .orange
+        case "ChangeList":
+            return .green
         default:
             return .secondary
         }
@@ -385,25 +445,39 @@ public enum PresentationMapping {
     }
 
     public static func urgencyColor(_ urgency: String) -> Color {
-        switch urgency.lowercased() {
-        case "urgent": return .red
-        case "high": return .orange
-        default: return .secondary
-        }
+        SemanticTone(wireValue: ffiSemanticToneForUrgency(urgency: urgency)).color
     }
 
+    public static func urgencyColor(for notification: FfiNotification) -> Color {
+        SemanticTone(wireValue: notification.urgencyTone).color
+    }
+
+    public static func checkStatusColor(_ status: String) -> Color {
+        SemanticTone(wireValue: ffiSemanticToneForCheckStatus(status: status)).color
+    }
+
+    public static func reviewDecisionColor(_ decision: String) -> Color {
+        SemanticTone(wireValue: ffiSemanticToneForReviewDecision(decision: decision)).color
+    }
+
+    #if DEBUG || FORGECUE_DEMO_HARNESS
     private static let screenshotDemoModeLock = OSAllocatedUnfairLock(initialState: false)
 
     /// Enables display-only loopback hostname and container sanitization strictly during
-    /// showcase screenshot runs. Always `false` in production so real self-hosted
-    /// `localhost`/`127.0.0.1` services preserve their true hostnames.
+    /// showcase screenshot runs. Compiled out to constant `false` in production Release builds.
     public static var isScreenshotDemoMode: Bool {
         get { screenshotDemoModeLock.withLock { $0 } }
         set { screenshotDemoModeLock.withLock { $0 = newValue } }
     }
+    #else
+    /// Always `false` in production Release builds (demo rewriting compiled out completely).
+    @inlinable
+    public static var isScreenshotDemoMode: Bool { false }
+    #endif
 
     /// Clean user-facing hostname stripping redundant `http://` or `https://` prefixes.
-    /// In opt-in screenshot demo mode, rewrites ephemeral loopback hosts to realistic domains.
+    /// In DEBUG/demo harness builds with opt-in screenshot demo mode enabled, rewrites ephemeral
+    /// loopback hosts to realistic domains; zero-cost passthrough in Release builds.
     public static func displayHost(_ hostname: String, forge: String? = nil) -> String {
         var host = hostname.trimmingCharacters(in: .whitespacesAndNewlines)
         if host.hasPrefix("https://") {
@@ -414,6 +488,7 @@ public enum PresentationMapping {
         while host.hasSuffix("/") {
             host.removeLast()
         }
+        #if DEBUG || FORGECUE_DEMO_HARNESS
         guard isScreenshotDemoMode, isLoopbackHost(host) else {
             return host
         }
@@ -429,18 +504,21 @@ public enum PresentationMapping {
         case "ntfy": return "ntfy.homelab.lan"
         default: return "acme.dev"
         }
+        #else
+        return host
+        #endif
     }
 
     /// Clean user-facing container/repository name sourced directly from Core `notification.displayContainerName`.
-    /// Applies opt-in loopback host sanitization strictly during showcase screenshot demo runs.
     public static func displayContainerName(for notification: FfiNotification) -> String {
         displayContainerName(notification.displayContainerName)
     }
 
     /// Clean user-facing container/repository name for container summaries and section headers.
-    /// Outside opt-in screenshot demo mode, returns `raw` verbatim; in demo mode, strips
+    /// Zero-cost passthrough in Release builds; in opt-in DEBUG screenshot demo mode, strips
     /// ephemeral loopback host prefixes (e.g. `127.0.0.1/Homelab Rack` -> `Homelab Rack`).
     public static func displayContainerName(_ raw: String) -> String {
+        #if DEBUG || FORGECUE_DEMO_HARNESS
         guard isScreenshotDemoMode else { return raw }
         var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if value.hasPrefix("https://") {
@@ -456,8 +534,12 @@ public enum PresentationMapping {
             rest = String(rest.dropFirst(prefix.count))
         }
         return rest.isEmpty ? raw : rest
+        #else
+        return raw
+        #endif
     }
 
+    #if DEBUG || FORGECUE_DEMO_HARNESS
     private static func isLoopbackHost(_ stripped: String) -> Bool {
         let lower = stripped.lowercased()
         let authority = lower.split(separator: "/", maxSplits: 1).first.map(String.init) ?? lower
@@ -468,16 +550,14 @@ public enum PresentationMapping {
             || authority == "localhost"
             || authority.hasPrefix("localhost:")
     }
+    #endif
 
-    /// Deterministic soft semantic avatar tint derived from handle/owner name.
+    /// Deterministic soft semantic avatar tint derived from handle/owner name via Rust Core's
+    /// canonical 64-bit DJB2 palette hash (`ffiAvatarPaletteIndex`).
     /// Optionally avoids a colliding tint (e.g. a corner forge badge) so badge and avatar stay distinct.
     public static func avatarTint(for seed: String, avoiding avoid: Color? = nil) -> Color {
         let palette: [Color] = [.blue, .indigo, .purple, .teal, .mint, .orange, .pink, .cyan]
-        var hash: UInt64 = 5381
-        for byte in seed.utf8 {
-            hash = ((hash << 5) &+ hash) &+ UInt64(byte)
-        }
-        var idx = Int(hash % UInt64(palette.count))
+        var idx = Int(ffiAvatarPaletteIndex(seed: seed, paletteLen: UInt32(palette.count)))
         if let avoid, palette[idx] == avoid {
             idx = (idx + 3) % palette.count
         }
@@ -485,12 +565,13 @@ public enum PresentationMapping {
     }
 
     /// Clean 1–2 letter monogram for circular avatar fallbacks.
-    /// Returns `"?"` for bare IP addresses so callers never render cryptic numeric pairs like `"10"`.
+    /// Returns `"?"` for network host literals (`localhost`, IPv4, IPv6) so callers never render
+    /// cryptic numeric pairs like `"10"`.
     public static func initials(for name: String) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "?" }
         let cleaned = trimmed.hasPrefix("@") ? String(trimmed.dropFirst()) : trimmed
-        if isIpAddress(cleaned) {
+        if isNetworkHostLabel(cleaned) {
             return "?"
         }
         let parts = cleaned.split { $0 == " " || $0 == "-" || $0 == "_" || $0 == "." || $0 == "/" }
@@ -503,48 +584,15 @@ public enum PresentationMapping {
         return String(cleaned.prefix(2)).uppercased()
     }
 
-    /// True when `value` is an IPv4 or IPv6 address (with optional brackets and `:port`).
-    public static func isIpAddress(_ value: String) -> Bool {
-        var host = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !host.isEmpty else { return false }
-        if host.hasPrefix("[") {
-            guard let closeIdx = host.firstIndex(of: "]") else { return false }
-            host = String(host[host.index(after: host.startIndex)..<closeIdx])
-        } else if let colonIdx = host.lastIndex(of: ":"),
-                  host.firstIndex(of: ":") == colonIdx
-        {
-            // Single colon -> potential IPv4:port
-            let portPart = host[host.index(after: colonIdx)...]
-            if !portPart.isEmpty && portPart.allSatisfy(\.isNumber) {
-                host = String(host[..<colonIdx])
-            }
-        }
-        // IPv4: four 0..255 decimal octets
-        let ipv4Parts = host.split(separator: ".", omittingEmptySubsequences: false)
-        if ipv4Parts.count == 4,
-           ipv4Parts.allSatisfy({ part in
-               !part.isEmpty && part.allSatisfy(\.isNumber) && (Int(part).map { (0...255).contains($0) } ?? false)
-           })
-        {
-            return true
-        }
-        // IPv6: contains ":" and only hex digits / colons / dots (for IPv4-mapped IPv6)
-        if host.contains(":") {
-            let allowed = CharacterSet(charactersIn: "0123456789abcdefABCDEF:.")
-            if host.unicodeScalars.allSatisfy({ allowed.contains($0) }) {
-                return true
-            }
-        }
-        return false
+    /// True when `label` represents a network host literal (`localhost`, IPv4, IPv6, bracketed IPv6,
+    /// or any of them with `:port`) rather than a human/org name. Delegated directly to Rust Core.
+    public static func isNetworkHostLabel(_ label: String) -> Bool {
+        ffiIsNetworkHostLabel(label: label)
     }
 
-    /// True when `value` looks like an IP address or `localhost` host string (not a human/org name).
+    /// Backwards-compatible alias delegating directly to `isNetworkHostLabel(_:)`.
     public static func isIpOrHostAddress(_ value: String) -> Bool {
-        let lower = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if lower == "localhost" || lower.hasPrefix("localhost:") {
-            return true
-        }
-        return isIpAddress(lower)
+        isNetworkHostLabel(value)
     }
 
     /// Computes WCAG 2.1 relative luminance for sRGB channels in `0...1`.
@@ -623,30 +671,122 @@ public enum PresentationMapping {
     }
 
     /// Ultra-compact Linear/Apple-Mail style relative timestamp (`now`, `4m`, `8h`, `3d`, `2w`)
-    /// resolved from `Localizable.xcstrings` across all 12 supported languages.
+    /// delegating bucket classification directly to Rust Core (`ffiClassifyRelativeTime`) and
+    /// resolving localized labels from `Localizable.xcstrings` across all 12 supported languages.
     public static func compactRelativeTime(fromEpochMs epochMs: Int64, language: AppLanguage, now: Date = Date()) -> String {
-        let elapsed = max(0, Int(now.timeIntervalSince1970 - Double(epochMs) / 1000.0))
-        let mins = elapsed / 60
-        let hours = mins / 60
-        let days = hours / 24
-        let weeks = days / 7
-        let months = max(1, days / 30)
-        let years = max(1, days / 365)
-
-        if elapsed < 60 { return L10n.t("time.compact.now", language: language) }
-        if mins < 60 { return L10n.f("time.compact.minutes", language: language, mins) }
-        if hours < 24 { return L10n.f("time.compact.hours", language: language, hours) }
-        if days < 14 { return L10n.f("time.compact.days", language: language, days) }
-        if weeks < 8 { return L10n.f("time.compact.weeks", language: language, weeks) }
-        if months < 12 { return L10n.plural("time.compact.months", count: months, language: language) }
-        return L10n.f("time.compact.years", language: language, years)
+        let nowEpochMs = Int64(now.timeIntervalSince1970 * 1000.0)
+        let classified = ffiClassifyRelativeTime(
+            updatedAtEpochMs: epochMs,
+            nowEpochMs: nowEpochMs,
+            useCalendarAfterDays: nil
+        )
+        let count = Int(clamping: classified.count)
+        switch classified.bucket {
+        case "just_now":
+            return L10n.t("time.compact.now", language: language)
+        case "minutes":
+            return L10n.f("time.compact.minutes", language: language, count)
+        case "hours":
+            return L10n.f("time.compact.hours", language: language, count)
+        case "days":
+            return L10n.f("time.compact.days", language: language, count)
+        case "weeks":
+            return L10n.f("time.compact.weeks", language: language, count)
+        case "months":
+            return L10n.plural("time.compact.months", count: count, language: language)
+        case "years":
+            return L10n.f("time.compact.years", language: language, count)
+        default:
+            return L10n.t("time.compact.now", language: language)
+        }
     }
 
-    /// Zero-parse localized abbreviated relative time from Rust Unix epoch milliseconds.
+    /// Zero-parse localized abbreviated relative time delegating bucket classification to Rust Core
+    /// (`ffiClassifyRelativeTime`) and rendering via cached Apple ICU `RelativeDateTimeFormatter`.
     @MainActor
-    public static func relativeTime(fromEpochMs epochMs: Int64, language: AppLanguage) -> String {
-        let date = Date(timeIntervalSince1970: Double(epochMs) / 1000.0)
-        return relativeFormatter(for: language).localizedString(for: date, relativeTo: Date())
+    public static func relativeTime(
+        fromEpochMs epochMs: Int64,
+        language: AppLanguage,
+        now: Date = Date()
+    ) -> String {
+        let nowEpochMs = Int64(now.timeIntervalSince1970 * 1000.0)
+        let classified = ffiClassifyRelativeTime(
+            updatedAtEpochMs: epochMs,
+            nowEpochMs: nowEpochMs,
+            useCalendarAfterDays: nil
+        )
+        let formatter = relativeFormatter(for: language)
+        let count = Int(clamping: classified.count)
+        switch classified.bucket {
+        case "just_now":
+            return formatter.localizedString(fromTimeInterval: 0)
+        case "minutes":
+            return formatter.localizedString(from: DateComponents(minute: -count))
+        case "hours":
+            return formatter.localizedString(from: DateComponents(hour: -count))
+        case "days":
+            return formatter.localizedString(from: DateComponents(day: -count))
+        case "weeks":
+            return formatter.localizedString(from: DateComponents(weekOfYear: -count))
+        case "months":
+            return formatter.localizedString(from: DateComponents(month: -count))
+        case "years":
+            return formatter.localizedString(from: DateComponents(year: -count))
+        case "calendar_date":
+            if let date = calendarDate(year: Int(classified.year), month: Int(classified.month), day: Int(classified.day)) {
+                return otherYearDateFormatter(for: language).string(from: date)
+            }
+            return formatter.localizedString(fromTimeInterval: 0)
+        default:
+            return formatter.localizedString(fromTimeInterval: 0)
+        }
+    }
+
+    /// Formats a `GroupBy::Date` `YYYY-MM-DD` section header using Rust Core's `ffiClassifyDateGroup`
+    /// (`today`, `yesterday`, `same_year`, `other_year`) and cached locale-aware ICU `DateFormatter`s.
+    @MainActor
+    public static func formatDateGroup(
+        _ isoDate: String,
+        language: AppLanguage,
+        now: Date = Date()
+    ) -> String {
+        let localTodayIso = localIsoDateFormatter.string(from: now)
+        guard let classified = ffiClassifyDateGroup(isoDate: isoDate, localTodayIso: localTodayIso) else {
+            return isoDate
+        }
+        switch classified.bucket {
+        case "today":
+            return relativeDayFormatter(for: language).string(from: Date())
+        case "yesterday":
+            if let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date()) {
+                return relativeDayFormatter(for: language).string(from: yesterday)
+            }
+            return isoDate
+        case "same_year":
+            let currentYear = Calendar.current.component(.year, from: now)
+            if let date = calendarDate(year: currentYear, month: Int(classified.month), day: Int(classified.day)) {
+                return sameYearDateFormatter(for: language).string(from: date)
+            }
+            return isoDate
+        case "other_year":
+            if let date = calendarDate(year: Int(classified.year), month: Int(classified.month), day: Int(classified.day)) {
+                return otherYearDateFormatter(for: language).string(from: date)
+            }
+            return isoDate
+        default:
+            return isoDate
+        }
+    }
+
+    private static func calendarDate(year: Int, month: Int, day: Int) -> Date? {
+        var components = DateComponents()
+        components.calendar = Calendar(identifier: .gregorian)
+        components.timeZone = TimeZone.current
+        components.year = year
+        components.month = month
+        components.day = day
+        components.hour = 12
+        return components.date
     }
 
     /// Zero-parse formatted medium date/time from Rust Unix epoch milliseconds.
@@ -658,11 +798,11 @@ public enum PresentationMapping {
 
     /// Parse ISO-8601 timestamp using cached formatters (backwards-compatible helper).
     @MainActor
-    public static func relativeTime(fromIso iso: String, language: AppLanguage) -> String {
+    public static func relativeTime(fromIso iso: String, language: AppLanguage, now: Date = Date()) -> String {
         guard let date = isoFractionalFormatter.date(from: iso) ?? isoStandardFormatter.date(from: iso) else {
             return ""
         }
-        return relativeFormatter(for: language).localizedString(for: date, relativeTo: Date())
+        return relativeTime(fromEpochMs: Int64(date.timeIntervalSince1970 * 1000.0), language: language, now: now)
     }
 
     /// Format ISO-8601 timestamp using cached formatters (backwards-compatible helper).
@@ -701,22 +841,17 @@ public enum PresentationMapping {
         return result
     }
 
-    /// Parse a 6-character hex color from a Forge label (fallback: accent color).
-    /// Lifts near-black swatches in Dark Mode so dark labels stay clearly distinguishable.
+    /// Parse a 6-character hex color from a Forge label and adjust lightness via Rust Core
+    /// (`ffiWcagAdjustedLabelRgb`) so it meets WCAG AA `4.5:1` contrast on light/dark surfaces.
     public static func labelSwatchColor(_ hex: String, colorScheme: ColorScheme = .light) -> Color {
-        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-        guard cleaned.count == 6, let val = UInt64(cleaned, radix: 16) else { return .accentColor }
-        let r = Double((val >> 16) & 0xFF) / 255.0
-        let g = Double((val >> 8) & 0xFF) / 255.0
-        let b = Double(val & 0xFF) / 255.0
-        let base = Color(red: r, green: g, blue: b)
-        if colorScheme == .dark {
-            let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
-            if luminance < 0.15 {
-                return base.mix(with: .white, by: 0.42)
-            }
+        guard let rgb = ffiWcagAdjustedLabelRgb(hex: hex, isDark: colorScheme == .dark) else {
+            return .accentColor
         }
-        return base
+        return Color(
+            red: Double(rgb.r) / 255.0,
+            green: Double(rgb.g) / 255.0,
+            blue: Double(rgb.b) / 255.0
+        )
     }
 
     /// Formats a portable accelerator string (e.g. `CommandOrControl+Shift+G`) using
@@ -744,32 +879,38 @@ public enum PresentationMapping {
         return out + key.uppercased()
     }
 
-    /// Formats an account handle without forcing an `@` prefix on non-user sources
-    /// (Atom/RSS feeds and public unauthenticated ntfy topics).
+    /// Canonical user-facing account handle sourced directly from Rust Core (`account.displayHandle`).
     public static func displayAccountHandle(_ account: FfiAccount) -> String {
-        if account.forge == "feed" || (account.forge == "ntfy" && account.methodSlug == "none") {
-            return account.login
-        }
-        return "@\(account.login)"
+        account.displayHandle
     }
 
-    /// True when Rust Core marks the provider's Done action as destructive remote deletion (e.g., Gotify).
+    /// True when Rust Core marks the notification as eligible for Done/Dismiss/Delete.
+    public static func canMarkAsDone(_ notification: FfiNotification) -> Bool {
+        notification.eligibility.canMarkDone
+    }
+
+    /// Backwards-compatible overload delegating directly to `notification.eligibility`.
+    public static func canMarkAsDone(_ notification: FfiNotification, account _: FfiAccount?) -> Bool {
+        notification.eligibility.canMarkDone
+    }
+
+    /// True when Rust Core marks the notification's Done action as destructive remote deletion.
+    public static func isDestructiveDone(_ notification: FfiNotification) -> Bool {
+        notification.eligibility.isDestructiveDone
+    }
+
+    /// True when Rust Core marks the notification's Done action as safe for automatic / unguarded Done.
+    public static func isSafeForAutoDone(_ notification: FfiNotification) -> Bool {
+        notification.eligibility.isSafeForAutoDone
+    }
+
+    /// Account-level fallback helper for contexts without a specific notification (e.g., repo-group headers).
     public static func isDestructiveDone(_ account: FfiAccount?) -> Bool {
         account?.capabilities.isDestructiveDone == true
     }
 
-    /// True when Rust Core marks the provider's Done action as safe for automatic / unguarded Done.
+    /// Account-level fallback helper for contexts without a specific notification (e.g., repo-group headers).
     public static func isSafeForAutoDone(_ account: FfiAccount?) -> Bool {
         account?.capabilities.isSafeForAutoDone == true
-    }
-
-    /// True when the notification may invoke Done/Dismiss/Delete on this account.
-    /// Delegates destructive & safe-auto-done checks directly to Rust Core capability booleans.
-    public static func canMarkAsDone(_ notification: FfiNotification, account: FfiAccount?) -> Bool {
-        guard let account, account.capabilities.markAsDone else { return false }
-        if account.capabilities.isDestructiveDone {
-            return true
-        }
-        return notification.unread || account.capabilities.isSafeForAutoDone
     }
 }

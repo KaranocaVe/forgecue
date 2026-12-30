@@ -69,6 +69,8 @@ extension MenuBarInboxView {
 
     private func generalizedGroupTitle(_ group: RepoNotificationSection, lang: AppLanguage) -> String {
         switch group.groupBy {
+        case "DATE":
+            return PresentationMapping.formatDateGroup(group.repoFullName, language: lang, now: store.relativeClockDate)
         case "URGENCY":
             return L10n.urgencyLabel(group.repoFullName, language: lang)
         case "SOURCE_CATEGORY":

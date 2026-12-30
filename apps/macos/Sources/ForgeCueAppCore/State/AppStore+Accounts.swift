@@ -111,103 +111,24 @@ public extension AppStore {
         clientId: String,
         fullScopes: Bool
     ) async throws {
-        cancelDeviceFlow()
-        deviceFlowErrorMessage = nil
-
-        let wasFirstAccount = snapshot.accounts.isEmpty
-        let cleanHost = hostname.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanClientId = clientId.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cancel = FfiCancelToken()
-        activeDeviceFlowCancel = cancel
-
-        let session = try await withTaskCancellationHandler {
-            try await engine.startGithubDeviceFlow(
-                hostname: cleanHost,
-                clientId: cleanClientId,
-                fullScopes: fullScopes,
-                cancel: cancel
-            )
-        } onCancel: {
-            cancel.cancel()
-        }
-        try Task.checkCancellation()
-
-        self.activeDeviceFlow = session
-        self.deviceFlowPolling = true
-
-        // Always open OAuth verification in foreground even if the user prefers background links.
-        openExternalUrl(session.verificationUri(), forceForeground: true)
-
-        deviceFlowTask = Task { @MainActor [weak self] in
-            await self?.pollDeviceFlowLoop(
-                session: session,
-                cancel: cancel,
-                wasFirstAccount: wasFirstAccount
-            )
-        }
+        try await deviceFlow.startGitHubDeviceFlow(
+            hostname: hostname,
+            clientId: clientId,
+            fullScopes: fullScopes,
+            wasFirstAccount: snapshot.accounts.isEmpty
+        )
     }
 
     func copyDeviceFlowCode() {
-        guard let code = activeDeviceFlow?.userCode(), !code.isEmpty else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(code, forType: .string)
-        showTransientStatus(L10n.t("status.code_copied", language: effectiveLanguage))
+        deviceFlow.copyUserCode()
     }
 
     func openDeviceFlowVerificationPage() {
-        guard let uri = activeDeviceFlow?.verificationUri(), !uri.isEmpty else { return }
-        openExternalUrl(uri, forceForeground: true)
+        deviceFlow.openVerificationPage()
     }
 
     func cancelDeviceFlow() {
-        activeDeviceFlowCancel?.cancel()
-        activeDeviceFlowCancel = nil
-        deviceFlowTask?.cancel()
-        deviceFlowTask = nil
-        activeDeviceFlow = nil
-        deviceFlowPolling = false
-        deviceFlowErrorMessage = nil
-    }
-
-    private func pollDeviceFlowLoop(
-        session: FfiDeviceFlowSession,
-        cancel: FfiCancelToken,
-        wasFirstAccount: Bool
-    ) async {
-        var delaySecs = max(5, session.intervalSecs())
-        while !cancel.isCancelled() && !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(delaySecs))
-            if cancel.isCancelled() || Task.isCancelled { break }
-            do {
-                let res = try await engine.pollGithubDeviceFlow(
-                    session: session,
-                    isCustomApp: true,
-                    cancel: cancel
-                )
-                if res.authorized {
-                    self.activeDeviceFlow = nil
-                    self.deviceFlowPolling = false
-                    self.deviceFlowErrorMessage = nil
-                    self.lastErrorMessage = nil
-                    self.addAccountSheetRequest = nil
-                    await self.refreshNow(force: true)
-                    if wasFirstAccount {
-                        await self.requestNotificationPermissionInContextIfNeeded()
-                    }
-                    return
-                }
-                delaySecs = max(5, res.nextIntervalSecs)
-            } catch {
-                // Clear activeDeviceFlow so the sheet never traps the user in an infinite spinner;
-                // keep the modal error scoped to AddAccountSheet instead of leaking into global `lastErrorMessage`.
-                self.activeDeviceFlow = nil
-                self.deviceFlowPolling = false
-                if !(error is FfiError) || !cancel.isCancelled() {
-                    self.deviceFlowErrorMessage = L10n.presentEnrollmentError(error, language: effectiveLanguage)
-                }
-                return
-            }
-        }
+        deviceFlow.cancel()
     }
 
     func removeAccount(_ accountId: String) async {

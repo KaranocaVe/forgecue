@@ -39,9 +39,9 @@ public struct MailNotificationRowView: View {
         let showRich = store.config.ui.showPills && (store.config.settings.detailedNotifications || notification.enriched)
         let showNumber = store.config.ui.showNumber
         let isInFlight = store.inFlightNotificationKeys.contains(notification.compositeKey)
-        let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
-        let isDestructive = PresentationMapping.isDestructiveDone(account)
-        let doneLabel = L10n.doneActionLabel(capabilities: account?.capabilities, language: lang)
+        let canDone = PresentationMapping.canMarkAsDone(notification)
+        let isDestructive = PresentationMapping.isDestructiveDone(notification)
+        let doneLabel = L10n.doneActionLabel(eligibility: notification.eligibility, language: lang)
         let transferItem = NotificationTransferItem(notification: notification)
 
         HStack(spacing: 0) {
@@ -68,7 +68,7 @@ public struct MailNotificationRowView: View {
         .copyable([transferItem])
         // Apple Mail macOS convention: leading = Mark as Read (safe full-swipe), trailing = Done / Delete / Unsubscribe.
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
-            if notification.unread {
+            if notification.eligibility.canMarkRead {
                 Button {
                     Task { await store.markAsRead(accountId: notification.accountId, ids: [notification.id]) }
                 } label: {
@@ -80,22 +80,20 @@ public struct MailNotificationRowView: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if canDone {
                 Button(role: isDestructive ? .destructive : nil) {
-                    store.requestMarkAsDone(
-                        accountId: notification.accountId,
-                        ids: [notification.id],
-                        title: notification.title,
+                    store.requestMarkNotificationsAsDone(
+                        [notification],
                         host: .mainWindow,
                         undoManager: undoManager
                     )
                 } label: {
                     Label(
                         doneLabel,
-                        systemImage: L10n.doneActionSymbol(capabilities: account?.capabilities)
+                        systemImage: L10n.doneActionSymbol(eligibility: notification.eligibility)
                     )
                 }
                 .tint(isDestructive ? .red : .green)
             }
-            if account?.capabilities.unsubscribeThread == true {
+            if notification.eligibility.canUnsubscribe {
                 Button(role: .destructive) {
                     store.requestUnsubscribeNotifications([notification], undoManager: undoManager)
                 } label: {
@@ -156,29 +154,27 @@ struct RowOptionalAccessibilityActions: ViewModifier {
     let language: AppLanguage
 
     func body(content: Content) -> some View {
-        let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
-        let doneLabel = L10n.doneActionLabel(capabilities: account?.capabilities, language: language)
+        let canDone = PresentationMapping.canMarkAsDone(notification)
+        let doneLabel = L10n.doneActionLabel(eligibility: notification.eligibility, language: language)
         content
-            .modifier(ConditionalA11yAction(enabled: notification.unread, title: L10n.t("action.mark_read", language: language)) {
+            .modifier(ConditionalA11yAction(enabled: notification.eligibility.canMarkRead, title: L10n.t("action.mark_read", language: language)) {
                 Task { await store.markAsRead(accountId: notification.accountId, ids: [notification.id]) }
             })
             .modifier(ConditionalA11yAction(enabled: canDone, title: doneLabel) {
-                store.requestMarkAsDone(
-                    accountId: notification.accountId,
-                    ids: [notification.id],
-                    title: notification.title,
+                store.requestMarkNotificationsAsDone(
+                    [notification],
                     host: host,
                     undoManager: undoManager
                 )
             })
             .modifier(ConditionalA11yAction(
-                enabled: account?.capabilities.unsubscribeThread == true,
+                enabled: notification.eligibility.canUnsubscribe,
                 title: L10n.t("action.unsubscribe", language: language)
             ) {
                 store.requestUnsubscribeNotifications([notification], undoManager: undoManager)
             })
             .modifier(ConditionalA11yAction(
-                enabled: account?.capabilities.remoteResolve == true,
+                enabled: notification.eligibility.canResolve,
                 title: L10n.t("action.resolve_remote", language: language)
             ) {
                 store.requestResolveNotifications([notification], undoManager: undoManager)
@@ -234,6 +230,7 @@ private struct MailNotificationRowContent: View {
                 SubjectIconBadge(
                     subjectType: notification.subjectType,
                     state: notification.state,
+                    stateTone: notification.stateTone,
                     unread: notification.unread,
                     monochrome: monochrome,
                     size: 24
@@ -338,7 +335,7 @@ private struct MailNotificationRowContent: View {
         let hasLeading = hasUrgency || showInlineRepo || hasId
 
         if hasUrgency {
-            let uColor = PresentationMapping.urgencyColor(notification.urgency)
+            let uColor = PresentationMapping.urgencyColor(for: notification)
             let fg: Color = isProminent
                 ? prominentFg
                 : (colorScheme == .light ? uColor.mix(with: .black, by: 0.14) : uColor.mix(with: .white, by: 0.24))
@@ -397,11 +394,12 @@ private struct MailNotificationRowContent: View {
         let hasReview = (notification.reviewDecision != nil)
 
         if let checkStatus = notification.checksStatus, notification.checksTotal > 0 {
-            let (sym, color): (String, Color) = switch checkStatus {
-            case "success": ("checkmark.circle.fill", .green)
-            case "failure": ("xmark.circle.fill", .red)
-            default: ("clock.fill", .orange)
+            let sym: String = switch checkStatus {
+            case "success": "checkmark.circle.fill"
+            case "failure": "xmark.circle.fill"
+            default: "clock.fill"
             }
+            let color = PresentationMapping.checkStatusColor(checkStatus)
             HStack(spacing: 2.5) {
                 Image(systemName: sym)
                     .font(.caption)
@@ -413,11 +411,12 @@ private struct MailNotificationRowContent: View {
         }
 
         if let decision = notification.reviewDecision {
-            let (sym, color): (String, Color) = switch decision {
-            case "approved": ("checkmark.seal.fill", .green)
-            case "changes_requested": ("exclamationmark.bubble.fill", .red)
-            default: ("eye.fill", .orange)
+            let sym: String = switch decision {
+            case "approved": "checkmark.seal.fill"
+            case "changes_requested": "exclamationmark.bubble.fill"
+            default: "eye.fill"
             }
+            let color = PresentationMapping.reviewDecisionColor(decision)
             if hasChecks {
                 Text("·").opacity(0.55).fixedSize().accessibilityHidden(true)
             }

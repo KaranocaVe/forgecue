@@ -52,7 +52,7 @@ public struct ForgeCueCommands: Commands {
             } label: {
                 Label(L10n.t("accounts.add_button", language: lang), systemImage: "person.badge.plus")
             }
-            .keyboardShortcut("n", modifiers: [.command, .shift])
+            .keyboardShortcut(InboxShortcutCatalog.addAccount)
             .disabled(store.addAccountSheetRequest != nil)
         }
 
@@ -64,7 +64,7 @@ public struct ForgeCueCommands: Commands {
             } label: {
                 Label(L10n.t("menu.find", language: lang), systemImage: "magnifyingglass")
             }
-            .keyboardShortcut("f", modifiers: .command)
+            .keyboardShortcut(InboxShortcutCatalog.find)
             .disabled(inboxContext == nil && focusSearchAction == nil)
         }
 
@@ -75,7 +75,7 @@ public struct ForgeCueCommands: Commands {
             } label: {
                 Label(L10n.t("action.refresh", language: lang), systemImage: "arrow.clockwise")
             }
-            .keyboardShortcut("r", modifiers: .command)
+            .keyboardShortcut(InboxShortcutCatalog.refresh)
             .disabled(!hasAccounts || store.syncProgress.inProgress)
 
             Divider()
@@ -121,7 +121,7 @@ public struct ForgeCueCommands: Commands {
                     set: { _ in store.toggleParticipating(undoManager: activeUndoManager) }
                 )
             )
-            .keyboardShortcut("p", modifiers: [.command, .option])
+            .keyboardShortcut(InboxShortcutCatalog.participatingOnly)
             .disabled(!hasAccounts || readOnly)
 
             Toggle(
@@ -168,7 +168,7 @@ public struct ForgeCueCommands: Commands {
             } label: {
                 Label(L10n.t("filters.clear_all_ellipsis", language: lang), systemImage: "xmark.circle")
             }
-            .keyboardShortcut("x", modifiers: [.command, .option])
+            .keyboardShortcut(InboxShortcutCatalog.clearFilters)
             .disabled(!store.hasActiveFilters)
 
             Divider()
@@ -183,7 +183,7 @@ public struct ForgeCueCommands: Commands {
             } label: {
                 Label(L10n.t("action.open_in_browser", language: lang), systemImage: "arrow.up.right.square")
             }
-            .keyboardShortcut(.return, modifiers: .command)
+            .keyboardShortcut(InboxShortcutCatalog.openSelected)
             .disabled(ctx?.canOpen != true)
 
             Button {
@@ -191,7 +191,7 @@ public struct ForgeCueCommands: Commands {
             } label: {
                 Label(L10n.t("action.copy_link", language: lang), systemImage: "link")
             }
-            .keyboardShortcut("c", modifiers: [.command, .option])
+            .keyboardShortcut(InboxShortcutCatalog.copyLink)
             .disabled(ctx?.canCopy != true)
 
             Divider()
@@ -201,7 +201,7 @@ public struct ForgeCueCommands: Commands {
             } label: {
                 Label(L10n.t("action.mark_read", language: lang), systemImage: "envelope.open")
             }
-            .keyboardShortcut("r", modifiers: [.command, .shift])
+            .keyboardShortcut(InboxShortcutCatalog.markRead)
             .disabled(ctx?.canMarkRead != true)
 
             Button {
@@ -212,7 +212,7 @@ public struct ForgeCueCommands: Commands {
                     systemImage: ctx?.doneSymbol ?? "checkmark"
                 )
             }
-            .keyboardShortcut("d", modifiers: .command)
+            .keyboardShortcut(InboxShortcutCatalog.markDone)
             .disabled(ctx?.canMarkDone != true)
 
             Button {
@@ -220,7 +220,7 @@ public struct ForgeCueCommands: Commands {
             } label: {
                 Label(L10n.t("action.unsubscribe", language: lang), systemImage: "bell.slash")
             }
-            .keyboardShortcut("u", modifiers: [.command, .shift])
+            .keyboardShortcut(InboxShortcutCatalog.unsubscribe)
             .disabled(ctx?.canUnsubscribe != true)
 
             Button {
@@ -228,7 +228,7 @@ public struct ForgeCueCommands: Commands {
             } label: {
                 Label(L10n.t("action.resolve_remote", language: lang), systemImage: "checkmark.shield")
             }
-            .keyboardShortcut("r", modifiers: [.command, .shift, .option])
+            .keyboardShortcut(InboxShortcutCatalog.resolveRemote)
             .disabled(ctx?.canResolve != true)
 
             Divider()
@@ -272,7 +272,7 @@ public struct ForgeCueCommands: Commands {
             } label: {
                 Label(L10n.t("action.mark_all_read_ellipsis", language: lang), systemImage: "envelope.open.fill")
             }
-            .keyboardShortcut("m", modifiers: [.command, .shift])
+            .keyboardShortcut(InboxShortcutCatalog.markAllRead)
             .disabled(ctx == nil || store.snapshot.unreadCount == 0 || store.isMarkingAllRead)
 
             Button {
@@ -290,7 +290,7 @@ public struct ForgeCueCommands: Commands {
             } label: {
                 Label(L10n.t("action.open_window", language: lang), systemImage: "macwindow")
             }
-            .keyboardShortcut("0", modifiers: .command)
+            .keyboardShortcut(InboxShortcutCatalog.openInboxWindow)
             Divider()
         }
 
@@ -301,7 +301,7 @@ public struct ForgeCueCommands: Commands {
             } label: {
                 Label(L10n.t("menu.forgecue_help", language: lang), systemImage: "questionmark.circle")
             }
-            .keyboardShortcut("?", modifiers: .command)
+            .keyboardShortcut(InboxShortcutCatalog.openHelp)
 
             Divider()
 
@@ -327,11 +327,13 @@ public struct ForgeCueCommands: Commands {
         if let ctxHost = inboxContext?.host {
             return ctxHost
         }
-        if let keyWin = NSApp.keyWindow {
-            let id = (keyWin.identifier?.rawValue ?? "").lowercased()
-            let cls = NSStringFromClass(type(of: keyWin))
-            if id.contains("settings") || id.contains("preferences") || cls.contains("Settings") {
-                return .settings
+        if let keyWin = NSApp.keyWindow,
+           let role = store.windowRegistry.role(for: keyWin)
+        {
+            switch role {
+            case .settings: return .settings
+            case .popover: return .menuBarPopover
+            case .main: return .mainWindow
             }
         }
         return .mainWindow

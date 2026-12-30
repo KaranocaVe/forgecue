@@ -28,12 +28,13 @@ public extension AppStore {
         if host == .settings {
             openSettings(pane: .accounts)
             if onOpenSettings != nil {
-                // Wait for the Settings NSWindow before attaching `.sheet(item:)` and abort cleanly
-                // if it does not materialize instead of leaving stale sheet state behind.
+                // Deterministically wait for the Settings NSWindow via WindowRegistry (zero sleep-polling)
+                // and abort cleanly if it does not materialize or already hosts an attached sheet.
                 deferredSheetTask = Task { @MainActor [weak self] in
-                    let windowReady = await Self.waitForSettingsWindowWithoutSheet()
-                    guard !Task.isCancelled, let self, windowReady else {
-                        self?.deferredSheetTask = nil
+                    guard let self else { return }
+                    let windowReady = await self.waitForSettingsWindowReady()
+                    guard !Task.isCancelled, windowReady else {
+                        self.deferredSheetTask = nil
                         return
                     }
                     self.deferredSheetTask = nil
@@ -132,70 +133,45 @@ public extension AppStore {
     }
 
     func showTransientStatus(_ message: String, undoActionId: UUID? = nil, durationSeconds: Double = 3.0) {
-        transientStatusTask?.cancel()
-        let toast = TransientToastState(message: message, undoActionId: undoActionId)
-        transientToast = toast
-        postAccessibilityAnnouncement(message)
-        transientStatusTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(durationSeconds))
-            guard !Task.isCancelled, let self, self.transientToast?.id == toast.id else { return }
-            self.transientToast = nil
-        }
-    }
-
-    func dismissTransientStatus() {
-        transientStatusTask?.cancel()
-        transientStatusTask = nil
-        transientToast = nil
-    }
-
-    func undoPendingCommit(id: UUID) {
-        guard let entry = pendingCommits.removeValue(forKey: id) else { return }
-        entry.task.cancel()
-        if entry.undoManager?.isUndoing != true {
-            entry.undoManager?.removeAllActions(withTarget: entry.undoToken)
-        }
-        pendingOptimisticHiddenKeys.subtract(entry.hiddenKeys)
-        requeryAllSurfaces()
-        restoreSelectionAfterUndo(restoredHiddenKeys: entry.hiddenKeys)
-        showTransientStatus(
-            L10n.f("status.undone", language: effectiveLanguage, entry.actionName),
-            undoActionId: nil,
-            durationSeconds: 2.5
+        undoCoordinator.showTransientStatus(
+            message,
+            undoActionId: undoActionId,
+            durationSeconds: durationSeconds
         )
     }
 
+    func dismissTransientStatus() {
+        undoCoordinator.dismissTransientStatus()
+    }
+
+    func undoPendingCommit(id: UUID) {
+        undoCoordinator.undoPendingCommit(id: id)
+    }
+
     func flushPendingUndoCommits() async {
-        let entries = Array(pendingCommits.values)
-        for entry in entries {
-            await entry.executeNow()
-        }
+        await undoCoordinator.flushPendingCommits()
     }
 }
 
 extension AppStore {
-    private static func waitForSettingsWindowWithoutSheet() async -> Bool {
-        if let app = NSApp, !app.windows.isEmpty {
-            for _ in 0..<24 {
-                if let win = app.windows.first(where: { win in
-                    guard win.isVisible else { return false }
-                    let id = (win.identifier?.rawValue ?? "").lowercased()
-                    let cls = NSStringFromClass(type(of: win))
-                    return id.contains("settings") || id.contains("preferences")
-                        || cls.contains("Settings") || cls.contains("Preferences")
-                }) {
-                    if win.attachedSheet != nil {
-                        return false
-                    }
-                    try? await Task.sleep(for: .milliseconds(30))
-                    return !Task.isCancelled
-                }
-                try? await Task.sleep(for: .milliseconds(25))
-                if Task.isCancelled { return false }
-            }
-            return false
+    private func waitForSettingsWindowReady() async -> Bool {
+        if let existing = windowRegistry.window(for: .settings) {
+            guard existing.attachedSheet == nil else { return false }
+            await Task.yield()
+            return !Task.isCancelled && existing.attachedSheet == nil
         }
-        try? await Task.sleep(for: .milliseconds(50))
+        let isLiveAppSession = (NSApp?.windows.isEmpty == false) || windowRegistry.hasAnyRegisteredWindow
+        if isLiveAppSession {
+            guard let win = await windowRegistry.awaitWindow(for: .settings, timeout: .milliseconds(600)) else {
+                return false
+            }
+            guard win.attachedSheet == nil else { return false }
+            await Task.yield()
+            return !Task.isCancelled && win.attachedSheet == nil
+        }
+        // Headless unit test without an AppKit WindowServer: yield briefly so deferred presentation
+        // and cancellation before delivery remain observable.
+        try? await Task.sleep(for: .milliseconds(25))
         return !Task.isCancelled
     }
 
@@ -210,47 +186,14 @@ extension AppStore {
         delaySeconds: Double = 4.5,
         perform: @escaping @MainActor () async -> Void
     ) {
-        let commitId = UUID()
-        let undoToken = UndoCommitToken()
-        pendingOptimisticHiddenKeys.formUnion(hiddenKeys)
-        requeryAllSurfaces()
-
-        let executeNow: @MainActor () async -> Void = { [weak self] in
-            guard let self else { return }
-            guard let entry = self.pendingCommits.removeValue(forKey: commitId) else { return }
-            entry.task.cancel()
-            entry.undoManager?.removeAllActions(withTarget: entry.undoToken)
-            await perform()
-            self.pendingOptimisticHiddenKeys.subtract(entry.hiddenKeys)
-            self.refreshSnapshotFromCore()
-        }
-
-        let task = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(delaySeconds))
-            guard !Task.isCancelled, self != nil else { return }
-            await executeNow()
-        }
-
-        pendingCommits[commitId] = PendingUndoableCommit(
-            id: commitId,
+        undoCoordinator.enqueueUndoableMutation(
             actionName: actionName,
+            toastMessage: toastMessage,
             hiddenKeys: hiddenKeys,
-            task: task,
-            undoToken: undoToken,
             undoManager: undoManager,
-            executeNow: executeNow
+            delaySeconds: delaySeconds,
+            perform: perform
         )
-
-        if let undoManager {
-            undoManager.registerUndo(withTarget: undoToken) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.undoPendingCommit(id: commitId)
-                }
-            }
-            undoManager.setActionName(actionName)
-        }
-
-        showTransientStatus(toastMessage, undoActionId: commitId, durationSeconds: delaySeconds + 0.25)
     }
 
     func restoreSelectionAfterUndo(restoredHiddenKeys: Set<String>) {

@@ -497,7 +497,7 @@ public struct AddAccountSheet: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        if let expiry = Self.parseIsoDate(session.expiresAtIso()) {
+                        if let expiry = store.deviceFlow.expiresAt {
                             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                                 let remaining = max(0, Int(expiry.timeIntervalSince(ctx.date)))
                                 let formattedCountdown = String(format: "%d:%02d", remaining / 60, remaining % 60)
@@ -511,17 +511,6 @@ public struct AddAccountSheet: View {
                 .padding(.vertical, 4)
             }
         }
-    }
-
-    private static let isoFractionalFormatter: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
-    private static let isoStandardFormatter = ISO8601DateFormatter()
-
-    private static func parseIsoDate(_ raw: String) -> Date? {
-        isoFractionalFormatter.date(from: raw) ?? isoStandardFormatter.date(from: raw)
     }
 
     @ViewBuilder

@@ -539,6 +539,31 @@ public enum L10n {
         }
     }
 
+    public static func doneActionLabel(
+        eligibility: FfiActionEligibility,
+        short: Bool = false,
+        language: AppLanguage
+    ) -> String {
+        doneActionLabel(doneSemantics: eligibility.doneSemantics, short: short, language: language)
+    }
+
+    public static func doneActionSymbol(eligibility: FfiActionEligibility) -> String {
+        doneActionSymbol(doneSemantics: eligibility.doneSemantics)
+    }
+
+    public static func doneActionTooltip(
+        eligibility: FfiActionEligibility,
+        language: AppLanguage
+    ) -> String {
+        if eligibility.isDestructiveDone {
+            return t("tooltip.delete_remote", language: language)
+        }
+        if eligibility.doneSemantics == "local_dismiss" {
+            return t("tooltip.dismiss_item", language: language)
+        }
+        return t("tooltip.mark_done", language: language)
+    }
+
     public static func doneActionTooltip(
         capabilities: FfiCapabilities?,
         language: AppLanguage
@@ -562,13 +587,17 @@ public enum L10n {
         return t("tooltip.mark_group_done", language: language)
     }
 
-    /// Unified semantic summary for single or multi-selection Done/Dismiss/Delete UI controls.
+    /// Unified semantic summary for single or multi-selection Done/Dismiss/Delete UI controls,
+    /// delegating classification directly to Rust Core (`ffiClassifyBatchDone`) + `notification.eligibility`.
     public struct BatchDonePresentation: Equatable, Sendable {
         public let eligibleCount: Int
         public let safeCount: Int
         public let dismissCount: Int
         public let archiveCount: Int
         public let destructiveCount: Int
+        public let distinctDestructiveAccounts: Int
+        public let dominantSemantics: String
+        public let requiresConfirmation: Bool
         public let label: String
         public let symbolName: String
         public let tooltip: String
@@ -578,27 +607,24 @@ public enum L10n {
 
     public static func batchDonePresentation(
         items: [FfiNotification],
-        accountFor: (String) -> FfiAccount?,
         language: AppLanguage
     ) -> BatchDonePresentation {
-        var archiveCount = 0
-        var dismissCount = 0
-        var destructiveCount = 0
-
-        for item in items {
-            let acct = accountFor(item.accountId)
-            guard PresentationMapping.canMarkAsDone(item, account: acct) else { continue }
-            if PresentationMapping.isDestructiveDone(acct) {
-                destructiveCount += 1
-            } else if acct?.capabilities.doneSemantics == "local_dismiss" {
-                dismissCount += 1
-            } else {
-                archiveCount += 1
+        let summary = ffiClassifyBatchDone(
+            items: items.map { FfiBatchDoneItem(accountId: $0.accountId, eligibility: $0.eligibility) }
+        )
+        let eligibleCount = Int(summary.eligibleCount)
+        let safeCount = Int(summary.safeCount)
+        let destructiveCount = Int(summary.destructiveCount)
+        let distinctDestructiveAccounts = Int(summary.distinctDestructiveAccounts)
+        let dismissCount = items.reduce(into: 0) { count, item in
+            if item.eligibility.canMarkDone
+                && !item.eligibility.isDestructiveDone
+                && item.eligibility.doneSemantics == "local_dismiss"
+            {
+                count += 1
             }
         }
-
-        let safeCount = archiveCount + dismissCount
-        let eligibleCount = safeCount + destructiveCount
+        let archiveCount = max(0, safeCount - dismissCount)
 
         if eligibleCount == 0 {
             return BatchDonePresentation(
@@ -607,6 +633,9 @@ public enum L10n {
                 dismissCount: 0,
                 archiveCount: 0,
                 destructiveCount: 0,
+                distinctDestructiveAccounts: 0,
+                dominantSemantics: summary.dominantSemantics,
+                requiresConfirmation: false,
                 label: t("action.mark_done", language: language),
                 symbolName: "checkmark",
                 tooltip: t("tooltip.mark_done", language: language),
@@ -615,16 +644,19 @@ public enum L10n {
             )
         }
 
-        if destructiveCount == eligibleCount {
+        if summary.dominantSemantics == "delete_remote" {
             let label = eligibleCount > 1
                 ? plural("action.delete_remote_count", count: eligibleCount, language: language)
                 : t("action.delete_remote", language: language)
             return BatchDonePresentation(
                 eligibleCount: eligibleCount,
-                safeCount: 0,
-                dismissCount: 0,
-                archiveCount: 0,
+                safeCount: safeCount,
+                dismissCount: dismissCount,
+                archiveCount: archiveCount,
                 destructiveCount: destructiveCount,
+                distinctDestructiveAccounts: distinctDestructiveAccounts,
+                dominantSemantics: summary.dominantSemantics,
+                requiresConfirmation: summary.requiresConfirmation,
                 label: label,
                 symbolName: "trash",
                 tooltip: t("tooltip.delete_remote", language: language),
@@ -633,7 +665,7 @@ public enum L10n {
             )
         }
 
-        if dismissCount == eligibleCount {
+        if summary.dominantSemantics == "local_dismiss" {
             let label = eligibleCount > 1
                 ? plural("action.dismiss_count", count: eligibleCount, language: language)
                 : t("action.dismiss_item", language: language)
@@ -641,8 +673,11 @@ public enum L10n {
                 eligibleCount: eligibleCount,
                 safeCount: safeCount,
                 dismissCount: dismissCount,
-                archiveCount: 0,
-                destructiveCount: 0,
+                archiveCount: archiveCount,
+                destructiveCount: destructiveCount,
+                distinctDestructiveAccounts: distinctDestructiveAccounts,
+                dominantSemantics: summary.dominantSemantics,
+                requiresConfirmation: summary.requiresConfirmation,
                 label: label,
                 symbolName: "checkmark.circle",
                 tooltip: t("tooltip.dismiss_item", language: language),
@@ -651,7 +686,7 @@ public enum L10n {
             )
         }
 
-        if destructiveCount > 0 {
+        if summary.isMixedDestructive {
             let label = plural("action.mark_done_count", count: eligibleCount, language: language)
             return BatchDonePresentation(
                 eligibleCount: eligibleCount,
@@ -659,6 +694,9 @@ public enum L10n {
                 dismissCount: dismissCount,
                 archiveCount: archiveCount,
                 destructiveCount: destructiveCount,
+                distinctDestructiveAccounts: distinctDestructiveAccounts,
+                dominantSemantics: summary.dominantSemantics,
+                requiresConfirmation: summary.requiresConfirmation,
                 label: label,
                 symbolName: "checkmark",
                 tooltip: t("tooltip.mark_done_mixed", language: language),
@@ -675,13 +713,25 @@ public enum L10n {
             safeCount: safeCount,
             dismissCount: dismissCount,
             archiveCount: archiveCount,
-            destructiveCount: 0,
+            destructiveCount: destructiveCount,
+            distinctDestructiveAccounts: distinctDestructiveAccounts,
+            dominantSemantics: summary.dominantSemantics,
+            requiresConfirmation: summary.requiresConfirmation,
             label: label,
             symbolName: "checkmark",
             tooltip: t("tooltip.mark_done", language: language),
             isDestructive: false,
             isMixedDestructive: false
         )
+    }
+
+    /// Backwards-compatible overload delegating directly to `batchDonePresentation(items:language:)`.
+    public static func batchDonePresentation(
+        items: [FfiNotification],
+        accountFor _: (String) -> FfiAccount?,
+        language: AppLanguage
+    ) -> BatchDonePresentation {
+        batchDonePresentation(items: items, language: language)
     }
 
     /// Format a pluralized localization key using Apple-native `variations.plural`

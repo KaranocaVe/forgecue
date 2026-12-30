@@ -100,8 +100,7 @@ public struct NotificationDetailView: View {
         lang: AppLanguage
     ) -> some View {
         let tint = PresentationMapping.subjectColor(
-            subjectType: notification.subjectType,
-            state: notification.state,
+            for: notification,
             monochrome: monochrome || !notification.unread
         )
         let symbol = PresentationMapping.subjectSymbol(
@@ -126,7 +125,7 @@ public struct NotificationDetailView: View {
         }()
         let avatarFallbackSymbol: String? = {
             if notification.actorIsBot { return "cpu.fill" }
-            if notification.actorLogin == nil && PresentationMapping.isIpOrHostAddress(notification.repoOwnerLogin) {
+            if notification.actorLogin == nil && PresentationMapping.isNetworkHostLabel(notification.repoOwnerLogin) {
                 return PresentationMapping.forgeSymbol(notification.forge)
             }
             return nil
@@ -221,9 +220,9 @@ public struct NotificationDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func heroActionPills(account: FfiAccount?, lang: AppLanguage) -> some View {
-        let isDestructive = PresentationMapping.isDestructiveDone(account)
-        let canDone = PresentationMapping.canMarkAsDone(notification, account: account)
+    private func heroActionPills(account _: FfiAccount?, lang: AppLanguage) -> some View {
+        let isDestructive = PresentationMapping.isDestructiveDone(notification)
+        let canDone = PresentationMapping.canMarkAsDone(notification)
         let isInFlight = store.inFlightNotificationKeys.contains(notification.compositeKey)
 
         return FlowLayout(spacing: 8, lineSpacing: 8) {
@@ -241,24 +240,22 @@ public struct NotificationDetailView: View {
 
             if !isDestructive && canDone {
                 AppleCapsuleActionButton(prominent: false, isDisabled: isInFlight) {
-                    store.requestMarkAsDone(
-                        accountId: notification.accountId,
-                        ids: [notification.id],
-                        title: notification.title,
+                    store.requestMarkNotificationsAsDone(
+                        [notification],
                         host: .mainWindow,
                         undoManager: undoManager
                     )
                 } label: {
                     Label(
-                        L10n.doneActionLabel(capabilities: account?.capabilities, language: lang),
-                        systemImage: L10n.doneActionSymbol(capabilities: account?.capabilities)
+                        L10n.doneActionLabel(eligibility: notification.eligibility, language: lang),
+                        systemImage: L10n.doneActionSymbol(eligibility: notification.eligibility)
                     )
                     .lineLimit(1)
                 }
-                .help(L10n.doneActionTooltip(capabilities: account?.capabilities, language: lang))
+                .help(L10n.doneActionTooltip(eligibility: notification.eligibility, language: lang))
             }
 
-            if notification.unread {
+            if notification.eligibility.canMarkRead {
                 AppleCapsuleActionButton(prominent: false, isDisabled: isInFlight) {
                     Task {
                         await store.markAsRead(
@@ -275,24 +272,22 @@ public struct NotificationDetailView: View {
 
             if isDestructive && canDone {
                 AppleCapsuleActionButton(prominent: false, destructive: true, isDisabled: isInFlight) {
-                    store.requestMarkAsDone(
-                        accountId: notification.accountId,
-                        ids: [notification.id],
-                        title: notification.title,
+                    store.requestMarkNotificationsAsDone(
+                        [notification],
                         host: .mainWindow,
                         undoManager: undoManager
                     )
                 } label: {
                     Label(
-                        L10n.doneActionLabel(capabilities: account?.capabilities, short: true, language: lang),
-                        systemImage: L10n.doneActionSymbol(capabilities: account?.capabilities)
+                        L10n.doneActionLabel(eligibility: notification.eligibility, short: true, language: lang),
+                        systemImage: L10n.doneActionSymbol(eligibility: notification.eligibility)
                     )
                     .lineLimit(1)
                 }
                 .help(L10n.t("tooltip.delete_remote", language: lang))
             }
 
-            if account?.capabilities.remoteResolve == true {
+            if notification.eligibility.canResolve {
                 AppleCapsuleActionButton(prominent: false, isDisabled: isInFlight) {
                     store.requestResolveNotifications([notification], undoManager: undoManager)
                 } label: {
@@ -306,7 +301,7 @@ public struct NotificationDetailView: View {
     }
 
     private func urgencyBadge(lang: AppLanguage) -> some View {
-        let tint = PresentationMapping.urgencyColor(notification.urgency)
+        let tint = PresentationMapping.urgencyColor(for: notification)
         let fg: Color = colorScheme == .light
             ? tint.mix(with: .black, by: 0.14)
             : tint.mix(with: .white, by: 0.28)
@@ -334,13 +329,29 @@ public struct NotificationDetailView: View {
     private func checksBanner(lang: AppLanguage) -> some View {
         let (color, symbol, title): (Color, String, String) = {
             if notification.checksFailed > 0 {
-                return (.red, "xmark.circle.fill", L10n.f("detail.checks_failed", language: lang, Int(notification.checksFailed)))
+                return (
+                    PresentationMapping.checkStatusColor("failure"),
+                    "xmark.circle.fill",
+                    L10n.f("detail.checks_failed", language: lang, Int(notification.checksFailed))
+                )
             } else if notification.checksStatus == "failure" {
-                return (.red, "xmark.circle.fill", L10n.t("detail.checks_failed_generic", language: lang))
+                return (
+                    PresentationMapping.checkStatusColor("failure"),
+                    "xmark.circle.fill",
+                    L10n.t("detail.checks_failed_generic", language: lang)
+                )
             } else if notification.checksStatus == "success" || notification.checksPassed == notification.checksTotal {
-                return (.green, "checkmark.circle.fill", L10n.t("detail.checks_passed", language: lang))
+                return (
+                    PresentationMapping.checkStatusColor("success"),
+                    "checkmark.circle.fill",
+                    L10n.t("detail.checks_passed", language: lang)
+                )
             } else {
-                return (.orange, "clock.fill", L10n.t("detail.checks_running", language: lang))
+                return (
+                    PresentationMapping.checkStatusColor(notification.checksStatus ?? "pending"),
+                    "clock.fill",
+                    L10n.t("detail.checks_running", language: lang)
+                )
             }
         }()
 
@@ -417,18 +428,17 @@ public struct NotificationDetailView: View {
     }
 
     private func reviewBanner(lang: AppLanguage) -> some View {
-        let (color, symbol, title, subtitle): (Color, String, String, String) = {
+        let color = PresentationMapping.reviewDecisionColor(notification.reviewDecision ?? "review_required")
+        let (symbol, title, subtitle): (String, String, String) = {
             switch notification.reviewDecision {
             case "approved":
                 return (
-                    .green,
                     "checkmark.seal.fill",
                     L10n.t("review.approved", language: lang),
                     L10n.t("detail.review_approved_banner", language: lang)
                 )
             case "changes_requested":
                 return (
-                    .red,
                     "exclamationmark.bubble.fill",
                     L10n.t("review.changes_requested", language: lang),
                     L10n.t("detail.review_changes_banner", language: lang)
@@ -440,7 +450,6 @@ public struct NotificationDetailView: View {
                 default: "detail.review_needed_banner"
                 }
                 return (
-                    .orange,
                     "eye.fill",
                     L10n.reasonTitle(notification.reason, language: lang),
                     L10n.t(reasonSubtitleKey, language: lang)
@@ -619,11 +628,7 @@ public struct NotificationDetailView: View {
     }
 
     private func reviewerStateColor(_ state: String) -> Color {
-        switch state.lowercased() {
-        case "approved": return .green
-        case "changes_requested": return .red
-        default: return .secondary
-        }
+        PresentationMapping.reviewDecisionColor(state)
     }
 
     private func labelsCard(lang: AppLanguage) -> some View {
@@ -707,28 +712,22 @@ public struct MultiSelectionDetailView: View {
 
     public var body: some View {
         let lang = store.effectiveLanguage
-        let unreadCount = items.filter(\.unread).count
+        let unreadCount = items.filter { $0.eligibility.canMarkRead }.count
         let safeDoneItems = items.filter {
-            let acct = store.account(for: $0.accountId)
-            return PresentationMapping.canMarkAsDone($0, account: acct) && !PresentationMapping.isDestructiveDone(acct)
+            PresentationMapping.canMarkAsDone($0) && !PresentationMapping.isDestructiveDone($0)
         }
         let destructiveItems = items.filter {
-            let acct = store.account(for: $0.accountId)
-            return PresentationMapping.canMarkAsDone($0, account: acct) && PresentationMapping.isDestructiveDone(acct)
+            PresentationMapping.canMarkAsDone($0) && PresentationMapping.isDestructiveDone($0)
         }
         let safeBatch = L10n.batchDonePresentation(
             items: safeDoneItems,
-            accountFor: store.account(for:),
             language: lang
         )
         let destructiveBatch = L10n.batchDonePresentation(
             items: destructiveItems,
-            accountFor: store.account(for:),
             language: lang
         )
-        let canUnsubCount = items.filter {
-            store.account(for: $0.accountId)?.capabilities.unsubscribeThread == true
-        }.count
+        let canUnsubCount = items.filter { $0.eligibility.canUnsubscribe }.count
 
         ContentUnavailableView {
             Label(

@@ -25,6 +25,7 @@ public extension AppStore {
         let previousConfig = self.config
         let previousAutomaticUpdates = self.config.platform.automaticUpdates
         let previousShowNotifications = self.config.platform.showNotifications
+        let previousUnreadFacetScope = self.effectiveFacetUnreadOnly
         var next = self.config
         mutate(&next)
         guard let patchJson = AppConfigModel.mergePatchJson(from: previousConfig, to: next) else { return }
@@ -36,7 +37,8 @@ public extension AppStore {
         self.config = next
         applyLocalConfigSideEffects(
             previousAutomaticUpdates: previousAutomaticUpdates,
-            previousShowNotifications: previousShowNotifications
+            previousShowNotifications: previousShowNotifications,
+            previousUnreadFacetScope: previousUnreadFacetScope
         )
 
         if let undoManager {
@@ -58,7 +60,8 @@ public extension AppStore {
                     self.config = AppConfigModel.decode(from: saved)
                     self.applyLocalConfigSideEffects(
                         previousAutomaticUpdates: previousAutomaticUpdates,
-                        previousShowNotifications: previousShowNotifications
+                        previousShowNotifications: previousShowNotifications,
+                        previousUnreadFacetScope: previousUnreadFacetScope
                     )
                     self.lastErrorMessage = nil
                     self.refreshSnapshotFromCore()
@@ -90,13 +93,15 @@ public extension AppStore {
 
         let previousAutomaticUpdates = current.platform.automaticUpdates
         let previousShowNotifications = current.platform.showNotifications
+        let previousUnreadFacetScope = self.effectiveFacetUnreadOnly
         configMutationGeneration &+= 1
         let generation = configMutationGeneration
 
         self.config = snapshotConfig
         applyLocalConfigSideEffects(
             previousAutomaticUpdates: previousAutomaticUpdates,
-            previousShowNotifications: previousShowNotifications
+            previousShowNotifications: previousShowNotifications,
+            previousUnreadFacetScope: previousUnreadFacetScope
         )
 
         if let undoManager {
@@ -118,7 +123,8 @@ public extension AppStore {
                     self.config = AppConfigModel.decode(from: saved)
                     self.applyLocalConfigSideEffects(
                         previousAutomaticUpdates: previousAutomaticUpdates,
-                        previousShowNotifications: previousShowNotifications
+                        previousShowNotifications: previousShowNotifications,
+                        previousUnreadFacetScope: previousUnreadFacetScope
                     )
                     self.lastErrorMessage = nil
                     self.refreshSnapshotFromCore()
@@ -139,7 +145,8 @@ public extension AppStore {
 
     private func applyLocalConfigSideEffects(
         previousAutomaticUpdates: String,
-        previousShowNotifications: Bool
+        previousShowNotifications: Bool,
+        previousUnreadFacetScope: Bool?
     ) {
         if self.config.platform.automaticUpdates != previousAutomaticUpdates {
             updater.applyAutomaticUpdatesPolicy(self.config.platform.automaticUpdates)
@@ -148,6 +155,9 @@ public extension AppStore {
             Task { @MainActor [weak self] in
                 await self?.requestNotificationPermissionInContextIfNeeded()
             }
+        }
+        if self.effectiveFacetUnreadOnly != previousUnreadFacetScope {
+            self.facetCounts = self.fetchFacetCountsFromCore()
         }
         notificationsDelivery.refreshCategories(language: effectiveLanguage)
         syncGlobalShortcutIfChanged()
@@ -176,7 +186,7 @@ public extension AppStore {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         do {
-            _ = try engine.validateSearchToken(raw: trimmed)
+            _ = try ffiParseFilterTokenList(input: trimmed)
             return nil
         } catch {
             return L10n.presentError(error, language: effectiveLanguage)
@@ -184,19 +194,15 @@ public extension AppStore {
     }
 
     func addSearchToken(raw: String, exclude: Bool, undoManager: UndoManager? = nil) -> String? {
-        // Support pasting comma/newline separated tokens while keeping single quoted tokens intact.
-        let candidates = Self.splitFilterTokenCandidates(raw)
-        guard !candidates.isEmpty else { return nil }
-
-        var validated: [String] = []
-        for candidate in candidates {
-            do {
-                let canonical = try engine.validateSearchToken(raw: candidate)
-                validated.append(canonical)
-            } catch {
-                return L10n.presentError(error, language: effectiveLanguage)
-            }
+        // Delegate quote-aware splitting, validation, canonicalization, and deduplication
+        // directly to Rust Core (`ffiParseFilterTokenList`).
+        let validated: [String]
+        do {
+            validated = try ffiParseFilterTokenList(input: raw)
+        } catch {
+            return L10n.presentError(error, language: effectiveLanguage)
         }
+        guard !validated.isEmpty else { return nil }
 
         updateConfig(
             undoManager: undoManager,
@@ -215,32 +221,6 @@ public extension AppStore {
             }
         }
         return nil
-    }
-
-    /// Splits unquoted comma/newline lists of filter tokens without breaking quoted values like `repo:"Release notes"`.
-    static func splitFilterTokenCandidates(_ raw: String) -> [String] {
-        var result: [String] = []
-        var current = ""
-        var inQuotes = false
-        for ch in raw {
-            if ch == "\"" {
-                inQuotes.toggle()
-                current.append(ch)
-            } else if !inQuotes && (ch == "," || ch == "\n") {
-                let trimmed = current.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty {
-                    result.append(trimmed)
-                }
-                current = ""
-            } else {
-                current.append(ch)
-            }
-        }
-        let tail = current.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !tail.isEmpty {
-            result.append(tail)
-        }
-        return result
     }
 
     func toggleLocalAccountFilter(_ accountId: String, undoManager: UndoManager? = nil) {

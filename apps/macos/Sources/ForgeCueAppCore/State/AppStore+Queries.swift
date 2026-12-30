@@ -54,11 +54,21 @@ public extension AppStore {
         return out
     }
 
+    /// Matches the visible inbox's read/unread scope so sidebar Smart View counts always stay
+    /// aligned with what the user sees in the inbox list.
+    var effectiveFacetUnreadOnly: Bool? {
+        (!config.settings.fetchReadNotifications && !config.settings.delayNotificationState) ? true : nil
+    }
+
+    func fetchFacetCountsFromCore() -> FacetCountsModel {
+        FacetCountsModel(ffi: engine.facetCountsFiltered(unreadOnly: effectiveFacetUnreadOnly))
+    }
+
     func refreshSnapshotFromCore() {
         let wasEmpty = visibleNotifications.isEmpty
         self.snapshot = engine.snapshot()
         self.activeGlobalError = self.snapshot.globalError
-        self.facetCounts = FacetCountsModel(ffi: engine.facetCounts())
+        self.facetCounts = self.fetchFacetCountsFromCore()
         self.localAccountFilters = pendingLocalAccountFilters ?? engine.localAccountFilters()
         self.rebuildSnapshotIndexes()
         self.validateRestoredSidebarDestination()
@@ -140,11 +150,10 @@ public extension AppStore {
         )
 
         let hidden = pendingOptimisticHiddenKeys
-        let decorate = screenshotDemoNotificationDecorator
         if config.ui.groupBy == "DATE" {
             let rawResults = ((try? engine.queryNotifications(params: params)) ?? [])
                 .filter { !hidden.contains($0.compositeKey) }
-            self.visibleNotifications = decorate.map { fn in rawResults.map(fn) } ?? rawResults
+            self.visibleNotifications = applyDemoDecorator(rawResults)
             self.groupedVisibleSections = []
         } else {
             let coreGroups = (try? engine.queryGroups(params: params)) ?? []
@@ -152,7 +161,7 @@ public extension AppStore {
                 let filtered = group.notifications.filter { !hidden.contains($0.compositeKey) }
                 guard !filtered.isEmpty else { return nil }
                 var mutated = group
-                mutated.notifications = decorate.map { fn in filtered.map(fn) } ?? filtered
+                mutated.notifications = applyDemoDecorator(filtered)
                 mutated.unreadCount = UInt64(mutated.notifications.filter(\.unread).count)
                 return RepoNotificationSection(group: mutated)
             }
@@ -218,14 +227,13 @@ public extension AppStore {
         }
 
         let hidden = pendingOptimisticHiddenKeys
-        let decorate = screenshotDemoNotificationDecorator
 
         func mapCoreGroups(_ rawGroups: [FfiNotificationGroup]) -> [RepoNotificationSection] {
             rawGroups.compactMap { group -> RepoNotificationSection? in
                 let filtered = group.notifications.filter { !hidden.contains($0.compositeKey) }
                 guard !filtered.isEmpty else { return nil }
                 var mutated = group
-                mutated.notifications = decorate.map { fn in filtered.map(fn) } ?? filtered
+                mutated.notifications = applyDemoDecorator(filtered)
                 mutated.unreadCount = UInt64(mutated.notifications.filter(\.unread).count)
                 return RepoNotificationSection(group: mutated)
             }
@@ -237,7 +245,7 @@ public extension AppStore {
             mappedGroups = []
             let rawResults = ((try? engine.queryNotifications(params: makeParams(groupBy: "DATE"))) ?? [])
                 .filter { !hidden.contains($0.compositeKey) }
-            results = decorate.map { fn in rawResults.map(fn) } ?? rawResults
+            results = applyDemoDecorator(rawResults)
         } else {
             let coreGroups = (try? engine.queryGroups(params: makeParams(groupBy: groupBy))) ?? []
             mappedGroups = mapCoreGroups(coreGroups)
@@ -315,6 +323,16 @@ public extension AppStore {
 }
 
 extension AppStore {
+    @inline(__always)
+    func applyDemoDecorator(_ notifications: [FfiNotification]) -> [FfiNotification] {
+        #if DEBUG || FORGECUE_DEMO_HARNESS
+        if let decorate = screenshotDemoNotificationDecorator {
+            return notifications.map(decorate)
+        }
+        #endif
+        return notifications
+    }
+
     func validateRestoredSidebarDestination() {
         switch sidebarSelection {
         case .account(let aid) where !snapshot.accounts.isEmpty && accountsById[aid] == nil:

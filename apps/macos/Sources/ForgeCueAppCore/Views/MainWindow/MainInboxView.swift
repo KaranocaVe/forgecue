@@ -65,6 +65,7 @@ public struct MainInboxView: View {
                 )
             }
             .modifier(HostScopedConfirmationModifier(store: store, host: .mainWindow))
+            .registerForgeCueWindow(.main, in: store.windowRegistry)
             .onChange(of: columnVisibility) { _, newValue in
                 if isAutoUpdatingVisibility {
                     isAutoUpdatingVisibility = false
@@ -206,14 +207,11 @@ public struct MainInboxView: View {
         ToolbarItemGroup(placement: .primaryAction) {
             let batchDone = L10n.batchDonePresentation(
                 items: selectedItems,
-                accountFor: store.account(for:),
                 language: lang
             )
             let canDone = batchDone.eligibleCount > 0
-            let canRead = selectedItems.contains(where: \.unread)
-            let canUnsub = selectedItems.contains {
-                store.account(for: $0.accountId)?.capabilities.unsubscribeThread == true
-            }
+            let canRead = selectedItems.contains { $0.eligibility.canMarkRead }
+            let canUnsub = selectedItems.contains { $0.eligibility.canUnsubscribe }
 
             Button(role: (batchDone.isDestructive && !batchDone.isMixedDestructive) ? .destructive : nil) {
                 store.markSelectedAsDone(undoManager: undoManager)
@@ -271,9 +269,7 @@ public struct MainInboxView: View {
             }
 
             Menu {
-                let canResolve = selectedItems.contains {
-                    store.account(for: $0.accountId)?.capabilities.remoteResolve == true
-                }
+                let canResolve = selectedItems.contains { $0.eligibility.canResolve }
                 if canResolve {
                     Button {
                         store.resolveSelectedNotification(undoManager: undoManager)
@@ -378,13 +374,12 @@ public struct MainInboxView: View {
         let items = store.selectedNotifications
         let batchDone = L10n.batchDonePresentation(
             items: items,
-            accountFor: store.account(for:),
             language: lang
         )
         let canDone = batchDone.eligibleCount > 0
-        let canRead = items.contains(where: \.unread)
-        let canUnsub = items.contains { store.account(for: $0.accountId)?.capabilities.unsubscribeThread == true }
-        let canResolve = items.contains { store.account(for: $0.accountId)?.capabilities.remoteResolve == true }
+        let canRead = items.contains { $0.eligibility.canMarkRead }
+        let canUnsub = items.contains { $0.eligibility.canUnsubscribe }
+        let canResolve = items.contains { $0.eligibility.canResolve }
 
         let distinctRepos = Set(items.map { "\($0.accountId):\($0.repoFullName)" })
         let isSingleRepoGrouped = (store.config.ui.groupBy == "REPOSITORY") && distinctRepos.count == 1

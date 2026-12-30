@@ -10,18 +10,6 @@ enum CoreObserverMessage: Sendable {
     case resync(UInt64)
 }
 
-final class UndoCommitToken: NSObject {}
-
-struct PendingUndoableCommit {
-    let id: UUID
-    let actionName: String
-    let hiddenKeys: Set<String>
-    let task: Task<Void, Never>
-    let undoToken: UndoCommitToken
-    weak var undoManager: UndoManager?
-    let executeNow: @MainActor () async -> Void
-}
-
 /// Central `@Observable @MainActor` state bridge connecting pure SwiftUI scenes
 /// (`MenuBarExtra`, `Window("inbox")`, `Settings`, `Commands`) to Rust Core (`FfiEngine`).
 ///
@@ -70,7 +58,9 @@ public final class AppStore {
     public internal(set) var inFlightNotificationKeys: Set<String> = []
     public internal(set) var inFlightRepoKeys: Set<String> = []
     public internal(set) var isMarkingAllRead: Bool = false
-    public internal(set) var pendingOptimisticHiddenKeys: Set<String> = []
+    public var pendingOptimisticHiddenKeys: Set<String> {
+        undoCoordinator.pendingOptimisticHiddenKeys
+    }
 
     // Isolated per-surface search state (preventing Main Window <-> Popover cross-contamination)
     public var mainSearchText: String = "" {
@@ -226,15 +216,18 @@ public final class AppStore {
         }
     }
 
-    // Feedback & ephemeral UI state
-    public var transientToast: TransientToastState?
+    // Feedback & ephemeral UI state (reactive facade over UndoCoordinator)
+    public var transientToast: TransientToastState? {
+        get { undoCoordinator.transientToast }
+        set { undoCoordinator.setTransientToast(newValue) }
+    }
     public var transientStatusMessage: String? {
-        get { transientToast?.message }
+        get { undoCoordinator.transientToast?.message }
         set {
             if let value = newValue {
-                transientToast = TransientToastState(message: value, undoActionId: nil)
+                undoCoordinator.setTransientToast(TransientToastState(message: value, undoActionId: nil))
             } else {
-                transientToast = nil
+                undoCoordinator.setTransientToast(nil)
             }
         }
     }
@@ -246,7 +239,7 @@ public final class AppStore {
     public var pendingOpenMainWindow: Bool = false
     public var presentingHelpSheet: Bool = false
 
-    // Add Account identifiable modal sheet, host-scoped confirmations & OAuth Device Flow state
+    // Add Account identifiable modal sheet, host-scoped confirmations & OAuth Device Flow facade
     public var addAccountSheetRequest: AddAccountSheetRequest?
     public var pendingRemoteDelete: PendingRemoteDelete? {
         didSet {
@@ -256,9 +249,12 @@ public final class AppStore {
         }
     }
     public var pendingConfirmation: PendingConfirmation?
-    public var activeDeviceFlow: FfiDeviceFlowSession?
-    public var deviceFlowPolling: Bool = false
-    public var deviceFlowErrorMessage: String?
+    public var activeDeviceFlow: FfiDeviceFlowSession? { deviceFlow.activeSession }
+    public var deviceFlowPolling: Bool { deviceFlow.isPolling }
+    public var deviceFlowErrorMessage: String? {
+        get { deviceFlow.errorMessage }
+        set { deviceFlow.errorMessage = newValue }
+    }
 
     // Compatibility read-only properties for tests & sheets
     public var presentingAddAccountForge: String? { addAccountSheetRequest?.forge }
@@ -274,12 +270,17 @@ public final class AppStore {
     public var onBeforePresentUpdaterUI: (() -> Void)?
     public var isViewingInboxWindow: (() -> Bool)?
 
-    // Software updater (Sparkle 2; safely inert outside Sparkle-configured .app bundles)
+    // Composed coordinators & platform collaborators
+    public let undoCoordinator: UndoCoordinator
+    public let deviceFlow: DeviceFlowCoordinator
+    public let windowRegistry: WindowRegistry
     public let updater = SparkleUpdaterController()
 
+    #if DEBUG || FORGECUE_DEMO_HARNESS
     /// Strictly opt-in display-only transform used exclusively by offline screenshot capture harnesses
-    /// (always `nil` in production).
+    /// (compiled out completely in production Release builds).
     public var screenshotDemoNotificationDecorator: ((FfiNotification) -> FfiNotification)?
+    #endif
 
     // Internal collaborators accessed by AppStore extensions
     let engine: FfiEngine
@@ -289,9 +290,6 @@ public final class AppStore {
     var subscription: FfiSubscription?
     var observerStreamTask: Task<Void, Never>?
     var observerContinuation: AsyncStream<CoreObserverMessage>.Continuation?
-    var activeDeviceFlowCancel: FfiCancelToken?
-    var deviceFlowTask: Task<Void, Never>?
-    var transientStatusTask: Task<Void, Never>?
     var systemStatusRefreshTask: Task<Void, Never>?
     var deferredSheetTask: Task<Void, Never>?
     var mainSearchDebounceTask: Task<Void, Never>?
@@ -299,7 +297,6 @@ public final class AppStore {
     var relativeClockTask: Task<Void, Never>?
     var lastConfigMutationTask: Task<Void, Never>?
     var configMutationGeneration: UInt64 = 0
-    var pendingCommits: [UUID: PendingUndoableCommit] = [:]
     var pendingDeferredSafeDone: (items: [FfiNotification], undoManager: UndoManager?)?
     var lastSelectedByDestination: [SidebarDestination: String] = [:]
     var localAccountFilterGeneration: UInt64 = 0
@@ -311,19 +308,55 @@ public final class AppStore {
     var lastErrorWasFromGlobalStatus: Bool = false
     private var startTask: Task<Void, Never>?
 
-    public init(engine: FfiEngine) {
+    public init(engine: FfiEngine, windowRegistry: WindowRegistry = .shared) {
         self.engine = engine
+        self.windowRegistry = windowRegistry
+        self.undoCoordinator = UndoCoordinator()
+        self.deviceFlow = DeviceFlowCoordinator(engine: engine)
         let initialSnapshot = engine.snapshot()
         self.snapshot = initialSnapshot
         self.activeGlobalError = initialSnapshot.globalError
         self.providers = engine.listProviders()
-        self.config = AppConfigModel.decode(from: (try? engine.getConfigJson()) ?? "{}")
-        self.facetCounts = FacetCountsModel(ffi: engine.facetCounts())
+        let initialConfig = AppConfigModel.decode(from: (try? engine.getConfigJson()) ?? "{}")
+        self.config = initialConfig
+        let initialUnreadOnly: Bool? = (!initialConfig.settings.fetchReadNotifications && !initialConfig.settings.delayNotificationState)
+            ? true
+            : nil
+        self.facetCounts = FacetCountsModel(ffi: engine.facetCountsFiltered(unreadOnly: initialUnreadOnly))
         self.localAccountFilters = engine.localAccountFilters()
         self.loginItemStatus = LoginItemController.currentStatus()
+        self.wireCoordinators()
         self.rebuildSnapshotIndexes()
         self.validateRestoredSidebarDestination()
         self.requeryAllSurfaces()
+    }
+
+    private func wireCoordinators() {
+        undoCoordinator.configure(
+            languageProvider: { [weak self] in self?.effectiveLanguage ?? .english },
+            onOptimisticKeysChanged: { [weak self] in self?.requeryAllSurfaces() },
+            onCommitCompleted: { [weak self] in self?.refreshSnapshotFromCore() },
+            onUndoRestored: { [weak self] keys in self?.restoreSelectionAfterUndo(restoredHiddenKeys: keys) },
+            onAccessibilityAnnouncement: { [weak self] msg in self?.postAccessibilityAnnouncement(msg) }
+        )
+        deviceFlow.configure(
+            languageProvider: { [weak self] in self?.effectiveLanguage ?? .english },
+            openExternalUrl: { [weak self] url, forceForeground in
+                self?.openExternalUrl(url, forceForeground: forceForeground)
+            },
+            showTransientStatus: { [weak self] message in
+                self?.showTransientStatus(message)
+            },
+            onAuthorized: { [weak self] wasFirstAccount in
+                guard let self else { return }
+                self.lastErrorMessage = nil
+                self.addAccountSheetRequest = nil
+                await self.refreshNow(force: true)
+                if wasFirstAccount {
+                    await self.requestNotificationPermissionInContextIfNeeded()
+                }
+            }
+        )
     }
 
     // MARK: - Derived Read-Only Properties
@@ -549,12 +582,10 @@ public final class AppStore {
 
     public func shutdown() async {
         // Flush pending delayed-commit Undo actions and serialized config writes before stopping Core.
-        await flushPendingUndoCommits()
+        await undoCoordinator.shutdown()
         await flushPendingConfigMutations()
 
-        cancelDeviceFlow()
-        transientStatusTask?.cancel()
-        transientStatusTask = nil
+        deviceFlow.cancel()
         systemStatusRefreshTask?.cancel()
         systemStatusRefreshTask = nil
         deferredSheetTask?.cancel()
@@ -622,16 +653,14 @@ public final class AppStore {
                 lastErrorWasFromGlobalStatus = false
             }
         case .newNotificationsArrived(_, let arriving):
-            // Refresh snapshot & account index BEFORE delivering banners so newly added accounts resolve capabilities cleanly.
+            // Refresh snapshot & account index BEFORE delivering banners so newly added accounts resolve cleanly.
             refreshSnapshotFromCore()
             notificationsDelivery.deliverNewNotifications(
                 arriving,
                 language: effectiveLanguage,
                 showSystemAlert: config.platform.showNotifications,
                 playSound: config.platform.playSound,
-                capabilitiesForAccount: { [weak self] aid in
-                    self?.accountsById[aid]?.capabilities
-                }
+                hasRemainingUnread: snapshot.unreadCount > 0
             )
         case .notificationsCleared(_, let keys):
             refreshSnapshotFromCore()
