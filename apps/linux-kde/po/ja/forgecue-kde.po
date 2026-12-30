@@ -2214,3 +2214,338 @@ msgstr[0] "%1 件を選択中"
 msgid "%1 notification selected"
 msgid_plural "%1 notifications selected"
 msgstr[0] "%1 件の通知を選択中"
+
+#. reasonAgentSessionFinished
+#: src/platform/I18nHelper.cpp
+msgid "Agent session finished"
+msgstr "エージェントセッション完了"
+
+#. reasonAttentionRequested
+#: src/platform/I18nHelper.cpp
+msgid "Attention requested"
+msgstr "注目をリクエスト"
+
+#. reasonAuthor
+#: src/platform/I18nHelper.cpp
+msgid "Author"
+msgstr "作成者"
+
+#. reasonInvitation
+#: src/platform/I18nHelper.cpp
+msgid "Invitation"
+msgstr "招待"
+
+#. reasonManual
+#: src/platform/I18nHelper.cpp
+msgid "Manual"
+msgstr "手動"
+
+#. reasonMemberFeatureRequested
+#: src/platform/I18nHelper.cpp
+msgid "Feature requested"
+msgstr "機能リクエスト"
+
+#. reasonReply
+#: src/platform/I18nHelper.cpp
+msgid "Replied"
+msgstr "返信"
+
+#. reasonSecurityAdvisoryCredit
+#: src/platform/I18nHelper.cpp
+msgid "Security advisory credit"
+msgstr "セキュリティアドバイザリのクレジット"
+
+#. reasonStateChange
+#: src/platform/I18nHelper.cpp
+msgid "State changed"
+msgstr "状態変更"
+
+#. reasonOther
+#: src/platform/I18nHelper.cpp
+msgid "Activity"
+msgstr "アクティビティ"
+
+#. stateReopened
+#: src/platform/I18nHelper.cpp
+msgid "Reopened"
+msgstr "再開"
+
+#. stateClosedUnmerged
+#: src/platform/I18nHelper.cpp
+msgid "Closed (unmerged)"
+msgstr "クローズ（未マージ）"
+
+#. stateDuplicate
+#: src/platform/I18nHelper.cpp
+msgid "Duplicate"
+msgstr "重複"
+
+#. stateNotPlanned
+#: src/platform/I18nHelper.cpp
+msgid "Not planned"
+msgstr "計画外"
+
+#. stateMergeQueue
+#: src/platform/I18nHelper.cpp
+msgid "Merge queue"
+msgstr "マージキュー"
+
+#. stateAnswered
+#: src/platform/I18nHelper.cpp
+msgid "Answered"
+msgstr "回答済み"
+
+#. stateOutdated
+#: src/platform/I18nHelper.cpp
+msgid "Outdated"
+msgstr "古い情報"
+
+#. stateInProgress
+#: src/platform/I18nHelper.cpp
+msgid "In progress"
+msgstr "進行中"
+
+#. stateQueued
+#: src/platform/I18nHelper.cpp
+msgid "Queued"
+msgstr "キュー待機中"
+
+#. stateRequested
+#: src/platform/I18nHelper.cpp
+msgid "Requested"
+msgstr "リクエスト済み"
+
+#. stateSkipped
+#: src/platform/I18nHelper.cpp
+msgid "Skipped"
+msgstr "スキップ"
+
+#. stateStale
+#: src/platform/I18nHelper.cpp
+msgid "Stale"
+msgstr "停滞中"
+
+#. stateWaiting
+#: src/platform/I18nHelper.cpp
+msgid "Waiting"
+msgstr "待機中"
+
+#. issueField_priority
+#: src/platform/I18nHelper.cpp
+msgid "Priority"
+msgstr "優先度"
+
+#. issueField_severity
+#: src/platform/I18nHelper.cpp
+msgid "Severity"
+msgstr "重要度"
+
+#. issueField_level
+#: src/platform/I18nHelper.cpp
+msgid "Level"
+msgstr "レベル"
+
+#. issueField_status
+#: src/platform/I18nHelper.cpp
+msgid "Status"
+msgstr "ステータス"
+
+#. issueField_team
+#: src/platform/I18nHelper.cpp
+msgid "Team"
+msgstr "チーム"
+
+#. issueField_assignee
+#: src/platform/I18nHelper.cpp
+msgid "Assignee"
+msgstr "担当者"
+
+#. issueField_project
+#: src/platform/I18nHelper.cpp
+msgid "Project"
+msgstr "プロジェクト"
+
+#. issueField_cycle
+#: src/platform/I18nHelper.cpp
+msgid "Cycle"
+msgstr "サイクル"
+
+#. issueField_estimate
+#: src/platform/I18nHelper.cpp
+msgid "Estimate"
+msgstr "見積もり"
+
+#. issueField_environment
+#: src/platform/I18nHelper.cpp
+msgid "Environment"
+msgstr "環境"
+
+#. issueField_release
+#: src/platform/I18nHelper.cpp
+msgid "Release"
+msgstr "リリース"
+
+#. issueField_culprit
+#: src/platform/I18nHelper.cpp
+msgid "Culprit"
+msgstr "発生箇所"
+
+#. issueField_events
+#: src/platform/I18nHelper.cpp
+msgid "Events"
+msgstr "イベント数"
+
+#. issueField_users
+#: src/platform/I18nHelper.cpp
+msgid "Users"
+msgstr "影響ユーザー"
+
+#. issueField_summary
+#: src/platform/I18nHelper.cpp
+msgid "Summary"
+msgstr "概要"
+
+#. issueField_channel
+#: src/platform/I18nHelper.cpp
+msgid "Channel"
+msgstr "チャンネル"
+
+#. issueField_category
+#: src/platform/I18nHelper.cpp
+msgid "Category"
+msgstr "カテゴリ"
+
+#. issueField_message
+#: src/platform/I18nHelper.cpp
+msgid "Message"
+msgstr "メッセージ"
+
+#. issueField_labels
+#: src/platform/I18nHelper.cpp
+msgid "Labels"
+msgstr "ラベル"
+
+#. issueField_due_date
+#: src/platform/I18nHelper.cpp
+msgid "Due date"
+msgstr "期限"
+
+#. errBadCredentials
+#: src/platform/I18nHelper.cpp
+msgid "Authentication failed. Check your access token or credentials."
+msgstr "認証に失敗しました。アクセストークンまたは認証情報を確認してください。"
+
+#. errMissingScopes
+#: src/platform/I18nHelper.cpp
+msgid "Token is missing required permissions or OAuth scopes."
+msgstr "トークンに必要な権限または OAuth スコープが不足しています。"
+
+#. errSsoRequired
+#: src/platform/I18nHelper.cpp
+msgid "SSO authorization is required for this account."
+msgstr "このアカウントには SSO 認可が必要です。"
+
+#. errIpAllowlist
+#: src/platform/I18nHelper.cpp
+msgid "Access blocked by organization IP allow-list."
+msgstr "組織の IP 許可リストによりアクセスがブロックされました。"
+
+#. errActionForbidden
+#: src/platform/I18nHelper.cpp
+msgid "This action was rejected by the server."
+msgstr "この操作はサーバーによって拒否されました。"
+
+#. errRateLimited
+#: src/platform/I18nHelper.cpp
+msgid "API rate limit exceeded. Try again later."
+msgstr "API のレート制限を超えました。しばらくしてから再試行してください。"
+
+#. errNetwork
+#: src/platform/I18nHelper.cpp
+msgid "Network error while contacting the server."
+msgstr "サーバーへの接続中にネットワークエラーが発生しました。"
+
+#. errOffline
+#: src/platform/I18nHelper.cpp
+msgid "You are offline. Check your internet connection."
+msgstr "オフラインです。インターネット接続を確認してください。"
+
+#. errTimeout
+#: src/platform/I18nHelper.cpp
+msgid "The request timed out. Try again later."
+msgstr "リクエストがタイムアウトしました。しばらくしてから再試行してください。"
+
+#. errServerError
+#: src/platform/I18nHelper.cpp
+msgid "The remote server returned an error. Try again later."
+msgstr "リモートサーバーからエラーが返されました。しばらくしてから再試行してください。"
+
+#. errNotFound
+#: src/platform/I18nHelper.cpp
+msgid "The requested item or resource was not found."
+msgstr "要求された項目またはリソースが見つかりませんでした。"
+
+#. errValidation
+#: src/platform/I18nHelper.cpp
+msgid "Invalid input. Check the entered values."
+msgstr "入力が無効です。入力した値を確認してください。"
+
+#. errStorage
+#: src/platform/I18nHelper.cpp
+msgid "Failed to read or write local notification storage."
+msgstr "ローカル通知ストレージの読み書きに失敗しました。"
+
+#. errCredentialStore
+#: src/platform/I18nHelper.cpp
+msgid "System credential store is unavailable."
+msgstr "システムの認証情報ストアを利用できません。"
+
+#. errConfig
+#: src/platform/I18nHelper.cpp
+msgid "Configuration file is invalid or could not be loaded."
+msgstr "設定ファイルが無効か、読み込めませんでした。"
+
+#. errCancelled
+#: src/platform/I18nHelper.cpp
+msgid "Operation was cancelled."
+msgstr "操作がキャンセルされました。"
+
+#. errNotRunning
+#: src/platform/I18nHelper.cpp
+msgid "Background engine is not running."
+msgstr "バックグラウンドエンジンが実行されていません。"
+
+#. errUnsupported
+#: src/platform/I18nHelper.cpp
+msgid "This action is not supported by this source."
+msgstr "このソースではこの操作はサポートされていません。"
+
+#. relWeeksAgo
+#: src/platform/I18nHelper.cpp
+msgid "%1w ago"
+msgstr "%1週間前"
+
+#. relMonthsAgo
+#: src/platform/I18nHelper.cpp
+msgid "%1mo ago"
+msgstr "%1か月前"
+
+#. relYearsAgo
+#: src/platform/I18nHelper.cpp
+msgid "%1y ago"
+msgstr "%1年前"
+
+#. relShortWeek
+#: src/platform/I18nHelper.cpp
+msgid "%1w"
+msgstr "%1週間"
+
+#. relShortMonth
+#: src/platform/I18nHelper.cpp
+msgid "%1mo"
+msgstr "%1か月"
+
+#. relShortYear
+#: src/platform/I18nHelper.cpp
+msgid "%1y"
+msgstr "%1年"

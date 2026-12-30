@@ -121,7 +121,11 @@ private Q_SLOTS:
         const uint64_t before = forgecue_cabi_active_engine_count();
         {
             CoreBridge bridge;
-            QCOMPARE(bridge.contractVersion(), QStringLiteral("0.7.0"));
+            QCOMPARE(bridge.contractVersion(), QStringLiteral("0.8.0"));
+            QVERIFY(bridge.syncStatus() != nullptr);
+            QVERIFY(bridge.onboarding() != nullptr);
+            QVERIFY(bridge.configController() != nullptr);
+            QVERIFY(bridge.actions() != nullptr);
 
             QJsonObject cfg{
                 {QStringLiteral("inMemoryStorage"), true},
@@ -247,7 +251,7 @@ private Q_SLOTS:
             QCOMPARE(diskObj.value(QStringLiteral("ui")).toObject().value(QStringLiteral("groupBy")).toString(), QStringLiteral("URGENCY"));
         }
 
-        // Toolbar groupBy change persists asynchronously and survives reloadConfig()
+        // Toolbar groupBy change persists asynchronously and survives async reloadConfig()
         patchSpy.clear();
         bridge.setGroupBy(QStringLiteral("DATE"));
         QCOMPARE(bridge.groupBy(), QStringLiteral("DATE"));
@@ -257,7 +261,10 @@ private Q_SLOTS:
             bridge.config().value(QStringLiteral("ui")).toMap().value(QStringLiteral("groupBy")).toString(),
             QStringLiteral("DATE")
         );
-        QVERIFY(bridge.reloadConfig());
+        QSignalSpy reloadSpy(&bridge, &CoreBridge::configReloadCompleted);
+        bridge.reloadConfig();
+        QTRY_VERIFY_WITH_TIMEOUT(reloadSpy.count() == 1, 5000);
+        QVERIFY(reloadSpy.first().first().toBool());
         QCOMPARE(bridge.groupBy(), QStringLiteral("DATE"));
 
         // Invalid config rejected strictly (fetchIntervalMs = 500ms < 60,000ms)
@@ -265,7 +272,7 @@ private Q_SLOTS:
             {QStringLiteral("settings"), QVariantMap{{QStringLiteral("fetchIntervalMs"), 500}}},
         }));
 
-        // Search token validation via core
+        // Search token validation & multi-token list parsing via Bridge 0.8.0
         const auto validTok = bridge.validateSearchToken(QStringLiteral("org:kde"));
         QVERIFY(validTok.value(QStringLiteral("ok")).toBool());
         QCOMPARE(validTok.value(QStringLiteral("canonical")).toString(), QStringLiteral("org:kde"));
@@ -274,7 +281,18 @@ private Q_SLOTS:
         QVERIFY(!invalidTok.value(QStringLiteral("ok")).toBool());
         QVERIFY(!invalidTok.value(QStringLiteral("error")).toString().isEmpty());
 
-        // Shortcut validation via forgecue_validate_shortcut (0.7.0)
+        const auto parsedTokens = bridge.parseFilterTokenList(
+            QStringLiteral("ORG:kde, repo:\"my repo\" urgency:high org:kde")
+        );
+        QVERIFY(parsedTokens.value(QStringLiteral("ok")).toBool());
+        QCOMPARE(
+            parsedTokens.value(QStringLiteral("tokens")).toStringList(),
+            (QStringList{QStringLiteral("org:kde"), QStringLiteral("repo:\"my repo\""), QStringLiteral("urgency:high")})
+        );
+        const auto badList = bridge.parseFilterTokenList(QStringLiteral("bogus:value"));
+        QVERIFY(!badList.value(QStringLiteral("ok")).toBool());
+
+        // Shortcut validation via forgecue_validate_shortcut
         const auto validSc = bridge.validateShortcut(QStringLiteral("alt+commandorcontrol+shift+g"));
         QVERIFY(validSc.value(QStringLiteral("ok")).toBool());
         QCOMPARE(validSc.value(QStringLiteral("canonical")).toString(), QStringLiteral("CommandOrControl+Shift+Alt+G"));
@@ -287,9 +305,84 @@ private Q_SLOTS:
         QVERIFY(!invalidSc.value(QStringLiteral("ok")).toBool());
         QVERIFY(!invalidSc.value(QStringLiteral("error")).toString().isEmpty());
 
-        // Reset settings restores defaults cleanly
-        QVERIFY(bridge.resetSettings());
+        // Async resetSettings restores defaults cleanly
+        QSignalSpy resetSpy(&bridge, &CoreBridge::configResetCompleted);
+        bridge.resetSettings();
+        QTRY_VERIFY_WITH_TIMEOUT(resetSpy.count() == 1, 5000);
+        QVERIFY(resetSpy.first().first().toBool());
+        QCOMPARE(resetSpy.first().at(1).toString(), QStringLiteral("settings"));
         QCOMPARE(bridge.config().value(QStringLiteral("settings")).toMap().value(QStringLiteral("fetchIntervalMs")).toInt(), 60000);
+    }
+
+    void testBridge08PresentationHelpersAndBatchDone() {
+        CoreBridge bridge;
+
+        // isNetworkHostLabel
+        QVERIFY(bridge.isNetworkHostLabel(QStringLiteral("localhost")));
+        QVERIFY(bridge.isNetworkHostLabel(QStringLiteral("127.0.0.1:8080")));
+        QVERIFY(bridge.isNetworkHostLabel(QStringLiteral("[::1]:3000")));
+        QVERIFY(!bridge.isNetworkHostLabel(QStringLiteral("octocat")));
+        QVERIFY(!bridge.isNetworkHostLabel(QStringLiteral("kde-dev")));
+
+        // avatarPaletteIndex
+        const int idx1 = bridge.avatarPaletteIndex(QStringLiteral("elena"), 8);
+        const int idx2 = bridge.avatarPaletteIndex(QStringLiteral("elena"), 8);
+        QVERIFY(idx1 >= 0 && idx1 < 8);
+        QCOMPARE(idx1, idx2);
+        QCOMPARE(bridge.avatarPaletteIndex(QStringLiteral("elena"), 0), 0);
+
+        // wcagAdjustedLabelRgb
+        const auto darkBlack = bridge.wcagAdjustedLabelRgb(QStringLiteral("000000"), true);
+        QVERIFY(darkBlack.value(QStringLiteral("valid")).toBool());
+        QVERIFY(darkBlack.value(QStringLiteral("r")).toInt() > 0);
+        const auto lightWhite = bridge.wcagAdjustedLabelRgb(QStringLiteral("#ffffff"), false);
+        QVERIFY(lightWhite.value(QStringLiteral("valid")).toBool());
+        QVERIFY(lightWhite.value(QStringLiteral("r")).toInt() < 255);
+        const auto invalidRgb = bridge.wcagAdjustedLabelRgb(QStringLiteral("not-hex"), true);
+        QVERIFY(!invalidRgb.value(QStringLiteral("valid")).toBool());
+
+        // semanticTone
+        QCOMPARE(bridge.semanticTone(QStringLiteral("urgency"), QStringLiteral("urgent")), QStringLiteral("critical"));
+        QCOMPARE(bridge.semanticTone(QStringLiteral("urgency"), QStringLiteral("high")), QStringLiteral("warning"));
+        QCOMPARE(bridge.semanticTone(QStringLiteral("check_status"), QStringLiteral("success")), QStringLiteral("positive"));
+        QCOMPARE(bridge.semanticTone(QStringLiteral("check_status"), QStringLiteral("failure")), QStringLiteral("critical"));
+        QCOMPARE(
+            bridge.semanticTone(QStringLiteral("subject_state"), QStringLiteral("merged"), QStringLiteral("PullRequest")),
+            QStringLiteral("merged")
+        );
+
+        // classifyBatchDone
+        const QVariantMap safeArchiveItem{
+            {QStringLiteral("accountId"), QStringLiteral("gh-1")},
+            {QStringLiteral("canMarkRead"), true},
+            {QStringLiteral("canMarkDone"), true},
+            {QStringLiteral("isDestructiveDone"), false},
+            {QStringLiteral("isSafeForAutoDone"), true},
+            {QStringLiteral("doneSemantics"), QStringLiteral("archive_inbox")},
+        };
+        const QVariantMap destructiveGotifyItem{
+            {QStringLiteral("accountId"), QStringLiteral("gotify-1")},
+            {QStringLiteral("canMarkRead"), true},
+            {QStringLiteral("canMarkDone"), true},
+            {QStringLiteral("isDestructiveDone"), true},
+            {QStringLiteral("isSafeForAutoDone"), false},
+            {QStringLiteral("doneSemantics"), QStringLiteral("delete_remote")},
+        };
+
+        const auto safeSummary = bridge.classifyBatchDone({safeArchiveItem});
+        QCOMPARE(safeSummary.value(QStringLiteral("eligibleCount")).toInt(), 1);
+        QCOMPARE(safeSummary.value(QStringLiteral("safeCount")).toInt(), 1);
+        QCOMPARE(safeSummary.value(QStringLiteral("destructiveCount")).toInt(), 0);
+        QCOMPARE(safeSummary.value(QStringLiteral("dominantSemantics")).toString(), QStringLiteral("archive_inbox"));
+        QVERIFY(!safeSummary.value(QStringLiteral("requiresConfirmation")).toBool());
+
+        const auto mixedSummary = bridge.classifyBatchDone({safeArchiveItem, destructiveGotifyItem});
+        QCOMPARE(mixedSummary.value(QStringLiteral("eligibleCount")).toInt(), 2);
+        QCOMPARE(mixedSummary.value(QStringLiteral("destructiveCount")).toInt(), 1);
+        QCOMPARE(mixedSummary.value(QStringLiteral("safeCount")).toInt(), 1);
+        QCOMPARE(mixedSummary.value(QStringLiteral("distinctDestructiveAccounts")).toInt(), 1);
+        QVERIFY(mixedSummary.value(QStringLiteral("isMixedDestructive")).toBool());
+        QVERIFY(mixedSummary.value(QStringLiteral("requiresConfirmation")).toBool());
     }
 
     void testNotificationListModelKeyedIncrementalDiffing() {
@@ -311,10 +404,25 @@ private Q_SLOTS:
         ov.markAsDone = true;
         const QHash<QString, AccountCapabilityOverlay> overlays{{QStringLiteral("acct-1"), ov}};
 
-        // 1. Initial insert [1, 2, 3] — zero modelReset!
+        // 1. Initial insert [1, 2, 3] with Bridge 0.8.0 eligibility & tones — zero modelReset!
+        QJsonObject firstNotif = makeTestNotif(QStringLiteral("acct-1"), QStringLiteral("1"), QStringLiteral("First"), true);
+        firstNotif.insert(QStringLiteral("state"), QStringLiteral("merged"));
+        firstNotif.insert(QStringLiteral("stateTone"), QStringLiteral("merged"));
+        firstNotif.insert(QStringLiteral("urgency"), QStringLiteral("urgent"));
+        firstNotif.insert(QStringLiteral("urgencyTone"), QStringLiteral("critical"));
+        firstNotif.insert(QStringLiteral("eligibility"), QJsonObject{
+            {QStringLiteral("canMarkRead"), true},
+            {QStringLiteral("canMarkDone"), true},
+            {QStringLiteral("isDestructiveDone"), false},
+            {QStringLiteral("isSafeForAutoDone"), true},
+            {QStringLiteral("doneSemantics"), QStringLiteral("archive_inbox")},
+            {QStringLiteral("canResolve"), false},
+            {QStringLiteral("canUnsubscribe"), true},
+        });
+
         model.replaceFromGroups(
             makeSingleGroup(QStringLiteral("repo:1"), QJsonArray{
-                makeTestNotif(QStringLiteral("acct-1"), QStringLiteral("1"), QStringLiteral("First"), true),
+                firstNotif,
                 makeTestNotif(QStringLiteral("acct-1"), QStringLiteral("2"), QStringLiteral("Second"), true),
                 makeTestNotif(QStringLiteral("acct-1"), QStringLiteral("3"), QStringLiteral("Third"), true),
             }),
@@ -323,9 +431,30 @@ private Q_SLOTS:
         QCOMPARE(resetSpy.count(), 0);
         QCOMPARE(insertSpy.count(), 1);
         QCOMPARE(model.rowCount(), 3);
-        QCOMPARE(model.get(0).value(QStringLiteral("displayActorLabel")).toString(), QStringLiteral("@octocat"));
-        QVERIFY(model.get(0).value(QStringLiteral("isSafeForAutoDone")).toBool());
-        QVERIFY(!model.get(0).value(QStringLiteral("isDestructiveDone")).toBool());
+        QCOMPARE(model.data(model.index(0), NotificationListModel::DisplayActorLabelRole).toString(), QStringLiteral("@octocat"));
+        QCOMPARE(model.data(model.index(0), NotificationListModel::CanMarkReadRole).toBool(), true);
+        QCOMPARE(model.data(model.index(0), NotificationListModel::CanMarkDoneRole).toBool(), true);
+        QCOMPARE(model.data(model.index(0), NotificationListModel::CanUnsubscribeRole).toBool(), true);
+        QCOMPARE(model.data(model.index(0), NotificationListModel::IsSafeForAutoDoneRole).toBool(), true);
+        QCOMPARE(model.data(model.index(0), NotificationListModel::IsDestructiveDoneRole).toBool(), false);
+        QCOMPARE(model.data(model.index(0), NotificationListModel::DoneSemanticsRole).toString(), QStringLiteral("archive_inbox"));
+        QCOMPARE(model.data(model.index(0), NotificationListModel::StateToneRole).toString(), QStringLiteral("merged"));
+        QCOMPARE(model.data(model.index(0), NotificationListModel::UrgencyToneRole).toString(), QStringLiteral("critical"));
+        QCOMPARE(model.data(model.index(0), NotificationListModel::IsInFlightRole).toBool(), false);
+        const auto eligMap = model.data(model.index(0), NotificationListModel::EligibilityRole).toMap();
+        QCOMPARE(eligMap.value(QStringLiteral("doneSemantics")).toString(), QStringLiteral("archive_inbox"));
+        QVERIFY(eligMap.value(QStringLiteral("canMarkRead")).toBool());
+
+        // In-flight key update emits granular dataChanged for IsInFlightRole only (zero modelReset!)
+        dataChangedSpy.clear();
+        model.setInFlightKeys({QStringLiteral("acct-1:1")});
+        QCOMPARE(resetSpy.count(), 0);
+        QCOMPARE(dataChangedSpy.count(), 1);
+        QCOMPARE(model.data(model.index(0), NotificationListModel::IsInFlightRole).toBool(), true);
+        QCOMPARE(model.get(0).value(QStringLiteral("isInFlight")).toBool(), true);
+        QCOMPARE(model.data(model.index(1), NotificationListModel::IsInFlightRole).toBool(), false);
+        model.setInFlightKeys({});
+        QCOMPARE(model.data(model.index(0), NotificationListModel::IsInFlightRole).toBool(), false);
 
         // 2. Reorder + modify + remove + insert: [3 (updated title), 4 (new), 1 (read)] (2 removed)
         insertSpy.clear();
@@ -357,6 +486,111 @@ private Q_SLOTS:
         model.clear();
         QCOMPARE(resetSpy.count(), 0);
         QCOMPARE(model.rowCount(), 0);
+    }
+
+    void testAccountListModelKeyedIncrementalDiffingAndDisplayHandle() {
+        I18nHelper i18n;
+        i18n.setLanguage(QStringLiteral("en"));
+
+        AccountListModel model;
+        model.setI18nHelper(&i18n);
+        QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+
+        QSignalSpy resetSpy(&model, &QAbstractItemModel::modelReset);
+        QSignalSpy insertSpy(&model, &QAbstractItemModel::rowsInserted);
+        QSignalSpy removeSpy(&model, &QAbstractItemModel::rowsRemoved);
+        QSignalSpy moveSpy(&model, &QAbstractItemModel::rowsMoved);
+        QSignalSpy dataChangedSpy(&model, &QAbstractItemModel::dataChanged);
+
+        auto makeAccountJson = [](const QString &id, const QString &login, const QString &handle, bool primary) {
+            return QJsonObject{
+                {QStringLiteral("id"), id},
+                {QStringLiteral("forge"), QStringLiteral("github")},
+                {QStringLiteral("method"), QStringLiteral("Personal Access Token")},
+                {QStringLiteral("methodCompact"), QStringLiteral("PAT")},
+                {QStringLiteral("methodSlug"), QStringLiteral("pat")},
+                {QStringLiteral("platform"), QStringLiteral("GitHub")},
+                {QStringLiteral("hostname"), QStringLiteral("github.com")},
+                {QStringLiteral("userId"), id},
+                {QStringLiteral("login"), login},
+                {QStringLiteral("displayHandle"), handle},
+                {QStringLiteral("isPrimary"), primary},
+                {QStringLiteral("includeInBadge"), true},
+                {QStringLiteral("notifyOs"), true},
+                {QStringLiteral("capabilities"), QJsonObject{
+                    {QStringLiteral("doneSemantics"), QStringLiteral("archive_inbox")},
+                    {QStringLiteral("isDestructiveDone"), false},
+                    {QStringLiteral("isSafeForAutoDone"), true},
+                    {QStringLiteral("markAsDone"), true},
+                    {QStringLiteral("readStateOwnership"), QStringLiteral("server")},
+                }},
+            };
+        };
+
+        // 1. Initial insert [a1, a2]
+        model.replaceFromSnapshot(QJsonObject{
+            {QStringLiteral("accounts"), QJsonArray{
+                makeAccountJson(QStringLiteral("a1"), QStringLiteral("alice"), QStringLiteral("@alice"), true),
+                makeAccountJson(QStringLiteral("a2"), QStringLiteral("bob"), QStringLiteral("@bob"), false),
+            }},
+            {QStringLiteral("perAccountUnread"), QJsonArray{
+                QJsonObject{{QStringLiteral("key"), QStringLiteral("a1")}, {QStringLiteral("count"), 3}},
+                QJsonObject{{QStringLiteral("key"), QStringLiteral("a2")}, {QStringLiteral("count"), 1}},
+            }},
+            {QStringLiteral("accountNotifications"), QJsonArray{
+                QJsonObject{
+                    {QStringLiteral("accountId"), QStringLiteral("a2")},
+                    {QStringLiteral("notifications"), QJsonArray{}},
+                    {QStringLiteral("error"), QJsonObject{
+                        {QStringLiteral("kind"), QStringLiteral("BAD_CREDENTIALS")},
+                        {QStringLiteral("message"), QStringLiteral("raw english 401")},
+                    }},
+                },
+            }},
+        });
+        QCOMPARE(resetSpy.count(), 0);
+        QCOMPARE(insertSpy.count(), 1);
+        QCOMPARE(model.rowCount(), 2);
+        QCOMPARE(model.data(model.index(0), AccountListModel::DisplayHandleRole).toString(), QStringLiteral("@alice"));
+        QCOMPARE(model.data(model.index(0), AccountListModel::UnreadCountRole).toInt(), 3);
+        QCOMPARE(
+            model.data(model.index(1), AccountListModel::ErrorMessageRole).toString(),
+            i18n.localizeError(QStringLiteral("bad_credentials"))
+        );
+
+        // Switching language relocalizes per-account errors without resetting model
+        i18n.setLanguage(QStringLiteral("zh-Hans"));
+        model.relocalizeErrors();
+        QCOMPARE(resetSpy.count(), 0);
+        QCOMPARE(
+            model.data(model.index(1), AccountListModel::ErrorMessageRole).toString(),
+            i18n.localizeError(QStringLiteral("bad_credentials"))
+        );
+
+        // 2. In-place update + reorder + insert + remove: [a2 (unread=5), a3 (new)] (a1 removed)
+        insertSpy.clear();
+        removeSpy.clear();
+        moveSpy.clear();
+        dataChangedSpy.clear();
+        model.replaceFromSnapshot(QJsonObject{
+            {QStringLiteral("accounts"), QJsonArray{
+                makeAccountJson(QStringLiteral("a2"), QStringLiteral("bob"), QStringLiteral("@bob-work"), true),
+                makeAccountJson(QStringLiteral("a3"), QStringLiteral("carol"), QStringLiteral("@carol"), false),
+            }},
+            {QStringLiteral("perAccountUnread"), QJsonArray{
+                QJsonObject{{QStringLiteral("key"), QStringLiteral("a2")}, {QStringLiteral("count"), 5}},
+                QJsonObject{{QStringLiteral("key"), QStringLiteral("a3")}, {QStringLiteral("count"), 2}},
+            }},
+        });
+        QCOMPARE(resetSpy.count(), 0);
+        QCOMPARE(removeSpy.count(), 1);
+        QCOMPARE(insertSpy.count(), 1);
+        QVERIFY(dataChangedSpy.count() >= 1);
+        QCOMPARE(model.rowCount(), 2);
+        QCOMPARE(model.data(model.index(0), AccountListModel::IdRole).toString(), QStringLiteral("a2"));
+        QCOMPARE(model.data(model.index(0), AccountListModel::DisplayHandleRole).toString(), QStringLiteral("@bob-work"));
+        QCOMPARE(model.data(model.index(0), AccountListModel::UnreadCountRole).toInt(), 5);
+        QCOMPARE(model.data(model.index(1), AccountListModel::DisplayHandleRole).toString(), QStringLiteral("@carol"));
     }
 
     void testDeliveryPlannerDelegatesToCoreBurstThreshold() {
@@ -393,10 +627,22 @@ private Q_SLOTS:
         const auto finalClear = NotificationController::planDelivery(
             {},
             partial.nextActiveBatchKeys,
-            {QStringLiteral("a1:3"), QStringLiteral("a1:4")}
+            {QStringLiteral("a1:3"), QStringLiteral("a1:4")},
+            true
         );
         QVERIFY(finalClear.withdrawIds.contains(QStringLiteral("forgecue-batch")));
         QVERIFY(finalClear.nextActiveBatchKeys.isEmpty());
+
+        // P0-6: When unread drops to 0 (hasRemainingUnread == false), withdraw stale batch summary
+        // even if removedKeys didn't list every previously batched key!
+        const auto zeroUnreadClear = NotificationController::planDelivery(
+            {},
+            burstPlan.nextActiveBatchKeys,
+            {},
+            false
+        );
+        QVERIFY(zeroUnreadClear.withdrawIds.contains(QStringLiteral("forgecue-batch")));
+        QVERIFY(zeroUnreadClear.nextActiveBatchKeys.isEmpty());
     }
 
     void testSettingsWindowInstantiatesWithZeroQmlWarnings() {
@@ -521,16 +767,26 @@ private Q_SLOTS:
         QVERIFY(syncSpy.first().first().toBool());
 
         // With default showRead == false and delayNotificationState == false, unreadOnly filters out read items
+        // and facetCountsFiltered(1) matches sidebar unread counts while facetCountsFiltered(-1) counts all!
         const int unreadOnlyVisible = bridge.notifications()->rowCount();
         QVERIFY(unreadOnlyVisible >= 10);
         QVERIFY(bridge.containers()->rowCount() >= 5);
         QVERIFY(bridge.unreadCount() >= 9);
+        const auto unreadFacets = bridge.facetCountsFiltered(1);
+        const auto allFacets = bridge.facetCountsFiltered(-1);
+        QCOMPARE(bridge.categoryCounts().value(QStringLiteral("all")).toInt(), unreadFacets.value(QStringLiteral("all")).toInt());
+        QVERIFY(allFacets.value(QStringLiteral("all")).toInt() >= unreadFacets.value(QStringLiteral("all")).toInt());
 
-        // Toggling showRead == true reveals already-read items (matching Windows & GNOME)
+        // Verify AccountListModel populated displayHandle from Bridge 0.8.0
+        QVERIFY(!bridge.accounts()->get(0).value(QStringLiteral("displayHandle")).toString().isEmpty());
+
+        // Toggling showRead == true reveals already-read items AND updates sidebar facets to all items
         bridge.setShowRead(true);
         QVERIFY(bridge.notifications()->rowCount() >= unreadOnlyVisible);
+        QCOMPARE(bridge.categoryCounts().value(QStringLiteral("all")).toInt(), allFacets.value(QStringLiteral("all")).toInt());
         bridge.setShowRead(false);
         QCOMPARE(bridge.notifications()->rowCount(), unreadOnlyVisible);
+        QCOMPARE(bridge.categoryCounts().value(QStringLiteral("all")).toInt(), unreadFacets.value(QStringLiteral("all")).toInt());
 
         // Verify GitHub PR #666 real-engine GraphQL enrichment and joined capabilities
         bool sawRichGitHubPr = false;
@@ -539,6 +795,7 @@ private Q_SLOTS:
         QString gotifyGroupKey;
         QString gotifyAccountId;
         QString gotifyRepoName;
+        QVariantMap singleInFlightItem;
         QVariantList batchItems;
         for (int i = 0; i < bridge.notifications()->rowCount(); ++i) {
             const auto row = bridge.notifications()->get(i);
@@ -588,11 +845,18 @@ private Q_SLOTS:
                 gotifyRepoName = row.value(QStringLiteral("repoFullName")).toString();
                 sawGotifyDelete = true;
             }
-            if (row.value(QStringLiteral("unread")).toBool() && batchItems.size() < 2) {
-                batchItems.append(QVariantMap{
-                    {QStringLiteral("accountId"), row.value(QStringLiteral("accountId"))},
-                    {QStringLiteral("id"), row.value(QStringLiteral("id"))},
-                });
+            if (row.value(QStringLiteral("unread")).toBool()) {
+                if (singleInFlightItem.isEmpty()) {
+                    singleInFlightItem = QVariantMap{
+                        {QStringLiteral("accountId"), row.value(QStringLiteral("accountId"))},
+                        {QStringLiteral("id"), row.value(QStringLiteral("id"))},
+                    };
+                } else if (batchItems.size() < 2) {
+                    batchItems.append(QVariantMap{
+                        {QStringLiteral("accountId"), row.value(QStringLiteral("accountId"))},
+                        {QStringLiteral("id"), row.value(QStringLiteral("id"))},
+                    });
+                }
             }
         }
         QVERIFY(sawRichGitHubPr);
@@ -607,6 +871,24 @@ private Q_SLOTS:
         QVERIFY(bridge.compactDensity());
         QCOMPARE(densitySpy.count(), 1);
         bridge.setCompactDensity(false);
+
+        // Verify in-flight deduplication prevents duplicate concurrent single-item mutations
+        QVERIFY(!singleInFlightItem.isEmpty());
+        {
+            const QString aid = singleInFlightItem.value(QStringLiteral("accountId")).toString();
+            const QString nid = singleInFlightItem.value(QStringLiteral("id")).toString();
+            const QString ckey = aid + QStringLiteral(":") + nid;
+            QSignalSpy inFlightSpy(&bridge, &CoreBridge::inFlightChanged);
+            const int revBefore = bridge.inFlightRevision();
+            bridge.markAsRead(aid, nid);
+            QVERIFY(bridge.isInFlight(ckey));
+            QCOMPARE(bridge.inFlightRevision(), revBefore + 1);
+            // Immediate duplicate trigger is silently ignored while in-flight
+            bridge.markAsRead(aid, nid);
+            QCOMPARE(bridge.inFlightRevision(), revBefore + 1);
+            QTRY_VERIFY_WITH_TIMEOUT(!bridge.isInFlight(ckey), 5000);
+            QVERIFY(inFlightSpy.count() >= 2);
+        }
 
         // Verify batch markAsRead works across accounts
         QCOMPARE(batchItems.size(), 2);
@@ -819,16 +1101,163 @@ private Q_SLOTS:
         QCOMPARE(i18n.trPluralCtx(QStringLiteral("CI checks status"), QStringLiteral("%1 failed"), QStringLiteral("%1 failed"), 2),
                  QStringLiteral("2 failed"));
 
-        // DATE group localization compares against UTC date (matching Rust Core GroupBy::Date)
-        const QString utcToday = QDateTime::currentDateTimeUtc().date().toString(Qt::ISODate);
+        // DATE group localization compares against LOCAL calendar date via forgecue_classify_date_group
+        const QDate localToday = QDate::currentDate();
+        const QString localTodayIso = localToday.toString(Qt::ISODate);
+        const QString localYesterdayIso = localToday.addDays(-1).toString(Qt::ISODate);
         QCOMPARE(
             i18n.localizeGroupTitle(
                 QStringLiteral("DATE"),
-                QStringLiteral("date:") + utcToday,
-                utcToday,
+                QStringLiteral("date:") + localTodayIso,
+                localTodayIso,
                 QStringLiteral("en")
             ),
             QStringLiteral("Today")
+        );
+        QCOMPARE(
+            i18n.localizeGroupTitle(
+                QStringLiteral("DATE"),
+                QStringLiteral("date:") + localYesterdayIso,
+                localYesterdayIso,
+                QStringLiteral("en")
+            ),
+            QStringLiteral("Yesterday")
+        );
+
+        // Relative time formatting via forgecue_classify_relative_time (compact & status bar styles)
+        const qint64 nowMs = 1798538400000LL;
+        QCOMPARE(i18n.formatRelativeTime(nowMs - 10 * 1000LL, true, nowMs), QStringLiteral("now"));
+        QCOMPARE(i18n.formatRelativeTime(nowMs - 10 * 1000LL, false, nowMs), QStringLiteral("just now"));
+        QCOMPARE(i18n.formatRelativeTime(nowMs - 5 * 60 * 1000LL, true, nowMs), QStringLiteral("5m"));
+        QCOMPARE(i18n.formatRelativeTime(nowMs - 5 * 60 * 1000LL, false, nowMs), QStringLiteral("5m ago"));
+        QCOMPARE(i18n.formatRelativeTime(nowMs - 3 * 3600 * 1000LL, true, nowMs), QStringLiteral("3h"));
+        QCOMPARE(i18n.formatRelativeTime(nowMs - 3 * 3600 * 1000LL, false, nowMs), QStringLiteral("3h ago"));
+        QCOMPARE(i18n.formatRelativeTime(nowMs - 2 * 86400 * 1000LL, true, nowMs), QStringLiteral("2d"));
+        QCOMPARE(i18n.formatRelativeTime(nowMs - 21 * 86400 * 1000LL, true, nowMs), QStringLiteral("3w"));
+        QCOMPARE(i18n.formatRelativeTime(nowMs - 21 * 86400 * 1000LL, false, nowMs), QStringLiteral("3w ago"));
+
+        // Verify ALL ErrorKinds, ALL 21 NotificationReasons, ALL 24 SubjectStates (+ closed_unmerged),
+        // and known issueFields localize cleanly in English & Simplified Chinese
+        const QStringList allErrorKinds = {
+            QStringLiteral("bad_credentials"),
+            QStringLiteral("missing_scopes"),
+            QStringLiteral("sso_required"),
+            QStringLiteral("ip_allowlist"),
+            QStringLiteral("action_forbidden"),
+            QStringLiteral("rate_limited"),
+            QStringLiteral("network"),
+            QStringLiteral("offline"),
+            QStringLiteral("timeout"),
+            QStringLiteral("server_error"),
+            QStringLiteral("not_found"),
+            QStringLiteral("validation"),
+            QStringLiteral("storage"),
+            QStringLiteral("credential_store"),
+            QStringLiteral("config"),
+            QStringLiteral("config_read_only"),
+            QStringLiteral("cancelled"),
+            QStringLiteral("not_running"),
+            QStringLiteral("unsupported"),
+            QStringLiteral("unknown"),
+        };
+        for (const QString &kind : allErrorKinds) {
+            const QString enText = i18n.localizeError(kind, QStringLiteral("raw fallback"), QStringLiteral("en"));
+            const QString zhText = i18n.localizeError(kind, QStringLiteral("raw fallback"), QStringLiteral("zh-Hans"));
+            QVERIFY2(!enText.isEmpty() && enText != QStringLiteral("raw fallback"), qPrintable(kind));
+            QVERIFY2(!zhText.isEmpty() && zhText != enText, qPrintable(kind));
+        }
+
+        const QStringList all21Reasons = {
+            QStringLiteral("agent_session_finished"),
+            QStringLiteral("alert"),
+            QStringLiteral("approval_requested"),
+            QStringLiteral("assign"),
+            QStringLiteral("attention_requested"),
+            QStringLiteral("author"),
+            QStringLiteral("broadcast"),
+            QStringLiteral("ci_activity"),
+            QStringLiteral("comment"),
+            QStringLiteral("invitation"),
+            QStringLiteral("manual"),
+            QStringLiteral("member_feature_requested"),
+            QStringLiteral("mention"),
+            QStringLiteral("reply"),
+            QStringLiteral("review_requested"),
+            QStringLiteral("security_advisory_credit"),
+            QStringLiteral("security_alert"),
+            QStringLiteral("state_change"),
+            QStringLiteral("subscribed"),
+            QStringLiteral("team_mention"),
+            QStringLiteral("other"),
+        };
+        QCOMPARE(all21Reasons.size(), 21);
+        for (const QString &slug : all21Reasons) {
+            const QString enVal = i18n.localizeReason(slug, QStringLiteral("en"));
+            const QString zhVal = i18n.localizeReason(slug, QStringLiteral("zh-Hans"));
+            QVERIFY2(!enVal.isEmpty() && !enVal.contains(QLatin1Char('_')), qPrintable(slug));
+            QVERIFY2(!zhVal.isEmpty() && zhVal != enVal, qPrintable(slug));
+        }
+
+        const QStringList all25States = {
+            QStringLiteral("open"),
+            QStringLiteral("reopened"),
+            QStringLiteral("closed"),
+            QStringLiteral("closed_unmerged"),
+            QStringLiteral("completed"),
+            QStringLiteral("duplicate"),
+            QStringLiteral("not_planned"),
+            QStringLiteral("resolved"),
+            QStringLiteral("merged"),
+            QStringLiteral("draft"),
+            QStringLiteral("merge_queue"),
+            QStringLiteral("answered"),
+            QStringLiteral("outdated"),
+            QStringLiteral("action_required"),
+            QStringLiteral("cancelled"),
+            QStringLiteral("failure"),
+            QStringLiteral("in_progress"),
+            QStringLiteral("pending"),
+            QStringLiteral("queued"),
+            QStringLiteral("requested"),
+            QStringLiteral("skipped"),
+            QStringLiteral("stale"),
+            QStringLiteral("success"),
+            QStringLiteral("timed_out"),
+            QStringLiteral("waiting"),
+        };
+        QCOMPARE(all25States.size(), 25);
+        for (const QString &slug : all25States) {
+            const QString enVal = i18n.localizeState(slug, QStringLiteral("en"));
+            const QString zhVal = i18n.localizeState(slug, QStringLiteral("zh-Hans"));
+            QVERIFY2(!enVal.isEmpty() && !enVal.contains(QLatin1Char('_')), qPrintable(slug));
+            QVERIFY2(!zhVal.isEmpty() && zhVal != enVal, qPrintable(slug));
+        }
+
+        const QStringList knownFields = {
+            QStringLiteral("Priority"),
+            QStringLiteral("Severity"),
+            QStringLiteral("Level"),
+            QStringLiteral("Status"),
+            QStringLiteral("Team"),
+            QStringLiteral("Assignee"),
+            QStringLiteral("Project"),
+            QStringLiteral("Cycle"),
+            QStringLiteral("Estimate"),
+            QStringLiteral("Environment"),
+            QStringLiteral("Release"),
+            QStringLiteral("Culprit"),
+            QStringLiteral("Events"),
+            QStringLiteral("Users"),
+        };
+        for (const QString &field : knownFields) {
+            const QString enVal = i18n.localizeIssueFieldName(field, QStringLiteral("en"));
+            const QString zhVal = i18n.localizeIssueFieldName(field, QStringLiteral("zh-Hans"));
+            QVERIFY2(!enVal.isEmpty(), qPrintable(field));
+            QVERIFY2(!zhVal.isEmpty() && zhVal != enVal, qPrintable(field));
+        }
+        QCOMPARE(
+            i18n.localizeIssueFieldName(QStringLiteral("Custom Squad Field"), QStringLiteral("zh-Hans")),
+            QStringLiteral("Custom Squad Field")
         );
     }
 

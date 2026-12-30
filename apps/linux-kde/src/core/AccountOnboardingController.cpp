@@ -1,4 +1,4 @@
-#include "CoreBridge.h"
+#include "AccountOnboardingController.h"
 
 #include <QCoreApplication>
 #include <QJsonArray>
@@ -7,14 +7,36 @@
 
 namespace forgecue {
 
-void CoreBridge::setAccountBusy(bool busy) {
+AccountOnboardingController::AccountOnboardingController(CoreBridgeHost *host, QObject *parent)
+    : QObject(parent)
+    , m_host(host) {
+    m_deviceFlowPollTimer.setSingleShot(true);
+    connect(&m_deviceFlowPollTimer, &QTimer::timeout, this, &AccountOnboardingController::pollDeviceFlowStep);
+}
+
+AccountOnboardingController::~AccountOnboardingController() {
+    cancelAll();
+}
+
+void AccountOnboardingController::cancelAll() {
+    m_deviceFlowPollTimer.stop();
+    ++m_deviceFlowGeneration;
+    ++m_ghCliGeneration;
+    if (m_deviceFlowCancel) {
+        forgecue_cancel_token_cancel(m_deviceFlowCancel.get());
+        m_deviceFlowCancel.reset();
+    }
+    m_deviceFlowSession.reset();
+}
+
+void AccountOnboardingController::setAccountBusy(bool busy) {
     if (m_accountBusy != busy) {
         m_accountBusy = busy;
         Q_EMIT accountBusyChanged();
     }
 }
 
-void CoreBridge::deviceFlowStartTrampoline(
+void AccountOnboardingController::deviceFlowStartTrampoline(
     void *userData,
     int32_t ok,
     ForgeCueDeviceFlowSession *session,
@@ -46,6 +68,7 @@ void CoreBridge::deviceFlowStartTrampoline(
     const bool success = (ok != 0);
     const bool isCustom = ctx->isCustomApp;
     const quint64 generation = ctx->generation;
+    const QPointer<AccountOnboardingController> ctrl = ctx->controller;
 
     auto *app = QCoreApplication::instance();
     if (app == nullptr) {
@@ -54,18 +77,14 @@ void CoreBridge::deviceFlowStartTrampoline(
 
     QMetaObject::invokeMethod(
         app,
-        [guard, ownedSession = std::move(ownedSession), success, isCustom, generation, info, err]() mutable {
-            CoreBridge *self = nullptr;
+        [guard, ctrl, ownedSession = std::move(ownedSession), success, isCustom, generation, info, err]() mutable {
             {
                 std::lock_guard<std::mutex> lk(guard->mutex);
-                if (!guard->alive || !guard->bridge) {
+                if (!guard->alive || ctrl.isNull()) {
                     return;
                 }
-                self = guard->bridge.data();
             }
-
-            // Discard stale start completions from cancelled or superseded flows
-            // (ownedSession is automatically freed on return).
+            AccountOnboardingController *self = ctrl.data();
             if (generation != self->m_deviceFlowGeneration) {
                 return;
             }
@@ -74,12 +93,18 @@ void CoreBridge::deviceFlowStartTrampoline(
 
             if (!success || !ownedSession) {
                 const auto parsed = cabi::ParsedError::fromJsonBytes(err);
-                if (parsed.code == QStringLiteral("cancelled")) {
+                if (parsed.code == QStringLiteral("cancelled")
+                    || parsed.kind.compare(QStringLiteral("CANCELLED"), Qt::CaseInsensitive) == 0) {
                     self->clearDeviceFlowState();
                     return;
                 }
-                self->clearDeviceFlowState(parsed.message);
-                Q_EMIT self->accountOperationError(parsed.message);
+                const QString localized = self->m_host->localizeError(
+                    parsed.effectiveKind(),
+                    parsed.message,
+                    parsed.ssoRequired
+                );
+                self->clearDeviceFlowState(localized);
+                Q_EMIT self->accountOperationError(localized);
                 return;
             }
 
@@ -88,7 +113,7 @@ void CoreBridge::deviceFlowStartTrampoline(
             self->m_deviceFlowCustomApp = isCustom;
             self->m_deviceFlowUserCode = obj.value(QStringLiteral("userCode")).toString();
             self->m_deviceFlowVerificationUri = obj.value(QStringLiteral("verificationUri")).toString();
-            self->m_deviceFlowStatus = self->trStr(
+            self->m_deviceFlowStatus = self->m_host->trStr(
                 "deviceFlowWaiting",
                 "Waiting for browser authorization…"
             );
@@ -100,13 +125,14 @@ void CoreBridge::deviceFlowStartTrampoline(
     );
 }
 
-void CoreBridge::addAccountPat(
+void AccountOnboardingController::addAccountPat(
     const QString &forge,
     const QString &hostname,
     const QString &token,
     const QString &username
 ) {
-    if (m_engine == nullptr) {
+    ForgeCueEngine *eng = m_host->engine();
+    if (eng == nullptr) {
         return;
     }
     setAccountBusy(true);
@@ -120,27 +146,30 @@ void CoreBridge::addAccountPat(
     }
     const QByteArray payload = cabi::toCompactJson(req);
     forgecue_engine_add_account_pat(
-        m_engine,
+        eng,
         payload.constData(),
         nullptr,
-        &CoreBridge::asyncCallbackTrampoline,
-        makeAsyncContext([this](bool ok, const QByteArray &data, const QByteArray &err) {
+        m_host->asyncTrampoline(),
+        m_host->makeAsyncContext([this](bool ok, const QByteArray &data, const QByteArray &err) {
             setAccountBusy(false);
             if (ok) {
-                refreshSnapshotSync();
+                m_host->refreshSnapshotSync();
                 const auto acct = QJsonDocument::fromJson(data).object().toVariantMap();
                 Q_EMIT accountAdded(acct);
-                Q_EMIT toastRequested(trStr("toastAccountConnected", "Account connected"), QStringLiteral("info"));
+                m_host->emitToast(m_host->trStr("toastAccountConnected", "Account connected"), QStringLiteral("info"));
             } else {
                 const auto parsed = cabi::ParsedError::fromJsonBytes(err);
-                Q_EMIT accountOperationError(parsed.message);
+                Q_EMIT accountOperationError(
+                    m_host->localizeError(parsed.effectiveKind(), parsed.message, parsed.ssoRequired)
+                );
             }
         })
     );
 }
 
-void CoreBridge::addAccountPublic(const QString &forge, const QString &hostname) {
-    if (m_engine == nullptr) {
+void AccountOnboardingController::addAccountPublic(const QString &forge, const QString &hostname) {
+    ForgeCueEngine *eng = m_host->engine();
+    if (eng == nullptr) {
         return;
     }
     setAccountBusy(true);
@@ -150,31 +179,37 @@ void CoreBridge::addAccountPublic(const QString &forge, const QString &hostname)
     };
     const QByteArray payload = cabi::toCompactJson(req);
     forgecue_engine_add_account_public(
-        m_engine,
+        eng,
         payload.constData(),
         nullptr,
-        &CoreBridge::asyncCallbackTrampoline,
-        makeAsyncContext([this](bool ok, const QByteArray &data, const QByteArray &err) {
+        m_host->asyncTrampoline(),
+        m_host->makeAsyncContext([this](bool ok, const QByteArray &data, const QByteArray &err) {
             setAccountBusy(false);
             if (ok) {
-                refreshSnapshotSync();
+                m_host->refreshSnapshotSync();
                 const auto acct = QJsonDocument::fromJson(data).object().toVariantMap();
                 Q_EMIT accountAdded(acct);
-                Q_EMIT toastRequested(trStr("toastPublicSourceConnected", "Public source connected"), QStringLiteral("info"));
+                m_host->emitToast(
+                    m_host->trStr("toastPublicSourceConnected", "Public source connected"),
+                    QStringLiteral("info")
+                );
             } else {
                 const auto parsed = cabi::ParsedError::fromJsonBytes(err);
-                Q_EMIT accountOperationError(parsed.message);
+                Q_EMIT accountOperationError(
+                    m_host->localizeError(parsed.effectiveKind(), parsed.message, parsed.ssoRequired)
+                );
             }
         })
     );
 }
 
-void CoreBridge::startGitHubDeviceFlow(
+void AccountOnboardingController::startGitHubDeviceFlow(
     const QString &hostname,
     const QString &clientId,
     bool fullScopes
 ) {
-    if (m_engine == nullptr) {
+    ForgeCueEngine *eng = m_host->engine();
+    if (eng == nullptr) {
         return;
     }
     cancelGitHubDeviceFlow();
@@ -188,31 +223,31 @@ void CoreBridge::startGitHubDeviceFlow(
         {QStringLiteral("fullScopes"), fullScopes},
     };
     const QByteArray payload = cabi::toCompactJson(req);
-    auto *ctx = new DeviceFlowStartContext{m_guard, true, generation};
+    auto *ctx = new DeviceFlowStartContext{m_host->callbackGuard(), this, true, generation};
 
     forgecue_engine_start_github_device_flow(
-        m_engine,
+        eng,
         payload.constData(),
         m_deviceFlowCancel.get(),
-        &CoreBridge::deviceFlowStartTrampoline,
+        &AccountOnboardingController::deviceFlowStartTrampoline,
         ctx
     );
 }
 
-void CoreBridge::pollDeviceFlowStep() {
-    if (m_engine == nullptr || !m_deviceFlowSession) {
+void AccountOnboardingController::pollDeviceFlowStep() {
+    ForgeCueEngine *eng = m_host->engine();
+    if (eng == nullptr || !m_deviceFlowSession) {
         return;
     }
-    // Keep session shared_ptr alive until Rust finishes polling
     auto sessionRef = m_deviceFlowSession;
     const quint64 generation = m_deviceFlowGeneration;
     forgecue_engine_poll_github_device_flow(
-        m_engine,
+        eng,
         sessionRef.get(),
         m_deviceFlowCustomApp ? 1 : 0,
         m_deviceFlowCancel.get(),
-        &CoreBridge::asyncCallbackTrampoline,
-        makeAsyncContext([this, sessionRef, generation](bool ok, const QByteArray &data, const QByteArray &err) {
+        m_host->asyncTrampoline(),
+        m_host->makeAsyncContext([this, sessionRef, generation](bool ok, const QByteArray &data, const QByteArray &err) {
             Q_UNUSED(sessionRef);
             if (generation != m_deviceFlowGeneration
                 || !m_deviceFlowSession
@@ -221,20 +256,29 @@ void CoreBridge::pollDeviceFlowStep() {
             }
             if (!ok) {
                 const auto parsed = cabi::ParsedError::fromJsonBytes(err);
-                if (parsed.code == QStringLiteral("cancelled")) {
+                if (parsed.code == QStringLiteral("cancelled")
+                    || parsed.kind.compare(QStringLiteral("CANCELLED"), Qt::CaseInsensitive) == 0) {
                     return;
                 }
-                clearDeviceFlowState(parsed.message);
-                Q_EMIT accountOperationError(parsed.message);
+                const QString localized = m_host->localizeError(
+                    parsed.effectiveKind(),
+                    parsed.message,
+                    parsed.ssoRequired
+                );
+                clearDeviceFlowState(localized);
+                Q_EMIT accountOperationError(localized);
                 return;
             }
             const auto obj = QJsonDocument::fromJson(data).object();
             if (obj.value(QStringLiteral("authorized")).toBool(false)) {
                 const auto acct = obj.value(QStringLiteral("account")).toObject().toVariantMap();
                 clearDeviceFlowState();
-                refreshSnapshotSync();
+                m_host->refreshSnapshotSync();
                 Q_EMIT accountAdded(acct);
-                Q_EMIT toastRequested(trStr("toastGitHubAuthorized", "GitHub account authorized"), QStringLiteral("info"));
+                m_host->emitToast(
+                    m_host->trStr("toastGitHubAuthorized", "GitHub account authorized"),
+                    QStringLiteral("info")
+                );
             } else {
                 const int nextSecs = qMax(2, obj.value(QStringLiteral("nextIntervalSecs")).toInt(5));
                 m_deviceFlowPollTimer.start(nextSecs * 1000);
@@ -243,7 +287,7 @@ void CoreBridge::pollDeviceFlowStep() {
     );
 }
 
-void CoreBridge::cancelGitHubDeviceFlow() {
+void AccountOnboardingController::cancelGitHubDeviceFlow() {
     ++m_deviceFlowGeneration;
     m_deviceFlowPollTimer.stop();
     if (m_deviceFlowCancel) {
@@ -254,7 +298,7 @@ void CoreBridge::cancelGitHubDeviceFlow() {
     clearDeviceFlowState();
 }
 
-void CoreBridge::clearDeviceFlowState(const QString &statusMsg) {
+void AccountOnboardingController::clearDeviceFlowState(const QString &statusMsg) {
     m_deviceFlowPollTimer.stop();
     m_deviceFlowSession.reset();
     m_deviceFlowUserCode.clear();
@@ -263,7 +307,7 @@ void CoreBridge::clearDeviceFlowState(const QString &statusMsg) {
     Q_EMIT deviceFlowChanged();
 }
 
-void CoreBridge::clearGitHubCliAccounts() {
+void AccountOnboardingController::clearGitHubCliAccounts() {
     ++m_ghCliGeneration;
     const bool changed = m_ghCliDiscovering
         || m_ghCliDiscoveryAttempted
@@ -276,8 +320,9 @@ void CoreBridge::clearGitHubCliAccounts() {
     }
 }
 
-void CoreBridge::discoverGitHubCliAccounts(const QString &hostname) {
-    if (m_engine == nullptr) {
+void AccountOnboardingController::discoverGitHubCliAccounts(const QString &hostname) {
+    ForgeCueEngine *eng = m_host->engine();
+    if (eng == nullptr) {
         return;
     }
     const quint64 generation = ++m_ghCliGeneration;
@@ -290,11 +335,11 @@ void CoreBridge::discoverGitHubCliAccounts(const QString &hostname) {
         ? QByteArrayLiteral("github.com")
         : hostname.trimmed().toUtf8();
     forgecue_engine_discover_github_cli_accounts(
-        m_engine,
+        eng,
         host.constData(),
         nullptr,
-        &CoreBridge::asyncCallbackTrampoline,
-        makeAsyncContext([this, generation](bool ok, const QByteArray &data, const QByteArray &err) {
+        m_host->asyncTrampoline(),
+        m_host->makeAsyncContext([this, generation](bool ok, const QByteArray &data, const QByteArray &err) {
             if (generation != m_ghCliGeneration) {
                 return;
             }
@@ -309,19 +354,23 @@ void CoreBridge::discoverGitHubCliAccounts(const QString &hostname) {
                 m_ghCliAccounts = std::move(out);
                 m_ghCliDiscoveryAttempted = true;
             } else {
-                Q_EMIT accountOperationError(cabi::ParsedError::fromJsonBytes(err).message);
+                const auto parsed = cabi::ParsedError::fromJsonBytes(err);
+                Q_EMIT accountOperationError(
+                    m_host->localizeError(parsed.effectiveKind(), parsed.message, parsed.ssoRequired)
+                );
             }
             Q_EMIT ghCliChanged();
         })
     );
 }
 
-void CoreBridge::addAccountGitHubCli(
+void AccountOnboardingController::addAccountGitHubCli(
     const QString &hostname,
     const QString &identityKind,
     const QString &cliLogin
 ) {
-    if (m_engine == nullptr) {
+    ForgeCueEngine *eng = m_host->engine();
+    if (eng == nullptr) {
         return;
     }
     setAccountBusy(true);
@@ -336,92 +385,86 @@ void CoreBridge::addAccountGitHubCli(
     }
     const QByteArray payload = cabi::toCompactJson(req);
     forgecue_engine_add_account_github_cli(
-        m_engine,
+        eng,
         payload.constData(),
         nullptr,
-        &CoreBridge::asyncCallbackTrampoline,
-        makeAsyncContext([this](bool ok, const QByteArray &data, const QByteArray &err) {
+        m_host->asyncTrampoline(),
+        m_host->makeAsyncContext([this](bool ok, const QByteArray &data, const QByteArray &err) {
             setAccountBusy(false);
             if (ok) {
-                refreshSnapshotSync();
+                m_host->refreshSnapshotSync();
                 const auto acct = QJsonDocument::fromJson(data).object().toVariantMap();
                 Q_EMIT accountAdded(acct);
-                Q_EMIT toastRequested(trStr("toastGhCliConnected", "GitHub CLI account connected"), QStringLiteral("info"));
+                m_host->emitToast(
+                    m_host->trStr("toastGhCliConnected", "GitHub CLI account connected"),
+                    QStringLiteral("info")
+                );
             } else {
-                Q_EMIT accountOperationError(cabi::ParsedError::fromJsonBytes(err).message);
+                const auto parsed = cabi::ParsedError::fromJsonBytes(err);
+                Q_EMIT accountOperationError(
+                    m_host->localizeError(parsed.effectiveKind(), parsed.message, parsed.ssoRequired)
+                );
             }
         })
     );
 }
 
-void CoreBridge::removeAccount(const QString &accountId) {
-    if (m_engine == nullptr || accountId.isEmpty()) {
+void AccountOnboardingController::removeAccount(const QString &accountId) {
+    ForgeCueEngine *eng = m_host->engine();
+    if (eng == nullptr || accountId.isEmpty()) {
         return;
     }
     const QByteArray id = accountId.toUtf8();
     forgecue_engine_remove_account(
-        m_engine,
+        eng,
         id.constData(),
-        &CoreBridge::asyncCallbackTrampoline,
-        makeAsyncContext([this, accountId](bool ok, const QByteArray &, const QByteArray &err) {
-            bool queryCleared = false;
-            if (m_activeAccountId == accountId) {
-                m_activeAccountId.clear();
-                m_activeRepository.clear();
-                queryCleared = true;
-            }
-            refreshSnapshotSync();
-            if (!m_activeRepository.isEmpty() && m_activeAccountId.isEmpty()) {
-                bool stillExists = false;
-                for (int i = 0; i < m_containers.rowCount(); ++i) {
-                    if (m_containers.get(i).value(QStringLiteral("fullName")).toString() == m_activeRepository) {
-                        stillExists = true;
-                        break;
-                    }
-                }
-                if (!stillExists) {
-                    m_activeRepository.clear();
-                    requeryNotifications();
-                    queryCleared = true;
-                }
-            }
-            if (queryCleared) {
-                Q_EMIT queryChanged();
-            }
+        m_host->asyncTrampoline(),
+        m_host->makeAsyncContext([this, accountId](bool ok, const QByteArray &, const QByteArray &err) {
+            m_host->onAccountRemoved(accountId);
             if (ok) {
-                Q_EMIT toastRequested(trStr("toastAccountRemoved", "Account removed"), QStringLiteral("info"));
+                m_host->emitToast(m_host->trStr("toastAccountRemoved", "Account removed"), QStringLiteral("info"));
             } else {
-                Q_EMIT toastRequested(cabi::ParsedError::fromJsonBytes(err).message, QStringLiteral("error"));
+                const auto parsed = cabi::ParsedError::fromJsonBytes(err);
+                m_host->emitToast(
+                    m_host->localizeError(parsed.effectiveKind(), parsed.message, parsed.ssoRequired),
+                    QStringLiteral("error")
+                );
             }
         })
     );
 }
 
-void CoreBridge::setPrimaryAccount(const QString &accountId) {
-    if (m_engine == nullptr || accountId.isEmpty()) {
+void AccountOnboardingController::setPrimaryAccount(const QString &accountId) {
+    ForgeCueEngine *eng = m_host->engine();
+    if (eng == nullptr || accountId.isEmpty()) {
         return;
     }
     const QByteArray id = accountId.toUtf8();
     forgecue_engine_set_primary_account(
-        m_engine,
+        eng,
         id.constData(),
-        &CoreBridge::asyncCallbackTrampoline,
-        makeAsyncContext([this](bool ok, const QByteArray &, const QByteArray &err) {
-            refreshSnapshotSync();
+        m_host->asyncTrampoline(),
+        m_host->makeAsyncContext([this](bool ok, const QByteArray &, const QByteArray &err) {
+            m_host->refreshSnapshotSync();
             if (!ok) {
-                Q_EMIT toastRequested(cabi::ParsedError::fromJsonBytes(err).message, QStringLiteral("error"));
+                const auto parsed = cabi::ParsedError::fromJsonBytes(err);
+                m_host->emitToast(
+                    m_host->localizeError(parsed.effectiveKind(), parsed.message, parsed.ssoRequired),
+                    QStringLiteral("error")
+                );
             }
         })
     );
 }
 
-void CoreBridge::setAccountDeliveryPolicy(
+void AccountOnboardingController::setAccountDeliveryPolicy(
     const QString &accountId,
     bool includeInBadge,
     bool notifyOs,
     const QString &minNotifyUrgency
 ) {
-    if (m_engine == nullptr || accountId.isEmpty()) {
+    ForgeCueEngine *eng = m_host->engine();
+    if (eng == nullptr || accountId.isEmpty()) {
         return;
     }
     QJsonObject req{
@@ -434,67 +477,82 @@ void CoreBridge::setAccountDeliveryPolicy(
     }
     const QByteArray payload = cabi::toCompactJson(req);
     forgecue_engine_set_account_delivery_policy(
-        m_engine,
+        eng,
         payload.constData(),
-        &CoreBridge::asyncCallbackTrampoline,
-        makeAsyncContext([this](bool ok, const QByteArray &, const QByteArray &err) {
-            refreshSnapshotSync();
+        m_host->asyncTrampoline(),
+        m_host->makeAsyncContext([this](bool ok, const QByteArray &, const QByteArray &err) {
+            m_host->refreshSnapshotSync();
             if (!ok) {
-                Q_EMIT toastRequested(cabi::ParsedError::fromJsonBytes(err).message, QStringLiteral("error"));
+                const auto parsed = cabi::ParsedError::fromJsonBytes(err);
+                m_host->emitToast(
+                    m_host->localizeError(parsed.effectiveKind(), parsed.message, parsed.ssoRequired),
+                    QStringLiteral("error")
+                );
             }
         })
     );
 }
 
-void CoreBridge::resetAccountDeliveryPolicy(const QString &accountId) {
-    if (m_engine == nullptr || accountId.isEmpty()) {
+void AccountOnboardingController::resetAccountDeliveryPolicy(const QString &accountId) {
+    ForgeCueEngine *eng = m_host->engine();
+    if (eng == nullptr || accountId.isEmpty()) {
         return;
     }
     const QByteArray id = accountId.toUtf8();
     forgecue_engine_reset_account_delivery_policy(
-        m_engine,
+        eng,
         id.constData(),
-        &CoreBridge::asyncCallbackTrampoline,
-        makeAsyncContext([this](bool ok, const QByteArray &, const QByteArray &err) {
-            refreshSnapshotSync();
+        m_host->asyncTrampoline(),
+        m_host->makeAsyncContext([this](bool ok, const QByteArray &, const QByteArray &err) {
+            m_host->refreshSnapshotSync();
             if (!ok) {
-                Q_EMIT toastRequested(cabi::ParsedError::fromJsonBytes(err).message, QStringLiteral("error"));
+                const auto parsed = cabi::ParsedError::fromJsonBytes(err);
+                m_host->emitToast(
+                    m_host->localizeError(parsed.effectiveKind(), parsed.message, parsed.ssoRequired),
+                    QStringLiteral("error")
+                );
             }
         })
     );
 }
 
-void CoreBridge::refreshAccountMetadata(const QString &accountId) {
-    if (m_engine == nullptr || accountId.isEmpty()) {
+void AccountOnboardingController::refreshAccountMetadata(const QString &accountId) {
+    ForgeCueEngine *eng = m_host->engine();
+    if (eng == nullptr || accountId.isEmpty()) {
         return;
     }
     const QByteArray id = accountId.toUtf8();
     forgecue_engine_refresh_account_metadata(
-        m_engine,
+        eng,
         id.constData(),
         nullptr,
-        &CoreBridge::asyncCallbackTrampoline,
-        makeAsyncContext([this](bool ok, const QByteArray &, const QByteArray &err) {
-            refreshSnapshotSync();
+        m_host->asyncTrampoline(),
+        m_host->makeAsyncContext([this](bool ok, const QByteArray &, const QByteArray &err) {
+            m_host->refreshSnapshotSync();
             if (ok) {
-                Q_EMIT toastRequested(
-                    trStr("toastAccountMetadataRefreshed", "Account metadata refreshed"),
+                m_host->emitToast(
+                    m_host->trStr("toastAccountMetadataRefreshed", "Account metadata refreshed"),
                     QStringLiteral("info")
                 );
             } else {
-                Q_EMIT toastRequested(cabi::ParsedError::fromJsonBytes(err).message, QStringLiteral("error"));
+                const auto parsed = cabi::ParsedError::fromJsonBytes(err);
+                m_host->emitToast(
+                    m_host->localizeError(parsed.effectiveKind(), parsed.message, parsed.ssoRequired),
+                    QStringLiteral("error")
+                );
             }
         })
     );
 }
 
-QVariantMap CoreBridge::accountWebUrls(const QString &accountId) const {
-    if (m_engine == nullptr || accountId.isEmpty()) {
+QVariantMap AccountOnboardingController::accountWebUrls(const QString &accountId) const {
+    ForgeCueEngine *eng = m_host->engine();
+    if (eng == nullptr || accountId.isEmpty()) {
         return {};
     }
     const QByteArray id = accountId.toUtf8();
     const auto res = cabi::takeJsonResult(
-        forgecue_engine_account_web_urls(m_engine, id.constData())
+        forgecue_engine_account_web_urls(eng, id.constData())
     );
     if (res.ok && res.document().isObject()) {
         return res.document().object().toVariantMap();

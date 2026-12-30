@@ -2214,3 +2214,338 @@ msgstr[0] "已選取 %1 項"
 msgid "%1 notification selected"
 msgid_plural "%1 notifications selected"
 msgstr[0] "已選取 %1 則通知"
+
+#. reasonAgentSessionFinished
+#: src/platform/I18nHelper.cpp
+msgid "Agent session finished"
+msgstr "代理工作階段已完成"
+
+#. reasonAttentionRequested
+#: src/platform/I18nHelper.cpp
+msgid "Attention requested"
+msgstr "請求關注"
+
+#. reasonAuthor
+#: src/platform/I18nHelper.cpp
+msgid "Author"
+msgstr "作者"
+
+#. reasonInvitation
+#: src/platform/I18nHelper.cpp
+msgid "Invitation"
+msgstr "邀請"
+
+#. reasonManual
+#: src/platform/I18nHelper.cpp
+msgid "Manual"
+msgstr "手動訂閱"
+
+#. reasonMemberFeatureRequested
+#: src/platform/I18nHelper.cpp
+msgid "Feature requested"
+msgstr "功能請求"
+
+#. reasonReply
+#: src/platform/I18nHelper.cpp
+msgid "Replied"
+msgstr "回覆"
+
+#. reasonSecurityAdvisoryCredit
+#: src/platform/I18nHelper.cpp
+msgid "Security advisory credit"
+msgstr "安全性公告致謝"
+
+#. reasonStateChange
+#: src/platform/I18nHelper.cpp
+msgid "State changed"
+msgstr "狀態變更"
+
+#. reasonOther
+#: src/platform/I18nHelper.cpp
+msgid "Activity"
+msgstr "動態"
+
+#. stateReopened
+#: src/platform/I18nHelper.cpp
+msgid "Reopened"
+msgstr "重新開啟"
+
+#. stateClosedUnmerged
+#: src/platform/I18nHelper.cpp
+msgid "Closed (unmerged)"
+msgstr "已關閉（未合併）"
+
+#. stateDuplicate
+#: src/platform/I18nHelper.cpp
+msgid "Duplicate"
+msgstr "重複"
+
+#. stateNotPlanned
+#: src/platform/I18nHelper.cpp
+msgid "Not planned"
+msgstr "未計畫"
+
+#. stateMergeQueue
+#: src/platform/I18nHelper.cpp
+msgid "Merge queue"
+msgstr "合併佇列"
+
+#. stateAnswered
+#: src/platform/I18nHelper.cpp
+msgid "Answered"
+msgstr "已解答"
+
+#. stateOutdated
+#: src/platform/I18nHelper.cpp
+msgid "Outdated"
+msgstr "已過時"
+
+#. stateInProgress
+#: src/platform/I18nHelper.cpp
+msgid "In progress"
+msgstr "進行中"
+
+#. stateQueued
+#: src/platform/I18nHelper.cpp
+msgid "Queued"
+msgstr "排隊中"
+
+#. stateRequested
+#: src/platform/I18nHelper.cpp
+msgid "Requested"
+msgstr "已請求"
+
+#. stateSkipped
+#: src/platform/I18nHelper.cpp
+msgid "Skipped"
+msgstr "已略過"
+
+#. stateStale
+#: src/platform/I18nHelper.cpp
+msgid "Stale"
+msgstr "已陳舊"
+
+#. stateWaiting
+#: src/platform/I18nHelper.cpp
+msgid "Waiting"
+msgstr "等待中"
+
+#. issueField_priority
+#: src/platform/I18nHelper.cpp
+msgid "Priority"
+msgstr "優先順序"
+
+#. issueField_severity
+#: src/platform/I18nHelper.cpp
+msgid "Severity"
+msgstr "嚴重程度"
+
+#. issueField_level
+#: src/platform/I18nHelper.cpp
+msgid "Level"
+msgstr "等級"
+
+#. issueField_status
+#: src/platform/I18nHelper.cpp
+msgid "Status"
+msgstr "狀態"
+
+#. issueField_team
+#: src/platform/I18nHelper.cpp
+msgid "Team"
+msgstr "團隊"
+
+#. issueField_assignee
+#: src/platform/I18nHelper.cpp
+msgid "Assignee"
+msgstr "負責人"
+
+#. issueField_project
+#: src/platform/I18nHelper.cpp
+msgid "Project"
+msgstr "專案"
+
+#. issueField_cycle
+#: src/platform/I18nHelper.cpp
+msgid "Cycle"
+msgstr "迭代週期"
+
+#. issueField_estimate
+#: src/platform/I18nHelper.cpp
+msgid "Estimate"
+msgstr "工作量估算"
+
+#. issueField_environment
+#: src/platform/I18nHelper.cpp
+msgid "Environment"
+msgstr "環境"
+
+#. issueField_release
+#: src/platform/I18nHelper.cpp
+msgid "Release"
+msgstr "發佈版本"
+
+#. issueField_culprit
+#: src/platform/I18nHelper.cpp
+msgid "Culprit"
+msgstr "故障位置"
+
+#. issueField_events
+#: src/platform/I18nHelper.cpp
+msgid "Events"
+msgstr "事件數"
+
+#. issueField_users
+#: src/platform/I18nHelper.cpp
+msgid "Users"
+msgstr "影響使用者"
+
+#. issueField_summary
+#: src/platform/I18nHelper.cpp
+msgid "Summary"
+msgstr "摘要"
+
+#. issueField_channel
+#: src/platform/I18nHelper.cpp
+msgid "Channel"
+msgstr "頻道"
+
+#. issueField_category
+#: src/platform/I18nHelper.cpp
+msgid "Category"
+msgstr "分類"
+
+#. issueField_message
+#: src/platform/I18nHelper.cpp
+msgid "Message"
+msgstr "訊息"
+
+#. issueField_labels
+#: src/platform/I18nHelper.cpp
+msgid "Labels"
+msgstr "標籤"
+
+#. issueField_due_date
+#: src/platform/I18nHelper.cpp
+msgid "Due date"
+msgstr "截止日期"
+
+#. errBadCredentials
+#: src/platform/I18nHelper.cpp
+msgid "Authentication failed. Check your access token or credentials."
+msgstr "驗證失敗，請檢查存取權杖或憑證。"
+
+#. errMissingScopes
+#: src/platform/I18nHelper.cpp
+msgid "Token is missing required permissions or OAuth scopes."
+msgstr "權杖缺少所需的權限或 OAuth 範圍。"
+
+#. errSsoRequired
+#: src/platform/I18nHelper.cpp
+msgid "SSO authorization is required for this account."
+msgstr "此帳戶需要 SSO 授權。"
+
+#. errIpAllowlist
+#: src/platform/I18nHelper.cpp
+msgid "Access blocked by organization IP allow-list."
+msgstr "存取已被組織的 IP 允許清單封鎖。"
+
+#. errActionForbidden
+#: src/platform/I18nHelper.cpp
+msgid "This action was rejected by the server."
+msgstr "伺服器拒絕了此操作。"
+
+#. errRateLimited
+#: src/platform/I18nHelper.cpp
+msgid "API rate limit exceeded. Try again later."
+msgstr "已超過 API 速率限制，請稍後再試。"
+
+#. errNetwork
+#: src/platform/I18nHelper.cpp
+msgid "Network error while contacting the server."
+msgstr "連線至伺服器時發生網路錯誤。"
+
+#. errOffline
+#: src/platform/I18nHelper.cpp
+msgid "You are offline. Check your internet connection."
+msgstr "目前處於離線狀態，請檢查網路連線。"
+
+#. errTimeout
+#: src/platform/I18nHelper.cpp
+msgid "The request timed out. Try again later."
+msgstr "要求逾時，請稍後再試。"
+
+#. errServerError
+#: src/platform/I18nHelper.cpp
+msgid "The remote server returned an error. Try again later."
+msgstr "遠端伺服器傳回錯誤，請稍後再試。"
+
+#. errNotFound
+#: src/platform/I18nHelper.cpp
+msgid "The requested item or resource was not found."
+msgstr "找不到要求的項目或資源。"
+
+#. errValidation
+#: src/platform/I18nHelper.cpp
+msgid "Invalid input. Check the entered values."
+msgstr "輸入無效，請檢查填寫的內容。"
+
+#. errStorage
+#: src/platform/I18nHelper.cpp
+msgid "Failed to read or write local notification storage."
+msgstr "讀寫本機通知儲存空間失敗。"
+
+#. errCredentialStore
+#: src/platform/I18nHelper.cpp
+msgid "System credential store is unavailable."
+msgstr "系統憑證儲存空間無法使用。"
+
+#. errConfig
+#: src/platform/I18nHelper.cpp
+msgid "Configuration file is invalid or could not be loaded."
+msgstr "設定檔無效或無法載入。"
+
+#. errCancelled
+#: src/platform/I18nHelper.cpp
+msgid "Operation was cancelled."
+msgstr "操作已取消。"
+
+#. errNotRunning
+#: src/platform/I18nHelper.cpp
+msgid "Background engine is not running."
+msgstr "背景引擎未執行。"
+
+#. errUnsupported
+#: src/platform/I18nHelper.cpp
+msgid "This action is not supported by this source."
+msgstr "此資料來源不支援該操作。"
+
+#. relWeeksAgo
+#: src/platform/I18nHelper.cpp
+msgid "%1w ago"
+msgstr "%1 週前"
+
+#. relMonthsAgo
+#: src/platform/I18nHelper.cpp
+msgid "%1mo ago"
+msgstr "%1 個月前"
+
+#. relYearsAgo
+#: src/platform/I18nHelper.cpp
+msgid "%1y ago"
+msgstr "%1 年前"
+
+#. relShortWeek
+#: src/platform/I18nHelper.cpp
+msgid "%1w"
+msgstr "%1週"
+
+#. relShortMonth
+#: src/platform/I18nHelper.cpp
+msgid "%1mo"
+msgstr "%1個月"
+
+#. relShortYear
+#: src/platform/I18nHelper.cpp
+msgid "%1y"
+msgstr "%1年"

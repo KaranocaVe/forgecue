@@ -1,7 +1,6 @@
 #include "CoreBridge.h"
 
 #include <QClipboard>
-#include <QDateTime>
 #include <QDesktopServices>
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -9,6 +8,10 @@
 #include <QUrl>
 
 namespace forgecue {
+
+bool CoreBridge::isUnreadOnlyMode() const {
+    return !m_showRead && !m_configController.delayNotificationState();
+}
 
 void CoreBridge::refreshSnapshotSync() {
     if (m_engine == nullptr) {
@@ -24,65 +27,13 @@ void CoreBridge::refreshSnapshotSync() {
 }
 
 void CoreBridge::applySnapshotJson(const QJsonObject &snap) {
-    m_status = snap.value(QStringLiteral("status")).toString(QStringLiteral("idle"));
-    m_isOnline = snap.value(QStringLiteral("isOnline")).toBool(true);
-    m_isPaused = snap.value(QStringLiteral("isPaused")).toBool(false);
-    m_isRecovering = snap.value(QStringLiteral("isRecovering")).toBool(false);
-    m_totalCount = snap.value(QStringLiteral("totalCount")).toInt(0);
-    m_unreadCount = snap.value(QStringLiteral("unreadCount")).toInt(0);
-    m_badgeCount = snap.value(QStringLiteral("badgeCount")).toInt(0);
-    m_urgentUnreadCount = snap.value(QStringLiteral("urgentUnreadCount")).toInt(0);
-    m_failedAccountCount = snap.value(QStringLiteral("failedAccountCount")).toInt(0);
-    m_lastSyncAtIso = snap.value(QStringLiteral("lastSyncAtIso")).toString();
-
-    const auto globalErr = snap.value(QStringLiteral("globalError"));
-    m_globalError = globalErr.isObject()
-        ? globalErr.toObject().value(QStringLiteral("message")).toString()
-        : QString();
-
-    m_hasSsoError = false;
-    const auto acctBuckets = snap.value(QStringLiteral("accountNotifications")).toArray();
-    for (const auto &bVal : acctBuckets) {
-        if (bVal.toObject().value(QStringLiteral("ssoRequired")).toBool(false)) {
-            m_hasSsoError = true;
-            break;
-        }
-    }
-
-    const auto failures = snap.value(QStringLiteral("actionFailures")).toArray();
-    if (!failures.isEmpty()) {
-        const auto first = failures.first().toObject();
-        m_actionFailureMessage = first.value(QStringLiteral("error")).toObject()
-            .value(QStringLiteral("message")).toString();
-    } else {
-        m_actionFailureMessage.clear();
-    }
-
-    const auto cfgStatus = snap.value(QStringLiteral("configStatus")).toObject();
-    if (!cfgStatus.isEmpty()) {
-        const bool nextValid = cfgStatus.value(QStringLiteral("valid")).toBool(true);
-        const bool nextReadOnly = cfgStatus.value(QStringLiteral("readOnly")).toBool(false);
-        const bool nextNewer = cfgStatus.value(QStringLiteral("newerSchema")).toBool(false);
-        const QString nextErr = cfgStatus.value(QStringLiteral("error")).toString();
-        const QString nextPath = cfgStatus.value(QStringLiteral("path")).toString();
-        if (nextValid != m_configValid || nextReadOnly != m_configReadOnly
-            || nextNewer != m_configNewerSchema || nextErr != m_configError
-            || nextPath != m_configPath) {
-            m_configValid = nextValid;
-            m_configReadOnly = nextReadOnly;
-            m_configNewerSchema = nextNewer;
-            m_configError = nextErr;
-            if (!nextPath.isEmpty()) {
-                m_configPath = nextPath;
-            }
-            Q_EMIT configChanged();
-        }
-    }
+    m_syncStatus.applySnapshot(snap);
+    m_configController.applyConfigStatus(snap.value(QStringLiteral("configStatus")).toObject());
 
     m_accounts.replaceFromSnapshot(snap);
     loadContainersAndFacetsSync();
     requeryNotifications();
-    Q_EMIT lastSyncRelativeTimeChanged();
+    m_syncStatus.notifyRelativeTimeTick();
     Q_EMIT snapshotUpdated();
 }
 
@@ -96,6 +47,37 @@ void CoreBridge::loadProvidersSync() {
     }
 }
 
+QVariantMap CoreBridge::facetCountsFiltered(int unreadOnlyMode) const {
+    if (m_engine == nullptr) {
+        return {};
+    }
+    const auto facetsRes = cabi::takeJsonResult(
+        forgecue_engine_facet_counts_filtered(m_engine, unreadOnlyMode)
+    );
+    if (!facetsRes.ok || !facetsRes.document().isObject()) {
+        return {};
+    }
+    const auto obj = facetsRes.document().object();
+    QVariantMap counts;
+    const auto categories = obj.value(QStringLiteral("categories")).toArray();
+    for (const auto &entryVal : categories) {
+        const auto entry = entryVal.toObject();
+        counts.insert(
+            entry.value(QStringLiteral("key")).toString(),
+            entry.value(QStringLiteral("count")).toInt(0)
+        );
+    }
+    return counts;
+}
+
+void CoreBridge::reloadFacetsSync() {
+    if (m_engine == nullptr) {
+        return;
+    }
+    const int mode = isUnreadOnlyMode() ? 1 : -1;
+    m_syncStatus.setCategoryCounts(facetCountsFiltered(mode), true);
+}
+
 void CoreBridge::loadContainersAndFacetsSync() {
     if (m_engine == nullptr) {
         return;
@@ -105,20 +87,8 @@ void CoreBridge::loadContainersAndFacetsSync() {
         m_containers.replaceFromArray(containersRes.document().array());
     }
 
-    const auto facetsRes = cabi::takeJsonResult(forgecue_engine_facet_counts(m_engine));
-    if (facetsRes.ok && facetsRes.document().isObject()) {
-        const auto obj = facetsRes.document().object();
-        QVariantMap counts;
-        const auto categories = obj.value(QStringLiteral("categories")).toArray();
-        for (const auto &entryVal : categories) {
-            const auto entry = entryVal.toObject();
-            counts.insert(
-                entry.value(QStringLiteral("key")).toString(),
-                entry.value(QStringLiteral("count")).toInt(0)
-            );
-        }
-        m_categoryCounts = std::move(counts);
-    }
+    const int mode = isUnreadOnlyMode() ? 1 : -1;
+    m_syncStatus.setCategoryCounts(facetCountsFiltered(mode), false);
 }
 
 void CoreBridge::requeryNotifications() {
@@ -139,9 +109,7 @@ void CoreBridge::requeryNotifications() {
         params.insert(QStringLiteral("category"), m_activeCategory);
     }
 
-    const auto settings = m_config.value(QStringLiteral("settings")).toMap();
-    const bool delayState = settings.value(QStringLiteral("delayNotificationState"), false).toBool();
-    if (m_activeCategory == QStringLiteral("unread") || (!m_showRead && !delayState)) {
+    if (m_activeCategory == QStringLiteral("unread") || isUnreadOnlyMode()) {
         params.insert(QStringLiteral("unreadOnly"), true);
     }
 
@@ -192,6 +160,38 @@ void CoreBridge::syncSelectedNotification() {
         m_selectedCompositeKey = firstKey;
         m_selectedNotification = first;
         Q_EMIT selectionChanged();
+    }
+}
+
+void CoreBridge::setInFlightKeys(const QSet<QString> &keys) {
+    m_notifications.setInFlightKeys(keys);
+    syncSelectedNotification();
+}
+
+void CoreBridge::onAccountRemoved(const QString &accountId) {
+    bool queryCleared = false;
+    if (m_activeAccountId == accountId) {
+        m_activeAccountId.clear();
+        m_activeRepository.clear();
+        queryCleared = true;
+    }
+    refreshSnapshotSync();
+    if (!m_activeRepository.isEmpty() && m_activeAccountId.isEmpty()) {
+        bool stillExists = false;
+        for (int i = 0; i < m_containers.rowCount(); ++i) {
+            if (m_containers.get(i).value(QStringLiteral("fullName")).toString() == m_activeRepository) {
+                stillExists = true;
+                break;
+            }
+        }
+        if (!stillExists) {
+            m_activeRepository.clear();
+            requeryNotifications();
+            queryCleared = true;
+        }
+    }
+    if (queryCleared) {
+        Q_EMIT queryChanged();
     }
 }
 
@@ -256,8 +256,8 @@ void CoreBridge::setGroupBy(const QString &groupBy) {
     Q_EMIT queryChanged();
     requeryNotifications();
 
-    if (m_engine != nullptr && !m_configReadOnly) {
-        const auto ui = m_config.value(QStringLiteral("ui")).toMap();
+    if (m_engine != nullptr && !configReadOnly()) {
+        const auto ui = config().value(QStringLiteral("ui")).toMap();
         if (ui.value(QStringLiteral("groupBy")).toString() != m_groupBy) {
             patchConfigFieldAsync(QStringLiteral("ui"), QStringLiteral("groupBy"), m_groupBy);
         }
@@ -278,29 +278,9 @@ void CoreBridge::setShowRead(bool showRead) {
         return;
     }
     m_showRead = showRead;
+    reloadFacetsSync();
     requeryNotifications();
     Q_EMIT queryChanged();
-}
-
-QString CoreBridge::lastSyncRelativeTime() const {
-    if (m_lastSyncAtIso.isEmpty()) {
-        return {};
-    }
-    const QDateTime dt = QDateTime::fromString(m_lastSyncAtIso, Qt::ISODate);
-    if (!dt.isValid()) {
-        return {};
-    }
-    const qint64 diffSecs = qMax<qint64>(0, dt.secsTo(QDateTime::currentDateTimeUtc()));
-    if (diffSecs < 60) {
-        return trStr("relJustNow", "just now");
-    }
-    if (diffSecs < 3600) {
-        return trStr("relMinutesAgo", "%1m ago").arg(diffSecs / 60);
-    }
-    if (diffSecs < 86400) {
-        return trStr("relHoursAgo", "%1h ago").arg(diffSecs / 3600);
-    }
-    return trStr("relDaysAgo", "%1d ago").arg(diffSecs / 86400);
 }
 
 void CoreBridge::setCompactDensity(bool compact) {
@@ -335,6 +315,65 @@ void CoreBridge::clearFilters() {
     m_searchQuery.clear();
     requeryNotifications();
     Q_EMIT queryChanged();
+}
+
+bool CoreBridge::isNetworkHostLabel(const QString &label) const {
+    const QByteArray utf8 = label.toUtf8();
+    return forgecue_is_network_host_label(utf8.constData()) != 0;
+}
+
+int CoreBridge::avatarPaletteIndex(const QString &seed, int paletteLen) const {
+    if (paletteLen <= 0) {
+        return 0;
+    }
+    const QByteArray utf8 = seed.toUtf8();
+    return static_cast<int>(
+        forgecue_avatar_palette_index(utf8.constData(), static_cast<uint32_t>(paletteLen))
+    );
+}
+
+QVariantMap CoreBridge::wcagAdjustedLabelRgb(const QString &hex, bool isDark) const {
+    QVariantMap out;
+    const QByteArray utf8 = hex.toUtf8();
+    const auto res = cabi::takeJsonResult(
+        forgecue_wcag_adjusted_label_rgb(utf8.constData(), isDark ? 1 : 0)
+    );
+    if (res.ok && res.document().isObject()) {
+        const auto obj = res.document().object();
+        const int r = obj.value(QStringLiteral("r")).toInt(0);
+        const int g = obj.value(QStringLiteral("g")).toInt(0);
+        const int b = obj.value(QStringLiteral("b")).toInt(0);
+        out.insert(QStringLiteral("valid"), true);
+        out.insert(QStringLiteral("r"), r);
+        out.insert(QStringLiteral("g"), g);
+        out.insert(QStringLiteral("b"), b);
+        out.insert(QStringLiteral("color"), QColor(r, g, b));
+        return out;
+    }
+    out.insert(QStringLiteral("valid"), false);
+    return out;
+}
+
+QString CoreBridge::semanticTone(
+    const QString &kind,
+    const QString &value,
+    const QString &subjectType
+) const {
+    const QByteArray kUtf8 = kind.toUtf8();
+    const QByteArray vUtf8 = value.toUtf8();
+    const QByteArray stUtf8 = subjectType.toUtf8();
+    const auto res = cabi::takeJsonResult(forgecue_semantic_tone(
+        kUtf8.constData(),
+        vUtf8.constData(),
+        subjectType.isEmpty() ? nullptr : stUtf8.constData()
+    ));
+    if (res.ok) {
+        const QString tone = cabi::parseJsonStringValue(res.data);
+        if (!tone.isEmpty()) {
+            return tone;
+        }
+    }
+    return QStringLiteral("neutral");
 }
 
 void CoreBridge::copyToClipboard(const QString &text) const {

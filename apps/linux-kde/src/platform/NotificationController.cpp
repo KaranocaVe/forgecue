@@ -61,13 +61,20 @@ NotificationController::NotificationController(
             this,
             &NotificationController::onNotificationsCleared
         );
+        connect(
+            m_bridge,
+            &CoreBridge::snapshotUpdated,
+            this,
+            &NotificationController::onSnapshotUpdated
+        );
     }
 }
 
 DeliveryPlan NotificationController::planDelivery(
     const QVariantList &newItems,
     const QStringList &activeBatchKeys,
-    const QStringList &removedKeys
+    const QStringList &removedKeys,
+    bool hasRemainingUnread
 ) {
     QJsonArray itemsArr;
     for (const QVariant &v : newItems) {
@@ -88,6 +95,7 @@ DeliveryPlan NotificationController::planDelivery(
         {QStringLiteral("newItems"), itemsArr},
         {QStringLiteral("activeBatchKeys"), QJsonArray::fromStringList(activeBatchKeys)},
         {QStringLiteral("removedKeys"), QJsonArray::fromStringList(removedKeys)},
+        {QStringLiteral("hasRemainingUnread"), hasRemainingUnread},
     };
     const QByteArray payload = cabi::toCompactJson(req);
     const auto res = cabi::takeJsonResult(
@@ -198,7 +206,8 @@ void NotificationController::onNewNotifications(const QVariantList &notification
         }
     }
 
-    const DeliveryPlan plan = planDelivery(notifications, m_activeBatchKeys, {});
+    const bool hasRemainingUnread = m_bridge->unreadCount() > 0 || !itemsByKey.isEmpty();
+    const DeliveryPlan plan = planDelivery(notifications, m_activeBatchKeys, {}, hasRemainingUnread);
     applyWithdrawals(plan.withdrawIds);
     m_activeBatchKeys = plan.nextActiveBatchKeys;
 
@@ -321,7 +330,20 @@ void NotificationController::onNotificationsCleared(const QStringList &composite
     if (compositeKeys.isEmpty()) {
         return;
     }
-    const DeliveryPlan plan = planDelivery({}, m_activeBatchKeys, compositeKeys);
+    const bool hasRemainingUnread = m_bridge ? (m_bridge->unreadCount() > 0) : false;
+    const DeliveryPlan plan = planDelivery({}, m_activeBatchKeys, compositeKeys, hasRemainingUnread);
+    m_activeBatchKeys = plan.nextActiveBatchKeys;
+    applyWithdrawals(plan.withdrawIds);
+}
+
+void NotificationController::onSnapshotUpdated() {
+    if (!m_bridge || m_bridge->unreadCount() > 0) {
+        return;
+    }
+    if (m_activeBatchKeys.isEmpty() && !m_activeBatchNotification) {
+        return;
+    }
+    const DeliveryPlan plan = planDelivery({}, m_activeBatchKeys, {}, false);
     m_activeBatchKeys = plan.nextActiveBatchKeys;
     applyWithdrawals(plan.withdrawIds);
 }

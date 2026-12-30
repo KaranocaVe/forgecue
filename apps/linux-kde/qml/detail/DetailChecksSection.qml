@@ -22,27 +22,15 @@ ColumnLayout {
     spacing: 0
 
     function checkStateLabel(state) {
-        switch (state) {
-        case "success": return I18n.strings.stateSuccess
-        case "failure": return I18n.strings.stateFailure
-        case "action_required": return I18n.strings.stateActionRequired
-        case "cancelled": return I18n.strings.stateCancelled
-        case "timed_out": return I18n.strings.stateTimedOut
-        case "pending":
-        case "in_progress": return I18n.strings.statePending
-        default: {
-            if (!state) return I18n.strings.statePending
-            const clean = state.replace(/_/g, " ")
-            return clean.charAt(0).toUpperCase() + clean.slice(1)
-        }
-        }
+        return I18n.localizeState(state || "pending", I18n.language)
     }
 
     function isFailureStatus(status) {
-        return status === "failure"
-            || status === "action_required"
-            || status === "cancelled"
-            || status === "timed_out"
+        const s = String(status || "")
+        if (Core.semanticTone("check_status", s) === "critical") {
+            return true
+        }
+        return s === "action_required" || s === "cancelled" || s === "timed_out"
     }
 
     Kirigami.Separator {

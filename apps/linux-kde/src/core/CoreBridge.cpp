@@ -15,42 +15,81 @@ namespace forgecue {
 
 CoreBridge::CoreBridge(QObject *parent)
     : QObject(parent)
-    , m_guard(std::make_shared<CallbackGuard>()) {
-    m_guard->bridge = this;
-    m_deviceFlowPollTimer.setSingleShot(true);
-    connect(&m_deviceFlowPollTimer, &QTimer::timeout, this, &CoreBridge::pollDeviceFlowStep);
+    , m_guard(std::make_shared<CallbackGuard>())
+    , m_syncStatus(this, this)
+    , m_onboarding(this, this)
+    , m_configController(this, this)
+    , m_actions(this, this) {
+    m_guard->owner = this;
+
+    // Forward sub-controller signals to preserve 100% of Core.* QML bindings
+    connect(&m_syncStatus, &SyncStatusController::snapshotUpdated, this, &CoreBridge::snapshotUpdated);
+    connect(&m_syncStatus, &SyncStatusController::syncProgressChanged, this, &CoreBridge::syncProgressChanged);
+    connect(&m_syncStatus, &SyncStatusController::lastSyncRelativeTimeChanged, this, &CoreBridge::lastSyncRelativeTimeChanged);
+
+    connect(&m_onboarding, &AccountOnboardingController::accountBusyChanged, this, &CoreBridge::accountBusyChanged);
+    connect(&m_onboarding, &AccountOnboardingController::deviceFlowChanged, this, &CoreBridge::deviceFlowChanged);
+    connect(&m_onboarding, &AccountOnboardingController::ghCliChanged, this, &CoreBridge::ghCliChanged);
+    connect(&m_onboarding, &AccountOnboardingController::accountAdded, this, &CoreBridge::accountAdded);
+    connect(&m_onboarding, &AccountOnboardingController::accountOperationError, this, &CoreBridge::accountOperationError);
+
+    connect(&m_configController, &ConfigController::configChanged, this, &CoreBridge::configChanged);
+    connect(&m_configController, &ConfigController::configPatchCompleted, this, &CoreBridge::configPatchCompleted);
+    connect(&m_configController, &ConfigController::configReloadCompleted, this, &CoreBridge::configReloadCompleted);
+    connect(&m_configController, &ConfigController::gitifyImportCompleted, this, &CoreBridge::gitifyImportCompleted);
+    connect(&m_configController, &ConfigController::configResetCompleted, this, &CoreBridge::configResetCompleted);
+    connect(
+        &m_configController,
+        &ConfigController::queryPreferencesUpdated,
+        this,
+        [this](
+            const QString &cfgGroupBy,
+            bool fetchReadChanged,
+            bool cfgFetchRead,
+            bool delayStateChanged,
+            bool emitQuerySignal
+        ) {
+            bool changed = false;
+            if (!cfgGroupBy.isEmpty() && cfgGroupBy != m_groupBy) {
+                m_groupBy = cfgGroupBy;
+                changed = true;
+            }
+            if (fetchReadChanged && m_showRead != cfgFetchRead) {
+                m_showRead = cfgFetchRead;
+                changed = true;
+            }
+            if (delayStateChanged) {
+                reloadFacetsSync();
+            }
+            if (emitQuerySignal && changed) {
+                Q_EMIT queryChanged();
+            }
+        }
+    );
+
+    connect(&m_actions, &InboxActionsController::inFlightChanged, this, &CoreBridge::inFlightChanged);
+    connect(&m_actions, &InboxActionsController::syncCompleted, this, &CoreBridge::syncCompleted);
 
     m_relativeTimeTimer.setInterval(60 * 1000);
     m_relativeTimeTimer.setTimerType(Qt::VeryCoarseTimer);
     connect(&m_relativeTimeTimer, &QTimer::timeout, this, [this]() {
         m_notifications.refreshRelativeTimes();
         syncSelectedNotification();
-        Q_EMIT lastSyncRelativeTimeChanged();
+        m_syncStatus.notifyRelativeTimeTick();
     });
 }
 
 CoreBridge::~CoreBridge() {
     m_relativeTimeTimer.stop();
-    m_deviceFlowPollTimer.stop();
-    ++m_deviceFlowGeneration;
-    ++m_ghCliGeneration;
-
-    if (m_deviceFlowCancel) {
-        forgecue_cancel_token_cancel(m_deviceFlowCancel.get());
-        m_deviceFlowCancel.reset();
-    }
-    if (m_refreshCancel) {
-        forgecue_cancel_token_cancel(m_refreshCancel.get());
-        m_refreshCancel.reset();
-    }
-    m_deviceFlowSession.reset();
+    m_onboarding.cancelAll();
+    m_actions.cancelRefresh();
 
     // Serialize callback invalidation with any in-flight worker-thread trampolines
     // before tearing down subscriptions, engine, or QApplication.
     if (m_guard) {
         std::lock_guard<std::mutex> lock(m_guard->mutex);
         m_guard->alive = false;
-        m_guard->bridge = nullptr;
+        m_guard->owner = nullptr;
     }
 
     if (m_subscription != nullptr) {
@@ -108,12 +147,13 @@ void CoreBridge::setI18nHelper(I18nHelper *i18n) {
     }
     m_i18n = i18n;
     m_notifications.setI18nHelper(i18n);
+    m_accounts.setI18nHelper(i18n);
     if (m_i18n) {
         connect(m_i18n, &I18nHelper::languageChanged, this, [this]() {
             m_notifications.refreshRelativeTimes();
+            m_accounts.relocalizeErrors();
             syncSelectedNotification();
-            Q_EMIT lastSyncRelativeTimeChanged();
-            Q_EMIT snapshotUpdated();
+            m_syncStatus.relocalize();
         });
     }
 }
@@ -123,6 +163,18 @@ QString CoreBridge::trStr(const char *key, const char *fallback) const {
         return m_i18n->trKeyOr(QString::fromLatin1(key), QString::fromUtf8(fallback));
     }
     return QString::fromUtf8(fallback);
+}
+
+QString CoreBridge::localizeError(
+    const QString &kind,
+    const QString &fallback,
+    bool ssoRequired
+) const {
+    const QString effectiveKind = ssoRequired ? QStringLiteral("sso_required") : kind;
+    if (m_i18n) {
+        return m_i18n->localizeError(effectiveKind, fallback);
+    }
+    return fallback;
 }
 
 QString CoreBridge::contractVersion() const {
@@ -159,12 +211,12 @@ bool CoreBridge::initialize(const QJsonObject &engineConfig) {
         const auto parsed = cabi::ParsedError::fromJsonBytes(
             ownedErr ? QByteArray(ownedErr.get()) : QByteArray()
         );
-        m_lastInitError = parsed.message;
+        m_lastInitError = localizeError(parsed.effectiveKind(), parsed.message, parsed.ssoRequired);
         return false;
     }
 
     m_lastInitError.clear();
-    m_refreshCancel.reset(forgecue_cancel_token_new());
+    m_actions.resetRefreshCancelToken();
 
     // Subscribe to state events and progress with refcounted guard freed strictly once in on_drop
     auto *subGuard = new std::shared_ptr<CallbackGuard>(m_guard);
@@ -186,7 +238,7 @@ bool CoreBridge::initialize(const QJsonObject &engineConfig) {
         const auto parsed = cabi::ParsedError::fromJsonBytes(
             ownedSubErr ? QByteArray(ownedSubErr.get()) : QByteArray()
         );
-        m_lastInitError = parsed.message;
+        m_lastInitError = localizeError(parsed.effectiveKind(), parsed.message, parsed.ssoRequired);
         forgecue_engine_free(m_engine);
         m_engine = nullptr;
         return false;
@@ -216,9 +268,7 @@ void CoreBridge::start() {
     if (m_engine == nullptr) {
         return;
     }
-    if (!m_refreshCancel || forgecue_cancel_token_is_cancelled(m_refreshCancel.get()) != 0) {
-        m_refreshCancel.reset(forgecue_cancel_token_new());
-    }
+    m_actions.resetRefreshCancelToken();
     forgecue_engine_start(
         m_engine,
         &CoreBridge::asyncCallbackTrampoline,
@@ -229,7 +279,10 @@ void CoreBridge::start() {
                 Q_EMIT engineStarted();
             } else {
                 const auto parsed = cabi::ParsedError::fromJsonBytes(err);
-                Q_EMIT toastRequested(parsed.message, QStringLiteral("error"));
+                Q_EMIT toastRequested(
+                    localizeError(parsed.effectiveKind(), parsed.message, parsed.ssoRequired),
+                    QStringLiteral("error")
+                );
             }
         })
     );
@@ -239,10 +292,8 @@ void CoreBridge::shutdown() {
     if (m_engine == nullptr) {
         return;
     }
-    cancelGitHubDeviceFlow();
-    if (m_refreshCancel) {
-        forgecue_cancel_token_cancel(m_refreshCancel.get());
-    }
+    m_onboarding.cancelGitHubDeviceFlow();
+    m_actions.cancelRefresh();
     forgecue_engine_shutdown(
         m_engine,
         &CoreBridge::asyncCallbackTrampoline,
@@ -291,7 +342,7 @@ void CoreBridge::asyncCallbackTrampoline(
             bool isAlive = false;
             {
                 std::lock_guard<std::mutex> lk(guard->mutex);
-                isAlive = guard->alive && !guard->bridge.isNull();
+                isAlive = guard->alive && !guard->owner.isNull();
             }
             if (isAlive && handler) {
                 handler(success, data, err);
@@ -322,12 +373,14 @@ void CoreBridge::eventCallbackTrampoline(void *userData, const char *eventJson) 
             CoreBridge *self = nullptr;
             {
                 std::lock_guard<std::mutex> lk(guard->mutex);
-                if (!guard->alive || !guard->bridge) {
+                if (!guard->alive || !guard->owner) {
                     return;
                 }
-                self = guard->bridge.data();
+                self = qobject_cast<CoreBridge *>(guard->owner.data());
             }
-            self->handleStateEventJson(payload);
+            if (self != nullptr) {
+                self->handleStateEventJson(payload);
+            }
         },
         Qt::QueuedConnection
     );
@@ -354,12 +407,14 @@ void CoreBridge::progressCallbackTrampoline(void *userData, const char *progress
             CoreBridge *self = nullptr;
             {
                 std::lock_guard<std::mutex> lk(guard->mutex);
-                if (!guard->alive || !guard->bridge) {
+                if (!guard->alive || !guard->owner) {
                     return;
                 }
-                self = guard->bridge.data();
+                self = qobject_cast<CoreBridge *>(guard->owner.data());
             }
-            self->handleProgressJson(payload);
+            if (self != nullptr) {
+                self->handleProgressJson(payload);
+            }
         },
         Qt::QueuedConnection
     );
@@ -385,12 +440,14 @@ void CoreBridge::resyncCallbackTrampoline(void *userData, uint64_t latestRevisio
             CoreBridge *self = nullptr;
             {
                 std::lock_guard<std::mutex> lk(guard->mutex);
-                if (!guard->alive || !guard->bridge) {
+                if (!guard->alive || !guard->owner) {
                     return;
                 }
-                self = guard->bridge.data();
+                self = qobject_cast<CoreBridge *>(guard->owner.data());
             }
-            self->handleResync(rev);
+            if (self != nullptr) {
+                self->handleResync(rev);
+            }
         },
         Qt::QueuedConnection
     );
@@ -427,10 +484,10 @@ void CoreBridge::handleStateEventJson(const QByteArray &json) {
         for (const auto &v : arr) {
             list.append(v.toVariant());
         }
+        refreshSnapshotSync();
         if (!list.isEmpty()) {
             Q_EMIT newNotificationsArrived(list);
         }
-        refreshSnapshotSync();
         return;
     }
 
@@ -443,17 +500,20 @@ void CoreBridge::handleStateEventJson(const QByteArray &json) {
                 keys.append(v.toString());
             }
         }
+        // Refresh snapshot BEFORE emitting notificationsCleared so NotificationController
+        // observes the authoritative post-clear unreadCount for hasRemainingUnread.
+        refreshSnapshotSync();
         if (!keys.isEmpty()) {
             Q_EMIT notificationsCleared(keys);
         }
-        refreshSnapshotSync();
         return;
     }
 
     if (type == QStringLiteral("actionFailed")) {
         const auto failure = obj.value(QStringLiteral("failure")).toObject();
         const auto errObj = failure.value(QStringLiteral("error")).toObject();
-        const QString msg = errObj.value(QStringLiteral("message")).toString();
+        const auto parsed = cabi::ParsedError::fromJsonObject(errObj);
+        const QString msg = localizeError(parsed.effectiveKind(), parsed.message, parsed.ssoRequired);
         if (!msg.isEmpty()) {
             Q_EMIT toastRequested(msg, QStringLiteral("error"));
         }
@@ -466,19 +526,7 @@ void CoreBridge::handleStateEventJson(const QByteArray &json) {
 }
 
 void CoreBridge::handleProgressJson(const QByteArray &json) {
-    const auto obj = QJsonDocument::fromJson(json).object();
-    const bool inProgress = obj.value(QStringLiteral("inProgress")).toBool(false);
-    const int completed = obj.value(QStringLiteral("completedAccounts")).toInt(0);
-    const int total = obj.value(QStringLiteral("totalAccounts")).toInt(0);
-
-    if (m_syncInProgress != inProgress
-        || m_syncCompletedAccounts != completed
-        || m_syncTotalAccounts != total) {
-        m_syncInProgress = inProgress;
-        m_syncCompletedAccounts = completed;
-        m_syncTotalAccounts = total;
-        Q_EMIT syncProgressChanged();
-    }
+    m_syncStatus.applyProgress(QJsonDocument::fromJson(json).object());
 }
 
 void CoreBridge::handleResync(quint64) {

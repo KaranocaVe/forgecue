@@ -19,9 +19,13 @@ Rectangle {
     signal backRequested()
     signal deleteMessageRequested(string accountId, string notificationId, string title)
 
-    readonly property string doneButtonLabel: isDestructiveDone
-        ? (I18n.strings.deleteMessage + "…")
-        : (doneSemantics === "local_dismiss" ? I18n.strings.dismiss : I18n.strings.markDone)
+    readonly property bool itemInFlight: Boolean(actionsBar.item && actionsBar.item.isInFlight)
+    readonly property bool itemCanMarkRead: Boolean(actionsBar.item && (actionsBar.item.canMarkRead || actionsBar.item.unread))
+    readonly property string doneButtonLabel: I18n.doneActionLabel(
+        actionsBar.doneSemantics,
+        actionsBar.isDestructiveDone,
+        I18n.language
+    )
 
     Layout.fillWidth: true
     Layout.preferredHeight: headerBarHeight
@@ -122,7 +126,8 @@ Rectangle {
 
             actions: [
                 Kirigami.Action {
-                    visible: actionsBar.hasSelection && Boolean(actionsBar.item.unread)
+                    visible: actionsBar.hasSelection && actionsBar.itemCanMarkRead
+                    enabled: !actionsBar.itemInFlight
                     text: I18n.strings.markRead
                     icon.name: "mail-mark-read"
                     displayHint: Kirigami.DisplayHint.KeepVisible
@@ -130,6 +135,7 @@ Rectangle {
                 },
                 Kirigami.Action {
                     visible: actionsBar.hasSelection && actionsBar.hasDoneAction
+                    enabled: !actionsBar.itemInFlight
                     text: actionsBar.doneButtonLabel
                     icon.name: actionsBar.isDestructiveDone
                         ? "edit-delete"
@@ -145,6 +151,7 @@ Rectangle {
                 },
                 Kirigami.Action {
                     visible: actionsBar.hasSelection && Boolean(actionsBar.item.canResolve)
+                    enabled: !actionsBar.itemInFlight
                     text: I18n.strings.resolve
                     icon.name: "task-complete"
                     displayHint: Kirigami.DisplayHint.KeepVisible
@@ -152,6 +159,7 @@ Rectangle {
                 },
                 Kirigami.Action {
                     visible: actionsBar.hasSelection
+                    enabled: !actionsBar.itemInFlight
                     text: I18n.strings.openInBrowser
                     icon.name: "globe"
                     displayHint: Kirigami.DisplayHint.KeepVisible
@@ -166,6 +174,7 @@ Rectangle {
                 },
                 Kirigami.Action {
                     visible: actionsBar.hasSelection && Boolean(actionsBar.item.canUnsubscribe)
+                    enabled: !actionsBar.itemInFlight
                     text: I18n.strings.unsubscribe
                     icon.name: "notifications-disabled"
                     displayHint: Kirigami.DisplayHint.AlwaysHide

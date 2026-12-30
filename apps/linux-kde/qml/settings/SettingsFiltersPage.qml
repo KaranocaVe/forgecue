@@ -33,17 +33,20 @@ FormCard.FormCardPage {
 
     function addToken(listKey, rawInput) {
         if (Core.configReadOnly) return false
-        const res = Core.validateSearchToken(rawInput)
-        if (!res.ok) {
-            tokenError = res.error || I18n.strings.invalidSearchToken
+        const res = Core.parseFilterTokenList(rawInput)
+        if (!res.ok || !res.tokens || res.tokens.length === 0) {
+            tokenError = (res && res.error) || I18n.strings.invalidSearchToken
             return false
         }
         tokenError = ""
         const current = (Core.config.filters && Core.config.filters[listKey])
             ? Core.config.filters[listKey].slice()
             : []
-        if (current.indexOf(res.canonical) === -1) {
-            current.push(res.canonical)
+        for (let i = 0; i < res.tokens.length; ++i) {
+            const tok = res.tokens[i]
+            if (current.indexOf(tok) === -1) {
+                current.push(tok)
+            }
         }
         Core.patchConfigFieldAsync("filters", listKey, current)
         return true

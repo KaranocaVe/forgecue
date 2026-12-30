@@ -2229,3 +2229,338 @@ msgid "%1 notification selected"
 msgid_plural "%1 notifications selected"
 msgstr[0] "%1 notifica selezionata"
 msgstr[1] "%1 notifiche selezionate"
+
+#. reasonAgentSessionFinished
+#: src/platform/I18nHelper.cpp
+msgid "Agent session finished"
+msgstr "Sessione agente completata"
+
+#. reasonAttentionRequested
+#: src/platform/I18nHelper.cpp
+msgid "Attention requested"
+msgstr "Attenzione richiesta"
+
+#. reasonAuthor
+#: src/platform/I18nHelper.cpp
+msgid "Author"
+msgstr "Autore"
+
+#. reasonInvitation
+#: src/platform/I18nHelper.cpp
+msgid "Invitation"
+msgstr "Invito"
+
+#. reasonManual
+#: src/platform/I18nHelper.cpp
+msgid "Manual"
+msgstr "Manuale"
+
+#. reasonMemberFeatureRequested
+#: src/platform/I18nHelper.cpp
+msgid "Feature requested"
+msgstr "Funzionalità richiesta"
+
+#. reasonReply
+#: src/platform/I18nHelper.cpp
+msgid "Replied"
+msgstr "Risposto"
+
+#. reasonSecurityAdvisoryCredit
+#: src/platform/I18nHelper.cpp
+msgid "Security advisory credit"
+msgstr "Credito in avviso di sicurezza"
+
+#. reasonStateChange
+#: src/platform/I18nHelper.cpp
+msgid "State changed"
+msgstr "Stato modificato"
+
+#. reasonOther
+#: src/platform/I18nHelper.cpp
+msgid "Activity"
+msgstr "Attività"
+
+#. stateReopened
+#: src/platform/I18nHelper.cpp
+msgid "Reopened"
+msgstr "Riaperto"
+
+#. stateClosedUnmerged
+#: src/platform/I18nHelper.cpp
+msgid "Closed (unmerged)"
+msgstr "Chiuso (non unito)"
+
+#. stateDuplicate
+#: src/platform/I18nHelper.cpp
+msgid "Duplicate"
+msgstr "Duplicato"
+
+#. stateNotPlanned
+#: src/platform/I18nHelper.cpp
+msgid "Not planned"
+msgstr "Non pianificato"
+
+#. stateMergeQueue
+#: src/platform/I18nHelper.cpp
+msgid "Merge queue"
+msgstr "Coda di merge"
+
+#. stateAnswered
+#: src/platform/I18nHelper.cpp
+msgid "Answered"
+msgstr "Risolto con risposta"
+
+#. stateOutdated
+#: src/platform/I18nHelper.cpp
+msgid "Outdated"
+msgstr "Obsoleto"
+
+#. stateInProgress
+#: src/platform/I18nHelper.cpp
+msgid "In progress"
+msgstr "In corso"
+
+#. stateQueued
+#: src/platform/I18nHelper.cpp
+msgid "Queued"
+msgstr "In coda"
+
+#. stateRequested
+#: src/platform/I18nHelper.cpp
+msgid "Requested"
+msgstr "Richiesto"
+
+#. stateSkipped
+#: src/platform/I18nHelper.cpp
+msgid "Skipped"
+msgstr "Saltato"
+
+#. stateStale
+#: src/platform/I18nHelper.cpp
+msgid "Stale"
+msgstr "Inattivo"
+
+#. stateWaiting
+#: src/platform/I18nHelper.cpp
+msgid "Waiting"
+msgstr "In attesa"
+
+#. issueField_priority
+#: src/platform/I18nHelper.cpp
+msgid "Priority"
+msgstr "Priorità"
+
+#. issueField_severity
+#: src/platform/I18nHelper.cpp
+msgid "Severity"
+msgstr "Gravità"
+
+#. issueField_level
+#: src/platform/I18nHelper.cpp
+msgid "Level"
+msgstr "Livello"
+
+#. issueField_status
+#: src/platform/I18nHelper.cpp
+msgid "Status"
+msgstr "Stato"
+
+#. issueField_team
+#: src/platform/I18nHelper.cpp
+msgid "Team"
+msgstr "Team"
+
+#. issueField_assignee
+#: src/platform/I18nHelper.cpp
+msgid "Assignee"
+msgstr "Assegnatario"
+
+#. issueField_project
+#: src/platform/I18nHelper.cpp
+msgid "Project"
+msgstr "Progetto"
+
+#. issueField_cycle
+#: src/platform/I18nHelper.cpp
+msgid "Cycle"
+msgstr "Ciclo"
+
+#. issueField_estimate
+#: src/platform/I18nHelper.cpp
+msgid "Estimate"
+msgstr "Stima"
+
+#. issueField_environment
+#: src/platform/I18nHelper.cpp
+msgid "Environment"
+msgstr "Ambiente"
+
+#. issueField_release
+#: src/platform/I18nHelper.cpp
+msgid "Release"
+msgstr "Rilascio"
+
+#. issueField_culprit
+#: src/platform/I18nHelper.cpp
+msgid "Culprit"
+msgstr "Origine"
+
+#. issueField_events
+#: src/platform/I18nHelper.cpp
+msgid "Events"
+msgstr "Eventi"
+
+#. issueField_users
+#: src/platform/I18nHelper.cpp
+msgid "Users"
+msgstr "Utenti"
+
+#. issueField_summary
+#: src/platform/I18nHelper.cpp
+msgid "Summary"
+msgstr "Riepilogo"
+
+#. issueField_channel
+#: src/platform/I18nHelper.cpp
+msgid "Channel"
+msgstr "Canale"
+
+#. issueField_category
+#: src/platform/I18nHelper.cpp
+msgid "Category"
+msgstr "Categoria"
+
+#. issueField_message
+#: src/platform/I18nHelper.cpp
+msgid "Message"
+msgstr "Messaggio"
+
+#. issueField_labels
+#: src/platform/I18nHelper.cpp
+msgid "Labels"
+msgstr "Etichette"
+
+#. issueField_due_date
+#: src/platform/I18nHelper.cpp
+msgid "Due date"
+msgstr "Scadenza"
+
+#. errBadCredentials
+#: src/platform/I18nHelper.cpp
+msgid "Authentication failed. Check your access token or credentials."
+msgstr "Autenticazione non riuscita. Controlla il token di accesso o le credenziali."
+
+#. errMissingScopes
+#: src/platform/I18nHelper.cpp
+msgid "Token is missing required permissions or OAuth scopes."
+msgstr "Al token mancano le autorizzazioni o gli ambiti OAuth richiesti."
+
+#. errSsoRequired
+#: src/platform/I18nHelper.cpp
+msgid "SSO authorization is required for this account."
+msgstr "È richiesta l'autorizzazione SSO per questo account."
+
+#. errIpAllowlist
+#: src/platform/I18nHelper.cpp
+msgid "Access blocked by organization IP allow-list."
+msgstr "Accesso bloccato dall'elenco di indirizzi IP consentiti dell'organizzazione."
+
+#. errActionForbidden
+#: src/platform/I18nHelper.cpp
+msgid "This action was rejected by the server."
+msgstr "Questa azione è stata rifiutata dal server."
+
+#. errRateLimited
+#: src/platform/I18nHelper.cpp
+msgid "API rate limit exceeded. Try again later."
+msgstr "Limite di richieste API superato. Riprova più tardi."
+
+#. errNetwork
+#: src/platform/I18nHelper.cpp
+msgid "Network error while contacting the server."
+msgstr "Errore di rete durante la connessione al server."
+
+#. errOffline
+#: src/platform/I18nHelper.cpp
+msgid "You are offline. Check your internet connection."
+msgstr "Sei offline. Controlla la connessione a Internet."
+
+#. errTimeout
+#: src/platform/I18nHelper.cpp
+msgid "The request timed out. Try again later."
+msgstr "Richiesta scaduta. Riprova più tardi."
+
+#. errServerError
+#: src/platform/I18nHelper.cpp
+msgid "The remote server returned an error. Try again later."
+msgstr "Il server remoto ha restituito un errore. Riprova più tardi."
+
+#. errNotFound
+#: src/platform/I18nHelper.cpp
+msgid "The requested item or resource was not found."
+msgstr "L'elemento o la risorsa richiesta non è stata trovata."
+
+#. errValidation
+#: src/platform/I18nHelper.cpp
+msgid "Invalid input. Check the entered values."
+msgstr "Input non valido. Controlla i valori inseriti."
+
+#. errStorage
+#: src/platform/I18nHelper.cpp
+msgid "Failed to read or write local notification storage."
+msgstr "Impossibile leggere o scrivere nell'archivio locale delle notifiche."
+
+#. errCredentialStore
+#: src/platform/I18nHelper.cpp
+msgid "System credential store is unavailable."
+msgstr "L'archivio delle credenziali di sistema non è disponibile."
+
+#. errConfig
+#: src/platform/I18nHelper.cpp
+msgid "Configuration file is invalid or could not be loaded."
+msgstr "Il file di configurazione non è valido o non può essere caricato."
+
+#. errCancelled
+#: src/platform/I18nHelper.cpp
+msgid "Operation was cancelled."
+msgstr "L'operazione è stata annullata."
+
+#. errNotRunning
+#: src/platform/I18nHelper.cpp
+msgid "Background engine is not running."
+msgstr "Il motore in background non è in esecuzione."
+
+#. errUnsupported
+#: src/platform/I18nHelper.cpp
+msgid "This action is not supported by this source."
+msgstr "Questa azione non è supportata da questa sorgente."
+
+#. relWeeksAgo
+#: src/platform/I18nHelper.cpp
+msgid "%1w ago"
+msgstr "%1 sett fa"
+
+#. relMonthsAgo
+#: src/platform/I18nHelper.cpp
+msgid "%1mo ago"
+msgstr "%1 mesi fa"
+
+#. relYearsAgo
+#: src/platform/I18nHelper.cpp
+msgid "%1y ago"
+msgstr "%1a fa"
+
+#. relShortWeek
+#: src/platform/I18nHelper.cpp
+msgid "%1w"
+msgstr "%1 sett"
+
+#. relShortMonth
+#: src/platform/I18nHelper.cpp
+msgid "%1mo"
+msgstr "%1 mesi"
+
+#. relShortYear
+#: src/platform/I18nHelper.cpp
+msgid "%1y"
+msgstr "%1a"

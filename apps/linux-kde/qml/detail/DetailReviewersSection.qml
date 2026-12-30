@@ -24,11 +24,6 @@ ColumnLayout {
     spacing: 0
 
     function avatarColor(seed) {
-        const s = String(seed || "F")
-        let h = 5381
-        for (let i = 0; i < s.length; ++i) {
-            h = (((h << 5) + h) + s.charCodeAt(i)) | 0
-        }
         const lightPalette = [
             "#1d6fa5", "#217a4b", "#8e44ad", "#b45309",
             "#c0392b", "#0e7490", "#4f46e5", "#9d174d"
@@ -38,7 +33,7 @@ ColumnLayout {
             "#fca5a5", "#67e8f9", "#a5b4fc", "#f9a8d4"
         ]
         const palette = ThemeCtrl.isDark ? darkPalette : lightPalette
-        return palette[(h >>> 0) % palette.length]
+        return palette[Core.avatarPaletteIndex(String(seed || "F"), palette.length)]
     }
 
     function reviewerColor(state) {

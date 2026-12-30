@@ -1,12 +1,10 @@
 #pragma once
 
-#include <QByteArray>
 #include <QObject>
+#include <QProcess>
 #include <QString>
-#include <QTcpServer>
 
-#include <utility>
-#include <vector>
+#include <memory>
 
 namespace forgecue {
 
@@ -19,31 +17,15 @@ public:
 
     bool start();
     void stop();
-    quint16 port() const;
-    QString baseUrl() const;
-
-private Q_SLOTS:
-    void onNewConnection();
+    quint16 port() const { return m_port; }
+    QString baseUrl() const { return m_baseUrl; }
 
 private:
-    struct HttpResponse {
-        int statusCode = 200;
-        QByteArray reason = "OK";
-        QByteArray contentType = "application/json; charset=utf-8";
-        std::vector<std::pair<QByteArray, QByteArray>> extraHeaders;
-        QByteArray body;
-    };
+    static QString resolveServerBinary();
 
-    HttpResponse routeRequest(
-        const QByteArray &method,
-        const QByteArray &target,
-        const QByteArray &body
-    ) const;
-    QJsonObject buildGitHubGraphQlResponse(const QByteArray &body) const;
-    QByteArray isoMinutesAgo(int minutes) const;
-    qint64 epochMsMinutesAgo(int minutes) const;
-
-    QTcpServer m_server;
+    std::unique_ptr<QProcess> m_process;
+    quint16 m_port = 0;
+    QString m_baseUrl;
 };
 
 } // namespace forgecue

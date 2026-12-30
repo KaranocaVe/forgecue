@@ -28,6 +28,12 @@ QQC2.ItemDelegate {
 
     readonly property bool isNotificationRow: true
     readonly property bool hasDoneAction: Boolean(model.canMarkDone)
+    readonly property bool rowInFlight: Boolean(model.isInFlight)
+    readonly property string doneActionText: I18n.doneActionLabel(
+        model.doneSemantics || "none",
+        Boolean(model.isDestructiveDone),
+        I18n.language
+    )
 
     readonly property color effectiveRowBg: {
         void(ThemeCtrl.themeRevision)
@@ -96,41 +102,22 @@ QQC2.ItemDelegate {
         }
     }
 
-    function subjectIconColor(subjectType, state, urgency, unread) {
-        if (urgency === "urgent" || state === "failure") {
-            return rowDelegate.negativeFg
+    function toneColor(tone, mutedWhenRead, unread) {
+        switch (tone) {
+        case "critical": return rowDelegate.negativeFg
+        case "warning": return Kirigami.Theme.neutralTextColor
+        case "positive":
+        case "merged": return Kirigami.Theme.positiveTextColor
+        case "accent": return (mutedWhenRead && !unread) ? Kirigami.Theme.disabledTextColor : Kirigami.Theme.linkColor
+        default: return Kirigami.Theme.disabledTextColor
         }
-        if (urgency === "high") {
-            return Kirigami.Theme.neutralTextColor
-        }
-        if (state === "merged" || state === "completed" || state === "resolved" || state === "success") {
-            return Kirigami.Theme.positiveTextColor
-        }
-        if (state === "open" || state === "reopened") {
-            return unread ? Kirigami.Theme.linkColor : Kirigami.Theme.disabledTextColor
-        }
-        return Kirigami.Theme.disabledTextColor
     }
 
-    function reasonText(reason) {
-        switch (reason) {
-        case "review_requested": return I18n.strings.reasonReviewRequested
-        case "approval_requested": return I18n.strings.reasonApprovalRequested
-        case "mention": return I18n.strings.reasonMention
-        case "team_mention": return I18n.strings.reasonTeamMention
-        case "assign": return I18n.strings.reasonAssign
-        case "ci_activity": return I18n.strings.reasonCiActivity
-        case "alert": return I18n.strings.reasonAlert
-        case "security_alert": return I18n.strings.reasonSecurityAlert
-        case "broadcast": return I18n.strings.reasonBroadcast
-        case "comment": return I18n.strings.reasonComment
-        case "subscribed": return I18n.strings.reasonSubscribed
-        default: {
-            if (!reason) return ""
-            const clean = reason.replace(/_/g, " ")
-            return clean.charAt(0).toUpperCase() + clean.slice(1)
+    function subjectIconColor(stateTone, urgencyTone, unread) {
+        if (urgencyTone === "critical" || urgencyTone === "warning") {
+            return toneColor(urgencyTone, false, unread)
         }
-        }
+        return toneColor(stateTone, true, unread)
     }
 
     onClicked: {
@@ -252,7 +239,7 @@ QQC2.ItemDelegate {
             source: rowDelegate.subjectIconName(model.subjectType, model.forge)
             implicitWidth: rowDelegate.compactDensity ? 16 : 18
             implicitHeight: rowDelegate.compactDensity ? 16 : 18
-            color: rowDelegate.subjectIconColor(model.subjectType, model.state, model.urgency, Boolean(model.unread))
+            color: rowDelegate.subjectIconColor(model.stateTone || "neutral", model.urgencyTone || "neutral", Boolean(model.unread))
             isMask: true
         }
 
@@ -316,7 +303,7 @@ QQC2.ItemDelegate {
                         } else if (model.groupBy === "REPOSITORY" && model.accountPlatform) {
                             parts.push(I18n.localizePlatform(model.accountPlatform, I18n.language))
                         }
-                        const r = rowDelegate.reasonText(model.reason)
+                        const r = I18n.localizeReason(model.reason || "", I18n.language)
                         if (r.length > 0) {
                             parts.push(r)
                         }
@@ -546,7 +533,8 @@ QQC2.ItemDelegate {
 
                 QQC2.ToolButton {
                     id: markReadHoverBtn
-                    visible: Boolean(model.unread)
+                    visible: Boolean(model.canMarkRead || model.unread)
+                    enabled: !rowDelegate.rowInFlight
                     implicitWidth: rowDelegate.compactDensity ? 24 : 28
                     implicitHeight: rowDelegate.compactDensity ? 24 : 28
                     topPadding: 0
@@ -566,6 +554,7 @@ QQC2.ItemDelegate {
                 QQC2.ToolButton {
                     id: doneHoverBtn
                     visible: rowDelegate.hasDoneAction
+                    enabled: !rowDelegate.rowInFlight
                     implicitWidth: rowDelegate.compactDensity ? 24 : 28
                     implicitHeight: rowDelegate.compactDensity ? 24 : 28
                     topPadding: 0
@@ -578,13 +567,9 @@ QQC2.ItemDelegate {
                     icon.width: 16
                     icon.height: 16
                     display: QQC2.AbstractButton.IconOnly
-                    Accessible.name: Boolean(model.isDestructiveDone)
-                        ? (I18n.strings.deleteMessage + "…")
-                        : (model.doneSemantics === "local_dismiss" ? I18n.strings.dismiss : I18n.strings.markDone)
+                    Accessible.name: rowDelegate.doneActionText
                     QQC2.ToolTip.visible: hovered
-                    QQC2.ToolTip.text: Boolean(model.isDestructiveDone)
-                        ? (I18n.strings.deleteMessage + "…")
-                        : (model.doneSemantics === "local_dismiss" ? I18n.strings.dismiss : I18n.strings.markDone)
+                    QQC2.ToolTip.text: rowDelegate.doneActionText
                     onClicked: rowDelegate.doneClicked(model.accountId, model.id, Boolean(model.isDestructiveDone))
                 }
             }

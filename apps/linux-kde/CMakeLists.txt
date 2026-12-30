@@ -189,12 +189,18 @@ add_custom_target(forgecue_kde_build_mo ALL
 # Core + Platform library shared by app executable and QTest targets
 add_library(forgecue_kde_core STATIC
     src/core/CabiHelpers.h
+    src/core/CoreBridgeHost.h
+    src/core/SyncStatusController.h
+    src/core/SyncStatusController.cpp
+    src/core/AccountOnboardingController.h
+    src/core/AccountOnboardingController.cpp
+    src/core/ConfigController.h
+    src/core/ConfigController.cpp
+    src/core/InboxActionsController.h
+    src/core/InboxActionsController.cpp
     src/core/CoreBridge.h
     src/core/CoreBridge.cpp
     src/core/CoreBridgeQuery.cpp
-    src/core/CoreBridgeActions.cpp
-    src/core/CoreBridgeAccounts.cpp
-    src/core/CoreBridgeConfig.cpp
     src/core/NotificationListModel.h
     src/core/NotificationListModel.cpp
     src/core/AccountListModel.h
@@ -224,6 +230,14 @@ if(FORGECUE_ENABLE_DEMO_HARNESS)
             src/demo/DemoMockServer.cpp
             src/demo/ScreenshotRunner.h
             src/demo/ScreenshotRunner.cpp
+    )
+    set(_demo_server_bin_dir "${FORGECUE_CABI_LIB_DIR}")
+    if("${_demo_server_bin_dir}" STREQUAL "")
+        set(_demo_server_bin_dir "${FORGECUE_CABI_RESOLVED_LIB_DIR}")
+    endif()
+    set_source_files_properties(src/demo/DemoMockServer.cpp
+        PROPERTIES
+            COMPILE_DEFINITIONS "FORGECUE_DEMO_SERVER_DEFAULT_BIN=\"${_demo_server_bin_dir}/forgecue-demo-server\""
     )
 endif()
 

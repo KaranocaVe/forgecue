@@ -45,6 +45,7 @@ FormCard.FormCardPage {
             id: accountDelegate
             required property var model
             readonly property string localizedPlatform: I18n.localizePlatform(model.platform || "", I18n.language)
+            readonly property string accountHandle: (model.displayHandle || "").trim() || (model.login || "").trim()
             readonly property string webNotificationsUrl: ((Core.accountWebUrls(model.id) || {}).notifications) || ""
             readonly property var missingScopes: {
                 const raw = (model.scopeMissingRequired || []).concat(model.scopeMissingRecommended || [])
@@ -64,7 +65,7 @@ FormCard.FormCardPage {
             spacing: 0
 
             FormCard.FormHeader {
-                title: model.login ? (model.login + " · " + localizedPlatform) : localizedPlatform
+                title: accountHandle.length > 0 ? (accountHandle + " · " + localizedPlatform) : localizedPlatform
                 maximumWidth: accountsPage.cardMaxWidth
             }
 
@@ -101,7 +102,7 @@ FormCard.FormCardPage {
 
                             QQC2.Label {
                                 Layout.fillWidth: true
-                                text: model.login || localizedPlatform
+                                text: accountHandle.length > 0 ? accountHandle : localizedPlatform
                                 textFormat: Text.PlainText
                                 elide: Text.ElideRight
                                 color: Kirigami.Theme.textColor
@@ -438,7 +439,7 @@ FormCard.FormCardPage {
                     Kirigami.Theme.textColor: accountsPage.negativeFg
                     onClicked: {
                         accountsPage.pendingRemoveAccountId = model.id
-                        accountsPage.pendingRemoveAccountLabel = (model.login || localizedPlatform)
+                        accountsPage.pendingRemoveAccountLabel = (accountHandle.length > 0 ? accountHandle : localizedPlatform)
                             + " (" + model.hostname + ")"
                         removeAccountDialog.open()
                     }

@@ -241,7 +241,11 @@ Rectangle {
                         id: smartViewDel
                         required property var modelData
                         readonly property int itemCount: {
-                            if (modelData.id === "all") return Core.totalCount
+                            if (modelData.id === "all") {
+                                return Core.categoryCounts["all"] !== undefined
+                                    ? Core.categoryCounts["all"]
+                                    : Core.totalCount
+                            }
                             if (modelData.id === "unread") return Core.unreadCount
                             return Core.categoryCounts[modelData.id] || 0
                         }
@@ -334,7 +338,8 @@ Rectangle {
                             spacing: Kirigami.Units.smallSpacing + 3
 
                             readonly property string localizedPlatform: I18n.localizePlatform(model.platform || "", I18n.language)
-                            readonly property string primaryAccountLabel: (model.login || "").trim()
+                            readonly property string primaryAccountLabel: (model.displayHandle || "").trim()
+                                || (model.login || "").trim()
                                 || (model.hostname || "").trim()
                                 || localizedPlatform
 

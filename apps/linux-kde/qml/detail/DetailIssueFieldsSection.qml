@@ -99,7 +99,7 @@ ColumnLayout {
                         Layout.alignment: Qt.AlignLeft | Qt.AlignTop
                         horizontalAlignment: Text.AlignLeft
                         elide: Text.ElideRight
-                        text: modelData.name || ""
+                        text: I18n.localizeIssueFieldName(modelData.name || "", I18n.language)
                         textFormat: Text.PlainText
                         font.pointSize: ThemeCtrl.smallFontPointSize
                         color: fieldsSection.fgMuted

@@ -44,7 +44,8 @@ public:
     static DeliveryPlan planDelivery(
         const QVariantList &newItems,
         const QStringList &activeBatchKeys,
-        const QStringList &removedKeys
+        const QStringList &removedKeys,
+        bool hasRemainingUnread = true
     );
 
 Q_SIGNALS:
@@ -53,6 +54,7 @@ Q_SIGNALS:
 private Q_SLOTS:
     void onNewNotifications(const QVariantList &notifications);
     void onNotificationsCleared(const QStringList &compositeKeys);
+    void onSnapshotUpdated();
 
 private:
     QString trStr(const char *key, const char *fallback) const;

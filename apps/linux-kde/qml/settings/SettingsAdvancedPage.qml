@@ -14,6 +14,7 @@ FormCard.FormCardPage {
     property bool checkResultValid: true
     property string importResultText: ""
     property int importResultType: Kirigami.MessageType.Information
+    property bool gitifyImporting: false
     readonly property bool hasOpenDialog: resetSettingsDialog.visible
         || resetConfigDialog.visible
         || fullResetDialog.visible
@@ -37,24 +38,11 @@ FormCard.FormCardPage {
     }
 
     function runGitifyImport(rawPath) {
-        if (Core.configReadOnly) return
+        if (Core.configReadOnly || gitifyImporting) return
         const p = String(rawPath || "").trim()
         if (p.length === 0) return
-        const res = Core.importGitifyConfig(p)
-        if (res && res.ok) {
-            const warns = res.warnings || []
-            if (warns.length > 0) {
-                importResultType = Kirigami.MessageType.Warning
-                importResultText = I18n.strings.toastImportedGitify + " (" + warns.join("; ") + ")"
-            } else {
-                importResultType = Kirigami.MessageType.Positive
-                importResultText = I18n.strings.toastImportedGitify
-            }
-        } else {
-            importResultType = Kirigami.MessageType.Error
-            importResultText = (res && res.error) ? res.error : I18n.strings.configCheckFailed
-        }
-        importResultBanner.visible = importResultText.length > 0
+        gitifyImporting = true
+        Core.importGitifyConfig(p)
     }
 
     Component.onCompleted: syncFromConfig()
@@ -63,6 +51,23 @@ FormCard.FormCardPage {
         target: Core
         function onConfigChanged() {
             advPage.syncFromConfig()
+        }
+        function onGitifyImportCompleted(ok, warnings, errorMessage) {
+            advPage.gitifyImporting = false
+            if (ok) {
+                const warns = warnings || []
+                if (warns.length > 0) {
+                    advPage.importResultType = Kirigami.MessageType.Warning
+                    advPage.importResultText = I18n.strings.toastImportedGitify + " (" + warns.join("; ") + ")"
+                } else {
+                    advPage.importResultType = Kirigami.MessageType.Positive
+                    advPage.importResultText = I18n.strings.toastImportedGitify
+                }
+            } else {
+                advPage.importResultType = Kirigami.MessageType.Error
+                advPage.importResultText = errorMessage || I18n.strings.configCheckFailed
+            }
+            importResultBanner.visible = advPage.importResultText.length > 0
         }
     }
 
@@ -356,7 +361,7 @@ FormCard.FormCardPage {
                     QQC2.Button {
                         text: I18n.strings.importAction
                         icon.name: "document-import"
-                        enabled: !Core.configReadOnly && gitifyPathField.text.trim().length > 0
+                        enabled: !Core.configReadOnly && !advPage.gitifyImporting && gitifyPathField.text.trim().length > 0
                         onClicked: advPage.runGitifyImport(gitifyPathField.text)
                     }
                 }

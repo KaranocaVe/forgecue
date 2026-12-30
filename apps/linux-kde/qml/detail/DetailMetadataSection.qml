@@ -16,36 +16,6 @@ ColumnLayout {
     Layout.fillWidth: true
     spacing: 0
 
-    function reasonText(reason) {
-        switch (reason) {
-        case "review_requested": return I18n.strings.reasonReviewRequested
-        case "approval_requested": return I18n.strings.reasonApprovalRequested
-        case "mention": return I18n.strings.reasonMention
-        case "team_mention": return I18n.strings.reasonTeamMention
-        case "assign": return I18n.strings.reasonAssign
-        case "ci_activity": return I18n.strings.reasonCiActivity
-        case "alert": return I18n.strings.reasonAlert
-        case "security_alert": return I18n.strings.reasonSecurityAlert
-        case "broadcast": return I18n.strings.reasonBroadcast
-        case "comment": return I18n.strings.reasonComment
-        case "subscribed": return I18n.strings.reasonSubscribed
-        default: {
-            if (!reason) return "—"
-            const clean = reason.replace(/_/g, " ")
-            return clean.charAt(0).toUpperCase() + clean.slice(1)
-        }
-        }
-    }
-
-    function doneSemanticsDescription(sem) {
-        switch (sem) {
-        case "archive_inbox": return I18n.strings.doneSemArchive
-        case "local_dismiss": return I18n.strings.doneSemLocalDismiss
-        case "delete_remote": return I18n.strings.doneSemDeleteRemote
-        default: return I18n.strings.doneSemNone
-        }
-    }
-
     Kirigami.Separator {
         Layout.fillWidth: true
         Layout.leftMargin: 24
@@ -146,7 +116,7 @@ ColumnLayout {
                 Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
             }
             QQC2.Label {
-                text: metadataSection.reasonText(metadataSection.item.reason || "")
+                text: I18n.localizeReason(metadataSection.item.reason || "", I18n.language) || "—"
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
                 color: metadataSection.fgText
@@ -212,7 +182,7 @@ ColumnLayout {
                 Layout.topMargin: 2
             }
             QQC2.Label {
-                text: metadataSection.doneSemanticsDescription(metadataSection.doneSemantics)
+                text: I18n.localizeDoneSemantics(metadataSection.doneSemantics, I18n.language)
                     + (metadataSection.item.canResolve ? (" · " + I18n.strings.remoteResolveCap) : "")
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap

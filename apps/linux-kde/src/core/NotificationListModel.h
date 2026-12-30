@@ -5,6 +5,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QPointer>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
@@ -18,14 +19,111 @@ class I18nHelper;
 
 struct AccountCapabilityOverlay {
     QString login;
+    QString displayHandle;
     QString platform;
-    QString doneSemantics;
-    QString readStateOwnership;
+    QString doneSemantics = QStringLiteral("none");
+    QString readStateOwnership = QStringLiteral("server");
     bool isDestructiveDone = false;
     bool isSafeForAutoDone = false;
     bool markAsDone = false;
     bool remoteResolve = false;
     bool unsubscribeThread = false;
+};
+
+struct NotificationEligibility {
+    bool canMarkRead = false;
+    bool canMarkDone = false;
+    bool isDestructiveDone = false;
+    bool isSafeForAutoDone = false;
+    QString doneSemantics = QStringLiteral("none");
+    bool canResolve = false;
+    bool canUnsubscribe = false;
+
+    bool operator==(const NotificationEligibility &) const = default;
+    QVariantMap toVariantMap() const;
+};
+
+struct NotificationRow {
+    QString id;
+    QString compositeKey;
+    QString accountId;
+    QString forge;
+    QString sourceCategory;
+    QString containerKind;
+    QString urgency;
+    QString excerpt;
+    bool unread = false;
+    QString updatedAtIso;
+    qint64 updatedAtEpochMs = 0;
+    QString relativeTime;
+    QString reason;
+    QString title;
+    QString subjectType;
+    QString identifier;
+    QString state;
+    QString htmlUrl;
+    QString repoName;
+    QString repoFullName;
+    QString repoHtmlUrl;
+    QString repoOwnerLogin;
+    QString repoOwnerAvatarUrl;
+    QString displayContainerName;
+    QString actorLogin;
+    QString actorName;
+    QString actorAvatarUrl;
+    bool actorIsBot = false;
+    QString displayActorLabel;
+    int commentCount = -1;
+    int reactionsCount = 0;
+    QVariantList reactions;
+    QVariantList labels;
+    int labelCount = 0;
+    QString milestoneTitle;
+    bool milestoneOpen = true;
+    QString checksStatus;
+    int checksPassed = 0;
+    int checksFailed = 0;
+    int checksTotal = 0;
+    QString reviewDecision;
+    QStringList reviewRequested;
+    QVariantList reviewers;
+    QString issueTypeName;
+    QString issueStatusName;
+    QString issueStatusKind;
+    QVariantList issueFields;
+    qint64 parentIssueNumber = 0;
+    QString parentIssueUrl;
+    int subIssuesCompleted = -1;
+    int subIssuesTotal = -1;
+    int linkedIssuesCount = 0;
+    bool isStacked = false;
+    int stackPosition = 0;
+    int stackDepth = 0;
+    bool enriched = false;
+
+    // Group metadata
+    QString groupKey;
+    QString groupBy;
+    QString groupTitle;
+    QString groupSubtitle;
+    int groupUnreadCount = 0;
+    QString groupAccountId;
+    QString groupRepoFullName;
+    QString groupHtmlUrl;
+
+    // Bridge 0.8.0 canonical eligibility, tones & local in-flight state
+    NotificationEligibility eligibility;
+    QString stateTone = QStringLiteral("neutral");
+    QString urgencyTone = QStringLiteral("neutral");
+    bool isInFlight = false;
+
+    // Account overlay metadata
+    QString readStateOwnership = QStringLiteral("server");
+    QString accountLogin;
+    QString accountDisplayHandle;
+    QString accountPlatform;
+
+    QVariantMap toVariantMap() const;
 };
 
 struct NotificationGroupMeta {
@@ -115,15 +213,22 @@ public:
         GroupAccountIdRole,
         GroupRepoFullNameRole,
         GroupHtmlUrlRole,
-        // Joined account capability roles
+        // Canonical Bridge 0.8.0 eligibility, semantic tones & in-flight state
+        CanMarkReadRole,
         DoneSemanticsRole,
         IsDestructiveDoneRole,
         IsSafeForAutoDoneRole,
         CanMarkDoneRole,
         CanResolveRole,
         CanUnsubscribeRole,
+        EligibilityRole,
+        StateToneRole,
+        UrgencyToneRole,
+        IsInFlightRole,
+        // Joined account overlay metadata
         ReadStateOwnershipRole,
         AccountLoginRole,
+        AccountDisplayHandleRole,
         AccountPlatformRole,
     };
     Q_ENUM(Roles)
@@ -132,6 +237,7 @@ public:
 
     void setI18nHelper(I18nHelper *i18n);
     void refreshRelativeTimes();
+    void setInFlightKeys(const QSet<QString> &inFlightKeys);
 
     int rowCount(const QModelIndex &parent = QModelIndex()) const override;
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
@@ -163,7 +269,8 @@ private:
     static QVariantMap groupMetaToMap(const NotificationGroupMeta &meta);
 
     QPointer<I18nHelper> m_i18n;
-    std::vector<QVariantMap> m_items;
+    std::vector<NotificationRow> m_items;
+    QSet<QString> m_inFlightKeys;
     QHash<QString, NotificationGroupMeta> m_groupsByKey;
     int m_groupRevision = 0;
 };

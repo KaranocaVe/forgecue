@@ -43,15 +43,40 @@ public:
         int part,
         int total
     ) const;
-    Q_INVOKABLE QString localizePlatform(const QString &platform, const QString &lang) const;
-    Q_INVOKABLE QString localizeAuthMethod(const QString &methodSlug, const QString &fallback, const QString &lang) const;
+    Q_INVOKABLE QString localizePlatform(const QString &platform, const QString &lang = {}) const;
+    Q_INVOKABLE QString localizeAuthMethod(
+        const QString &methodSlug,
+        const QString &fallback,
+        const QString &lang = {}
+    ) const;
     Q_INVOKABLE QString localizeGroupTitle(
         const QString &groupBy,
         const QString &groupKey,
         const QString &rawTitle,
-        const QString &lang
+        const QString &lang = {}
     ) const;
-    QString formatShortMonthDay(const QDate &date) const;
+    Q_INVOKABLE QString localizeError(
+        const QString &kind,
+        const QString &fallbackMessage = {},
+        const QString &lang = {}
+    ) const;
+    Q_INVOKABLE QString localizeReason(const QString &slug, const QString &lang = {}) const;
+    Q_INVOKABLE QString localizeState(const QString &slug, const QString &lang = {}) const;
+    Q_INVOKABLE QString localizeIssueFieldName(const QString &name, const QString &lang = {}) const;
+    Q_INVOKABLE QString localizeDoneSemantics(const QString &semantics, const QString &lang = {}) const;
+    Q_INVOKABLE QString doneActionLabel(
+        const QString &semantics,
+        bool isDestructiveDone,
+        const QString &lang = {}
+    ) const;
+
+    QString formatShortMonthDay(const QDate &date, const QString &lang = {}) const;
+    QString formatFullDate(const QDate &date, const QString &lang = {}) const;
+    QString formatRelativeTime(
+        qint64 updatedAtEpochMs,
+        bool compactStyle = true,
+        qint64 nowEpochMs = -1
+    ) const;
 
     static QString resolveLanguage(const QString &preference, const QStringList &systemLocales);
     static void registerDomainLocaleDirs();
@@ -63,6 +88,7 @@ private:
     void applyKLocalizedLanguages();
     void updateKirigamiTranslator();
     void rebuildStrings();
+    QString lookupForLanguage(const QString &key, const QString &lang, const char *msgid, const char *ctx = nullptr) const;
     static QVariantList loadSupportedLanguages();
     static QStringList localeListForCode(const QString &canonicalCode);
     static QStringList systemLocaleTags();

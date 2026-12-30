@@ -5,6 +5,7 @@
 #include <KLocalizedString>
 
 #include <QByteArray>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
@@ -57,6 +58,7 @@ struct ParsedError {
     static ParsedError fromJsonBytes(const QByteArray &raw) {
         ParsedError out;
         if (raw.isEmpty()) {
+            out.kind = QStringLiteral("UNKNOWN");
             out.message = ki18nd("forgecue-kde", "Unknown error").ignoreMarkup().toString();
             return out;
         }
@@ -66,17 +68,31 @@ struct ParsedError {
             out.message = QString::fromUtf8(raw);
             return out;
         }
-        const auto obj = doc.object();
+        return fromJsonObject(doc.object(), raw);
+    }
+
+    static ParsedError fromJsonObject(const QJsonObject &obj, const QByteArray &fallbackRaw = {}) {
+        ParsedError out;
         out.code = obj.value(QStringLiteral("code")).toString();
         out.kind = obj.value(QStringLiteral("kind")).toString();
         out.message = obj.value(QStringLiteral("message")).toString();
-        if (out.message.isEmpty()) {
-            out.message = QString::fromUtf8(raw);
+        if (out.message.isEmpty() && !fallbackRaw.isEmpty()) {
+            out.message = QString::fromUtf8(fallbackRaw);
         }
         out.httpStatus = obj.value(QStringLiteral("httpStatus")).toInt(0);
         out.retryAfterSecs = static_cast<quint64>(obj.value(QStringLiteral("retryAfterSecs")).toInteger(0));
         out.ssoRequired = obj.value(QStringLiteral("ssoRequired")).toBool(false);
         return out;
+    }
+
+    QString effectiveKind() const {
+        if (ssoRequired) {
+            return QStringLiteral("sso_required");
+        }
+        if (!kind.isEmpty()) {
+            return kind;
+        }
+        return code;
     }
 };
 
@@ -100,6 +116,19 @@ inline JsonCallResult takeJsonResult(ForgeCueJsonResult raw) {
     }
     forgecue_json_result_free(raw);
     return out;
+}
+
+inline QString parseJsonStringValue(const QByteArray &raw) {
+    if (raw.isEmpty()) {
+        return {};
+    }
+    // Qt's QJsonDocument only parses top-level arrays/objects, so wrap scalar JSON strings.
+    const QByteArray wrapped = QByteArrayLiteral("[") + raw + QByteArrayLiteral("]");
+    const QJsonDocument doc = QJsonDocument::fromJson(wrapped);
+    if (doc.isArray() && !doc.array().isEmpty() && doc.array().first().isString()) {
+        return doc.array().first().toString();
+    }
+    return {};
 }
 
 inline QByteArray toCompactJson(const QJsonObject &obj) {

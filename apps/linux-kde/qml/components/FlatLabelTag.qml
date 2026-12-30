@@ -14,25 +14,15 @@ Rectangle {
         return Kirigami.Theme.textColor
     }
 
-    readonly property color resolvedColor: {
-        const clean = (colorHex || "").replace(/^#/, "").trim()
-        if (/^[0-9a-fA-F]{6}$/.test(clean)) {
-            return "#" + clean
-        }
-        return Kirigami.Theme.highlightColor
-    }
-
-    // Clamp lightness so extreme GitHub label colors (#000000 / #ffffff / neon) remain
-    // legible and balanced across both Breeze Light and Breeze Dark themes.
+    // WCAG 2.1 AA contrast adjustment delegated to Rust Core Bridge 0.8.0 so extreme
+    // label hex colors (#000000 / #ffffff / neon) remain legible on Breeze Light & Dark.
     readonly property color safeAccentColor: {
         void(ThemeCtrl.themeRevision)
-        const base = resolvedColor
-        const h = base.hslHue >= 0 ? base.hslHue : 0
-        const s = base.hslHue >= 0 ? base.hslSaturation : 0
-        const minL = ThemeCtrl.isDark ? 0.55 : 0.28
-        const maxL = ThemeCtrl.isDark ? 0.78 : 0.52
-        const l = Math.max(minL, Math.min(maxL, base.hslLightness))
-        return Qt.hsla(h, s, l, 1.0)
+        const rgb = Core.wcagAdjustedLabelRgb(colorHex || "", ThemeCtrl.isDark)
+        if (rgb && rgb.valid && rgb.color !== undefined) {
+            return rgb.color
+        }
+        return Kirigami.Theme.highlightColor
     }
 
     implicitWidth: Math.min(Math.max(48, maxWidth), row.implicitWidth + 14)

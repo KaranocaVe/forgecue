@@ -49,6 +49,16 @@ void ensureNonCMessageLocale() {
     }
 }
 
+QString humanizeSlug(const QString &slug) {
+    QString clean = slug.trimmed();
+    if (clean.isEmpty()) {
+        return {};
+    }
+    clean.replace(QLatin1Char('_'), QLatin1Char(' '));
+    clean[0] = clean[0].toUpper();
+    return clean;
+}
+
 } // namespace
 
 I18nHelper::I18nHelper(QObject *parent)
@@ -180,14 +190,9 @@ QString I18nHelper::resolveLanguage(const QString &preference, const QStringList
         forgecue_resolve_language(prefPtr, localesJson.constData())
     );
     if (res.ok && !res.data.isEmpty()) {
-        // Qt's QJsonDocument only parses top-level arrays/objects, so wrap scalar JSON string.
-        const QByteArray wrapped = QByteArrayLiteral("[") + res.data + QByteArrayLiteral("]");
-        const QJsonDocument doc = QJsonDocument::fromJson(wrapped);
-        if (doc.isArray() && !doc.array().isEmpty()) {
-            const QString code = doc.array().first().toString();
-            if (!code.isEmpty()) {
-                return code;
-            }
+        const QString code = cabi::parseJsonStringValue(res.data);
+        if (!code.isEmpty()) {
+            return code;
         }
     }
     return QStringLiteral("en");
@@ -275,6 +280,26 @@ QString I18nHelper::trKeyOr(const QString &key, const QString &fallback) const {
     return fallback;
 }
 
+QString I18nHelper::lookupForLanguage(
+    const QString &key,
+    const QString &lang,
+    const char *msgid,
+    const char *ctx
+) const {
+    const QString effectiveLang = lang.isEmpty() ? m_language : resolveLanguage(lang, {});
+    if (effectiveLang == m_language && !key.isEmpty()) {
+        const auto it = m_strings.constFind(key);
+        if (it != m_strings.constEnd()) {
+            return it.value().toString();
+        }
+    }
+    const QStringList langs = localeListForCode(effectiveLang);
+    if (ctx != nullptr) {
+        return ki18ndc(kDomain, ctx, msgid).ignoreMarkup().toString(langs);
+    }
+    return ki18nd(kDomain, msgid).ignoreMarkup().toString(langs);
+}
+
 QString I18nHelper::trPlural(const QString &singular, const QString &plural, int count) const {
     const QByteArray singularUtf8 = singular.toUtf8();
     const QByteArray pluralUtf8 = plural.toUtf8();
@@ -346,27 +371,404 @@ QString I18nHelper::localizePlatform(const QString &platform, const QString &lan
 QString I18nHelper::localizeAuthMethod(const QString &methodSlug, const QString &fallback, const QString &lang) const {
     const QString slug = methodSlug.trimmed().toLower();
     if (!slug.isEmpty()) {
-        const QString effectiveLang = lang.isEmpty() ? m_language : resolveLanguage(lang, {});
-        if (effectiveLang == m_language) {
-            const auto it = m_strings.constFind(QStringLiteral("authMethod_") + slug);
-            if (it != m_strings.constEnd()) {
-                return it.value().toString();
-            }
-        } else {
-            const QStringList langs = localeListForCode(effectiveLang);
-            auto trLang = [&langs](const char *msgid) {
-                return ki18nd(kDomain, msgid).ignoreMarkup().toString(langs);
-            };
-            if (slug == QStringLiteral("oauth")) return trLang("OAuth Device Flow");
-            if (slug == QStringLiteral("custom_oauth")) return trLang("Custom OAuth App");
-            if (slug == QStringLiteral("gh_cli")) return trLang("GitHub CLI");
-            if (slug == QStringLiteral("pat")) return trLang("Personal Access Token");
-            if (slug == QStringLiteral("none") || slug == QStringLiteral("public")) {
-                return trLang("Public (No Auth)");
-            }
+        if (slug == QStringLiteral("oauth")) {
+            return lookupForLanguage(QStringLiteral("authMethod_oauth"), lang, "OAuth Device Flow");
+        }
+        if (slug == QStringLiteral("custom_oauth")) {
+            return lookupForLanguage(QStringLiteral("authMethod_custom_oauth"), lang, "Custom OAuth App");
+        }
+        if (slug == QStringLiteral("gh_cli")) {
+            return lookupForLanguage(QStringLiteral("authMethod_gh_cli"), lang, "GitHub CLI");
+        }
+        if (slug == QStringLiteral("pat")) {
+            return lookupForLanguage(QStringLiteral("authMethod_pat"), lang, "Personal Access Token");
+        }
+        if (slug == QStringLiteral("none") || slug == QStringLiteral("public")) {
+            return lookupForLanguage(QStringLiteral("authMethod_public"), lang, "Public (No Auth)");
         }
     }
     return fallback;
+}
+
+QString I18nHelper::localizeError(
+    const QString &kind,
+    const QString &fallbackMessage,
+    const QString &lang
+) const {
+    const QString k = kind.trimmed().toLower();
+    if (k == QStringLiteral("bad_credentials")) {
+        return lookupForLanguage(
+            QStringLiteral("errBadCredentials"), lang,
+            "Authentication failed. Check your access token or credentials."
+        );
+    }
+    if (k == QStringLiteral("missing_scopes")) {
+        return lookupForLanguage(
+            QStringLiteral("errMissingScopes"), lang,
+            "Token is missing required permissions or OAuth scopes."
+        );
+    }
+    if (k == QStringLiteral("sso_required")) {
+        return lookupForLanguage(
+            QStringLiteral("errSsoRequired"), lang,
+            "SSO authorization is required for this account."
+        );
+    }
+    if (k == QStringLiteral("ip_allowlist")) {
+        return lookupForLanguage(
+            QStringLiteral("errIpAllowlist"), lang,
+            "Access blocked by organization IP allow-list."
+        );
+    }
+    if (k == QStringLiteral("action_forbidden")) {
+        return lookupForLanguage(
+            QStringLiteral("errActionForbidden"), lang,
+            "This action was rejected by the server."
+        );
+    }
+    if (k == QStringLiteral("rate_limited")) {
+        return lookupForLanguage(
+            QStringLiteral("errRateLimited"), lang,
+            "API rate limit exceeded. Try again later."
+        );
+    }
+    if (k == QStringLiteral("network")) {
+        return lookupForLanguage(
+            QStringLiteral("errNetwork"), lang,
+            "Network error while contacting the server."
+        );
+    }
+    if (k == QStringLiteral("offline")) {
+        return lookupForLanguage(
+            QStringLiteral("errOffline"), lang,
+            "You are offline. Check your internet connection."
+        );
+    }
+    if (k == QStringLiteral("timeout")) {
+        return lookupForLanguage(
+            QStringLiteral("errTimeout"), lang,
+            "The request timed out. Try again later."
+        );
+    }
+    if (k == QStringLiteral("server_error")) {
+        return lookupForLanguage(
+            QStringLiteral("errServerError"), lang,
+            "The remote server returned an error. Try again later."
+        );
+    }
+    if (k == QStringLiteral("not_found")) {
+        return lookupForLanguage(
+            QStringLiteral("errNotFound"), lang,
+            "The requested item or resource was not found."
+        );
+    }
+    if (k == QStringLiteral("validation") || k == QStringLiteral("invalid_input")) {
+        return lookupForLanguage(
+            QStringLiteral("errValidation"), lang,
+            "Invalid input. Check the entered values."
+        );
+    }
+    if (k == QStringLiteral("storage") || k == QStringLiteral("persistence")) {
+        return lookupForLanguage(
+            QStringLiteral("errStorage"), lang,
+            "Failed to read or write local notification storage."
+        );
+    }
+    if (k == QStringLiteral("credential_store") || k == QStringLiteral("credential_store_unavailable")) {
+        return lookupForLanguage(
+            QStringLiteral("errCredentialStore"), lang,
+            "System credential store is unavailable."
+        );
+    }
+    if (k == QStringLiteral("config") || k == QStringLiteral("config_invalid")) {
+        return lookupForLanguage(
+            QStringLiteral("errConfig"), lang,
+            "Configuration file is invalid or could not be loaded."
+        );
+    }
+    if (k == QStringLiteral("config_read_only")) {
+        return lookupForLanguage(
+            QStringLiteral("configReadOnlyBanner"), lang,
+            "Configuration file is in read-only mode."
+        );
+    }
+    if (k == QStringLiteral("cancelled")) {
+        return lookupForLanguage(
+            QStringLiteral("errCancelled"), lang,
+            "Operation was cancelled."
+        );
+    }
+    if (k == QStringLiteral("not_running")) {
+        return lookupForLanguage(
+            QStringLiteral("errNotRunning"), lang,
+            "Background engine is not running."
+        );
+    }
+    if (k == QStringLiteral("unsupported") || k == QStringLiteral("unsupported_capability")) {
+        return lookupForLanguage(
+            QStringLiteral("errUnsupported"), lang,
+            "This action is not supported by this source."
+        );
+    }
+    if (k == QStringLiteral("unknown")) {
+        return lookupForLanguage(QStringLiteral("errUnknown"), lang, "Unknown error");
+    }
+    if (!fallbackMessage.trimmed().isEmpty()) {
+        return fallbackMessage.trimmed();
+    }
+    return lookupForLanguage(QStringLiteral("errUnknown"), lang, "Unknown error");
+}
+
+QString I18nHelper::localizeReason(const QString &slug, const QString &lang) const {
+    const QString s = slug.trimmed().toLower();
+    if (s.isEmpty()) {
+        return {};
+    }
+    if (s == QStringLiteral("agent_session_finished")) {
+        return lookupForLanguage(QStringLiteral("reasonAgentSessionFinished"), lang, "Agent session finished");
+    }
+    if (s == QStringLiteral("alert")) {
+        return lookupForLanguage(QStringLiteral("reasonAlert"), lang, "Alert");
+    }
+    if (s == QStringLiteral("approval_requested")) {
+        return lookupForLanguage(QStringLiteral("reasonApprovalRequested"), lang, "Approval requested");
+    }
+    if (s == QStringLiteral("assign")) {
+        return lookupForLanguage(QStringLiteral("reasonAssign"), lang, "Assigned");
+    }
+    if (s == QStringLiteral("attention_requested")) {
+        return lookupForLanguage(QStringLiteral("reasonAttentionRequested"), lang, "Attention requested");
+    }
+    if (s == QStringLiteral("author")) {
+        return lookupForLanguage(QStringLiteral("reasonAuthor"), lang, "Author");
+    }
+    if (s == QStringLiteral("broadcast")) {
+        return lookupForLanguage(QStringLiteral("reasonBroadcast"), lang, "Broadcast");
+    }
+    if (s == QStringLiteral("ci_activity")) {
+        return lookupForLanguage(QStringLiteral("reasonCiActivity"), lang, "CI activity");
+    }
+    if (s == QStringLiteral("comment")) {
+        return lookupForLanguage(QStringLiteral("reasonComment"), lang, "Commented", "notification reason");
+    }
+    if (s == QStringLiteral("invitation")) {
+        return lookupForLanguage(QStringLiteral("reasonInvitation"), lang, "Invitation");
+    }
+    if (s == QStringLiteral("manual")) {
+        return lookupForLanguage(QStringLiteral("reasonManual"), lang, "Manual");
+    }
+    if (s == QStringLiteral("member_feature_requested")) {
+        return lookupForLanguage(QStringLiteral("reasonMemberFeatureRequested"), lang, "Feature requested");
+    }
+    if (s == QStringLiteral("mention")) {
+        return lookupForLanguage(QStringLiteral("reasonMention"), lang, "Mentioned");
+    }
+    if (s == QStringLiteral("reply")) {
+        return lookupForLanguage(QStringLiteral("reasonReply"), lang, "Replied");
+    }
+    if (s == QStringLiteral("review_requested")) {
+        return lookupForLanguage(QStringLiteral("reasonReviewRequested"), lang, "Review requested");
+    }
+    if (s == QStringLiteral("security_advisory_credit")) {
+        return lookupForLanguage(QStringLiteral("reasonSecurityAdvisoryCredit"), lang, "Security advisory credit");
+    }
+    if (s == QStringLiteral("security_alert")) {
+        return lookupForLanguage(QStringLiteral("reasonSecurityAlert"), lang, "Security alert");
+    }
+    if (s == QStringLiteral("state_change")) {
+        return lookupForLanguage(QStringLiteral("reasonStateChange"), lang, "State changed");
+    }
+    if (s == QStringLiteral("subscribed")) {
+        return lookupForLanguage(QStringLiteral("reasonSubscribed"), lang, "Subscribed");
+    }
+    if (s == QStringLiteral("team_mention")) {
+        return lookupForLanguage(QStringLiteral("reasonTeamMention"), lang, "Team mention");
+    }
+    if (s == QStringLiteral("other")) {
+        return lookupForLanguage(QStringLiteral("reasonOther"), lang, "Activity");
+    }
+    return humanizeSlug(s);
+}
+
+QString I18nHelper::localizeState(const QString &slug, const QString &lang) const {
+    const QString s = slug.trimmed().toLower();
+    if (s.isEmpty()) {
+        return {};
+    }
+    if (s == QStringLiteral("open")) {
+        return lookupForLanguage(QStringLiteral("stateOpen"), lang, "Open", "issue or pull request state");
+    }
+    if (s == QStringLiteral("reopened")) {
+        return lookupForLanguage(QStringLiteral("stateReopened"), lang, "Reopened");
+    }
+    if (s == QStringLiteral("closed")) {
+        return lookupForLanguage(QStringLiteral("stateClosed"), lang, "Closed");
+    }
+    if (s == QStringLiteral("closed_unmerged")) {
+        return lookupForLanguage(QStringLiteral("stateClosedUnmerged"), lang, "Closed (unmerged)");
+    }
+    if (s == QStringLiteral("completed")) {
+        return lookupForLanguage(QStringLiteral("stateCompleted"), lang, "Completed");
+    }
+    if (s == QStringLiteral("duplicate")) {
+        return lookupForLanguage(QStringLiteral("stateDuplicate"), lang, "Duplicate");
+    }
+    if (s == QStringLiteral("not_planned")) {
+        return lookupForLanguage(QStringLiteral("stateNotPlanned"), lang, "Not planned");
+    }
+    if (s == QStringLiteral("resolved")) {
+        return lookupForLanguage(QStringLiteral("stateResolved"), lang, "Resolved");
+    }
+    if (s == QStringLiteral("merged")) {
+        return lookupForLanguage(QStringLiteral("stateMerged"), lang, "Merged");
+    }
+    if (s == QStringLiteral("draft")) {
+        return lookupForLanguage(QStringLiteral("stateDraft"), lang, "Draft");
+    }
+    if (s == QStringLiteral("merge_queue")) {
+        return lookupForLanguage(QStringLiteral("stateMergeQueue"), lang, "Merge queue");
+    }
+    if (s == QStringLiteral("answered")) {
+        return lookupForLanguage(QStringLiteral("stateAnswered"), lang, "Answered");
+    }
+    if (s == QStringLiteral("outdated")) {
+        return lookupForLanguage(QStringLiteral("stateOutdated"), lang, "Outdated");
+    }
+    if (s == QStringLiteral("action_required")) {
+        return lookupForLanguage(QStringLiteral("stateActionRequired"), lang, "Action required");
+    }
+    if (s == QStringLiteral("cancelled")) {
+        return lookupForLanguage(QStringLiteral("stateCancelled"), lang, "Cancelled");
+    }
+    if (s == QStringLiteral("failure")) {
+        return lookupForLanguage(QStringLiteral("stateFailure"), lang, "Failed");
+    }
+    if (s == QStringLiteral("in_progress")) {
+        return lookupForLanguage(QStringLiteral("stateInProgress"), lang, "In progress");
+    }
+    if (s == QStringLiteral("pending")) {
+        return lookupForLanguage(QStringLiteral("statePending"), lang, "Pending");
+    }
+    if (s == QStringLiteral("queued")) {
+        return lookupForLanguage(QStringLiteral("stateQueued"), lang, "Queued");
+    }
+    if (s == QStringLiteral("requested")) {
+        return lookupForLanguage(QStringLiteral("stateRequested"), lang, "Requested");
+    }
+    if (s == QStringLiteral("skipped")) {
+        return lookupForLanguage(QStringLiteral("stateSkipped"), lang, "Skipped");
+    }
+    if (s == QStringLiteral("stale")) {
+        return lookupForLanguage(QStringLiteral("stateStale"), lang, "Stale");
+    }
+    if (s == QStringLiteral("success")) {
+        return lookupForLanguage(QStringLiteral("stateSuccess"), lang, "Passed");
+    }
+    if (s == QStringLiteral("timed_out")) {
+        return lookupForLanguage(QStringLiteral("stateTimedOut"), lang, "Timed out");
+    }
+    if (s == QStringLiteral("waiting")) {
+        return lookupForLanguage(QStringLiteral("stateWaiting"), lang, "Waiting");
+    }
+    return humanizeSlug(s);
+}
+
+QString I18nHelper::localizeIssueFieldName(const QString &name, const QString &lang) const {
+    const QString trimmed = name.trimmed();
+    if (trimmed.isEmpty()) {
+        return {};
+    }
+    const QString key = trimmed.toLower();
+    if (key == QStringLiteral("priority")) {
+        return lookupForLanguage(QStringLiteral("issueField_priority"), lang, "Priority");
+    }
+    if (key == QStringLiteral("severity")) {
+        return lookupForLanguage(QStringLiteral("issueField_severity"), lang, "Severity");
+    }
+    if (key == QStringLiteral("level")) {
+        return lookupForLanguage(QStringLiteral("issueField_level"), lang, "Level");
+    }
+    if (key == QStringLiteral("status")) {
+        return lookupForLanguage(QStringLiteral("issueField_status"), lang, "Status");
+    }
+    if (key == QStringLiteral("team")) {
+        return lookupForLanguage(QStringLiteral("issueField_team"), lang, "Team");
+    }
+    if (key == QStringLiteral("assignee")) {
+        return lookupForLanguage(QStringLiteral("issueField_assignee"), lang, "Assignee");
+    }
+    if (key == QStringLiteral("project")) {
+        return lookupForLanguage(QStringLiteral("issueField_project"), lang, "Project");
+    }
+    if (key == QStringLiteral("cycle")) {
+        return lookupForLanguage(QStringLiteral("issueField_cycle"), lang, "Cycle");
+    }
+    if (key == QStringLiteral("estimate")) {
+        return lookupForLanguage(QStringLiteral("issueField_estimate"), lang, "Estimate");
+    }
+    if (key == QStringLiteral("environment")) {
+        return lookupForLanguage(QStringLiteral("issueField_environment"), lang, "Environment");
+    }
+    if (key == QStringLiteral("release")) {
+        return lookupForLanguage(QStringLiteral("issueField_release"), lang, "Release");
+    }
+    if (key == QStringLiteral("culprit")) {
+        return lookupForLanguage(QStringLiteral("issueField_culprit"), lang, "Culprit");
+    }
+    if (key == QStringLiteral("events")) {
+        return lookupForLanguage(QStringLiteral("issueField_events"), lang, "Events");
+    }
+    if (key == QStringLiteral("users")) {
+        return lookupForLanguage(QStringLiteral("issueField_users"), lang, "Users");
+    }
+    if (key == QStringLiteral("summary")) {
+        return lookupForLanguage(QStringLiteral("issueField_summary"), lang, "Summary");
+    }
+    if (key == QStringLiteral("channel")) {
+        return lookupForLanguage(QStringLiteral("issueField_channel"), lang, "Channel");
+    }
+    if (key == QStringLiteral("category")) {
+        return lookupForLanguage(QStringLiteral("issueField_category"), lang, "Category");
+    }
+    if (key == QStringLiteral("message")) {
+        return lookupForLanguage(QStringLiteral("issueField_message"), lang, "Message");
+    }
+    if (key == QStringLiteral("labels")) {
+        return lookupForLanguage(QStringLiteral("issueField_labels"), lang, "Labels");
+    }
+    if (key == QStringLiteral("due_date") || key == QStringLiteral("due date")) {
+        return lookupForLanguage(QStringLiteral("issueField_due_date"), lang, "Due date");
+    }
+    return trimmed;
+}
+
+QString I18nHelper::localizeDoneSemantics(const QString &semantics, const QString &lang) const {
+    const QString sem = semantics.trimmed().toLower();
+    if (sem == QStringLiteral("archive_inbox")) {
+        return lookupForLanguage(QStringLiteral("doneSemArchive"), lang, "Archive / Mark as Done");
+    }
+    if (sem == QStringLiteral("local_dismiss")) {
+        return lookupForLanguage(QStringLiteral("doneSemLocalDismiss"), lang, "Local dismiss (non-destructive)");
+    }
+    if (sem == QStringLiteral("delete_remote")) {
+        return lookupForLanguage(QStringLiteral("doneSemDeleteRemote"), lang, "Remote delete (confirmation required)");
+    }
+    return lookupForLanguage(QStringLiteral("doneSemNone"), lang, "Read-only / browser open");
+}
+
+QString I18nHelper::doneActionLabel(
+    const QString &semantics,
+    bool isDestructiveDone,
+    const QString &lang
+) const {
+    if (isDestructiveDone || semantics == QStringLiteral("delete_remote")) {
+        return lookupForLanguage(QStringLiteral("deleteMessage"), lang, "Delete Message")
+            + QStringLiteral("…");
+    }
+    if (semantics == QStringLiteral("local_dismiss")) {
+        return lookupForLanguage(QStringLiteral("dismiss"), lang, "Dismiss");
+    }
+    return lookupForLanguage(QStringLiteral("markDone"), lang, "Mark as Done");
 }
 
 QString I18nHelper::localizeGroupTitle(
@@ -385,9 +787,20 @@ QString I18nHelper::localizeGroupTitle(
         }
         if (!slug.isEmpty()) {
             const auto it = m_strings.constFind(QStringLiteral("sourceCat_") + slug);
-            if (it != m_strings.constEnd()) {
+            if (it != m_strings.constEnd() && effectiveLang == m_language) {
                 return it.value().toString();
             }
+            const QStringList langs = localeListForCode(effectiveLang);
+            auto trCat = [&langs](const char *msgid) {
+                return ki18nd(kDomain, msgid).ignoreMarkup().toString(langs);
+            };
+            if (slug == QStringLiteral("git_forge")) return trCat("Git Forges");
+            if (slug == QStringLiteral("code_review")) return trCat("Code Review");
+            if (slug == QStringLiteral("issue_tracker")) return trCat("Issue Trackers");
+            if (slug == QStringLiteral("community")) return trCat("Developer Communities");
+            if (slug == QStringLiteral("observability")) return trCat("Observability & Alerts");
+            if (slug == QStringLiteral("push_relay")) return trCat("Push Relays");
+            if (slug == QStringLiteral("feed")) return trCat("Feeds");
         }
         return rawTitle;
     }
@@ -400,9 +813,17 @@ QString I18nHelper::localizeGroupTitle(
             slug = rawTitle.trimmed().toLower();
         }
         if (!slug.isEmpty()) {
-            const auto it = m_strings.constFind(QStringLiteral("urgencyGroup_") + slug);
-            if (it != m_strings.constEnd()) {
-                return it.value().toString();
+            if (slug == QStringLiteral("urgent")) {
+                return lookupForLanguage(QStringLiteral("urgencyGroup_urgent"), effectiveLang, "Urgent");
+            }
+            if (slug == QStringLiteral("high")) {
+                return lookupForLanguage(QStringLiteral("urgencyGroup_high"), effectiveLang, "High");
+            }
+            if (slug == QStringLiteral("normal")) {
+                return lookupForLanguage(QStringLiteral("urgencyGroup_normal"), effectiveLang, "Normal");
+            }
+            if (slug == QStringLiteral("low")) {
+                return lookupForLanguage(QStringLiteral("urgencyGroup_low"), effectiveLang, "Low");
             }
         }
         return rawTitle;
@@ -412,22 +833,37 @@ QString I18nHelper::localizeGroupTitle(
         const QString dateStr = groupKey.startsWith(QStringLiteral("date:"))
             ? groupKey.mid(5).trimmed()
             : rawTitle.trimmed();
-        const QDate parsed = QDate::fromString(dateStr, Qt::ISODate);
-        if (parsed.isValid()) {
-            const QDate today = QDateTime::currentDateTimeUtc().date();
+        const QDate localToday = QDate::currentDate();
+        const QByteArray dateUtf8 = dateStr.toUtf8();
+        const QByteArray todayUtf8 = localToday.toString(Qt::ISODate).toUtf8();
+        const auto res = cabi::takeJsonResult(
+            forgecue_classify_date_group(dateUtf8.constData(), todayUtf8.constData())
+        );
+        if (res.ok && res.document().isObject()) {
+            const auto obj = res.document().object();
+            const QString bucket = obj.value(QStringLiteral("bucket")).toString();
             const QStringList langs = localeListForCode(effectiveLang);
-            if (parsed == today) {
+            if (bucket == QStringLiteral("today")) {
                 return ki18nd(kDomain, "Today").ignoreMarkup().toString(langs);
             }
-            if (parsed == today.addDays(-1)) {
+            if (bucket == QStringLiteral("yesterday")) {
                 return ki18nd(kDomain, "Yesterday").ignoreMarkup().toString(langs);
             }
-            const QString fmt = ki18ndc(
-                kDomain,
-                "group header full date format (Qt QDate format)",
-                "MMM d, yyyy"
-            ).ignoreMarkup().toString(langs);
-            return QLocale(effectiveLang).toString(parsed, fmt);
+            const int month = obj.value(QStringLiteral("month")).toInt(0);
+            const int day = obj.value(QStringLiteral("day")).toInt(0);
+            if (bucket == QStringLiteral("same_year")) {
+                const QDate sameYearDate(localToday.year(), month, day);
+                if (sameYearDate.isValid()) {
+                    return formatShortMonthDay(sameYearDate, effectiveLang);
+                }
+            }
+            if (bucket == QStringLiteral("other_year")) {
+                const int year = obj.value(QStringLiteral("year")).toInt(0);
+                const QDate fullDate(year, month, day);
+                if (fullDate.isValid()) {
+                    return formatFullDate(fullDate, effectiveLang);
+                }
+            }
         }
         return rawTitle;
     }
@@ -435,14 +871,102 @@ QString I18nHelper::localizeGroupTitle(
     return rawTitle;
 }
 
-QString I18nHelper::formatShortMonthDay(const QDate &date) const {
-    const QStringList langs = localeListForCode(m_language);
+QString I18nHelper::formatShortMonthDay(const QDate &date, const QString &lang) const {
+    const QString effectiveLang = lang.isEmpty() ? m_language : resolveLanguage(lang, {});
+    const QStringList langs = localeListForCode(effectiveLang);
     const QString fmt = ki18ndc(
         kDomain,
         "relative timestamp short month and day (Qt QDate format)",
         "MMM d"
     ).ignoreMarkup().toString(langs);
-    return QLocale(m_language).toString(date, fmt);
+    return QLocale(effectiveLang).toString(date, fmt);
+}
+
+QString I18nHelper::formatFullDate(const QDate &date, const QString &lang) const {
+    const QString effectiveLang = lang.isEmpty() ? m_language : resolveLanguage(lang, {});
+    const QStringList langs = localeListForCode(effectiveLang);
+    const QString fmt = ki18ndc(
+        kDomain,
+        "group header full date format (Qt QDate format)",
+        "MMM d, yyyy"
+    ).ignoreMarkup().toString(langs);
+    return QLocale(effectiveLang).toString(date, fmt);
+}
+
+QString I18nHelper::formatRelativeTime(
+    qint64 updatedAtEpochMs,
+    bool compactStyle,
+    qint64 nowEpochMs
+) const {
+    if (updatedAtEpochMs <= 0) {
+        return {};
+    }
+    const qint64 effectiveNow = nowEpochMs >= 0
+        ? nowEpochMs
+        : QDateTime::currentMSecsSinceEpoch();
+    const qint64 calendarCutoffDays = compactStyle ? 30 : -1;
+    const auto res = cabi::takeJsonResult(
+        forgecue_classify_relative_time(updatedAtEpochMs, effectiveNow, calendarCutoffDays)
+    );
+    if (!res.ok || !res.document().isObject()) {
+        return {};
+    }
+    const auto obj = res.document().object();
+    const QString bucket = obj.value(QStringLiteral("bucket")).toString();
+    const qint64 count = obj.value(QStringLiteral("count")).toInteger(0);
+
+    if (bucket == QStringLiteral("just_now")) {
+        return compactStyle
+            ? trKeyOr(QStringLiteral("relNow"), QStringLiteral("now"))
+            : trKeyOr(QStringLiteral("relJustNow"), QStringLiteral("just now"));
+    }
+    if (bucket == QStringLiteral("minutes")) {
+        return (compactStyle
+            ? trKeyOr(QStringLiteral("relShortMin"), QStringLiteral("%1m"))
+            : trKeyOr(QStringLiteral("relMinutesAgo"), QStringLiteral("%1m ago")))
+            .arg(count);
+    }
+    if (bucket == QStringLiteral("hours")) {
+        return (compactStyle
+            ? trKeyOr(QStringLiteral("relShortHour"), QStringLiteral("%1h"))
+            : trKeyOr(QStringLiteral("relHoursAgo"), QStringLiteral("%1h ago")))
+            .arg(count);
+    }
+    if (bucket == QStringLiteral("days")) {
+        return (compactStyle
+            ? trKeyOr(QStringLiteral("relShortDay"), QStringLiteral("%1d"))
+            : trKeyOr(QStringLiteral("relDaysAgo"), QStringLiteral("%1d ago")))
+            .arg(count);
+    }
+    if (bucket == QStringLiteral("weeks")) {
+        return (compactStyle
+            ? trKeyOr(QStringLiteral("relShortWeek"), QStringLiteral("%1w"))
+            : trKeyOr(QStringLiteral("relWeeksAgo"), QStringLiteral("%1w ago")))
+            .arg(count);
+    }
+    if (bucket == QStringLiteral("months")) {
+        return (compactStyle
+            ? trKeyOr(QStringLiteral("relShortMonth"), QStringLiteral("%1mo"))
+            : trKeyOr(QStringLiteral("relMonthsAgo"), QStringLiteral("%1mo ago")))
+            .arg(count);
+    }
+    if (bucket == QStringLiteral("years")) {
+        return (compactStyle
+            ? trKeyOr(QStringLiteral("relShortYear"), QStringLiteral("%1y"))
+            : trKeyOr(QStringLiteral("relYearsAgo"), QStringLiteral("%1y ago")))
+            .arg(count);
+    }
+    if (bucket == QStringLiteral("calendar_date")) {
+        const QDate date(
+            obj.value(QStringLiteral("year")).toInt(0),
+            obj.value(QStringLiteral("month")).toInt(0),
+            obj.value(QStringLiteral("day")).toInt(0)
+        );
+        if (date.isValid()) {
+            return formatShortMonthDay(date);
+        }
+    }
+    return {};
 }
 
 void I18nHelper::rebuildStrings() {
@@ -532,32 +1056,100 @@ void I18nHelper::rebuildStrings() {
     tr("ssoErrorBanner", "SSO authorization required for one or more connected accounts.");
     tr("configReadOnlyBanner", "Configuration file is in read-only mode.");
 
-    // Semantic Status, Reason & Reviewer Labels
+    // Semantic Status, Reason (all 21), State (all 24 + closed_unmerged) & Reviewer Labels
     tr("urgent", "Urgent");
     tr("highPriority", "High priority");
-    tr("reasonReviewRequested", "Review requested");
-    tr("reasonApprovalRequested", "Approval requested");
-    tr("reasonMention", "Mentioned");
-    tr("reasonTeamMention", "Team mention");
-    tr("reasonAssign", "Assigned");
-    tr("reasonCiActivity", "CI activity");
+    tr("reasonAgentSessionFinished", "Agent session finished");
     tr("reasonAlert", "Alert");
-    tr("reasonSecurityAlert", "Security alert");
+    tr("reasonApprovalRequested", "Approval requested");
+    tr("reasonAssign", "Assigned");
+    tr("reasonAttentionRequested", "Attention requested");
+    tr("reasonAuthor", "Author");
     tr("reasonBroadcast", "Broadcast");
+    tr("reasonCiActivity", "CI activity");
     trCtx("reasonComment", "notification reason", "Commented");
+    tr("reasonInvitation", "Invitation");
+    tr("reasonManual", "Manual");
+    tr("reasonMemberFeatureRequested", "Feature requested");
+    tr("reasonMention", "Mentioned");
+    tr("reasonReply", "Replied");
+    tr("reasonReviewRequested", "Review requested");
+    tr("reasonSecurityAdvisoryCredit", "Security advisory credit");
+    tr("reasonSecurityAlert", "Security alert");
+    tr("reasonStateChange", "State changed");
     tr("reasonSubscribed", "Subscribed");
+    tr("reasonTeamMention", "Team mention");
+    tr("reasonOther", "Activity");
+
     trCtx("stateOpen", "issue or pull request state", "Open");
-    tr("stateMerged", "Merged");
+    tr("stateReopened", "Reopened");
     tr("stateClosed", "Closed");
+    tr("stateClosedUnmerged", "Closed (unmerged)");
     tr("stateCompleted", "Completed");
+    tr("stateDuplicate", "Duplicate");
+    tr("stateNotPlanned", "Not planned");
     tr("stateResolved", "Resolved");
-    tr("stateSuccess", "Passed");
-    tr("stateFailure", "Failed");
+    tr("stateMerged", "Merged");
+    tr("stateDraft", "Draft");
+    tr("stateMergeQueue", "Merge queue");
+    tr("stateAnswered", "Answered");
+    tr("stateOutdated", "Outdated");
     tr("stateActionRequired", "Action required");
     tr("stateCancelled", "Cancelled");
-    tr("stateTimedOut", "Timed out");
-    tr("stateDraft", "Draft");
+    tr("stateFailure", "Failed");
+    tr("stateInProgress", "In progress");
     tr("statePending", "Pending");
+    tr("stateQueued", "Queued");
+    tr("stateRequested", "Requested");
+    tr("stateSkipped", "Skipped");
+    tr("stateStale", "Stale");
+    tr("stateSuccess", "Passed");
+    tr("stateTimedOut", "Timed out");
+    tr("stateWaiting", "Waiting");
+
+    // Issue Fields
+    tr("issueField_priority", "Priority");
+    tr("issueField_severity", "Severity");
+    tr("issueField_level", "Level");
+    tr("issueField_status", "Status");
+    tr("issueField_team", "Team");
+    tr("issueField_assignee", "Assignee");
+    tr("issueField_project", "Project");
+    tr("issueField_cycle", "Cycle");
+    tr("issueField_estimate", "Estimate");
+    tr("issueField_environment", "Environment");
+    tr("issueField_release", "Release");
+    tr("issueField_culprit", "Culprit");
+    tr("issueField_events", "Events");
+    tr("issueField_users", "Users");
+    tr("issueField_summary", "Summary");
+    tr("issueField_channel", "Channel");
+    tr("issueField_category", "Category");
+    tr("issueField_message", "Message");
+    tr("issueField_labels", "Labels");
+    tr("issueField_due_date", "Due date");
+
+    // ErrorKind localized strings
+    tr("errBadCredentials", "Authentication failed. Check your access token or credentials.");
+    tr("errMissingScopes", "Token is missing required permissions or OAuth scopes.");
+    tr("errSsoRequired", "SSO authorization is required for this account.");
+    tr("errIpAllowlist", "Access blocked by organization IP allow-list.");
+    tr("errActionForbidden", "This action was rejected by the server.");
+    tr("errRateLimited", "API rate limit exceeded. Try again later.");
+    tr("errNetwork", "Network error while contacting the server.");
+    tr("errOffline", "You are offline. Check your internet connection.");
+    tr("errTimeout", "The request timed out. Try again later.");
+    tr("errServerError", "The remote server returned an error. Try again later.");
+    tr("errNotFound", "The requested item or resource was not found.");
+    tr("errValidation", "Invalid input. Check the entered values.");
+    tr("errStorage", "Failed to read or write local notification storage.");
+    tr("errCredentialStore", "System credential store is unavailable.");
+    tr("errConfig", "Configuration file is invalid or could not be loaded.");
+    tr("errCancelled", "Operation was cancelled.");
+    tr("errNotRunning", "Background engine is not running.");
+    tr("errUnsupported", "This action is not supported by this source.");
+    tr("errUnknown", "Unknown error");
+
     tr("reviewerApproved", "Approved");
     tr("reviewerChangesRequested", "Changes requested");
     trCtx("reviewerCommented", "review state", "Commented");
@@ -577,10 +1169,16 @@ void I18nHelper::rebuildStrings() {
     tr1("relMinutesAgo", "%1m ago");
     tr1("relHoursAgo", "%1h ago");
     tr1("relDaysAgo", "%1d ago");
+    tr1("relWeeksAgo", "%1w ago");
+    tr1("relMonthsAgo", "%1mo ago");
+    tr1("relYearsAgo", "%1y ago");
     tr("relNow", "now");
     tr1("relShortMin", "%1m");
     tr1("relShortHour", "%1h");
     tr1("relShortDay", "%1d");
+    tr1("relShortWeek", "%1w");
+    tr1("relShortMonth", "%1mo");
+    tr1("relShortYear", "%1y");
     tr("trayOffline", "Offline");
     tr("trayAllCaughtUp", "All caught up");
 

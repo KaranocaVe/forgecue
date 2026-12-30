@@ -22,8 +22,24 @@ Rectangle {
 
     readonly property bool popupMenuOpen: rowContextMenu.visible
     readonly property bool contextMenuHasDoneAction: Boolean(contextMenuItem && contextMenuItem.canMarkDone)
+    readonly property bool contextMenuInFlight: Boolean(contextMenuItem && contextMenuItem.isInFlight)
+    readonly property var batchDoneSummary: {
+        void(page.modelRevision)
+        if (page.checkedCount <= 0) {
+            return ({
+                eligibleCount: 0,
+                destructiveCount: 0,
+                safeCount: 0,
+                distinctDestructiveAccounts: 0,
+                dominantSemantics: "none",
+                isMixedDestructive: false,
+                requiresConfirmation: false
+            })
+        }
+        return Core.classifyBatchDone(page.selectedBatchItems())
+    }
     readonly property bool hasBatchUnread: page.modelRevision >= 0 && page.checkedCount > 0 && page.hasSelectedUnread()
-    readonly property bool hasBatchDoneEligible: page.modelRevision >= 0 && page.checkedCount > 0 && page.hasSelectedDoneEligible()
+    readonly property bool hasBatchDoneEligible: Boolean(page.batchDoneSummary && page.batchDoneSummary.eligibleCount > 0)
 
     signal openSidebarRequested()
     signal showSidebarRequested()
@@ -109,7 +125,8 @@ Rectangle {
         id: rowContextMenu
 
         QQC2.MenuItem {
-            visible: Boolean(page.contextMenuItem && page.contextMenuItem.unread)
+            visible: Boolean(page.contextMenuItem && (page.contextMenuItem.canMarkRead || page.contextMenuItem.unread))
+            enabled: !page.contextMenuInFlight
             height: visible ? implicitHeight : 0
             text: I18n.strings.markRead
             icon.name: "mail-mark-read"
@@ -118,12 +135,13 @@ Rectangle {
 
         QQC2.MenuItem {
             visible: page.contextMenuHasDoneAction
+            enabled: !page.contextMenuInFlight
             height: visible ? implicitHeight : 0
-            text: Boolean(page.contextMenuItem && page.contextMenuItem.isDestructiveDone)
-                ? (I18n.strings.deleteMessage + "…")
-                : (page.contextMenuItem && page.contextMenuItem.doneSemantics === "local_dismiss"
-                    ? I18n.strings.dismiss
-                    : I18n.strings.markDone)
+            text: I18n.doneActionLabel(
+                (page.contextMenuItem && page.contextMenuItem.doneSemantics) || "none",
+                Boolean(page.contextMenuItem && page.contextMenuItem.isDestructiveDone),
+                I18n.language
+            )
             icon.name: Boolean(page.contextMenuItem && page.contextMenuItem.isDestructiveDone)
                 ? "edit-delete"
                 : (page.contextMenuItem && page.contextMenuItem.doneSemantics === "local_dismiss"
@@ -144,6 +162,7 @@ Rectangle {
 
         QQC2.MenuItem {
             visible: Boolean(page.contextMenuItem && page.contextMenuItem.canResolve)
+            enabled: !page.contextMenuInFlight
             height: visible ? implicitHeight : 0
             text: I18n.strings.resolve
             icon.name: "task-complete"
@@ -151,13 +170,14 @@ Rectangle {
         }
 
         QQC2.MenuSeparator {
-            visible: Boolean(page.contextMenuItem && page.contextMenuItem.unread)
+            visible: Boolean(page.contextMenuItem && (page.contextMenuItem.canMarkRead || page.contextMenuItem.unread))
                 || page.contextMenuHasDoneAction
                 || Boolean(page.contextMenuItem && page.contextMenuItem.canResolve)
             height: visible ? implicitHeight : 0
         }
 
         QQC2.MenuItem {
+            enabled: !page.contextMenuInFlight
             text: I18n.strings.openInBrowser
             icon.name: "globe"
             onTriggered: Core.openNotification(page.contextMenuItem.accountId, page.contextMenuItem.id)
@@ -171,6 +191,7 @@ Rectangle {
 
         QQC2.MenuItem {
             visible: Boolean(page.contextMenuItem && page.contextMenuItem.canUnsubscribe)
+            enabled: !page.contextMenuInFlight
             height: visible ? implicitHeight : 0
             text: I18n.strings.unsubscribe
             icon.name: "notifications-disabled"
@@ -192,8 +213,11 @@ Rectangle {
         if (Core.activeRepository.length > 0) return Core.activeRepository
         if (Core.activeAccountId.length > 0) {
             const acct = Core.accounts.findById(Core.activeAccountId)
-            if (acct && acct.login) {
-                return acct.login + " · " + I18n.localizePlatform(acct.platform || "", I18n.language)
+            if (acct) {
+                const handle = acct.displayHandle || acct.login || ""
+                if (handle.length > 0) {
+                    return handle + " · " + I18n.localizePlatform(acct.platform || "", I18n.language)
+                }
             }
         }
         switch (Core.activeCategory) {
@@ -286,33 +310,24 @@ Rectangle {
     function hasSelectedUnread() {
         const items = selectedBatchItems()
         for (let i = 0; i < items.length; ++i) {
-            if (items[i].unread) return true
-        }
-        return false
-    }
-
-    function hasSelectedDoneEligible() {
-        const items = selectedBatchItems()
-        for (let i = 0; i < items.length; ++i) {
-            if (Boolean(items[i].canMarkDone)) {
-                return true
-            }
+            if (items[i].canMarkRead || items[i].unread) return true
         }
         return false
     }
 
     function triggerBatchMarkRead() {
-        const items = selectedBatchItems().filter(it => Boolean(it.unread))
+        const items = selectedBatchItems().filter(it => Boolean(it.canMarkRead || it.unread))
         if (items.length === 0) return
         Core.markBatchAsRead(items)
         clearBatchSelection()
     }
 
     function triggerBatchMarkDone() {
-        const eligible = selectedBatchItems().filter(it => Boolean(it.canMarkDone))
-        if (eligible.length === 0) return
-        const hasRemoteDelete = eligible.some(it => Boolean(it.isDestructiveDone))
-        if (hasRemoteDelete) {
+        const selected = selectedBatchItems()
+        const summary = Core.classifyBatchDone(selected)
+        if (!summary || (summary.eligibleCount || 0) <= 0) return
+        const eligible = selected.filter(it => Boolean(it.canMarkDone))
+        if (Boolean(summary.requiresConfirmation)) {
             page.batchDeleteRequested(eligible)
         } else {
             Core.markBatchAsDone(eligible)
@@ -701,11 +716,17 @@ Rectangle {
                 Kirigami.SearchField {
                     id: searchField
                     Layout.fillWidth: true
+                    delaySearch: true
                     placeholderText: I18n.strings.searchPlaceholder
                     Component.onCompleted: text = Core.searchQuery
-                    onTextChanged: {
+                    onAccepted: {
                         if (Core.searchQuery !== text) {
                             Core.searchQuery = text
+                        }
+                    }
+                    onTextChanged: {
+                        if (text.length === 0 && Core.searchQuery.length > 0) {
+                            Core.searchQuery = ""
                         }
                     }
 
@@ -1083,8 +1104,11 @@ Rectangle {
                             const gb = secDelegate.groupMeta.groupBy || Core.groupBy || ""
                             if (gb === "ACCOUNT") {
                                 const acct = Core.accounts.findById(secDelegate.groupMeta.accountId || "")
-                                if (acct && acct.login) {
-                                    return acct.login + " · " + I18n.localizePlatform(acct.platform || "", I18n.language)
+                                if (acct) {
+                                    const handle = acct.displayHandle || acct.login || ""
+                                    if (handle.length > 0) {
+                                        return handle + " · " + I18n.localizePlatform(acct.platform || "", I18n.language)
+                                    }
                                 }
                             }
                             return I18n.localizeGroupTitle(gb, secDelegate.section, secDelegate.rawTitle, I18n.language)

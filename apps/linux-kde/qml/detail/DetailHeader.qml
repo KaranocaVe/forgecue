@@ -19,25 +19,7 @@ ColumnLayout {
     Layout.fillWidth: true
     spacing: 0
 
-    function isNetworkHostLabel(value) {
-        const raw = String(value || "").trim().toLowerCase()
-        if (raw.length === 0) return false
-        const stripped = raw.replace(/^https?:\/\//, "").split("/")[0].replace(/^\[|\]$/g, "")
-        const hostOnly = (stripped.indexOf(":") !== -1 && stripped.indexOf(".") !== -1)
-            ? stripped.split(":")[0]
-            : stripped
-        if (hostOnly === "localhost") return true
-        if (/^\d{1,3}(\.\d{1,3}){3}$/.test(hostOnly)) return true
-        if (hostOnly.indexOf(":") !== -1 && /^[0-9a-f:]+$/i.test(hostOnly)) return true
-        return false
-    }
-
     function avatarColor(seed) {
-        const s = String(seed || "F")
-        let h = 5381
-        for (let i = 0; i < s.length; ++i) {
-            h = (((h << 5) + h) + s.charCodeAt(i)) | 0
-        }
         const lightPalette = [
             "#1d6fa5", "#217a4b", "#8e44ad", "#b45309",
             "#c0392b", "#0e7490", "#4f46e5", "#9d174d"
@@ -47,75 +29,31 @@ ColumnLayout {
             "#fca5a5", "#67e8f9", "#a5b4fc", "#f9a8d4"
         ]
         const palette = ThemeCtrl.isDark ? darkPalette : lightPalette
-        return palette[(h >>> 0) % palette.length]
+        return palette[Core.avatarPaletteIndex(String(seed || "F"), palette.length)]
     }
 
-    function stateColor(state) {
-        switch (state) {
-        case "merged":
-        case "completed":
-        case "resolved":
-        case "success":
-            return Kirigami.Theme.positiveTextColor
-        case "failure":
-        case "action_required":
-        case "cancelled":
-        case "timed_out":
-            return headerSection.negativeFg
-        case "open":
-        case "reopened":
-            return Kirigami.Theme.linkColor
-        case "draft":
-        case "pending":
-        case "in_progress":
-            return Kirigami.Theme.neutralTextColor
-        default:
-            return Kirigami.Theme.disabledTextColor
+    function toneColor(tone) {
+        switch (tone) {
+        case "critical": return headerSection.negativeFg
+        case "warning": return Kirigami.Theme.neutralTextColor
+        case "positive":
+        case "merged": return Kirigami.Theme.positiveTextColor
+        case "accent": return Kirigami.Theme.linkColor
+        default: return Kirigami.Theme.disabledTextColor
         }
     }
 
-    function stateIcon(state) {
-        switch (state) {
+    function stateIcon(tone) {
+        switch (tone) {
+        case "positive":
         case "merged":
-        case "completed":
-        case "resolved":
-        case "success":
             return "checkmark-symbolic"
-        case "failure":
-        case "action_required":
-        case "cancelled":
-        case "timed_out":
+        case "critical":
             return "window-close-symbolic"
-        case "draft":
-        case "pending":
-        case "in_progress":
+        case "warning":
             return "chronometer"
         default:
             return ""
-        }
-    }
-
-    function stateLabel(state) {
-        switch (state) {
-        case "open":
-        case "reopened": return I18n.strings.stateOpen
-        case "merged": return I18n.strings.stateMerged
-        case "closed": return I18n.strings.stateClosed
-        case "completed": return I18n.strings.stateCompleted
-        case "resolved": return I18n.strings.stateResolved
-        case "success": return I18n.strings.stateSuccess
-        case "failure": return I18n.strings.stateFailure
-        case "action_required": return I18n.strings.stateActionRequired
-        case "cancelled": return I18n.strings.stateCancelled
-        case "timed_out": return I18n.strings.stateTimedOut
-        case "draft": return I18n.strings.stateDraft
-        case "pending":
-        case "in_progress": return I18n.strings.statePending
-        default: {
-            if (!state) return ""
-            const clean = state.replace(/_/g, " ")
-            return clean.charAt(0).toUpperCase() + clean.slice(1)
-        }
         }
     }
 
@@ -178,32 +116,35 @@ ColumnLayout {
             Row {
                 visible: (headerSection.item.state || "").length > 0
                 spacing: 5
+                readonly property string effectiveStateTone: headerSection.item.stateTone || "neutral"
+                readonly property color resolvedStateColor: headerSection.toneColor(effectiveStateTone)
+                readonly property string resolvedStateIcon: headerSection.stateIcon(effectiveStateTone)
 
                 Rectangle {
-                    visible: headerSection.stateIcon(headerSection.item.state || "").length === 0
+                    visible: parent.resolvedStateIcon.length === 0
                     width: 7
                     height: 7
                     radius: 3.5
-                    color: headerSection.stateColor(headerSection.item.state || "")
+                    color: parent.resolvedStateColor
                     anchors.verticalCenter: parent.verticalCenter
                 }
 
                 Kirigami.Icon {
-                    visible: headerSection.stateIcon(headerSection.item.state || "").length > 0
-                    source: headerSection.stateIcon(headerSection.item.state || "")
+                    visible: parent.resolvedStateIcon.length > 0
+                    source: parent.resolvedStateIcon
                     implicitWidth: 13
                     implicitHeight: 13
                     isMask: true
-                    color: headerSection.stateColor(headerSection.item.state || "")
+                    color: parent.resolvedStateColor
                     anchors.verticalCenter: parent.verticalCenter
                 }
 
                 QQC2.Label {
-                    text: headerSection.stateLabel(headerSection.item.state || "")
+                    text: I18n.localizeState(headerSection.item.state || "", I18n.language)
                     textFormat: Text.PlainText
                     font.pointSize: ThemeCtrl.smallFontPointSize
                     font.weight: Font.DemiBold
-                    color: headerSection.stateColor(headerSection.item.state || "")
+                    color: parent.resolvedStateColor
                     anchors.verticalCenter: parent.verticalCenter
                 }
             }
@@ -211,15 +152,16 @@ ColumnLayout {
             Row {
                 visible: headerSection.item.urgency === "urgent" || headerSection.item.urgency === "high"
                 spacing: 4
+                readonly property color resolvedUrgencyColor: headerSection.toneColor(
+                    headerSection.item.urgencyTone || (headerSection.item.urgency === "urgent" ? "critical" : "warning")
+                )
 
                 Kirigami.Icon {
                     source: headerSection.item.urgency === "urgent" ? "error-symbolic" : "security-medium"
                     implicitWidth: 13
                     implicitHeight: 13
                     isMask: true
-                    color: headerSection.item.urgency === "urgent"
-                        ? headerSection.negativeFg
-                        : Kirigami.Theme.neutralTextColor
+                    color: parent.resolvedUrgencyColor
                     anchors.verticalCenter: parent.verticalCenter
                 }
 
@@ -229,9 +171,7 @@ ColumnLayout {
                         : I18n.strings.highPriority
                     font.pointSize: ThemeCtrl.smallFontPointSize
                     font.weight: headerSection.item.urgency === "urgent" ? Font.DemiBold : Font.Medium
-                    color: headerSection.item.urgency === "urgent"
-                        ? headerSection.negativeFg
-                        : Kirigami.Theme.neutralTextColor
+                    color: parent.resolvedUrgencyColor
                     anchors.verticalCenter: parent.verticalCenter
                 }
             }
@@ -287,7 +227,7 @@ ColumnLayout {
                     headerSection.item.actorLogin || avatarSeed
                 )
                 readonly property bool isHostAvatar: avatarUrl.length === 0
-                    && headerSection.isNetworkHostLabel(avatarSeed)
+                    && Core.isNetworkHostLabel(avatarSeed)
 
                 Rectangle {
                     visible: authorAvatarRow.isHostAvatar
