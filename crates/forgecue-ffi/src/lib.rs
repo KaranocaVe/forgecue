@@ -369,7 +369,10 @@ mod tests {
                 .contains(&forgecue::BATCH_NOTIFICATION_ID.to_string())
         );
         assert_eq!(cleared.next_active_batch_keys, Vec::<String>::new());
+    }
 
+    #[test]
+    fn ffi_presentation_and_batch_done_helpers() {
         let batch = ffi_classify_batch_done(vec![
             FfiBatchDoneItem {
                 account_id: "gh:1".to_string(),

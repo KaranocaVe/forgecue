@@ -1,8 +1,9 @@
 //! Single-source flat wire DTOs and single-pass domain projections shared across FFI & C-ABI.
 //!
-//! All cross-boundary records and [`BridgeStateEvent`] are declared once in [`for_each_bridge_dto!`]
-//! so `forgecue-bridge` emits the concrete Serde types and `forgecue-ffi` binds them directly via
-//! UniFFI 0.33 `#[uniffi::remote]` with zero mirror structs or `From` conversion boilerplate.
+//! All cross-boundary records and [`BridgeStateEvent`] are declared once in
+//! [`crate::for_each_bridge_dto!`] so `forgecue-bridge` emits the concrete Serde types and
+//! `forgecue-ffi` binds them directly via UniFFI 0.33 `#[uniffi::remote]` with zero mirror structs
+//! or `From` conversion boilerplate.
 
 use std::collections::HashMap;
 use std::hash::BuildHasher;

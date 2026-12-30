@@ -552,7 +552,7 @@ fn header_declares_exact_88_exported_symbols() {
 /* ---- 2. Contract, Memory, Pure Helpers, and Cancel Tokens (21 symbols) ---- */
 
 #[test]
-fn surface_contract_helpers_and_cancel_tokens() {
+fn surface_contract_language_shortcut_and_delivery() {
     // SAFETY: Static NUL-terminated version string.
     let ver = unsafe { CStr::from_ptr(forgecue_cabi_contract_version()) }
         .to_str()
@@ -627,8 +627,12 @@ fn surface_contract_helpers_and_cancel_tokens() {
     let bad_plan = cstr("{not-json");
     // SAFETY: Valid C string with invalid JSON.
     assert!(!take_json(unsafe { forgecue_plan_notification_delivery(bad_plan.as_ptr()) }).0);
+}
 
-    // 8 new pure presentation helpers
+#[test]
+fn surface_presentation_time_date_and_batch_helpers() {
+    let bad_plan = cstr("{not-json");
+
     let tok_list = cstr(r#"ORG:Acme, repo:"Release notes, v2" org:acme"#);
     // SAFETY: Valid C string.
     let (ok, tok_list_json, _) =
@@ -687,7 +691,10 @@ fn surface_contract_helpers_and_cancel_tokens() {
     assert!(take_json(unsafe { forgecue_classify_batch_done(ptr::null()) }).0);
     // SAFETY: Valid C string with invalid JSON -> structured error.
     assert!(!take_json(unsafe { forgecue_classify_batch_done(bad_plan.as_ptr()) }).0);
+}
 
+#[test]
+fn surface_presentation_host_color_tone_and_cancel_tokens() {
     let host_yes = cstr("127.0.0.1:8080");
     let host_no = cstr("octocat");
     // SAFETY: Valid C strings / NULL.
@@ -964,9 +971,13 @@ fn enroll_and_manage_accounts(
 }
 
 fn exercise_sync_queries_and_actions(engine: *mut ForgeCueEngine, gh_id: &str) {
+    exercise_sync_and_read_queries(engine, gh_id);
+    exercise_notification_mutations(engine, gh_id);
+}
+
+fn exercise_sync_and_read_queries(engine: *mut ForgeCueEngine, gh_id: &str) {
     let gh_id_c = cstr(gh_id);
     let n1_c = cstr("notif-1");
-    let n2_c = cstr("notif-2");
 
     let (ok, _, err) = call_async(|cb, ud| {
         // SAFETY: Valid engine and callback.
@@ -1025,6 +1036,12 @@ fn exercise_sync_queries_and_actions(engine: *mut ForgeCueEngine, gh_id: &str) {
         assert!(take_json(forgecue_engine_snapshot(engine)).0);
         assert!(take_json(forgecue_engine_list_providers(engine)).0);
     }
+}
+
+fn exercise_notification_mutations(engine: *mut ForgeCueEngine, gh_id: &str) {
+    let gh_id_c = cstr(gh_id);
+    let n1_c = cstr("notif-1");
+    let n2_c = cstr("notif-2");
 
     let (ok, resolved_url_json, err) = call_async(|cb, ud| {
         // SAFETY: Valid engine and C strings.

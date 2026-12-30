@@ -637,7 +637,10 @@ fn parity_contract_version_pure_helpers_and_state_event_variants() {
         ffi_plan.summary.as_ref().expect("summary").count,
         cabi_plan["summary"]["count"].as_u64().expect("u64")
     );
+}
 
+#[test]
+fn parity_presentation_helpers_and_tones() {
     // Presentation helper parity (FFI <-> C-ABI)
     let filter_raw = r#"ORG:Acme, repo:"Release notes, v2" org:acme"#;
     let filter_c = CString::new(filter_raw).expect("cstr");

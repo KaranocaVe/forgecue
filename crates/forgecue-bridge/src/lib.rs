@@ -297,7 +297,7 @@ mod tests {
     }
 
     #[test]
-    fn pure_helpers_plural_shortcut_and_presentation_primitives() {
+    fn pure_helpers_plural_shortcut_and_filter_tokens() {
         assert_eq!(plural_category("en", 1), "one");
         assert_eq!(plural_category("en", 2), "other");
         assert_eq!(plural_category("fr", 0), "one");
@@ -324,7 +324,10 @@ mod tests {
         assert_eq!(tokens, vec!["org:Acme", r#"repo:"Release notes, v2""#]);
         let bad_tokens = parse_filter_token_list(r#"org:"unterminated"#).expect_err("bad quote");
         assert_eq!(bad_tokens.kind, "VALIDATION");
+    }
 
+    #[test]
+    fn pure_helpers_relative_time_and_date_groups() {
         // Relative time & calendar cutoff
         let now = 1_781_956_800_000_i64;
         let just_now = classify_relative_time(now - 20_000, now, None);
@@ -359,7 +362,10 @@ mod tests {
             (2025, 12, 31)
         );
         assert!(classify_date_group("not-a-date", "2026-06-20").is_none());
+    }
 
+    #[test]
+    fn pure_helpers_host_avatar_contrast_and_tones() {
         // Network host label detection
         assert!(is_network_host_label("localhost"));
         assert!(is_network_host_label("127.0.0.1:8080"));
