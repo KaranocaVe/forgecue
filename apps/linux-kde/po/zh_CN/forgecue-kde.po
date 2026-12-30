@@ -2084,3 +2084,133 @@ msgstr "快捷键组合"
 #: src/platform/I18nHelper.cpp
 msgid "Invalid shortcut accelerator"
 msgstr "无效的快捷键组合"
+
+#. stateActionRequired
+#: src/platform/I18nHelper.cpp
+msgid "Action required"
+msgstr "需要处理"
+
+#. stateCancelled
+#: src/platform/I18nHelper.cpp
+msgid "Cancelled"
+msgstr "已取消"
+
+#. stateTimedOut
+#: src/platform/I18nHelper.cpp
+msgid "Timed out"
+msgstr "已超时"
+
+#. back
+#: src/platform/I18nHelper.cpp
+msgid "Back"
+msgstr "返回"
+
+#. batchSummaryDesc
+#: src/platform/I18nHelper.cpp
+msgid "Use the actions below to update all selected notifications at once."
+msgstr "使用下方操作一次性更新所有已选通知。"
+
+#. inboxSyncingTitle
+#: src/platform/I18nHelper.cpp
+msgid "Syncing Notifications…"
+msgstr "正在同步通知…"
+
+#. inboxSyncingDesc
+#: src/platform/I18nHelper.cpp
+msgid "Fetching updates from your connected sources."
+msgstr "正在从已连接的通知源获取更新。"
+
+#. inboxOfflineTitle
+#: src/platform/I18nHelper.cpp
+msgid "You Are Offline"
+msgstr "当前处于离线状态"
+
+#. inboxOfflineDesc
+#: src/platform/I18nHelper.cpp
+msgid "Reconnect to synchronize notifications from your sources."
+msgstr "重新连接网络以同步来自各通知源的通知。"
+
+#. inboxSyncFailedTitle
+#: src/platform/I18nHelper.cpp
+msgid "Synchronization Failed"
+msgstr "同步失败"
+
+#. inboxSyncFailedDesc
+#: src/platform/I18nHelper.cpp
+msgid "Unable to fetch notifications from your connected accounts. Check your network or account credentials."
+msgstr "无法从已连接的账号获取通知。请检查网络连接或账号凭据。"
+
+#. checksPassedRatioFmt
+#: src/platform/I18nHelper.cpp
+msgid "%1/%2 passed"
+msgstr "%1/%2 通过"
+
+#. resetSettingsConfirmTitle
+#: src/platform/I18nHelper.cpp
+msgid "Reset Settings?"
+msgstr "重置设置？"
+
+#. resetSettingsConfirmBody
+#: src/platform/I18nHelper.cpp
+msgid "This resets all preferences to their default values while keeping your connected accounts and filters."
+msgstr "这会将所有偏好设置恢复为默认值，同时保留已连接的账号和过滤规则。"
+
+#. noMatchingSources
+#: src/platform/I18nHelper.cpp
+msgid "No matching sources"
+msgstr "没有匹配的通知源"
+
+#. trPlural
+#: qml/detail/DetailHeader.qml
+msgid "%1 comment"
+msgid_plural "%1 comments"
+msgstr[0] "%1 条评论"
+
+#. trPlural
+#: qml/detail/DetailHeader.qml
+msgid "%1 linked issue"
+msgid_plural "%1 linked issues"
+msgstr[0] "%1 个关联问题"
+
+#. trPluralRatio
+#: qml/detail/DetailReviewersSection.qml
+msgid "%1/%2 thread"
+msgid_plural "%1/%2 threads"
+msgstr[0] "%1/%2 个讨论串"
+
+#. trPlural
+#: qml/detail/DetailChecksSection.qml
+msgid "%1 check total"
+msgid_plural "%1 checks total"
+msgstr[0] "共 %1 项检查"
+
+#. trPlural
+#: qml/detail/DetailChecksSection.qml
+msgid "%1 passed"
+msgid_plural "%1 passed"
+msgstr[0] "%1 项通过"
+
+#. trPluralCtx
+#: qml/detail/DetailChecksSection.qml
+msgctxt "CI checks status"
+msgid "%1 failed"
+msgid_plural "%1 failed"
+msgstr[0] "%1 项失败"
+
+#. trPlural
+#: qml/detail/DetailChecksSection.qml
+msgid "%1 pending"
+msgid_plural "%1 pending"
+msgstr[0] "%1 项进行中"
+
+#. trPlural
+#: qml/NotificationListPage.qml
+msgid "%1 selected"
+msgid_plural "%1 selected"
+msgstr[0] "已选 %1 项"
+
+#. trPlural
+#: qml/NotificationDetailPage.qml
+msgid "%1 notification selected"
+msgid_plural "%1 notifications selected"
+msgstr[0] "已选择 %1 条通知"

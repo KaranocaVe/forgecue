@@ -74,6 +74,9 @@ TrayController::TrayController(CoreBridge *bridge, I18nHelper *i18n, QObject *pa
     connect(m_sni, &KStatusNotifierItem::activateRequested, this, [this](bool active, const QPoint &) {
         if (active) {
             if (m_window) {
+                if (m_window->windowStates() & Qt::WindowMinimized) {
+                    m_window->setWindowStates(m_window->windowStates() & ~Qt::WindowMinimized);
+                }
                 if (!m_window->isVisible()) {
                     m_window->show();
                 }

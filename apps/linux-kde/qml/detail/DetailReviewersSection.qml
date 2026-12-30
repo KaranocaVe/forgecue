@@ -185,17 +185,28 @@ ColumnLayout {
                             }
 
                             QQC2.Label {
-                                text: (modelData.resolvedThreads || 0) + "/" + (modelData.totalThreads || 0) + " " + I18n.strings.threads
+                                text: I18n.language.length > 0
+                                    ? I18n.trPluralRatio(
+                                        "%1/%2 thread",
+                                        "%1/%2 threads",
+                                        modelData.resolvedThreads || 0,
+                                        modelData.totalThreads || 0
+                                    )
+                                    : ""
                                 font.pointSize: ThemeCtrl.smallFontPointSize
                                 color: hasUnresolved ? Kirigami.Theme.neutralTextColor : reviewersSection.fgMuted
                             }
                         }
 
                         RowLayout {
-                            Layout.minimumWidth: reviewersSection.isWideLayout ? 128 : 0
+                            Layout.minimumWidth: reviewersSection.width >= 440 ? 116 : 0
+                            Layout.maximumWidth: Math.max(96, Math.round(reviewersSection.width * 0.42))
                             spacing: 5
 
-                            Item { Layout.fillWidth: true }
+                            Item {
+                                visible: reviewersSection.width >= 440
+                                Layout.fillWidth: true
+                            }
 
                             Kirigami.Icon {
                                 source: reviewersSection.reviewerIcon(revState)
@@ -206,6 +217,8 @@ ColumnLayout {
                             }
 
                             QQC2.Label {
+                                Layout.maximumWidth: Math.max(76, Math.round(reviewersSection.width * 0.36))
+                                elide: Text.ElideRight
                                 text: reviewersSection.reviewerLabel(revState)
                                 font.pointSize: ThemeCtrl.smallFontPointSize
                                 font.weight: revState === "changes_requested" ? Font.DemiBold : Font.Medium

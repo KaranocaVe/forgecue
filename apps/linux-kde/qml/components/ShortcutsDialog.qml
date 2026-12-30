@@ -10,7 +10,7 @@ Kirigami.Dialog {
         ? Math.max(280, QQC2.Overlay.overlay.width - Kirigami.Units.gridUnit * 2)
         : Kirigami.Units.gridUnit * 28
     readonly property real availableOverlayHeight: QQC2.Overlay.overlay
-        ? Math.max(260, QQC2.Overlay.overlay.height - Kirigami.Units.gridUnit * 6)
+        ? Math.max(260, QQC2.Overlay.overlay.height - Kirigami.Units.gridUnit * 8)
         : Kirigami.Units.gridUnit * 32
 
     title: I18n.strings.keyboardShortcuts
@@ -32,7 +32,7 @@ Kirigami.Dialog {
         { keys: "O / Enter", descKey: "shortcutOpen" },
         { keys: "X", descKey: "shortcutSelect" },
         { keys: "/ · Ctrl+F", descKey: "shortcutSearch" },
-        { keys: "Ctrl+R", descKey: "shortcutRefresh" },
+        { keys: "F5 · Ctrl+R", descKey: "shortcutRefresh" },
         { keys: "Ctrl+,", descKey: "shortcutSettings" },
         { keys: "?", descKey: "shortcutHelp" },
         { keys: "Esc", descKey: "shortcutEscape" }

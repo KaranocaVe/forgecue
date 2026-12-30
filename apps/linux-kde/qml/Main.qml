@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
 import "components" as Ui
@@ -14,12 +15,29 @@ Kirigami.ApplicationWindow {
     minimumHeight: 540
 
     readonly property bool isWideLayout: root.width >= Math.max(860, Kirigami.Units.gridUnit * 48)
+    readonly property bool inNarrowDetail: !root.isWideLayout && root.narrowDetailOpen
     readonly property int headerBarHeight: 44
     readonly property color negativeFg: ThemeCtrl.isDark
         ? Qt.lighter(Kirigami.Theme.negativeTextColor, 1.24)
         : Kirigami.Theme.negativeTextColor
     readonly property bool textInputFocused: (activeFocusItem instanceof TextInput)
         || (activeFocusItem instanceof TextEdit)
+    readonly property bool menuOrPopupOpen: listPage.popupMenuOpen
+        || (activeFocusItem !== null && (
+            (activeFocusItem instanceof QQC2.Menu)
+            || (activeFocusItem instanceof QQC2.MenuItem)
+        ))
+    readonly property bool interactiveControlFocused: activeFocusItem !== null && (
+        (activeFocusItem instanceof QQC2.Button)
+        || (activeFocusItem instanceof QQC2.ToolButton)
+        || (activeFocusItem instanceof QQC2.CheckBox)
+        || (activeFocusItem instanceof QQC2.RadioButton)
+        || (activeFocusItem instanceof QQC2.Switch)
+        || (activeFocusItem instanceof QQC2.ComboBox)
+        || (activeFocusItem instanceof QQC2.SpinBox)
+        || (activeFocusItem instanceof QQC2.MenuItem)
+        || (activeFocusItem instanceof QQC2.AbstractButton && activeFocusItem.isNotificationRow !== true)
+    )
     readonly property bool overlayDialogOpen: addAccountDialog.visible
         || shortcutsDialog.visible
         || deleteMessageDialog.visible
@@ -52,6 +70,13 @@ Kirigami.ApplicationWindow {
     }
 
     function openAddAccount() {
+        if (root.visibility === Window.Minimized) {
+            root.showNormal()
+        } else {
+            root.show()
+        }
+        root.raise()
+        root.requestActivate()
         addAccountDialog.open()
     }
 
@@ -169,7 +194,7 @@ Kirigami.ApplicationWindow {
         target: Core
 
         function onToastRequested(message, level) {
-            if (!DemoMode) {
+            if (!DemoMode && !(settingsView.visible && settingsView.active)) {
                 root.showPassiveNotification(message, level === "error" ? "long" : "short")
             }
         }
@@ -183,13 +208,13 @@ Kirigami.ApplicationWindow {
         target: Updater
 
         function onUpdateNotificationRequested(message, level) {
-            if (!DemoMode) {
+            if (!DemoMode && !(settingsView.visible && settingsView.active)) {
                 root.showPassiveNotification(message, level === "error" ? "long" : "short")
             }
         }
     }
 
-    // ---- Global & Triage Keyboard Shortcuts (strictly guarded from hijacking text inputs) ----
+    // ---- Global & Triage Keyboard Shortcuts (strictly guarded from hijacking text inputs & popups) ----
     Shortcut {
         sequences: [StandardKey.Preferences]
         onActivated: root.openSettings()
@@ -201,73 +226,77 @@ Kirigami.ApplicationWindow {
     }
 
     Shortcut {
-        sequences: [StandardKey.Refresh, "F5"]
+        sequences: [StandardKey.Refresh, "F5", "Ctrl+R"]
         onActivated: Core.refresh(true)
     }
 
     Shortcut {
         sequences: [StandardKey.Find]
-        enabled: !root.modalDialogOpen
+        enabled: !root.modalDialogOpen && !root.menuOrPopupOpen && !root.inNarrowDetail
         onActivated: listPage.focusSearch()
     }
 
     Shortcut {
         sequence: "/"
-        enabled: !root.textInputFocused && !root.modalDialogOpen
+        enabled: !root.textInputFocused && !root.modalDialogOpen && !root.menuOrPopupOpen && !root.inNarrowDetail
         onActivated: listPage.focusSearch()
     }
 
     Shortcut {
         sequences: ["J", "Down"]
-        enabled: !root.textInputFocused && !root.modalDialogOpen
+        enabled: !root.textInputFocused && !root.modalDialogOpen && !root.menuOrPopupOpen && !root.inNarrowDetail
+            && !(activeFocusItem instanceof QQC2.ComboBox)
+            && !(activeFocusItem instanceof QQC2.SpinBox)
         onActivated: listPage.moveSelection(1)
     }
 
     Shortcut {
         sequences: ["K", "Up"]
-        enabled: !root.textInputFocused && !root.modalDialogOpen
+        enabled: !root.textInputFocused && !root.modalDialogOpen && !root.menuOrPopupOpen && !root.inNarrowDetail
+            && !(activeFocusItem instanceof QQC2.ComboBox)
+            && !(activeFocusItem instanceof QQC2.SpinBox)
         onActivated: listPage.moveSelection(-1)
     }
 
     Shortcut {
         sequence: "R"
-        enabled: !root.textInputFocused && !root.modalDialogOpen
+        enabled: !root.textInputFocused && !root.modalDialogOpen && !root.menuOrPopupOpen
         onActivated: listPage.triggerActiveMarkRead()
     }
 
     Shortcut {
         sequence: "E"
-        enabled: !root.textInputFocused && !root.modalDialogOpen
+        enabled: !root.textInputFocused && !root.modalDialogOpen && !root.menuOrPopupOpen
         onActivated: listPage.triggerActiveDone()
     }
 
     Shortcut {
         sequence: "O"
-        enabled: !root.textInputFocused && !root.modalDialogOpen
-        onActivated: listPage.triggerActiveOpen(root.isWideLayout, false)
+        enabled: !root.textInputFocused && !root.modalDialogOpen && !root.menuOrPopupOpen
+        onActivated: listPage.triggerActiveOpen(root.isWideLayout, false, root.narrowDetailOpen)
     }
 
     Shortcut {
         sequences: ["Return", "Enter"]
-        enabled: !root.textInputFocused && !root.modalDialogOpen
-        onActivated: listPage.triggerActiveOpen(root.isWideLayout, true)
+        enabled: !root.textInputFocused && !root.modalDialogOpen && !root.menuOrPopupOpen && !root.interactiveControlFocused
+        onActivated: listPage.triggerActiveOpen(root.isWideLayout, true, root.narrowDetailOpen)
     }
 
     Shortcut {
         sequence: "X"
-        enabled: !root.textInputFocused && !root.modalDialogOpen
+        enabled: !root.textInputFocused && !root.modalDialogOpen && !root.menuOrPopupOpen && !root.inNarrowDetail
         onActivated: listPage.toggleActiveBatchSelect()
     }
 
     Shortcut {
         sequence: "?"
-        enabled: !root.textInputFocused && !root.modalDialogOpen
+        enabled: !root.textInputFocused && !root.modalDialogOpen && !root.menuOrPopupOpen
         onActivated: root.openShortcuts()
     }
 
     Shortcut {
         sequence: "Escape"
-        enabled: !root.overlayDialogOpen
+        enabled: !root.overlayDialogOpen && !root.menuOrPopupOpen
         onActivated: {
             if (sidebarDrawer.drawerOpen) {
                 sidebarDrawer.close()
@@ -405,7 +434,7 @@ Kirigami.ApplicationWindow {
                     }
                 }
                 onAddAccountRequested: root.openAddAccount()
-                onSettingsRequested: root.openSettingsModule("accounts")
+                onSettingsRequested: (moduleId) => root.openSettingsModule(moduleId || "accounts")
                 onToggleMultiSelectRequested: root.multiSelectMode = !root.multiSelectMode
                 onToggleCompactDensityRequested: Core.compactDensity = !Core.compactDensity
                 onOpenShortcutsRequested: root.openShortcuts()
@@ -426,6 +455,10 @@ Kirigami.ApplicationWindow {
 
                 headerBarHeight: root.headerBarHeight
                 isWideLayout: root.isWideLayout
+                multiSelectMode: root.multiSelectMode
+                checkedCount: listPage.checkedCount
+                batchCanMarkRead: listPage.hasBatchUnread
+                batchCanMarkDone: listPage.hasBatchDoneEligible
 
                 onHasSelectionChanged: {
                     if (!root.isWideLayout && !detailPage.hasSelection && root.narrowDetailOpen) {
@@ -436,6 +469,9 @@ Kirigami.ApplicationWindow {
                 onDeleteMessageRequested: (accountId, notificationId, title) => {
                     root.requestDeleteMessage(accountId, notificationId, title)
                 }
+                onBatchMarkReadRequested: listPage.triggerBatchMarkRead()
+                onBatchMarkDoneRequested: listPage.triggerBatchMarkDone()
+                onClearBatchSelectionRequested: listPage.clearBatchSelection()
             }
         }
     }
@@ -473,12 +509,13 @@ Kirigami.ApplicationWindow {
                 ? root.pendingDeleteTitle + "\n\n" + I18n.strings.deleteConfirmBody
                 : I18n.strings.deleteConfirmBody
             textFormat: Text.PlainText
-            wrapMode: Text.Wrap
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
         }
         footerTrailingComponent: QQC2.Button {
             text: I18n.strings.deleteMessage
             icon.name: "edit-delete"
             icon.color: root.negativeFg
+            Kirigami.Theme.colorSet: Kirigami.Theme.Button
             Kirigami.Theme.inherit: false
             Kirigami.Theme.textColor: root.negativeFg
             onClicked: {
@@ -503,12 +540,13 @@ Kirigami.ApplicationWindow {
         mainItem: QQC2.Label {
             text: I18n.strings.batchDeleteConfirmBody
             textFormat: Text.PlainText
-            wrapMode: Text.Wrap
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
         }
         footerTrailingComponent: QQC2.Button {
             text: I18n.strings.deleteMessage
             icon.name: "edit-delete"
             icon.color: root.negativeFg
+            Kirigami.Theme.colorSet: Kirigami.Theme.Button
             Kirigami.Theme.inherit: false
             Kirigami.Theme.textColor: root.negativeFg
             onClicked: {

@@ -385,8 +385,8 @@ RowLayout {
                     color: cardBtn.isSelected
                         ? Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.14 : 0.08)
                         : "transparent"
-                    border.width: cardBtn.isSelected ? 2 : 1
-                    border.color: cardBtn.isSelected
+                    border.width: (cardBtn.isSelected || cardBtn.visualFocus) ? 2 : 1
+                    border.color: (cardBtn.isSelected || cardBtn.visualFocus)
                         ? Kirigami.Theme.highlightColor
                         : (cardBtn.hovered
                             ? Qt.alpha(Kirigami.Theme.highlightColor, 0.55)

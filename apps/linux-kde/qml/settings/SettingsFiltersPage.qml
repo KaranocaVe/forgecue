@@ -12,7 +12,27 @@ FormCard.FormCardPage {
 
     title: I18n.strings.settingsFilters
 
+    onTokenErrorChanged: {
+        if (tokenErrorBanner) {
+            tokenErrorBanner.visible = tokenError.length > 0
+        }
+    }
+
+    function syncFromConfig() {
+        hideBotsSwitch.checked = Core.config.filters ? Boolean(Core.config.filters.hideBots) : false
+    }
+
+    Component.onCompleted: syncFromConfig()
+
+    Connections {
+        target: Core
+        function onConfigChanged() {
+            filtersPage.syncFromConfig()
+        }
+    }
+
     function addToken(listKey, rawInput) {
+        if (Core.configReadOnly) return false
         const res = Core.validateSearchToken(rawInput)
         if (!res.ok) {
             tokenError = res.error || I18n.strings.invalidSearchToken
@@ -46,22 +66,30 @@ FormCard.FormCardPage {
         maximumWidth: filtersPage.cardMaxWidth
 
         FormCard.FormSwitchDelegate {
+            id: hideBotsSwitch
+            enabled: !Core.configReadOnly
             text: I18n.strings.hideBots
             description: I18n.strings.hideBotsDesc
             icon.name: "im-user"
-            checked: Core.config.filters ? Boolean(Core.config.filters.hideBots) : false
             onToggled: Core.patchConfigFieldAsync("filters", "hideBots", checked)
         }
     }
 
     Kirigami.InlineMessage {
+        id: tokenErrorBanner
         Layout.fillWidth: true
         Layout.maximumWidth: filtersPage.cardMaxWidth
         Layout.alignment: Qt.AlignHCenter
         Layout.topMargin: Kirigami.Units.largeSpacing
-        visible: filtersPage.tokenError.length > 0
+        visible: false
+        showCloseButton: true
         type: Kirigami.MessageType.Error
         text: filtersPage.tokenError
+        onVisibleChanged: {
+            if (!visible && filtersPage.tokenError.length > 0) {
+                filtersPage.tokenError = ""
+            }
+        }
     }
 
     FormCard.FormHeader {
@@ -91,6 +119,7 @@ FormCard.FormCardPage {
 
                     QQC2.TextField {
                         id: includeTokenField
+                        enabled: !Core.configReadOnly
                         Layout.fillWidth: true
                         placeholderText: I18n.strings.addTokenPlaceholder
                         onAccepted: {
@@ -103,7 +132,7 @@ FormCard.FormCardPage {
                     QQC2.Button {
                         text: I18n.strings.addToken
                         icon.name: "list-add"
-                        enabled: includeTokenField.text.trim().length > 0
+                        enabled: !Core.configReadOnly && includeTokenField.text.trim().length > 0
                         onClicked: {
                             if (filtersPage.addToken("includeSearchTokens", includeTokenField.text)) {
                                 includeTokenField.text = ""
@@ -130,7 +159,7 @@ FormCard.FormCardPage {
                         required property string modelData
                         text: modelData
                         checkable: false
-                        closable: true
+                        closable: !Core.configReadOnly
                         onRemoved: filtersPage.removeToken("includeSearchTokens", modelData)
                     }
                 }
@@ -165,6 +194,7 @@ FormCard.FormCardPage {
 
                     QQC2.TextField {
                         id: excludeTokenField
+                        enabled: !Core.configReadOnly
                         Layout.fillWidth: true
                         placeholderText: I18n.strings.addTokenPlaceholder
                         onAccepted: {
@@ -177,7 +207,7 @@ FormCard.FormCardPage {
                     QQC2.Button {
                         text: I18n.strings.addToken
                         icon.name: "list-add"
-                        enabled: excludeTokenField.text.trim().length > 0
+                        enabled: !Core.configReadOnly && excludeTokenField.text.trim().length > 0
                         onClicked: {
                             if (filtersPage.addToken("excludeSearchTokens", excludeTokenField.text)) {
                                 excludeTokenField.text = ""
@@ -204,7 +234,7 @@ FormCard.FormCardPage {
                         required property string modelData
                         text: modelData
                         checkable: false
-                        closable: true
+                        closable: !Core.configReadOnly
                         onRemoved: filtersPage.removeToken("excludeSearchTokens", modelData)
                     }
                 }

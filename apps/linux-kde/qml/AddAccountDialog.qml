@@ -12,7 +12,7 @@ Kirigami.Dialog {
         ? Math.max(300, QQC2.Overlay.overlay.width - Kirigami.Units.gridUnit * 2)
         : Kirigami.Units.gridUnit * 46
     readonly property real availableOverlayHeight: QQC2.Overlay.overlay
-        ? Math.max(360, QQC2.Overlay.overlay.height - Kirigami.Units.gridUnit * 4)
+        ? Math.max(320, QQC2.Overlay.overlay.height - Kirigami.Units.gridUnit * 8)
         : Kirigami.Units.gridUnit * 30.2
     // Left provider pane (15.5 gridUnits) + right auth pane (26 gridUnits) + spacing require ~43 gridUnits;
     // switch to compact layout dynamically using gridUnit scaling so narrow/HiDPI dialogs never clip.
@@ -30,6 +30,12 @@ Kirigami.Dialog {
     property string errorMessage: ""
     property string pendingDemoProviderId: ""
     property string pendingDemoAuthMode: ""
+
+    onErrorMessageChanged: {
+        if (errorBanner) {
+            errorBanner.visible = errorMessage.length > 0
+        }
+    }
 
     onAuthModeChanged: {
         if (_prevAuthMode === "device" && authMode !== "device") {
@@ -109,6 +115,9 @@ Kirigami.Dialog {
                 authMode = "pat"
             }
         }
+        if (rightScroll.contentItem) {
+            rightScroll.contentItem.contentY = 0
+        }
         for (let i = 0; i < Core.providers.count; ++i) {
             const p = Core.providers.get(i)
             if (p && p.id === providerId) {
@@ -147,27 +156,34 @@ Kirigami.Dialog {
     }
 
     function submitPrimaryAction() {
+        const trimmedHost = hostField.text.trim()
         if (dialog.authMode === "public" || dialog.authMode === "pat") {
             if (!dialog.canSubmitCredentials) return
         } else if (dialog.authMode === "device") {
             if (Core.deviceFlowActive || !dialog.canStartDeviceFlow) return
+        } else if (dialog.authMode === "ghcli") {
+            if (!Core.ghCliDiscovering && !Core.accountBusy) {
+                dialog.errorMessage = ""
+                Core.discoverGitHubCliAccounts(trimmedHost.length > 0 ? trimmedHost : "github.com")
+            }
+            return
         } else {
             return
         }
 
         dialog.errorMessage = ""
         if (dialog.authMode === "public") {
-            Core.addAccountPublic(dialog.selectedProviderId, hostField.text)
+            Core.addAccountPublic(dialog.selectedProviderId, trimmedHost)
         } else if (dialog.authMode === "pat") {
             Core.addAccountPat(
                 dialog.selectedProviderId,
-                hostField.text,
+                trimmedHost,
                 tokenField.text,
                 usernameField.text
             )
         } else if (dialog.authMode === "device" && !Core.deviceFlowActive) {
             Core.startGitHubDeviceFlow(
-                hostField.text || "github.com",
+                trimmedHost.length > 0 ? trimmedHost : "github.com",
                 clientIdField.text,
                 fullScopesCheck.checked
             )
@@ -186,12 +202,16 @@ Kirigami.Dialog {
         if (pendingDemoAuthMode.length > 0) {
             authMode = pendingDemoAuthMode
         }
+        if (rightScroll.contentItem) {
+            rightScroll.contentItem.contentY = 0
+        }
         pendingDemoProviderId = ""
         pendingDemoAuthMode = ""
     }
 
     onClosed: {
         Core.cancelGitHubDeviceFlow()
+        Core.clearGitHubCliAccounts()
     }
 
     Connections {
@@ -380,7 +400,10 @@ Kirigami.Dialog {
                                         forge: model.id || ""
                                         category: model.category || ""
                                         size: 16
-                                        color: isSelected ? Kirigami.Theme.linkColor : Kirigami.Theme.textColor
+                                        color: {
+                                            void(ThemeCtrl.themeRevision)
+                                            return isSelected ? Kirigami.Theme.linkColor : Kirigami.Theme.textColor
+                                        }
                                     }
 
                                     ColumnLayout {
@@ -406,6 +429,14 @@ Kirigami.Dialog {
                                         }
                                     }
                                 }
+                            }
+
+                            Kirigami.PlaceholderMessage {
+                                anchors.centerIn: parent
+                                width: parent.width - Kirigami.Units.largeSpacing * 2
+                                visible: providerListView.count === 0
+                                icon.name: "edit-find"
+                                text: I18n.strings.noMatchingSources
                             }
                         }
                     }
@@ -461,7 +492,10 @@ Kirigami.Dialog {
                                         forge: dialog.selectedProviderId
                                         category: dialog.selectedProvider ? dialog.selectedProvider.category : ""
                                         size: 22
-                                        color: Kirigami.Theme.linkColor
+                                        color: {
+                                            void(ThemeCtrl.themeRevision)
+                                            return Kirigami.Theme.linkColor
+                                        }
                                     }
                                 }
 
@@ -470,6 +504,8 @@ Kirigami.Dialog {
                                     spacing: 1
 
                                     Kirigami.Heading {
+                                        Layout.fillWidth: true
+                                        elide: Text.ElideRight
                                         text: dialog.selectedProvider
                                             ? I18n.localizePlatform(dialog.selectedProvider.displayName || "", I18n.language)
                                             : ""
@@ -479,6 +515,8 @@ Kirigami.Dialog {
                                     }
 
                                     QQC2.Label {
+                                        Layout.fillWidth: true
+                                        elide: Text.ElideRight
                                         text: dialog.selectedProvider
                                             ? dialog.categoryDisplayName(
                                                 dialog.selectedProvider.category,
@@ -597,10 +635,17 @@ Kirigami.Dialog {
                             spacing: 16
 
                             Kirigami.InlineMessage {
+                                id: errorBanner
                                 Layout.fillWidth: true
-                                visible: dialog.errorMessage.length > 0
+                                visible: false
+                                showCloseButton: true
                                 type: Kirigami.MessageType.Error
                                 text: dialog.errorMessage
+                                onVisibleChanged: {
+                                    if (!visible && dialog.errorMessage.length > 0) {
+                                        dialog.errorMessage = ""
+                                    }
+                                }
                             }
 
                             // Enclosed BreezeSegmentedControl (Zero stretched white voids!)
@@ -632,7 +677,13 @@ Kirigami.Dialog {
                                     id: hostField
                                     Layout.fillWidth: true
                                     placeholderText: dialog.selectedProvider ? dialog.selectedProvider.hostnamePlaceholder : ""
-                                    enabled: !dialog.selectedProvider || Boolean(dialog.selectedProvider.hostnameEditable)
+                                    enabled: (!dialog.selectedProvider || Boolean(dialog.selectedProvider.hostnameEditable))
+                                        && !(dialog.authMode === "device" && Core.deviceFlowActive)
+                                    onTextEdited: {
+                                        if (dialog.authMode === "ghcli") {
+                                            Core.clearGitHubCliAccounts()
+                                        }
+                                    }
                                     onAccepted: dialog.submitPrimaryAction()
                                 }
 
@@ -682,6 +733,7 @@ Kirigami.Dialog {
                                 QQC2.TextField {
                                     id: clientIdField
                                     visible: dialog.authMode === "device"
+                                    enabled: !Core.deviceFlowActive && !Core.accountBusy
                                     Layout.fillWidth: true
                                     placeholderText: I18n.strings.clientIdPlaceholder
                                     onAccepted: dialog.submitPrimaryAction()
@@ -693,6 +745,7 @@ Kirigami.Dialog {
                                 QQC2.CheckBox {
                                     id: fullScopesCheck
                                     visible: dialog.authMode === "device"
+                                    enabled: !Core.deviceFlowActive && !Core.accountBusy
                                     Layout.fillWidth: true
                                     text: I18n.strings.fullScopes
                                     checked: true
@@ -709,7 +762,10 @@ Kirigami.Dialog {
                                     text: I18n.strings.discoverGhCli
                                     icon.name: "system-search"
                                     enabled: !Core.ghCliDiscovering && !Core.accountBusy
-                                    onClicked: Core.discoverGitHubCliAccounts(hostField.text)
+                                    onClicked: {
+                                        const host = hostField.text.trim()
+                                        Core.discoverGitHubCliAccounts(host.length > 0 ? host : "github.com")
+                                    }
                                 }
 
                                 RowLayout {
@@ -724,6 +780,8 @@ Kirigami.Dialog {
                                     }
 
                                     QQC2.Label {
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.Wrap
                                         text: I18n.strings.ghCliDiscovering
                                         textFormat: Text.PlainText
                                         font.pointSize: ThemeCtrl.smallFontPointSize
@@ -750,11 +808,14 @@ Kirigami.Dialog {
                                         required property var modelData
                                         Layout.fillWidth: true
                                         enabled: !Core.accountBusy
-                                        onClicked: Core.addAccountGitHubCli(
-                                            hostField.text || "github.com",
-                                            modelData.kind || "account",
-                                            modelData.login || ""
-                                        )
+                                        onClicked: {
+                                            const host = hostField.text.trim()
+                                            Core.addAccountGitHubCli(
+                                                host.length > 0 ? host : "github.com",
+                                                modelData.kind || "account",
+                                                modelData.login || ""
+                                            )
+                                        }
 
                                         contentItem: RowLayout {
                                             spacing: Kirigami.Units.smallSpacing + 2
@@ -799,6 +860,8 @@ Kirigami.Dialog {
                                     spacing: Kirigami.Units.smallSpacing
 
                                     QQC2.Label {
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.Wrap
                                         text: I18n.strings.deviceFlowEnterCode
                                         textFormat: Text.PlainText
                                         font.pointSize: ThemeCtrl.smallFontPointSize
@@ -834,6 +897,8 @@ Kirigami.Dialog {
                                     }
 
                                     QQC2.Label {
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.Wrap
                                         text: Core.deviceFlowStatus
                                         textFormat: Text.PlainText
                                         font.pointSize: ThemeCtrl.smallFontPointSize
@@ -854,6 +919,8 @@ Kirigami.Dialog {
                                 }
 
                                 QQC2.Label {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.Wrap
                                     text: I18n.strings.verifyingCredentials
                                     textFormat: Text.PlainText
                                     font.pointSize: ThemeCtrl.smallFontPointSize

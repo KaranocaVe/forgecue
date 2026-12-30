@@ -81,8 +81,10 @@ Rectangle {
                         color: slot.isSelected
                             ? Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.28 : 0.18)
                             : (btn.hovered ? Qt.alpha(Kirigami.Theme.textColor, 0.06) : "transparent")
-                        border.width: slot.isSelected ? 1 : 0
-                        border.color: Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.65 : 0.50)
+                        border.width: (slot.isSelected || btn.visualFocus) ? 1 : 0
+                        border.color: btn.visualFocus
+                            ? Kirigami.Theme.highlightColor
+                            : Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.65 : 0.50)
                     }
 
                     contentItem: Item {

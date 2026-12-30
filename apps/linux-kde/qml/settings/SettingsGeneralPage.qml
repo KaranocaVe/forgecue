@@ -9,20 +9,26 @@ FormCard.FormCardPage {
     id: generalPage
 
     property real cardMaxWidth: Kirigami.Units.gridUnit * 34
-    property string shortcutError: ""
+    readonly property bool hasOpenDialog: languageCombo.popup.visible
 
     title: I18n.strings.settingsGeneral
 
-    function applyShortcut(rawShortcut) {
-        const res = Core.validateShortcut(rawShortcut)
-        if (!res.ok) {
-            shortcutError = res.error || I18n.strings.invalidShortcut
-            return false
+    function syncSwitchesFromConfig() {
+        const s = Core.config.settings || ({})
+        detailedSwitch.checked = s.detailedNotifications !== undefined ? Boolean(s.detailedNotifications) : true
+        participatingSwitch.checked = Boolean(s.participating)
+        fetchReadSwitch.checked = Boolean(s.fetchReadNotifications)
+        markDoneOnOpenSwitch.checked = Boolean(s.markAsDoneOnOpen)
+        delayStateSwitch.checked = Boolean(s.delayNotificationState)
+    }
+
+    Component.onCompleted: syncSwitchesFromConfig()
+
+    Connections {
+        target: Core
+        function onConfigChanged() {
+            generalPage.syncSwitchesFromConfig()
         }
-        shortcutError = ""
-        shortcutField.text = res.canonical
-        Core.patchConfigFieldAsync("platform", "openShortcut", res.canonical)
-        return true
     }
 
     FormCard.FormHeader {
@@ -61,11 +67,13 @@ FormCard.FormCardPage {
 
                 Ui.ThemePreviewPicker {
                     Layout.fillWidth: true
+                    enabled: !Core.configReadOnly
                     currentTheme: ThemeCtrl.currentTheme
                     labelSystem: I18n.strings.themeSystem
                     labelLight: I18n.strings.themeLight
                     labelDark: I18n.strings.themeDark
                     onThemeSelected: (themeId) => {
+                        if (Core.configReadOnly) return
                         Core.patchConfigFieldAsync("ui", "theme", themeId)
                         ThemeCtrl.applyTheme(themeId)
                     }
@@ -169,8 +177,12 @@ FormCard.FormCardPage {
                 }
 
                 QQC2.ComboBox {
+                    id: languageCombo
                     Layout.preferredWidth: 220
+                    enabled: !Core.configReadOnly
                     readonly property var supportedList: I18n.supportedLanguages || []
+                    property var pendingLang: null
+
                     model: {
                         let items = [I18n.strings.systemDefault]
                         for (let i = 0; i < supportedList.length; ++i) {
@@ -179,32 +191,60 @@ FormCard.FormCardPage {
                         }
                         return items
                     }
-                    currentIndex: {
-                        if (I18n.language.length === 0) {
-                            return 0
-                        }
-                        const l = (Core.config.ui && Core.config.ui.language)
+
+                    function syncIndex() {
+                        const cfgLang = (Core.config.ui && Core.config.ui.language)
                             ? String(Core.config.ui.language).trim()
                             : ""
-                        if (l.length === 0 || l.toLowerCase() === "system") {
-                            return 0
-                        }
-                        for (let i = 0; i < supportedList.length; ++i) {
-                            if (supportedList[i].code === l) {
-                                return i + 1
+                        const effective = pendingLang !== null ? String(pendingLang) : cfgLang
+                        let target = 0
+                        if (effective.length > 0 && effective.toLowerCase() !== "system") {
+                            for (let i = 0; i < supportedList.length; ++i) {
+                                if (supportedList[i].code === effective) {
+                                    target = i + 1
+                                    break
+                                }
                             }
                         }
-                        return 0
+                        if (currentIndex !== target) {
+                            currentIndex = target
+                        }
                     }
+
+                    Component.onCompleted: syncIndex()
+                    onModelChanged: syncIndex()
+
+                    Connections {
+                        target: Core
+                        function onConfigChanged() {
+                            languageCombo.pendingLang = null
+                            languageCombo.syncIndex()
+                        }
+                    }
+
+                    Connections {
+                        target: I18n
+                        function onLanguageChanged() {
+                            languageCombo.syncIndex()
+                        }
+                    }
+
                     onActivated: (idx) => {
+                        if (Core.configReadOnly) {
+                            syncIndex()
+                            return
+                        }
                         if (idx > 0 && idx <= supportedList.length) {
                             const code = supportedList[idx - 1].code
+                            pendingLang = code
                             Core.patchConfigFieldAsync("ui", "language", code)
                             I18n.language = code
                         } else {
+                            pendingLang = ""
                             Core.patchConfigFieldAsync("ui", "language", null)
                             I18n.language = "system"
                         }
+                        syncIndex()
                     }
                 }
             }
@@ -254,6 +294,7 @@ FormCard.FormCardPage {
                 QQC2.SpinBox {
                     id: fetchIntervalSpin
                     Layout.preferredWidth: 140
+                    enabled: !Core.configReadOnly
                     from: 1
                     to: 60
                     textFromValue: (v) => v + " " + I18n.strings.minutesShort
@@ -308,125 +349,56 @@ FormCard.FormCardPage {
         FormCard.FormDelegateSeparator {}
 
         FormCard.FormSwitchDelegate {
+            id: detailedSwitch
+            enabled: !Core.configReadOnly
             text: I18n.strings.detailedNotifications
             description: I18n.strings.detailedNotificationsDesc
             icon.name: "run-build"
-            checked: Core.config.settings ? Boolean(Core.config.settings.detailedNotifications) : true
             onToggled: Core.patchConfigFieldAsync("settings", "detailedNotifications", checked)
         }
 
         FormCard.FormDelegateSeparator {}
 
         FormCard.FormSwitchDelegate {
+            id: participatingSwitch
+            enabled: !Core.configReadOnly
             text: I18n.strings.participatingOnly
             description: I18n.strings.participatingOnlyDesc
             icon.name: "im-user"
-            checked: Core.config.settings ? Boolean(Core.config.settings.participating) : false
             onToggled: Core.patchConfigFieldAsync("settings", "participating", checked)
         }
 
         FormCard.FormDelegateSeparator {}
 
         FormCard.FormSwitchDelegate {
+            id: fetchReadSwitch
+            enabled: !Core.configReadOnly
             text: I18n.strings.fetchRead
             description: I18n.strings.fetchReadDesc
             icon.name: "mail-mark-read"
-            checked: Core.config.settings ? Boolean(Core.config.settings.fetchReadNotifications) : false
             onToggled: Core.patchConfigFieldAsync("settings", "fetchReadNotifications", checked)
         }
 
         FormCard.FormDelegateSeparator {}
 
         FormCard.FormSwitchDelegate {
+            id: markDoneOnOpenSwitch
+            enabled: !Core.configReadOnly
             text: I18n.strings.markDoneOnOpen
             description: I18n.strings.markDoneOnOpenDesc
             icon.name: "globe"
-            checked: Core.config.settings ? Boolean(Core.config.settings.markAsDoneOnOpen) : false
             onToggled: Core.patchConfigFieldAsync("settings", "markAsDoneOnOpen", checked)
         }
 
         FormCard.FormDelegateSeparator {}
 
         FormCard.FormSwitchDelegate {
+            id: delayStateSwitch
+            enabled: !Core.configReadOnly
             text: I18n.strings.delayState
             description: I18n.strings.delayStateDesc
             icon.name: "clock"
-            checked: Core.config.settings ? Boolean(Core.config.settings.delayNotificationState) : false
             onToggled: Core.patchConfigFieldAsync("settings", "delayNotificationState", checked)
         }
-    }
-
-    FormCard.FormHeader {
-        title: I18n.strings.globalShortcut
-        maximumWidth: generalPage.cardMaxWidth
-    }
-
-    FormCard.FormCard {
-        maximumWidth: generalPage.cardMaxWidth
-
-        FormCard.FormSwitchDelegate {
-            text: I18n.strings.globalShortcut
-            icon.name: "configure-shortcuts"
-            checked: Core.config.platform ? Boolean(Core.config.platform.keyboardShortcut) : false
-            onToggled: Core.patchConfigFieldAsync("platform", "keyboardShortcut", checked)
-        }
-
-        FormCard.FormDelegateSeparator {}
-
-        FormCard.AbstractFormDelegate {
-            background: null
-            enabled: Core.config.platform ? Boolean(Core.config.platform.keyboardShortcut) : false
-            topPadding: Kirigami.Units.largeSpacing
-            bottomPadding: Kirigami.Units.largeSpacing
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
-
-                QQC2.Label {
-                    Layout.fillWidth: true
-                    text: I18n.strings.shortcutAccelerator
-                    color: Kirigami.Theme.textColor
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Kirigami.Units.smallSpacing
-
-                    QQC2.TextField {
-                        id: shortcutField
-                        Layout.fillWidth: true
-                        placeholderText: "CommandOrControl+Shift+Alt+G"
-                        text: (Core.config.platform && Core.config.platform.openShortcut) || "CommandOrControl+Shift+Alt+G"
-                        onAccepted: generalPage.applyShortcut(text)
-
-                        Connections {
-                            target: Core
-                            function onConfigChanged() {
-                                const cfgVal = (Core.config.platform && Core.config.platform.openShortcut) || ""
-                                if (cfgVal.length > 0 && !shortcutField.activeFocus && shortcutField.text !== cfgVal) {
-                                    shortcutField.text = cfgVal
-                                }
-                            }
-                        }
-                    }
-
-                    QQC2.Button {
-                        text: I18n.strings.save
-                        icon.name: "document-save"
-                        enabled: shortcutField.text.trim().length > 0
-                        onClicked: generalPage.applyShortcut(shortcutField.text)
-                    }
-                }
-            }
-        }
-    }
-
-    Kirigami.InlineMessage {
-        Layout.fillWidth: true
-        Layout.maximumWidth: generalPage.cardMaxWidth
-        Layout.alignment: Qt.AlignHCenter
-        Layout.topMargin: Kirigami.Units.smallSpacing
-        visible: generalPage.shortcutError.length > 0
-        type: Kirigami.MessageType.Error
-        text: generalPage.shortcutError
     }
 }

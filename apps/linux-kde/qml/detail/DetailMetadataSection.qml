@@ -93,7 +93,8 @@ ColumnLayout {
                 horizontalAlignment: Text.AlignLeft
                 elide: Text.ElideRight
                 Layout.preferredWidth: metadataSection.specLabelWidth
-                Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                Layout.alignment: Qt.AlignLeft | Qt.AlignTop
+                Layout.topMargin: 1
             }
             Kirigami.SelectableLabel {
                 text: (metadataSection.item.displayContainerName || metadataSection.item.repoFullName || "") || "—"
@@ -163,7 +164,9 @@ ColumnLayout {
             }
             QQC2.Label {
                 visible: (metadataSection.item.linkedIssuesCount || 0) > 0
-                text: (metadataSection.item.linkedIssuesCount || 0) + " " + I18n.strings.linkedIssuesCount
+                text: I18n.language.length > 0
+                    ? I18n.trPlural("%1 linked issue", "%1 linked issues", metadataSection.item.linkedIssuesCount || 0)
+                    : ""
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
                 color: metadataSection.fgText

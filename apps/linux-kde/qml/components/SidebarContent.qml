@@ -31,13 +31,28 @@ Rectangle {
         ThemeCtrl.isDark ? 0.16 : 0.14
     )
 
-    readonly property color negativeFg: ThemeCtrl.isDark
-        ? Qt.lighter(Kirigami.Theme.negativeTextColor, 1.24)
-        : Kirigami.Theme.negativeTextColor
-    readonly property color fgText: Kirigami.Theme.textColor
-    readonly property color fgMuted: Kirigami.Theme.disabledTextColor
-    readonly property color linkFg: Kirigami.Theme.linkColor
-    readonly property color highlightBg: Kirigami.Theme.highlightColor
+    readonly property color negativeFg: {
+        void(ThemeCtrl.themeRevision)
+        return ThemeCtrl.isDark
+            ? Qt.lighter(Kirigami.Theme.negativeTextColor, 1.24)
+            : Kirigami.Theme.negativeTextColor
+    }
+    readonly property color fgText: {
+        void(ThemeCtrl.themeRevision)
+        return Kirigami.Theme.textColor
+    }
+    readonly property color fgMuted: {
+        void(ThemeCtrl.themeRevision)
+        return Kirigami.Theme.disabledTextColor
+    }
+    readonly property color linkFg: {
+        void(ThemeCtrl.themeRevision)
+        return Kirigami.Theme.linkColor
+    }
+    readonly property color highlightBg: {
+        void(ThemeCtrl.themeRevision)
+        return Kirigami.Theme.highlightColor
+    }
 
     // Transparent-resting Breeze/NeoChat sidebar row background (prevents white View cards
     // on Window sidebars and updates instantaneously on live Light <-> Dark theme switches)
@@ -87,6 +102,8 @@ Rectangle {
             }
             radius: Kirigami.Units.cornerRadius
             color: secBtn.hovered ? Qt.alpha(Kirigami.Theme.textColor, 0.05) : "transparent"
+            border.width: secBtn.visualFocus ? 1 : 0
+            border.color: sidebar.highlightBg
         }
 
         contentItem: RowLayout {
@@ -170,8 +187,13 @@ Rectangle {
                 }
 
                 QQC2.ToolButton {
-                    icon.name: sidebar.isModalDrawer ? "dialog-close" : "view-left-close"
+                    icon.name: sidebar.isModalDrawer
+                        ? "dialog-close"
+                        : (Qt.application.layoutDirection === Qt.RightToLeft
+                            ? "sidebar-collapse-right"
+                            : "sidebar-collapse-left")
                     display: QQC2.AbstractButton.IconOnly
+                    Accessible.name: sidebar.isModalDrawer ? I18n.strings.close : I18n.strings.toggleSidebar
                     QQC2.ToolTip.visible: hovered
                     QQC2.ToolTip.text: sidebar.isModalDrawer ? I18n.strings.close : I18n.strings.toggleSidebar
                     onClicked: sidebar.collapseRequested()
@@ -308,7 +330,13 @@ Rectangle {
                         }
 
                         contentItem: RowLayout {
+                            id: accountRowLayout
                             spacing: Kirigami.Units.smallSpacing + 3
+
+                            readonly property string localizedPlatform: I18n.localizePlatform(model.platform || "", I18n.language)
+                            readonly property string primaryAccountLabel: (model.login || "").trim()
+                                || (model.hostname || "").trim()
+                                || localizedPlatform
 
                             ProviderIcon {
                                 forge: model.forge || ""
@@ -323,7 +351,7 @@ Rectangle {
 
                                 QQC2.Label {
                                     Layout.fillWidth: true
-                                    text: model.login || I18n.localizePlatform(model.platform || "", I18n.language)
+                                    text: accountRowLayout.primaryAccountLabel
                                     textFormat: Text.PlainText
                                     elide: Text.ElideRight
                                     font.weight: isCurrent ? Font.DemiBold : Font.Normal
@@ -331,8 +359,9 @@ Rectangle {
                                 }
 
                                 QQC2.Label {
+                                    visible: accountRowLayout.primaryAccountLabel !== accountRowLayout.localizedPlatform
                                     Layout.fillWidth: true
-                                    text: I18n.localizePlatform(model.platform || "", I18n.language)
+                                    text: accountRowLayout.localizedPlatform
                                     textFormat: Text.PlainText
                                     font.pointSize: ThemeCtrl.smallFontPointSize
                                     elide: Text.ElideRight

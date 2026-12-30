@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
 import org.kde.kirigamiaddons.delegates as Delegates
@@ -17,6 +18,13 @@ Kirigami.ApplicationWindow {
         ? Qt.lighter(Kirigami.Theme.negativeTextColor, 1.24)
         : Kirigami.Theme.negativeTextColor
     readonly property bool isCompactWindow: settingsWin.width < Kirigami.Units.gridUnit * 32
+    readonly property bool childOverlayOpen: settingsAddAccountDialog.visible
+        || Boolean(pageLoader.item && pageLoader.item.hasOpenDialog === true)
+        || (settingsWin.isCompactWindow && navDrawer.drawerOpen)
+        || (activeFocusItem !== null && (
+            (activeFocusItem instanceof QQC2.Menu)
+            || (activeFocusItem instanceof QQC2.MenuItem)
+        ))
 
     property string currentModuleId: "general"
 
@@ -60,23 +68,51 @@ Kirigami.ApplicationWindow {
 
     function openSized(defaultModule) {
         selectModule(defaultModule || "general")
-        settingsWin.show()
+        if (settingsWin.visibility === Window.Minimized) {
+            settingsWin.showNormal()
+        } else {
+            settingsWin.show()
+        }
         settingsWin.raise()
         settingsWin.requestActivate()
     }
 
     function closeSettings() {
+        if (settingsAddAccountDialog.visible) {
+            settingsAddAccountDialog.close()
+        }
+        if (pageLoader.item && typeof pageLoader.item.closeDialogs === "function") {
+            pageLoader.item.closeDialogs()
+        }
         settingsWin.hide()
     }
 
     onClosing: (close) => {
         close.accepted = false
-        settingsWin.hide()
+        settingsWin.closeSettings()
+    }
+
+    Connections {
+        target: Core
+        function onToastRequested(message, level) {
+            if (!DemoMode && settingsWin.visible && settingsWin.active) {
+                settingsWin.showPassiveNotification(message, level === "error" ? "long" : "short")
+            }
+        }
+    }
+
+    Connections {
+        target: Updater
+        function onUpdateNotificationRequested(message, level) {
+            if (!DemoMode && settingsWin.visible && settingsWin.active) {
+                settingsWin.showPassiveNotification(message, level === "error" ? "long" : "short")
+            }
+        }
     }
 
     Shortcut {
         sequences: [StandardKey.Cancel]
-        enabled: settingsWin.visible
+        enabled: settingsWin.visible && !settingsWin.childOverlayOpen
         onActivated: settingsWin.closeSettings()
     }
 
@@ -103,6 +139,7 @@ Kirigami.ApplicationWindow {
                 id: navScroll
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                background: Item {}
                 contentWidth: availableWidth
                 QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
 
@@ -196,6 +233,9 @@ Kirigami.ApplicationWindow {
                         visible: settingsWin.isCompactWindow
                         icon.name: "application-menu"
                         display: QQC2.AbstractButton.IconOnly
+                        Accessible.name: I18n.strings.toggleSidebar
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: I18n.strings.toggleSidebar
                         onClicked: navDrawer.drawerOpen = !navDrawer.drawerOpen
                     }
 
@@ -210,6 +250,24 @@ Kirigami.ApplicationWindow {
             }
 
             Kirigami.Separator { Layout.fillWidth: true }
+
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                Layout.margins: Kirigami.Units.smallSpacing
+                visible: !Core.configValid || Core.configReadOnly || Core.configNewerSchema
+                type: !Core.configValid ? Kirigami.MessageType.Error : Kirigami.MessageType.Warning
+                text: Core.configError.length > 0
+                    ? Core.configError
+                    : I18n.strings.configReadOnlyBanner
+                actions: [
+                    Kirigami.Action {
+                        visible: settingsWin.currentModuleId !== "advanced"
+                        text: I18n.strings.settingsAdvanced
+                        icon.name: "drive-harddisk-symbolic"
+                        onTriggered: settingsWin.selectModule("advanced")
+                    }
+                ]
+            }
 
             Loader {
                 id: pageLoader
@@ -242,7 +300,7 @@ Kirigami.ApplicationWindow {
         SettingsPages.SettingsAccountsPage {
             cardMaxWidth: settingsWin.cardMaxWidth
             negativeFg: settingsWin.negativeFg
-            onAddAccountRequested: settingsWin.addAccountRequested()
+            onAddAccountRequested: settingsAddAccountDialog.open()
         }
     }
 
@@ -257,5 +315,9 @@ Kirigami.ApplicationWindow {
         FormCard.AboutPage {
             aboutData: AppAbout.aboutData
         }
+    }
+
+    AddAccountDialog {
+        id: settingsAddAccountDialog
     }
 }

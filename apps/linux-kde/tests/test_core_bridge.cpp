@@ -18,7 +18,13 @@
 #include <KLocalizedContext>
 
 #include <QAbstractItemModelTester>
+#include <QColor>
+#include <QDateTime>
+#include <QEvent>
 #include <QFile>
+#include <QIcon>
+#include <QImage>
+#include <QPixmap>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -799,10 +805,62 @@ private Q_SLOTS:
         i18n.setLanguage(QStringLiteral("en"));
         QCOMPARE(cabi::ParsedError::fromJsonBytes(QByteArray()).message, QStringLiteral("Unknown error"));
         QCOMPARE(i18n.trKey(QStringLiteral("settings")), QStringLiteral("Settings"));
+        QCOMPARE(i18n.trKey(QStringLiteral("stateActionRequired")), QStringLiteral("Action required"));
+        QCOMPARE(i18n.trKey(QStringLiteral("stateCancelled")), QStringLiteral("Cancelled"));
+        QCOMPARE(i18n.trKey(QStringLiteral("stateTimedOut")), QStringLiteral("Timed out"));
         QCOMPARE(i18n.trPlural(QStringLiteral("%1 unread notification"), QStringLiteral("%1 unread notifications"), 1),
                  QStringLiteral("1 unread notification"));
         QCOMPARE(i18n.trPlural(QStringLiteral("%1 unread notification"), QStringLiteral("%1 unread notifications"), 3),
                  QStringLiteral("3 unread notifications"));
+        QCOMPARE(i18n.trPluralRatio(QStringLiteral("%1/%2 thread"), QStringLiteral("%1/%2 threads"), 1, 1),
+                 QStringLiteral("1/1 thread"));
+        QCOMPARE(i18n.trPluralRatio(QStringLiteral("%1/%2 thread"), QStringLiteral("%1/%2 threads"), 1, 5),
+                 QStringLiteral("1/5 threads"));
+        QCOMPARE(i18n.trPluralCtx(QStringLiteral("CI checks status"), QStringLiteral("%1 failed"), QStringLiteral("%1 failed"), 2),
+                 QStringLiteral("2 failed"));
+
+        // DATE group localization compares against UTC date (matching Rust Core GroupBy::Date)
+        const QString utcToday = QDateTime::currentDateTimeUtc().date().toString(Qt::ISODate);
+        QCOMPARE(
+            i18n.localizeGroupTitle(
+                QStringLiteral("DATE"),
+                QStringLiteral("date:") + utcToday,
+                utcToday,
+                QStringLiteral("en")
+            ),
+            QStringLiteral("Today")
+        );
+    }
+
+    void testThemeControllerTintsMonochromeSvgAndEmitsFontsChanged() {
+        const QByteArray blackSquareSvg = QByteArrayLiteral(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\" width=\"16\" height=\"16\">"
+            "<rect x=\"2\" y=\"2\" width=\"12\" height=\"12\" fill=\"#000000\"/>"
+            "</svg>"
+        );
+        const QColor breezeDarkText(QStringLiteral("#eff0f1"));
+        const QIcon tinted = ThemeController::createTintedSvgIcon(blackSquareSvg, breezeDarkText);
+        QVERIFY(!tinted.isNull());
+
+        const QImage rendered = tinted.pixmap(QSize(16, 16)).toImage();
+        QCOMPARE(rendered.size(), QSize(16, 16));
+        const QColor centerPx = rendered.pixelColor(8, 8);
+        QCOMPARE(centerPx.red(), breezeDarkText.red());
+        QCOMPARE(centerPx.green(), breezeDarkText.green());
+        QCOMPARE(centerPx.blue(), breezeDarkText.blue());
+        QCOMPARE(centerPx.alpha(), 255);
+        QCOMPARE(rendered.pixelColor(0, 0).alpha(), 0);
+
+        // Verify 2x HiDPI ScaledPixmapHook produces exact 32x32 physical pixels with DPR 2.0
+        const QPixmap hiDpiPm = tinted.pixmap(QSize(16, 16), 2.0);
+        QCOMPARE(hiDpiPm.size(), QSize(32, 32));
+        QCOMPARE(hiDpiPm.devicePixelRatio(), 2.0);
+
+        ThemeController theme;
+        QSignalSpy fontsSpy(&theme, &ThemeController::fontsChanged);
+        QEvent fontEv(QEvent::ApplicationFontChange);
+        QCoreApplication::sendEvent(QCoreApplication::instance(), &fontEv);
+        QVERIFY(fontsSpy.count() >= 1);
     }
 };
 

@@ -14,6 +14,7 @@ Rectangle {
     signal openShortcutsRequested()
 
     implicitHeight: visible ? Math.round(Kirigami.Units.gridUnit * 1.75) : 0
+    clip: true
 
     Kirigami.Theme.colorSet: Kirigami.Theme.Window
     Kirigami.Theme.inherit: false
@@ -68,7 +69,17 @@ Rectangle {
             Layout.alignment: Qt.AlignVCenter
         }
 
+        TextMetrics {
+            id: syncStatusMetrics
+            font: syncStatusLabel.font
+            text: syncStatusLabel.text
+        }
+
         QQC2.Label {
+            id: syncStatusLabel
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.maximumWidth: Math.ceil(syncStatusMetrics.advanceWidth) + 4
             font.pointSize: ThemeCtrl.smallFontPointSize
             color: Kirigami.Theme.disabledTextColor
             elide: Text.ElideRight
@@ -116,7 +127,10 @@ Rectangle {
             Layout.alignment: Qt.AlignVCenter
         }
 
-        Item { Layout.fillWidth: true }
+        Item {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+        }
 
         // ---- Middle-Right Zone: Clickable Keyboard Triage Reference ----
         QQC2.ToolButton {
@@ -126,6 +140,8 @@ Rectangle {
             icon.width: 14
             icon.height: 14
             text: I18n.strings.shortcutsHint
+            display: statusBar.width < 960 ? QQC2.AbstractButton.IconOnly : QQC2.AbstractButton.TextBesideIcon
+            Accessible.name: I18n.strings.keyboardShortcuts
             font.pointSize: ThemeCtrl.smallFontPointSize
             implicitHeight: 24
             topPadding: 2
@@ -166,8 +182,10 @@ Rectangle {
                 color: multiSelectBtn.active
                     ? Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.28 : 0.18)
                     : (multiSelectBtn.hovered ? Qt.alpha(Kirigami.Theme.textColor, 0.08) : "transparent")
-                border.width: multiSelectBtn.active ? 1 : 0
-                border.color: Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.55 : 0.42)
+                border.width: (multiSelectBtn.active || multiSelectBtn.visualFocus) ? 1 : 0
+                border.color: multiSelectBtn.visualFocus
+                    ? Kirigami.Theme.highlightColor
+                    : Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.55 : 0.42)
             }
 
             contentItem: RowLayout {
@@ -233,6 +251,8 @@ Rectangle {
                         color: comfortableBtn.active
                             ? Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.30 : 0.22)
                             : (comfortableBtn.hovered ? Qt.alpha(Kirigami.Theme.textColor, 0.08) : "transparent")
+                        border.width: comfortableBtn.visualFocus ? 1 : 0
+                        border.color: Kirigami.Theme.highlightColor
                     }
 
                     contentItem: Item {
@@ -266,6 +286,8 @@ Rectangle {
                         color: compactBtn.active
                             ? Qt.alpha(Kirigami.Theme.highlightColor, ThemeCtrl.isDark ? 0.30 : 0.22)
                             : (compactBtn.hovered ? Qt.alpha(Kirigami.Theme.textColor, 0.08) : "transparent")
+                        border.width: compactBtn.visualFocus ? 1 : 0
+                        border.color: Kirigami.Theme.highlightColor
                     }
 
                     contentItem: Item {

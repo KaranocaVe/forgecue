@@ -7,6 +7,8 @@ import "components" as Ui
 Rectangle {
     id: page
 
+    clip: true
+
     property real headerBarHeight: 44
     property bool isWideLayout: true
     property bool sidebarVisible: true
@@ -14,15 +16,20 @@ Rectangle {
     property bool compactDensity: false
     property var checkedKeys: ({})
     property int checkedCount: 0
+    property int modelRevision: 0
+    property string lastScrolledKey: ""
     property var contextMenuItem: ({})
 
+    readonly property bool popupMenuOpen: rowContextMenu.visible
     readonly property bool contextMenuHasDoneAction: Boolean(contextMenuItem && contextMenuItem.canMarkDone)
+    readonly property bool hasBatchUnread: page.modelRevision >= 0 && page.checkedCount > 0 && page.hasSelectedUnread()
+    readonly property bool hasBatchDoneEligible: page.modelRevision >= 0 && page.checkedCount > 0 && page.hasSelectedDoneEligible()
 
     signal openSidebarRequested()
     signal showSidebarRequested()
     signal openDetailRequested()
     signal addAccountRequested()
-    signal settingsRequested()
+    signal settingsRequested(string moduleId)
     signal toggleMultiSelectRequested()
     signal toggleCompactDensityRequested()
     signal openShortcutsRequested()
@@ -60,6 +67,25 @@ Rectangle {
         id: sortLabelMetrics
         font: Kirigami.Theme.defaultFont
         text: I18n.strings.sortBy || ""
+    }
+
+    TextMetrics {
+        id: batchMarkReadMetrics
+        font.family: Kirigami.Theme.defaultFont.family
+        font.pointSize: ThemeCtrl.smallFontPointSize
+        text: I18n.strings.markRead || ""
+    }
+
+    TextMetrics {
+        id: batchMarkDoneMetrics
+        font.family: Kirigami.Theme.defaultFont.family
+        font.pointSize: ThemeCtrl.smallFontPointSize
+        text: I18n.strings.markDone || ""
+    }
+
+    readonly property bool batchToolBarFitsText: {
+        const needed = batchMarkReadMetrics.advanceWidth + batchMarkDoneMetrics.advanceWidth + 246
+        return page.width >= needed
     }
 
     readonly property bool listToolBarFitsText: {
@@ -152,10 +178,7 @@ Rectangle {
         }
 
         QQC2.MenuSeparator {
-            visible: Boolean(page.contextMenuItem && page.contextMenuItem.unread)
-                || page.contextMenuHasDoneAction
-                || Boolean(page.contextMenuItem && page.contextMenuItem.canResolve)
-            height: visible ? implicitHeight : 0
+            visible: true
         }
 
         QQC2.MenuItem {
@@ -352,10 +375,10 @@ Rectangle {
         }
     }
 
-    function triggerActiveOpen(isWide, isReturnKey) {
+    function triggerActiveOpen(isWide, isReturnKey, isNarrowDetailOpen) {
         const item = Core.selectedNotification
         if (!item || !item.accountId || !item.id) return
-        if (!isWide && isReturnKey) {
+        if (!isWide && isReturnKey && !isNarrowDetailOpen) {
             page.openDetailRequested()
         } else {
             Core.openNotification(item.accountId, item.id)
@@ -397,13 +420,38 @@ Rectangle {
     Connections {
         target: Core.notifications
         function onModelReset() {
+            page.modelRevision++
             if (rowContextMenu.visible) {
                 rowContextMenu.close()
             }
             page.pruneBatchSelection()
         }
+        function onRowsInserted() {
+            page.modelRevision++
+        }
         function onRowsRemoved() {
+            page.modelRevision++
+            if (rowContextMenu.visible) {
+                const key = (page.contextMenuItem && page.contextMenuItem.compositeKey) || ""
+                if (key.length === 0 || Core.notifications.indexOfCompositeKey(key) < 0) {
+                    rowContextMenu.close()
+                }
+            }
             page.pruneBatchSelection()
+        }
+        function onDataChanged() {
+            page.modelRevision++
+            if (rowContextMenu.visible) {
+                const key = (page.contextMenuItem && page.contextMenuItem.compositeKey) || ""
+                if (key.length > 0) {
+                    const fresh = Core.notifications.findByCompositeKey(key)
+                    if (fresh && fresh.id) {
+                        page.contextMenuItem = fresh
+                    } else {
+                        rowContextMenu.close()
+                    }
+                }
+            }
         }
         function onCountChanged() {
             page.pruneBatchSelection()
@@ -413,7 +461,12 @@ Rectangle {
     Connections {
         target: Core
         function onSelectionChanged() {
-            const idx = Core.notifications.indexOfCompositeKey(Core.selectedCompositeKey)
+            const key = Core.selectedCompositeKey
+            if (key === page.lastScrolledKey) {
+                return
+            }
+            page.lastScrolledKey = key
+            const idx = Core.notifications.indexOfCompositeKey(key)
             if (idx >= 0) {
                 notifListView.positionViewAtIndex(idx, ListView.Contain)
             }
@@ -454,8 +507,11 @@ Rectangle {
 
                 QQC2.ToolButton {
                     visible: page.isWideLayout && !page.sidebarVisible
-                    icon.name: "view-left-new"
+                    icon.name: Qt.application.layoutDirection === Qt.RightToLeft
+                        ? "sidebar-expand-right"
+                        : "sidebar-expand-left"
                     display: QQC2.AbstractButton.IconOnly
+                    Accessible.name: I18n.strings.showSidebar
                     QQC2.ToolTip.visible: hovered
                     QQC2.ToolTip.text: I18n.strings.showSidebar
                     onClicked: page.showSidebarRequested()
@@ -749,6 +805,8 @@ Rectangle {
                                 }
                                 radius: Kirigami.Units.cornerRadius
                                 color: tabBtn.hovered ? Qt.alpha(Kirigami.Theme.textColor, 0.06) : "transparent"
+                                border.width: tabBtn.visualFocus ? 1 : 0
+                                border.color: Kirigami.Theme.highlightColor
                             }
 
                             Rectangle {
@@ -792,7 +850,7 @@ Rectangle {
                                     font.weight: tabBtn.isActive ? Font.DemiBold : Font.Normal
                                     color: (tabBtn.modelData.id === "alerts" && Core.urgentUnreadCount > 0)
                                         ? page.negativeFg
-                                        : (tabBtn.isActive ? Kirigami.Theme.linkColor : Qt.alpha(Kirigami.Theme.textColor, 0.45))
+                                        : (tabBtn.isActive ? Kirigami.Theme.linkColor : Kirigami.Theme.disabledTextColor)
                                     Layout.fillWidth: false
                                 }
                             }
@@ -813,6 +871,7 @@ Rectangle {
         // ---- Contextual Multi-Select Batch Action Toolbar ----
         Rectangle {
             visible: page.multiSelectMode
+            clip: true
             Layout.fillWidth: true
             implicitHeight: Math.round(Kirigami.Units.gridUnit * 2.15)
             color: Kirigami.ColorUtils.tintWithAlpha(
@@ -847,12 +906,15 @@ Rectangle {
 
                 QQC2.Label {
                     text: page.checkedCount > 0
-                        ? (page.checkedCount + " " + I18n.strings.selectedSuffix)
+                        ? (I18n.language.length > 0
+                            ? I18n.trPlural("%1 selected", "%1 selected", page.checkedCount)
+                            : "")
                         : I18n.strings.selectItems
                     font.pointSize: ThemeCtrl.smallFontPointSize
                     font.weight: Font.DemiBold
                     color: Kirigami.Theme.textColor
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     elide: Text.ElideRight
                 }
 
@@ -862,7 +924,11 @@ Rectangle {
                     icon.width: 16
                     icon.height: 16
                     font.pointSize: ThemeCtrl.smallFontPointSize
-                    enabled: page.checkedCount > 0 && page.hasSelectedUnread()
+                    display: page.batchToolBarFitsText ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+                    Accessible.name: I18n.strings.markRead
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: I18n.strings.markRead
+                    enabled: page.hasBatchUnread
                     onClicked: page.triggerBatchMarkRead()
                 }
 
@@ -872,13 +938,18 @@ Rectangle {
                     icon.width: 16
                     icon.height: 16
                     font.pointSize: ThemeCtrl.smallFontPointSize
-                    enabled: page.checkedCount > 0 && page.hasSelectedDoneEligible()
+                    display: page.batchToolBarFitsText ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+                    Accessible.name: I18n.strings.markDone
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: I18n.strings.markDone
+                    enabled: page.hasBatchDoneEligible
                     onClicked: page.triggerBatchMarkDone()
                 }
 
                 QQC2.ToolButton {
                     icon.name: "dialog-close"
                     display: QQC2.AbstractButton.IconOnly
+                    Accessible.name: I18n.strings.exitSelection
                     QQC2.ToolTip.visible: hovered
                     QQC2.ToolTip.text: I18n.strings.exitSelection
                     onClicked: page.toggleMultiSelectRequested()
@@ -935,7 +1006,7 @@ Rectangle {
                 Kirigami.Action {
                     text: I18n.strings.settings
                     icon.name: "configure"
-                    onTriggered: page.settingsRequested()
+                    onTriggered: page.settingsRequested("accounts")
                 }
             ]
         }
@@ -944,7 +1015,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.margins: Kirigami.Units.smallSpacing
             visible: !Core.configValid || Core.configReadOnly || Core.configNewerSchema
-            type: Kirigami.MessageType.Information
+            type: !Core.configValid ? Kirigami.MessageType.Error : Kirigami.MessageType.Warning
             text: Core.configError.length > 0
                 ? Core.configError
                 : I18n.strings.configReadOnlyBanner
@@ -952,7 +1023,7 @@ Rectangle {
                 Kirigami.Action {
                     text: I18n.strings.settings
                     icon.name: "configure"
-                    onTriggered: page.settingsRequested()
+                    onTriggered: page.settingsRequested("advanced")
                 }
             ]
         }
@@ -985,70 +1056,111 @@ Rectangle {
 
                 section.property: "groupKey"
                 section.criteria: ViewSection.FullString
-                section.delegate: Kirigami.ListSectionHeader {
-                    id: secHeader
+                section.delegate: Item {
+                    id: secDelegate
                     required property string section
                     readonly property var groupMeta: {
                         void(Core.notifications.groupRevision)
                         return Core.notifications.groupInfoForKey(section)
                     }
-                    readonly property string rawTitle: secHeader.groupMeta.title || section
+                    readonly property string rawTitle: secDelegate.groupMeta.title || section
+                    readonly property bool hasGroupReadAction: !DemoMode && (secDelegate.groupMeta.unreadCount || 0) > 0
+                    readonly property bool hasGroupDoneAction: !DemoMode && (secDelegate.groupMeta.safeDoneCount || 0) > 0
+                    readonly property bool hasAnyGroupAction: hasGroupReadAction || hasGroupDoneAction
+                    readonly property bool showHoverActions: (secHover.hovered || grpReadBtn.hovered || grpDoneBtn.hovered)
+                        && hasAnyGroupAction
 
                     width: notifListView.width
-                    label: {
-                        const gb = secHeader.groupMeta.groupBy || Core.groupBy || ""
-                        if (gb === "ACCOUNT") {
-                            const acct = Core.accounts.findById(secHeader.groupMeta.accountId || "")
-                            if (acct && acct.login) {
-                                return acct.login + " · " + I18n.localizePlatform(acct.platform || "", I18n.language)
-                            }
-                        }
-                        return I18n.localizeGroupTitle(gb, secHeader.section, secHeader.rawTitle, I18n.language)
-                    }
+                    implicitHeight: secHeader.implicitHeight
+                    height: implicitHeight
 
                     HoverHandler { id: secHover }
 
-                    // Quiet plain muted group count (NO gray circular medallion!)
-                    QQC2.Label {
-                        visible: (secHeader.groupMeta.totalCount || 0) > 0
-                        text: String(secHeader.groupMeta.totalCount || 0)
-                        textFormat: Text.PlainText
-                        font.pointSize: ThemeCtrl.smallFontPointSize
-                        color: Kirigami.Theme.disabledTextColor
-                        rightPadding: 2
-                    }
-
-                    // Hover-only group batch actions over VISIBLE items in this group.
-                    // Kept in layout via opacity/enabled so hovering NEVER shifts count label or header height.
-                    QQC2.ToolButton {
-                        visible: !DemoMode && (secHeader.groupMeta.unreadCount || 0) > 0
-                        opacity: secHover.hovered ? 1.0 : 0.0
-                        enabled: secHover.hovered
-                        icon.name: "mail-mark-read"
-                        display: QQC2.AbstractButton.IconOnly
-                        QQC2.ToolTip.visible: hovered && enabled
-                        QQC2.ToolTip.text: I18n.strings.markGroupRead
-                        onClicked: {
-                            const items = Core.notifications.unreadItemsForGroup(secHeader.section)
-                            if (items.length > 0) {
-                                Core.markBatchAsRead(items)
+                    Kirigami.ListSectionHeader {
+                        id: secHeader
+                        anchors.fill: parent
+                        label: {
+                            const gb = secDelegate.groupMeta.groupBy || Core.groupBy || ""
+                            if (gb === "ACCOUNT") {
+                                const acct = Core.accounts.findById(secDelegate.groupMeta.accountId || "")
+                                if (acct && acct.login) {
+                                    return acct.login + " · " + I18n.localizePlatform(acct.platform || "", I18n.language)
+                                }
                             }
+                            return I18n.localizeGroupTitle(gb, secDelegate.section, secDelegate.rawTitle, I18n.language)
+                        }
+
+                        // Quiet plain muted group count — ONLY item in ListSectionHeader's RowLayout
+                        // so every group count aligns flush-right with zero hidden-button width reservation.
+                        QQC2.Label {
+                            visible: (secDelegate.groupMeta.totalCount || 0) > 0
+                            opacity: secDelegate.showHoverActions ? 0.0 : 1.0
+                            text: String(secDelegate.groupMeta.totalCount || 0)
+                            textFormat: Text.PlainText
+                            font.pointSize: ThemeCtrl.smallFontPointSize
+                            color: Kirigami.Theme.disabledTextColor
+                            rightPadding: 2
                         }
                     }
 
-                    QQC2.ToolButton {
-                        readonly property bool isLocalDismiss: Boolean(secHeader.groupMeta.allSafeDoneLocalDismiss)
-                        visible: !DemoMode && (secHeader.groupMeta.safeDoneCount || 0) > 0
-                        opacity: secHover.hovered ? 1.0 : 0.0
-                        enabled: secHover.hovered
-                        icon.name: isLocalDismiss ? "archive-insert-symbolic" : "dialog-ok-apply"
-                        display: QQC2.AbstractButton.IconOnly
-                        QQC2.ToolTip.visible: hovered && enabled
-                        QQC2.ToolTip.text: isLocalDismiss ? I18n.strings.dismissGroup : I18n.strings.markGroupDone
-                        onClicked: {
-                            const items = Core.notifications.safeDoneItemsForGroup(secHeader.section)
-                            if (items.length > 0) {
-                                Core.markBatchAsDone(items)
+                    // Hover-only group batch actions floated over the right edge (never shift layout at rest)
+                    Row {
+                        id: secHoverActions
+                        z: 2
+                        visible: secDelegate.showHoverActions
+                        anchors {
+                            right: parent.right
+                            rightMargin: Kirigami.Units.smallSpacing
+                            verticalCenter: parent.verticalCenter
+                        }
+                        spacing: 2
+
+                        QQC2.ToolButton {
+                            id: grpReadBtn
+                            visible: secDelegate.hasGroupReadAction
+                            implicitWidth: 24
+                            implicitHeight: 24
+                            topPadding: 0
+                            bottomPadding: 0
+                            leftPadding: 0
+                            rightPadding: 0
+                            icon.name: "mail-mark-read"
+                            icon.width: 16
+                            icon.height: 16
+                            display: QQC2.AbstractButton.IconOnly
+                            Accessible.name: I18n.strings.markGroupRead
+                            QQC2.ToolTip.visible: hovered
+                            QQC2.ToolTip.text: I18n.strings.markGroupRead
+                            onClicked: {
+                                const items = Core.notifications.unreadItemsForGroup(secDelegate.section)
+                                if (items.length > 0) {
+                                    Core.markBatchAsRead(items)
+                                }
+                            }
+                        }
+
+                        QQC2.ToolButton {
+                            id: grpDoneBtn
+                            readonly property bool isLocalDismiss: Boolean(secDelegate.groupMeta.allSafeDoneLocalDismiss)
+                            visible: secDelegate.hasGroupDoneAction
+                            implicitWidth: 24
+                            implicitHeight: 24
+                            topPadding: 0
+                            bottomPadding: 0
+                            leftPadding: 0
+                            rightPadding: 0
+                            icon.name: isLocalDismiss ? "archive-insert-symbolic" : "dialog-ok-apply"
+                            icon.width: 16
+                            icon.height: 16
+                            display: QQC2.AbstractButton.IconOnly
+                            Accessible.name: isLocalDismiss ? I18n.strings.dismissGroup : I18n.strings.markGroupDone
+                            QQC2.ToolTip.visible: hovered
+                            QQC2.ToolTip.text: isLocalDismiss ? I18n.strings.dismissGroup : I18n.strings.markGroupDone
+                            onClicked: {
+                                const items = Core.notifications.safeDoneItemsForGroup(secDelegate.section)
+                                if (items.length > 0) {
+                                    Core.markBatchAsDone(items)
+                                }
                             }
                         }
                     }
@@ -1084,11 +1196,23 @@ Rectangle {
 
                 Kirigami.Action {
                     id: emptyInboxHelpfulAction
-                    icon.name: Core.accounts.count === 0 ? "list-add" : "edit-clear"
-                    text: Core.accounts.count === 0 ? I18n.strings.addAccountEllipsis : I18n.strings.clearFilters
+                    readonly property bool allAccountsFailed: Core.accounts.count > 0
+                        && Core.failedAccountCount >= Core.accounts.count
+                    icon.name: {
+                        if (Core.accounts.count === 0) return "list-add"
+                        if (!Core.isOnline || allAccountsFailed) return "view-refresh-symbolic"
+                        return "edit-clear"
+                    }
+                    text: {
+                        if (Core.accounts.count === 0) return I18n.strings.addAccountEllipsis
+                        if (!Core.isOnline || allAccountsFailed) return I18n.strings.retry
+                        return I18n.strings.clearFilters
+                    }
                     onTriggered: {
                         if (Core.accounts.count === 0) {
                             page.addAccountRequested()
+                        } else if (!Core.isOnline || allAccountsFailed) {
+                            Core.refresh(true)
                         } else {
                             Core.clearFilters()
                         }
@@ -1096,15 +1220,35 @@ Rectangle {
                 }
 
                 Kirigami.PlaceholderMessage {
+                    readonly property bool allAccountsFailed: Core.accounts.count > 0
+                        && Core.failedAccountCount >= Core.accounts.count
                     anchors.centerIn: parent
                     width: parent.width - Kirigami.Units.largeSpacing * 4
                     visible: notifListView.count === 0
-                    icon.name: Core.accounts.count === 0 ? "list-add-user" : "checkmark-symbolic"
-                    text: Core.accounts.count === 0 ? I18n.strings.noAccountsTitle : I18n.strings.inboxEmptyTitle
-                    explanation: Core.accounts.count === 0
-                        ? I18n.strings.noAccountsDesc
-                        : (page.hasActiveFilters ? I18n.strings.inboxEmptyDesc : I18n.strings.inboxAllClearDesc)
-                    helpfulAction: (Core.accounts.count === 0 || page.hasActiveFilters)
+                    icon.name: {
+                        if (Core.accounts.count === 0) return "list-add-user"
+                        if (Core.syncInProgress) return "view-refresh-symbolic"
+                        if (!Core.isOnline) return "network-disconnect"
+                        if (allAccountsFailed) return "error-symbolic"
+                        if (page.hasActiveFilters) return "edit-find"
+                        return "checkmark-symbolic"
+                    }
+                    text: {
+                        if (Core.accounts.count === 0) return I18n.strings.noAccountsTitle
+                        if (Core.syncInProgress) return I18n.strings.inboxSyncingTitle
+                        if (!Core.isOnline) return I18n.strings.inboxOfflineTitle
+                        if (allAccountsFailed) return I18n.strings.inboxSyncFailedTitle
+                        return I18n.strings.inboxEmptyTitle
+                    }
+                    explanation: {
+                        if (Core.accounts.count === 0) return I18n.strings.noAccountsDesc
+                        if (Core.syncInProgress) return I18n.strings.inboxSyncingDesc
+                        if (!Core.isOnline) return I18n.strings.inboxOfflineDesc
+                        if (allAccountsFailed) return I18n.strings.inboxSyncFailedDesc
+                        return page.hasActiveFilters ? I18n.strings.inboxEmptyDesc : I18n.strings.inboxAllClearDesc
+                    }
+                    helpfulAction: (Core.accounts.count === 0
+                        || (!Core.syncInProgress && (!Core.isOnline || allAccountsFailed || page.hasActiveFilters)))
                         ? emptyInboxHelpfulAction
                         : null
                 }

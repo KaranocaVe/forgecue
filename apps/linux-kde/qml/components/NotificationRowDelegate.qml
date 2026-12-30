@@ -26,7 +26,32 @@ QQC2.ItemDelegate {
     signal doneClicked(string accountId, string notificationId, bool isDestructiveDone)
     signal contextMenuRequested(var itemData, Item anchorItem, real x, real y)
 
+    readonly property bool isNotificationRow: true
     readonly property bool hasDoneAction: Boolean(model.canMarkDone)
+
+    readonly property color effectiveRowBg: {
+        void(ThemeCtrl.themeRevision)
+        if (rowDelegate.highlighted) {
+            return Kirigami.ColorUtils.tintWithAlpha(
+                rowDelegate.surfaceBg,
+                Kirigami.Theme.highlightColor,
+                ThemeCtrl.isDark ? 0.28 : 0.16
+            )
+        }
+        if (rowDelegate.hovered || markReadHoverBtn.hovered || doneHoverBtn.hovered) {
+            return Kirigami.ColorUtils.tintWithAlpha(
+                rowDelegate.surfaceBg,
+                Kirigami.Theme.hoverColor,
+                ThemeCtrl.isDark ? 0.16 : 0.10
+            )
+        }
+        if (rowDelegate.compactDensity && rowDelegate.index % 2 === 1) {
+            return rowDelegate.surfaceAltBg
+        }
+        return rowDelegate.surfaceBg
+    }
+
+    clip: true
 
     readonly property bool sameSectionAsNext: rowDelegate.ListView.nextSection !== ""
         && rowDelegate.ListView.nextSection === rowDelegate.ListView.section
@@ -460,46 +485,108 @@ QQC2.ItemDelegate {
 
     // Floating trailing overlay for hover quick actions (strictly <= 2 monochrome icons per KDE HIG;
     // overlaid outside contentItem RowLayout so hovering NEVER shrinks title width or causes row height jumps).
-    Rectangle {
+    Item {
         id: hoverActionsOverlay
-        visible: rowDelegate.hovered && !DemoMode && !rowDelegate.multiSelectMode
+        visible: (rowDelegate.hovered || markReadHoverBtn.hovered || doneHoverBtn.hovered)
+            && !DemoMode && !rowDelegate.multiSelectMode
             && (Boolean(model.unread) || rowDelegate.hasDoneAction)
         z: 4
         anchors.right: parent.right
-        anchors.rightMargin: Kirigami.Units.largeSpacing - 2
+        anchors.rightMargin: rowDelegate.compactDensity ? 4 : 8
         anchors.verticalCenter: parent.verticalCenter
-        width: hoverActions.implicitWidth + 4
-        height: hoverActions.implicitHeight + 2
-        radius: Kirigami.Units.cornerRadius
-        color: rowDelegate.selected
-            ? Qt.alpha(Kirigami.Theme.highlightColor, 0.28)
-            : (rowDelegate.index % 2 === 1 ? rowDelegate.surfaceAltBg : rowDelegate.surfaceBg)
+        width: 16 + hoverActions.implicitWidth + 6
+        height: Math.min(
+            parent.height - (rowDelegate.compactDensity ? 2 : 4),
+            (rowDelegate.compactDensity ? 24 : 28) + 2
+        )
+        clip: true
 
-        RowLayout {
-            id: hoverActions
-            anchors.centerIn: parent
-            spacing: 2
-
-            QQC2.ToolButton {
-                visible: Boolean(model.unread)
-                icon.name: "mail-mark-read"
-                display: QQC2.AbstractButton.IconOnly
-                QQC2.ToolTip.visible: hovered
-                QQC2.ToolTip.text: I18n.strings.markRead
-                onClicked: rowDelegate.markReadClicked(model.accountId, model.id)
+        // Leading 16px fade so row titles transition smoothly under the opaque action backdrop
+        Rectangle {
+            anchors {
+                left: parent.left
+                top: parent.top
+                bottom: parent.bottom
             }
+            width: 16
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop {
+                    position: 0.0
+                    color: Qt.rgba(
+                        rowDelegate.effectiveRowBg.r,
+                        rowDelegate.effectiveRowBg.g,
+                        rowDelegate.effectiveRowBg.b,
+                        0.0
+                    )
+                }
+                GradientStop {
+                    position: 1.0
+                    color: rowDelegate.effectiveRowBg
+                }
+            }
+        }
 
-            QQC2.ToolButton {
-                visible: rowDelegate.hasDoneAction
-                icon.name: Boolean(model.isDestructiveDone)
-                    ? "edit-delete"
-                    : (model.doneSemantics === "local_dismiss" ? "archive-insert-symbolic" : "dialog-ok-apply")
-                display: QQC2.AbstractButton.IconOnly
-                QQC2.ToolTip.visible: hovered
-                QQC2.ToolTip.text: Boolean(model.isDestructiveDone)
-                    ? (I18n.strings.deleteMessage + "…")
-                    : (model.doneSemantics === "local_dismiss" ? I18n.strings.dismiss : I18n.strings.markDone)
-                onClicked: rowDelegate.doneClicked(model.accountId, model.id, Boolean(model.isDestructiveDone))
+        // Exact opaque row-matched backdrop (zero double-tinting, zero text bleed, zero cutout box)
+        Rectangle {
+            anchors {
+                left: parent.left
+                leftMargin: 16
+                right: parent.right
+                top: parent.top
+                bottom: parent.bottom
+            }
+            radius: rowDelegate.compactDensity ? 0 : Math.max(2, Kirigami.Units.cornerRadius - 1)
+            color: rowDelegate.effectiveRowBg
+
+            RowLayout {
+                id: hoverActions
+                anchors.centerIn: parent
+                spacing: 2
+
+                QQC2.ToolButton {
+                    id: markReadHoverBtn
+                    visible: Boolean(model.unread)
+                    implicitWidth: rowDelegate.compactDensity ? 24 : 28
+                    implicitHeight: rowDelegate.compactDensity ? 24 : 28
+                    topPadding: 0
+                    bottomPadding: 0
+                    leftPadding: 0
+                    rightPadding: 0
+                    icon.name: "mail-mark-read"
+                    icon.width: 16
+                    icon.height: 16
+                    display: QQC2.AbstractButton.IconOnly
+                    Accessible.name: I18n.strings.markRead
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: I18n.strings.markRead
+                    onClicked: rowDelegate.markReadClicked(model.accountId, model.id)
+                }
+
+                QQC2.ToolButton {
+                    id: doneHoverBtn
+                    visible: rowDelegate.hasDoneAction
+                    implicitWidth: rowDelegate.compactDensity ? 24 : 28
+                    implicitHeight: rowDelegate.compactDensity ? 24 : 28
+                    topPadding: 0
+                    bottomPadding: 0
+                    leftPadding: 0
+                    rightPadding: 0
+                    icon.name: Boolean(model.isDestructiveDone)
+                        ? "edit-delete"
+                        : (model.doneSemantics === "local_dismiss" ? "archive-insert-symbolic" : "dialog-ok-apply")
+                    icon.width: 16
+                    icon.height: 16
+                    display: QQC2.AbstractButton.IconOnly
+                    Accessible.name: Boolean(model.isDestructiveDone)
+                        ? (I18n.strings.deleteMessage + "…")
+                        : (model.doneSemantics === "local_dismiss" ? I18n.strings.dismiss : I18n.strings.markDone)
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: Boolean(model.isDestructiveDone)
+                        ? (I18n.strings.deleteMessage + "…")
+                        : (model.doneSemantics === "local_dismiss" ? I18n.strings.dismiss : I18n.strings.markDone)
+                    onClicked: rowDelegate.doneClicked(model.accountId, model.id, Boolean(model.isDestructiveDone))
+                }
             }
         }
     }

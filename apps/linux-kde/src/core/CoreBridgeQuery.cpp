@@ -177,17 +177,22 @@ void CoreBridge::syncSelectedNotification() {
     if (!m_selectedCompositeKey.isEmpty()) {
         const auto updated = m_notifications.findByCompositeKey(m_selectedCompositeKey);
         if (!updated.isEmpty()) {
-            m_selectedNotification = updated;
-            Q_EMIT selectionChanged();
+            if (m_selectedNotification != updated) {
+                m_selectedNotification = updated;
+                Q_EMIT selectionChanged();
+            }
             return;
         }
     }
 
     // Fall back to first item so desktop detail pane never stays orphaned
     const auto first = m_notifications.get(0);
-    m_selectedCompositeKey = first.value(QStringLiteral("compositeKey")).toString();
-    m_selectedNotification = first;
-    Q_EMIT selectionChanged();
+    const QString firstKey = first.value(QStringLiteral("compositeKey")).toString();
+    if (m_selectedCompositeKey != firstKey || m_selectedNotification != first) {
+        m_selectedCompositeKey = firstKey;
+        m_selectedNotification = first;
+        Q_EMIT selectionChanged();
+    }
 }
 
 void CoreBridge::setActiveCategory(const QString &category) {
@@ -313,6 +318,9 @@ void CoreBridge::setCompactDensity(bool compact) {
 void CoreBridge::selectNotification(const QString &compositeKey) {
     const auto found = m_notifications.findByCompositeKey(compositeKey);
     if (found.isEmpty()) {
+        return;
+    }
+    if (m_selectedCompositeKey == compositeKey && m_selectedNotification == found) {
         return;
     }
     m_selectedCompositeKey = compositeKey;

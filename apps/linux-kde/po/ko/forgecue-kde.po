@@ -2084,3 +2084,133 @@ msgstr "단축키 조합"
 #: src/platform/I18nHelper.cpp
 msgid "Invalid shortcut accelerator"
 msgstr "잘못된 단축키 조합"
+
+#. stateActionRequired
+#: src/platform/I18nHelper.cpp
+msgid "Action required"
+msgstr "조치 필요"
+
+#. stateCancelled
+#: src/platform/I18nHelper.cpp
+msgid "Cancelled"
+msgstr "취소됨"
+
+#. stateTimedOut
+#: src/platform/I18nHelper.cpp
+msgid "Timed out"
+msgstr "시간 초과"
+
+#. back
+#: src/platform/I18nHelper.cpp
+msgid "Back"
+msgstr "뒤로"
+
+#. batchSummaryDesc
+#: src/platform/I18nHelper.cpp
+msgid "Use the actions below to update all selected notifications at once."
+msgstr "아래 작업을 사용하여 선택한 모든 알림을 한 번에 업데이트하세요."
+
+#. inboxSyncingTitle
+#: src/platform/I18nHelper.cpp
+msgid "Syncing Notifications…"
+msgstr "알림 동기화 중…"
+
+#. inboxSyncingDesc
+#: src/platform/I18nHelper.cpp
+msgid "Fetching updates from your connected sources."
+msgstr "연결된 소스에서 업데이트를 가져오는 중입니다."
+
+#. inboxOfflineTitle
+#: src/platform/I18nHelper.cpp
+msgid "You Are Offline"
+msgstr "오프라인 상태"
+
+#. inboxOfflineDesc
+#: src/platform/I18nHelper.cpp
+msgid "Reconnect to synchronize notifications from your sources."
+msgstr "소스에서 알림을 동기화하려면 다시 연결하세요."
+
+#. inboxSyncFailedTitle
+#: src/platform/I18nHelper.cpp
+msgid "Synchronization Failed"
+msgstr "동기화 실패"
+
+#. inboxSyncFailedDesc
+#: src/platform/I18nHelper.cpp
+msgid "Unable to fetch notifications from your connected accounts. Check your network or account credentials."
+msgstr "연결된 계정에서 알림을 가져올 수 없습니다. 네트워크 또는 계정 자격 증명을 확인하세요."
+
+#. checksPassedRatioFmt
+#: src/platform/I18nHelper.cpp
+msgid "%1/%2 passed"
+msgstr "%1/%2 통과"
+
+#. resetSettingsConfirmTitle
+#: src/platform/I18nHelper.cpp
+msgid "Reset Settings?"
+msgstr "설정을 초기화하시겠습니까?"
+
+#. resetSettingsConfirmBody
+#: src/platform/I18nHelper.cpp
+msgid "This resets all preferences to their default values while keeping your connected accounts and filters."
+msgstr "연결된 계정과 필터는 유지하면서 모든 환경설정을 기본값으로 되돌립니다."
+
+#. noMatchingSources
+#: src/platform/I18nHelper.cpp
+msgid "No matching sources"
+msgstr "일치하는 소스 없음"
+
+#. trPlural
+#: qml/detail/DetailHeader.qml
+msgid "%1 comment"
+msgid_plural "%1 comments"
+msgstr[0] "댓글 %1개"
+
+#. trPlural
+#: qml/detail/DetailHeader.qml
+msgid "%1 linked issue"
+msgid_plural "%1 linked issues"
+msgstr[0] "연결된 이슈 %1개"
+
+#. trPluralRatio
+#: qml/detail/DetailReviewersSection.qml
+msgid "%1/%2 thread"
+msgid_plural "%1/%2 threads"
+msgstr[0] "스레드 %1/%2개"
+
+#. trPlural
+#: qml/detail/DetailChecksSection.qml
+msgid "%1 check total"
+msgid_plural "%1 checks total"
+msgstr[0] "총 %1개 검사"
+
+#. trPlural
+#: qml/detail/DetailChecksSection.qml
+msgid "%1 passed"
+msgid_plural "%1 passed"
+msgstr[0] "%1개 통과"
+
+#. trPluralCtx
+#: qml/detail/DetailChecksSection.qml
+msgctxt "CI checks status"
+msgid "%1 failed"
+msgid_plural "%1 failed"
+msgstr[0] "%1개 실패"
+
+#. trPlural
+#: qml/detail/DetailChecksSection.qml
+msgid "%1 pending"
+msgid_plural "%1 pending"
+msgstr[0] "%1개 대기 중"
+
+#. trPlural
+#: qml/NotificationListPage.qml
+msgid "%1 selected"
+msgid_plural "%1 selected"
+msgstr[0] "%1개 선택됨"
+
+#. trPlural
+#: qml/NotificationDetailPage.qml
+msgid "%1 notification selected"
+msgid_plural "%1 notifications selected"
+msgstr[0] "알림 %1개 선택됨"

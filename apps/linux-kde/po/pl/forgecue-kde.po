@@ -2096,3 +2096,151 @@ msgstr "Kombinacja klawiszy"
 #: src/platform/I18nHelper.cpp
 msgid "Invalid shortcut accelerator"
 msgstr "Nieprawidłowa kombinacja klawiszy"
+
+#. stateActionRequired
+#: src/platform/I18nHelper.cpp
+msgid "Action required"
+msgstr "Wymagane działanie"
+
+#. stateCancelled
+#: src/platform/I18nHelper.cpp
+msgid "Cancelled"
+msgstr "Anulowano"
+
+#. stateTimedOut
+#: src/platform/I18nHelper.cpp
+msgid "Timed out"
+msgstr "Przekroczono limit czasu"
+
+#. back
+#: src/platform/I18nHelper.cpp
+msgid "Back"
+msgstr "Wstecz"
+
+#. batchSummaryDesc
+#: src/platform/I18nHelper.cpp
+msgid "Use the actions below to update all selected notifications at once."
+msgstr "Użyj poniższych działań, aby zaktualizować wszystkie zaznaczone powiadomienia naraz."
+
+#. inboxSyncingTitle
+#: src/platform/I18nHelper.cpp
+msgid "Syncing Notifications…"
+msgstr "Synchronizowanie powiadomień…"
+
+#. inboxSyncingDesc
+#: src/platform/I18nHelper.cpp
+msgid "Fetching updates from your connected sources."
+msgstr "Pobieranie aktualizacji z połączonych źródeł."
+
+#. inboxOfflineTitle
+#: src/platform/I18nHelper.cpp
+msgid "You Are Offline"
+msgstr "Brak połączenia"
+
+#. inboxOfflineDesc
+#: src/platform/I18nHelper.cpp
+msgid "Reconnect to synchronize notifications from your sources."
+msgstr "Połącz się ponownie, aby zsynchronizować powiadomienia ze źródeł."
+
+#. inboxSyncFailedTitle
+#: src/platform/I18nHelper.cpp
+msgid "Synchronization Failed"
+msgstr "Synchronizacja nie powiodła się"
+
+#. inboxSyncFailedDesc
+#: src/platform/I18nHelper.cpp
+msgid "Unable to fetch notifications from your connected accounts. Check your network or account credentials."
+msgstr "Nie udało się pobrać powiadomień z połączonych kont. Sprawdź połączenie sieciowe lub dane uwierzytelniające."
+
+#. checksPassedRatioFmt
+#: src/platform/I18nHelper.cpp
+msgid "%1/%2 passed"
+msgstr "%1/%2 zaliczone"
+
+#. resetSettingsConfirmTitle
+#: src/platform/I18nHelper.cpp
+msgid "Reset Settings?"
+msgstr "Zresetować ustawienia?"
+
+#. resetSettingsConfirmBody
+#: src/platform/I18nHelper.cpp
+msgid "This resets all preferences to their default values while keeping your connected accounts and filters."
+msgstr "Spowoduje to przywrócenie domyślnych wartości wszystkich ustawień z zachowaniem połączonych kont i filtrów."
+
+#. noMatchingSources
+#: src/platform/I18nHelper.cpp
+msgid "No matching sources"
+msgstr "Brak pasujących źródeł"
+
+#. trPlural
+#: qml/detail/DetailHeader.qml
+msgid "%1 comment"
+msgid_plural "%1 comments"
+msgstr[0] "%1 komentarz"
+msgstr[1] "%1 komentarze"
+msgstr[2] "%1 komentarzy"
+
+#. trPlural
+#: qml/detail/DetailHeader.qml
+msgid "%1 linked issue"
+msgid_plural "%1 linked issues"
+msgstr[0] "%1 powiązane zgłoszenie"
+msgstr[1] "%1 powiązane zgłoszenia"
+msgstr[2] "%1 powiązanych zgłoszeń"
+
+#. trPluralRatio
+#: qml/detail/DetailReviewersSection.qml
+msgid "%1/%2 thread"
+msgid_plural "%1/%2 threads"
+msgstr[0] "%1/%2 wątek"
+msgstr[1] "%1/%2 wątki"
+msgstr[2] "%1/%2 wątków"
+
+#. trPlural
+#: qml/detail/DetailChecksSection.qml
+msgid "%1 check total"
+msgid_plural "%1 checks total"
+msgstr[0] "Łącznie %1 kontrola"
+msgstr[1] "Łącznie %1 kontrole"
+msgstr[2] "Łącznie %1 kontroli"
+
+#. trPlural
+#: qml/detail/DetailChecksSection.qml
+msgid "%1 passed"
+msgid_plural "%1 passed"
+msgstr[0] "%1 zaliczona"
+msgstr[1] "%1 zaliczone"
+msgstr[2] "%1 zaliczonych"
+
+#. trPluralCtx
+#: qml/detail/DetailChecksSection.qml
+msgctxt "CI checks status"
+msgid "%1 failed"
+msgid_plural "%1 failed"
+msgstr[0] "%1 nieudana"
+msgstr[1] "%1 nieudane"
+msgstr[2] "%1 nieudanych"
+
+#. trPlural
+#: qml/detail/DetailChecksSection.qml
+msgid "%1 pending"
+msgid_plural "%1 pending"
+msgstr[0] "%1 oczekująca"
+msgstr[1] "%1 oczekujące"
+msgstr[2] "%1 oczekujących"
+
+#. trPlural
+#: qml/NotificationListPage.qml
+msgid "%1 selected"
+msgid_plural "%1 selected"
+msgstr[0] "Zaznaczono %1"
+msgstr[1] "Zaznaczono %1"
+msgstr[2] "Zaznaczono %1"
+
+#. trPlural
+#: qml/NotificationDetailPage.qml
+msgid "%1 notification selected"
+msgid_plural "%1 notifications selected"
+msgstr[0] "Zaznaczono %1 powiadomienie"
+msgstr[1] "Zaznaczono %1 powiadomienia"
+msgstr[2] "Zaznaczono %1 powiadomień"

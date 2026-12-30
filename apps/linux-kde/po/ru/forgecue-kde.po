@@ -2096,3 +2096,151 @@ msgstr "Комбинация клавиш"
 #: src/platform/I18nHelper.cpp
 msgid "Invalid shortcut accelerator"
 msgstr "Недопустимая комбинация клавиш"
+
+#. stateActionRequired
+#: src/platform/I18nHelper.cpp
+msgid "Action required"
+msgstr "Требуется действие"
+
+#. stateCancelled
+#: src/platform/I18nHelper.cpp
+msgid "Cancelled"
+msgstr "Отменено"
+
+#. stateTimedOut
+#: src/platform/I18nHelper.cpp
+msgid "Timed out"
+msgstr "Превышено время ожидания"
+
+#. back
+#: src/platform/I18nHelper.cpp
+msgid "Back"
+msgstr "Назад"
+
+#. batchSummaryDesc
+#: src/platform/I18nHelper.cpp
+msgid "Use the actions below to update all selected notifications at once."
+msgstr "Используйте действия ниже, чтобы обновить все выбранные уведомления сразу."
+
+#. inboxSyncingTitle
+#: src/platform/I18nHelper.cpp
+msgid "Syncing Notifications…"
+msgstr "Синхронизация уведомлений…"
+
+#. inboxSyncingDesc
+#: src/platform/I18nHelper.cpp
+msgid "Fetching updates from your connected sources."
+msgstr "Получение обновлений из подключённых источников."
+
+#. inboxOfflineTitle
+#: src/platform/I18nHelper.cpp
+msgid "You Are Offline"
+msgstr "Нет подключения к сети"
+
+#. inboxOfflineDesc
+#: src/platform/I18nHelper.cpp
+msgid "Reconnect to synchronize notifications from your sources."
+msgstr "Восстановите подключение, чтобы синхронизировать уведомления из источников."
+
+#. inboxSyncFailedTitle
+#: src/platform/I18nHelper.cpp
+msgid "Synchronization Failed"
+msgstr "Ошибка синхронизации"
+
+#. inboxSyncFailedDesc
+#: src/platform/I18nHelper.cpp
+msgid "Unable to fetch notifications from your connected accounts. Check your network or account credentials."
+msgstr "Не удалось получить уведомления из подключённых учётных записей. Проверьте сеть или учётные данные."
+
+#. checksPassedRatioFmt
+#: src/platform/I18nHelper.cpp
+msgid "%1/%2 passed"
+msgstr "%1/%2 пройдено"
+
+#. resetSettingsConfirmTitle
+#: src/platform/I18nHelper.cpp
+msgid "Reset Settings?"
+msgstr "Сбросить параметры?"
+
+#. resetSettingsConfirmBody
+#: src/platform/I18nHelper.cpp
+msgid "This resets all preferences to their default values while keeping your connected accounts and filters."
+msgstr "Все настройки будут сброшены до значений по умолчанию, а подключённые учётные записи и фильтры сохранятся."
+
+#. noMatchingSources
+#: src/platform/I18nHelper.cpp
+msgid "No matching sources"
+msgstr "Подходящие источники не найдены"
+
+#. trPlural
+#: qml/detail/DetailHeader.qml
+msgid "%1 comment"
+msgid_plural "%1 comments"
+msgstr[0] "%1 комментарий"
+msgstr[1] "%1 комментария"
+msgstr[2] "%1 комментариев"
+
+#. trPlural
+#: qml/detail/DetailHeader.qml
+msgid "%1 linked issue"
+msgid_plural "%1 linked issues"
+msgstr[0] "%1 связанная задача"
+msgstr[1] "%1 связанные задачи"
+msgstr[2] "%1 связанных задач"
+
+#. trPluralRatio
+#: qml/detail/DetailReviewersSection.qml
+msgid "%1/%2 thread"
+msgid_plural "%1/%2 threads"
+msgstr[0] "%1/%2 ветка"
+msgstr[1] "%1/%2 ветки"
+msgstr[2] "%1/%2 веток"
+
+#. trPlural
+#: qml/detail/DetailChecksSection.qml
+msgid "%1 check total"
+msgid_plural "%1 checks total"
+msgstr[0] "Всего %1 проверка"
+msgstr[1] "Всего %1 проверки"
+msgstr[2] "Всего %1 проверок"
+
+#. trPlural
+#: qml/detail/DetailChecksSection.qml
+msgid "%1 passed"
+msgid_plural "%1 passed"
+msgstr[0] "%1 пройдена"
+msgstr[1] "%1 пройдено"
+msgstr[2] "%1 пройдено"
+
+#. trPluralCtx
+#: qml/detail/DetailChecksSection.qml
+msgctxt "CI checks status"
+msgid "%1 failed"
+msgid_plural "%1 failed"
+msgstr[0] "%1 не пройдена"
+msgstr[1] "%1 не пройдено"
+msgstr[2] "%1 не пройдено"
+
+#. trPlural
+#: qml/detail/DetailChecksSection.qml
+msgid "%1 pending"
+msgid_plural "%1 pending"
+msgstr[0] "%1 в ожидании"
+msgstr[1] "%1 в ожидании"
+msgstr[2] "%1 в ожидании"
+
+#. trPlural
+#: qml/NotificationListPage.qml
+msgid "%1 selected"
+msgid_plural "%1 selected"
+msgstr[0] "Выбрано %1"
+msgstr[1] "Выбрано %1"
+msgstr[2] "Выбрано %1"
+
+#. trPlural
+#: qml/NotificationDetailPage.qml
+msgid "%1 notification selected"
+msgid_plural "%1 notifications selected"
+msgstr[0] "Выбрано %1 уведомление"
+msgstr[1] "Выбрано %1 уведомления"
+msgstr[2] "Выбрано %1 уведомлений"

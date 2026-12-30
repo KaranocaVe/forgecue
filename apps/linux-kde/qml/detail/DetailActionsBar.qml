@@ -10,6 +10,8 @@ Rectangle {
     property bool isWideLayout: true
     property var item: ({})
     property bool hasSelection: false
+    property bool showingBatchSummary: false
+    property int checkedCount: 0
     property string doneSemantics: "none"
     property bool hasDoneAction: false
     property bool isDestructiveDone: false
@@ -54,16 +56,16 @@ Rectangle {
         const avail = detailHeaderRow.width - titleBudget - 24
         let needed = 34 // overflow button
         if (actionsBar.hasSelection && Boolean(actionsBar.item.unread)) {
-            needed += markReadMetrics.advanceWidth + 40
+            needed += markReadMetrics.advanceWidth + 52
         }
         if (actionsBar.hasSelection && actionsBar.hasDoneAction) {
-            needed += doneBtnMetrics.advanceWidth + 40
+            needed += doneBtnMetrics.advanceWidth + 52
         }
         if (actionsBar.hasSelection && Boolean(actionsBar.item.canResolve)) {
-            needed += resolveBtnMetrics.advanceWidth + 40
+            needed += resolveBtnMetrics.advanceWidth + 52
         }
         if (actionsBar.hasSelection) {
-            needed += openBtnMetrics.advanceWidth + 40
+            needed += openBtnMetrics.advanceWidth + 52
         }
         return avail >= needed
     }
@@ -81,6 +83,9 @@ Rectangle {
             visible: !actionsBar.isWideLayout
             icon.name: "go-previous"
             display: QQC2.AbstractButton.IconOnly
+            Accessible.name: I18n.strings.back
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.text: I18n.strings.back
             onClicked: actionsBar.backRequested()
         }
 
@@ -96,6 +101,11 @@ Rectangle {
             elide: Text.ElideMiddle
             textFormat: Text.PlainText
             text: {
+                if (actionsBar.showingBatchSummary) {
+                    return I18n.language.length > 0
+                        ? I18n.trPlural("%1 selected", "%1 selected", actionsBar.checkedCount)
+                        : ""
+                }
                 if (!actionsBar.hasSelection) return I18n.strings.detailEmptyTitle
                 const container = actionsBar.item.displayContainerName || actionsBar.item.repoFullName || ""
                 const id = actionsBar.item.identifier || ""

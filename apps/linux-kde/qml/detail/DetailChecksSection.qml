@@ -25,6 +25,9 @@ ColumnLayout {
         switch (state) {
         case "success": return I18n.strings.stateSuccess
         case "failure": return I18n.strings.stateFailure
+        case "action_required": return I18n.strings.stateActionRequired
+        case "cancelled": return I18n.strings.stateCancelled
+        case "timed_out": return I18n.strings.stateTimedOut
         case "pending":
         case "in_progress": return I18n.strings.statePending
         default: {
@@ -33,6 +36,13 @@ ColumnLayout {
             return clean.charAt(0).toUpperCase() + clean.slice(1)
         }
         }
+    }
+
+    function isFailureStatus(status) {
+        return status === "failure"
+            || status === "action_required"
+            || status === "cancelled"
+            || status === "timed_out"
     }
 
     Kirigami.Separator {
@@ -72,13 +82,13 @@ ColumnLayout {
                 spacing: 4
 
                 Kirigami.Icon {
-                    source: checksSection.item.checksStatus === "failure"
+                    source: checksSection.isFailureStatus(checksSection.item.checksStatus || "")
                         ? "window-close-symbolic"
                         : (checksSection.item.checksStatus === "success" ? "checkmark-symbolic" : "chronometer")
                     implicitWidth: 14
                     implicitHeight: 14
                     isMask: true
-                    color: checksSection.item.checksStatus === "failure"
+                    color: checksSection.isFailureStatus(checksSection.item.checksStatus || "")
                         ? checksSection.negativeFg
                         : (checksSection.item.checksStatus === "success"
                             ? Kirigami.Theme.positiveTextColor
@@ -88,7 +98,7 @@ ColumnLayout {
                 QQC2.Label {
                     font.pointSize: ThemeCtrl.smallFontPointSize
                     font.weight: Font.DemiBold
-                    color: checksSection.item.checksStatus === "failure"
+                    color: checksSection.isFailureStatus(checksSection.item.checksStatus || "")
                         ? checksSection.negativeFg
                         : (checksSection.item.checksStatus === "success"
                             ? Kirigami.Theme.positiveTextColor
@@ -97,14 +107,14 @@ ColumnLayout {
                         const total = checksSection.item.checksTotal || 0
                         const passed = checksSection.item.checksPassed || 0
                         const failed = checksSection.item.checksFailed || 0
-                        if (total > 0 && failed === 0 && checksSection.checksPending === 0) {
-                            return passed + " / " + total + " " + I18n.strings.passed
-                        }
-                        if (total > 0 && failed > 0) {
-                            return passed + " / " + total + " " + I18n.strings.passed + " · " + failed + " " + I18n.strings.failed
-                        }
                         if (total > 0) {
-                            return passed + " / " + total + " " + I18n.strings.passed
+                            const ratio = I18n.strings.checksPassedRatioFmt
+                                .replace("%1", String(passed))
+                                .replace("%2", String(total))
+                            if (failed > 0 && I18n.language.length > 0) {
+                                return ratio + " · " + I18n.trPluralCtx("CI checks status", "%1 failed", "%1 failed", failed)
+                            }
+                            return ratio
                         }
                         return checksSection.checkStateLabel(checksSection.item.checksStatus || "pending")
                     }
@@ -113,31 +123,78 @@ ColumnLayout {
         }
 
         Rectangle {
+            id: progressTrack
             Layout.fillWidth: true
             implicitHeight: 6
             radius: 3
             color: Qt.alpha(Kirigami.Theme.textColor, 0.10)
             clip: true
 
-            Row {
+            readonly property int totalChecks: checksSection.item.checksTotal || 0
+            readonly property int passedWidth: totalChecks > 0
+                ? Math.round(width * ((checksSection.item.checksPassed || 0) / totalChecks))
+                : 0
+            readonly property int failedWidth: totalChecks > 0
+                ? Math.round(width * ((checksSection.item.checksFailed || 0) / totalChecks))
+                : 0
+
+            // Rollup-only status fill when checksTotal <= 0 but checksStatus is reported
+            Rectangle {
+                visible: progressTrack.totalChecks <= 0
                 anchors.fill: parent
-                readonly property int totalChecks: Math.max(1, checksSection.item.checksTotal || 1)
+                radius: parent.radius
+                color: checksSection.isFailureStatus(checksSection.item.checksStatus || "")
+                    ? checksSection.negativeFg
+                    : (checksSection.item.checksStatus === "success"
+                        ? Kirigami.Theme.positiveTextColor
+                        : Qt.alpha(Kirigami.Theme.neutralTextColor, 0.55))
+            }
 
-                Rectangle {
-                    width: Math.round(parent.width * ((checksSection.item.checksPassed || 0) / parent.totalChecks))
-                    height: parent.height
-                    color: Kirigami.Theme.positiveTextColor
-                }
+            // Rounded passed segment
+            Rectangle {
+                visible: progressTrack.totalChecks > 0 && progressTrack.passedWidth > 0
+                x: 0
+                width: progressTrack.passedWidth
+                height: parent.height
+                radius: parent.radius
+                color: Kirigami.Theme.positiveTextColor
+            }
 
-                Rectangle {
-                    width: Math.round(parent.width * ((checksSection.item.checksFailed || 0) / parent.totalChecks))
-                    height: parent.height
-                    color: checksSection.negativeFg
-                }
+            // Square off inner right corner of passed segment when immediately followed by failed segment
+            Rectangle {
+                visible: progressTrack.totalChecks > 0
+                    && progressTrack.passedWidth >= progressTrack.radius
+                    && progressTrack.failedWidth > 0
+                x: progressTrack.passedWidth - progressTrack.radius
+                width: progressTrack.radius
+                height: parent.height
+                color: Kirigami.Theme.positiveTextColor
+            }
+
+            // Rounded failed segment
+            Rectangle {
+                visible: progressTrack.totalChecks > 0 && progressTrack.failedWidth > 0
+                x: progressTrack.passedWidth
+                width: progressTrack.failedWidth
+                height: parent.height
+                radius: parent.radius
+                color: checksSection.negativeFg
+            }
+
+            // Square off inner left corner of failed segment when immediately preceded by passed segment
+            Rectangle {
+                visible: progressTrack.totalChecks > 0
+                    && progressTrack.passedWidth > 0
+                    && progressTrack.failedWidth >= progressTrack.radius
+                x: progressTrack.passedWidth
+                width: progressTrack.radius
+                height: parent.height
+                color: checksSection.negativeFg
             }
         }
 
         RowLayout {
+            visible: (checksSection.item.checksTotal || 0) > 0
             Layout.fillWidth: true
             spacing: Kirigami.Units.largeSpacing
 
@@ -151,7 +208,9 @@ ColumnLayout {
                     color: Kirigami.Theme.positiveTextColor
                 }
                 QQC2.Label {
-                    text: (checksSection.item.checksPassed || 0) + " " + I18n.strings.passed
+                    text: I18n.language.length > 0
+                        ? I18n.trPlural("%1 passed", "%1 passed", checksSection.item.checksPassed || 0)
+                        : ""
                     font.pointSize: ThemeCtrl.smallFontPointSize
                     color: checksSection.fgText
                 }
@@ -168,7 +227,9 @@ ColumnLayout {
                     color: checksSection.negativeFg
                 }
                 QQC2.Label {
-                    text: (checksSection.item.checksFailed || 0) + " " + I18n.strings.failed
+                    text: I18n.language.length > 0
+                        ? I18n.trPluralCtx("CI checks status", "%1 failed", "%1 failed", checksSection.item.checksFailed || 0)
+                        : ""
                     font.pointSize: ThemeCtrl.smallFontPointSize
                     font.weight: Font.DemiBold
                     color: checksSection.negativeFg
@@ -186,7 +247,9 @@ ColumnLayout {
                     color: Kirigami.Theme.neutralTextColor
                 }
                 QQC2.Label {
-                    text: checksSection.checksPending + " " + I18n.strings.pending
+                    text: I18n.language.length > 0
+                        ? I18n.trPlural("%1 pending", "%1 pending", checksSection.checksPending)
+                        : ""
                     font.pointSize: ThemeCtrl.smallFontPointSize
                     color: checksSection.fgMuted
                 }
@@ -195,7 +258,9 @@ ColumnLayout {
             Item { Layout.fillWidth: true }
 
             QQC2.Label {
-                text: (checksSection.item.checksTotal || 0) + " " + I18n.strings.checksTotal
+                text: I18n.language.length > 0
+                    ? I18n.trPlural("%1 check total", "%1 checks total", checksSection.item.checksTotal || 0)
+                    : ""
                 font.pointSize: ThemeCtrl.smallFontPointSize
                 color: checksSection.fgMuted
             }

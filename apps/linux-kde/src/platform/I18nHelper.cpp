@@ -6,6 +6,7 @@
 
 #include <QCoreApplication>
 #include <QDate>
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -283,6 +284,36 @@ QString I18nHelper::trPlural(const QString &singular, const QString &plural, int
         .toString(localeListForCode(m_language));
 }
 
+QString I18nHelper::trPluralCtx(
+    const QString &context,
+    const QString &singular,
+    const QString &plural,
+    int count
+) const {
+    const QByteArray ctxUtf8 = context.toUtf8();
+    const QByteArray singularUtf8 = singular.toUtf8();
+    const QByteArray pluralUtf8 = plural.toUtf8();
+    return ki18ndcp(kDomain, ctxUtf8.constData(), singularUtf8.constData(), pluralUtf8.constData())
+        .ignoreMarkup()
+        .subs(count)
+        .toString(localeListForCode(m_language));
+}
+
+QString I18nHelper::trPluralRatio(
+    const QString &singular,
+    const QString &plural,
+    int part,
+    int total
+) const {
+    const QByteArray singularUtf8 = singular.toUtf8();
+    const QByteArray pluralUtf8 = plural.toUtf8();
+    return ki18ndp(kDomain, singularUtf8.constData(), pluralUtf8.constData())
+        .ignoreMarkup()
+        .subs(QString::number(part))
+        .subs(total)
+        .toString(localeListForCode(m_language));
+}
+
 QString I18nHelper::localizePlatform(const QString &platform, const QString &lang) const {
     if (platform.isEmpty()) {
         return platform;
@@ -383,7 +414,7 @@ QString I18nHelper::localizeGroupTitle(
             : rawTitle.trimmed();
         const QDate parsed = QDate::fromString(dateStr, Qt::ISODate);
         if (parsed.isValid()) {
-            const QDate today = QDate::currentDate();
+            const QDate today = QDateTime::currentDateTimeUtc().date();
             const QStringList langs = localeListForCode(effectiveLang);
             if (parsed == today) {
                 return ki18nd(kDomain, "Today").ignoreMarkup().toString(langs);
@@ -522,6 +553,9 @@ void I18nHelper::rebuildStrings() {
     tr("stateResolved", "Resolved");
     tr("stateSuccess", "Passed");
     tr("stateFailure", "Failed");
+    tr("stateActionRequired", "Action required");
+    tr("stateCancelled", "Cancelled");
+    tr("stateTimedOut", "Timed out");
     tr("stateDraft", "Draft");
     tr("statePending", "Pending");
     tr("reviewerApproved", "Approved");
@@ -643,18 +677,27 @@ void I18nHelper::rebuildStrings() {
     tr("cancel", "Cancel");
     tr("connect", "Connect");
     tr("close", "Close");
+    tr("back", "Back");
     tr("save", "Save");
     tr("remove", "Remove");
 
     // Detail labels
     tr("detailEmptyTitle", "Select a Notification");
     tr("detailEmptyDesc", "Choose an item from the list to inspect CI checks, reviewers, labels, and actions.");
+    tr("batchSummaryDesc", "Use the actions below to update all selected notifications at once.");
     tr("inboxEmptyTitle", "All Caught Up");
     tr("inboxEmptyDesc", "No notifications match your current filter.");
     tr("inboxAllClearDesc", "You have no notifications right now.");
+    tr("inboxSyncingTitle", "Syncing Notifications…");
+    tr("inboxSyncingDesc", "Fetching updates from your connected sources.");
+    tr("inboxOfflineTitle", "You Are Offline");
+    tr("inboxOfflineDesc", "Reconnect to synchronize notifications from your sources.");
+    tr("inboxSyncFailedTitle", "Synchronization Failed");
+    tr("inboxSyncFailedDesc", "Unable to fetch notifications from your connected accounts. Check your network or account credentials.");
     tr("noAccountsTitle", "Connect Your First Source");
     tr("noAccountsDesc", "Add GitHub, GitLab, Gitea, Linear, Sentry, Gotify, or RSS feeds to unify your developer inbox.");
     tr("ciChecks", "CI Checks");
+    tr2("checksPassedRatioFmt", "%1/%2 passed");
     tr("passed", "passed");
     trCtx("failed", "CI checks status", "failed");
     tr("pending", "pending");
@@ -692,6 +735,8 @@ void I18nHelper::rebuildStrings() {
     tr("batchDeleteConfirmBody", "Your selection includes Gotify messages that will be permanently deleted on the server. Other items will be marked done or dismissed normally.");
     tr("removeAccountConfirmTitle", "Remove Connected Account?");
     tr("removeAccountConfirmBody", "This removes the account, its stored credentials, and its cached notifications from ForgeCue.");
+    tr("resetSettingsConfirmTitle", "Reset Settings?");
+    tr("resetSettingsConfirmBody", "This resets all preferences to their default values while keeping your connected accounts and filters.");
     tr("resetConfigConfirmTitle", "Reset Configuration File?");
     tr("resetConfigConfirmBody", "This rewrites config.json with clean default settings. Enrolled accounts remain intact.");
     tr("fullResetTitle", "Full Reset ForgeCue?");
@@ -815,6 +860,7 @@ void I18nHelper::rebuildStrings() {
     // Add Account
     tr("addAccountTitle", "Add Notification Source");
     tr("searchProviders", "Filter 15 sources");
+    tr("noMatchingSources", "No matching sources");
     tr("hostname", "Host / URL");
     tr("token", "Access Token");
     tr("username", "Username");

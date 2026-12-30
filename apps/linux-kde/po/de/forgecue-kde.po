@@ -2090,3 +2090,142 @@ msgstr "Tastenkombination"
 #: src/platform/I18nHelper.cpp
 msgid "Invalid shortcut accelerator"
 msgstr "Ungültige Tastenkombination"
+
+#. stateActionRequired
+#: src/platform/I18nHelper.cpp
+msgid "Action required"
+msgstr "Aktion erforderlich"
+
+#. stateCancelled
+#: src/platform/I18nHelper.cpp
+msgid "Cancelled"
+msgstr "Abgebrochen"
+
+#. stateTimedOut
+#: src/platform/I18nHelper.cpp
+msgid "Timed out"
+msgstr "Zeitüberschreitung"
+
+#. back
+#: src/platform/I18nHelper.cpp
+msgid "Back"
+msgstr "Zurück"
+
+#. batchSummaryDesc
+#: src/platform/I18nHelper.cpp
+msgid "Use the actions below to update all selected notifications at once."
+msgstr "Verwenden Sie die Aktionen unten, um alle ausgewählten Benachrichtigungen gleichzeitig zu aktualisieren."
+
+#. inboxSyncingTitle
+#: src/platform/I18nHelper.cpp
+msgid "Syncing Notifications…"
+msgstr "Benachrichtigungen werden synchronisiert…"
+
+#. inboxSyncingDesc
+#: src/platform/I18nHelper.cpp
+msgid "Fetching updates from your connected sources."
+msgstr "Aktualisierungen werden von Ihren verbundenen Quellen abgerufen."
+
+#. inboxOfflineTitle
+#: src/platform/I18nHelper.cpp
+msgid "You Are Offline"
+msgstr "Sie sind offline"
+
+#. inboxOfflineDesc
+#: src/platform/I18nHelper.cpp
+msgid "Reconnect to synchronize notifications from your sources."
+msgstr "Stellen Sie eine Verbindung her, um Benachrichtigungen aus Ihren Quellen zu synchronisieren."
+
+#. inboxSyncFailedTitle
+#: src/platform/I18nHelper.cpp
+msgid "Synchronization Failed"
+msgstr "Synchronisierung fehlgeschlagen"
+
+#. inboxSyncFailedDesc
+#: src/platform/I18nHelper.cpp
+msgid "Unable to fetch notifications from your connected accounts. Check your network or account credentials."
+msgstr "Benachrichtigungen konnten nicht von Ihren verbundenen Konten abgerufen werden. Überprüfen Sie Ihr Netzwerk oder Ihre Zugangsdaten."
+
+#. checksPassedRatioFmt
+#: src/platform/I18nHelper.cpp
+msgid "%1/%2 passed"
+msgstr "%1/%2 bestanden"
+
+#. resetSettingsConfirmTitle
+#: src/platform/I18nHelper.cpp
+msgid "Reset Settings?"
+msgstr "Einstellungen zurücksetzen?"
+
+#. resetSettingsConfirmBody
+#: src/platform/I18nHelper.cpp
+msgid "This resets all preferences to their default values while keeping your connected accounts and filters."
+msgstr "Dadurch werden alle Einstellungen auf die Standardwerte zurückgesetzt, während Ihre verbundenen Konten und Filter erhalten bleiben."
+
+#. noMatchingSources
+#: src/platform/I18nHelper.cpp
+msgid "No matching sources"
+msgstr "Keine passenden Quellen"
+
+#. trPlural
+#: qml/detail/DetailHeader.qml
+msgid "%1 comment"
+msgid_plural "%1 comments"
+msgstr[0] "%1 Kommentar"
+msgstr[1] "%1 Kommentare"
+
+#. trPlural
+#: qml/detail/DetailHeader.qml
+msgid "%1 linked issue"
+msgid_plural "%1 linked issues"
+msgstr[0] "%1 verknüpftes Issue"
+msgstr[1] "%1 verknüpfte Issues"
+
+#. trPluralRatio
+#: qml/detail/DetailReviewersSection.qml
+msgid "%1/%2 thread"
+msgid_plural "%1/%2 threads"
+msgstr[0] "%1/%2 Thread"
+msgstr[1] "%1/%2 Threads"
+
+#. trPlural
+#: qml/detail/DetailChecksSection.qml
+msgid "%1 check total"
+msgid_plural "%1 checks total"
+msgstr[0] "%1 Prüfung gesamt"
+msgstr[1] "%1 Prüfungen gesamt"
+
+#. trPlural
+#: qml/detail/DetailChecksSection.qml
+msgid "%1 passed"
+msgid_plural "%1 passed"
+msgstr[0] "%1 bestanden"
+msgstr[1] "%1 bestanden"
+
+#. trPluralCtx
+#: qml/detail/DetailChecksSection.qml
+msgctxt "CI checks status"
+msgid "%1 failed"
+msgid_plural "%1 failed"
+msgstr[0] "%1 fehlgeschlagen"
+msgstr[1] "%1 fehlgeschlagen"
+
+#. trPlural
+#: qml/detail/DetailChecksSection.qml
+msgid "%1 pending"
+msgid_plural "%1 pending"
+msgstr[0] "%1 ausstehend"
+msgstr[1] "%1 ausstehend"
+
+#. trPlural
+#: qml/NotificationListPage.qml
+msgid "%1 selected"
+msgid_plural "%1 selected"
+msgstr[0] "%1 ausgewählt"
+msgstr[1] "%1 ausgewählt"
+
+#. trPlural
+#: qml/NotificationDetailPage.qml
+msgid "%1 notification selected"
+msgid_plural "%1 notifications selected"
+msgstr[0] "%1 Benachrichtigung ausgewählt"
+msgstr[1] "%1 Benachrichtigungen ausgewählt"

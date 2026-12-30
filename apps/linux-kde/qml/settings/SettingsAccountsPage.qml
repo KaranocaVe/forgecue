@@ -14,8 +14,14 @@ FormCard.FormCardPage {
     property color negativeFg: Kirigami.Theme.negativeTextColor
     property string pendingRemoveAccountId: ""
     property string pendingRemoveAccountLabel: ""
+    property int openComboCount: 0
+    readonly property bool hasOpenDialog: removeAccountDialog.visible || openComboCount > 0
 
     title: I18n.strings.settingsAccounts
+
+    function closeDialogs() {
+        removeAccountDialog.close()
+    }
 
     FormCard.FormHeader {
         title: I18n.strings.accounts
@@ -82,7 +88,10 @@ FormCard.FormCardPage {
                                 anchors.centerIn: parent
                                 forge: model.forge || ""
                                 size: 18
-                                color: Kirigami.Theme.textColor
+                                color: {
+                                    void(ThemeCtrl.themeRevision)
+                                    return Kirigami.Theme.textColor
+                                }
                             }
                         }
 
@@ -152,29 +161,39 @@ FormCard.FormCardPage {
                 FormCard.FormDelegateSeparator {}
 
                 FormCard.FormSwitchDelegate {
+                    id: badgeSwitch
                     text: I18n.strings.includeInBadge
                     icon.name: "mail-unread-symbolic"
                     checked: Boolean(model.includeInBadge)
-                    onToggled: Core.setAccountDeliveryPolicy(
-                        model.id,
-                        checked,
-                        Boolean(model.notifyOs),
-                        model.minNotifyUrgency || ""
-                    )
+                    onToggled: {
+                        const nextVal = checked
+                        checked = Qt.binding(() => Boolean(accountDelegate.model.includeInBadge))
+                        Core.setAccountDeliveryPolicy(
+                            model.id,
+                            nextVal,
+                            Boolean(model.notifyOs),
+                            model.minNotifyUrgency || ""
+                        )
+                    }
                 }
 
                 FormCard.FormDelegateSeparator {}
 
                 FormCard.FormSwitchDelegate {
+                    id: notifyOsSwitch
                     text: I18n.strings.deliverDesktopNotifications
                     icon.name: "notifications-symbolic"
                     checked: Boolean(model.notifyOs)
-                    onToggled: Core.setAccountDeliveryPolicy(
-                        model.id,
-                        Boolean(model.includeInBadge),
-                        checked,
-                        model.minNotifyUrgency || ""
-                    )
+                    onToggled: {
+                        const nextVal = checked
+                        checked = Qt.binding(() => Boolean(accountDelegate.model.notifyOs))
+                        Core.setAccountDeliveryPolicy(
+                            model.id,
+                            Boolean(model.includeInBadge),
+                            nextVal,
+                            model.minNotifyUrgency || ""
+                        )
+                    }
                 }
 
                 FormCard.FormDelegateSeparator {}
@@ -213,7 +232,10 @@ FormCard.FormCardPage {
                         }
 
                         QQC2.ComboBox {
+                            id: urgencyCombo
                             readonly property var urgencyValues: ["", "normal", "high", "urgent"]
+                            readonly property string modelUrgency: (accountDelegate.model.minNotifyUrgency || "").toLowerCase()
+                            property bool countedOpen: false
                             Layout.preferredWidth: 200
                             model: [
                                 I18n.strings.urgencyAll,
@@ -221,12 +243,49 @@ FormCard.FormCardPage {
                                 I18n.strings.urgencyHigh,
                                 I18n.strings.urgencyUrgent
                             ]
-                            currentIndex: {
-                                const cur = (accountDelegate.model.minNotifyUrgency || "").toLowerCase()
-                                if (cur === "" || cur === "low") return 0
-                                const idx = urgencyValues.indexOf(cur)
-                                return idx >= 0 ? idx : 0
+
+                            function syncIndex() {
+                                const cur = modelUrgency
+                                let target = 0
+                                if (cur !== "" && cur !== "low") {
+                                    const idx = urgencyValues.indexOf(cur)
+                                    if (idx >= 0) target = idx
+                                }
+                                if (currentIndex !== target) {
+                                    currentIndex = target
+                                }
                             }
+
+                            Component.onCompleted: syncIndex()
+                            Component.onDestruction: {
+                                if (countedOpen) {
+                                    countedOpen = false
+                                    accountsPage.openComboCount = Math.max(0, accountsPage.openComboCount - 1)
+                                }
+                            }
+                            onModelChanged: syncIndex()
+                            onModelUrgencyChanged: syncIndex()
+
+                            Connections {
+                                target: urgencyCombo.popup
+                                function onVisibleChanged() {
+                                    if (urgencyCombo.popup.visible && !urgencyCombo.countedOpen) {
+                                        urgencyCombo.countedOpen = true
+                                        accountsPage.openComboCount++
+                                    } else if (!urgencyCombo.popup.visible && urgencyCombo.countedOpen) {
+                                        urgencyCombo.countedOpen = false
+                                        accountsPage.openComboCount = Math.max(0, accountsPage.openComboCount - 1)
+                                    }
+                                }
+                            }
+
+                            Connections {
+                                target: Core
+                                function onSnapshotUpdated() {
+                                    urgencyCombo.syncIndex()
+                                }
+                            }
+
                             onActivated: (idx) => {
                                 const chosen = urgencyValues[idx] || ""
                                 Core.setAccountDeliveryPolicy(
@@ -374,6 +433,7 @@ FormCard.FormCardPage {
                     text: I18n.strings.remove
                     icon.name: "edit-delete"
                     icon.color: accountsPage.negativeFg
+                    Kirigami.Theme.colorSet: Kirigami.Theme.View
                     Kirigami.Theme.inherit: false
                     Kirigami.Theme.textColor: accountsPage.negativeFg
                     onClicked: {
@@ -403,12 +463,13 @@ FormCard.FormCardPage {
                 ? accountsPage.pendingRemoveAccountLabel + "\n\n" + I18n.strings.removeAccountConfirmBody
                 : I18n.strings.removeAccountConfirmBody
             textFormat: Text.PlainText
-            wrapMode: Text.Wrap
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
         }
         footerTrailingComponent: QQC2.Button {
             text: I18n.strings.remove
             icon.name: "edit-delete"
             icon.color: accountsPage.negativeFg
+            Kirigami.Theme.colorSet: Kirigami.Theme.Button
             Kirigami.Theme.inherit: false
             Kirigami.Theme.textColor: accountsPage.negativeFg
             onClicked: {

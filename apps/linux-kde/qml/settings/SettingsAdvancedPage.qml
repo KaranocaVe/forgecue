@@ -12,8 +12,59 @@ FormCard.FormCardPage {
     property color negativeFg: Kirigami.Theme.negativeTextColor
     property string checkResultText: ""
     property bool checkResultValid: true
+    property string importResultText: ""
+    property int importResultType: Kirigami.MessageType.Information
+    readonly property bool hasOpenDialog: resetSettingsDialog.visible
+        || resetConfigDialog.visible
+        || fullResetDialog.visible
+        || gitifyFileDialog.visible
+        || updatePolicyCombo.popup.visible
 
     title: I18n.strings.settingsAdvanced
+
+    function closeDialogs() {
+        resetSettingsDialog.close()
+        resetConfigDialog.close()
+        fullResetDialog.close()
+    }
+
+    function syncFromConfig() {
+        updatePolicyCombo.syncIndex()
+        const p = Core.config.platform || ({})
+        showUpdateNotifsSwitch.checked = p.showUpdateNotifications !== undefined
+            ? Boolean(p.showUpdateNotifications)
+            : true
+    }
+
+    function runGitifyImport(rawPath) {
+        if (Core.configReadOnly) return
+        const p = String(rawPath || "").trim()
+        if (p.length === 0) return
+        const res = Core.importGitifyConfig(p)
+        if (res && res.ok) {
+            const warns = res.warnings || []
+            if (warns.length > 0) {
+                importResultType = Kirigami.MessageType.Warning
+                importResultText = I18n.strings.toastImportedGitify + " (" + warns.join("; ") + ")"
+            } else {
+                importResultType = Kirigami.MessageType.Positive
+                importResultText = I18n.strings.toastImportedGitify
+            }
+        } else {
+            importResultType = Kirigami.MessageType.Error
+            importResultText = (res && res.error) ? res.error : I18n.strings.configCheckFailed
+        }
+        importResultBanner.visible = importResultText.length > 0
+    }
+
+    Component.onCompleted: syncFromConfig()
+
+    Connections {
+        target: Core
+        function onConfigChanged() {
+            advPage.syncFromConfig()
+        }
+    }
 
     Dialogs.FileDialog {
         id: gitifyFileDialog
@@ -72,20 +123,33 @@ FormCard.FormCardPage {
                 }
 
                 QQC2.ComboBox {
+                    id: updatePolicyCombo
                     readonly property var policyValues: ["default", "enabled", "disabled"]
                     Layout.preferredWidth: 180
-                    enabled: Updater.selfUpdateSupported
+                    enabled: Updater.selfUpdateSupported && !Core.configReadOnly
                     model: [
                         I18n.strings.updatePolicyDefault,
                         I18n.strings.updatePolicyAuto,
                         I18n.strings.updatePolicyNever
                     ]
-                    currentIndex: {
+
+                    function syncIndex() {
                         const cur = ((Core.config.platform && Core.config.platform.automaticUpdates) || "default").toLowerCase()
                         const idx = policyValues.indexOf(cur)
-                        return idx >= 0 ? idx : 0
+                        const target = idx >= 0 ? idx : 0
+                        if (currentIndex !== target) {
+                            currentIndex = target
+                        }
                     }
+
+                    Component.onCompleted: syncIndex()
+                    onModelChanged: syncIndex()
+
                     onActivated: (idx) => {
+                        if (Core.configReadOnly) {
+                            syncIndex()
+                            return
+                        }
                         Core.patchConfigFieldAsync("platform", "automaticUpdates", policyValues[idx] || "default")
                     }
                 }
@@ -97,14 +161,12 @@ FormCard.FormCardPage {
         }
 
         FormCard.FormSwitchDelegate {
+            id: showUpdateNotifsSwitch
             visible: Updater.selfUpdateSupported
-            enabled: Updater.selfUpdateSupported
+            enabled: Updater.selfUpdateSupported && !Core.configReadOnly
             text: I18n.strings.showUpdateNotifications
             description: I18n.strings.showUpdateNotificationsDesc
             icon.name: "notifications-symbolic"
-            checked: (Core.config.platform && Core.config.platform.showUpdateNotifications !== undefined)
-                ? Boolean(Core.config.platform.showUpdateNotifications)
-                : true
             onToggled: Core.patchConfigFieldAsync("platform", "showUpdateNotifications", checked)
         }
 
@@ -151,6 +213,7 @@ FormCard.FormCardPage {
                     }
 
                     QQC2.Button {
+                        visible: Updater.selfUpdateSupported
                         enabled: Updater.selfUpdateSupported && !Updater.checking && !Updater.downloading
                         highlighted: Updater.availableVersion.length > 0 && !Updater.downloading
                         icon.name: Updater.availableVersion.length > 0 ? "download" : "view-refresh-symbolic"
@@ -240,6 +303,7 @@ FormCard.FormCardPage {
                 advPage.checkResultText = st.valid
                     ? I18n.strings.configValidMessage
                     : (st.error || I18n.strings.configCheckFailed)
+                checkResultBanner.visible = advPage.checkResultText.length > 0
             }
         }
 
@@ -276,26 +340,24 @@ FormCard.FormCardPage {
 
                     QQC2.TextField {
                         id: gitifyPathField
+                        enabled: !Core.configReadOnly
                         Layout.fillWidth: true
                         placeholderText: "/path/to/gitify/config.json"
-                        onAccepted: {
-                            if (text.trim().length > 0) {
-                                Core.importGitifyConfig(text.trim())
-                            }
-                        }
+                        onAccepted: advPage.runGitifyImport(text)
                     }
 
                     QQC2.Button {
                         text: I18n.strings.browseAction
                         icon.name: "document-open"
+                        enabled: !Core.configReadOnly
                         onClicked: gitifyFileDialog.open()
                     }
 
                     QQC2.Button {
                         text: I18n.strings.importAction
                         icon.name: "document-import"
-                        enabled: gitifyPathField.text.trim().length > 0
-                        onClicked: Core.importGitifyConfig(gitifyPathField.text.trim())
+                        enabled: !Core.configReadOnly && gitifyPathField.text.trim().length > 0
+                        onClicked: advPage.runGitifyImport(gitifyPathField.text)
                     }
                 }
             }
@@ -303,13 +365,37 @@ FormCard.FormCardPage {
     }
 
     Kirigami.InlineMessage {
+        id: checkResultBanner
         Layout.fillWidth: true
         Layout.maximumWidth: advPage.cardMaxWidth
         Layout.alignment: Qt.AlignHCenter
         Layout.topMargin: Kirigami.Units.largeSpacing
-        visible: advPage.checkResultText.length > 0
+        visible: false
+        showCloseButton: true
         type: advPage.checkResultValid ? Kirigami.MessageType.Positive : Kirigami.MessageType.Error
         text: advPage.checkResultText
+        onVisibleChanged: {
+            if (!visible && advPage.checkResultText.length > 0) {
+                advPage.checkResultText = ""
+            }
+        }
+    }
+
+    Kirigami.InlineMessage {
+        id: importResultBanner
+        Layout.fillWidth: true
+        Layout.maximumWidth: advPage.cardMaxWidth
+        Layout.alignment: Qt.AlignHCenter
+        Layout.topMargin: Kirigami.Units.smallSpacing
+        visible: false
+        showCloseButton: true
+        type: advPage.importResultType
+        text: advPage.importResultText
+        onVisibleChanged: {
+            if (!visible && advPage.importResultText.length > 0) {
+                advPage.importResultText = ""
+            }
+        }
     }
 
     FormCard.FormHeader {
@@ -321,10 +407,11 @@ FormCard.FormCardPage {
         maximumWidth: advPage.cardMaxWidth
 
         FormCard.FormButtonDelegate {
+            enabled: !Core.configReadOnly
             text: I18n.strings.resetSettings
             description: I18n.strings.resetSettingsDesc
             icon.name: "edit-undo"
-            onClicked: Core.resetSettings()
+            onClicked: resetSettingsDialog.open()
         }
 
         FormCard.FormDelegateSeparator {}
@@ -343,9 +430,40 @@ FormCard.FormCardPage {
             description: I18n.strings.fullResetDesc
             icon.name: "edit-delete"
             icon.color: advPage.negativeFg
+            Kirigami.Theme.colorSet: Kirigami.Theme.View
             Kirigami.Theme.inherit: false
             Kirigami.Theme.textColor: advPage.negativeFg
             onClicked: fullResetDialog.open()
+        }
+    }
+
+    Kirigami.PromptDialog {
+        id: resetSettingsDialog
+        title: I18n.strings.resetSettingsConfirmTitle
+        standardButtons: Kirigami.Dialog.NoButton
+        customFooterActions: [
+            Kirigami.Action {
+                text: I18n.strings.cancel
+                icon.name: "dialog-cancel"
+                onTriggered: resetSettingsDialog.close()
+            }
+        ]
+        mainItem: QQC2.Label {
+            text: I18n.strings.resetSettingsConfirmBody
+            textFormat: Text.PlainText
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+        }
+        footerTrailingComponent: QQC2.Button {
+            text: I18n.strings.resetSettings
+            icon.name: "edit-undo"
+            icon.color: advPage.negativeFg
+            Kirigami.Theme.colorSet: Kirigami.Theme.Button
+            Kirigami.Theme.inherit: false
+            Kirigami.Theme.textColor: advPage.negativeFg
+            onClicked: {
+                Core.resetSettings()
+                resetSettingsDialog.close()
+            }
         }
     }
 
@@ -363,12 +481,13 @@ FormCard.FormCardPage {
         mainItem: QQC2.Label {
             text: I18n.strings.resetConfigConfirmBody
             textFormat: Text.PlainText
-            wrapMode: Text.Wrap
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
         }
         footerTrailingComponent: QQC2.Button {
             text: I18n.strings.resetConfigFile
             icon.name: "document-revert"
             icon.color: advPage.negativeFg
+            Kirigami.Theme.colorSet: Kirigami.Theme.Button
             Kirigami.Theme.inherit: false
             Kirigami.Theme.textColor: advPage.negativeFg
             onClicked: {
@@ -392,12 +511,13 @@ FormCard.FormCardPage {
         mainItem: QQC2.Label {
             text: I18n.strings.fullResetBody
             textFormat: Text.PlainText
-            wrapMode: Text.Wrap
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
         }
         footerTrailingComponent: QQC2.Button {
             text: I18n.strings.fullReset
             icon.name: "edit-delete"
             icon.color: advPage.negativeFg
+            Kirigami.Theme.colorSet: Kirigami.Theme.Button
             Kirigami.Theme.inherit: false
             Kirigami.Theme.textColor: advPage.negativeFg
             onClicked: {

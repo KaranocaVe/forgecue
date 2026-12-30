@@ -220,12 +220,11 @@ int main(int argc, char *argv[]) {
     aboutProvider.refresh();
 
     // Apply persisted theme & language preferences from core config without redundant re-application
-    QString lastAppliedTheme;
     auto syncAppearanceFromConfig = [&]() {
         const auto ui = bridge.config().value(QStringLiteral("ui")).toMap();
-        const QString desiredTheme = ui.value(QStringLiteral("theme"), QStringLiteral("SYSTEM")).toString();
-        if (!screenshotDemo && desiredTheme != lastAppliedTheme) {
-            lastAppliedTheme = desiredTheme;
+        const QString rawTheme = ui.value(QStringLiteral("theme"), QStringLiteral("SYSTEM")).toString().trimmed().toUpper();
+        const QString desiredTheme = rawTheme.isEmpty() ? QStringLiteral("SYSTEM") : rawTheme;
+        if (!screenshotDemo && desiredTheme != themeController.currentTheme()) {
             themeController.applyTheme(desiredTheme);
         }
         i18nHelper.setLanguage(ui.value(QStringLiteral("language")).toString());
@@ -297,10 +296,20 @@ int main(int argc, char *argv[]) {
     auto *mainWindow = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
 
     if (mainWindow != nullptr) {
-        auto focusMainWindow = [mainWindow, &bridge]() {
-            mainWindow->show();
-            mainWindow->raise();
-            mainWindow->requestActivate();
+        auto restoreAndFocusWindow = [](QWindow *win) {
+            if (win == nullptr) {
+                return;
+            }
+            if (win->windowStates() & Qt::WindowMinimized) {
+                win->setWindowStates(win->windowStates() & ~Qt::WindowMinimized);
+            }
+            win->show();
+            win->raise();
+            win->requestActivate();
+        };
+
+        auto focusMainWindow = [mainWindow, restoreAndFocusWindow, &bridge]() {
+            restoreAndFocusWindow(mainWindow);
             bridge.notifyWindowFocused();
         };
 
@@ -356,10 +365,8 @@ int main(int argc, char *argv[]) {
                 trayController.get(),
                 &forgecue::TrayController::settingsRequested,
                 mainWindow,
-                [mainWindow]() {
-                    mainWindow->show();
-                    mainWindow->raise();
-                    mainWindow->requestActivate();
+                [mainWindow, restoreAndFocusWindow]() {
+                    restoreAndFocusWindow(mainWindow);
                     QMetaObject::invokeMethod(mainWindow, "openSettings");
                 }
             );

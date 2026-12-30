@@ -31,6 +31,18 @@ public:
     Q_INVOKABLE QString trKey(const QString &key) const;
     QString trKeyOr(const QString &key, const QString &fallback) const;
     Q_INVOKABLE QString trPlural(const QString &singular, const QString &plural, int count) const;
+    Q_INVOKABLE QString trPluralCtx(
+        const QString &context,
+        const QString &singular,
+        const QString &plural,
+        int count
+    ) const;
+    Q_INVOKABLE QString trPluralRatio(
+        const QString &singular,
+        const QString &plural,
+        int part,
+        int total
+    ) const;
     Q_INVOKABLE QString localizePlatform(const QString &platform, const QString &lang) const;
     Q_INVOKABLE QString localizeAuthMethod(const QString &methodSlug, const QString &fallback, const QString &lang) const;
     Q_INVOKABLE QString localizeGroupTitle(

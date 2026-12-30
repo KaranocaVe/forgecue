@@ -19,6 +19,19 @@ ColumnLayout {
     Layout.fillWidth: true
     spacing: 0
 
+    function isNetworkHostLabel(value) {
+        const raw = String(value || "").trim().toLowerCase()
+        if (raw.length === 0) return false
+        const stripped = raw.replace(/^https?:\/\//, "").split("/")[0].replace(/^\[|\]$/g, "")
+        const hostOnly = (stripped.indexOf(":") !== -1 && stripped.indexOf(".") !== -1)
+            ? stripped.split(":")[0]
+            : stripped
+        if (hostOnly === "localhost") return true
+        if (/^\d{1,3}(\.\d{1,3}){3}$/.test(hostOnly)) return true
+        if (hostOnly.indexOf(":") !== -1 && /^[0-9a-f:]+$/i.test(hostOnly)) return true
+        return false
+    }
+
     function avatarColor(seed) {
         const s = String(seed || "F")
         let h = 5381
@@ -92,6 +105,9 @@ ColumnLayout {
         case "resolved": return I18n.strings.stateResolved
         case "success": return I18n.strings.stateSuccess
         case "failure": return I18n.strings.stateFailure
+        case "action_required": return I18n.strings.stateActionRequired
+        case "cancelled": return I18n.strings.stateCancelled
+        case "timed_out": return I18n.strings.stateTimedOut
         case "draft": return I18n.strings.stateDraft
         case "pending":
         case "in_progress": return I18n.strings.statePending
@@ -250,6 +266,7 @@ ColumnLayout {
             spacing: 12
 
             Row {
+                id: authorAvatarRow
                 spacing: 8
                 height: 26
 
@@ -258,16 +275,44 @@ ColumnLayout {
                     headerSection.item.accountPlatform || headerSection.item.forge || "",
                     I18n.language
                 )
+                readonly property string avatarUrl: headerSection.item.actorAvatarUrl
+                    || headerSection.item.repoOwnerAvatarUrl
+                    || ""
+                readonly property string avatarSeed: headerSection.item.actorName
+                    || headerSection.actorLabel
+                    || ownerLogin
+                    || platformFallback
+                    || "F"
+                readonly property color resolvedAvatarColor: headerSection.avatarColor(
+                    headerSection.item.actorLogin || avatarSeed
+                )
+                readonly property bool isHostAvatar: avatarUrl.length === 0
+                    && headerSection.isNetworkHostLabel(avatarSeed)
+
+                Rectangle {
+                    visible: authorAvatarRow.isHostAvatar
+                    width: 26
+                    height: 26
+                    radius: 13
+                    color: Qt.alpha(authorAvatarRow.resolvedAvatarColor, ThemeCtrl.isDark ? 0.24 : 0.16)
+                    anchors.verticalCenter: parent.verticalCenter
+
+                    Kirigami.Icon {
+                        anchors.centerIn: parent
+                        source: "network-server-symbolic"
+                        fallback: "computer-symbolic"
+                        implicitWidth: 14
+                        implicitHeight: 14
+                        isMask: true
+                        color: authorAvatarRow.resolvedAvatarColor
+                    }
+                }
 
                 Components.Avatar {
-                    readonly property string avatarSeed: headerSection.item.actorName
-                        || headerSection.actorLabel
-                        || parent.ownerLogin
-                        || parent.platformFallback
-                        || "F"
-                    name: avatarSeed
-                    source: headerSection.item.actorAvatarUrl || headerSection.item.repoOwnerAvatarUrl || ""
-                    color: headerSection.avatarColor(headerSection.item.actorLogin || avatarSeed)
+                    visible: !authorAvatarRow.isHostAvatar
+                    name: authorAvatarRow.avatarSeed
+                    source: authorAvatarRow.avatarUrl
+                    color: authorAvatarRow.resolvedAvatarColor
                     implicitWidth: 26
                     implicitHeight: 26
                     anchors.verticalCenter: parent.verticalCenter
@@ -276,12 +321,14 @@ ColumnLayout {
                 QQC2.Label {
                     text: (headerSection.item.actorName
                         || headerSection.actorLabel
-                        || parent.ownerLogin
-                        || parent.platformFallback)
+                        || authorAvatarRow.ownerLogin
+                        || authorAvatarRow.platformFallback)
                         || ""
                     textFormat: Text.PlainText
                     font.weight: Font.DemiBold
                     color: headerSection.fgText
+                    width: Math.min(implicitWidth, Math.max(120, headerSection.width - 96))
+                    elide: Text.ElideRight
                     anchors.verticalCenter: parent.verticalCenter
                 }
             }
@@ -294,6 +341,8 @@ ColumnLayout {
                 textFormat: Text.PlainText
                 font.pointSize: ThemeCtrl.smallFontPointSize
                 color: headerSection.fgMuted
+                width: Math.min(implicitWidth, Math.max(100, headerSection.width - 64))
+                elide: Text.ElideRight
                 height: 26
                 verticalAlignment: Text.AlignVCenter
             }
@@ -346,7 +395,9 @@ ColumnLayout {
                 }
 
                 QQC2.Label {
-                    text: (headerSection.item.commentCount || 0) + " " + I18n.strings.commentsLabel
+                    text: I18n.language.length > 0
+                        ? I18n.trPlural("%1 comment", "%1 comments", headerSection.item.commentCount || 0)
+                        : ""
                     textFormat: Text.PlainText
                     font.pointSize: ThemeCtrl.smallFontPointSize
                     color: headerSection.fgMuted
@@ -369,7 +420,9 @@ ColumnLayout {
                 }
 
                 QQC2.Label {
-                    text: (headerSection.item.linkedIssuesCount || 0) + " " + I18n.strings.linkedIssuesCount
+                    text: I18n.language.length > 0
+                        ? I18n.trPlural("%1 linked issue", "%1 linked issues", headerSection.item.linkedIssuesCount || 0)
+                        : ""
                     textFormat: Text.PlainText
                     font.pointSize: ThemeCtrl.smallFontPointSize
                     color: headerSection.fgMuted

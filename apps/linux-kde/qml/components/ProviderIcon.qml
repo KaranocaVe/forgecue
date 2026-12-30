@@ -28,9 +28,21 @@ Kirigami.Icon {
 
     readonly property string normalizedSlug: (forge || "").trim().toLowerCase()
 
+    implicitWidth: size
+    implicitHeight: size
+    isMask: true
+    color: {
+        void(ThemeCtrl.themeRevision)
+        return Kirigami.Theme.textColor
+    }
+
     source: {
+        void(ThemeCtrl.themeRevision)
         if (bundledSlugs[normalizedSlug]) {
-            return "qrc:/qt/qml/io/forgecue/kde/data/icons/providers/" + normalizedSlug + ".svg"
+            const tinted = ThemeCtrl.providerIcon(normalizedSlug, icon.color)
+            if (tinted !== undefined && tinted !== null) {
+                return tinted
+            }
         }
         if (category === "code_review") return "vcs-diff"
         if (category === "issue_tracker") return "view-pim-tasks"
@@ -40,9 +52,4 @@ Kirigami.Icon {
         if (category === "feed") return "feed-subscribe"
         return "vcs-branch"
     }
-
-    implicitWidth: size
-    implicitHeight: size
-    isMask: true
-    color: Kirigami.Theme.textColor
 }
