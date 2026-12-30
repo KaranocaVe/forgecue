@@ -1,6 +1,7 @@
 //! Enriched metadata sections (CI Checks, Reviews, Labels, Metadata properties, Reactions).
 
 use forgecue::{CheckStatus, Notification, ReviewDecision, ReviewState};
+use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
@@ -10,7 +11,7 @@ use crate::views::make_colored_label_chip;
 
 pub(super) fn build_checks_group(checks: forgecue::CheckSummary) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(tr("CI Checks"))
+        .title(glib::markup_escape_text(tr("CI Checks")))
         .build();
 
     let suffix_lbl = gtk4::Label::new(Some(&format!("{}/{}", checks.passed, checks.total)));
@@ -87,7 +88,7 @@ pub(super) fn build_reviews_group(
     reviewers: &[forgecue::PullRequestReviewer],
 ) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(trc("detail-section", "Reviews"))
+        .title(glib::markup_escape_text(trc("detail-section", "Reviews")))
         .build();
 
     if let Some(decision) = review_decision {
@@ -106,9 +107,12 @@ pub(super) fn build_reviews_group(
         icon.add_css_class(sem_cls);
         decision_box.append(&icon);
 
-        let lbl = gtk4::Label::new(Some(i18n::review_decision_label(decision)));
+        let decision_text = i18n::review_decision_label(decision);
+        let lbl = gtk4::Label::new(Some(decision_text));
         lbl.add_css_class("caption-heading");
         lbl.add_css_class(sem_cls);
+        lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        lbl.set_tooltip_text(Some(decision_text));
         decision_box.append(&lbl);
 
         group.set_header_suffix(Some(&decision_box));
@@ -156,8 +160,13 @@ fn build_reviewer_row(reviewer: &forgecue::PullRequestReviewer) -> adw::ActionRo
     row.add_prefix(&avatar);
 
     if let Some(state) = reviewer.state {
-        let status_lbl = gtk4::Label::new(Some(i18n::review_state_label(state)));
+        let state_text = i18n::review_state_label(state);
+        let status_lbl = gtk4::Label::new(Some(state_text));
         status_lbl.set_valign(gtk4::Align::Center);
+        status_lbl.set_xalign(1.0);
+        status_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        status_lbl.set_max_width_chars(16);
+        status_lbl.set_tooltip_text(Some(state_text));
         match state {
             ReviewState::Approved => {
                 status_lbl.add_css_class("caption-heading");

@@ -34,13 +34,8 @@ pub(super) fn build_notification_row_widget(
 
     let center_col = gtk4::Box::new(gtk4::Orientation::Vertical, 3);
     center_col.set_hexpand(true);
-    center_col.append(&build_top_line(
-        notif,
-        &caps,
-        can_quick_action,
-        now,
-        &controller,
-    ));
+    let (top_line, quick_btn) = build_top_line(notif, &caps, can_quick_action, now, &controller);
+    center_col.append(&top_line);
     center_col.append(&build_meta_line(
         notif,
         group_by,
@@ -48,6 +43,23 @@ pub(super) fn build_notification_row_widget(
         controller.is_demo_mode(),
     ));
     row_box.append(&center_col);
+
+    if let Some(btn) = quick_btn {
+        let motion = gtk4::EventControllerMotion::new();
+        let btn_enter = btn.downgrade();
+        motion.connect_enter(move |_, _, _| {
+            if let Some(b) = btn_enter.upgrade() {
+                b.set_can_target(true);
+            }
+        });
+        let btn_leave = btn.downgrade();
+        motion.connect_leave(move |_| {
+            if let Some(b) = btn_leave.upgrade() {
+                b.set_can_target(false);
+            }
+        });
+        row_box.add_controller(motion);
+    }
 
     // Native right-click context popover on the notification row.
     let gesture = gtk4::GestureClick::new();
@@ -59,11 +71,8 @@ pub(super) fn build_notification_row_widget(
         let Some(box_ref) = box_weak.upgrade() else {
             return;
         };
-        let pop = build_row_context_popover(
-            &notif_owned,
-            &controller,
-            box_ref.clone().upcast::<gtk4::Widget>(),
-        );
+        let anchor = box_ref.clone().upcast::<gtk4::Widget>();
+        let pop = build_row_context_popover(&notif_owned, &controller, &anchor);
         present_context_popover(&box_ref, &pop, x, y);
     });
     row_box.add_controller(gesture);
@@ -110,8 +119,8 @@ fn build_top_line(
     can_quick_action: bool,
     now: chrono::DateTime<Utc>,
     controller: &AppController,
-) -> gtk4::Box {
-    let top_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+) -> (gtk4::Box, Option<gtk4::Button>) {
+    let top_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
     let title_lbl = gtk4::Label::new(Some(&notif.subject.title));
     title_lbl.set_xalign(0.0);
     title_lbl.set_hexpand(true);
@@ -139,9 +148,11 @@ fn build_top_line(
     time_lbl.add_css_class("fc-row-time");
     time_lbl.set_halign(gtk4::Align::End);
     time_lbl.set_valign(gtk4::Align::Center);
+    time_lbl.set_width_chars(3);
+    time_lbl.set_xalign(1.0);
     time_overlay.set_child(Some(&time_lbl));
 
-    if can_quick_action {
+    let quick_btn = if can_quick_action {
         let is_mark_read = notif.unread;
         let quick_btn = gtk4::Button::builder()
             .icon_name(if is_mark_read {
@@ -155,6 +166,7 @@ fn build_top_line(
                 i18n::done_action_label(caps.done_semantics).unwrap_or(tr("Mark as Done"))
             })
             .focusable(false)
+            .can_target(false)
             .halign(gtk4::Align::End)
             .valign(gtk4::Align::Center)
             .build();
@@ -179,10 +191,14 @@ fn build_top_line(
             }
         });
         time_overlay.add_overlay(&quick_btn);
-    }
+        time_overlay.set_measure_overlay(&quick_btn, true);
+        Some(quick_btn)
+    } else {
+        None
+    };
 
     top_row.append(&time_overlay);
-    top_row
+    (top_row, quick_btn)
 }
 
 fn build_meta_line(

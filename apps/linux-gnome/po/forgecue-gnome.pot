@@ -993,10 +993,6 @@ msgstr ""
 msgid "Copy Link"
 msgstr ""
 
-#: src/views/detail_view.rs:283
-msgid "Resolve Issue"
-msgstr ""
-
 #: src/views/detail_view.rs:296 src/views/inbox_list.rs:1329
 msgid "Unsubscribe"
 msgstr ""
@@ -1370,10 +1366,6 @@ msgstr ""
 
 #: src/views/preferences.rs:974
 msgid "Hide notifications matching tokens such as author:dependabot, title:chore, source:feed"
-msgstr ""
-
-#: src/views/preferences.rs:993
-msgid "Add token (org:, repo:, title:, author:, source:, urgency:)"
 msgstr ""
 
 #: src/views/preferences.rs:1061
@@ -1887,4 +1879,52 @@ msgstr ""
 
 #: src/i18n/domain_labels.rs
 msgid "gh CLI"
+msgstr ""
+
+#: src/views/preferences/filters.rs
+msgid "Add filter token"
+msgstr ""
+
+#: src/views/preferences/filters.rs
+msgid "Keep Read Until Next Sync"
+msgstr ""
+
+#: src/views/preferences/filters.rs
+msgid "Keep recently read notifications visible until the next refresh"
+msgstr ""
+
+#: src/views/preferences/filters.rs
+msgid "Paused while “Keep Read Until Next Sync” is enabled"
+msgstr ""
+
+#: src/views/preferences/accounts.rs
+msgid "Account Status"
+msgstr ""
+
+#: src/views/preferences/accounts.rs
+msgid "Authorize this token for your organization in your provider’s token settings"
+msgstr ""
+
+#: src/views/preferences/accounts.rs
+msgid "Sync Error"
+msgstr ""
+
+#: src/views/preferences/mod.rs
+msgid "Configuration file uses a newer schema — settings are read-only"
+msgstr ""
+
+#: src/views/preferences/mod.rs
+msgid "Configuration file is invalid — settings are read-only"
+msgstr ""
+
+#: src/views/preferences/mod.rs
+msgid "Configuration file is read-only — changes cannot be saved"
+msgstr ""
+
+#: src/views/preferences/advanced.rs
+msgid "Restart to Apply"
+msgstr ""
+
+#: src/updater.rs
+msgid "Failed to apply update ({error}). Background sync has stopped — please restart ForgeCue."
 msgstr ""

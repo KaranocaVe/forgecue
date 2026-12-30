@@ -16,11 +16,11 @@ use crate::runtime;
 use crate::state::{AppController, plain_toast};
 use crate::updater;
 
-use super::{apply_config_side_effects, connect_config_switch};
+use super::{apply_config_side_effects, attach_config_status_banner, connect_config_switch};
 
 pub(super) fn build_advanced_page(
     controller: AppController,
-    dialog: adw::PreferencesDialog,
+    dialog_weak: glib::WeakRef<adw::PreferencesDialog>,
     on_rebuild: Rc<dyn Fn()>,
 ) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::builder()
@@ -29,31 +29,37 @@ pub(super) fn build_advanced_page(
         .icon_name("fc-sliders-symbolic")
         .build();
 
-    page.add(&build_updates_group(&controller, &dialog));
+    let snap = controller.snapshot();
+    let read_only = attach_config_status_banner(&page, &snap.config_status);
+
+    page.add(&build_updates_group(&controller, &dialog_weak, read_only));
     page.add(&build_config_group(
         controller.clone(),
-        dialog.clone(),
+        dialog_weak.clone(),
         Rc::clone(&on_rebuild),
+        read_only,
     ));
     page.add(&build_reset_group(
         controller.clone(),
-        dialog.clone(),
+        dialog_weak.clone(),
         on_rebuild,
+        read_only,
     ));
-    page.add(&build_full_reset_group(controller, dialog));
+    page.add(&build_full_reset_group(controller, dialog_weak));
     page
 }
 
 fn build_config_group(
     controller: AppController,
-    dialog: adw::PreferencesDialog,
+    dialog_weak: glib::WeakRef<adw::PreferencesDialog>,
     on_rebuild: Rc<dyn Fn()>,
+    read_only: bool,
 ) -> adw::PreferencesGroup {
     let cfg_group = adw::PreferencesGroup::builder()
-        .title(tr("Configuration"))
+        .title(glib::markup_escape_text(tr("Configuration")))
         .build();
 
-    cfg_group.add(&build_config_path_row(&controller, &dialog));
+    cfg_group.add(&build_config_path_row(&controller, &dialog_weak));
     cfg_group.add(&build_schema_status_row(&controller));
 
     let creds_row = adw::ActionRow::builder()
@@ -65,13 +71,18 @@ fn build_config_group(
     creds_row.add_css_class("property");
     cfg_group.add(&creds_row);
 
-    cfg_group.add(&build_gitify_import_row(controller, dialog, on_rebuild));
+    cfg_group.add(&build_gitify_import_row(
+        controller,
+        dialog_weak,
+        on_rebuild,
+        read_only,
+    ));
     cfg_group
 }
 
 fn build_config_path_row(
     controller: &AppController,
-    dialog: &adw::PreferencesDialog,
+    dialog_weak: &glib::WeakRef<adw::PreferencesDialog>,
 ) -> adw::ActionRow {
     let cfg_path = controller.engine().config().path().display().to_string();
     let path_row = adw::ActionRow::builder()
@@ -89,10 +100,12 @@ fn build_config_path_row(
         .valign(gtk4::Align::Center)
         .build();
     copy_path_btn.add_css_class("flat");
-    let dlg = dialog.clone();
+    let d_weak = dialog_weak.clone();
     copy_path_btn.connect_clicked(move |btn| {
         btn.clipboard().set_text(&cfg_path);
-        dlg.add_toast(plain_toast(tr("Config path copied")));
+        if let Some(dlg) = d_weak.upgrade() {
+            dlg.add_toast(plain_toast(tr("Config path copied")));
+        }
     });
     path_row.add_suffix(&copy_path_btn);
     path_row
@@ -135,28 +148,33 @@ fn build_schema_status_row(controller: &AppController) -> adw::ActionRow {
         .build();
     recheck_btn.add_css_class("flat");
     let ctrl = controller.clone();
-    let hrow = health_row.clone();
+    let hrow_weak = health_row.downgrade();
+    let status_weak = status_lbl.downgrade();
     recheck_btn.connect_clicked(move |_| {
         let report = ctrl.engine().config().check_strict();
-        hrow.set_subtitle(
-            report
-                .error
-                .as_deref()
-                .or(report.detail.as_deref())
-                .unwrap_or(tr("Schema and keys validated cleanly")),
-        );
-        status_lbl.set_text(if report.valid {
-            tr("Valid")
-        } else {
-            tr("Invalid")
-        });
-        status_lbl.remove_css_class("fc-icon-success");
-        status_lbl.remove_css_class("fc-icon-error");
-        status_lbl.add_css_class(if report.valid {
-            "fc-icon-success"
-        } else {
-            "fc-icon-error"
-        });
+        if let Some(hrow) = hrow_weak.upgrade() {
+            hrow.set_subtitle(
+                report
+                    .error
+                    .as_deref()
+                    .or(report.detail.as_deref())
+                    .unwrap_or(tr("Schema and keys validated cleanly")),
+            );
+        }
+        if let Some(lbl) = status_weak.upgrade() {
+            lbl.set_text(if report.valid {
+                tr("Valid")
+            } else {
+                tr("Invalid")
+            });
+            lbl.remove_css_class("fc-icon-success");
+            lbl.remove_css_class("fc-icon-error");
+            lbl.add_css_class(if report.valid {
+                "fc-icon-success"
+            } else {
+                "fc-icon-error"
+            });
+        }
     });
     health_row.add_suffix(&recheck_btn);
     health_row
@@ -164,8 +182,9 @@ fn build_schema_status_row(controller: &AppController) -> adw::ActionRow {
 
 fn build_gitify_import_row(
     controller: AppController,
-    dialog: adw::PreferencesDialog,
+    dialog_weak: glib::WeakRef<adw::PreferencesDialog>,
     on_rebuild: Rc<dyn Fn()>,
+    read_only: bool,
 ) -> adw::ActionRow {
     let import_row = adw::ActionRow::builder()
         .title(tr("Import from Gitify…"))
@@ -174,6 +193,7 @@ fn build_gitify_import_row(
         ))
         .use_markup(false)
         .activatable(true)
+        .sensitive(!read_only)
         .build();
     let import_chevron = gtk4::Image::from_icon_name("fc-arrow-right-symbolic");
     import_chevron.add_css_class("dimmed");
@@ -193,7 +213,7 @@ fn build_gitify_import_row(
 
         let parent_win = row.root().and_downcast::<gtk4::Window>();
         let c2 = controller.clone();
-        let dlg_weak = dialog.downgrade();
+        let d_weak = dialog_weak.clone();
         let rebuild2 = Rc::clone(&on_rebuild);
         file_dialog.open(parent_win.as_ref(), gio::Cancellable::NONE, move |res| {
             if let Ok(file) = res
@@ -201,7 +221,7 @@ fn build_gitify_import_row(
             {
                 let engine = c2.engine().clone();
                 let c3 = c2.clone();
-                let d_ref = dlg_weak.clone();
+                let d_ref = d_weak.clone();
                 let rebuild3 = Rc::clone(&rebuild2);
                 runtime::run_on_tokio_then_glib(
                     async move { engine.config().import_gitify(&path).await },
@@ -248,14 +268,15 @@ fn format_gitify_import_toast(warnings: &[String]) -> String {
 
 fn build_reset_group(
     controller: AppController,
-    dialog: adw::PreferencesDialog,
+    dialog_weak: glib::WeakRef<adw::PreferencesDialog>,
     on_rebuild: Rc<dyn Fn()>,
+    read_only: bool,
 ) -> adw::PreferencesGroup {
     let reset_group = adw::PreferencesGroup::builder()
-        .title(tr("Reset"))
-        .description(tr(
+        .title(glib::markup_escape_text(tr("Reset")))
+        .description(glib::markup_escape_text(tr(
             "Three-level reset lets you restore defaults without losing connected accounts",
-        ))
+        )))
         .build();
 
     let reset_l1 = adw::ActionRow::builder()
@@ -268,10 +289,11 @@ fn build_reset_group(
     let l1_btn = gtk4::Button::builder()
         .label(trc("action", "Reset"))
         .valign(gtk4::Align::Center)
+        .sensitive(!read_only)
         .build();
     {
         let ctrl = controller.clone();
-        let dlg_weak = dialog.downgrade();
+        let dlg_weak = dialog_weak.clone();
         let rebuild = Rc::clone(&on_rebuild);
         l1_btn.connect_clicked(move |btn| {
             btn.set_sensitive(false);
@@ -289,6 +311,7 @@ fn build_reset_group(
                     match res {
                         Ok(cfg) => {
                             apply_config_side_effects(&c2, &cfg);
+                            c2.reset_sort_order();
                             c2.notify_listeners();
                             rebuild2();
                             if let Some(dlg) = d_ref.upgrade() {
@@ -321,9 +344,12 @@ fn build_reset_group(
         .build();
     {
         let ctrl = controller;
-        let dlg = dialog;
+        let dlg_weak = dialog_weak;
         let rebuild = on_rebuild;
         l2_btn.connect_clicked(move |_| {
+            let Some(dlg) = dlg_weak.upgrade() else {
+                return;
+            };
             let alert = adw::AlertDialog::new(
                 Some(tr("Reset Filters & Configuration?")),
                 Some(tr("This will reset config.json, including your filter tokens, theme, and language preferences. Connected accounts will be kept.")),
@@ -334,19 +360,20 @@ fn build_reset_group(
             alert.set_close_response("cancel");
 
             let c2 = ctrl.clone();
-            let dlg_weak = dlg.downgrade();
+            let d_weak = dlg_weak.clone();
             let rebuild2 = Rc::clone(&rebuild);
             alert.choose(Some(&dlg), gio::Cancellable::NONE, move |resp| {
                 if resp == "reset" {
                     let engine = c2.engine().clone();
                     let c3 = c2.clone();
-                    let d_ref = dlg_weak.clone();
+                    let d_ref = d_weak.clone();
                     let rebuild3 = Rc::clone(&rebuild2);
                     runtime::run_on_tokio_then_glib(
                         async move { engine.config().reset_file().await },
                         move |res| match res {
                             Ok(cfg) => {
                                 apply_config_side_effects(&c3, &cfg);
+                                c3.reset_sort_order();
                                 c3.notify_listeners();
                                 rebuild3();
                                 if let Some(d) = d_ref.upgrade() {
@@ -371,15 +398,19 @@ fn build_reset_group(
 
 fn build_full_reset_group(
     controller: AppController,
-    dialog: adw::PreferencesDialog,
+    dialog_weak: glib::WeakRef<adw::PreferencesDialog>,
 ) -> adw::PreferencesGroup {
     let full_reset_group = adw::PreferencesGroup::new();
     let reset_l3 = adw::ButtonRow::builder()
         .title(tr("Reset Everything…"))
+        .use_markup(false)
         .build();
     reset_l3.add_css_class("destructive-action");
 
     reset_l3.connect_activated(move |_| {
+        let Some(dlg) = dialog_weak.upgrade() else {
+            return;
+        };
         let alert = adw::AlertDialog::new(
             Some(tr("Reset Everything?")),
             Some(tr("This will sign out all enrolled accounts, remove all stored tokens from your keyring, wipe the local notification database, and restore factory configuration. This cannot be undone.")),
@@ -390,12 +421,12 @@ fn build_full_reset_group(
         alert.set_close_response("cancel");
 
         let c2 = controller.clone();
-        let d2 = dialog.clone();
-        alert.choose(Some(&dialog), gio::Cancellable::NONE, move |resp| {
+        let d2_weak = dialog_weak.clone();
+        alert.choose(Some(&dlg), gio::Cancellable::NONE, move |resp| {
             if resp == "reset" {
                 let engine = c2.engine().clone();
                 let c3 = c2.clone();
-                let d3 = d2.clone();
+                let d3_weak = d2_weak.clone();
                 runtime::run_on_tokio_then_glib(
                     async move { engine.config().full_reset().await },
                     move |res| match res {
@@ -403,10 +434,16 @@ fn build_full_reset_group(
                             let cfg = c3.engine().config().get();
                             apply_config_side_effects(&c3, &cfg);
                             c3.reset_ui_state();
-                            d3.close();
+                            if let Some(d3) = d3_weak.upgrade() {
+                                d3.close();
+                            }
                             c3.show_toast(tr("ForgeCue fully reset"));
                         }
-                        Err(err) => d3.add_toast(plain_toast(err.message())),
+                        Err(err) => {
+                            if let Some(d3) = d3_weak.upgrade() {
+                                d3.add_toast(plain_toast(err.message()));
+                            }
+                        }
                     },
                 );
             }
@@ -417,20 +454,29 @@ fn build_full_reset_group(
     full_reset_group
 }
 
+fn update_action_label(cached: Option<&updater::CachedUpdate>) -> &'static str {
+    match cached {
+        Some(upd) if upd.downloaded => tr("Restart to Apply"),
+        Some(_) => tr("Download & Restart"),
+        None => tr("Check for Updates"),
+    }
+}
+
 fn build_updates_group(
     controller: &AppController,
-    dialog: &adw::PreferencesDialog,
+    dialog_weak: &glib::WeakRef<adw::PreferencesDialog>,
+    read_only: bool,
 ) -> adw::PreferencesGroup {
     let cfg = controller.engine().config().get();
     let install_source = updater::detect_install_source();
     let self_update_supported = install_source.supports_self_update();
 
     let updates_group = adw::PreferencesGroup::builder()
-        .title(tr("Updates"))
+        .title(glib::markup_escape_text(tr("Updates")))
         .build();
 
-    if self_update_supported {
-        append_self_update_policy_rows(&updates_group, &cfg, controller.clone(), dialog);
+    if self_update_supported && let Some(dlg) = dialog_weak.upgrade() {
+        append_self_update_policy_rows(&updates_group, &cfg, controller.clone(), &dlg, read_only);
     }
 
     let cached = updater::cached_update();
@@ -460,28 +506,26 @@ fn build_updates_group(
         .use_markup(false)
         .build();
 
-    let action_btn = gtk4::Button::builder()
-        .label(if has_pending_update.get() {
-            tr("Download & Restart")
-        } else {
-            tr("Check for Updates")
-        })
-        .valign(gtk4::Align::Center)
-        .sensitive(self_update_supported)
-        .build();
-    if has_pending_update.get() {
-        action_btn.add_css_class("suggested-action");
+    // Only present self-update action controls on Velopack AppImage installs.
+    if self_update_supported {
+        let action_btn = gtk4::Button::builder()
+            .label(update_action_label(cached.as_ref()))
+            .valign(gtk4::Align::Center)
+            .build();
+        if has_pending_update.get() {
+            action_btn.add_css_class("suggested-action");
+        }
+
+        wire_update_action_button(
+            &action_btn,
+            controller.engine().clone(),
+            source_row.downgrade(),
+            dialog_weak.clone(),
+            has_pending_update,
+        );
+        source_row.add_suffix(&action_btn);
     }
 
-    wire_update_action_button(
-        &action_btn,
-        controller.engine().clone(),
-        source_row.downgrade(),
-        dialog.downgrade(),
-        has_pending_update,
-    );
-
-    source_row.add_suffix(&action_btn);
     updates_group.add(&source_row);
     updates_group
 }
@@ -491,6 +535,7 @@ fn append_self_update_policy_rows(
     cfg: &forgecue::ForgeCueConfig,
     controller: AppController,
     dialog: &adw::PreferencesDialog,
+    read_only: bool,
 ) {
     let policy_modes = [
         AutomaticUpdates::Default,
@@ -506,8 +551,10 @@ fn append_self_update_policy_rows(
     let policy_row = adw::ComboRow::builder()
         .title(tr("Automatic Updates"))
         .subtitle(tr("Choose how ForgeCue checks for AppImage updates"))
+        .use_markup(false)
         .model(&policy_items)
         .selected(initial_policy_idx)
+        .sensitive(!read_only)
         .build();
     {
         let ctrl = controller.clone();
@@ -553,7 +600,9 @@ fn append_self_update_policy_rows(
         .subtitle(tr(
             "Notify when a new ForgeCue release is available or ready to apply",
         ))
+        .use_markup(false)
         .active(cfg.platform.show_update_notifications)
+        .sensitive(!read_only)
         .build();
     connect_config_switch(&notif_row, controller, dialog, false, |c, active| {
         c.platform.show_update_notifications = active;
@@ -640,7 +689,7 @@ fn trigger_update_download_and_apply(
                 row.set_subtitle(&err);
             }
             if let Some(b) = btn_weak.upgrade() {
-                b.set_label(tr("Download & Restart"));
+                b.set_label(update_action_label(updater::cached_update().as_ref()));
                 b.set_sensitive(true);
             }
             if let Some(dlg) = dlg_weak.upgrade() {
@@ -666,12 +715,17 @@ fn trigger_manual_update_check(
         Ok(Some(version)) => {
             let tag = updater::format_version_tag(&version);
             pending_done.set(true);
-            let msg = tr_fmt(tr("Update available: {version}"), &[("version", &tag)]);
+            let cached = updater::cached_update();
+            let msg = if cached.as_ref().is_some_and(|u| u.downloaded) {
+                tr_fmt(tr("Update ready to apply: {version}"), &[("version", &tag)])
+            } else {
+                tr_fmt(tr("Update available: {version}"), &[("version", &tag)])
+            };
             if let Some(row) = row_weak.upgrade() {
                 row.set_subtitle(&msg);
             }
             if let Some(b) = btn_weak.upgrade() {
-                b.set_label(tr("Download & Restart"));
+                b.set_label(update_action_label(cached.as_ref()));
                 b.add_css_class("suggested-action");
                 b.set_sensitive(true);
             }

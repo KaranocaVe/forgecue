@@ -8,25 +8,26 @@ use forgecue::{
     ProviderDescriptor,
 };
 use gtk4::gio;
+use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
 use crate::i18n::{tr, tr_fmt};
 use crate::runtime;
-use crate::state::AppController;
+use crate::state::{AppController, plain_toast};
 
-use super::{cancel_active_token, replace_active_token, set_error};
+use super::{AddAccountDialogCtx, cancel_active_token, replace_active_token, set_error};
 
 struct DeviceFlowWidgets {
-    host_row: adw::EntryRow,
-    client_id_row: adw::EntryRow,
-    scope_row: adw::ComboRow,
-    code_card: gtk4::Box,
-    code_lbl: gtk4::Label,
-    start_row: gtk4::Box,
-    start_btn: gtk4::Button,
-    start_spinner: adw::Spinner,
+    host_row: glib::WeakRef<adw::EntryRow>,
+    client_id_row: glib::WeakRef<adw::EntryRow>,
+    scope_row: glib::WeakRef<adw::ComboRow>,
+    code_card: glib::WeakRef<gtk4::Box>,
+    code_lbl: glib::WeakRef<gtk4::Label>,
+    start_row: glib::WeakRef<gtk4::Box>,
+    start_btn: glib::WeakRef<gtk4::Button>,
+    start_spinner: glib::WeakRef<adw::Spinner>,
     verification_url: Rc<RefCell<String>>,
     user_code_val: Rc<RefCell<String>>,
 }
@@ -34,9 +35,8 @@ struct DeviceFlowWidgets {
 pub(super) fn build_device_flow_form(
     controller: AppController,
     desc: &ProviderDescriptor,
-    dialog: adw::Dialog,
-    status_lbl: gtk4::Label,
-    active_cancel: Rc<RefCell<Option<CancellationToken>>>,
+    ctx: AddAccountDialogCtx,
+    status_lbl: &gtk4::Label,
     #[cfg(feature = "screenshot-demo")] preview_device_code: Option<&str>,
 ) -> gtk4::Box {
     let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 14);
@@ -65,10 +65,10 @@ pub(super) fn build_device_flow_form(
         &copy_code_btn,
         &open_uri_btn,
         &cancel_btn,
-        &controller,
+        &ctx.toast_weak,
         &user_code_val,
         &verification_url,
-        &active_cancel,
+        &ctx.active_cancel,
         &code_card,
         &start_row,
         &start_btn,
@@ -76,20 +76,27 @@ pub(super) fn build_device_flow_form(
     );
 
     let widgets = Rc::new(DeviceFlowWidgets {
-        host_row,
-        client_id_row,
-        scope_row,
-        code_card,
-        code_lbl,
-        start_row: start_row.clone(),
-        start_btn: start_btn.clone(),
-        start_spinner,
+        host_row: host_row.downgrade(),
+        client_id_row: client_id_row.downgrade(),
+        scope_row: scope_row.downgrade(),
+        code_card: code_card.downgrade(),
+        code_lbl: code_lbl.downgrade(),
+        start_row: start_row.downgrade(),
+        start_btn: start_btn.downgrade(),
+        start_spinner: start_spinner.downgrade(),
         verification_url,
         user_code_val,
     });
 
+    let status_weak = status_lbl.downgrade();
     start_btn.connect_clicked(move |_btn| {
-        start_device_flow(&widgets, &controller, &dialog, &status_lbl, &active_cancel);
+        start_device_flow(
+            &widgets,
+            &controller,
+            &ctx.dialog_weak,
+            &status_weak,
+            &ctx.active_cancel,
+        );
     });
 
     vbox.append(&start_row);
@@ -105,18 +112,22 @@ fn build_device_inputs(
     adw::ComboRow,
 ) {
     let group = adw::PreferencesGroup::builder()
-        .title(tr("GitHub OAuth Device Flow"))
-        .description(tr("Enter your GitHub OAuth App Client ID to sign in safely in your browser without pasting tokens"))
+        .title(glib::markup_escape_text(tr("GitHub OAuth Device Flow")))
+        .description(glib::markup_escape_text(tr(
+            "Enter your GitHub OAuth App Client ID to sign in safely in your browser without pasting tokens",
+        )))
         .build();
 
     let host_row = adw::EntryRow::builder()
         .title(tr("GitHub Hostname"))
         .text(desc.default_hostname.as_deref().unwrap_or("github.com"))
+        .use_markup(false)
         .build();
     group.add(&host_row);
 
     let client_id_row = adw::EntryRow::builder()
         .title(tr("OAuth App Client ID"))
+        .use_markup(false)
         .build();
     group.add(&client_id_row);
 
@@ -158,6 +169,8 @@ fn build_device_code_card() -> (
     let code_hint = gtk4::Label::new(Some(tr("Enter this code on GitHub to authorize ForgeCue:")));
     code_hint.add_css_class("dimmed");
     code_hint.set_wrap(true);
+    code_hint.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
+    code_hint.set_justify(gtk4::Justification::Center);
     code_card.append(&code_hint);
 
     let code_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
@@ -169,6 +182,7 @@ fn build_device_code_card() -> (
     code_lbl.add_css_class("numeric");
     code_lbl.set_halign(gtk4::Align::Center);
     code_lbl.set_selectable(true);
+    code_lbl.set_focusable(false);
     code_row.append(&code_lbl);
 
     let copy_code_btn = gtk4::Button::builder()
@@ -210,6 +224,9 @@ fn build_device_code_card() -> (
     let poll_status = gtk4::Label::new(Some(tr("Waiting for browser authorization…")));
     poll_status.add_css_class("dimmed");
     poll_status.add_css_class("caption");
+    poll_status.set_wrap(true);
+    poll_status.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
+    poll_status.set_justify(gtk4::Justification::Center);
     poll_row.append(&poll_status);
     code_card.append(&poll_row);
 
@@ -237,10 +254,13 @@ fn build_start_row(
     start_row.append(&start_btn);
 
     for row in [host_row, client_id_row] {
-        let btn = start_btn.clone();
-        let srow = start_row.clone();
+        let btn_weak = start_btn.downgrade();
+        let srow_weak = start_row.downgrade();
         row.connect_entry_activated(move |_| {
-            if srow.is_visible() && btn.is_sensitive() {
+            if let (Some(srow), Some(btn)) = (srow_weak.upgrade(), btn_weak.upgrade())
+                && srow.is_visible()
+                && btn.is_sensitive()
+            {
                 btn.emit_clicked();
             }
         });
@@ -254,7 +274,7 @@ fn wire_device_card_buttons(
     copy_code_btn: &gtk4::Button,
     open_uri_btn: &gtk4::Button,
     cancel_btn: &gtk4::Button,
-    controller: &AppController,
+    toast_weak: &glib::WeakRef<adw::ToastOverlay>,
     user_code_val: &Rc<RefCell<String>>,
     verification_url: &Rc<RefCell<String>>,
     active_cancel: &Rc<RefCell<Option<CancellationToken>>>,
@@ -265,12 +285,14 @@ fn wire_device_card_buttons(
 ) {
     {
         let code_ref = Rc::clone(user_code_val);
-        let ctrl = controller.clone();
+        let overlay_weak = toast_weak.clone();
         copy_code_btn.connect_clicked(move |btn| {
             let code = code_ref.borrow().clone();
             if !code.is_empty() {
                 btn.clipboard().set_text(&code);
-                ctrl.show_toast(tr("Device code copied"));
+                if let Some(overlay) = overlay_weak.upgrade() {
+                    overlay.add_toast(plain_toast(tr("Device code copied")));
+                }
             }
         });
     }
@@ -289,16 +311,24 @@ fn wire_device_card_buttons(
 
     {
         let cancel_ref = Rc::clone(active_cancel);
-        let card = code_card.clone();
-        let srow = start_row.clone();
-        let sbtn = start_btn.clone();
-        let ssp = start_spinner.clone();
+        let card_weak = code_card.downgrade();
+        let srow_weak = start_row.downgrade();
+        let sbtn_weak = start_btn.downgrade();
+        let ssp_weak = start_spinner.downgrade();
         cancel_btn.connect_clicked(move |_| {
             cancel_active_token(&cancel_ref);
-            card.set_visible(false);
-            ssp.set_visible(false);
-            sbtn.set_sensitive(true);
-            srow.set_visible(true);
+            if let Some(card) = card_weak.upgrade() {
+                card.set_visible(false);
+            }
+            if let Some(ssp) = ssp_weak.upgrade() {
+                ssp.set_visible(false);
+            }
+            if let Some(sbtn) = sbtn_weak.upgrade() {
+                sbtn.set_sensitive(true);
+            }
+            if let Some(srow) = srow_weak.upgrade() {
+                srow.set_visible(true);
+            }
         });
     }
 }
@@ -306,36 +336,49 @@ fn wire_device_card_buttons(
 fn start_device_flow(
     w: &Rc<DeviceFlowWidgets>,
     ctrl: &AppController,
-    dlg: &adw::Dialog,
-    status_lbl: &gtk4::Label,
+    dlg_weak: &glib::WeakRef<adw::Dialog>,
+    status_weak: &glib::WeakRef<gtk4::Label>,
     active_cancel: &RefCell<Option<CancellationToken>>,
 ) {
-    let host = w.host_row.text().trim().to_string();
-    let cid = w.client_id_row.text().trim().to_string();
+    let (Some(host_row), Some(client_id_row), Some(scope_row), Some(status_lbl)) = (
+        w.host_row.upgrade(),
+        w.client_id_row.upgrade(),
+        w.scope_row.upgrade(),
+        status_weak.upgrade(),
+    ) else {
+        return;
+    };
+
+    let host = host_row.text().trim().to_string();
+    let cid = client_id_row.text().trim().to_string();
     if host.is_empty() || cid.is_empty() {
         set_error(
-            status_lbl,
+            &status_lbl,
             tr("Please enter both hostname and OAuth Client ID"),
         );
         return;
     }
-    let preset = if w.scope_row.selected() == 1 {
+    let preset = if scope_row.selected() == 1 {
         GitHubScopePreset::PublicOnly
     } else {
         GitHubScopePreset::Full
     };
 
     status_lbl.set_visible(false);
-    w.start_btn.set_sensitive(false);
-    w.start_spinner.set_visible(true);
+    if let Some(btn) = w.start_btn.upgrade() {
+        btn.set_sensitive(false);
+    }
+    if let Some(sp) = w.start_spinner.upgrade() {
+        sp.set_visible(true);
+    }
     let cancel = replace_active_token(active_cancel);
     let cancel_start = cancel.clone();
 
     let engine = ctrl.engine().clone();
     let w2 = Rc::clone(w);
     let c2 = ctrl.clone();
-    let d2 = dlg.clone();
-    let st2 = status_lbl.clone();
+    let d2 = dlg_weak.clone();
+    let st2 = status_weak.clone();
 
     runtime::run_on_tokio_then_glib(
         async move {
@@ -346,21 +389,23 @@ fn start_device_flow(
                 .map(|sess| (sess, cancel))
         },
         move |res| {
-            w2.start_spinner.set_visible(false);
+            if let Some(sp) = w2.start_spinner.upgrade() {
+                sp.set_visible(false);
+            }
             match res {
                 Ok((session, cancel)) => {
                     if cancel.is_cancelled() {
-                        w2.start_btn.set_sensitive(true);
-                        w2.start_row.set_visible(true);
+                        restore_start_controls(&w2);
                         return;
                     }
                     begin_device_flow_poll(&w2, &c2, &d2, &st2, session, cancel);
                 }
                 Err(err) => {
-                    w2.start_btn.set_sensitive(true);
-                    w2.start_row.set_visible(true);
-                    if !cancel_start.is_cancelled() {
-                        set_error(&st2, err.message());
+                    restore_start_controls(&w2);
+                    if !cancel_start.is_cancelled()
+                        && let Some(st) = st2.upgrade()
+                    {
+                        set_error(&st, err.message());
                     }
                 }
             }
@@ -368,45 +413,77 @@ fn start_device_flow(
     );
 }
 
+fn restore_start_controls(w: &DeviceFlowWidgets) {
+    if let Some(btn) = w.start_btn.upgrade() {
+        btn.set_sensitive(true);
+    }
+    if let Some(row) = w.start_row.upgrade() {
+        row.set_visible(true);
+    }
+}
+
 fn begin_device_flow_poll(
     w: &Rc<DeviceFlowWidgets>,
     ctrl: &AppController,
-    dlg: &adw::Dialog,
-    status_lbl: &gtk4::Label,
+    dlg_weak: &glib::WeakRef<adw::Dialog>,
+    status_weak: &glib::WeakRef<gtk4::Label>,
     session: DeviceFlowSession,
     cancel: CancellationToken,
 ) {
     w.user_code_val.borrow_mut().clone_from(&session.user_code);
     *w.verification_url.borrow_mut() = session.verification_uri.to_string();
-    w.code_lbl.set_text(&session.user_code);
-    w.code_card.set_visible(true);
-    w.start_row.set_visible(false);
+    if let Some(lbl) = w.code_lbl.upgrade() {
+        lbl.set_text(&session.user_code);
+    }
+    if let Some(card) = w.code_card.upgrade() {
+        card.set_visible(true);
+        let card_weak = card.downgrade();
+        glib::idle_add_local_once(move || {
+            if let Some(c) = card_weak.upgrade()
+                && let Some(scrolled) = c
+                    .ancestor(gtk4::ScrolledWindow::static_type())
+                    .and_downcast::<gtk4::ScrolledWindow>()
+            {
+                let vadj = scrolled.vadjustment();
+                let target = (vadj.upper() - vadj.page_size()).max(vadj.lower());
+                vadj.set_value(target);
+            }
+        });
+    }
+    if let Some(row) = w.start_row.upgrade() {
+        row.set_visible(false);
+    }
 
     let engine_poll = ctrl.engine().clone();
     let w3 = Rc::clone(w);
     let c3 = ctrl.clone();
-    let d3 = dlg.clone();
-    let st3 = status_lbl.clone();
+    let d3 = dlg_weak.clone();
+    let st3 = status_weak.clone();
     let cancel_check = cancel.clone();
 
     runtime::run_on_tokio_then_glib(
         async move { poll_device_flow_until_authorized(engine_poll, session, cancel).await },
         move |poll_res| {
-            w3.code_card.set_visible(false);
-            w3.start_btn.set_sensitive(true);
-            w3.start_row.set_visible(true);
+            if let Some(card) = w3.code_card.upgrade() {
+                card.set_visible(false);
+            }
+            restore_start_controls(&w3);
             match poll_res {
                 Ok(acct) => {
                     c3.notify_listeners();
-                    d3.close();
+                    if let Some(dlg) = d3.upgrade() {
+                        dlg.close();
+                    }
                     c3.show_toast(&tr_fmt(
                         tr("Connected {account}"),
                         &[("account", &acct.display_handle())],
                     ));
                 }
                 Err(msg) => {
-                    if !cancel_check.is_cancelled() {
-                        set_error(&st3, &msg);
+                    if !cancel_check.is_cancelled()
+                        && let Some(st) = st3.upgrade()
+                    {
+                        set_error(&st, &msg);
                     }
                 }
             }

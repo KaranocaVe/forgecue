@@ -10,10 +10,12 @@ mod row;
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::ops::Range;
 use std::rc::Rc;
 
 use chrono::Utc;
-use forgecue::{Account, GroupBy, InboxStatus, Language};
+use forgecue::{Account, EngineStateSnapshot, GroupBy, InboxStatus, Language, SyncProgress};
+use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
@@ -32,7 +34,7 @@ struct InboxRefreshContext {
     ctrl: AppController,
     wtitle: adw::WindowTitle,
     banner: adw::Banner,
-    banner_opens_prefs: Rc<Cell<bool>>,
+    banner_prefs_page: Rc<Cell<Option<&'static str>>>,
     stack: gtk4::Stack,
     empty_page: adw::StatusPage,
     clear_btn: gtk4::Button,
@@ -58,11 +60,14 @@ struct InboxRefreshContext {
     fps_ref: RefCell<Vec<u64>>,
 }
 
+pub(crate) type OpenPreferencesFn = Rc<dyn Fn(Option<&str>)>;
+
 /// Inbox list view handle returned to the main window shell.
 pub(crate) struct InboxListView {
     pub(crate) page: adw::NavigationPage,
     search_bar: gtk4::SearchBar,
     search_entry: gtk4::SearchEntry,
+    inner_split: glib::WeakRef<adw::NavigationSplitView>,
     #[cfg(feature = "screenshot-demo")]
     pub(crate) options_btn: gtk4::MenuButton,
     #[cfg(feature = "screenshot-demo")]
@@ -78,7 +83,7 @@ impl InboxListView {
         outer_split: &adw::OverlaySplitView,
         inner_split: &adw::NavigationSplitView,
         on_add_account: Rc<dyn Fn()>,
-        on_open_preferences: Rc<dyn Fn()>,
+        on_open_preferences: OpenPreferencesFn,
     ) -> Self {
         let toolbar = adw::ToolbarView::new();
 
@@ -114,10 +119,10 @@ impl InboxListView {
         toolbar.add_top_bar(&search_bar);
 
         // ---- AdwBanner ----
-        let banner_opens_prefs = Rc::new(Cell::new(false));
+        let banner_prefs_page = Rc::new(Cell::new(None));
         let banner = build_status_banner(
             controller.clone(),
-            Rc::clone(&banner_opens_prefs),
+            Rc::clone(&banner_prefs_page),
             on_open_preferences,
         );
         toolbar.add_top_bar(&banner);
@@ -156,7 +161,15 @@ impl InboxListView {
         let list_view = gtk4::ListView::new(Some(selection.clone()), Some(factory));
         list_view.add_css_class("navigation-sidebar");
         list_view.add_css_class("fc-inbox-list");
-        list_view.set_single_click_activate(false);
+        list_view.set_single_click_activate(inner_split.is_collapsed());
+        {
+            let lv_weak = list_view.downgrade();
+            inner_split.connect_collapsed_notify(move |split| {
+                if let Some(lv) = lv_weak.upgrade() {
+                    lv.set_single_click_activate(split.is_collapsed());
+                }
+            });
+        }
 
         let syncing_selection = Rc::new(Cell::new(false));
         wire_list_selection(
@@ -198,7 +211,7 @@ impl InboxListView {
             ctrl: controller,
             wtitle: window_title,
             banner,
-            banner_opens_prefs,
+            banner_prefs_page,
             stack,
             empty_page,
             clear_btn: clear_search_btn,
@@ -232,6 +245,7 @@ impl InboxListView {
             page,
             search_bar,
             search_entry,
+            inner_split: inner_split.downgrade(),
             #[cfg(feature = "screenshot-demo")]
             options_btn,
             #[cfg(feature = "screenshot-demo")]
@@ -254,8 +268,22 @@ impl InboxListView {
         if !self.search_btn.is_sensitive() {
             return;
         }
+        if let Some(inner) = self.inner_split.upgrade()
+            && inner.is_collapsed()
+        {
+            inner.set_show_content(false);
+        }
         self.search_bar.set_search_mode(true);
         self.search_entry.grab_focus();
+    }
+}
+
+fn sync_sidebar_toggle_visibility(
+    split: &adw::OverlaySplitView,
+    btn_weak: &glib::WeakRef<gtk4::ToggleButton>,
+) {
+    if let Some(btn) = btn_weak.upgrade() {
+        btn.set_visible(split.is_collapsed() || !split.shows_sidebar());
     }
 }
 
@@ -263,12 +291,20 @@ fn build_sidebar_toggle(outer_split: &adw::OverlaySplitView) -> gtk4::ToggleButt
     let sidebar_btn = gtk4::ToggleButton::builder()
         .icon_name("fc-sidebar-symbolic")
         .tooltip_text(tr("Toggle Sidebar (F9)"))
-        .visible(outer_split.is_collapsed())
+        .visible(outer_split.is_collapsed() || !outer_split.shows_sidebar())
         .build();
-    outer_split
-        .bind_property("collapsed", &sidebar_btn, "visible")
-        .sync_create()
-        .build();
+    {
+        let btn_weak = sidebar_btn.downgrade();
+        outer_split.connect_collapsed_notify(move |split| {
+            sync_sidebar_toggle_visibility(split, &btn_weak);
+        });
+    }
+    {
+        let btn_weak = sidebar_btn.downgrade();
+        outer_split.connect_show_sidebar_notify(move |split| {
+            sync_sidebar_toggle_visibility(split, &btn_weak);
+        });
+    }
     outer_split
         .bind_property("show-sidebar", &sidebar_btn, "active")
         .bidirectional()
@@ -338,15 +374,15 @@ fn build_search_bar(
 
 fn build_status_banner(
     controller: AppController,
-    banner_opens_prefs: Rc<Cell<bool>>,
-    on_open_preferences: Rc<dyn Fn()>,
+    banner_prefs_page: Rc<Cell<Option<&'static str>>>,
+    on_open_preferences: OpenPreferencesFn,
 ) -> adw::Banner {
     let banner = adw::Banner::new("");
     banner.set_use_markup(false);
     banner.set_revealed(false);
     banner.connect_button_clicked(move |_| {
-        if banner_opens_prefs.get() {
-            on_open_preferences();
+        if let Some(page) = banner_prefs_page.get() {
+            on_open_preferences(Some(page));
         } else {
             controller.refresh(true);
         }
@@ -400,11 +436,15 @@ fn build_empty_page(
         .build();
     clear_search_btn.add_css_class("pill");
     {
-        let entry = search_entry.clone();
-        let sbar = search_bar.clone();
+        let entry_weak = search_entry.downgrade();
+        let sbar_weak = search_bar.downgrade();
         clear_search_btn.connect_clicked(move |_| {
-            entry.set_text("");
-            sbar.set_search_mode(false);
+            if let Some(entry) = entry_weak.upgrade() {
+                entry.set_text("");
+            }
+            if let Some(sbar) = sbar_weak.upgrade() {
+                sbar.set_search_mode(false);
+            }
         });
     }
     empty_page.set_child(Some(&clear_search_btn));
@@ -423,7 +463,6 @@ fn wire_list_selection(
         let ctrl = controller.clone();
         let rows_ref = Rc::clone(&rows_store);
         let sync_flag = Rc::clone(syncing_selection);
-        let inner_weak = inner_split.downgrade();
         selection.connect_selected_notify(move |sel| {
             if sync_flag.get() {
                 return;
@@ -438,11 +477,9 @@ fn wire_list_selection(
                 _ => None,
             };
             if let Some(key) = maybe_key {
-                let navigate = inner_weak.upgrade().is_some_and(|s| s.is_collapsed());
-                ctrl.select_notification(Some(key), navigate);
-                if navigate && let Some(inner) = inner_weak.upgrade() {
-                    inner.set_show_content(true);
-                }
+                // Keep navigation strictly driven by `connect_activate` when collapsed so
+                // keyboard Up/Down arrow browsing never hijacks focus into the detail pane.
+                ctrl.select_notification(Some(key), false);
             }
         });
     }
@@ -466,6 +503,12 @@ fn wire_list_selection(
     }
 }
 
+fn is_cold_initial_load(snap: &EngineStateSnapshot, prog: &SyncProgress, has_search: bool) -> bool {
+    snap.last_sync_at.is_none()
+        && !has_search
+        && (snap.status == InboxStatus::Loading || prog.in_progress)
+}
+
 fn build_progress_refresher(
     ctrl: AppController,
     wtitle: adw::WindowTitle,
@@ -485,7 +528,8 @@ fn build_progress_refresher(
         ref_stk.set_visible_child_name(if prog.in_progress { "syncing" } else { "idle" });
 
         if has_accounts && visible_total == 0 {
-            if snap.status == InboxStatus::Loading || prog.in_progress {
+            let has_search = !ctrl.ui_state().search_query.trim().is_empty();
+            if is_cold_initial_load(&snap, &prog, has_search) {
                 stk.set_visible_child_name("loading");
             } else {
                 stk.set_visible_child_name("empty");
@@ -554,7 +598,7 @@ fn render_inbox_list(ctx: &InboxRefreshContext, bundle: &UiRefreshBundle) {
     ctx.nav_page.set_title(&bundle.active_view_title);
     ctx.wtitle
         .set_subtitle(&format_inbox_subtitle(snap, &prog, visible_unread));
-    update_banner_state(&ctx.banner, &ctx.banner_opens_prefs, snap);
+    update_banner_state(&ctx.banner, &ctx.banner_prefs_page, snap);
 
     if !has_accounts {
         ctx.stack.set_visible_child_name("onboarding");
@@ -563,11 +607,7 @@ fn render_inbox_list(ctx: &InboxRefreshContext, bundle: &UiRefreshBundle) {
     }
 
     if visible_total == 0 {
-        show_empty_or_loading_state(
-            ctx,
-            snap.status == InboxStatus::Loading || prog.in_progress,
-            ui,
-        );
+        show_empty_or_loading_state(ctx, snap, &prog, ui);
         clear_list_model(ctx);
         return;
     }
@@ -597,24 +637,33 @@ fn render_inbox_list(ctx: &InboxRefreshContext, bundle: &UiRefreshBundle) {
         ));
     }
 
-    let rows_changed =
-        *ctx.fps_ref.borrow() != next_fps || ctx.str_model.n_items() as usize != rows.len();
+    let old_fps = ctx.fps_ref.borrow().clone();
+    let model_len = ctx.str_model.n_items() as usize;
+    let rows_changed = old_fps != next_fps || model_len != rows.len();
 
     ctx.sync_flag.set(true);
     if rows_changed {
         let tokens: Vec<String> = rows
             .iter()
-            .enumerate()
-            .map(|(i, row)| match row {
-                InboxRow::GroupHeader(hdr) => format!("{i}:hdr:{}", hdr.key),
-                InboxRow::Item(n) => format!("{i}:item:{}", n.composite_key()),
+            .map(|row| match row {
+                InboxRow::GroupHeader(hdr) => format!("hdr:{}", hdr.key),
+                InboxRow::Item(n) => format!("item:{}", n.composite_key()),
             })
             .collect();
+        let splices = (model_len == old_fps.len())
+            .then(|| compute_minimal_splice_ranges(&old_fps, &next_fps));
         *ctx.fps_ref.borrow_mut() = next_fps;
         *ctx.rows_store.borrow_mut() = rows;
 
         let str_refs: Vec<&str> = tokens.iter().map(String::as_str).collect();
-        ctx.str_model.splice(0, ctx.str_model.n_items(), &str_refs);
+        if let Some(ranges) = splices {
+            for (pos, n_rem, add_range) in ranges {
+                ctx.str_model
+                    .splice(pos as u32, n_rem as u32, &str_refs[add_range]);
+            }
+        } else {
+            ctx.str_model.splice(0, ctx.str_model.n_items(), &str_refs);
+        }
     }
 
     let target_pos = selected_idx.unwrap_or(gtk4::INVALID_LIST_POSITION);
@@ -622,6 +671,52 @@ fn render_inbox_list(ctx: &InboxRefreshContext, bundle: &UiRefreshBundle) {
         ctx.selection.set_selected(target_pos);
     }
     ctx.sync_flag.set(false);
+}
+
+/// Compute minimal `(position, n_removals, addition_range)` splice operations transforming
+/// `old_fps` into `new_fps` so unchanged rows remain bound without tearing down focus/popovers.
+fn compute_minimal_splice_ranges(
+    old_fps: &[u64],
+    new_fps: &[u64],
+) -> Vec<(usize, usize, Range<usize>)> {
+    if old_fps == new_fps {
+        return Vec::new();
+    }
+    if old_fps.len() == new_fps.len() {
+        let mut ranges = Vec::new();
+        let mut idx = 0;
+        while idx < old_fps.len() {
+            if old_fps[idx] == new_fps[idx] {
+                idx += 1;
+                continue;
+            }
+            let start = idx;
+            while idx < old_fps.len() && old_fps[idx] != new_fps[idx] {
+                idx += 1;
+            }
+            ranges.push((start, idx - start, start..idx));
+        }
+        return ranges;
+    }
+
+    let old_len = old_fps.len();
+    let new_len = new_fps.len();
+    let mut prefix = 0;
+    while prefix < old_len && prefix < new_len && old_fps[prefix] == new_fps[prefix] {
+        prefix += 1;
+    }
+    let mut suffix = 0;
+    while suffix < (old_len - prefix)
+        && suffix < (new_len - prefix)
+        && old_fps[old_len - 1 - suffix] == new_fps[new_len - 1 - suffix]
+    {
+        suffix += 1;
+    }
+    vec![(
+        prefix,
+        old_len - prefix - suffix,
+        prefix..(new_len - suffix),
+    )]
 }
 
 fn count_visible_rows(rows: &[InboxRow]) -> (usize, usize) {
@@ -640,13 +735,10 @@ fn count_visible_rows(rows: &[InboxRow]) -> (usize, usize) {
 
 fn show_empty_or_loading_state(
     ctx: &InboxRefreshContext,
-    is_loading: bool,
+    snap: &EngineStateSnapshot,
+    prog: &SyncProgress,
     ui: &crate::state::UiState,
 ) {
-    if is_loading {
-        ctx.stack.set_visible_child_name("loading");
-        return;
-    }
     let has_search = !ui.search_query.trim().is_empty();
     if has_search {
         ctx.empty_page.set_title(tr("No Matching Notifications"));
@@ -659,7 +751,12 @@ fn show_empty_or_loading_state(
             .set_description(Some(tr("There are no notifications in this view")));
     }
     ctx.clear_btn.set_visible(has_search);
-    ctx.stack.set_visible_child_name("empty");
+
+    if is_cold_initial_load(snap, prog, has_search) {
+        ctx.stack.set_visible_child_name("loading");
+    } else {
+        ctx.stack.set_visible_child_name("empty");
+    }
 }
 
 fn compute_row_fingerprint(
@@ -721,6 +818,7 @@ fn compute_row_fingerprint(
             notif.unread.hash(&mut h);
             notif.subject.title.hash(&mut h);
             notif.subject.number.hash(&mut h);
+            notif.subject.identifier(&notif.forge).hash(&mut h);
             format!("{:?}", notif.subject.subject_type).hash(&mut h);
             format!("{:?}", notif.subject.state).hash(&mut h);
             format!("{:?}", notif.effective_urgency()).hash(&mut h);
@@ -808,4 +906,33 @@ fn build_row_factory(
     });
 
     factory
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn minimal_splice_ranges_update_only_changed_indices_or_middle_span() {
+        assert_eq!(
+            compute_minimal_splice_ranges(&[1, 2, 3], &[1, 2, 3]),
+            Vec::new()
+        );
+
+        // Equal length: disjoint single-item updates preserve untouched rows in between.
+        assert_eq!(
+            compute_minimal_splice_ranges(&[1, 2, 3, 4, 5], &[1, 20, 3, 40, 5]),
+            vec![(1, 1, 1..2), (3, 1, 3..4)]
+        );
+
+        // Unequal length: preserves matching prefix and suffix.
+        assert_eq!(
+            compute_minimal_splice_ranges(&[1, 2, 3, 4], &[1, 20, 21, 4]),
+            vec![(1, 2, 1..3)]
+        );
+        assert_eq!(
+            compute_minimal_splice_ranges(&[1, 2, 3], &[1, 9, 2, 3]),
+            vec![(1, 0, 1..2)]
+        );
+    }
 }

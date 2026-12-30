@@ -10,12 +10,12 @@ use crate::i18n::{self, tr, trc};
 use crate::icons;
 use crate::state::AppController;
 
-use super::build_auth_page;
+use super::{AddAccountDialogCtx, build_auth_page};
 
 pub(super) fn build_provider_picker_page(
     controller: &AppController,
     nav_view: &adw::NavigationView,
-    dialog: &adw::Dialog,
+    dialog_ctx: &AddAccountDialogCtx,
 ) -> adw::NavigationPage {
     let toolbar = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
@@ -48,7 +48,7 @@ pub(super) fn build_provider_picker_page(
     empty_search_lbl.set_margin_top(24);
     empty_search_lbl.set_visible(false);
 
-    let filter_groups = build_category_groups(&vbox, controller, nav_view, dialog);
+    let filter_groups = build_category_groups(&vbox, controller, nav_view, dialog_ctx);
     vbox.append(&empty_search_lbl);
 
     wire_provider_search(&search_entry, filter_groups, empty_search_lbl);
@@ -60,21 +60,6 @@ pub(super) fn build_provider_picker_page(
         .child(&clamp)
         .build();
     toolbar.set_content(Some(&scrolled));
-
-    // Avoid a glaring auto-focus ring on the pinned search entry on initial dialog open.
-    {
-        let dlg_weak = dialog.downgrade();
-        toolbar.connect_map(move |_| {
-            let dlg_idle = dlg_weak.clone();
-            glib::idle_add_local_once(move || {
-                if let Some(dlg) = dlg_idle.upgrade()
-                    && let Some(win) = dlg.root().and_downcast::<gtk4::Window>()
-                {
-                    gtk4::prelude::GtkWindowExt::set_focus(&win, gtk4::Widget::NONE);
-                }
-            });
-        });
-    }
 
     adw::NavigationPage::builder()
         .title(tr("Add Notification Source"))
@@ -89,7 +74,7 @@ fn build_category_groups(
     vbox: &gtk4::Box,
     controller: &AppController,
     nav_view: &adw::NavigationView,
-    dialog: &adw::Dialog,
+    dialog_ctx: &AddAccountDialogCtx,
 ) -> ProviderFilterGroups {
     let mut filter_groups = Vec::new();
     let providers = controller.engine().capabilities().providers();
@@ -116,7 +101,7 @@ fn build_category_groups(
                 &auth_hint,
                 controller,
                 nav_view,
-                dialog,
+                dialog_ctx,
             );
             let haystack = format!(
                 "{} {} {} {} {}",
@@ -140,7 +125,7 @@ fn build_provider_row(
     auth_hint: &str,
     controller: &AppController,
     nav_view: &adw::NavigationView,
-    dialog: &adw::Dialog,
+    dialog_ctx: &AddAccountDialogCtx,
 ) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
         .title(provider_name)
@@ -158,12 +143,14 @@ fn build_provider_row(
     row.add_suffix(&chevron);
 
     let ctrl = controller.clone();
-    let nav = nav_view.clone();
-    let dlg = dialog.clone();
+    let nav_weak = nav_view.downgrade();
+    let ctx = dialog_ctx.clone();
     let desc_owned = desc.clone();
     row.connect_activated(move |_| {
-        let auth_page = build_auth_page(ctrl.clone(), &desc_owned, dlg.clone());
-        nav.push(&auth_page);
+        if let Some(nav) = nav_weak.upgrade() {
+            let auth_page = build_auth_page(ctrl.clone(), &desc_owned, ctx.clone());
+            nav.push(&auth_page);
+        }
     });
     row
 }

@@ -1000,10 +1000,6 @@ msgstr "Открыть в браузере"
 msgid "Copy Link"
 msgstr "Копировать ссылку"
 
-#: src/views/detail_view.rs:283
-msgid "Resolve Issue"
-msgstr "Решить проблему"
-
 #: src/views/detail_view.rs:296 src/views/inbox_list.rs:1329
 msgid "Unsubscribe"
 msgstr "Отписаться"
@@ -1385,10 +1381,6 @@ msgstr "Условия исключения"
 #: src/views/preferences.rs:974
 msgid "Hide notifications matching tokens such as author:dependabot, title:chore, source:feed"
 msgstr "Скрывать уведомления, соответствующие условиям, например author:dependabot, title:chore, source:feed"
-
-#: src/views/preferences.rs:993
-msgid "Add token (org:, repo:, title:, author:, source:, urgency:)"
-msgstr "Добавить условие (org:, repo:, title:, author:, source:, urgency:)"
 
 #: src/views/preferences.rs:1061
 msgid "Remove token"
@@ -1904,3 +1896,51 @@ msgstr "Сообщение"
 #: src/i18n/domain_labels.rs
 msgid "gh CLI"
 msgstr "gh CLI"
+
+#: src/views/preferences/filters.rs
+msgid "Add filter token"
+msgstr "Добавить условие фильтра"
+
+#: src/views/preferences/filters.rs
+msgid "Keep Read Until Next Sync"
+msgstr "Сохранять прочитанные до следующей синхронизации"
+
+#: src/views/preferences/filters.rs
+msgid "Keep recently read notifications visible until the next refresh"
+msgstr "Оставлять недавно прочитанные уведомления видимыми до следующего обновления"
+
+#: src/views/preferences/filters.rs
+msgid "Paused while “Keep Read Until Next Sync” is enabled"
+msgstr "Приостановлено, пока включён параметр «Сохранять прочитанные до следующей синхронизации»"
+
+#: src/views/preferences/accounts.rs
+msgid "Account Status"
+msgstr "Состояние учётной записи"
+
+#: src/views/preferences/accounts.rs
+msgid "Authorize this token for your organization in your provider’s token settings"
+msgstr "Авторизуйте этот токен для вашей организации в настройках токенов провайдера"
+
+#: src/views/preferences/accounts.rs
+msgid "Sync Error"
+msgstr "Ошибка синхронизации"
+
+#: src/views/preferences/mod.rs
+msgid "Configuration file uses a newer schema — settings are read-only"
+msgstr "Файл конфигурации использует более новую схему — настройки доступны только для чтения"
+
+#: src/views/preferences/mod.rs
+msgid "Configuration file is invalid — settings are read-only"
+msgstr "Файл конфигурации повреждён или некорректен — настройки доступны только для чтения"
+
+#: src/views/preferences/mod.rs
+msgid "Configuration file is read-only — changes cannot be saved"
+msgstr "Файл конфигурации доступен только для чтения — изменения не могут быть сохранены"
+
+#: src/views/preferences/advanced.rs
+msgid "Restart to Apply"
+msgstr "Перезапустить для применения"
+
+#: src/updater.rs
+msgid "Failed to apply update ({error}). Background sync has stopped — please restart ForgeCue."
+msgstr "Не удалось применить обновление ({error}). Фоновая синхронизация остановлена — перезапустите ForgeCue."

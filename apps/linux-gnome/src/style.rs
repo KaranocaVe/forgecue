@@ -38,21 +38,22 @@ button.fc-sidebar-add-btn {
 }
 
 .fc-sidebar-child-row {
-    padding: 4px 4px 4px 38px;
+    padding: 4px 4px 4px 42px;
 }
 
 button.fc-sidebar-expander,
+button.flat.fc-sidebar-expander,
 button.flat.image-button.fc-sidebar-expander {
-    min-width: 14px;
-    min-height: 16px;
+    min-width: 24px;
+    min-height: 24px;
     padding: 0;
     margin: 0;
-    border-radius: 4px;
+    border-radius: 6px;
 }
 
 .fc-sidebar-expander-spacer {
-    min-width: 14px;
-    min-height: 16px;
+    min-width: 24px;
+    min-height: 24px;
 }
 
 .fc-sidebar-count {
@@ -343,8 +344,19 @@ button.fc-style-preview-btn:checked {
 
 button.fc-style-preview-btn:checked {
     border-color: var(--accent-bg-color);
-    outline: 3px solid var(--accent-bg-color);
-    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--accent-bg-color);
+}
+
+button.fc-style-preview-btn:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent-color) 65%, transparent);
+    outline-offset: 4px;
+}
+
+button.fc-style-preview-btn:checked:focus-visible {
+    border-color: var(--accent-bg-color);
+    box-shadow: 0 0 0 2px var(--accent-bg-color);
+    outline: 2px solid var(--window-fg-color);
+    outline-offset: 5px;
 }
 
 .fc-filter-chip {
@@ -422,7 +434,16 @@ button.pill.fc-device-pill {
 }
 
 .fc-high-contrast button.fc-style-preview-btn:checked {
-    outline-width: 3px;
+    box-shadow: 0 0 0 3px var(--accent-bg-color);
+}
+
+.fc-high-contrast .fc-title-read {
+    opacity: 1;
+}
+
+.fc-high-contrast .fc-device-code {
+    box-shadow: inset 0 0 0 1px var(--border-color);
+    color: var(--window-fg-color);
 }
 ";
 

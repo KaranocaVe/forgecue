@@ -70,7 +70,6 @@ impl ForgeCueWindow {
             .sidebar_width_fraction(0.20)
             .min_sidebar_width(216.0)
             .max_sidebar_width(264.0)
-            .pin_sidebar(true)
             .build();
 
         let inner_split = adw::NavigationSplitView::builder()
@@ -91,13 +90,14 @@ impl ForgeCueWindow {
             })
         };
 
-        let on_open_preferences: Rc<dyn Fn()> = {
+        let on_open_preferences: crate::views::inbox_list::OpenPreferencesFn = {
             let ctrl = controller.clone();
             let win_weak = window.downgrade();
             let open_add = Rc::clone(&on_add_account);
-            Rc::new(move || {
+            Rc::new(move |initial_page| {
                 if let Some(win) = win_weak.upgrade() {
-                    let dlg = build_preferences_dialog(ctrl.clone(), Rc::clone(&open_add));
+                    let dlg =
+                        build_preferences_dialog(ctrl.clone(), Rc::clone(&open_add), initial_page);
                     dlg.present(Some(&win));
                 }
             })
@@ -126,7 +126,7 @@ impl ForgeCueWindow {
         window.set_content(Some(&toast_overlay));
 
         install_breakpoints(&window, &outer_split, &inner_split);
-        install_window_actions(
+        let (act_refresh, act_mark_all_read) = install_window_actions(
             &window,
             controller.clone(),
             &outer_split,
@@ -136,6 +136,24 @@ impl ForgeCueWindow {
         install_triage_key_controller(&window, controller.clone());
         attach_focus_refresh(&window, controller);
 
+        // Clear selection when navigating Back in collapsed narrow mode so single-clicking the
+        // same notification again cleanly re-opens the detail pane.
+        {
+            let ctrl_back = controller.clone();
+            let was_showing = Cell::new(inner_split.shows_content());
+            inner_split.connect_show_content_notify(move |split| {
+                let now_showing = split.shows_content();
+                let prev = was_showing.replace(now_showing);
+                if prev
+                    && !now_showing
+                    && split.is_collapsed()
+                    && ctrl_back.ui_state().selected_key.is_some()
+                {
+                    ctrl_back.select_notification(None, false);
+                }
+            });
+        }
+
         // ---- Reactive listener wiring sharing a single pre-fetched UiRefreshBundle ----
         let refresh_all_fn: Rc<dyn Fn(&UiRefreshBundle)> = {
             let sb = Rc::clone(&sidebar);
@@ -143,10 +161,17 @@ impl ForgeCueWindow {
             let dv = Rc::clone(&detail_view);
             let inner = inner_split.clone();
             let ctrl = controller.clone();
+            let refresh_action = act_refresh.clone();
+            let mark_read_action = act_mark_all_read;
             Rc::new(move |bundle| {
                 sb.refresh(bundle);
                 il.refresh(bundle);
                 dv.refresh(bundle);
+
+                let has_accounts = !bundle.snapshot.accounts.is_empty();
+                let syncing = ctrl.progress().in_progress;
+                refresh_action.set_enabled(has_accounts && !syncing);
+                mark_read_action.set_enabled(has_accounts && bundle.snapshot.unread_count > 0);
 
                 if inner.is_collapsed() {
                     if bundle.ui.selected_key.is_none() {
@@ -169,7 +194,12 @@ impl ForgeCueWindow {
 
         let progress_listener_id = controller.on_progress_change({
             let il = Rc::clone(&inbox_list);
-            move || il.refresh_progress()
+            let ctrl = controller.clone();
+            move || {
+                il.refresh_progress();
+                let has_accounts = !ctrl.snapshot().accounts.is_empty();
+                act_refresh.set_enabled(has_accounts && !ctrl.progress().in_progress);
+            }
         });
 
         // Release all controller-owned strong widget closures and StyleManager handlers on destroy.
@@ -223,7 +253,7 @@ impl ForgeCueWindow {
                 dlg.present(Some(&win));
             }
         });
-        let dlg = build_preferences_dialog(self.controller.clone(), open_add);
+        let dlg = build_preferences_dialog(self.controller.clone(), open_add, None);
         dlg.present(Some(&self.window));
         dlg
     }
@@ -344,13 +374,18 @@ fn install_window_actions(
     controller: AppController,
     outer_split: &adw::OverlaySplitView,
     inbox_list: &Rc<InboxListView>,
-    on_open_preferences: Rc<dyn Fn()>,
-) {
+    on_open_preferences: crate::views::inbox_list::OpenPreferencesFn,
+) -> (gio::SimpleAction, gio::SimpleAction) {
     let act_refresh = gio::SimpleAction::new("refresh", None);
     {
         let ctrl = controller.clone();
+        let win_weak = window.downgrade();
         act_refresh.connect_activate(move |_, _| {
-            if !ctrl.snapshot().accounts.is_empty() {
+            if let Some(win) = win_weak.upgrade()
+                && win.visible_dialog().is_none()
+                && !ctrl.snapshot().accounts.is_empty()
+                && !ctrl.progress().in_progress
+            {
                 ctrl.refresh(true);
             }
         });
@@ -360,9 +395,15 @@ fn install_window_actions(
     let act_mark_all_read = gio::SimpleAction::new("mark-all-read", None);
     {
         let ctrl = controller;
+        let win_weak = window.downgrade();
         act_mark_all_read.connect_activate(move |_, _| {
-            if !ctrl.snapshot().accounts.is_empty() {
-                ctrl.mark_all(false);
+            if let Some(win) = win_weak.upgrade()
+                && win.visible_dialog().is_none()
+            {
+                let snap = ctrl.snapshot();
+                if !snap.accounts.is_empty() && snap.unread_count > 0 {
+                    ctrl.mark_all(false);
+                }
             }
         });
     }
@@ -371,8 +412,12 @@ fn install_window_actions(
     let act_toggle_sidebar = gio::SimpleAction::new("toggle-sidebar", None);
     {
         let split_weak = outer_split.downgrade();
+        let win_weak = window.downgrade();
         act_toggle_sidebar.connect_activate(move |_, _| {
-            if let Some(split) = split_weak.upgrade() {
+            if let Some(win) = win_weak.upgrade()
+                && win.visible_dialog().is_none()
+                && let Some(split) = split_weak.upgrade()
+            {
                 split.set_show_sidebar(!split.shows_sidebar());
             }
         });
@@ -382,8 +427,12 @@ fn install_window_actions(
     let act_search = gio::SimpleAction::new("search", None);
     {
         let il_weak = Rc::downgrade(inbox_list);
+        let win_weak = window.downgrade();
         act_search.connect_activate(move |_, _| {
-            if let Some(il) = il_weak.upgrade() {
+            if let Some(win) = win_weak.upgrade()
+                && win.visible_dialog().is_none()
+                && let Some(il) = il_weak.upgrade()
+            {
                 il.activate_search();
             }
         });
@@ -391,14 +440,25 @@ fn install_window_actions(
     window.add_action(&act_search);
 
     let act_prefs = gio::SimpleAction::new("preferences", None);
-    act_prefs.connect_activate(move |_, _| on_open_preferences());
+    {
+        let win_weak = window.downgrade();
+        act_prefs.connect_activate(move |_, _| {
+            if let Some(win) = win_weak.upgrade()
+                && win.visible_dialog().is_none()
+            {
+                on_open_preferences(None);
+            }
+        });
+    }
     window.add_action(&act_prefs);
 
     let act_shortcuts = gio::SimpleAction::new("shortcuts", None);
     {
         let win_weak = window.downgrade();
         act_shortcuts.connect_activate(move |_, _| {
-            if let Some(win) = win_weak.upgrade() {
+            if let Some(win) = win_weak.upgrade()
+                && win.visible_dialog().is_none()
+            {
                 let dlg = build_shortcuts_dialog();
                 dlg.present(Some(&win));
             }
@@ -410,12 +470,16 @@ fn install_window_actions(
     {
         let win_weak = window.downgrade();
         act_about.connect_activate(move |_, _| {
-            if let Some(win) = win_weak.upgrade() {
+            if let Some(win) = win_weak.upgrade()
+                && win.visible_dialog().is_none()
+            {
                 present_about_dialog(&win);
             }
         });
     }
     window.add_action(&act_about);
+
+    (act_refresh, act_mark_all_read)
 }
 
 fn present_about_dialog(win: &adw::ApplicationWindow) {
@@ -550,7 +614,7 @@ fn build_shortcuts_dialog() -> adw::Dialog {
     let dialog = adw::Dialog::builder()
         .title(tr("Keyboard Shortcuts"))
         .content_width(440)
-        .content_height(460)
+        .content_height(560)
         .build();
 
     let toolbar = adw::ToolbarView::new();
@@ -560,21 +624,23 @@ fn build_shortcuts_dialog() -> adw::Dialog {
     let page = adw::PreferencesPage::new();
 
     let nav_group = adw::PreferencesGroup::builder()
-        .title(tr("Navigation"))
+        .title(glib::markup_escape_text(tr("Navigation")))
         .build();
     add_shortcut_row(&nav_group, tr("Toggle Sidebar"), "F9");
     add_shortcut_row(&nav_group, tr("Search Notifications"), "<Primary>f");
     add_shortcut_row(&nav_group, tr("Refresh Inbox"), "<Primary>r");
     page.add(&nav_group);
 
-    let triage_group = adw::PreferencesGroup::builder().title(tr("Triage")).build();
+    let triage_group = adw::PreferencesGroup::builder()
+        .title(glib::markup_escape_text(tr("Triage")))
+        .build();
     add_shortcut_row(&triage_group, tr("Mark as Read"), "m");
     add_shortcut_row(&triage_group, tr("Mark as Done"), "e");
     add_shortcut_row(&triage_group, tr("Open in Browser"), "o");
     page.add(&triage_group);
 
     let app_group = adw::PreferencesGroup::builder()
-        .title(tr("Application"))
+        .title(glib::markup_escape_text(tr("Application")))
         .build();
     add_shortcut_row(&app_group, tr("Preferences"), "<Primary>comma");
     add_shortcut_row(&app_group, tr("Keyboard Shortcuts"), "<Primary>question");

@@ -37,9 +37,11 @@ pub(super) fn build_group_context_popover(
     if !unread_batches.is_empty() {
         let btn = make_popover_action_button("fc-check-symbolic", tr("Mark Group as Read"));
         let ctrl = controller.clone();
-        let pop = popover.clone();
+        let pop_weak = popover.downgrade();
         btn.connect_clicked(move |_| {
-            pop.popdown();
+            if let Some(pop) = pop_weak.upgrade() {
+                pop.popdown();
+            }
             ctrl.mark_batch(unread_batches.clone(), false);
         });
         vbox.append(&btn);
@@ -48,9 +50,11 @@ pub(super) fn build_group_context_popover(
     if !safe_done_batches.is_empty() {
         let btn = make_popover_action_button("fc-done-symbolic", tr("Mark Group as Done"));
         let ctrl = controller;
-        let pop = popover.clone();
+        let pop_weak = popover.downgrade();
         btn.connect_clicked(move |_| {
-            pop.popdown();
+            if let Some(pop) = pop_weak.upgrade() {
+                pop.popdown();
+            }
             ctrl.mark_batch(safe_done_batches.clone(), true);
         });
         vbox.append(&btn);
@@ -63,7 +67,7 @@ pub(super) fn build_group_context_popover(
 pub(super) fn build_row_context_popover(
     notif: &Notification,
     controller: &AppController,
-    anchor_widget: gtk4::Widget,
+    anchor_widget: &gtk4::Widget,
 ) -> gtk4::Popover {
     let popover = gtk4::Popover::new();
     let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
@@ -73,6 +77,7 @@ pub(super) fn build_row_context_popover(
     vbox.set_margin_end(6);
 
     let caps = controller.capabilities_for(&notif.account_id);
+    let mut has_triage_actions = false;
 
     if notif.unread {
         let btn = make_popover_action_button("fc-check-symbolic", tr("Mark as Read"));
@@ -80,12 +85,15 @@ pub(super) fn build_row_context_popover(
         let ctrl = controller.clone();
         let aid = notif.account_id.clone();
         let nid = notif.id.clone();
-        let pop = popover.clone();
+        let pop_weak = popover.downgrade();
         btn.connect_clicked(move |_| {
-            pop.popdown();
+            if let Some(pop) = pop_weak.upgrade() {
+                pop.popdown();
+            }
             ctrl.mark_as_read(aid.clone(), vec![nid.clone()]);
         });
         vbox.append(&btn);
+        has_triage_actions = true;
     }
 
     if let Some(done_label) = i18n::done_action_label(caps.done_semantics) {
@@ -106,12 +114,22 @@ pub(super) fn build_row_context_popover(
         let nid = notif.id.clone();
         let title = notif.subject.title.clone();
         let semantics = caps.done_semantics;
-        let pop = popover.clone();
-        let anchor = anchor_widget.clone();
+        let pop_weak = popover.downgrade();
+        let anchor_weak = anchor_widget.downgrade();
         btn.connect_clicked(move |_| {
-            pop.popdown();
+            if let Some(pop) = pop_weak.upgrade() {
+                pop.popdown();
+            }
             if is_destructive {
-                confirm_destructive_delete(&anchor, ctrl.clone(), aid.clone(), nid.clone(), &title);
+                if let Some(anchor) = anchor_weak.upgrade() {
+                    confirm_destructive_delete(
+                        &anchor,
+                        ctrl.clone(),
+                        aid.clone(),
+                        nid.clone(),
+                        &title,
+                    );
+                }
             } else {
                 let ok_msg = if semantics == DoneSemantics::LocalDismiss {
                     tr("Notification dismissed")
@@ -122,6 +140,7 @@ pub(super) fn build_row_context_popover(
             }
         });
         vbox.append(&btn);
+        has_triage_actions = true;
     }
 
     if caps.remote_resolve {
@@ -129,24 +148,31 @@ pub(super) fn build_row_context_popover(
         let ctrl = controller.clone();
         let aid = notif.account_id.clone();
         let nid = notif.id.clone();
-        let pop = popover.clone();
+        let pop_weak = popover.downgrade();
         btn.connect_clicked(move |_| {
-            pop.popdown();
+            if let Some(pop) = pop_weak.upgrade() {
+                pop.popdown();
+            }
             ctrl.resolve_notifications(aid.clone(), vec![nid.clone()]);
         });
         vbox.append(&btn);
+        has_triage_actions = true;
     }
 
-    vbox.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
+    if has_triage_actions {
+        vbox.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
+    }
 
     let open_btn = make_popover_action_button("fc-external-symbolic", tr("Open in Browser"));
     {
         let ctrl = controller.clone();
         let aid = notif.account_id.clone();
         let nid = notif.id.clone();
-        let pop = popover.clone();
+        let pop_weak = popover.downgrade();
         open_btn.connect_clicked(move |_| {
-            pop.popdown();
+            if let Some(pop) = pop_weak.upgrade() {
+                pop.popdown();
+            }
             ctrl.open_notification(aid.clone(), nid.clone());
         });
     }
@@ -157,11 +183,15 @@ pub(super) fn build_row_context_popover(
         let ctrl = controller.clone();
         let aid = notif.account_id.clone();
         let nid = notif.id.clone();
-        let pop = popover.clone();
-        let anchor = anchor_widget;
+        let pop_weak = popover.downgrade();
+        let anchor_weak = anchor_widget.downgrade();
         copy_btn.connect_clicked(move |_| {
-            pop.popdown();
-            ctrl.copy_link(aid.clone(), nid.clone(), anchor.clone());
+            if let Some(pop) = pop_weak.upgrade() {
+                pop.popdown();
+            }
+            if let Some(anchor) = anchor_weak.upgrade() {
+                ctrl.copy_link(aid.clone(), nid.clone(), anchor);
+            }
         });
     }
     vbox.append(&copy_btn);
@@ -171,9 +201,11 @@ pub(super) fn build_row_context_popover(
         let ctrl = controller.clone();
         let aid = notif.account_id.clone();
         let nid = notif.id.clone();
-        let pop = popover.clone();
+        let pop_weak = popover.downgrade();
         unsub_btn.connect_clicked(move |_| {
-            pop.popdown();
+            if let Some(pop) = pop_weak.upgrade() {
+                pop.popdown();
+            }
             ctrl.unsubscribe(aid.clone(), nid.clone());
         });
         vbox.append(&unsub_btn);

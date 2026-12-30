@@ -14,7 +14,7 @@ use libadwaita::prelude::*;
 use crate::i18n::tr;
 use crate::state::{AppController, plain_toast};
 
-use super::connect_config_switch;
+use super::{attach_config_status_banner, connect_config_switch};
 
 pub(super) fn build_filters_page(
     controller: AppController,
@@ -26,10 +26,13 @@ pub(super) fn build_filters_page(
         .icon_name("fc-filter-symbolic")
         .build();
 
+    let snap = controller.snapshot();
+    let read_only = attach_config_status_banner(&page, &snap.config_status);
+
     let cfg = controller.engine().config().get();
 
     let quick_group = adw::PreferencesGroup::builder()
-        .title(tr("Visibility"))
+        .title(glib::markup_escape_text(tr("Visibility")))
         .build();
 
     let hide_bots = adw::SwitchRow::builder()
@@ -37,17 +40,22 @@ pub(super) fn build_filters_page(
         .subtitle(tr(
             "Filter Dependabot, Renovate, and other bot-authored events without hiding alerts",
         ))
+        .use_markup(false)
         .active(cfg.filters.hide_bots)
+        .sensitive(!read_only)
         .build();
     connect_config_switch(&hide_bots, controller.clone(), dialog, true, |c, active| {
         c.filters.hide_bots = active;
     });
     quick_group.add(&hide_bots);
 
+    let delay_active = cfg.settings.delay_notification_state;
     let hide_read = adw::SwitchRow::builder()
         .title(tr("Hide Read Notifications"))
-        .subtitle(tr("Only show unread notifications in the inbox"))
+        .subtitle(hide_read_subtitle(delay_active))
+        .use_markup(false)
         .active(!controller.ui_state().show_read)
+        .sensitive(!read_only && !delay_active)
         .build();
     {
         let ctrl = controller.clone();
@@ -74,12 +82,38 @@ pub(super) fn build_filters_page(
         });
     }
     quick_group.add(&hide_read);
+
+    let delay_row = adw::SwitchRow::builder()
+        .title(tr("Keep Read Until Next Sync"))
+        .subtitle(tr(
+            "Keep recently read notifications visible until the next refresh",
+        ))
+        .use_markup(false)
+        .active(delay_active)
+        .sensitive(!read_only)
+        .build();
+    connect_config_switch(&delay_row, controller.clone(), dialog, true, |c, active| {
+        c.settings.delay_notification_state = active;
+    });
+    {
+        let hide_read_weak = hide_read.downgrade();
+        delay_row.connect_active_notify(move |row| {
+            if let Some(hr) = hide_read_weak.upgrade() {
+                let active = row.is_active();
+                hr.set_sensitive(!read_only && !active);
+                hr.set_subtitle(hide_read_subtitle(active));
+            }
+        });
+    }
+    quick_group.add(&delay_row);
+
     page.add(&quick_group);
 
     page.add(&build_token_group(
         controller.clone(),
         dialog,
         true,
+        read_only,
         tr("Include Tokens"),
         tr("Only show notifications matching tokens such as org:forgecue, repo:org/app, source:github, urgency:high"),
     ));
@@ -88,6 +122,7 @@ pub(super) fn build_filters_page(
         controller,
         dialog,
         false,
+        read_only,
         tr("Exclude Tokens"),
         tr("Hide notifications matching tokens such as author:dependabot, title:chore, source:feed"),
     ));
@@ -95,23 +130,32 @@ pub(super) fn build_filters_page(
     page
 }
 
+fn hide_read_subtitle(delay_active: bool) -> &'static str {
+    if delay_active {
+        tr("Paused while “Keep Read Until Next Sync” is enabled")
+    } else {
+        tr("Only show unread notifications in the inbox")
+    }
+}
+
 fn build_token_group(
     controller: AppController,
     dialog: &adw::PreferencesDialog,
     is_include: bool,
+    read_only: bool,
     title: &str,
     description: &str,
 ) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(title)
-        .description(description)
+        .title(glib::markup_escape_text(title))
+        .description(glib::markup_escape_text(description))
         .build();
 
     let entry = adw::EntryRow::builder()
-        .title(tr(
-            "Add token (org:, repo:, title:, author:, source:, urgency:)",
-        ))
+        .title(tr("Add filter token"))
+        .use_markup(false)
         .show_apply_button(true)
+        .sensitive(!read_only)
         .build();
 
     let validation_lbl = gtk4::Label::new(None);
@@ -149,7 +193,8 @@ fn build_token_group(
             wrap.set_visible(!list.is_empty());
 
             for tok in list {
-                let chip = build_token_chip(&tok, is_include, &ctrl, &dlg_weak, &self_weak);
+                let chip =
+                    build_token_chip(&tok, is_include, read_only, &ctrl, &dlg_weak, &self_weak);
                 wrap.append(&chip);
             }
         })
@@ -177,6 +222,7 @@ fn build_token_group(
 fn build_token_chip(
     tok: &SearchToken,
     is_include: bool,
+    read_only: bool,
     ctrl: &AppController,
     dlg_weak: &glib::WeakRef<adw::PreferencesDialog>,
     rebuild_weak: &Rc<RefCell<Weak<dyn Fn()>>>,
@@ -212,6 +258,7 @@ fn build_token_chip(
         .child(&rm_icon)
         .tooltip_text(tr("Remove token"))
         .valign(gtk4::Align::Center)
+        .sensitive(!read_only)
         .build();
     rm_btn.add_css_class("flat");
     rm_btn.add_css_class("circular");

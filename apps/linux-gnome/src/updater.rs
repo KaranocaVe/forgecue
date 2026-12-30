@@ -273,15 +273,20 @@ where
                 );
             }
 
-            match tokio::task::spawn_blocking(move || apply_prepared_update_blocking(prepared))
-                .await
-            {
-                Ok(res) => res,
-                Err(err) => Err(tr_fmt(
-                    tr("Update download task failed: {error}"),
-                    &[("error", &err.to_string())],
-                )),
-            }
+            let apply_res =
+                match tokio::task::spawn_blocking(move || apply_prepared_update_blocking(prepared))
+                    .await
+                {
+                    Ok(res) => res,
+                    Err(err) => Err(err.to_string()),
+                };
+
+            apply_res.map_err(|err| {
+                tr_fmt(
+                    tr("Failed to apply update ({error}). Background sync has stopped — please restart ForgeCue."),
+                    &[("error", &err)],
+                )
+            })
         },
         move |res| {
             if let Err(err) = res {

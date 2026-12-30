@@ -1,6 +1,6 @@
 //! Open editorial hero section for the Detail reader pane.
 
-use chrono::{Local, Utc};
+use chrono::{DateTime, Local, Utc};
 use forgecue::{ForgeCapabilities, Notification, ReadStateOwnership, Urgency, UserType};
 use gtk4::prelude::*;
 use libadwaita as adw;
@@ -19,6 +19,7 @@ pub(super) fn build_editorial_hero(
     notif: &Notification,
     caps: &ForgeCapabilities,
     controller: &AppController,
+    now: DateTime<Utc>,
 ) -> gtk4::Box {
     let hero = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     hero.add_css_class("fc-detail-header");
@@ -32,9 +33,13 @@ pub(super) fn build_editorial_hero(
     title_lbl.set_wrap(true);
     title_lbl.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
     title_lbl.set_selectable(true);
+    // Keep mouse drag-selection enabled while preventing automatic keyboard focus select-all
+    // when narrow `NavigationSplitView` reveals the detail pane.
+    title_lbl.set_focusable(false);
+    title_lbl.connect_map(|lbl| lbl.select_region(0, 0));
     hero.append(&title_lbl);
 
-    hero.append(&build_author_row(notif, caps));
+    hero.append(&build_author_row(notif, caps, now));
 
     if let Some(excerpt) = notif
         .subject
@@ -51,6 +56,8 @@ pub(super) fn build_editorial_hero(
         prose.set_wrap(true);
         prose.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
         prose.set_selectable(true);
+        prose.set_focusable(false);
+        prose.connect_map(|lbl| lbl.select_region(0, 0));
         hero.append(&prose);
     }
 
@@ -58,27 +65,35 @@ pub(super) fn build_editorial_hero(
     hero
 }
 
-fn build_kicker(notif: &Notification, demo_mode: bool) -> gtk4::Box {
+fn build_kicker(notif: &Notification, demo_mode: bool) -> adw::WrapBox {
     let urgency = notif.effective_urgency();
-    let kicker = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
-    kicker.set_valign(gtk4::Align::Center);
+    let kicker = adw::WrapBox::builder()
+        .child_spacing(12)
+        .line_spacing(4)
+        .justify(adw::JustifyMode::Spread)
+        .justify_last_line(true)
+        .align(0.0)
+        .build();
+
+    let origin_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    origin_box.set_valign(gtk4::Align::Center);
 
     let provider_icon = gtk4::Image::from_icon_name(icons::forge_icon(&notif.forge));
     provider_icon.set_pixel_size(16);
     provider_icon.add_css_class("dimmed");
-    kicker.append(&provider_icon);
+    origin_box.append(&provider_icon);
 
     let container_name = notification_container_label(notif, demo_mode);
     let repo_lbl = gtk4::Label::new(Some(&container_name));
     repo_lbl.add_css_class("caption-heading");
     repo_lbl.add_css_class("dimmed");
     repo_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-    kicker.append(&repo_lbl);
+    origin_box.append(&repo_lbl);
 
     let sep = gtk4::Label::new(Some("·"));
     sep.add_css_class("caption");
     sep.add_css_class("dimmed");
-    kicker.append(&sep);
+    origin_box.append(&sep);
 
     let kicker_suffix = notif
         .subject
@@ -88,55 +103,72 @@ fn build_kicker(notif: &Notification, demo_mode: bool) -> gtk4::Box {
     id_lbl.add_css_class("caption");
     id_lbl.add_css_class("numeric");
     id_lbl.add_css_class("dimmed");
-    kicker.append(&id_lbl);
+    id_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    origin_box.append(&id_lbl);
 
-    let spacer = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    spacer.set_hexpand(true);
-    kicker.append(&spacer);
+    kicker.append(&origin_box);
 
-    let has_status = append_status_indicator(&kicker, notif, urgency);
+    let status_wrap = adw::WrapBox::builder()
+        .child_spacing(6)
+        .line_spacing(4)
+        .valign(gtk4::Align::Center)
+        .build();
+    let has_status = append_status_indicator(&status_wrap, notif, urgency);
     if notif.subject.is_stacked {
-        append_stack_indicator(&kicker, notif, has_status);
+        append_stack_indicator(&status_wrap, notif, has_status);
+    }
+    if has_status || notif.subject.is_stacked {
+        kicker.append(&status_wrap);
     }
 
     kicker
 }
 
-fn append_status_indicator(kicker: &gtk4::Box, notif: &Notification, urgency: Urgency) -> bool {
+fn append_kicker_dot(container: &adw::WrapBox) {
+    let dot_sep = gtk4::Label::new(Some("·"));
+    dot_sep.add_css_class("caption");
+    dot_sep.add_css_class("dimmed");
+    container.append(&dot_sep);
+}
+
+fn append_status_indicator(kicker: &adw::WrapBox, notif: &Notification, urgency: Urgency) -> bool {
+    let mut has_status = false;
+
     if urgency == Urgency::Urgent {
         kicker.append(&make_status_indicator(
             i18n::urgency_label(Urgency::Urgent),
             "fc-status-dot-error",
             "fc-icon-error",
         ));
-        return true;
+        has_status = true;
     }
+
     if let Some(state) = notif.subject.state {
+        if has_status {
+            append_kicker_dot(kicker);
+        }
         let (dot_cls, txt_cls) = state_semantic_classes(state);
         kicker.append(&make_status_indicator(
             i18n::subject_state_label(state),
             dot_cls,
             txt_cls,
         ));
-        return true;
-    }
-    if urgency == Urgency::High {
+        has_status = true;
+    } else if !has_status && urgency == Urgency::High {
         kicker.append(&make_status_indicator(
             i18n::urgency_label(Urgency::High),
             "fc-status-dot-warning",
             "fc-icon-warning",
         ));
-        return true;
+        has_status = true;
     }
-    false
+
+    has_status
 }
 
-fn append_stack_indicator(kicker: &gtk4::Box, notif: &Notification, has_status: bool) {
+fn append_stack_indicator(kicker: &adw::WrapBox, notif: &Notification, has_status: bool) {
     if has_status {
-        let dot_sep = gtk4::Label::new(Some("·"));
-        dot_sep.add_css_class("caption");
-        dot_sep.add_css_class("dimmed");
-        kicker.append(&dot_sep);
+        append_kicker_dot(kicker);
     }
     let stack_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
     stack_box.set_valign(gtk4::Align::Center);
@@ -160,11 +192,16 @@ fn append_stack_indicator(kicker: &gtk4::Box, notif: &Notification, has_status: 
     s_lbl.add_css_class("caption");
     s_lbl.add_css_class("numeric");
     s_lbl.add_css_class("dimmed");
+    s_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     stack_box.append(&s_lbl);
     kicker.append(&stack_box);
 }
 
-fn build_author_row(notif: &Notification, caps: &ForgeCapabilities) -> gtk4::Box {
+fn build_author_row(
+    notif: &Notification,
+    caps: &ForgeCapabilities,
+    now: DateTime<Utc>,
+) -> gtk4::Box {
     let author_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
     author_row.set_margin_top(8);
     author_row.set_valign(gtk4::Align::Center);
@@ -203,7 +240,7 @@ fn build_author_row(notif: &Notification, caps: &ForgeCapabilities) -> gtk4::Box
             &[("n", &count_str)],
         ));
     }
-    context_parts.push(i18n::format_relative_time(notif.updated_at, Utc::now()));
+    context_parts.push(i18n::format_relative_time(notif.updated_at, now));
     if caps.read_state_ownership == ReadStateOwnership::LocalWatermark {
         context_parts.push(tr("Local read tracking").to_string());
     }

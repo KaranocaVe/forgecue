@@ -15,11 +15,11 @@ use crate::icons;
 use crate::runtime;
 use crate::state::{AppController, plain_toast};
 
-use super::notifications;
+use super::{attach_config_status_banner, notifications};
 
 pub(super) fn build_accounts_page(
     controller: AppController,
-    dialog: adw::PreferencesDialog,
+    dialog_weak: glib::WeakRef<adw::PreferencesDialog>,
     on_open_add_account: Rc<dyn Fn()>,
 ) -> (adw::PreferencesPage, Rc<dyn Fn()>) {
     let page = adw::PreferencesPage::builder()
@@ -28,11 +28,14 @@ pub(super) fn build_accounts_page(
         .icon_name("fc-user-symbolic")
         .build();
 
+    let snap = controller.snapshot();
+    let _ = attach_config_status_banner(&page, &snap.config_status);
+
     let accounts_group = adw::PreferencesGroup::builder()
-        .title(tr("Connected Accounts"))
-        .description(tr(
+        .title(glib::markup_escape_text(tr("Connected Accounts")))
+        .description(glib::markup_escape_text(tr(
             "Select an account to manage alert policy, OAuth scopes, and shortcuts",
-        ))
+        )))
         .build();
 
     let tracked_rows: Rc<RefCell<Vec<gtk4::Widget>>> = Rc::new(RefCell::new(Vec::new()));
@@ -40,13 +43,16 @@ pub(super) fn build_accounts_page(
 
     let rebuild_accounts: Rc<dyn Fn()> = {
         let ctrl = controller;
-        let dlg = dialog;
-        let group = accounts_group.clone();
+        let dlg_weak_cb = dialog_weak;
+        let group_weak = accounts_group.downgrade();
         let rows_ref = Rc::clone(&tracked_rows);
         let open_add = on_open_add_account;
         let weak_slot = Rc::clone(&self_weak);
 
         Rc::new(move || {
+            let Some(group) = group_weak.upgrade() else {
+                return;
+            };
             let old_rows = std::mem::take(&mut *rows_ref.borrow_mut());
             for w in old_rows {
                 group.remove(&w);
@@ -63,7 +69,7 @@ pub(super) fn build_accounts_page(
             };
 
             let new_widgets =
-                populate_accounts_rows(&group, &ctrl, &dlg, &open_add, &trigger_rebuild);
+                populate_accounts_rows(&group, &ctrl, &dlg_weak_cb, &open_add, &trigger_rebuild);
             *rows_ref.borrow_mut() = new_widgets;
         })
     };
@@ -77,7 +83,7 @@ pub(super) fn build_accounts_page(
 fn populate_accounts_rows(
     group: &adw::PreferencesGroup,
     ctrl: &AppController,
-    dlg: &adw::PreferencesDialog,
+    dlg_weak: &glib::WeakRef<adw::PreferencesDialog>,
     open_add: &Rc<dyn Fn()>,
     trigger_rebuild: &Rc<dyn Fn()>,
 ) -> Vec<gtk4::Widget> {
@@ -97,7 +103,7 @@ fn populate_accounts_rows(
         new_widgets.push(empty.upcast());
     } else {
         for account in accounts {
-            let row = build_account_list_row(&account, &snap, ctrl, dlg, trigger_rebuild);
+            let row = build_account_list_row(&account, &snap, ctrl, dlg_weak, trigger_rebuild);
             group.add(&row);
             new_widgets.push(row.upcast());
         }
@@ -106,12 +112,15 @@ fn populate_accounts_rows(
     let add_row = adw::ButtonRow::builder()
         .title(tr("Add Account…"))
         .start_icon_name("fc-add-symbolic")
+        .use_markup(false)
         .build();
     {
         let cb = Rc::clone(open_add);
-        let d2 = dlg.clone();
+        let d_weak = dlg_weak.clone();
         add_row.connect_activated(move |_| {
-            d2.close();
+            if let Some(dlg) = d_weak.upgrade() {
+                dlg.close();
+            }
             cb();
         });
     }
@@ -125,14 +134,21 @@ fn build_account_list_row(
     account: &Account,
     snap: &EngineStateSnapshot,
     ctrl: &AppController,
-    dlg: &adw::PreferencesDialog,
+    dlg_weak: &glib::WeakRef<adw::PreferencesDialog>,
     trigger_rebuild: &Rc<dyn Fn()>,
 ) -> adw::ActionRow {
-    let has_error = snap
+    let bucket = snap
         .account_notifications
         .iter()
-        .find(|b| b.account_id == account.id)
-        .is_some_and(|b| b.error.is_some() || b.sso_required);
+        .find(|b| b.account_id == account.id);
+    let has_error = bucket.is_some_and(|b| b.error.is_some() || b.sso_required);
+    let error_tip = bucket.and_then(|b| {
+        if b.sso_required {
+            Some(tr("SAML SSO authorization required").to_string())
+        } else {
+            b.error.as_ref().map(|e| e.message.clone())
+        }
+    });
 
     let subtitle = format!(
         "{} · {}",
@@ -161,6 +177,9 @@ fn build_account_list_row(
         let err_icon = gtk4::Image::from_icon_name("fc-error-symbolic");
         err_icon.set_pixel_size(14);
         err_icon.add_css_class("fc-icon-error");
+        if let Some(tip) = error_tip {
+            err_icon.set_tooltip_text(Some(&tip));
+        }
         row.add_suffix(&err_icon);
     }
 
@@ -169,7 +188,7 @@ fn build_account_list_row(
     row.add_suffix(&chevron);
 
     let c2 = ctrl.clone();
-    let d2 = dlg.clone();
+    let d_weak = dlg_weak.clone();
     let aid = account.id.clone();
     let on_changed = Rc::clone(trigger_rebuild);
     row.connect_activated(move |_| {
@@ -177,13 +196,16 @@ fn build_account_list_row(
             on_changed();
             return;
         };
+        let Some(dlg) = d_weak.upgrade() else {
+            return;
+        };
         let subpage = build_account_detail_subpage(
             &fresh_acct,
             c2.clone(),
-            d2.clone(),
+            d_weak.clone(),
             Rc::clone(&on_changed),
         );
-        d2.push_subpage(&subpage);
+        dlg.push_subpage(&subpage);
     });
     row
 }
@@ -192,7 +214,7 @@ fn build_account_list_row(
 pub(super) fn build_account_detail_subpage(
     account: &Account,
     controller: AppController,
-    dialog: adw::PreferencesDialog,
+    dialog_weak: glib::WeakRef<adw::PreferencesDialog>,
     on_accounts_changed: Rc<dyn Fn()>,
 ) -> adw::NavigationPage {
     let toolbar = adw::ToolbarView::new();
@@ -209,7 +231,7 @@ pub(super) fn build_account_detail_subpage(
         &nav_page,
         account,
         controller,
-        dialog,
+        dialog_weak,
         on_accounts_changed,
     );
 
@@ -221,41 +243,173 @@ fn populate_account_detail_content(
     nav_page: &adw::NavigationPage,
     account: &Account,
     controller: AppController,
-    dialog: adw::PreferencesDialog,
+    dialog_weak: glib::WeakRef<adw::PreferencesDialog>,
     on_accounts_changed: Rc<dyn Fn()>,
 ) {
     nav_page.set_title(&account.display_handle());
     let pref_page = adw::PreferencesPage::new();
 
+    if let Some(status_group) = build_account_status_group(
+        toolbar,
+        nav_page,
+        account,
+        &controller,
+        &dialog_weak,
+        &on_accounts_changed,
+    ) {
+        pref_page.add(&status_group);
+    }
+
     pref_page.add(&notifications::build_account_alerts_group(
         account,
         &controller,
-        &dialog,
+        &dialog_weak,
         Rc::clone(&on_accounts_changed),
     ));
-    pref_page.add(&build_auth_and_scopes_group(account, &controller, &dialog));
+    pref_page.add(&build_auth_and_scopes_group(
+        account,
+        &controller,
+        &dialog_weak,
+    ));
     pref_page.add(&build_quick_links_group(
         toolbar,
         nav_page,
         account,
         &controller,
-        &dialog,
+        &dialog_weak,
         &on_accounts_changed,
     ));
     pref_page.add(&build_remove_account_group(
         account,
         controller,
-        dialog,
+        dialog_weak,
         on_accounts_changed,
     ));
 
     toolbar.set_content(Some(&pref_page));
 }
 
+fn build_account_status_group(
+    toolbar: &adw::ToolbarView,
+    nav_page: &adw::NavigationPage,
+    account: &Account,
+    controller: &AppController,
+    dialog_weak: &glib::WeakRef<adw::PreferencesDialog>,
+    on_accounts_changed: &Rc<dyn Fn()>,
+) -> Option<adw::PreferencesGroup> {
+    let snap = controller.snapshot();
+    let bucket = snap
+        .account_notifications
+        .iter()
+        .find(|b| b.account_id == account.id)?;
+    if !bucket.sso_required && bucket.error.is_none() {
+        return None;
+    }
+
+    let group = adw::PreferencesGroup::builder()
+        .title(glib::markup_escape_text(tr("Account Status")))
+        .build();
+
+    let (title, subtitle) = if bucket.sso_required {
+        let sub = bucket.error.as_ref().map_or_else(
+            || {
+                tr("Authorize this token for your organization in your provider’s token settings")
+                    .to_string()
+            },
+            |e| e.message.clone(),
+        );
+        (tr("SAML SSO authorization required"), sub)
+    } else if let Some(err) = &bucket.error {
+        (tr("Sync Error"), err.message.clone())
+    } else {
+        return None;
+    };
+
+    let status_row = adw::ActionRow::builder()
+        .title(title)
+        .subtitle(&subtitle)
+        .subtitle_selectable(true)
+        .use_markup(false)
+        .build();
+    let err_icon = gtk4::Image::from_icon_name("fc-error-symbolic");
+    err_icon.set_pixel_size(18);
+    err_icon.add_css_class("fc-icon-error");
+    status_row.add_prefix(&err_icon);
+
+    let retry_btn = gtk4::Button::builder()
+        .label(tr("Retry"))
+        .valign(gtk4::Align::Center)
+        .build();
+    {
+        let ctrl = controller.clone();
+        let aid = account.id.clone();
+        let dlg_weak = dialog_weak.clone();
+        let tb_weak = toolbar.downgrade();
+        let np_weak = nav_page.downgrade();
+        let on_changed = Rc::clone(on_accounts_changed);
+        retry_btn.connect_clicked(move |btn| {
+            btn.set_sensitive(false);
+            let btn_weak = btn.downgrade();
+            let engine = ctrl.engine().clone();
+            let c2 = ctrl.clone();
+            let d_weak = dlg_weak.clone();
+            let tb2 = tb_weak.clone();
+            let np2 = np_weak.clone();
+            let id = aid.clone();
+            let id_lookup = aid.clone();
+            let refresh_accts = Rc::clone(&on_changed);
+            runtime::run_on_tokio_then_glib(
+                async move {
+                    engine
+                        .notifications()
+                        .refresh_account(&id, true, None)
+                        .await
+                },
+                move |res| {
+                    c2.notify_listeners();
+                    let Some(dlg) = d_weak.upgrade() else {
+                        return;
+                    };
+                    refresh_accts();
+                    match res {
+                        Ok(()) => {
+                            if let (Some(tb), Some(np), Some(fresh_acct)) = (
+                                tb2.upgrade(),
+                                np2.upgrade(),
+                                c2.engine().accounts().get(&id_lookup),
+                            ) {
+                                populate_account_detail_content(
+                                    &tb,
+                                    &np,
+                                    &fresh_acct,
+                                    c2,
+                                    d_weak,
+                                    refresh_accts,
+                                );
+                            } else if let Some(b) = btn_weak.upgrade() {
+                                b.set_sensitive(true);
+                            }
+                        }
+                        Err(err) => {
+                            if let Some(b) = btn_weak.upgrade() {
+                                b.set_sensitive(true);
+                            }
+                            dlg.add_toast(plain_toast(err.message()));
+                        }
+                    }
+                },
+            );
+        });
+    }
+    status_row.add_suffix(&retry_btn);
+    group.add(&status_row);
+    Some(group)
+}
+
 fn build_auth_and_scopes_group(
     account: &Account,
     controller: &AppController,
-    dialog: &adw::PreferencesDialog,
+    dialog_weak: &glib::WeakRef<adw::PreferencesDialog>,
 ) -> adw::PreferencesGroup {
     let auth_group = adw::PreferencesGroup::builder()
         .title(glib::markup_escape_text(tr("Authentication & Scopes")))
@@ -274,21 +428,31 @@ fn build_auth_and_scopes_group(
     if let Ok(scope_status) = controller.engine().capabilities().scope_status(&account.id)
         && scope_status.applicable
     {
-        append_scope_status_rows(&auth_group, account, &scope_status, dialog);
+        append_scope_status_rows(&auth_group, account, &scope_status, dialog_weak);
     }
 
     auth_group
+}
+
+fn format_gh_refresh_command(hostname: &str, scopes: &str) -> String {
+    let host = hostname.trim();
+    if host.is_empty() || host.eq_ignore_ascii_case("github.com") {
+        format!("gh auth refresh -s {scopes}")
+    } else {
+        format!("gh auth refresh -h {host} -s {scopes}")
+    }
 }
 
 fn append_scope_status_rows(
     auth_group: &adw::PreferencesGroup,
     account: &Account,
     scope_status: &forgecue::OAuthScopeStatus,
-    dialog: &adw::PreferencesDialog,
+    dialog_weak: &glib::WeakRef<adw::PreferencesDialog>,
 ) {
     let is_cli = scope_status.externally_managed_cli || account.method == AuthMethod::GitHubCli;
+    let host = account.display_hostname();
     let (status_sub, status_txt, sem_cls, cli_cmd) = if !scope_status.has_required {
-        let cmd = is_cli.then_some("gh auth refresh -s notifications,read:user,repo");
+        let cmd = is_cli.then(|| format_gh_refresh_command(&host, "notifications,read:user,repo"));
         (
             tr_fmt(
                 tr("Missing required scopes: {scopes}"),
@@ -299,7 +463,7 @@ fn append_scope_status_rows(
             cmd,
         )
     } else if !scope_status.has_recommended {
-        let cmd = is_cli.then_some("gh auth refresh -s repo");
+        let cmd = is_cli.then(|| format_gh_refresh_command(&host, "repo"));
         (
             tr_fmt(
                 tr("Recommended scope missing: {scopes}"),
@@ -327,7 +491,7 @@ fn append_scope_status_rows(
     auth_group.add(&scope_row);
 
     if let Some(cmd) = cli_cmd {
-        let cmd_row = make_property_row(tr("Refresh CLI Scopes"), cmd);
+        let cmd_row = make_property_row(tr("Refresh CLI Scopes"), &cmd);
         cmd_row.add_css_class("fc-mono-value");
         let copy_btn = gtk4::Button::builder()
             .icon_name("fc-copy-symbolic")
@@ -335,10 +499,12 @@ fn append_scope_status_rows(
             .valign(gtk4::Align::Center)
             .build();
         copy_btn.add_css_class("flat");
-        let dlg = dialog.clone();
+        let d_weak = dialog_weak.clone();
         copy_btn.connect_clicked(move |btn| {
-            btn.clipboard().set_text(cmd);
-            dlg.add_toast(plain_toast(tr("Command copied")));
+            btn.clipboard().set_text(&cmd);
+            if let Some(dlg) = d_weak.upgrade() {
+                dlg.add_toast(plain_toast(tr("Command copied")));
+            }
         });
         cmd_row.add_suffix(&copy_btn);
         auth_group.add(&cmd_row);
@@ -350,7 +516,7 @@ fn build_quick_links_group(
     nav_page: &adw::NavigationPage,
     account: &Account,
     controller: &AppController,
-    dialog: &adw::PreferencesDialog,
+    dialog_weak: &glib::WeakRef<adw::PreferencesDialog>,
     on_accounts_changed: &Rc<dyn Fn()>,
 ) -> adw::PreferencesGroup {
     let links_group = adw::PreferencesGroup::builder()
@@ -369,46 +535,55 @@ fn build_quick_links_group(
     {
         let ctrl = controller.clone();
         let aid = account.id.clone();
-        let dlg = dialog.clone();
+        let dlg_weak = dialog_weak.clone();
         let on_changed = Rc::clone(on_accounts_changed);
-        let tb = toolbar.clone();
-        let np = nav_page.clone();
+        let tb_weak = toolbar.downgrade();
+        let np_weak = nav_page.downgrade();
         refresh_row.connect_activated(move |row| {
             row.set_sensitive(false);
             let row_weak = row.downgrade();
             let engine = ctrl.engine().clone();
             let c2 = ctrl.clone();
-            let d2 = dlg.clone();
+            let d_weak = dlg_weak.clone();
             let id = aid.clone();
             let id_lookup = aid.clone();
             let refresh_accts = Rc::clone(&on_changed);
-            let tb2 = tb.clone();
-            let np2 = np.clone();
+            let tb2 = tb_weak.clone();
+            let np2 = np_weak.clone();
             runtime::run_on_tokio_then_glib(
                 async move { engine.accounts().refresh_metadata(&id, None).await },
                 move |res| match res {
                     Ok(_) => {
-                        refresh_accts();
                         c2.notify_listeners();
-                        if let Some(fresh_acct) = c2.engine().accounts().get(&id_lookup) {
+                        let Some(dlg) = d_weak.upgrade() else {
+                            return;
+                        };
+                        refresh_accts();
+                        if let (Some(tb), Some(np), Some(fresh_acct)) = (
+                            tb2.upgrade(),
+                            np2.upgrade(),
+                            c2.engine().accounts().get(&id_lookup),
+                        ) {
                             populate_account_detail_content(
-                                &tb2,
-                                &np2,
+                                &tb,
+                                &np,
                                 &fresh_acct,
-                                c2.clone(),
-                                d2.clone(),
+                                c2,
+                                d_weak,
                                 refresh_accts,
                             );
                         } else if let Some(r) = row_weak.upgrade() {
                             r.set_sensitive(true);
                         }
-                        d2.add_toast(plain_toast(tr("Account metadata refreshed")));
+                        dlg.add_toast(plain_toast(tr("Account metadata refreshed")));
                     }
                     Err(e) => {
                         if let Some(r) = row_weak.upgrade() {
                             r.set_sensitive(true);
                         }
-                        d2.add_toast(plain_toast(e.message()));
+                        if let Some(dlg) = d_weak.upgrade() {
+                            dlg.add_toast(plain_toast(e.message()));
+                        }
                     }
                 },
             );
@@ -451,18 +626,22 @@ fn build_quick_links_group(
 fn build_remove_account_group(
     account: &Account,
     ctrl: AppController,
-    dlg: adw::PreferencesDialog,
+    dlg_weak: glib::WeakRef<adw::PreferencesDialog>,
     on_changed: Rc<dyn Fn()>,
 ) -> adw::PreferencesGroup {
     let danger_group = adw::PreferencesGroup::new();
     let remove_row = adw::ButtonRow::builder()
         .title(tr("Remove Account…"))
+        .use_markup(false)
         .build();
     remove_row.add_css_class("destructive-action");
 
     let aid = account.id.clone();
     let handle = account.display_handle();
     remove_row.connect_activated(move |_| {
+        let Some(dlg) = dlg_weak.upgrade() else {
+            return;
+        };
         let body = tr_fmt(
             tr("Stored credentials and cached notifications will be removed for {account}."),
             &[("account", &handle)],
@@ -475,24 +654,31 @@ fn build_remove_account_group(
 
         let c2 = ctrl.clone();
         let id2 = aid.clone();
-        let d2 = dlg.clone();
+        let d2_weak = dlg_weak.clone();
         let refresh_accts = Rc::clone(&on_changed);
         confirm.choose(Some(&dlg), gio::Cancellable::NONE, move |resp| {
             if resp == "remove" {
                 let engine = c2.engine().clone();
                 let c3 = c2.clone();
-                let d3 = d2.clone();
+                let d3_weak = d2_weak.clone();
                 let id3 = id2.clone();
+                let refresh3 = Rc::clone(&refresh_accts);
                 runtime::run_on_tokio_then_glib(
                     async move { engine.accounts().remove(&id3).await },
                     move |res| match res {
                         Ok(_) => {
-                            d3.pop_subpage();
-                            refresh_accts();
                             c3.notify_listeners();
-                            d3.add_toast(plain_toast(tr("Account removed")));
+                            if let Some(d3) = d3_weak.upgrade() {
+                                d3.pop_subpage();
+                                refresh3();
+                                d3.add_toast(plain_toast(tr("Account removed")));
+                            }
                         }
-                        Err(err) => d3.add_toast(plain_toast(err.message())),
+                        Err(err) => {
+                            if let Some(d3) = d3_weak.upgrade() {
+                                d3.add_toast(plain_toast(err.message()));
+                            }
+                        }
                     },
                 );
             }
@@ -512,4 +698,25 @@ fn make_property_row(title: &str, subtitle: &str) -> adw::ActionRow {
         .build();
     row.add_css_class("property");
     row
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gh_refresh_command_includes_hostname_flag_for_enterprise_hosts() {
+        assert_eq!(
+            format_gh_refresh_command("github.com", "repo"),
+            "gh auth refresh -s repo"
+        );
+        assert_eq!(
+            format_gh_refresh_command("GitHub.COM", "notifications,read:user,repo"),
+            "gh auth refresh -s notifications,read:user,repo"
+        );
+        assert_eq!(
+            format_gh_refresh_command("ghe.corp.example", "repo"),
+            "gh auth refresh -h ghe.corp.example -s repo"
+        );
+    }
 }

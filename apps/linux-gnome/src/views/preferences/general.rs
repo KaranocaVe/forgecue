@@ -4,9 +4,11 @@
 use std::cell::{Cell, RefCell};
 use std::f64::consts::FRAC_PI_2;
 use std::rc::Rc;
+use std::time::Duration;
 
 use forgecue::{ForgeCueConfig, GroupBy, Language, OpenPreference, SortOrder, Theme};
 use gtk4::cairo;
+use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
@@ -15,7 +17,7 @@ use crate::i18n::{self, tr, trc};
 use crate::state::{AppController, plain_toast};
 use crate::style;
 
-use super::{connect_config_switch, notifications};
+use super::{attach_config_status_banner, connect_config_switch, notifications};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StyleVariant {
@@ -59,20 +61,30 @@ pub(super) fn build_general_page(
         .icon_name("fc-settings-symbolic")
         .build();
 
+    let snap = controller.snapshot();
+    let read_only = attach_config_status_banner(&page, &snap.config_status);
+
     let cfg = controller.engine().config().get();
     page.add(&build_appearance_group(
         &cfg,
         controller.clone(),
         dialog,
         on_rebuild,
+        read_only,
     ));
-    page.add(&build_inbox_group(&cfg, controller.clone(), dialog));
+    page.add(&build_inbox_group(
+        &cfg,
+        controller.clone(),
+        dialog,
+        read_only,
+    ));
     page.add(&notifications::build_desktop_notifications_group(
         &cfg,
         controller.clone(),
         dialog,
+        read_only,
     ));
-    page.add(&build_sync_group(&cfg, controller, dialog));
+    page.add(&build_sync_group(&cfg, controller, dialog, read_only));
     page
 }
 
@@ -81,15 +93,17 @@ fn build_appearance_group(
     controller: AppController,
     dialog: &adw::PreferencesDialog,
     on_rebuild: Rc<dyn Fn()>,
+    read_only: bool,
 ) -> adw::PreferencesGroup {
     let appearance = adw::PreferencesGroup::builder()
-        .title(tr("Appearance"))
+        .title(glib::markup_escape_text(tr("Appearance")))
         .build();
 
     appearance.add(&build_style_selector_row(
         &controller,
         dialog,
         StyleVariant::from_theme(cfg.ui.theme),
+        read_only,
     ));
 
     let mut lang_labels: Vec<&str> = Vec::with_capacity(Language::ALL.len() + 1);
@@ -101,8 +115,10 @@ fn build_appearance_group(
     let initial_lang_idx = language_to_combo_index(cfg.ui.language);
     let lang_row = adw::ComboRow::builder()
         .title(tr("Language"))
+        .use_markup(false)
         .model(&lang_items)
         .selected(initial_lang_idx)
+        .sensitive(!read_only)
         .build();
     {
         let ctrl = controller;
@@ -155,8 +171,11 @@ fn build_inbox_group(
     cfg: &ForgeCueConfig,
     controller: AppController,
     dialog: &adw::PreferencesDialog,
+    read_only: bool,
 ) -> adw::PreferencesGroup {
-    let inbox_group = adw::PreferencesGroup::builder().title(tr("Inbox")).build();
+    let inbox_group = adw::PreferencesGroup::builder()
+        .title(glib::markup_escape_text(tr("Inbox")))
+        .build();
 
     let group_modes = [
         GroupBy::Repository,
@@ -176,8 +195,10 @@ fn build_inbox_group(
         .unwrap_or(0) as u32;
     let group_row = adw::ComboRow::builder()
         .title(tr("Group By"))
+        .use_markup(false)
         .model(&group_items)
         .selected(group_selected)
+        .sensitive(!read_only)
         .build();
     {
         let ctrl = controller.clone();
@@ -239,6 +260,7 @@ fn build_inbox_group(
         .unwrap_or(0) as u32;
     let sort_row = adw::ComboRow::builder()
         .title(trc("preferences", "Sort Order"))
+        .use_markup(false)
         .model(&sort_items)
         .selected(sort_selected)
         .build();
@@ -254,7 +276,9 @@ fn build_inbox_group(
 
     let done_on_open = adw::SwitchRow::builder()
         .title(tr("Mark as Done on Open"))
+        .use_markup(false)
         .active(cfg.settings.mark_as_done_on_open)
+        .sensitive(!read_only)
         .build();
     connect_config_switch(
         &done_on_open,
@@ -268,7 +292,9 @@ fn build_inbox_group(
     let detailed_row = adw::SwitchRow::builder()
         .title(tr("Detailed Enrichment"))
         .subtitle(tr("Fetch CI checks, reviews, and labels"))
+        .use_markup(false)
         .active(cfg.settings.detailed_notifications)
+        .sensitive(!read_only)
         .build();
     connect_config_switch(
         &detailed_row,
@@ -281,7 +307,9 @@ fn build_inbox_group(
 
     let participating_row = adw::SwitchRow::builder()
         .title(tr("Participating Only"))
+        .use_markup(false)
         .active(cfg.settings.participating)
+        .sensitive(!read_only)
         .build();
     connect_config_switch(
         &participating_row,
@@ -301,9 +329,10 @@ fn build_sync_group(
     cfg: &ForgeCueConfig,
     controller: AppController,
     dialog: &adw::PreferencesDialog,
+    read_only: bool,
 ) -> adw::PreferencesGroup {
     let sync_group = adw::PreferencesGroup::builder()
-        .title(tr("Synchronization"))
+        .title(glib::markup_escape_text(tr("Synchronization")))
         .build();
 
     let initial_mins = (cfg.settings.fetch_interval_ms / 60_000).clamp(1, 60);
@@ -311,44 +340,12 @@ fn build_sync_group(
     let interval_row = adw::SpinRow::builder()
         .title(tr("Fetch Interval (minutes)"))
         .subtitle(tr("Background polling interval (1–60 minutes)"))
+        .use_markup(false)
         .adjustment(&interval_adj)
         .numeric(true)
+        .sensitive(!read_only)
         .build();
-    {
-        let ctrl = controller.clone();
-        let dlg_weak = dialog.downgrade();
-        let last_mins = Rc::new(Cell::new(initial_mins));
-        let syncing = Rc::new(Cell::new(false));
-        interval_row.connect_value_notify(move |row| {
-            if syncing.get() {
-                return;
-            }
-            let mins = row.value().round().clamp(1.0, 60.0) as u64;
-            if mins == last_mins.get() {
-                return;
-            }
-            let row_weak = row.downgrade();
-            let dlg_ref = dlg_weak.clone();
-            let last_cb = Rc::clone(&last_mins);
-            let sync_cb = Rc::clone(&syncing);
-            ctrl.modify_config(
-                move |c| c.settings.fetch_interval_ms = mins * 60_000,
-                move |res| match res {
-                    Ok(_) => last_cb.set(mins),
-                    Err(err) => {
-                        if let Some(dlg) = dlg_ref.upgrade() {
-                            dlg.add_toast(plain_toast(err.message()));
-                        }
-                        if let Some(r) = row_weak.upgrade() {
-                            sync_cb.set(true);
-                            r.set_value(last_cb.get() as f64);
-                            sync_cb.set(false);
-                        }
-                    }
-                },
-            );
-        });
-    }
+    wire_interval_spin_row(&interval_row, initial_mins, controller.clone(), dialog);
     sync_group.add(&interval_row);
 
     let open_items = gtk4::StringList::new(&[
@@ -361,8 +358,10 @@ fn build_sync_group(
     };
     let open_row = adw::ComboRow::builder()
         .title(tr("Open Links In"))
+        .use_markup(false)
         .model(&open_items)
         .selected(initial_open_idx)
+        .sensitive(!read_only)
         .build();
     {
         let ctrl = controller;
@@ -409,14 +408,87 @@ fn build_sync_group(
     sync_group
 }
 
+fn wire_interval_spin_row(
+    interval_row: &adw::SpinRow,
+    initial_mins: u64,
+    ctrl: AppController,
+    dialog: &adw::PreferencesDialog,
+) {
+    let dlg_weak = dialog.downgrade();
+    let last_mins = Rc::new(Cell::new(initial_mins));
+    let syncing = Rc::new(Cell::new(false));
+    let generation = Rc::new(Cell::new(0_u64));
+    let pending_source: Rc<RefCell<Option<glib::SourceId>>> = Rc::new(RefCell::new(None));
+
+    let pending_destroy = Rc::clone(&pending_source);
+    interval_row.connect_destroy(move |_| {
+        if let Some(src) = pending_destroy.borrow_mut().take() {
+            src.remove();
+        }
+    });
+
+    interval_row.connect_value_notify(move |row| {
+        if syncing.get() {
+            return;
+        }
+        if let Some(src) = pending_source.borrow_mut().take() {
+            src.remove();
+        }
+        let mins = row.value().round().clamp(1.0, 60.0) as u64;
+        let next_gen = generation.get().wrapping_add(1);
+        generation.set(next_gen);
+
+        let row_weak = row.downgrade();
+        let dlg_ref = dlg_weak.clone();
+        let ctrl_cb = ctrl.clone();
+        let last_cb = Rc::clone(&last_mins);
+        let sync_cb = Rc::clone(&syncing);
+        let gen_cb = Rc::clone(&generation);
+        let pending_cb = Rc::clone(&pending_source);
+
+        let source_id = glib::timeout_add_local_once(Duration::from_millis(250), move || {
+            let _ = pending_cb.borrow_mut().take();
+            if gen_cb.get() != next_gen || mins == last_cb.get() {
+                return;
+            }
+            let gen_done = Rc::clone(&gen_cb);
+            ctrl_cb.modify_config(
+                move |c| c.settings.fetch_interval_ms = mins * 60_000,
+                move |res| match res {
+                    Ok(_) => {
+                        if gen_done.get() == next_gen {
+                            last_cb.set(mins);
+                        }
+                    }
+                    Err(err) => {
+                        if let Some(dlg) = dlg_ref.upgrade() {
+                            dlg.add_toast(plain_toast(err.message()));
+                        }
+                        if gen_done.get() == next_gen
+                            && let Some(r) = row_weak.upgrade()
+                        {
+                            sync_cb.set(true);
+                            r.set_value(last_cb.get() as f64);
+                            sync_cb.set(false);
+                        }
+                    }
+                },
+            );
+        });
+        *pending_source.borrow_mut() = Some(source_id);
+    });
+}
+
 /// Build GNOME Settings 48–style 3-Card Visual Style Picker (`Follow System` / `Light` / `Dark`).
 fn build_style_selector_row(
     controller: &AppController,
     dialog: &adw::PreferencesDialog,
     active_variant: StyleVariant,
+    read_only: bool,
 ) -> adw::PreferencesRow {
     let row = adw::PreferencesRow::builder()
         .title(tr("Color Scheme"))
+        .use_markup(false)
         .activatable(false)
         .selectable(false)
         .focusable(false)
@@ -437,8 +509,7 @@ fn build_style_selector_row(
     ];
     let last_variant = Rc::new(Cell::new(active_variant));
     let syncing = Rc::new(Cell::new(false));
-    let entries: Rc<RefCell<Vec<(StyleVariant, gtk4::ToggleButton, gtk4::Label)>>> =
-        Rc::new(RefCell::new(Vec::new()));
+    let entries: StyleEntryList = Rc::new(RefCell::new(Vec::new()));
     let mut first_btn: Option<gtk4::ToggleButton> = None;
 
     for variant in variants {
@@ -459,6 +530,7 @@ fn build_style_selector_row(
         btn.set_halign(gtk4::Align::Center);
         btn.set_child(Some(&area));
         btn.set_tooltip_text(Some(variant.label()));
+        btn.set_sensitive(!read_only);
         if let Some(ref leader) = first_btn {
             btn.set_group(Some(leader));
         } else {
@@ -476,10 +548,25 @@ fn build_style_selector_row(
         } else {
             "caption"
         });
+        btn.update_relation(&[gtk4::accessible::Relation::LabelledBy(&[
+            caption.upcast_ref()
+        ])]);
+
+        let caption_click = gtk4::GestureClick::new();
+        let btn_weak = btn.downgrade();
+        caption_click.connect_released(move |_, _, _, _| {
+            if let Some(b) = btn_weak.upgrade()
+                && b.is_sensitive()
+                && !b.is_active()
+            {
+                b.set_active(true);
+            }
+        });
+        caption.add_controller(caption_click);
 
         entries
             .borrow_mut()
-            .push((variant, btn.clone(), caption.clone()));
+            .push((variant, btn.downgrade(), caption.downgrade()));
 
         wire_style_card_toggle(
             &btn,
@@ -500,13 +587,21 @@ fn build_style_selector_row(
     row
 }
 
-type StyleEntryList = Rc<RefCell<Vec<(StyleVariant, gtk4::ToggleButton, gtk4::Label)>>>;
+type StyleEntryList = Rc<
+    RefCell<
+        Vec<(
+            StyleVariant,
+            glib::WeakRef<gtk4::ToggleButton>,
+            glib::WeakRef<gtk4::Label>,
+        )>,
+    >,
+>;
 
 fn wire_style_card_toggle(
     btn: &gtk4::ToggleButton,
     variant: StyleVariant,
     ctrl: AppController,
-    dlg_weak: gtk4::glib::WeakRef<adw::PreferencesDialog>,
+    dlg_weak: glib::WeakRef<adw::PreferencesDialog>,
     last_var: Rc<Cell<StyleVariant>>,
     sync_flag: Rc<Cell<bool>>,
     entries_ref: StyleEntryList,
@@ -546,17 +641,23 @@ fn wire_style_card_toggle(
 
 fn update_style_captions(entries_ref: &StyleEntryList, active: StyleVariant, restore_toggle: bool) {
     let list = entries_ref.borrow().clone();
-    for (v, btn, lbl) in list {
+    for (v, btn_weak, lbl_weak) in list {
         let is_active = v == active;
-        if restore_toggle && is_active && !btn.is_active() {
+        if restore_toggle
+            && is_active
+            && let Some(btn) = btn_weak.upgrade()
+            && !btn.is_active()
+        {
             btn.set_active(true);
         }
-        if is_active {
-            lbl.remove_css_class("caption");
-            lbl.add_css_class("caption-heading");
-        } else {
-            lbl.remove_css_class("caption-heading");
-            lbl.add_css_class("caption");
+        if let Some(lbl) = lbl_weak.upgrade() {
+            if is_active {
+                lbl.remove_css_class("caption");
+                lbl.add_css_class("caption-heading");
+            } else {
+                lbl.remove_css_class("caption-heading");
+                lbl.add_css_class("caption");
+            }
         }
     }
 }

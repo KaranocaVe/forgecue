@@ -6,12 +6,13 @@
 //! deliver results back onto the GLib main loop without blocking UI frames.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use forgecue::{
-    Account, AccountId, ContainerSummary, Engine, EngineStateSnapshot, EventStreamItem,
-    FilterFacetCounts, FilterSet, ForgeCapabilities, ForgeCueConfig, ForgeCueError, GroupBy,
-    InboxCategory, Notification, NotificationGroup, NotificationQuery, SortOrder, StateEvent,
+    Account, AccountId, ContainerSummary, Engine, EngineStateSnapshot, EventStreamItem, FilterSet,
+    ForgeCapabilities, ForgeCueConfig, ForgeCueError, ForgeKind, GroupBy, InboxCategory,
+    Notification, NotificationGroup, NotificationQuery, ProviderDescriptor, SortOrder, StateEvent,
     SyncProgress, UrlResolveIntent,
 };
 use gtk4::glib;
@@ -119,7 +120,7 @@ pub(crate) struct UiRefreshBundle {
     pub(crate) snapshot: EngineStateSnapshot,
     pub(crate) ui: UiState,
     pub(crate) groups: Vec<NotificationGroup>,
-    pub(crate) facets: FilterFacetCounts,
+    pub(crate) sidebar_category_counts: HashMap<InboxCategory, usize>,
     pub(crate) containers: Vec<ContainerSummary>,
     pub(crate) selected_notification: Option<Notification>,
     pub(crate) has_visible_notifications: bool,
@@ -351,8 +352,8 @@ impl AppController {
                 .cloned()
         });
 
-        // 4. Single facet & container summary fetch for sidebar and header title.
-        let facets = self.inner.engine.notifications().facet_counts();
+        // 4. Single sidebar category count & container summary fetch for sidebar and header title.
+        let sidebar_category_counts = self.compute_sidebar_category_counts(&config, &ui);
         let containers = self.inner.engine.notifications().container_summaries();
         let active_view_title =
             compute_active_view_title(&snapshot, &containers, &ui.nav, self.is_demo_mode());
@@ -362,7 +363,7 @@ impl AppController {
             snapshot,
             ui,
             groups,
-            facets,
+            sidebar_category_counts,
             containers,
             selected_notification,
             has_visible_notifications,
@@ -490,6 +491,11 @@ impl AppController {
         self.inner.ui.borrow_mut().show_read = cfg.settings.fetch_read_notifications;
     }
 
+    /// Reset ephemeral sort order back to default (`SortOrder::Stabilized`) without firing listeners.
+    pub(crate) fn reset_sort_order(&self) {
+        self.inner.ui.borrow_mut().sort_order = SortOrder::Stabilized;
+    }
+
     /// Reset UI view state (navigation, search, selection, sort, and read visibility) to defaults.
     pub(crate) fn reset_ui_state(&self) {
         let cfg = self.inner.engine.config().get();
@@ -545,6 +551,49 @@ impl AppController {
 
     pub(crate) fn clear_detail_request(&self) {
         self.inner.ui.borrow_mut().detail_requested = false;
+    }
+
+    fn compute_sidebar_category_counts(
+        &self,
+        cfg: &ForgeCueConfig,
+        ui: &UiState,
+    ) -> HashMap<InboxCategory, usize> {
+        if ui.show_read || cfg.settings.delay_notification_state {
+            return self.inner.engine.notifications().facet_counts().categories;
+        }
+        let unread_query = NotificationQuery {
+            filters: FilterSet {
+                portable: cfg.filters.clone(),
+                accounts: self.inner.engine.config().local_account_filters(),
+                unread_only: Some(true),
+                ..FilterSet::default()
+            },
+            group_by: cfg.ui.group_by,
+            sort_order: ui.sort_order,
+            apply_account_filter: true,
+            deduplicate_by_url: false,
+            limit: None,
+            offset: 0,
+        };
+        let unread_items = self.inner.engine.notifications().query(&unread_query);
+        let providers: HashMap<ForgeKind, ProviderDescriptor> = self
+            .inner
+            .engine
+            .capabilities()
+            .providers()
+            .into_iter()
+            .map(|desc| (desc.forge.clone(), desc))
+            .collect();
+        let prov_ref = (!providers.is_empty()).then_some(&providers);
+        let mut counts = HashMap::new();
+        for notif in &unread_items {
+            for &cat in InboxCategory::ALL {
+                if cat.matches_with_providers(notif, prov_ref) {
+                    *counts.entry(cat).or_insert(0) += 1;
+                }
+            }
+        }
+        counts
     }
 
     fn build_query_with(&self, cfg: &ForgeCueConfig, ui: &UiState) -> NotificationQuery {
@@ -987,7 +1036,10 @@ fn handle_state_event(ctrl: &AppController, event: &StateEvent) {
             ctrl.sync_ui_from_config(&cfg);
         }
         StateEvent::ActionFailed { failure, .. } => {
-            ctrl.show_toast(&failure.error.message);
+            debug!(
+                error = %failure.error.message,
+                "action failed event received (surfaced via command callback)"
+            );
         }
         _ => {}
     }

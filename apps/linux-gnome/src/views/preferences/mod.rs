@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 #[cfg(feature = "screenshot-demo")]
 use forgecue::Account;
-use forgecue::ForgeCueConfig;
+use forgecue::{ConfigStatus, ForgeCueConfig};
 use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
@@ -36,6 +36,7 @@ type RebuildCallback = Rc<dyn Fn()>;
 pub(crate) fn build_preferences_dialog(
     controller: AppController,
     on_open_add_account: Rc<dyn Fn()>,
+    initial_page: Option<&str>,
 ) -> adw::PreferencesDialog {
     let dialog = adw::PreferencesDialog::builder()
         .title(tr("Preferences"))
@@ -64,12 +65,15 @@ pub(crate) fn build_preferences_dialog(
 
     let rebuild_fn: Rc<dyn Fn()> = {
         let ctrl = controller;
-        let dlg = dialog.clone();
+        let dlg_weak = dialog.downgrade();
         let pages_ref = Rc::clone(&pages);
         let open_add = on_open_add_account;
         let on_rebuild = Rc::clone(&trigger_rebuild);
 
         Rc::new(move || {
+            let Some(dlg) = dlg_weak.upgrade() else {
+                return;
+            };
             let active_page_name = dlg.visible_page_name();
             dlg.set_title(tr("Preferences"));
 
@@ -81,12 +85,16 @@ pub(crate) fn build_preferences_dialog(
             }
 
             let (accounts_page, accounts_rebuilder) =
-                accounts::build_accounts_page(ctrl.clone(), dlg.clone(), Rc::clone(&open_add));
+                accounts::build_accounts_page(ctrl.clone(), dlg_weak.clone(), Rc::clone(&open_add));
             let new_pages = vec![
                 general::build_general_page(ctrl.clone(), &dlg, Rc::clone(&on_rebuild)),
                 filters::build_filters_page(ctrl.clone(), &dlg),
                 accounts_page,
-                advanced::build_advanced_page(ctrl.clone(), dlg.clone(), Rc::clone(&on_rebuild)),
+                advanced::build_advanced_page(
+                    ctrl.clone(),
+                    dlg_weak.clone(),
+                    Rc::clone(&on_rebuild),
+                ),
             ];
             for p in &new_pages {
                 dlg.add(p);
@@ -113,7 +121,38 @@ pub(crate) fn build_preferences_dialog(
     }
 
     rebuild_fn();
+    if let Some(page_name) = initial_page {
+        dialog.set_visible_page_name(page_name);
+    }
     dialog
+}
+
+/// Attach a visible read-only / invalid-config `adw::Banner` to a `PreferencesPage` when the
+/// active configuration file cannot be safely written. Returns `true` when config writes should
+/// be disabled.
+pub(super) fn attach_config_status_banner(
+    page: &adw::PreferencesPage,
+    status: &ConfigStatus,
+) -> bool {
+    let read_only = !status.valid || status.newer_schema || status.read_only;
+    if !read_only {
+        return false;
+    }
+    let title = if status.newer_schema {
+        tr("Configuration file uses a newer schema — settings are read-only")
+    } else if status.valid {
+        tr("Configuration file is read-only — changes cannot be saved")
+    } else {
+        status
+            .error
+            .as_deref()
+            .unwrap_or(tr("Configuration file is invalid — settings are read-only"))
+    };
+    let banner = adw::Banner::new(title);
+    banner.set_use_markup(false);
+    banner.set_revealed(true);
+    page.set_banner(Some(&banner));
+    true
 }
 
 /// Push an account's detail subpage onto a presented `adw::PreferencesDialog` (used by `--screenshot-demo`).
@@ -123,8 +162,12 @@ pub(crate) fn push_account_detail_for_demo(
     controller: AppController,
     account: &Account,
 ) {
-    let subpage =
-        accounts::build_account_detail_subpage(account, controller, dialog.clone(), Rc::new(|| {}));
+    let subpage = accounts::build_account_detail_subpage(
+        account,
+        controller,
+        dialog.downgrade(),
+        Rc::new(|| {}),
+    );
     dialog.push_subpage(&subpage);
 }
 

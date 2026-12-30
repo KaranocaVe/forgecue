@@ -984,10 +984,6 @@ msgstr "在瀏覽器中開啟"
 msgid "Copy Link"
 msgstr "複製連結"
 
-#: src/views/detail_view.rs:283
-msgid "Resolve Issue"
-msgstr "解決議題"
-
 #: src/views/detail_view.rs:296 src/views/inbox_list.rs:1329
 msgid "Unsubscribe"
 msgstr "取消訂閱"
@@ -1361,10 +1357,6 @@ msgstr "排除篩選詞"
 #: src/views/preferences.rs:974
 msgid "Hide notifications matching tokens such as author:dependabot, title:chore, source:feed"
 msgstr "隱藏符合篩選詞的通知，例如 author:dependabot、title:chore、source:feed"
-
-#: src/views/preferences.rs:993
-msgid "Add token (org:, repo:, title:, author:, source:, urgency:)"
-msgstr "新增篩選詞（org:、repo:、title:、author:、source:、urgency:）"
 
 #: src/views/preferences.rs:1061
 msgid "Remove token"
@@ -1876,3 +1868,51 @@ msgstr "訊息"
 #: src/i18n/domain_labels.rs
 msgid "gh CLI"
 msgstr "gh CLI"
+
+#: src/views/preferences/filters.rs
+msgid "Add filter token"
+msgstr "新增篩選詞"
+
+#: src/views/preferences/filters.rs
+msgid "Keep Read Until Next Sync"
+msgstr "在下次同步前保留已讀項目"
+
+#: src/views/preferences/filters.rs
+msgid "Keep recently read notifications visible until the next refresh"
+msgstr "在下次重新整理前讓最近已讀的通知保持可見"
+
+#: src/views/preferences/filters.rs
+msgid "Paused while “Keep Read Until Next Sync” is enabled"
+msgstr "啟用「在下次同步前保留已讀項目」時暫停套用"
+
+#: src/views/preferences/accounts.rs
+msgid "Account Status"
+msgstr "帳戶狀態"
+
+#: src/views/preferences/accounts.rs
+msgid "Authorize this token for your organization in your provider’s token settings"
+msgstr "請在服務提供者的權杖設定中為此權杖授權所屬組織"
+
+#: src/views/preferences/accounts.rs
+msgid "Sync Error"
+msgstr "同步錯誤"
+
+#: src/views/preferences/mod.rs
+msgid "Configuration file uses a newer schema — settings are read-only"
+msgstr "組態檔使用了較新的架構版本 — 設定目前為唯讀"
+
+#: src/views/preferences/mod.rs
+msgid "Configuration file is invalid — settings are read-only"
+msgstr "組態檔無效 — 設定目前為唯讀"
+
+#: src/views/preferences/mod.rs
+msgid "Configuration file is read-only — changes cannot be saved"
+msgstr "組態檔為唯讀 — 無法儲存變更"
+
+#: src/views/preferences/advanced.rs
+msgid "Restart to Apply"
+msgstr "重新啟動以套用"
+
+#: src/updater.rs
+msgid "Failed to apply update ({error}). Background sync has stopped — please restart ForgeCue."
+msgstr "套用更新失敗（{error}）。背景同步已停止 — 請重新啟動 ForgeCue。"

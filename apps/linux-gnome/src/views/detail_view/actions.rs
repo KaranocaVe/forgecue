@@ -97,9 +97,11 @@ fn append_overflow_menu_button(
         let ctrl = controller.clone();
         let aid = notif.account_id.clone();
         let nid = notif.id.clone();
-        let pop = popover.clone();
+        let pop_weak = popover.downgrade();
         open_item.connect_clicked(move |_| {
-            pop.popdown();
+            if let Some(pop) = pop_weak.upgrade() {
+                pop.popdown();
+            }
             ctrl.open_notification(aid.clone(), nid.clone());
         });
     }
@@ -110,23 +112,29 @@ fn append_overflow_menu_button(
         let ctrl = controller.clone();
         let aid = notif.account_id.clone();
         let nid = notif.id.clone();
-        let pop = popover.clone();
-        let anchor = overflow_btn.clone().upcast::<gtk4::Widget>();
+        let pop_weak = popover.downgrade();
+        let anchor_weak = overflow_btn.downgrade();
         copy_item.connect_clicked(move |_| {
-            pop.popdown();
-            ctrl.copy_link(aid.clone(), nid.clone(), anchor.clone());
+            if let Some(pop) = pop_weak.upgrade() {
+                pop.popdown();
+            }
+            if let Some(anchor) = anchor_weak.upgrade() {
+                ctrl.copy_link(aid.clone(), nid.clone(), anchor.upcast());
+            }
         });
     }
     pbox.append(&copy_item);
 
     if caps.remote_resolve {
-        let resolve_item = make_menu_button("fc-resolve-symbolic", tr("Resolve Issue"));
+        let resolve_item = make_menu_button("fc-resolve-symbolic", tr("Resolve"));
         let ctrl = controller.clone();
         let aid = notif.account_id.clone();
         let nid = notif.id.clone();
-        let pop = popover.clone();
+        let pop_weak = popover.downgrade();
         resolve_item.connect_clicked(move |_| {
-            pop.popdown();
+            if let Some(pop) = pop_weak.upgrade() {
+                pop.popdown();
+            }
             ctrl.resolve_notifications(aid.clone(), vec![nid.clone()]);
         });
         pbox.append(&resolve_item);
@@ -137,9 +145,11 @@ fn append_overflow_menu_button(
         let ctrl = controller.clone();
         let aid = notif.account_id.clone();
         let nid = notif.id.clone();
-        let pop = popover.clone();
+        let pop_weak = popover.downgrade();
         unsub_item.connect_clicked(move |_| {
-            pop.popdown();
+            if let Some(pop) = pop_weak.upgrade() {
+                pop.popdown();
+            }
             ctrl.unsubscribe(aid.clone(), nid.clone());
         });
         pbox.append(&unsub_item);
@@ -152,11 +162,15 @@ fn append_overflow_menu_button(
         let aid = notif.account_id.clone();
         let nid = notif.id.clone();
         let title = notif.subject.title.clone();
-        let pop = popover.clone();
-        let anchor = overflow_btn.clone().upcast::<gtk4::Widget>();
+        let pop_weak = popover.downgrade();
+        let anchor_weak = overflow_btn.downgrade();
         del_item.connect_clicked(move |_| {
-            pop.popdown();
-            confirm_destructive_delete(&anchor, ctrl.clone(), aid.clone(), nid.clone(), &title);
+            if let Some(pop) = pop_weak.upgrade() {
+                pop.popdown();
+            }
+            if let Some(anchor) = anchor_weak.upgrade() {
+                confirm_destructive_delete(&anchor, ctrl.clone(), aid.clone(), nid.clone(), &title);
+            }
         });
         pbox.append(&del_item);
     }

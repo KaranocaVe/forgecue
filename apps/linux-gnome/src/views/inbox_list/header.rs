@@ -45,7 +45,7 @@ pub(super) fn format_inbox_subtitle(
 
 pub(super) fn update_banner_state(
     banner: &adw::Banner,
-    banner_opens_prefs: &Cell<bool>,
+    banner_prefs_page: &Cell<Option<&'static str>>,
     snap: &EngineStateSnapshot,
 ) {
     let any_sso = snap.account_notifications.iter().any(|b| b.sso_required);
@@ -57,17 +57,17 @@ pub(super) fn update_banner_state(
                 .unwrap_or(tr("Configuration error")),
         );
         banner.set_button_label(Some(tr("Preferences")));
-        banner_opens_prefs.set(true);
+        banner_prefs_page.set(Some("advanced"));
         banner.set_revealed(true);
     } else if !snap.is_online || snap.status == InboxStatus::Offline {
         banner.set_title(tr("Offline — cached view"));
         banner.set_button_label(Some(tr("Retry")));
-        banner_opens_prefs.set(false);
+        banner_prefs_page.set(None);
         banner.set_revealed(true);
     } else if any_sso {
         banner.set_title(tr("SAML SSO authorization required"));
         banner.set_button_label(Some(trc("banner-action", "Accounts")));
-        banner_opens_prefs.set(true);
+        banner_prefs_page.set(Some("accounts"));
         banner.set_revealed(true);
     } else if snap.failed_account_count > 0 {
         let failed = snap.failed_account_count as u64;
@@ -77,14 +77,15 @@ pub(super) fn update_banner_state(
             &[("n", &failed_str)],
         ));
         banner.set_button_label(Some(tr("Retry")));
-        banner_opens_prefs.set(false);
+        banner_prefs_page.set(None);
         banner.set_revealed(true);
     } else if let Some(err) = &snap.global_error {
         banner.set_title(&err.message);
         banner.set_button_label(Some(tr("Retry")));
-        banner_opens_prefs.set(false);
+        banner_prefs_page.set(None);
         banner.set_revealed(true);
     } else {
+        banner_prefs_page.set(None);
         banner.set_revealed(false);
     }
 }
@@ -125,9 +126,11 @@ pub(super) fn build_view_options_popover(
     refresh_pop_btn.set_visible(inner_split.is_collapsed());
     {
         let ctrl = controller.clone();
-        let pop = popover.clone();
+        let pop_weak = popover.downgrade();
         refresh_pop_btn.connect_clicked(move |_| {
-            pop.popdown();
+            if let Some(pop) = pop_weak.upgrade() {
+                pop.popdown();
+            }
             ctrl.refresh(true);
         });
     }
@@ -137,9 +140,11 @@ pub(super) fn build_view_options_popover(
         make_popover_action_button_with_label("fc-check-symbolic", tr("Mark All Read"));
     {
         let ctrl = controller.clone();
-        let pop = popover.clone();
+        let pop_weak = popover.downgrade();
         mark_all_read.connect_clicked(move |_| {
-            pop.popdown();
+            if let Some(pop) = pop_weak.upgrade() {
+                pop.popdown();
+            }
             ctrl.mark_all(false);
         });
     }
@@ -149,9 +154,11 @@ pub(super) fn build_view_options_popover(
         make_popover_action_button_with_label("fc-done-symbolic", tr("Mark All Done"));
     {
         let ctrl = controller.clone();
-        let pop = popover.clone();
+        let pop_weak = popover.downgrade();
         mark_all_done.connect_clicked(move |_| {
-            pop.popdown();
+            if let Some(pop) = pop_weak.upgrade() {
+                pop.popdown();
+            }
             ctrl.mark_all(true);
         });
     }
@@ -163,14 +170,24 @@ pub(super) fn build_view_options_popover(
         let inner_weak = inner_split.downgrade();
         popover.connect_show(move |_| {
             sync_flag.set(true);
+            let snap = ctrl.snapshot();
+            let has_accounts = !snap.accounts.is_empty();
+            let has_unread = snap.unread_count > 0;
+            let has_safe_done = snap.account_notifications.iter().any(|b| {
+                !b.notifications.is_empty()
+                    && ctrl.capabilities_for(&b.account_id).is_safe_for_auto_done()
+            });
+
             grp_title.set_text(tr("Group By"));
             sort_title.set_text(tr("Sort Order"));
             show_read_btn.set_label(Some(tr("Show Read")));
             refresh_pop_lbl.set_text(tr("Refresh"));
             refresh_pop_btn.set_visible(inner_weak.upgrade().is_some_and(|s| s.is_collapsed()));
-            refresh_pop_btn.set_sensitive(!ctrl.progress().in_progress);
+            refresh_pop_btn.set_sensitive(has_accounts && !ctrl.progress().in_progress);
             mark_all_read_lbl.set_text(tr("Mark All Read"));
+            mark_all_read.set_sensitive(has_accounts && has_unread);
             mark_all_done_lbl.set_text(tr("Mark All Done"));
+            mark_all_done.set_sensitive(has_accounts && has_safe_done);
 
             let active_group = ctrl.engine().config().get().ui.group_by;
             for (mode, btn) in &group_btns {
@@ -231,7 +248,7 @@ fn append_group_radio_buttons(
         }
         btn.set_active(mode == current_group);
         let ctrl = controller.clone();
-        let pop = popover.clone();
+        let pop_weak = popover.downgrade();
         let sync_flag = Rc::clone(syncing);
         btn.connect_toggled(move |b| {
             if sync_flag.get() {
@@ -239,7 +256,9 @@ fn append_group_radio_buttons(
             }
             if b.is_active() {
                 ctrl.set_group_by(mode);
-                pop.popdown();
+                if let Some(pop) = pop_weak.upgrade() {
+                    pop.popdown();
+                }
             }
         });
         vbox.append(&btn);
@@ -274,7 +293,7 @@ fn append_sort_radio_buttons(
         }
         btn.set_active(order == current_sort);
         let ctrl = controller.clone();
-        let pop = popover.clone();
+        let pop_weak = popover.downgrade();
         let sync_flag = Rc::clone(syncing);
         btn.connect_toggled(move |b| {
             if sync_flag.get() {
@@ -282,7 +301,9 @@ fn append_sort_radio_buttons(
             }
             if b.is_active() {
                 ctrl.set_sort_order(order);
-                pop.popdown();
+                if let Some(pop) = pop_weak.upgrade() {
+                    pop.popdown();
+                }
             }
         });
         vbox.append(&btn);
@@ -401,7 +422,7 @@ pub(super) fn build_group_header_widget(
     title_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     header_box.append(&title_lbl);
 
-    let trailing_overlay = build_trailing_count_overlay(
+    let (trailing_overlay, quick_btn) = build_trailing_count_overlay(
         unread_count,
         total_count,
         has_unread,
@@ -411,6 +432,23 @@ pub(super) fn build_group_header_widget(
         &controller,
     );
     header_box.append(&trailing_overlay);
+
+    if let Some(btn) = quick_btn {
+        let motion = gtk4::EventControllerMotion::new();
+        let btn_enter = btn.downgrade();
+        motion.connect_enter(move |_, _, _| {
+            if let Some(b) = btn_enter.upgrade() {
+                b.set_can_target(true);
+            }
+        });
+        let btn_leave = btn.downgrade();
+        motion.connect_leave(move |_| {
+            if let Some(b) = btn_leave.upgrade() {
+                b.set_can_target(false);
+            }
+        });
+        header_box.add_controller(motion);
+    }
 
     if has_unread || has_safe_done {
         let gesture = gtk4::GestureClick::new();
@@ -442,7 +480,7 @@ fn build_trailing_count_overlay(
     unread_batches: &[(AccountId, Vec<String>)],
     safe_done_batches: &[(AccountId, Vec<String>)],
     controller: &AppController,
-) -> gtk4::Overlay {
+) -> (gtk4::Overlay, Option<gtk4::Button>) {
     let trailing_overlay = gtk4::Overlay::new();
     trailing_overlay.set_valign(gtk4::Align::Center);
 
@@ -462,7 +500,7 @@ fn build_trailing_count_overlay(
     count_lbl.set_xalign(1.0);
     trailing_overlay.set_child(Some(&count_lbl));
 
-    if has_unread || has_safe_done {
+    let quick_btn = if has_unread || has_safe_done {
         let (icon_name, tooltip, as_done, quick_batches) = if has_unread {
             (
                 "fc-check-symbolic",
@@ -482,6 +520,7 @@ fn build_trailing_count_overlay(
             .icon_name(icon_name)
             .tooltip_text(tooltip)
             .focusable(false)
+            .can_target(false)
             .halign(gtk4::Align::End)
             .valign(gtk4::Align::Center)
             .build();
@@ -494,9 +533,13 @@ fn build_trailing_count_overlay(
             ctrl.mark_batch(quick_batches.clone(), as_done);
         });
         trailing_overlay.add_overlay(&quick_btn);
-    }
+        trailing_overlay.set_measure_overlay(&quick_btn, true);
+        Some(quick_btn)
+    } else {
+        None
+    };
 
-    trailing_overlay
+    (trailing_overlay, quick_btn)
 }
 
 pub(super) fn format_account_group_title_from_accounts(

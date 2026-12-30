@@ -17,6 +17,7 @@ use forgecue::{
     Language,
 };
 use gtk4::gio;
+use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
 
@@ -33,13 +34,23 @@ const SECONDARY_SMART_VIEWS: &[InboxCategory] = &[
     InboxCategory::Tasks,
     InboxCategory::Feeds,
 ];
+const DEFAULT_VISIBLE_CONTAINERS: usize = 6;
+
+#[derive(Clone, PartialEq, Eq)]
+enum SidebarRowTarget {
+    Nav(NavSelection),
+    ExpandMore(AccountId),
+}
 
 #[derive(Clone, PartialEq, Eq)]
 struct SidebarFingerprint {
     revision: u64,
-    nav: NavSelection,
     lang: Language,
+    unread_only: bool,
     expanded_accounts: Vec<AccountId>,
+    expanded_more_accounts: Vec<AccountId>,
+    active_zero_secondary: Option<InboxCategory>,
+    active_overflow_container: Option<(AccountId, String)>,
 }
 
 type SidebarRefreshCb = dyn Fn(&UiRefreshBundle);
@@ -47,9 +58,11 @@ type SidebarRefreshCb = dyn Fn(&UiRefreshBundle);
 struct SidebarRefreshContext {
     ctrl: AppController,
     lb: gtk4::ListBox,
-    targets: Rc<RefCell<Vec<Option<NavSelection>>>>,
+    targets: Rc<RefCell<Vec<Option<SidebarRowTarget>>>>,
     updating_flag: Rc<Cell<bool>>,
     exp_accounts: Rc<RefCell<HashSet<AccountId>>>,
+    exp_more_accounts: Rc<RefCell<HashSet<AccountId>>>,
+    pending_focus_expander: Rc<RefCell<Option<AccountId>>>,
     init_exp: Rc<Cell<bool>>,
     add_cb: Rc<dyn Fn()>,
     self_ref: Rc<RefCell<Weak<SidebarRefreshCb>>>,
@@ -101,8 +114,12 @@ impl SidebarView {
 
         let expanded_accounts: Rc<RefCell<HashSet<AccountId>>> =
             Rc::new(RefCell::new(HashSet::new()));
+        let expanded_more_accounts: Rc<RefCell<HashSet<AccountId>>> =
+            Rc::new(RefCell::new(HashSet::new()));
+        let pending_focus_expander: Rc<RefCell<Option<AccountId>>> = Rc::new(RefCell::new(None));
         let initialized_default_expansion = Rc::new(Cell::new(false));
-        let row_targets: Rc<RefCell<Vec<Option<NavSelection>>>> = Rc::new(RefCell::new(Vec::new()));
+        let row_targets: Rc<RefCell<Vec<Option<SidebarRowTarget>>>> =
+            Rc::new(RefCell::new(Vec::new()));
         let updating = Rc::new(Cell::new(false));
         let self_refresh: Rc<RefCell<Weak<SidebarRefreshCb>>> =
             Rc::new(RefCell::new(Weak::<fn(&UiRefreshBundle)>::new()));
@@ -114,6 +131,13 @@ impl SidebarView {
             Rc::clone(&updating),
             outer_split,
         );
+        wire_expand_more_activation(
+            &list_box,
+            controller.clone(),
+            Rc::clone(&row_targets),
+            Rc::clone(&expanded_more_accounts),
+            Rc::clone(&self_refresh),
+        );
 
         let ctx = SidebarRefreshContext {
             ctrl: controller,
@@ -121,6 +145,8 @@ impl SidebarView {
             targets: row_targets,
             updating_flag: updating,
             exp_accounts: expanded_accounts,
+            exp_more_accounts: expanded_more_accounts,
+            pending_focus_expander,
             init_exp: initialized_default_expansion,
             add_cb: on_add_account,
             self_ref: Rc::clone(&self_refresh),
@@ -150,7 +176,7 @@ impl SidebarView {
 fn wire_row_selection(
     list_box: &gtk4::ListBox,
     ctrl: AppController,
-    targets: Rc<RefCell<Vec<Option<NavSelection>>>>,
+    targets: Rc<RefCell<Vec<Option<SidebarRowTarget>>>>,
     updating_flag: Rc<Cell<bool>>,
     outer_split: &adw::OverlaySplitView,
 ) {
@@ -162,10 +188,14 @@ fn wire_row_selection(
         if let Some(row) = maybe_row {
             let idx = row.index();
             // Drop RefCell borrow BEFORE calling `ctrl.set_nav(...)`, which synchronously
-            // notifies listeners and mutates `targets`.
+            // notifies listeners and may read/mutate `targets`.
             let maybe_nav = usize::try_from(idx)
                 .ok()
-                .and_then(|i| targets.borrow().get(i).and_then(Clone::clone));
+                .and_then(|i| targets.borrow().get(i).and_then(Clone::clone))
+                .and_then(|target| match target {
+                    SidebarRowTarget::Nav(nav) => Some(nav),
+                    SidebarRowTarget::ExpandMore(_) => None,
+                });
             if let Some(nav) = maybe_nav {
                 ctrl.set_nav(nav);
                 if let Some(split) = split_weak.upgrade()
@@ -173,6 +203,31 @@ fn wire_row_selection(
                 {
                     split.set_show_sidebar(false);
                 }
+            }
+        }
+    });
+}
+
+fn wire_expand_more_activation(
+    list_box: &gtk4::ListBox,
+    ctrl: AppController,
+    targets: Rc<RefCell<Vec<Option<SidebarRowTarget>>>>,
+    exp_more: Rc<RefCell<HashSet<AccountId>>>,
+    self_ref: Rc<RefCell<Weak<SidebarRefreshCb>>>,
+) {
+    list_box.connect_row_activated(move |_lb, row| {
+        let idx = row.index();
+        let maybe_aid = usize::try_from(idx)
+            .ok()
+            .and_then(|i| targets.borrow().get(i).and_then(Clone::clone))
+            .and_then(|target| match target {
+                SidebarRowTarget::ExpandMore(aid) => Some(aid),
+                SidebarRowTarget::Nav(_) => None,
+            });
+        if let Some(aid) = maybe_aid {
+            exp_more.borrow_mut().insert(aid);
+            if let (Some(cb), Some(bundle)) = (self_ref.borrow().upgrade(), ctrl.latest_bundle()) {
+                cb(&bundle);
             }
         }
     });
@@ -188,21 +243,19 @@ fn render_sidebar(ctx: &SidebarRefreshContext, bundle: &UiRefreshBundle) {
 
     let snap = &bundle.snapshot;
     let active_nav = &bundle.ui.nav;
+    let unread_only = !bundle.ui.show_read && !bundle.config.settings.delay_notification_state;
 
     ensure_default_expansion(ctx, snap, active_nav);
 
-    let mut expanded_sorted: Vec<AccountId> = ctx.exp_accounts.borrow().iter().cloned().collect();
-    expanded_sorted.sort();
-    let next_fp = SidebarFingerprint {
-        revision: snap.revision,
-        nav: active_nav.clone(),
-        lang: cur_lang,
-        expanded_accounts: expanded_sorted,
-    };
+    let next_fp = compute_sidebar_fingerprint(ctx, bundle, cur_lang, unread_only);
     if ctx.fp_slot.borrow().as_ref() == Some(&next_fp) {
+        sync_sidebar_selection(ctx, active_nav);
         return;
     }
     *ctx.fp_slot.borrow_mut() = Some(next_fp);
+
+    let focus_target_aid = ctx.pending_focus_expander.borrow_mut().take();
+    let mut expander_to_focus: Option<gtk4::Button> = None;
 
     ctx.updating_flag.set(true);
     while let Some(child) = ctx.lb.first_child() {
@@ -210,8 +263,13 @@ fn render_sidebar(ctx: &SidebarRefreshContext, bundle: &UiRefreshBundle) {
     }
     ctx.targets.borrow_mut().clear();
 
-    let mut row_to_select = append_smart_views(ctx, bundle);
-    let account_selected = append_accounts_tree(ctx, bundle);
+    let mut row_to_select = append_smart_views(ctx, bundle, unread_only);
+    let account_selected = append_accounts_tree(
+        ctx,
+        bundle,
+        focus_target_aid.as_ref(),
+        &mut expander_to_focus,
+    );
     if row_to_select.is_none() {
         row_to_select = account_selected;
     }
@@ -220,6 +278,87 @@ fn render_sidebar(ctx: &SidebarRefreshContext, bundle: &UiRefreshBundle) {
         ctx.lb.select_row(Some(&row));
     }
     ctx.updating_flag.set(false);
+
+    if let Some(btn) = expander_to_focus {
+        let btn_weak = btn.downgrade();
+        glib::idle_add_local_once(move || {
+            if let Some(b) = btn_weak.upgrade() {
+                b.grab_focus();
+            }
+        });
+    }
+}
+
+fn sync_sidebar_selection(ctx: &SidebarRefreshContext, active_nav: &NavSelection) {
+    let target_idx = ctx
+        .targets
+        .borrow()
+        .iter()
+        .position(|slot| matches!(slot, Some(SidebarRowTarget::Nav(n)) if n == active_nav));
+    let target_row = target_idx
+        .and_then(|i| i32::try_from(i).ok())
+        .and_then(|i| ctx.lb.row_at_index(i));
+    if ctx.lb.selected_row() != target_row {
+        ctx.updating_flag.set(true);
+        ctx.lb.select_row(target_row.as_ref());
+        ctx.updating_flag.set(false);
+    }
+}
+
+fn compute_sidebar_fingerprint(
+    ctx: &SidebarRefreshContext,
+    bundle: &UiRefreshBundle,
+    lang: Language,
+    unread_only: bool,
+) -> SidebarFingerprint {
+    let active_nav = &bundle.ui.nav;
+    let mut expanded_sorted: Vec<AccountId> = ctx.exp_accounts.borrow().iter().cloned().collect();
+    expanded_sorted.sort();
+    let mut expanded_more_sorted: Vec<AccountId> =
+        ctx.exp_more_accounts.borrow().iter().cloned().collect();
+    expanded_more_sorted.sort();
+
+    let active_zero_secondary = match active_nav {
+        NavSelection::SmartView(cat)
+            if SECONDARY_SMART_VIEWS.contains(cat)
+                && bundle
+                    .sidebar_category_counts
+                    .get(cat)
+                    .copied()
+                    .unwrap_or(0)
+                    == 0 =>
+        {
+            Some(*cat)
+        }
+        _ => None,
+    };
+
+    let active_overflow_container = match active_nav {
+        NavSelection::Container {
+            account_id,
+            full_name,
+        } if !ctx.exp_more_accounts.borrow().contains(account_id) => {
+            let pos = bundle
+                .containers
+                .iter()
+                .filter(|c| &c.account_id == account_id)
+                .position(|c| &c.full_name == full_name);
+            pos.and_then(|idx| {
+                (idx >= DEFAULT_VISIBLE_CONTAINERS).then(|| (account_id.clone(), full_name.clone()))
+            })
+        }
+        _ => None,
+    };
+
+    SidebarFingerprint {
+        revision: bundle.snapshot.revision,
+        lang,
+        unread_only,
+        expanded_accounts: expanded_sorted,
+        expanded_more_accounts: expanded_more_sorted,
+        active_zero_secondary,
+        active_overflow_container,
+    }
 }
 
 fn ensure_default_expansion(
@@ -247,6 +386,7 @@ fn ensure_default_expansion(
 fn append_smart_views(
     ctx: &SidebarRefreshContext,
     bundle: &UiRefreshBundle,
+    unread_only: bool,
 ) -> Option<gtk4::ListBoxRow> {
     let snap = &bundle.snapshot;
     let active_nav = &bundle.ui.nav;
@@ -254,7 +394,13 @@ fn append_smart_views(
 
     for &cat in PRIMARY_SMART_VIEWS {
         let count = match cat {
-            InboxCategory::All => snap.total_count,
+            InboxCategory::All => {
+                if unread_only {
+                    snap.unread_count
+                } else {
+                    snap.total_count
+                }
+            }
             InboxCategory::Unread => snap.unread_count,
             _ => 0,
         };
@@ -274,13 +420,15 @@ fn append_smart_views(
             selected = Some(row.clone());
         }
         ctx.lb.append(&row);
-        ctx.targets.borrow_mut().push(Some(nav));
+        ctx.targets
+            .borrow_mut()
+            .push(Some(SidebarRowTarget::Nav(nav)));
     }
 
     let visible_secondary: Vec<(InboxCategory, usize)> = SECONDARY_SMART_VIEWS
         .iter()
         .filter_map(|&cat| {
-            let count = *bundle.facets.categories.get(&cat).unwrap_or(&0);
+            let count = *bundle.sidebar_category_counts.get(&cat).unwrap_or(&0);
             let is_active = *active_nav == NavSelection::SmartView(cat);
             (count > 0 || is_active).then_some((cat, count))
         })
@@ -307,7 +455,9 @@ fn append_smart_views(
                 selected = Some(row.clone());
             }
             ctx.lb.append(&row);
-            ctx.targets.borrow_mut().push(Some(nav));
+            ctx.targets
+                .borrow_mut()
+                .push(Some(SidebarRowTarget::Nav(nav)));
         }
     }
 
@@ -317,6 +467,8 @@ fn append_smart_views(
 fn append_accounts_tree(
     ctx: &SidebarRefreshContext,
     bundle: &UiRefreshBundle,
+    focus_target_aid: Option<&AccountId>,
+    expander_to_focus: &mut Option<gtk4::Button>,
 ) -> Option<gtk4::ListBoxRow> {
     let snap = &bundle.snapshot;
     let active_nav = &bundle.ui.nav;
@@ -352,7 +504,7 @@ fn append_accounts_tree(
 
     for (account, children) in snap.accounts.iter().zip(account_children.iter()) {
         let is_expanded = !children.is_empty() && ctx.exp_accounts.borrow().contains(&account.id);
-        let row = build_account_row_for(
+        let (row, exp_btn) = build_account_row_for(
             ctx,
             account,
             snap,
@@ -361,15 +513,23 @@ fn append_accounts_tree(
             &expander_size_group,
             is_expanded,
         );
+        if focus_target_aid == Some(&account.id)
+            && let Some(btn) = exp_btn
+        {
+            *expander_to_focus = Some(btn);
+        }
         let nav = NavSelection::Account(account.id.clone());
         if *active_nav == nav {
             selected = Some(row.clone());
         }
         ctx.lb.append(&row);
-        ctx.targets.borrow_mut().push(Some(nav));
+        ctx.targets
+            .borrow_mut()
+            .push(Some(SidebarRowTarget::Nav(nav)));
 
         if is_expanded {
-            let child_sel = append_account_children(ctx, children, snap, active_nav, demo_mode);
+            let child_sel =
+                append_account_children(ctx, &account.id, children, snap, active_nav, demo_mode);
             if selected.is_none() {
                 selected = child_sel;
             }
@@ -388,7 +548,7 @@ fn build_account_row_for(
     any_expandable: bool,
     expander_size_group: &gtk4::SizeGroup,
     is_expanded: bool,
-) -> gtk4::ListBoxRow {
+) -> (gtk4::ListBoxRow, Option<gtk4::Button>) {
     let unread = *snap.per_account_unread.get(&account.id).unwrap_or(&0);
     let bucket = snap
         .account_notifications
@@ -406,15 +566,20 @@ fn build_account_row_for(
     let on_toggle_expand: Option<Rc<dyn Fn()>> = if has_children {
         let aid = account.id.clone();
         let exp_ref = Rc::clone(&ctx.exp_accounts);
+        let exp_more_ref = Rc::clone(&ctx.exp_more_accounts);
+        let focus_ref = Rc::clone(&ctx.pending_focus_expander);
         let weak_ref = Rc::clone(&ctx.self_ref);
         let ctrl = ctx.ctrl.clone();
         Some(Rc::new(move || {
             {
                 let mut set = exp_ref.borrow_mut();
-                if !set.remove(&aid) {
+                if set.remove(&aid) {
+                    exp_more_ref.borrow_mut().remove(&aid);
+                } else {
                     set.insert(aid.clone());
                 }
             }
+            *focus_ref.borrow_mut() = Some(aid.clone());
             if let (Some(cb), Some(bundle)) = (weak_ref.borrow().upgrade(), ctrl.latest_bundle()) {
                 cb(&bundle);
             }
@@ -438,14 +603,40 @@ fn build_account_row_for(
 
 fn append_account_children(
     ctx: &SidebarRefreshContext,
+    account_id: &AccountId,
     children: &[&ContainerSummary],
     snap: &EngineStateSnapshot,
     active_nav: &NavSelection,
     demo_mode: bool,
 ) -> Option<gtk4::ListBoxRow> {
     let mut selected: Option<gtk4::ListBoxRow> = None;
+    let show_all = ctx.exp_more_accounts.borrow().contains(account_id);
 
-    for summary in children.iter().take(6) {
+    let mut visible_children: Vec<&ContainerSummary> = if show_all {
+        children.to_vec()
+    } else {
+        children
+            .iter()
+            .take(DEFAULT_VISIBLE_CONTAINERS)
+            .copied()
+            .collect()
+    };
+
+    // Always keep the active container visible in the sidebar even when it lies beyond the
+    // initial 6-item fold.
+    if !show_all
+        && let NavSelection::Container {
+            account_id: active_aid,
+            full_name: active_fn,
+        } = active_nav
+        && active_aid == account_id
+        && !visible_children.iter().any(|c| &c.full_name == active_fn)
+        && let Some(&active_summary) = children.iter().find(|c| &c.full_name == active_fn)
+    {
+        visible_children.push(active_summary);
+    }
+
+    for summary in &visible_children {
         let child_nav = NavSelection::Container {
             account_id: summary.account_id.clone(),
             full_name: summary.full_name.clone(),
@@ -461,15 +652,20 @@ fn append_account_children(
             selected = Some(child_row.clone());
         }
         ctx.lb.append(&child_row);
-        ctx.targets.borrow_mut().push(Some(child_nav));
+        ctx.targets
+            .borrow_mut()
+            .push(Some(SidebarRowTarget::Nav(child_nav)));
     }
 
-    if children.len() > 6 {
-        let extra = (children.len() - 6) as u64;
+    let remaining = children.len().saturating_sub(visible_children.len());
+    if remaining > 0 {
+        let extra = remaining as u64;
         let extra_str = extra.to_string();
         let more_text = tr_fmt(trn("+{n} more", "+{n} more", extra), &[("n", &extra_str)]);
         ctx.lb.append(&build_more_children_row(&more_text));
-        ctx.targets.borrow_mut().push(None);
+        ctx.targets
+            .borrow_mut()
+            .push(Some(SidebarRowTarget::ExpandMore(account_id.clone())));
     }
 
     selected
@@ -621,24 +817,26 @@ fn build_account_tree_row(
     expander_size_group: &gtk4::SizeGroup,
     is_expanded: bool,
     on_toggle_expand: Option<Rc<dyn Fn()>>,
-) -> gtk4::ListBoxRow {
+) -> (gtk4::ListBoxRow, Option<gtk4::Button>) {
     let row = gtk4::ListBoxRow::new();
     row.set_tooltip_text(Some(title));
     let hbox = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
     hbox.add_css_class("fc-sidebar-row");
     hbox.set_valign(gtk4::Align::Center);
 
+    let mut exp_button: Option<gtk4::Button> = None;
     if let Some(toggle_cb) = on_toggle_expand {
         let exp_icon = gtk4::Image::from_icon_name(if is_expanded {
             "fc-chevron-down-symbolic"
         } else {
             "fc-chevron-right-symbolic"
         });
-        exp_icon.set_pixel_size(11);
+        exp_icon.set_pixel_size(12);
         exp_icon.add_css_class("dimmed");
 
         let exp_btn = gtk4::Button::builder()
             .child(&exp_icon)
+            .halign(gtk4::Align::Center)
             .valign(gtk4::Align::Center)
             .tooltip_text(if is_expanded {
                 tr("Collapse Sources")
@@ -647,16 +845,18 @@ fn build_account_tree_row(
             })
             .build();
         exp_btn.add_css_class("flat");
+        exp_btn.add_css_class("image-button");
         exp_btn.add_css_class("fc-sidebar-expander");
-        exp_btn.set_width_request(14);
+        exp_btn.set_size_request(24, 24);
         exp_btn.connect_clicked(move |_| toggle_cb());
         expander_size_group.add_widget(&exp_btn);
         hbox.append(&exp_btn);
+        exp_button = Some(exp_btn);
     } else if reserve_expander_slot {
         let spacer = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
         spacer.add_css_class("fc-sidebar-expander-spacer");
-        spacer.set_width_request(14);
-        spacer.set_height_request(16);
+        spacer.set_size_request(24, 24);
+        spacer.set_halign(gtk4::Align::Center);
         spacer.set_valign(gtk4::Align::Center);
         expander_size_group.add_widget(&spacer);
         hbox.append(&spacer);
@@ -696,7 +896,7 @@ fn build_account_tree_row(
     append_count_label(&hbox, count, CountStyle::Muted);
 
     row.set_child(Some(&hbox));
-    row
+    (row, exp_button)
 }
 
 fn build_container_child_row(icon_name: &str, title: &str, count: usize) -> gtk4::ListBoxRow {
@@ -725,7 +925,7 @@ fn build_container_child_row(icon_name: &str, title: &str, count: usize) -> gtk4
 fn build_more_children_row(text: &str) -> gtk4::ListBoxRow {
     let row = gtk4::ListBoxRow::new();
     row.set_selectable(false);
-    row.set_activatable(false);
+    row.set_activatable(true);
 
     let hbox = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     hbox.add_css_class("fc-sidebar-child-row");

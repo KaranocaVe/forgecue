@@ -1,5 +1,5 @@
-//! Native `adw::Dialog` (`480×648`) + `adw::NavigationView` for enrolling any of ForgeCue's
-//! 15 built-in notification sources.
+//! Native `adw::Dialog` (`480×620`) + `adw::ToastOverlay` + `adw::NavigationView` for enrolling
+//! any of ForgeCue's 15 built-in notification sources.
 
 mod auth_form;
 mod device_flow;
@@ -11,6 +11,7 @@ use std::rc::Rc;
 #[cfg(feature = "screenshot-demo")]
 use forgecue::ForgeKind;
 use forgecue::{AuthMethod, CancellationToken, ProviderDescriptor};
+use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
@@ -22,19 +23,50 @@ use self::auth_form::{build_gh_cli_form, build_token_or_public_form};
 use self::device_flow::build_device_flow_form;
 use self::provider_picker::{build_provider_picker_page, localized_provider_name};
 
-/// Construct an `adw::Dialog` (`480×520`) hosting the two-step Add Account `adw::NavigationView`.
-pub(crate) fn build_add_account_dialog(controller: &AppController) -> adw::Dialog {
+/// Shared weak dialog/toast handles and single dialog-scoped cancellation slot passed to Step 2.
+#[derive(Clone)]
+pub(super) struct AddAccountDialogCtx {
+    pub(super) dialog_weak: glib::WeakRef<adw::Dialog>,
+    pub(super) toast_weak: glib::WeakRef<adw::ToastOverlay>,
+    pub(super) active_cancel: Rc<RefCell<Option<CancellationToken>>>,
+}
+
+fn create_dialog_shell(
+    controller: &AppController,
+) -> (adw::Dialog, adw::NavigationView, AddAccountDialogCtx) {
     let dialog = adw::Dialog::builder()
         .title(tr("Add Account"))
         .content_width(480)
-        .content_height(520)
+        .content_height(620)
         .build();
 
+    let active_cancel: Rc<RefCell<Option<CancellationToken>>> = Rc::new(RefCell::new(None));
+    {
+        let cancel_ref = Rc::clone(&active_cancel);
+        dialog.connect_closed(move |_| {
+            cancel_active_token(&cancel_ref);
+        });
+    }
+
+    let toast_overlay = adw::ToastOverlay::new();
     let nav_view = adw::NavigationView::new();
-    let picker_page = build_provider_picker_page(controller, &nav_view, &dialog);
+    let ctx = AddAccountDialogCtx {
+        dialog_weak: dialog.downgrade(),
+        toast_weak: toast_overlay.downgrade(),
+        active_cancel,
+    };
+
+    let picker_page = build_provider_picker_page(controller, &nav_view, &ctx);
     nav_view.add(&picker_page);
 
-    dialog.set_child(Some(&nav_view));
+    toast_overlay.set_child(Some(&nav_view));
+    dialog.set_child(Some(&toast_overlay));
+    (dialog, nav_view, ctx)
+}
+
+/// Construct an `adw::Dialog` (`480×620`) hosting the two-step Add Account `adw::NavigationView`.
+pub(crate) fn build_add_account_dialog(controller: &AppController) -> adw::Dialog {
+    let (dialog, _nav_view, _ctx) = create_dialog_shell(controller);
     dialog
 }
 
@@ -47,15 +79,7 @@ pub(crate) fn build_add_account_dialog_for_demo(
     initial_auth_tab: Option<&str>,
     preview_device_code: Option<&str>,
 ) -> adw::Dialog {
-    let dialog = adw::Dialog::builder()
-        .title(tr("Add Account"))
-        .content_width(480)
-        .content_height(520)
-        .build();
-
-    let nav_view = adw::NavigationView::new();
-    let picker_page = build_provider_picker_page(&controller, &nav_view, &dialog);
-    nav_view.add(&picker_page);
+    let (dialog, nav_view, ctx) = create_dialog_shell(&controller);
 
     if let Some(forge) = initial_forge {
         let desc = controller
@@ -68,36 +92,35 @@ pub(crate) fn build_add_account_dialog_for_demo(
         let auth_page = build_auth_page_inner(
             controller,
             &desc,
-            dialog.clone(),
+            ctx,
             initial_auth_tab,
             preview_device_code,
         );
         nav_view.push(&auth_page);
     }
 
-    dialog.set_child(Some(&nav_view));
     dialog
 }
 
 pub(super) fn build_auth_page(
     controller: AppController,
     desc: &ProviderDescriptor,
-    dialog: adw::Dialog,
+    ctx: AddAccountDialogCtx,
 ) -> adw::NavigationPage {
     #[cfg(feature = "screenshot-demo")]
     {
-        build_auth_page_inner(controller, desc, dialog, None, None)
+        build_auth_page_inner(controller, desc, ctx, None, None)
     }
     #[cfg(not(feature = "screenshot-demo"))]
     {
-        build_auth_page_inner(controller, desc, dialog)
+        build_auth_page_inner(controller, desc, ctx)
     }
 }
 
 fn build_auth_page_inner(
     controller: AppController,
     desc: &ProviderDescriptor,
-    dialog: adw::Dialog,
+    ctx: AddAccountDialogCtx,
     #[cfg(feature = "screenshot-demo")] initial_auth_tab: Option<&str>,
     #[cfg(feature = "screenshot-demo")] preview_device_code: Option<&str>,
 ) -> adw::NavigationPage {
@@ -114,14 +137,6 @@ fn build_auth_page_inner(
     root_box.set_margin_start(18);
     root_box.set_margin_end(18);
 
-    let active_cancel: Rc<RefCell<Option<CancellationToken>>> = Rc::new(RefCell::new(None));
-    {
-        let cancel_ref = Rc::clone(&active_cancel);
-        dialog.connect_closed(move |_| {
-            cancel_active_token(&cancel_ref);
-        });
-    }
-
     let status_lbl = gtk4::Label::new(None);
     status_lbl.set_wrap(true);
     status_lbl.set_xalign(0.0);
@@ -134,9 +149,9 @@ fn build_auth_page_inner(
         &build_token_or_public_form(
             controller.clone(),
             desc.clone(),
-            dialog.clone(),
-            status_lbl.clone(),
-            Rc::clone(&active_cancel),
+            ctx.dialog_weak.clone(),
+            &status_lbl,
+            Rc::clone(&ctx.active_cancel),
         ),
         Some("token"),
     );
@@ -146,9 +161,8 @@ fn build_auth_page_inner(
             &mode_stack,
             controller,
             desc,
-            dialog,
+            ctx.clone(),
             &status_lbl,
-            &active_cancel,
             #[cfg(feature = "screenshot-demo")]
             initial_auth_tab,
             #[cfg(feature = "screenshot-demo")]
@@ -178,7 +192,7 @@ fn build_auth_page_inner(
         .child(&toolbar)
         .build();
     {
-        let cancel_ref = active_cancel;
+        let cancel_ref = ctx.active_cancel;
         page.connect_hidden(move |_| {
             cancel_active_token(&cancel_ref);
         });
@@ -186,14 +200,12 @@ fn build_auth_page_inner(
     page
 }
 
-#[allow(clippy::too_many_arguments)]
 fn build_auth_mode_selector(
     mode_stack: &gtk4::Stack,
     controller: AppController,
     desc: &ProviderDescriptor,
-    dialog: adw::Dialog,
+    ctx: AddAccountDialogCtx,
     status_lbl: &gtk4::Label,
-    active_cancel: &Rc<RefCell<Option<CancellationToken>>>,
     #[cfg(feature = "screenshot-demo")] initial_auth_tab: Option<&str>,
     #[cfg(feature = "screenshot-demo")] preview_device_code: Option<&str>,
 ) -> adw::ToggleGroup {
@@ -214,9 +226,8 @@ fn build_auth_mode_selector(
             &build_device_flow_form(
                 controller.clone(),
                 desc,
-                dialog.clone(),
-                status_lbl.clone(),
-                Rc::clone(active_cancel),
+                ctx.clone(),
+                status_lbl,
                 #[cfg(feature = "screenshot-demo")]
                 preview_device_code,
             ),
@@ -234,9 +245,9 @@ fn build_auth_mode_selector(
             &build_gh_cli_form(
                 controller,
                 desc,
-                dialog,
-                status_lbl.clone(),
-                Rc::clone(active_cancel),
+                ctx.dialog_weak.clone(),
+                status_lbl,
+                Rc::clone(&ctx.active_cancel),
             ),
             Some("cli"),
         );
@@ -259,14 +270,18 @@ fn build_auth_mode_selector(
     toggle_group.set_active_name(Some(initial_tab));
     mode_stack.set_visible_child_name(initial_tab);
     {
-        let stk = mode_stack.clone();
-        let err = status_lbl.clone();
-        let cancel_ref = Rc::clone(active_cancel);
+        let stk_weak = mode_stack.downgrade();
+        let err_weak = status_lbl.downgrade();
+        let cancel_ref = ctx.active_cancel;
         toggle_group.connect_active_name_notify(move |tg| {
             cancel_active_token(&cancel_ref);
             if let Some(name) = tg.active_name() {
-                err.set_visible(false);
-                stk.set_visible_child_name(name.as_str());
+                if let Some(err) = err_weak.upgrade() {
+                    err.set_visible(false);
+                }
+                if let Some(stk) = stk_weak.upgrade() {
+                    stk.set_visible_child_name(name.as_str());
+                }
             }
         });
     }

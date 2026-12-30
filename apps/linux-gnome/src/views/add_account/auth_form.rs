@@ -7,6 +7,7 @@ use forgecue::{
     AuthMethod, CancellationToken, CredentialRequirement, DiscoveredGhCliAccount,
     GitHubCliIdentity, ProviderDescriptor, SecretToken,
 };
+use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
@@ -20,8 +21,8 @@ use super::{replace_active_token, set_error};
 pub(super) fn build_token_or_public_form(
     controller: AppController,
     desc: ProviderDescriptor,
-    dialog: adw::Dialog,
-    status_lbl: gtk4::Label,
+    dialog_weak: glib::WeakRef<adw::Dialog>,
+    status_lbl: &gtk4::Label,
     active_cancel: Rc<RefCell<Option<CancellationToken>>>,
 ) -> gtk4::Box {
     let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 14);
@@ -37,6 +38,7 @@ pub(super) fn build_token_or_public_form(
         hint_lbl.set_margin_start(4);
         hint_lbl.set_wrap(true);
         hint_lbl.set_selectable(true);
+        hint_lbl.set_focusable(false);
         vbox.append(&hint_lbl);
     }
 
@@ -56,26 +58,45 @@ pub(super) fn build_token_or_public_form(
     wire_enter_to_click(host_row.as_ref(), &connect_btn);
     wire_enter_to_click(user_row.as_ref(), &connect_btn);
     {
-        let btn = connect_btn.clone();
+        let btn_weak = connect_btn.downgrade();
         token_row.connect_entry_activated(move |_| {
-            if btn.is_sensitive() {
+            if let Some(btn) = btn_weak.upgrade()
+                && btn.is_sensitive()
+            {
                 btn.emit_clicked();
             }
         });
     }
 
+    let host_weak = host_row.as_ref().map(glib::object::ObjectExt::downgrade);
+    let user_weak = user_row.as_ref().map(glib::object::ObjectExt::downgrade);
+    let token_weak = token_row.downgrade();
+    let status_weak = status_lbl.downgrade();
+    let spinner_weak = spinner.downgrade();
+
     connect_btn.connect_clicked(move |btn| {
+        let Some(token_entry) = token_weak.upgrade() else {
+            return;
+        };
+        let Some(status_ref) = status_weak.upgrade() else {
+            return;
+        };
+        let Some(spinner_ref) = spinner_weak.upgrade() else {
+            return;
+        };
+        let host_ref = host_weak.as_ref().and_then(glib::WeakRef::upgrade);
+        let user_ref = user_weak.as_ref().and_then(glib::WeakRef::upgrade);
         submit_token_form(
             btn,
             &controller,
-            &dialog,
+            &dialog_weak,
             &desc,
-            host_row.as_ref(),
+            host_ref.as_ref(),
             &fixed_host,
-            user_row.as_ref(),
-            &token_row,
-            &status_lbl,
-            &spinner,
+            user_ref.as_ref(),
+            &token_entry,
+            &status_ref,
+            &spinner_ref,
             &active_cancel,
         );
     });
@@ -94,14 +115,23 @@ fn build_connection_group(
     Option<adw::EntryRow>,
     adw::PasswordEntryRow,
 ) {
+    let desc_text = match desc.credential_requirement {
+        CredentialRequirement::Optional => tr(
+            "Leave credentials blank for public feeds or topics, or provide a token for private sources",
+        ),
+        CredentialRequirement::BasicRequired => {
+            tr("Enter your account username or email together with an app password or API token")
+        }
+        CredentialRequirement::TokenWithOptionalUsername => {
+            tr("Provide a token. Add a username only when using HTTP Basic Auth or admin API keys")
+        }
+        _ => tr(
+            "Credentials are stored securely in your system keyring and never written to config.json",
+        ),
+    };
     let group = adw::PreferencesGroup::builder()
-        .title(tr("Connection Details"))
-        .description(match desc.credential_requirement {
-            CredentialRequirement::Optional => tr("Leave credentials blank for public feeds or topics, or provide a token for private sources"),
-            CredentialRequirement::BasicRequired => tr("Enter your account username or email together with an app password or API token"),
-            CredentialRequirement::TokenWithOptionalUsername => tr("Provide a token. Add a username only when using HTTP Basic Auth or admin API keys"),
-            _ => tr("Credentials are stored securely in your system keyring and never written to config.json"),
-        })
+        .title(glib::markup_escape_text(tr("Connection Details")))
+        .description(glib::markup_escape_text(desc_text))
         .build();
 
     let host_title = if desc.credential_requirement == CredentialRequirement::Optional {
@@ -114,6 +144,7 @@ fn build_connection_group(
         let row = adw::EntryRow::builder()
             .title(host_title)
             .text(&fixed_host)
+            .use_markup(false)
             .build();
         if let Some(example) = host_example_hint(desc) {
             row.set_tooltip_text(Some(example));
@@ -144,7 +175,10 @@ fn build_connection_group(
         } else {
             tr("Username (optional)")
         };
-        let r = adw::EntryRow::builder().title(title).build();
+        let r = adw::EntryRow::builder()
+            .title(title)
+            .use_markup(false)
+            .build();
         group.add(&r);
         r
     });
@@ -154,7 +188,10 @@ fn build_connection_group(
     } else {
         tr("Personal Access Token / API Key")
     };
-    let token_row = adw::PasswordEntryRow::builder().title(token_title).build();
+    let token_row = adw::PasswordEntryRow::builder()
+        .title(token_title)
+        .use_markup(false)
+        .build();
     group.add(&token_row);
 
     (group, host_row, fixed_host, user_row, token_row)
@@ -162,9 +199,11 @@ fn build_connection_group(
 
 fn wire_enter_to_click(row: Option<&adw::EntryRow>, btn: &gtk4::Button) {
     if let Some(entry_row) = row {
-        let btn_c = btn.clone();
+        let btn_weak = btn.downgrade();
         entry_row.connect_entry_activated(move |_| {
-            if btn_c.is_sensitive() {
+            if let Some(btn_c) = btn_weak.upgrade()
+                && btn_c.is_sensitive()
+            {
                 btn_c.emit_clicked();
             }
         });
@@ -175,7 +214,7 @@ fn wire_enter_to_click(row: Option<&adw::EntryRow>, btn: &gtk4::Button) {
 fn submit_token_form(
     btn: &gtk4::Button,
     ctrl: &AppController,
-    dlg: &adw::Dialog,
+    dlg_weak: &glib::WeakRef<adw::Dialog>,
     desc: &ProviderDescriptor,
     host_row: Option<&adw::EntryRow>,
     fixed_host: &str,
@@ -215,10 +254,10 @@ fn submit_token_form(
     let is_public =
         desc.credential_requirement == CredentialRequirement::Optional && secret_input.is_empty();
     let c2 = ctrl.clone();
-    let d2 = dlg.clone();
-    let b2 = btn.clone();
-    let sp2 = spinner.clone();
-    let st2 = status_lbl.clone();
+    let d2 = dlg_weak.clone();
+    let b2 = btn.downgrade();
+    let sp2 = spinner.downgrade();
+    let st2 = status_lbl.downgrade();
 
     runtime::run_on_tokio_then_glib(
         async move {
@@ -248,20 +287,28 @@ fn submit_token_form(
             res
         },
         move |res| {
-            sp2.set_visible(false);
-            b2.set_sensitive(true);
+            if let Some(sp) = sp2.upgrade() {
+                sp.set_visible(false);
+            }
+            if let Some(b) = b2.upgrade() {
+                b.set_sensitive(true);
+            }
             match res {
                 Ok(acct) => {
                     c2.notify_listeners();
-                    d2.close();
+                    if let Some(dlg) = d2.upgrade() {
+                        dlg.close();
+                    }
                     c2.show_toast(&tr_fmt(
                         tr("Connected {account}"),
                         &[("account", &acct.display_handle())],
                     ));
                 }
                 Err(err) => {
-                    if !cancel_check.is_cancelled() {
-                        set_error(&st2, err.message());
+                    if !cancel_check.is_cancelled()
+                        && let Some(st) = st2.upgrade()
+                    {
+                        set_error(&st, err.message());
                     }
                 }
             }
@@ -272,22 +319,23 @@ fn submit_token_form(
 pub(super) fn build_gh_cli_form(
     controller: AppController,
     desc: &ProviderDescriptor,
-    dialog: adw::Dialog,
-    status_lbl: gtk4::Label,
+    dialog_weak: glib::WeakRef<adw::Dialog>,
+    status_lbl: &gtk4::Label,
     active_cancel: Rc<RefCell<Option<CancellationToken>>>,
 ) -> gtk4::Box {
     let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 14);
 
     let group = adw::PreferencesGroup::builder()
-        .title(tr("GitHub CLI (gh) Discovery"))
-        .description(tr(
+        .title(glib::markup_escape_text(tr("GitHub CLI (gh) Discovery")))
+        .description(glib::markup_escape_text(tr(
             "Reuse an existing authenticated gh CLI session without storing another static token",
-        ))
+        )))
         .build();
 
     let host_row = adw::EntryRow::builder()
         .title(tr("GitHub Hostname"))
         .text(desc.default_hostname.as_deref().unwrap_or("github.com"))
+        .use_markup(false)
         .build();
     group.add(&host_row);
     vbox.append(&group);
@@ -317,15 +365,28 @@ pub(super) fn build_gh_cli_form(
     results_list.set_visible(false);
     vbox.append(&results_list);
 
+    let host_weak = host_row.downgrade();
+    let status_weak = status_lbl.downgrade();
+    let list_weak = results_list.downgrade();
+    let spinner_weak = discover_spinner.downgrade();
+
     discover_btn.connect_clicked(move |btn| {
+        let (Some(host_ref), Some(status_ref), Some(list_ref), Some(spinner_ref)) = (
+            host_weak.upgrade(),
+            status_weak.upgrade(),
+            list_weak.upgrade(),
+            spinner_weak.upgrade(),
+        ) else {
+            return;
+        };
         run_gh_cli_discovery(
             btn,
-            &host_row,
+            &host_ref,
             &controller,
-            &dialog,
-            &status_lbl,
-            &results_list,
-            &discover_spinner,
+            &dialog_weak,
+            &status_ref,
+            &list_ref,
+            &spinner_ref,
             &active_cancel,
         );
     });
@@ -338,7 +399,7 @@ fn run_gh_cli_discovery(
     btn: &gtk4::Button,
     host_row: &adw::EntryRow,
     ctrl: &AppController,
-    dlg: &adw::Dialog,
+    dlg_weak: &glib::WeakRef<adw::Dialog>,
     status_lbl: &gtk4::Label,
     list: &gtk4::ListBox,
     spinner: &adw::Spinner,
@@ -357,11 +418,11 @@ fn run_gh_cli_discovery(
     let cancel_discover = cancel.clone();
     let engine = ctrl.engine().clone();
     let c2 = ctrl.clone();
-    let d2 = dlg.clone();
-    let b2 = btn.clone();
-    let dsp2 = spinner.clone();
-    let st2 = status_lbl.clone();
-    let list2 = list.clone();
+    let d2 = dlg_weak.clone();
+    let b2 = btn.downgrade();
+    let dsp2 = spinner.downgrade();
+    let st2 = status_lbl.downgrade();
+    let list2 = list.downgrade();
     let host2 = host.clone();
     let cancel_ref2 = Rc::clone(active_cancel);
 
@@ -373,26 +434,33 @@ fn run_gh_cli_discovery(
                 .await
         },
         move |res| {
-            dsp2.set_visible(false);
-            b2.set_sensitive(true);
+            if let Some(sp) = dsp2.upgrade() {
+                sp.set_visible(false);
+            }
+            if let Some(b) = b2.upgrade() {
+                b.set_sensitive(true);
+            }
             if cancel_discover.is_cancelled() {
                 return;
             }
-            while let Some(child) = list2.first_child() {
-                list2.remove(&child);
+            let (Some(list_ref), Some(st_ref)) = (list2.upgrade(), st2.upgrade()) else {
+                return;
+            };
+            while let Some(child) = list_ref.first_child() {
+                list_ref.remove(&child);
             }
             match res {
                 Ok(accounts) if accounts.is_empty() => {
-                    list2.set_visible(false);
+                    list_ref.set_visible(false);
                     set_error(
-                        &st2,
+                        &st_ref,
                         tr(
                             "No authenticated gh CLI accounts found for this host. Run `gh auth login` first.",
                         ),
                     );
                 }
                 Ok(accounts) => {
-                    list2.set_visible(true);
+                    list_ref.set_visible(true);
                     for discovered in accounts {
                         let row = build_discovered_gh_row(
                             &discovered,
@@ -402,12 +470,12 @@ fn run_gh_cli_discovery(
                             &st2,
                             &cancel_ref2,
                         );
-                        list2.append(&row);
+                        list_ref.append(&row);
                     }
                 }
                 Err(err) => {
-                    list2.set_visible(false);
-                    set_error(&st2, err.message());
+                    list_ref.set_visible(false);
+                    set_error(&st_ref, err.message());
                 }
             }
         },
@@ -418,8 +486,8 @@ fn build_discovered_gh_row(
     discovered: &DiscoveredGhCliAccount,
     host: &str,
     ctrl: &AppController,
-    dlg: &adw::Dialog,
-    status_lbl: &gtk4::Label,
+    dlg_weak: &glib::WeakRef<adw::Dialog>,
+    status_weak: &glib::WeakRef<gtk4::Label>,
     cancel_ref: &Rc<RefCell<Option<CancellationToken>>>,
 ) -> adw::ActionRow {
     let label = match &discovered.identity {
@@ -446,21 +514,23 @@ fn build_discovered_gh_row(
     conn_btn.add_css_class("suggested-action");
 
     let c3 = ctrl.clone();
-    let d3 = dlg.clone();
-    let st3 = status_lbl.clone();
+    let d3 = dlg_weak.clone();
+    let st3 = status_weak.clone();
     let h3 = host.to_string();
     let ident = discovered.identity.clone();
     let cancel_ref_row = Rc::clone(cancel_ref);
     conn_btn.connect_clicked(move |cb| {
         cb.set_sensitive(false);
-        st3.set_visible(false);
+        if let Some(st) = st3.upgrade() {
+            st.set_visible(false);
+        }
         let cancel = replace_active_token(&cancel_ref_row);
         let cancel_connect = cancel.clone();
         let eng = c3.engine().clone();
         let c4 = c3.clone();
         let d4 = d3.clone();
         let st4 = st3.clone();
-        let cb2 = cb.clone();
+        let cb2 = cb.downgrade();
         let h4 = h3.clone();
         let id4 = ident.clone();
         runtime::run_on_tokio_then_glib(
@@ -478,19 +548,25 @@ fn build_discovered_gh_row(
                 res
             },
             move |r| {
-                cb2.set_sensitive(true);
+                if let Some(btn) = cb2.upgrade() {
+                    btn.set_sensitive(true);
+                }
                 match r {
                     Ok(acct) => {
                         c4.notify_listeners();
-                        d4.close();
+                        if let Some(dlg) = d4.upgrade() {
+                            dlg.close();
+                        }
                         c4.show_toast(&tr_fmt(
                             tr("Connected {account}"),
                             &[("account", &acct.display_handle())],
                         ));
                     }
                     Err(e) => {
-                        if !cancel_connect.is_cancelled() {
-                            set_error(&st4, e.message());
+                        if !cancel_connect.is_cancelled()
+                            && let Some(st) = st4.upgrade()
+                        {
+                            set_error(&st, e.message());
                         }
                     }
                 }

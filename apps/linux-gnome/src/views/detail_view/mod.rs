@@ -12,7 +12,9 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
+use chrono::Utc;
 use forgecue::{ContainerKind, DoneSemantics, Language, Notification, ReadStateOwnership};
+use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
@@ -33,6 +35,7 @@ enum DetailFingerprint {
         composite_key: String,
         updated_at_secs: i64,
         updated_at_nanos: u32,
+        relative_time: String,
         unread: bool,
         enriched: bool,
         content_hash: u64,
@@ -160,10 +163,13 @@ fn render_detail(ctx: &DetailRefreshContext, bundle: &UiRefreshBundle) {
 
     let caps = ctx.ctrl.capabilities_for(&notif.account_id);
     let composite_key = notif.composite_key();
+    let now = Utc::now();
+    let relative_time = i18n::format_relative_time(notif.updated_at, now);
     let next_fp = DetailFingerprint::Item {
         composite_key: composite_key.clone(),
         updated_at_secs: notif.updated_at.timestamp(),
         updated_at_nanos: notif.updated_at.timestamp_subsec_nanos(),
+        relative_time,
         unread: notif.unread,
         enriched: notif.subject.enriched,
         content_hash: compute_detail_content_hash(notif),
@@ -199,7 +205,7 @@ fn render_detail(ctx: &DetailRefreshContext, bundle: &UiRefreshBundle) {
 
     actions::populate_header_actions(&ctx.act_box, notif, &caps, &ctx.ctrl);
     ctx.vbox
-        .append(&header::build_editorial_hero(notif, &caps, &ctx.ctrl));
+        .append(&header::build_editorial_hero(notif, &caps, &ctx.ctrl, now));
 
     if let Some(checks) = notif.subject.checks {
         ctx.vbox.append(&metadata::build_checks_group(checks));
@@ -220,7 +226,7 @@ fn render_detail(ctx: &DetailRefreshContext, bundle: &UiRefreshBundle) {
     let details_rows = metadata::build_extra_detail_rows(notif);
     if !details_rows.is_empty() {
         let meta_group = adw::PreferencesGroup::builder()
-            .title(tr("Metadata"))
+            .title(glib::markup_escape_text(tr("Metadata")))
             .build();
         for row in details_rows {
             meta_group.add(&row);
@@ -284,6 +290,7 @@ fn compute_detail_content_hash(notif: &Notification) -> u64 {
 fn hash_subject_header(notif: &Notification, h: &mut DefaultHasher) {
     notif.subject.title.hash(h);
     notif.subject.number.hash(h);
+    notif.subject.identifier(&notif.forge).hash(h);
     format!("{:?}", notif.subject.state).hash(h);
     format!("{:?}", notif.subject.subject_type).hash(h);
     format!("{:?}", notif.reason).hash(h);

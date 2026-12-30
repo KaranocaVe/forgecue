@@ -984,10 +984,6 @@ msgstr "在浏览器中打开"
 msgid "Copy Link"
 msgstr "复制链接"
 
-#: src/views/detail_view.rs:283
-msgid "Resolve Issue"
-msgstr "解决远端问题"
-
 #: src/views/detail_view.rs:296 src/views/inbox_list.rs:1329
 msgid "Unsubscribe"
 msgstr "取消订阅"
@@ -1361,10 +1357,6 @@ msgstr "排除筛选词条"
 #: src/views/preferences.rs:974
 msgid "Hide notifications matching tokens such as author:dependabot, title:chore, source:feed"
 msgstr "隐藏匹配词条的通知，例如 author:dependabot、title:chore、source:feed"
-
-#: src/views/preferences.rs:993
-msgid "Add token (org:, repo:, title:, author:, source:, urgency:)"
-msgstr "添加词条（支持 org:、repo:、title:、author:、source:、urgency:）"
 
 #: src/views/preferences.rs:1061
 msgid "Remove token"
@@ -1876,3 +1868,51 @@ msgstr "消息"
 #: src/i18n/domain_labels.rs
 msgid "gh CLI"
 msgstr "gh CLI"
+
+#: src/views/preferences/filters.rs
+msgid "Add filter token"
+msgstr "添加筛选词条"
+
+#: src/views/preferences/filters.rs
+msgid "Keep Read Until Next Sync"
+msgstr "在下次同步前保留已读项"
+
+#: src/views/preferences/filters.rs
+msgid "Keep recently read notifications visible until the next refresh"
+msgstr "在下次刷新前保持最近已读通知可见"
+
+#: src/views/preferences/filters.rs
+msgid "Paused while “Keep Read Until Next Sync” is enabled"
+msgstr "已启用“在下次同步前保留已读项”时暂停生效"
+
+#: src/views/preferences/accounts.rs
+msgid "Account Status"
+msgstr "账户状态"
+
+#: src/views/preferences/accounts.rs
+msgid "Authorize this token for your organization in your provider’s token settings"
+msgstr "请在服务提供商的令牌设置中为此令牌授权所属组织"
+
+#: src/views/preferences/accounts.rs
+msgid "Sync Error"
+msgstr "同步错误"
+
+#: src/views/preferences/mod.rs
+msgid "Configuration file uses a newer schema — settings are read-only"
+msgstr "配置文件使用了更新的架构版本 — 设置当前为只读"
+
+#: src/views/preferences/mod.rs
+msgid "Configuration file is invalid — settings are read-only"
+msgstr "配置文件无效 — 设置当前为只读"
+
+#: src/views/preferences/mod.rs
+msgid "Configuration file is read-only — changes cannot be saved"
+msgstr "配置文件为只读 — 无法保存更改"
+
+#: src/views/preferences/advanced.rs
+msgid "Restart to Apply"
+msgstr "重启以应用"
+
+#: src/updater.rs
+msgid "Failed to apply update ({error}). Background sync has stopped — please restart ForgeCue."
+msgstr "应用更新失败（{error}）。后台同步已停止 — 请重启 ForgeCue。"
