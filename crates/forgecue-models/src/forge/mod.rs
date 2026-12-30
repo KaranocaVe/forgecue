@@ -400,7 +400,7 @@ impl ProviderDescriptor {
 
     /// Configure `mark_as_done` capability and side-effect semantics.
     pub const fn with_done_semantics(mut self, semantics: DoneSemantics) -> Self {
-        self.supports_mark_as_done = !matches!(semantics, DoneSemantics::None);
+        self.supports_mark_as_done = semantics.supports_mark_as_done();
         self.done_semantics = semantics;
         self
     }
@@ -598,6 +598,11 @@ impl PlatformKind {
         }
     }
 
+    /// Canonical wire string matching Serde serialization (alias for [`Self::display_name`]).
+    pub fn as_str(&self) -> &str {
+        self.display_name()
+    }
+
     pub fn display_name(&self) -> &str {
         match self {
             Self::GitHubCloud => "GitHub Cloud",
@@ -713,6 +718,17 @@ impl AuthMethod {
             "Personal Access Token" | "Atlassian API Token" => Some(Self::PersonalAccessToken),
             "None" | "Public" | "Public (No Auth)" => Some(Self::None),
             _ => None,
+        }
+    }
+
+    /// Canonical wire string matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::OAuthDeviceFlow => "OAuth Device Flow",
+            Self::CustomOAuthApp => "Custom OAuth App",
+            Self::GitHubCli => "GitHub CLI",
+            Self::PersonalAccessToken => "Personal Access Token",
+            Self::None => "None",
         }
     }
 

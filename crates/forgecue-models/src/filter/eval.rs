@@ -305,8 +305,11 @@ impl ParsedSearchTerm<'_> {
                         .key
                         .as_deref()
                         .is_some_and(|k| contains_ascii_case_insensitive(k, needle))
-                    || n.subject
-                        .identifier(&n.forge)
+                    || providers
+                        .map_or_else(
+                            || n.subject.identifier(&n.forge),
+                            |p| n.subject.identifier_with_providers(&n.forge, p),
+                        )
                         .as_deref()
                         .is_some_and(|id| contains_ascii_case_insensitive(id, needle))
                     || n.subject.number.is_some_and(|num| {

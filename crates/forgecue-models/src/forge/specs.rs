@@ -38,7 +38,7 @@ impl BuiltinProviderSpec {
     pub(super) const fn base_capabilities(&self) -> ForgeCapabilities {
         ForgeCapabilities {
             read_state_ownership: self.read_state_ownership,
-            mark_as_done: !matches!(self.done_semantics, DoneSemantics::None),
+            mark_as_done: self.done_semantics.supports_mark_as_done(),
             done_semantics: self.done_semantics,
             remote_resolve: self.remote_resolve,
             unsubscribe_thread: self.unsubscribe_thread,

@@ -408,6 +408,15 @@ pub fn group_by_repository_with_providers<S: std::hash::BuildHasher>(
     notifications: &[Notification],
     providers: Option<&HashMap<ForgeKind, crate::forge::ProviderDescriptor, S>>,
 ) -> Vec<RepositoryGroup> {
+    into_repository_groups_with_providers(notifications.to_vec(), providers)
+}
+
+/// Consuming variant of [`group_by_repository_with_providers`] that moves each
+/// [`Notification`] into its [`RepositoryGroup`] without cloning notifications a second time.
+pub fn into_repository_groups_with_providers<S: std::hash::BuildHasher>(
+    notifications: Vec<Notification>,
+    providers: Option<&HashMap<ForgeKind, crate::forge::ProviderDescriptor, S>>,
+) -> Vec<RepositoryGroup> {
     let mut groups: Vec<RepositoryGroup> = Vec::new();
     let mut group_idx: HashMap<(AccountId, String), usize> = HashMap::new();
 
@@ -422,15 +431,17 @@ pub fn group_by_repository_with_providers<S: std::hash::BuildHasher>(
         };
         let key = (n.account_id.clone(), repo_name.clone());
         if let Some(&idx) = group_idx.get(&key) {
-            groups[idx].notifications.push(n.clone());
+            groups[idx].notifications.push(n);
         } else {
             let idx = groups.len();
+            let account_id = n.account_id.clone();
+            let html_url = n.repository.html_url.to_string();
             group_idx.insert(key, idx);
             groups.push(RepositoryGroup {
-                account_id: n.account_id.clone(),
+                account_id,
                 repository_full_name: repo_name,
-                repository_html_url: n.repository.html_url.to_string(),
-                notifications: vec![n.clone()],
+                repository_html_url: html_url,
+                notifications: vec![n],
             });
         }
     }
@@ -455,6 +466,16 @@ pub fn group_notifications(
 /// custom [`ForgeKind::Custom`] sources use their true [`SourceCategory`] and display name.
 pub fn group_notifications_with_providers<S: std::hash::BuildHasher>(
     notifications: &[Notification],
+    group_by: GroupBy,
+    providers: Option<&HashMap<ForgeKind, crate::forge::ProviderDescriptor, S>>,
+) -> Vec<NotificationGroup> {
+    into_groups_with_providers(notifications.to_vec(), group_by, providers)
+}
+
+/// Consuming variant of [`group_notifications_with_providers`] that moves each
+/// [`Notification`] into its [`NotificationGroup`] without cloning notifications a second time.
+pub fn into_groups_with_providers<S: std::hash::BuildHasher>(
+    notifications: Vec<Notification>,
     group_by: GroupBy,
     providers: Option<&HashMap<ForgeKind, crate::forge::ProviderDescriptor, S>>,
 ) -> Vec<NotificationGroup> {
@@ -550,9 +571,11 @@ pub fn group_notifications_with_providers<S: std::hash::BuildHasher>(
             if n.updated_at > g.latest_updated_at {
                 g.latest_updated_at = n.updated_at;
             }
-            g.notifications.push(n.clone());
+            g.notifications.push(n);
         } else {
             let idx = groups.len();
+            let unread_count = usize::from(n.unread);
+            let latest_updated_at = n.updated_at;
             idx_by_key.insert(key.clone(), idx);
             groups.push(NotificationGroup {
                 key,
@@ -564,9 +587,9 @@ pub fn group_notifications_with_providers<S: std::hash::BuildHasher>(
                 source_category: src_cat,
                 container_kind,
                 html_url,
-                unread_count: usize::from(n.unread),
-                latest_updated_at: n.updated_at,
-                notifications: vec![n.clone()],
+                unread_count,
+                latest_updated_at,
+                notifications: vec![n],
             });
         }
     }
@@ -590,14 +613,22 @@ pub fn group_notifications_with_providers<S: std::hash::BuildHasher>(
 
 /// Compute account-scoped container summaries for sidebar navigation without cross-account collisions.
 pub fn compute_container_summaries(notifications: &[Notification]) -> Vec<ContainerSummary> {
+    compute_container_summaries_iter(notifications)
+}
+
+/// Iterator-based variant of [`compute_container_summaries`] avoiding intermediate
+/// [`Notification`] cloning when filtering across account buckets.
+pub fn compute_container_summaries_iter<'a>(
+    notifications: impl IntoIterator<Item = &'a Notification>,
+) -> Vec<ContainerSummary> {
     let mut summaries: Vec<ContainerSummary> = Vec::new();
-    let mut idx_by_key: HashMap<(AccountId, String), usize> = HashMap::new();
+    let mut idx_by_key: HashMap<(&'a str, &'a str), usize> = HashMap::new();
 
     for n in notifications {
         if n.repository.full_name.is_empty() {
             continue;
         }
-        let key = (n.account_id.clone(), n.repository.full_name.clone());
+        let key = (n.account_id.as_str(), n.repository.full_name.as_str());
         if let Some(&idx) = idx_by_key.get(&key) {
             summaries[idx].total_count += 1;
             if n.unread {
@@ -851,14 +882,70 @@ pub fn diff_cleared_notification_keys(
         .collect()
 }
 
+/// Zero-copy borrowed view of an account notification bucket's sync/error state,
+/// allowing inbox status and global error derivation without cloning strings,
+/// [`ErrorInfo`], or notification vectors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccountStatusRef<'a> {
+    pub error: Option<&'a ErrorInfo>,
+    pub transport_failure: bool,
+}
+
+impl<'a> AccountStatusRef<'a> {
+    /// Construct a lightweight borrowed status view for one account bucket.
+    pub const fn new(error: Option<&'a ErrorInfo>, transport_failure: bool) -> Self {
+        Self {
+            error,
+            transport_failure,
+        }
+    }
+}
+
+impl<'a> From<&'a AccountNotifications> for AccountStatusRef<'a> {
+    fn from(bucket: &'a AccountNotifications) -> Self {
+        Self {
+            error: bucket.error.as_ref(),
+            transport_failure: bucket.transport_failure,
+        }
+    }
+}
+
+/// Zero-copy version of [`all_accounts_have_errors`].
+pub fn all_accounts_have_errors_refs<'a>(
+    accounts: impl IntoIterator<Item = AccountStatusRef<'a>>,
+) -> bool {
+    let mut any = false;
+    for a in accounts {
+        any = true;
+        if a.error.is_none() {
+            return false;
+        }
+    }
+    any
+}
+
+/// Zero-copy version of [`all_accounts_lost_connection`].
+pub fn all_accounts_lost_connection_refs<'a>(
+    accounts: impl IntoIterator<Item = AccountStatusRef<'a>>,
+) -> bool {
+    let mut any = false;
+    for a in accounts {
+        any = true;
+        if !a.transport_failure {
+            return false;
+        }
+    }
+    any
+}
+
 /// True if there is at least one account and every account has an error.
 pub fn all_accounts_have_errors(accounts: &[AccountNotifications]) -> bool {
-    !accounts.is_empty() && accounts.iter().all(|a| a.error.is_some())
+    all_accounts_have_errors_refs(accounts.iter().map(AccountStatusRef::from))
 }
 
 /// True if there is at least one account and every account suffered a page-1 transport failure.
 pub fn all_accounts_lost_connection(accounts: &[AccountNotifications]) -> bool {
-    !accounts.is_empty() && accounts.iter().all(|a| a.transport_failure)
+    all_accounts_lost_connection_refs(accounts.iter().map(AccountStatusRef::from))
 }
 
 /// Inputs used to derive the global [`InboxStatus`].
@@ -870,16 +957,16 @@ pub struct InboxStatusInput {
     pub is_recovering: bool,
 }
 
-/// Derive global inbox status matching Gitify's exact precedence (`status.ts`).
-pub fn derive_inbox_status(
+/// Zero-copy version of [`derive_inbox_status`] matching Gitify's exact precedence (`status.ts`).
+pub fn derive_inbox_status_from_refs<'a>(
     input: InboxStatusInput,
-    accounts: &[AccountNotifications],
+    accounts: impl IntoIterator<Item = AccountStatusRef<'a>>,
 ) -> InboxStatus {
     if !input.is_online {
         return InboxStatus::Offline;
     }
 
-    let has_error = all_accounts_have_errors(accounts);
+    let has_error = all_accounts_have_errors_refs(accounts);
 
     if input.is_paused {
         return if has_error {
@@ -900,30 +987,61 @@ pub fn derive_inbox_status(
     }
 }
 
-/// Derive global error banner info matching Gitify's `deriveGlobalError`.
-pub fn derive_global_error(
-    status: InboxStatus,
+/// Derive global inbox status matching Gitify's exact precedence (`status.ts`).
+pub fn derive_inbox_status(
+    input: InboxStatusInput,
     accounts: &[AccountNotifications],
+) -> InboxStatus {
+    derive_inbox_status_from_refs(input, accounts.iter().map(AccountStatusRef::from))
+}
+
+/// Zero-copy version of [`derive_global_error`] matching Gitify's `deriveGlobalError`.
+pub fn derive_global_error_from_refs<'a>(
+    status: InboxStatus,
+    accounts: impl IntoIterator<Item = AccountStatusRef<'a>>,
 ) -> Option<ErrorInfo> {
     if status == InboxStatus::Offline {
         return Some(ErrorInfo::new(ErrorKind::Offline, "device is offline"));
     }
-    if status != InboxStatus::Error || accounts.is_empty() {
+    if status != InboxStatus::Error {
         return None;
     }
-    if all_accounts_have_errors(accounts) {
-        let first = accounts[0].error.as_ref()?;
-        let all_same_kind = accounts
-            .iter()
-            .all(|a| a.error.as_ref().is_some_and(|e| e.kind == first.kind));
-        if all_same_kind {
-            return Some(first.clone());
+
+    let mut iter = accounts.into_iter();
+    let first_acct = iter.next()?;
+    let first_err = first_acct.error;
+    let mut all_have_errors = first_err.is_some();
+    let mut all_same_kind = first_err.is_some();
+
+    for acct in iter {
+        if let (Some(first), Some(err)) = (first_err, acct.error) {
+            if err.kind != first.kind {
+                all_same_kind = false;
+            }
+        } else {
+            all_have_errors = false;
+            all_same_kind = false;
         }
+    }
+
+    if all_have_errors
+        && all_same_kind
+        && let Some(first) = first_err
+    {
+        return Some(first.clone());
     }
     Some(ErrorInfo::new(
         ErrorKind::Unknown,
         "all accounts reported errors",
     ))
+}
+
+/// Derive global error banner info matching Gitify's `deriveGlobalError`.
+pub fn derive_global_error(
+    status: InboxStatus,
+    accounts: &[AccountNotifications],
+) -> Option<ErrorInfo> {
+    derive_global_error_from_refs(status, accounts.iter().map(AccountStatusRef::from))
 }
 
 #[cfg(test)]
@@ -1195,5 +1313,83 @@ mod tests {
         stabilize_order_with_providers(&mut buckets, GroupBy::Urgency, Some(&providers));
         assert_eq!(buckets[1].notifications[0].order, 0);
         assert_eq!(buckets[0].notifications[0].order, 1);
+    }
+
+    #[test]
+    fn zero_copy_status_refs_and_consuming_group_helpers_match_slice_variants() {
+        let net_err = ErrorInfo::new(ErrorKind::Network, "timeout");
+        let auth_err = ErrorInfo::new(ErrorKind::BadCredentials, "expired");
+
+        let refs_same = [
+            AccountStatusRef::new(Some(&net_err), true),
+            AccountStatusRef::new(Some(&net_err), true),
+        ];
+        assert!(all_accounts_have_errors_refs(refs_same));
+        assert!(all_accounts_lost_connection_refs(refs_same));
+        assert_eq!(
+            derive_inbox_status_from_refs(
+                InboxStatusInput {
+                    is_online: true,
+                    is_loading: false,
+                    is_paused: false,
+                    is_recovering: false,
+                },
+                refs_same,
+            ),
+            InboxStatus::Error
+        );
+        assert_eq!(
+            derive_global_error_from_refs(InboxStatus::Error, refs_same),
+            Some(net_err.clone())
+        );
+
+        let refs_mixed = [
+            AccountStatusRef::new(Some(&net_err), true),
+            AccountStatusRef::new(Some(&auth_err), false),
+        ];
+        assert!(all_accounts_have_errors_refs(refs_mixed));
+        assert!(!all_accounts_lost_connection_refs(refs_mixed));
+        assert_eq!(
+            derive_global_error_from_refs(InboxStatus::Error, refs_mixed).map(|e| e.kind),
+            Some(ErrorKind::Unknown)
+        );
+        assert_eq!(
+            derive_global_error_from_refs(InboxStatus::Error, std::iter::empty()),
+            None
+        );
+        assert!(!all_accounts_have_errors_refs(std::iter::empty()));
+        assert!(!all_accounts_lost_connection_refs(std::iter::empty()));
+
+        // Consuming group helpers and iterator container summaries match slice helpers exactly
+        let items = vec![
+            mk_notif("1", "beta", 10, true),
+            mk_notif("2", "alpha", 20, false),
+            mk_notif("3", "beta", 30, true),
+        ];
+        let expected_repo_groups = group_by_repository_with_providers::<
+            std::collections::hash_map::RandomState,
+        >(&items, None);
+        assert_eq!(
+            into_repository_groups_with_providers::<std::collections::hash_map::RandomState>(
+                items.clone(),
+                None,
+            ),
+            expected_repo_groups
+        );
+        let expected_groups = group_notifications_with_providers::<
+            std::collections::hash_map::RandomState,
+        >(&items, GroupBy::Repository, None);
+        assert_eq!(
+            into_groups_with_providers::<std::collections::hash_map::RandomState>(
+                items.clone(),
+                GroupBy::Repository,
+                None,
+            ),
+            expected_groups
+        );
+        assert_eq!(
+            compute_container_summaries_iter(items.iter()),
+            compute_container_summaries(&items)
+        );
     }
 }

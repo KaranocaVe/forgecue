@@ -1,6 +1,7 @@
 //! Filter classification buckets, semantic inbox categories, and facet count computation.
 
 use std::collections::HashMap;
+use std::fmt;
 
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
@@ -27,6 +28,16 @@ pub enum UserTypeFilter {
 }
 
 impl UserTypeFilter {
+    /// Canonical wire string matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::User => "User",
+            Self::Bot => "Bot",
+            Self::Organization => "Organization",
+            Self::Other => "other",
+        }
+    }
+
     pub fn classify(n: &Notification) -> Self {
         match n.effective_actor().map(|a| a.user_type) {
             Some(UserType::User | UserType::EnterpriseUserAccount) => Self::User,
@@ -34,6 +45,12 @@ impl UserTypeFilter {
             Some(UserType::Organization) => Self::Organization,
             _ => Self::Other,
         }
+    }
+}
+
+impl fmt::Display for UserTypeFilter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -51,6 +68,17 @@ pub enum StateFilter {
 }
 
 impl StateFilter {
+    /// Canonical `lowercase` wire string matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Closed => "closed",
+            Self::Merged => "merged",
+            Self::Draft => "draft",
+            Self::Other => "other",
+        }
+    }
+
     pub fn classify(n: &Notification) -> Self {
         match n.subject.state {
             Some(SubjectState::Open | SubjectState::Reopened) => Self::Open,
@@ -65,6 +93,12 @@ impl StateFilter {
             Some(SubjectState::Draft) => Self::Draft,
             _ => Self::Other,
         }
+    }
+}
+
+impl fmt::Display for StateFilter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -85,6 +119,20 @@ pub enum IssueStatusFilter {
 }
 
 impl IssueStatusFilter {
+    /// Canonical `snake_case` wire string matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Backlog => "backlog",
+            Self::Todo => "todo",
+            Self::InProgress => "in_progress",
+            Self::InReview => "in_review",
+            Self::Done => "done",
+            Self::NotPlanned => "not_planned",
+            Self::Duplicate => "duplicate",
+            Self::Other => "other",
+        }
+    }
+
     pub fn classify(n: &Notification) -> Self {
         match n.subject.issue_status.as_ref().map(|s| s.kind) {
             Some(IssueStatusKind::Backlog) => Self::Backlog,
@@ -96,6 +144,12 @@ impl IssueStatusFilter {
             Some(IssueStatusKind::Duplicate) => Self::Duplicate,
             Some(IssueStatusKind::Unknown) | None => Self::Other,
         }
+    }
+}
+
+impl fmt::Display for IssueStatusFilter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -111,6 +165,15 @@ pub enum ReviewRequestFilter {
 }
 
 impl ReviewRequestFilter {
+    /// Canonical `lowercase` wire string matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Direct => "direct",
+            Self::Team => "team",
+            Self::Other => "other",
+        }
+    }
+
     /// Matching predicate: a dual-requested PR matches BOTH `Direct` and `Team`.
     pub fn matches(self, n: &Notification) -> bool {
         let reqs = &n.subject.review_requested;
@@ -131,6 +194,12 @@ impl ReviewRequestFilter {
         } else {
             Self::Other
         }
+    }
+}
+
+impl fmt::Display for ReviewRequestFilter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -161,6 +230,11 @@ impl InboxCategory {
         Self::Tasks,
         Self::Feeds,
     ];
+
+    /// Canonical `snake_case` wire string matching Serde serialization (alias for [`Self::as_slug`]).
+    pub const fn as_str(self) -> &'static str {
+        self.as_slug()
+    }
 
     pub const fn as_slug(self) -> &'static str {
         match self {
@@ -264,6 +338,12 @@ impl InboxCategory {
                 ))
                 && !Self::Alerts.matches(n)
                 && !Self::Mentions.matches(n))
+    }
+}
+
+impl fmt::Display for InboxCategory {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 

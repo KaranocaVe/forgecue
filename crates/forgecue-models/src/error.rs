@@ -51,6 +51,29 @@ pub enum ErrorKind {
 }
 
 impl ErrorKind {
+    /// Canonical `SCREAMING_SNAKE_CASE` wire identifier matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::BadCredentials => "BAD_CREDENTIALS",
+            Self::MissingScopes => "MISSING_SCOPES",
+            Self::IpAllowlist => "IP_ALLOWLIST",
+            Self::ActionForbidden => "ACTION_FORBIDDEN",
+            Self::RateLimited => "RATE_LIMITED",
+            Self::Network => "NETWORK",
+            Self::Offline => "OFFLINE",
+            Self::Cancelled => "CANCELLED",
+            Self::ConfigInvalid => "CONFIG_INVALID",
+            Self::ConfigReadOnly => "CONFIG_READ_ONLY",
+            Self::CredentialStoreUnavailable => "CREDENTIAL_STORE_UNAVAILABLE",
+            Self::NotFound => "NOT_FOUND",
+            Self::NotRunning => "NOT_RUNNING",
+            Self::UnsupportedCapability => "UNSUPPORTED_CAPABILITY",
+            Self::Persistence => "PERSISTENCE",
+            Self::Validation => "VALIDATION",
+            Self::Unknown => "UNKNOWN",
+        }
+    }
+
     /// Whether this error is generally recoverable by user action or automatic retry.
     pub const fn is_recoverable(self) -> bool {
         matches!(
@@ -88,26 +111,7 @@ impl ErrorKind {
 
 impl fmt::Display for ErrorKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let label = match self {
-            Self::BadCredentials => "BAD_CREDENTIALS",
-            Self::MissingScopes => "MISSING_SCOPES",
-            Self::IpAllowlist => "IP_ALLOWLIST",
-            Self::ActionForbidden => "ACTION_FORBIDDEN",
-            Self::RateLimited => "RATE_LIMITED",
-            Self::Network => "NETWORK",
-            Self::Offline => "OFFLINE",
-            Self::Cancelled => "CANCELLED",
-            Self::ConfigInvalid => "CONFIG_INVALID",
-            Self::ConfigReadOnly => "CONFIG_READ_ONLY",
-            Self::CredentialStoreUnavailable => "CREDENTIAL_STORE_UNAVAILABLE",
-            Self::NotFound => "NOT_FOUND",
-            Self::NotRunning => "NOT_RUNNING",
-            Self::UnsupportedCapability => "UNSUPPORTED_CAPABILITY",
-            Self::Persistence => "PERSISTENCE",
-            Self::Validation => "VALIDATION",
-            Self::Unknown => "UNKNOWN",
-        };
-        f.write_str(label)
+        f.write_str(self.as_str())
     }
 }
 
@@ -327,6 +331,24 @@ pub enum NotificationActionKind {
     Resolve,
     /// Unsubscribe / ignore a notification thread.
     Unsubscribe,
+}
+
+impl NotificationActionKind {
+    /// Canonical `snake_case` wire identifier matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::MarkAsRead => "mark_as_read",
+            Self::MarkAsDone => "mark_as_done",
+            Self::Resolve => "resolve",
+            Self::Unsubscribe => "unsubscribe",
+        }
+    }
+}
+
+impl fmt::Display for NotificationActionKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 /// Session-local failure recorded for an individual notification action.

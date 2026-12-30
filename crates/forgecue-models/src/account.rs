@@ -103,13 +103,26 @@ pub fn redacted_url_identity(raw: &str) -> String {
     sanitize_id_url_component(raw, false)
 }
 
-fn fnv1a_64_hex(input: &str) -> String {
+const ISOLATED_URL_SECRET_MARKER: &str = "#q=";
+
+/// Compute the 64-bit FNV-1a hash of `bytes`.
+pub const fn fnv1a_64(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in input.as_bytes() {
-        hash ^= u64::from(*byte);
+    let mut i = 0;
+    while i < bytes.len() {
+        hash ^= bytes[i] as u64;
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        i += 1;
     }
-    format!("{hash:016x}")
+    hash
+}
+
+/// Compute a lowercase 16-hex-character 64-bit FNV-1a digest of `input`.
+///
+/// Used as a deterministic, secret-free identifier hash across URL secret isolation,
+/// credential service derivation, and feed item key generation.
+pub fn fnv1a_64_hex(input: &str) -> String {
+    format!("{:016x}", fnv1a_64(input.as_bytes()))
 }
 
 fn sanitize_id_url_component(raw: &str, lowercase_base: bool) -> String {
@@ -133,7 +146,7 @@ fn sanitize_id_url_component(raw: &str, lowercase_base: bool) -> String {
         };
         if !suffix.is_empty() {
             let suffix_hash = fnv1a_64_hex(suffix);
-            return format!("{base}#q={suffix_hash}");
+            return format!("{base}{ISOLATED_URL_SECRET_MARKER}{suffix_hash}");
         }
         return base;
     }
@@ -181,6 +194,13 @@ impl AccountId {
     /// Borrow the canonical identifier string.
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// Returns `true` when this identifier carries the `#q=` URL-secret isolation marker,
+    /// indicating that a secret-bearing resource URL is stored in the credential vault
+    /// under `account-url:<account_id>`.
+    pub fn has_isolated_url_secret(&self) -> bool {
+        self.0.contains(ISOLATED_URL_SECRET_MARKER)
     }
 }
 
@@ -436,6 +456,12 @@ impl Account {
         format!("account-url:{}", self.id.as_str())
     }
 
+    /// Returns `true` when this account relies on an isolated secret-bearing resource URL
+    /// stored in the credential vault (indicated by the `#q=` marker on `self.id`).
+    pub fn has_isolated_url_secret(&self) -> bool {
+        self.id.has_isolated_url_secret()
+    }
+
     /// Normalized origin URL (`https://<hostname>` unless `hostname` already specifies `http(s)://`).
     pub fn origin_url(&self) -> String {
         let trimmed = self.hostname.trim().trim_end_matches('/');
@@ -667,5 +693,15 @@ mod tests {
             redacted.hostname,
             "https://feeds.example.com/private.atom?[REDACTED]"
         );
+        assert!(acct.has_isolated_url_secret());
+        assert!(acct.id.has_isolated_url_secret());
+        assert!(!AccountId::from_raw("github:github.com:1:pat").has_isolated_url_secret());
+    }
+
+    #[test]
+    fn fnv1a_64_hex_matches_standard_test_vectors() {
+        assert_eq!(fnv1a_64(b""), 0xcbf2_9ce4_8422_2325);
+        assert_eq!(fnv1a_64_hex(""), "cbf29ce484222325");
+        assert_eq!(fnv1a_64_hex("foobar"), "85944171f73967e8");
     }
 }

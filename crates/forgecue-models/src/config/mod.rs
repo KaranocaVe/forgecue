@@ -156,6 +156,11 @@ impl Language {
         }
     }
 
+    /// Canonical wire string matching Serde serialization (alias for [`Self::code`]).
+    pub const fn as_str(self) -> &'static str {
+        self.code()
+    }
+
     /// Native autonym for UI language selectors.
     pub const fn native_name(self) -> &'static str {
         match self {
@@ -400,6 +405,22 @@ pub enum DesignLanguage {
     Glass,
 }
 
+impl DesignLanguage {
+    /// Canonical `lowercase` wire identifier matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Classic => "classic",
+            Self::Glass => "glass",
+        }
+    }
+}
+
+impl fmt::Display for DesignLanguage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// Theme preference (aligned with Gitify theme variants).
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -417,6 +438,28 @@ pub enum Theme {
     DarkDimmed,
 }
 
+impl Theme {
+    /// Canonical `SCREAMING_SNAKE_CASE` wire identifier matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "SYSTEM",
+            Self::Light => "LIGHT",
+            Self::LightColorblind => "LIGHT_COLORBLIND",
+            Self::LightTritanopia => "LIGHT_TRITANOPIA",
+            Self::Dark => "DARK",
+            Self::DarkColorblind => "DARK_COLORBLIND",
+            Self::DarkTritanopia => "DARK_TRITANOPIA",
+            Self::DarkDimmed => "DARK_DIMMED",
+        }
+    }
+}
+
+impl fmt::Display for Theme {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// Idle menu bar / tray icon appearance.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -427,6 +470,23 @@ pub enum TrayIconAppearance {
     Auto,
     Light,
     Dark,
+}
+
+impl TrayIconAppearance {
+    /// Canonical `lowercase` wire identifier matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+}
+
+impl fmt::Display for TrayIconAppearance {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 /// Link activation behavior.
@@ -440,6 +500,22 @@ pub enum OpenPreference {
     Background,
 }
 
+impl OpenPreference {
+    /// Canonical `SCREAMING_SNAKE_CASE` wire identifier matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Foreground => "FOREGROUND",
+            Self::Background => "BACKGROUND",
+        }
+    }
+}
+
+impl fmt::Display for OpenPreference {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// Automatic application update policy.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -450,6 +526,23 @@ pub enum AutomaticUpdates {
     Default,
     Enabled,
     Disabled,
+}
+
+impl AutomaticUpdates {
+    /// Canonical `lowercase` wire identifier matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::Enabled => "enabled",
+            Self::Disabled => "disabled",
+        }
+    }
+}
+
+impl fmt::Display for AutomaticUpdates {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 /// Cross-platform synchronization and notification business settings.

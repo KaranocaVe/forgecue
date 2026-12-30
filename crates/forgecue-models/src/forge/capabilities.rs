@@ -41,6 +41,11 @@ impl DoneSemantics {
         }
     }
 
+    /// True when this provider supports a distinct `mark_as_done` action beyond mark-as-read.
+    pub const fn supports_mark_as_done(self) -> bool {
+        !matches!(self, Self::None)
+    }
+
     /// True when triggering `mark_as_done` destroys remote payloads or mutates external state.
     pub const fn is_destructive(self) -> bool {
         matches!(self, Self::DeleteRemote)
@@ -201,7 +206,7 @@ impl ForgeCapabilities {
 
     /// Enable or configure `mark_as_done` semantics, keeping `mark_as_done` strictly aligned.
     pub const fn with_done_semantics(mut self, semantics: DoneSemantics) -> Self {
-        self.mark_as_done = !matches!(semantics, DoneSemantics::None);
+        self.mark_as_done = semantics.supports_mark_as_done();
         self.done_semantics = semantics;
         self
     }

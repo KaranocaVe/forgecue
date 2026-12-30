@@ -49,6 +49,19 @@ impl SearchQualifier {
         Self::Commenter,
     ];
 
+    /// Canonical `lowercase` wire identifier matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Author => "author",
+            Self::Commenter => "commenter",
+            Self::Org => "org",
+            Self::Repo => "repo",
+            Self::Source => "source",
+            Self::Title => "title",
+            Self::Urgency => "urgency",
+        }
+    }
+
     pub const fn prefix(self) -> &'static str {
         match self {
             Self::Author => "author:",
@@ -63,6 +76,12 @@ impl SearchQualifier {
 
     pub const fn requires_detailed(self) -> bool {
         matches!(self, Self::Author | Self::Commenter)
+    }
+}
+
+impl fmt::Display for SearchQualifier {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 

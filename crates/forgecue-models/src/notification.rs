@@ -109,6 +109,17 @@ pub enum UserType {
 }
 
 impl UserType {
+    /// Canonical wire string matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Bot => "Bot",
+            Self::EnterpriseUserAccount => "EnterpriseUserAccount",
+            Self::Mannequin => "Mannequin",
+            Self::Organization => "Organization",
+            Self::User => "User",
+        }
+    }
+
     /// Parse a GitHub/GraphQL typename or REST user type string.
     pub fn parse_forge_type(raw: &str) -> Self {
         match raw.trim() {
@@ -148,6 +159,12 @@ impl UserType {
         } else {
             Self::User
         }
+    }
+}
+
+impl fmt::Display for UserType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -242,6 +259,11 @@ impl NotificationReason {
             "team_mention" => Self::TeamMention,
             _ => Self::Other,
         }
+    }
+
+    /// Canonical `snake_case` wire string matching Serde serialization (alias for [`Self::as_code`]).
+    pub const fn as_str(self) -> &'static str {
+        self.as_code()
     }
 
     pub const fn as_code(self) -> &'static str {
@@ -364,6 +386,12 @@ impl SubjectType {
     }
 }
 
+impl fmt::Display for SubjectType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// Unified subject state across Issues, Pull Requests, Discussions, and CheckSuites.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -398,6 +426,66 @@ pub enum SubjectState {
 }
 
 impl SubjectState {
+    /// Canonical `SCREAMING_SNAKE_CASE` wire string matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "OPEN",
+            Self::Reopened => "REOPENED",
+            Self::Closed => "CLOSED",
+            Self::Completed => "COMPLETED",
+            Self::Duplicate => "DUPLICATE",
+            Self::NotPlanned => "NOT_PLANNED",
+            Self::Resolved => "RESOLVED",
+            Self::Merged => "MERGED",
+            Self::Draft => "DRAFT",
+            Self::MergeQueue => "MERGE_QUEUE",
+            Self::Answered => "ANSWERED",
+            Self::Outdated => "OUTDATED",
+            Self::ActionRequired => "ACTION_REQUIRED",
+            Self::Cancelled => "CANCELLED",
+            Self::Failure => "FAILURE",
+            Self::InProgress => "IN_PROGRESS",
+            Self::Pending => "PENDING",
+            Self::Queued => "QUEUED",
+            Self::Requested => "REQUESTED",
+            Self::Skipped => "SKIPPED",
+            Self::Stale => "STALE",
+            Self::Success => "SUCCESS",
+            Self::TimedOut => "TIMED_OUT",
+            Self::Waiting => "WAITING",
+        }
+    }
+
+    /// Lowercase `snake_case` slug used by cross-language bridge/FFI DTOs and UI presentation.
+    pub const fn as_slug(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Reopened => "reopened",
+            Self::Closed => "closed",
+            Self::Completed => "completed",
+            Self::Duplicate => "duplicate",
+            Self::NotPlanned => "not_planned",
+            Self::Resolved => "resolved",
+            Self::Merged => "merged",
+            Self::Draft => "draft",
+            Self::MergeQueue => "merge_queue",
+            Self::Answered => "answered",
+            Self::Outdated => "outdated",
+            Self::ActionRequired => "action_required",
+            Self::Cancelled => "cancelled",
+            Self::Failure => "failure",
+            Self::InProgress => "in_progress",
+            Self::Pending => "pending",
+            Self::Queued => "queued",
+            Self::Requested => "requested",
+            Self::Skipped => "skipped",
+            Self::Stale => "stale",
+            Self::Success => "success",
+            Self::TimedOut => "timed_out",
+            Self::Waiting => "waiting",
+        }
+    }
+
     pub fn from_forge_str(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_uppercase().as_str() {
             "OPEN" | "OPENED" => Some(Self::Open),
@@ -429,6 +517,12 @@ impl SubjectState {
     }
 }
 
+impl fmt::Display for SubjectState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// GitHub Issue workflow status category.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -443,6 +537,28 @@ pub enum IssueStatusKind {
     NotPlanned,
     Duplicate,
     Unknown,
+}
+
+impl IssueStatusKind {
+    /// Canonical `snake_case` wire string matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Backlog => "backlog",
+            Self::Todo => "todo",
+            Self::InProgress => "in_progress",
+            Self::InReview => "in_review",
+            Self::Done => "done",
+            Self::NotPlanned => "not_planned",
+            Self::Duplicate => "duplicate",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+impl fmt::Display for IssueStatusKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 /// Enriched GitHub issue status.
@@ -465,6 +581,28 @@ pub enum AccentColor {
     Blue,
     Orange,
     Pink,
+}
+
+impl AccentColor {
+    /// Canonical `snake_case` wire string matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Gray => "gray",
+            Self::Green => "green",
+            Self::Purple => "purple",
+            Self::Red => "red",
+            Self::Yellow => "yellow",
+            Self::Blue => "blue",
+            Self::Orange => "orange",
+            Self::Pink => "pink",
+        }
+    }
+}
+
+impl fmt::Display for AccentColor {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 /// Enriched GitHub issue type.
@@ -523,6 +661,32 @@ pub enum CheckStatus {
     Pending,
 }
 
+impl CheckStatus {
+    /// Canonical `SCREAMING_SNAKE_CASE` wire string matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Success => "SUCCESS",
+            Self::Failure => "FAILURE",
+            Self::Pending => "PENDING",
+        }
+    }
+
+    /// Lowercase slug used by cross-language bridge/FFI DTOs and UI presentation.
+    pub const fn as_slug(self) -> &'static str {
+        match self {
+            Self::Success => "success",
+            Self::Failure => "failure",
+            Self::Pending => "pending",
+        }
+    }
+}
+
+impl fmt::Display for CheckStatus {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// Enriched CI check counts for a Pull Request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CheckSummary {
@@ -545,6 +709,36 @@ pub enum ReviewState {
     Pending,
 }
 
+impl ReviewState {
+    /// Canonical `SCREAMING_SNAKE_CASE` wire string matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Approved => "APPROVED",
+            Self::ChangesRequested => "CHANGES_REQUESTED",
+            Self::Commented => "COMMENTED",
+            Self::Dismissed => "DISMISSED",
+            Self::Pending => "PENDING",
+        }
+    }
+
+    /// Lowercase `snake_case` slug used by cross-language bridge/FFI DTOs and UI presentation.
+    pub const fn as_slug(self) -> &'static str {
+        match self {
+            Self::Approved => "approved",
+            Self::ChangesRequested => "changes_requested",
+            Self::Commented => "commented",
+            Self::Dismissed => "dismissed",
+            Self::Pending => "pending",
+        }
+    }
+}
+
+impl fmt::Display for ReviewState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// Pull request overall review decision.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -555,6 +749,32 @@ pub enum ReviewDecision {
     ReviewRequired,
 }
 
+impl ReviewDecision {
+    /// Canonical `SCREAMING_SNAKE_CASE` wire string matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Approved => "APPROVED",
+            Self::ChangesRequested => "CHANGES_REQUESTED",
+            Self::ReviewRequired => "REVIEW_REQUIRED",
+        }
+    }
+
+    /// Lowercase `snake_case` slug used by cross-language bridge/FFI DTOs and UI presentation.
+    pub const fn as_slug(self) -> &'static str {
+        match self {
+            Self::Approved => "approved",
+            Self::ChangesRequested => "changes_requested",
+            Self::ReviewRequired => "review_required",
+        }
+    }
+}
+
+impl fmt::Display for ReviewDecision {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// How the authenticated user was requested to review a PR.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -563,6 +783,22 @@ pub enum ReviewDecision {
 pub enum ReviewRequestType {
     Direct,
     Team,
+}
+
+impl ReviewRequestType {
+    /// Canonical `snake_case` wire string matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Direct => "direct",
+            Self::Team => "team",
+        }
+    }
+}
+
+impl fmt::Display for ReviewRequestType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 /// Reviewer breakdown including review thread resolution progress.
@@ -591,6 +827,34 @@ pub enum ReactionContent {
 }
 
 impl ReactionContent {
+    /// Canonical `SCREAMING_SNAKE_CASE` wire string matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ThumbsUp => "THUMBS_UP",
+            Self::ThumbsDown => "THUMBS_DOWN",
+            Self::Laugh => "LAUGH",
+            Self::Hooray => "HOORAY",
+            Self::Confused => "CONFUSED",
+            Self::Heart => "HEART",
+            Self::Rocket => "ROCKET",
+            Self::Eyes => "EYES",
+        }
+    }
+
+    /// Lowercase `snake_case` slug used by cross-language bridge/FFI DTOs and UI presentation.
+    pub const fn as_slug(self) -> &'static str {
+        match self {
+            Self::ThumbsUp => "thumbs_up",
+            Self::ThumbsDown => "thumbs_down",
+            Self::Laugh => "laugh",
+            Self::Hooray => "hooray",
+            Self::Confused => "confused",
+            Self::Heart => "heart",
+            Self::Rocket => "rocket",
+            Self::Eyes => "eyes",
+        }
+    }
+
     /// Canonical Unicode emoji glyph for this reaction kind (shared across all frontends).
     pub const fn emoji(self) -> &'static str {
         match self {
@@ -603,6 +867,12 @@ impl ReactionContent {
             Self::Rocket => "🚀",
             Self::Eyes => "👀",
         }
+    }
+}
+
+impl fmt::Display for ReactionContent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -780,7 +1050,37 @@ impl Subject {
         }
         None
     }
+
+    /// Like [`Self::identifier`], honoring registered [`ProviderDescriptor::identifier_prefix`](crate::ProviderDescriptor::identifier_prefix)
+    /// (for example custom adapters configured via `with_identifier_prefix("JIRA-")`) while
+    /// preserving explicit [`Subject::key`] precedence and GitLab Issue (`#`) vs Merge Request (`!`) formatting.
+    pub fn identifier_with_providers<S: std::hash::BuildHasher>(
+        &self,
+        forge: &ForgeKind,
+        providers: &std::collections::HashMap<ForgeKind, crate::forge::ProviderDescriptor, S>,
+    ) -> Option<String> {
+        if let Some(key) = &self.key
+            && !key.is_empty()
+        {
+            return Some(key.clone());
+        }
+        if let Some(num) = self.number {
+            if *forge == ForgeKind::GitLab && self.subject_type != SubjectType::PullRequest {
+                return Some(format!("#{num}"));
+            }
+            if let Some(prefix) = providers
+                .get(forge)
+                .and_then(|d| d.identifier_prefix.as_deref())
+                .filter(|p| !p.is_empty())
+            {
+                return Some(format!("{prefix}{num}"));
+            }
+        }
+        self.identifier(forge)
+    }
 }
+
+const LOCAL_READ_ONLY_KEY: &str = "local_read_only";
 
 /// Core unified notification record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -806,6 +1106,47 @@ impl Notification {
     /// Stable compound identity across multiple accounts: `<account_id>:<notification_id>`.
     pub fn composite_key(&self) -> String {
         format!("{}:{}", self.account_id.as_str(), self.id)
+    }
+
+    /// Returns `true` when this notification cannot be mutated remotely and must be
+    /// tracked via local read/dismiss watermarks (e.g., GitCode system announcements).
+    pub fn is_local_read_only(&self) -> bool {
+        self.forge_metadata
+            .as_ref()
+            .and_then(|m| m.get(LOCAL_READ_ONLY_KEY))
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+    }
+
+    /// Set or clear the local-read-only flag on this notification without disturbing
+    /// any other entries stored in `forge_metadata`.
+    pub fn set_local_read_only(&mut self, value: bool) {
+        if value {
+            if let Some(serde_json::Value::Object(map)) = &mut self.forge_metadata {
+                map.insert(
+                    LOCAL_READ_ONLY_KEY.to_string(),
+                    serde_json::Value::Bool(true),
+                );
+            } else {
+                let mut map = serde_json::Map::new();
+                map.insert(
+                    LOCAL_READ_ONLY_KEY.to_string(),
+                    serde_json::Value::Bool(true),
+                );
+                self.forge_metadata = Some(serde_json::Value::Object(map));
+            }
+        } else if let Some(serde_json::Value::Object(map)) = &mut self.forge_metadata {
+            map.remove(LOCAL_READ_ONLY_KEY);
+            if map.is_empty() {
+                self.forge_metadata = None;
+            }
+        }
+    }
+
+    /// Builder-style helper applying [`Self::set_local_read_only`].
+    pub fn with_local_read_only(mut self, value: bool) -> Self {
+        self.set_local_read_only(value);
+        self
     }
 
     /// Primary human/bot actor associated with this notification (`author` falling back to `user`).
@@ -1205,5 +1546,89 @@ mod tests {
         assert_eq!(ReactionContent::Heart.emoji(), "❤️");
         assert_eq!(ReactionContent::Rocket.emoji(), "🚀");
         assert_eq!(ReactionContent::Eyes.emoji(), "👀");
+    }
+
+    #[test]
+    fn local_read_only_accessors_preserve_sibling_metadata_and_clean_up_when_cleared() {
+        let mut n = mk_notif(ForgeKind::GitCode, ContainerKind::Repository, "gitcode");
+        assert!(!n.is_local_read_only());
+
+        n.set_local_read_only(true);
+        assert!(n.is_local_read_only());
+        assert_eq!(
+            n.forge_metadata,
+            Some(serde_json::json!({ "local_read_only": true }))
+        );
+
+        // Sibling keys remain untouched when clearing local_read_only
+        if let Some(serde_json::Value::Object(map)) = &mut n.forge_metadata {
+            map.insert("extra".to_string(), serde_json::json!(42));
+        }
+        n.set_local_read_only(false);
+        assert!(!n.is_local_read_only());
+        assert_eq!(n.forge_metadata, Some(serde_json::json!({ "extra": 42 })));
+
+        // Clearing the sole key resets forge_metadata to None
+        let mut sole = mk_notif(ForgeKind::GitCode, ContainerKind::Repository, "gitcode")
+            .with_local_read_only(true);
+        assert!(sole.is_local_read_only());
+        sole.set_local_read_only(false);
+        assert!(!sole.is_local_read_only());
+        assert!(sole.forge_metadata.is_none());
+    }
+
+    #[test]
+    fn subject_identifier_with_providers_honors_custom_prefix_and_preserves_gitlab_issue_vs_mr() {
+        let jira = ForgeKind::custom("jira").expect("jira");
+        let mut providers = std::collections::HashMap::new();
+        providers.insert(
+            jira.clone(),
+            crate::forge::ProviderDescriptor::custom(
+                jira.clone(),
+                "Jira",
+                SourceCategory::IssueTracker,
+            )
+            .with_identifier_prefix("JIRA-"),
+        );
+        providers.insert(ForgeKind::GitLab, ForgeKind::GitLab.descriptor());
+        providers.insert(ForgeKind::Gerrit, ForgeKind::Gerrit.descriptor());
+
+        let mut jira_subj = Subject::base("Fix outage", SubjectType::Task, None, None);
+        jira_subj.number = Some(42);
+        assert_eq!(jira_subj.identifier(&jira).as_deref(), Some("#42"));
+        assert_eq!(
+            jira_subj
+                .identifier_with_providers(&jira, &providers)
+                .as_deref(),
+            Some("JIRA-42")
+        );
+
+        // Explicit key still beats provider prefix
+        jira_subj.key = Some("PLAT-99".to_string());
+        assert_eq!(
+            jira_subj
+                .identifier_with_providers(&jira, &providers)
+                .as_deref(),
+            Some("PLAT-99")
+        );
+
+        // GitLab Issue stays `#42` while GitLab MR uses `!42`
+        let mut gl_issue = Subject::base("Bug", SubjectType::Issue, None, None);
+        gl_issue.number = Some(42);
+        assert_eq!(
+            gl_issue
+                .identifier_with_providers(&ForgeKind::GitLab, &providers)
+                .as_deref(),
+            Some("#42")
+        );
+
+        let mut gl_mr = Subject::base("MR", SubjectType::PullRequest, None, None);
+        gl_mr.number = Some(42);
+        assert_eq!(
+            gl_mr
+                .identifier_with_providers(&ForgeKind::GitLab, &providers)
+                .as_deref(),
+            Some("!42")
+        );
     }
 }

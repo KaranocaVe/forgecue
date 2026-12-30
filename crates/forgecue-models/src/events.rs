@@ -1,6 +1,7 @@
 //! State snapshots, revisioned reliable events, and coalescing progress updates.
 
 use std::collections::HashMap;
+use std::fmt;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,26 @@ pub enum InboxStatus {
     Success,
     /// All enrolled accounts failed or a global error occurred.
     Error,
+}
+
+impl InboxStatus {
+    /// Canonical `snake_case` wire identifier matching Serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Loading => "loading",
+            Self::Offline => "offline",
+            Self::Paused => "paused",
+            Self::Success => "success",
+            Self::Error => "error",
+        }
+    }
+}
+
+impl fmt::Display for InboxStatus {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 /// Configuration file health surfaced to frontends.
