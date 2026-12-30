@@ -1,147 +1,177 @@
-//! Editorial 2-line notification row widget for the virtualized `gtk4::ListView`.
+//! Reusable editorial 2-line notification row template for the virtualized `gtk4::ListView`.
+//!
+//! Built once inside `SignalListItemFactory::connect_setup` (with `EventControllerMotion` and
+//! `GestureClick` wired once against a shared bound-item slot) and rebound strictly in-place
+//! during `connect_bind` / live relative-time ticks.
 
-use chrono::Utc;
-use forgecue::{DoneSemantics, GroupBy, Notification, NotificationReason, Urgency};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use chrono::{DateTime, Utc};
+use forgecue::{GroupBy, Notification, NotificationReason, Urgency};
 use gtk4::prelude::*;
 
 use crate::i18n::{self, tr};
 use crate::icons;
+use crate::model::{InboxItemObject, InboxRow};
 use crate::state::AppController;
+use crate::views::action_dispatcher::NotificationActionDispatcher;
 use crate::views::{notification_container_label, subject_icon_class};
 
 use super::actions::{build_row_context_popover, present_context_popover};
 
-/// Pill-free editorial 2-line notification row with deduplicated metadata, plain typographic
-/// emergency signals (`Urgent`, `CI 5/6`), hover-reveal quick check, and right-click context popover.
-pub(super) fn build_notification_row_widget(
-    notif: &Notification,
-    group_by: GroupBy,
-    controller: AppController,
-) -> gtk4::Box {
-    let now = Utc::now();
-    let urgency = notif.effective_urgency();
-    let caps = controller.capabilities_for(&notif.account_id);
-    let can_quick_action = notif.unread || caps.is_safe_for_auto_done();
-
-    let row_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
-    row_box.add_css_class("fc-notif-row");
-    if can_quick_action {
-        row_box.add_css_class("fc-row-has-quick-action");
-    }
-    row_box.set_valign(gtk4::Align::Center);
-
-    row_box.append(&build_leading_gutter(notif, urgency));
-
-    let center_col = gtk4::Box::new(gtk4::Orientation::Vertical, 3);
-    center_col.set_hexpand(true);
-    let (top_line, quick_btn) = build_top_line(notif, &caps, can_quick_action, now, &controller);
-    center_col.append(&top_line);
-    center_col.append(&build_meta_line(
-        notif,
-        group_by,
-        urgency,
-        controller.is_demo_mode(),
-    ));
-    row_box.append(&center_col);
-
-    if let Some(btn) = quick_btn {
-        let motion = gtk4::EventControllerMotion::new();
-        let btn_enter = btn.downgrade();
-        motion.connect_enter(move |_, _, _| {
-            if let Some(b) = btn_enter.upgrade() {
-                b.set_can_target(true);
-            }
-        });
-        let btn_leave = btn.downgrade();
-        motion.connect_leave(move |_| {
-            if let Some(b) = btn_leave.upgrade() {
-                b.set_can_target(false);
-            }
-        });
-        row_box.add_controller(motion);
-    }
-
-    // Native right-click context popover on the notification row.
-    let gesture = gtk4::GestureClick::new();
-    gesture.set_button(3);
-    let box_weak = row_box.downgrade();
-    let notif_owned = notif.clone();
-    gesture.connect_released(move |g, _n, x, y| {
-        g.set_state(gtk4::EventSequenceState::Claimed);
-        let Some(box_ref) = box_weak.upgrade() else {
-            return;
-        };
-        let anchor = box_ref.clone().upcast::<gtk4::Widget>();
-        let pop = build_row_context_popover(&notif_owned, &controller, &anchor);
-        present_context_popover(&box_ref, &pop, x, y);
-    });
-    row_box.add_controller(gesture);
-
-    row_box
+/// Recycled widget tree for a single notification row inside `GtkListView`.
+pub(super) struct NotificationRowTemplate {
+    pub(super) root: gtk4::Box,
+    unread_dot: gtk4::Box,
+    subj_icon: gtk4::Image,
+    title_lbl: gtk4::Label,
+    time_lbl: gtk4::Label,
+    quick_btn: gtk4::Button,
+    meta_lbl: gtk4::Label,
+    sig_lbl: gtk4::Label,
 }
 
-fn build_leading_gutter(notif: &Notification, urgency: Urgency) -> gtk4::Box {
+impl NotificationRowTemplate {
+    /// Construct the row widget tree and wire hover, click, and context-menu controllers once.
+    pub(super) fn new(
+        controller: AppController,
+        bound_item: Rc<RefCell<Option<InboxItemObject>>>,
+    ) -> Self {
+        let root = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+        root.add_css_class("fc-notif-row");
+        root.set_valign(gtk4::Align::Center);
+
+        let (left_col, unread_dot, subj_icon) = build_leading_gutter_template();
+        root.append(&left_col);
+
+        let center_col = gtk4::Box::new(gtk4::Orientation::Vertical, 3);
+        center_col.set_hexpand(true);
+        let (top_row, title_lbl, time_lbl, quick_btn) = build_top_line_template();
+        let (meta_row, meta_lbl, sig_lbl) = build_meta_line_template();
+        center_col.append(&top_row);
+        center_col.append(&meta_row);
+        root.append(&center_col);
+
+        wire_row_controllers(&root, &quick_btn, controller, bound_item);
+
+        Self {
+            root,
+            unread_dot,
+            subj_icon,
+            title_lbl,
+            time_lbl,
+            quick_btn,
+            meta_lbl,
+            sig_lbl,
+        }
+    }
+
+    /// Rebind labels, icons, CSS classes, tooltips, and sensitivity in place for `notif`.
+    pub(super) fn bind(
+        &self,
+        notif: &Notification,
+        group_by: GroupBy,
+        now: DateTime<Utc>,
+        controller: &AppController,
+    ) {
+        let urgency = notif.effective_urgency_with_providers(controller.providers_map());
+        let (caps, elig) = NotificationActionDispatcher::eligibility(controller, notif);
+        let in_flight = NotificationActionDispatcher::is_in_flight(controller, notif);
+        let can_quick_action = NotificationActionDispatcher::can_row_quick_action(elig);
+
+        update_row_root_state(&self.root, can_quick_action, in_flight);
+
+        self.unread_dot.set_css_classes(if notif.unread {
+            &["fc-unread-dot"]
+        } else {
+            &["fc-unread-dot-spacer"]
+        });
+
+        self.subj_icon.set_icon_name(Some(icons::subject_icon(
+            notif.subject.subject_type,
+            notif.subject.state,
+        )));
+        let icon_cls = subject_icon_class(
+            notif.subject.subject_type,
+            notif.subject.state,
+            notif.subject.checks.map(|c| c.status),
+            urgency,
+        )
+        .unwrap_or("dimmed");
+        self.subj_icon.set_css_classes(&[icon_cls]);
+
+        self.title_lbl.set_text(&notif.subject.title);
+        self.title_lbl.set_css_classes(if notif.unread {
+            &["fc-title-unread"]
+        } else {
+            &["fc-title-read"]
+        });
+
+        self.time_lbl
+            .set_text(&i18n::format_compact_relative_time(notif.updated_at, now));
+
+        update_quick_action_button(
+            &self.root,
+            &self.quick_btn,
+            can_quick_action,
+            elig,
+            &caps,
+            in_flight,
+        );
+
+        let meta_text = format_row_metadata(notif, group_by, controller.is_demo_mode());
+        self.meta_lbl.set_text(&meta_text);
+
+        if let Some(signal_text) = pick_critical_signal(notif, urgency) {
+            self.sig_lbl.set_text(&signal_text);
+            self.sig_lbl.set_visible(true);
+        } else {
+            self.sig_lbl.set_text("");
+            self.sig_lbl.set_visible(false);
+        }
+    }
+
+    /// Clear transient hover targetability when recycled out of the viewport.
+    pub(super) fn unbind(&self) {
+        self.quick_btn.set_can_target(false);
+    }
+}
+
+fn build_leading_gutter_template() -> (gtk4::Box, gtk4::Box, gtk4::Image) {
     let left_col = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     left_col.set_valign(gtk4::Align::Start);
     left_col.set_margin_top(3);
 
-    let dot = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    dot.set_valign(gtk4::Align::Center);
-    if notif.unread {
-        dot.add_css_class("fc-unread-dot");
-    } else {
-        dot.add_css_class("fc-unread-dot-spacer");
-    }
-    left_col.append(&dot);
+    let unread_dot = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    unread_dot.set_valign(gtk4::Align::Center);
+    unread_dot.add_css_class("fc-unread-dot-spacer");
+    left_col.append(&unread_dot);
 
-    let subj_icon = gtk4::Image::from_icon_name(icons::subject_icon(
-        notif.subject.subject_type,
-        notif.subject.state,
-    ));
+    let subj_icon = gtk4::Image::new();
     subj_icon.set_pixel_size(16);
-    if let Some(cls) = subject_icon_class(
-        notif.subject.subject_type,
-        notif.subject.state,
-        notif.subject.checks.map(|c| c.status),
-        urgency,
-    ) {
-        subj_icon.add_css_class(cls);
-    } else {
-        subj_icon.add_css_class("dimmed");
-    }
+    subj_icon.add_css_class("dimmed");
     left_col.append(&subj_icon);
-    left_col
+
+    (left_col, unread_dot, subj_icon)
 }
 
-fn build_top_line(
-    notif: &Notification,
-    caps: &forgecue::ForgeCapabilities,
-    can_quick_action: bool,
-    now: chrono::DateTime<Utc>,
-    controller: &AppController,
-) -> (gtk4::Box, Option<gtk4::Button>) {
+fn build_top_line_template() -> (gtk4::Box, gtk4::Label, gtk4::Label, gtk4::Button) {
     let top_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
-    let title_lbl = gtk4::Label::new(Some(&notif.subject.title));
+
+    let title_lbl = gtk4::Label::new(None);
     title_lbl.set_xalign(0.0);
     title_lbl.set_hexpand(true);
     title_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     title_lbl.set_lines(2);
     title_lbl.set_wrap(true);
     title_lbl.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
-    title_lbl.add_css_class(if notif.unread {
-        "fc-title-unread"
-    } else {
-        "fc-title-read"
-    });
     top_row.append(&title_lbl);
 
     let time_overlay = gtk4::Overlay::new();
     time_overlay.set_valign(gtk4::Align::Start);
 
-    let time_lbl = gtk4::Label::new(Some(&i18n::format_compact_relative_time(
-        notif.updated_at,
-        now,
-    )));
+    let time_lbl = gtk4::Label::new(None);
     time_lbl.add_css_class("dimmed");
     time_lbl.add_css_class("caption");
     time_lbl.add_css_class("numeric");
@@ -152,66 +182,29 @@ fn build_top_line(
     time_lbl.set_xalign(1.0);
     time_overlay.set_child(Some(&time_lbl));
 
-    let quick_btn = if can_quick_action {
-        let is_mark_read = notif.unread;
-        let quick_btn = gtk4::Button::builder()
-            .icon_name(if is_mark_read {
-                "fc-check-symbolic"
-            } else {
-                "fc-done-symbolic"
-            })
-            .tooltip_text(if is_mark_read {
-                i18n::mark_read_tooltip(caps.read_state_ownership)
-            } else {
-                i18n::done_action_label(caps.done_semantics).unwrap_or(tr("Mark as Done"))
-            })
-            .focusable(false)
-            .can_target(false)
-            .halign(gtk4::Align::End)
-            .valign(gtk4::Align::Center)
-            .build();
-        quick_btn.add_css_class("flat");
-        quick_btn.add_css_class("circular");
-        quick_btn.add_css_class("fc-row-quick-action");
-
-        let ctrl = controller.clone();
-        let aid = notif.account_id.clone();
-        let nid = notif.id.clone();
-        let semantics = caps.done_semantics;
-        quick_btn.connect_clicked(move |_| {
-            if is_mark_read {
-                ctrl.mark_as_read(aid.clone(), vec![nid.clone()]);
-            } else {
-                let ok_msg = if semantics == DoneSemantics::LocalDismiss {
-                    tr("Notification dismissed")
-                } else {
-                    tr("Marked as done")
-                };
-                ctrl.mark_as_done(aid.clone(), vec![nid.clone()], ok_msg);
-            }
-        });
-        time_overlay.add_overlay(&quick_btn);
-        time_overlay.set_measure_overlay(&quick_btn, true);
-        Some(quick_btn)
-    } else {
-        None
-    };
+    let quick_btn = gtk4::Button::builder()
+        .icon_name("fc-check-symbolic")
+        .focusable(false)
+        .can_target(false)
+        .visible(false)
+        .halign(gtk4::Align::End)
+        .valign(gtk4::Align::Center)
+        .build();
+    quick_btn.add_css_class("flat");
+    quick_btn.add_css_class("circular");
+    quick_btn.add_css_class("fc-row-quick-action");
+    time_overlay.add_overlay(&quick_btn);
+    time_overlay.set_measure_overlay(&quick_btn, true);
 
     top_row.append(&time_overlay);
-    (top_row, quick_btn)
+    (top_row, title_lbl, time_lbl, quick_btn)
 }
 
-fn build_meta_line(
-    notif: &Notification,
-    group_by: GroupBy,
-    urgency: Urgency,
-    demo_mode: bool,
-) -> gtk4::Box {
+fn build_meta_line_template() -> (gtk4::Box, gtk4::Label, gtk4::Label) {
     let meta_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     meta_row.set_valign(gtk4::Align::Center);
 
-    let meta_text = format_row_metadata(notif, group_by, demo_mode);
-    let meta_lbl = gtk4::Label::new(Some(&meta_text));
+    let meta_lbl = gtk4::Label::new(None);
     meta_lbl.add_css_class("dimmed");
     meta_lbl.add_css_class("caption");
     meta_lbl.set_xalign(0.0);
@@ -219,16 +212,124 @@ fn build_meta_line(
     meta_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     meta_row.append(&meta_lbl);
 
-    if let Some(signal_text) = pick_critical_signal(notif, urgency) {
-        let sig_lbl = gtk4::Label::new(Some(&signal_text));
-        sig_lbl.add_css_class("caption");
-        sig_lbl.add_css_class("numeric");
-        sig_lbl.add_css_class("fc-signal-error");
-        sig_lbl.set_valign(gtk4::Align::Center);
-        meta_row.append(&sig_lbl);
+    let sig_lbl = gtk4::Label::new(None);
+    sig_lbl.add_css_class("caption");
+    sig_lbl.add_css_class("numeric");
+    sig_lbl.add_css_class("fc-signal-error");
+    sig_lbl.set_valign(gtk4::Align::Center);
+    sig_lbl.set_visible(false);
+    meta_row.append(&sig_lbl);
+
+    (meta_row, meta_lbl, sig_lbl)
+}
+
+fn wire_row_controllers(
+    root: &gtk4::Box,
+    quick_btn: &gtk4::Button,
+    controller: AppController,
+    bound_item: Rc<RefCell<Option<InboxItemObject>>>,
+) {
+    {
+        let ctrl = controller.clone();
+        let bound_click = Rc::clone(&bound_item);
+        quick_btn.connect_clicked(move |_| {
+            let maybe_notif = extract_bound_notification(&bound_click);
+            if let Some(notif) = maybe_notif {
+                NotificationActionDispatcher::row_quick_action(&ctrl, &notif);
+            }
+        });
     }
 
-    meta_row
+    let motion = gtk4::EventControllerMotion::new();
+    {
+        let btn_enter = quick_btn.downgrade();
+        motion.connect_enter(move |_, _, _| {
+            if let Some(btn) = btn_enter.upgrade()
+                && btn.is_visible()
+                && btn.is_sensitive()
+            {
+                btn.set_can_target(true);
+            }
+        });
+        let btn_leave = quick_btn.downgrade();
+        motion.connect_leave(move |_| {
+            if let Some(btn) = btn_leave.upgrade() {
+                btn.set_can_target(false);
+            }
+        });
+    }
+    root.add_controller(motion);
+
+    let gesture = gtk4::GestureClick::new();
+    gesture.set_button(3);
+    let box_weak = root.downgrade();
+    gesture.connect_released(move |g, _n, x, y| {
+        let Some(notif) = extract_bound_notification(&bound_item) else {
+            return;
+        };
+        g.set_state(gtk4::EventSequenceState::Claimed);
+        let Some(box_ref) = box_weak.upgrade() else {
+            return;
+        };
+        let anchor = box_ref.clone().upcast::<gtk4::Widget>();
+        let pop = build_row_context_popover(&notif, &controller, &anchor);
+        present_context_popover(&box_ref, &pop, x, y);
+    });
+    root.add_controller(gesture);
+}
+
+fn extract_bound_notification(
+    bound_item: &RefCell<Option<InboxItemObject>>,
+) -> Option<Notification> {
+    let item = bound_item.borrow().clone()?;
+    item.with_row(|row| match row {
+        InboxRow::Item(notif) => Some((**notif).clone()),
+        InboxRow::GroupHeader(_) => None,
+    })
+    .flatten()
+}
+
+fn update_row_root_state(root: &gtk4::Box, can_quick_action: bool, in_flight: bool) {
+    if can_quick_action && !in_flight {
+        root.add_css_class("fc-row-has-quick-action");
+    } else {
+        root.remove_css_class("fc-row-has-quick-action");
+    }
+    if in_flight {
+        root.add_css_class("fc-row-in-flight");
+    } else {
+        root.remove_css_class("fc-row-in-flight");
+    }
+    root.set_sensitive(!in_flight);
+}
+
+fn update_quick_action_button(
+    root: &gtk4::Box,
+    quick_btn: &gtk4::Button,
+    can_quick_action: bool,
+    elig: forgecue::ActionEligibility,
+    caps: &forgecue::ForgeCapabilities,
+    in_flight: bool,
+) {
+    if !can_quick_action {
+        quick_btn.set_visible(false);
+        quick_btn.set_can_target(false);
+        return;
+    }
+
+    if elig.can_mark_read {
+        quick_btn.set_icon_name("fc-check-symbolic");
+        quick_btn.set_tooltip_text(Some(i18n::mark_read_tooltip(caps.read_state_ownership)));
+    } else {
+        quick_btn.set_icon_name("fc-done-symbolic");
+        quick_btn.set_tooltip_text(Some(
+            i18n::done_action_label(elig.done_semantics).unwrap_or(tr("Mark as Done")),
+        ));
+    }
+    quick_btn.set_visible(true);
+    quick_btn.set_sensitive(!in_flight);
+    let hovering = !in_flight && root.state_flags().contains(gtk4::StateFlags::PRELIGHT);
+    quick_btn.set_can_target(hovering);
 }
 
 /// Format Line-2 subtitle metadata using Core's `Notification::display_actor_label()` and

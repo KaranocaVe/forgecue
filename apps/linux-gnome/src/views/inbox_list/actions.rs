@@ -1,12 +1,14 @@
-//! Context popover menus and styled popover action buttons for the Inbox list pane.
+//! Context popover menus for the Inbox list pane.
 
-use forgecue::{AccountId, DoneSemantics, Notification};
+use forgecue::{AccountId, Notification};
 use gtk4::gdk;
 use gtk4::prelude::*;
 
 use crate::i18n::{self, tr};
 use crate::state::AppController;
-use crate::views::confirm_destructive_delete;
+use crate::views::action_dispatcher::{
+    NotificationActionDispatcher, make_popover_action_button, make_popover_action_button_styled,
+};
 
 pub(super) fn present_context_popover(
     anchor: &impl IsA<gtk4::Widget>,
@@ -76,104 +78,127 @@ pub(super) fn build_row_context_popover(
     vbox.set_margin_start(6);
     vbox.set_margin_end(6);
 
-    let caps = controller.capabilities_for(&notif.account_id);
+    let (caps, elig) = NotificationActionDispatcher::eligibility(controller, notif);
+    let in_flight = NotificationActionDispatcher::is_in_flight(controller, notif);
+
+    let has_triage_actions = append_row_triage_items(
+        &vbox,
+        &popover,
+        anchor_widget,
+        notif,
+        &caps,
+        elig,
+        controller,
+        in_flight,
+    );
+
+    if has_triage_actions {
+        vbox.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
+    }
+
+    append_row_link_and_sub_items(
+        &vbox,
+        &popover,
+        anchor_widget,
+        notif,
+        elig,
+        controller,
+        in_flight,
+    );
+
+    popover.set_child(Some(&vbox));
+    popover
+}
+
+#[allow(clippy::too_many_arguments)]
+fn append_row_triage_items(
+    vbox: &gtk4::Box,
+    popover: &gtk4::Popover,
+    anchor_widget: &gtk4::Widget,
+    notif: &Notification,
+    caps: &forgecue::ForgeCapabilities,
+    elig: forgecue::ActionEligibility,
+    controller: &AppController,
+    in_flight: bool,
+) -> bool {
     let mut has_triage_actions = false;
 
-    if notif.unread {
+    if elig.can_mark_read {
         let btn = make_popover_action_button("fc-check-symbolic", tr("Mark as Read"));
         btn.set_tooltip_text(Some(i18n::mark_read_tooltip(caps.read_state_ownership)));
+        btn.set_sensitive(!in_flight);
         let ctrl = controller.clone();
-        let aid = notif.account_id.clone();
-        let nid = notif.id.clone();
+        let notif_owned = notif.clone();
         let pop_weak = popover.downgrade();
         btn.connect_clicked(move |_| {
             if let Some(pop) = pop_weak.upgrade() {
                 pop.popdown();
             }
-            ctrl.mark_as_read(aid.clone(), vec![nid.clone()]);
+            NotificationActionDispatcher::mark_read(&ctrl, &notif_owned);
         });
         vbox.append(&btn);
         has_triage_actions = true;
     }
 
-    if let Some(done_label) = i18n::done_action_label(caps.done_semantics) {
-        let is_destructive = caps.is_destructive_done();
-        let icon = if is_destructive {
-            "fc-trash-symbolic"
-        } else {
-            "fc-done-symbolic"
-        };
-        let label = if is_destructive {
-            tr("Delete Message…")
-        } else {
-            done_label
-        };
+    if let Some((icon, label, is_destructive)) =
+        NotificationActionDispatcher::done_menu_presentation(elig)
+    {
         let btn = make_popover_action_button_styled(icon, label, is_destructive);
+        btn.set_sensitive(!in_flight);
         let ctrl = controller.clone();
-        let aid = notif.account_id.clone();
-        let nid = notif.id.clone();
-        let title = notif.subject.title.clone();
-        let semantics = caps.done_semantics;
+        let notif_owned = notif.clone();
         let pop_weak = popover.downgrade();
         let anchor_weak = anchor_widget.downgrade();
         btn.connect_clicked(move |_| {
             if let Some(pop) = pop_weak.upgrade() {
                 pop.popdown();
             }
-            if is_destructive {
-                if let Some(anchor) = anchor_weak.upgrade() {
-                    confirm_destructive_delete(
-                        &anchor,
-                        ctrl.clone(),
-                        aid.clone(),
-                        nid.clone(),
-                        &title,
-                    );
-                }
-            } else {
-                let ok_msg = if semantics == DoneSemantics::LocalDismiss {
-                    tr("Notification dismissed")
-                } else {
-                    tr("Marked as done")
-                };
-                ctrl.mark_as_done(aid.clone(), vec![nid.clone()], ok_msg);
-            }
+            let anchor = anchor_weak.upgrade();
+            NotificationActionDispatcher::mark_done(&ctrl, &notif_owned, anchor.as_ref());
         });
         vbox.append(&btn);
         has_triage_actions = true;
     }
 
-    if caps.remote_resolve {
+    if elig.can_resolve {
         let btn = make_popover_action_button("fc-resolve-symbolic", tr("Resolve"));
+        btn.set_sensitive(!in_flight);
         let ctrl = controller.clone();
-        let aid = notif.account_id.clone();
-        let nid = notif.id.clone();
+        let notif_owned = notif.clone();
         let pop_weak = popover.downgrade();
         btn.connect_clicked(move |_| {
             if let Some(pop) = pop_weak.upgrade() {
                 pop.popdown();
             }
-            ctrl.resolve_notifications(aid.clone(), vec![nid.clone()]);
+            NotificationActionDispatcher::resolve(&ctrl, &notif_owned);
         });
         vbox.append(&btn);
         has_triage_actions = true;
     }
 
-    if has_triage_actions {
-        vbox.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
-    }
+    has_triage_actions
+}
 
+fn append_row_link_and_sub_items(
+    vbox: &gtk4::Box,
+    popover: &gtk4::Popover,
+    anchor_widget: &gtk4::Widget,
+    notif: &Notification,
+    elig: forgecue::ActionEligibility,
+    controller: &AppController,
+    in_flight: bool,
+) {
     let open_btn = make_popover_action_button("fc-external-symbolic", tr("Open in Browser"));
+    open_btn.set_sensitive(!in_flight);
     {
         let ctrl = controller.clone();
-        let aid = notif.account_id.clone();
-        let nid = notif.id.clone();
+        let notif_owned = notif.clone();
         let pop_weak = popover.downgrade();
         open_btn.connect_clicked(move |_| {
             if let Some(pop) = pop_weak.upgrade() {
                 pop.popdown();
             }
-            ctrl.open_notification(aid.clone(), nid.clone());
+            NotificationActionDispatcher::open_in_browser(&ctrl, &notif_owned);
         });
     }
     vbox.append(&open_btn);
@@ -181,8 +206,7 @@ pub(super) fn build_row_context_popover(
     let copy_btn = make_popover_action_button("fc-copy-symbolic", tr("Copy Link"));
     {
         let ctrl = controller.clone();
-        let aid = notif.account_id.clone();
-        let nid = notif.id.clone();
+        let notif_owned = notif.clone();
         let pop_weak = popover.downgrade();
         let anchor_weak = anchor_widget.downgrade();
         copy_btn.connect_clicked(move |_| {
@@ -190,72 +214,24 @@ pub(super) fn build_row_context_popover(
                 pop.popdown();
             }
             if let Some(anchor) = anchor_weak.upgrade() {
-                ctrl.copy_link(aid.clone(), nid.clone(), anchor);
+                NotificationActionDispatcher::copy_link(&ctrl, &notif_owned, &anchor);
             }
         });
     }
     vbox.append(&copy_btn);
 
-    if caps.unsubscribe_thread {
+    if elig.can_unsubscribe {
         let unsub_btn = make_popover_action_button("fc-mute-symbolic", tr("Unsubscribe"));
+        unsub_btn.set_sensitive(!in_flight);
         let ctrl = controller.clone();
-        let aid = notif.account_id.clone();
-        let nid = notif.id.clone();
+        let notif_owned = notif.clone();
         let pop_weak = popover.downgrade();
         unsub_btn.connect_clicked(move |_| {
             if let Some(pop) = pop_weak.upgrade() {
                 pop.popdown();
             }
-            ctrl.unsubscribe(aid.clone(), nid.clone());
+            NotificationActionDispatcher::unsubscribe(&ctrl, &notif_owned);
         });
         vbox.append(&unsub_btn);
     }
-
-    popover.set_child(Some(&vbox));
-    popover
-}
-
-pub(super) fn make_popover_action_button(icon_name: &str, label: &str) -> gtk4::Button {
-    make_popover_action_button_styled(icon_name, label, false)
-}
-
-pub(super) fn make_popover_action_button_styled(
-    icon_name: &str,
-    label: &str,
-    destructive: bool,
-) -> gtk4::Button {
-    let (btn, lbl, icon) = make_popover_action_button_parts(icon_name, label);
-    if destructive {
-        icon.add_css_class("fc-icon-error");
-        lbl.add_css_class("error");
-        lbl.add_css_class("fc-icon-error");
-    }
-    btn
-}
-
-pub(super) fn make_popover_action_button_with_label(
-    icon_name: &str,
-    label: &str,
-) -> (gtk4::Button, gtk4::Label) {
-    let (btn, lbl, _icon) = make_popover_action_button_parts(icon_name, label);
-    (btn, lbl)
-}
-
-fn make_popover_action_button_parts(
-    icon_name: &str,
-    label: &str,
-) -> (gtk4::Button, gtk4::Label, gtk4::Image) {
-    let btn = gtk4::Button::new();
-    btn.add_css_class("flat");
-    btn.add_css_class("fc-popover-action");
-    let hbox = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-    hbox.set_halign(gtk4::Align::Start);
-    let icon = gtk4::Image::from_icon_name(icon_name);
-    icon.set_pixel_size(15);
-    hbox.append(&icon);
-    let lbl = gtk4::Label::new(Some(label));
-    lbl.set_xalign(0.0);
-    hbox.append(&lbl);
-    btn.set_child(Some(&hbox));
-    (btn, lbl, icon)
 }

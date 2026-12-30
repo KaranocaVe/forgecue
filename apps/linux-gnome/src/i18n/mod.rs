@@ -22,9 +22,9 @@ use forgecue::{Language, PluralCategory};
 use self::mo_parser::MoCatalog;
 
 pub(crate) use self::domain_labels::{
-    auth_method_label, check_status_label, done_action_label, forge_label, group_by_label,
-    issue_field_label, mark_read_tooltip, open_preference_label, platform_label, reason_label,
-    review_decision_label, review_state_label, smart_view_label, sort_order_label,
+    auth_method_label, check_status_label, done_action_label, error_description, forge_label,
+    group_by_label, issue_field_label, mark_read_tooltip, open_preference_label, platform_label,
+    reason_label, review_decision_label, review_state_label, smart_view_label, sort_order_label,
     source_category_label, subject_state_label, subject_type_label, theme_label, urgency_label,
 };
 pub(crate) use self::formatters::{

@@ -5,13 +5,13 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use forgecue::SearchToken;
+use forgecue::{SearchToken, parse_filter_token_list};
 use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
-use crate::i18n::tr;
+use crate::i18n::{self, tr};
 use crate::state::{AppController, plain_toast};
 
 use super::{attach_config_status_banner, connect_config_switch};
@@ -71,7 +71,7 @@ pub(super) fn build_filters_page(
             let sync_cb = Rc::clone(&syncing);
             ctrl.set_show_read(!hide, move |err| {
                 if let Some(dlg) = dlg_ref.upgrade() {
-                    dlg.add_toast(plain_toast(err.message()));
+                    dlg.add_toast(plain_toast(i18n::error_description(err.kind())));
                 }
                 if let Some(r) = row_weak.upgrade() {
                     sync_cb.set(true);
@@ -295,7 +295,7 @@ fn build_token_chip(
                 }
                 Err(err) => {
                     if let Some(dlg) = dlg_cb.upgrade() {
-                        dlg.add_toast(plain_toast(err.message()));
+                        dlg.add_toast(plain_toast(i18n::error_description(err.kind())));
                     }
                 }
             },
@@ -313,7 +313,7 @@ fn wire_token_entry_validation(entry: &adw::EntryRow, validation_lbl: &gtk4::Lab
             err_lbl.set_visible(false);
             e.remove_css_class("error");
         } else {
-            match SearchToken::parse(&txt) {
+            match parse_filter_token_list(&txt) {
                 Ok(_) => {
                     err_lbl.set_visible(false);
                     e.remove_css_class("error");
@@ -340,8 +340,11 @@ fn wire_token_entry_apply(
     let dlg_weak = dialog.downgrade();
     entry.connect_apply(move |e| {
         let raw = e.text();
-        match SearchToken::parse(&raw) {
-            Ok(token) => {
+        if raw.trim().is_empty() {
+            return;
+        }
+        match parse_filter_token_list(&raw) {
+            Ok(tokens) if !tokens.is_empty() => {
                 let inserted = Arc::new(AtomicBool::new(false));
                 let inserted_flag = Arc::clone(&inserted);
                 let entry_weak = e.downgrade();
@@ -356,8 +359,10 @@ fn wire_token_entry_apply(
                         } else {
                             &mut c.filters.exclude_search_tokens
                         };
-                        if push_unique_search_token(list, token) {
-                            inserted_flag.store(true, Ordering::Release);
+                        for token in tokens {
+                            if push_unique_search_token(list, token) {
+                                inserted_flag.store(true, Ordering::Release);
+                            }
                         }
                     },
                     move |res| match res {
@@ -378,17 +383,19 @@ fn wire_token_entry_apply(
                             }
                         }
                         Err(err) => {
+                            let desc = i18n::error_description(err.kind());
                             if let Some(lbl) = err_weak.upgrade() {
-                                lbl.set_text(err.message());
+                                lbl.set_text(desc);
                                 lbl.set_visible(true);
                             }
                             if let Some(dlg) = dlg_cb.upgrade() {
-                                dlg.add_toast(plain_toast(err.message()));
+                                dlg.add_toast(plain_toast(desc));
                             }
                         }
                     },
                 );
             }
+            Ok(_) => {}
             Err(msg) => {
                 err_lbl.set_text(&msg);
                 err_lbl.set_visible(true);

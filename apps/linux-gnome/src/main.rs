@@ -197,7 +197,7 @@ fn activate_main_window(app: &adw::Application, res: &AppResources) {
             }
             Err(err) => {
                 error!(error = %err, "ForgeCue Engine failed to start");
-                controller.show_toast(err.message());
+                controller.show_toast(i18n::error_description(err.kind()));
             }
         },
     );

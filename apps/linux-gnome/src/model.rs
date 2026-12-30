@@ -1,8 +1,11 @@
-//! Virtualized list row model backing `gtk4::ListView` without requiring `unsafe` GObject macros.
+//! Typed GObject row model (`InboxItemObject`) backing the virtualized `gio::ListStore`
+//! and `gtk4::ListView` without parallel row vectors.
 
 use forgecue::{
     AccountId, ContainerKind, ForgeKind, GroupBy, Notification, NotificationGroup, SourceCategory,
 };
+use gtk4::glib;
+use gtk4::glib::subclass::prelude::*;
 
 /// Payload for a flattened group header row.
 #[derive(Debug, Clone)]
@@ -22,7 +25,7 @@ pub(crate) struct GroupHeaderData {
     pub(crate) is_first: bool,
     /// Visible unread notification IDs in this group, bucketed by account.
     pub(crate) unread_by_account: Vec<(AccountId, Vec<String>)>,
-    /// All visible notification IDs in this group, bucketed by account.
+    /// All visible non-local-read-only notification IDs in this group, bucketed by account.
     pub(crate) all_by_account: Vec<(AccountId, Vec<String>)>,
 }
 
@@ -49,6 +52,73 @@ pub(crate) enum InboxRow {
     Item(Box<Notification>),
 }
 
+impl InboxRow {
+    /// Stable structural key identifying this row slot across refreshes (`hdr:...` or `item:...`).
+    pub(crate) fn structural_key(&self) -> String {
+        match self {
+            Self::GroupHeader(hdr) => format!("hdr:{}", hdr.key),
+            Self::Item(notif) => format!("item:{}", notif.composite_key()),
+        }
+    }
+}
+
+pub(crate) mod imp {
+    use std::cell::RefCell;
+
+    use gtk4::glib;
+    use gtk4::glib::subclass::prelude::*;
+
+    use super::InboxRow;
+
+    #[derive(Default)]
+    pub(crate) struct InboxItemObject {
+        pub(super) row: RefCell<Option<InboxRow>>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for InboxItemObject {
+        const NAME: &'static str = "ForgeCueInboxItemObject";
+        type Type = super::InboxItemObject;
+    }
+
+    impl ObjectImpl for InboxItemObject {}
+}
+
+glib::wrapper! {
+    /// Lightweight typed `glib::Object` subclass stored directly in `gio::ListStore`
+    /// and updated in-place when row presentation changes without structural splices.
+    pub(crate) struct InboxItemObject(ObjectSubclass<imp::InboxItemObject>);
+}
+
+impl InboxItemObject {
+    /// Wrap an `InboxRow` in a new `InboxItemObject`.
+    pub(crate) fn new(row: InboxRow) -> Self {
+        let obj: Self = glib::Object::new();
+        obj.imp().row.replace(Some(row));
+        obj
+    }
+
+    /// Update the stored `InboxRow` in place (used when structure is unchanged).
+    pub(crate) fn set_row(&self, row: InboxRow) {
+        self.imp().row.replace(Some(row));
+    }
+
+    /// Borrow the underlying `InboxRow` immutably within `f`.
+    pub(crate) fn with_row<R>(&self, f: impl FnOnce(&InboxRow) -> R) -> Option<R> {
+        let borrow = self.imp().row.borrow();
+        borrow.as_ref().map(f)
+    }
+
+    /// Return the composite key if this object holds a notification row (`InboxRow::Item`).
+    pub(crate) fn notification_key(&self) -> Option<String> {
+        self.with_row(|row| match row {
+            InboxRow::Item(notif) => Some(notif.composite_key()),
+            InboxRow::GroupHeader(_) => None,
+        })
+        .flatten()
+    }
+}
+
 /// Flatten `forgecue::NotificationGroup`s into alternating header and notification rows.
 pub(crate) fn flatten_groups(groups: &[NotificationGroup]) -> Vec<InboxRow> {
     let mut account_title_counts: std::collections::HashMap<String, usize> =
@@ -69,10 +139,12 @@ pub(crate) fn flatten_groups(groups: &[NotificationGroup]) -> Vec<InboxRow> {
             std::collections::BTreeMap::new();
 
         for n in &group.notifications {
-            all_map
-                .entry(n.account_id.clone())
-                .or_default()
-                .push(n.id.clone());
+            if !n.is_local_read_only() {
+                all_map
+                    .entry(n.account_id.clone())
+                    .or_default()
+                    .push(n.id.clone());
+            }
             if n.unread {
                 unread_map
                     .entry(n.account_id.clone())
@@ -158,6 +230,9 @@ mod tests {
         };
         assert!(flatten_groups(&[]).is_empty());
         assert_eq!(n.composite_key(), format!("{}:101", aid.as_str()));
+
+        let item = InboxItemObject::new(InboxRow::Item(Box::new(n.clone())));
+        assert_eq!(item.notification_key(), Some(n.composite_key()));
     }
 
     #[test]

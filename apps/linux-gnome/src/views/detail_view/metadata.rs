@@ -1,13 +1,16 @@
 //! Enriched metadata sections (CI Checks, Reviews, Labels, Metadata properties, Reactions).
 
-use forgecue::{CheckStatus, Notification, ReviewDecision, ReviewState};
+use forgecue::{
+    Notification, ReviewDecision, ReviewState, SemanticTone, semantic_tone_for_check_status,
+    semantic_tone_for_review_decision,
+};
 use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
 use crate::i18n::{self, tr, tr_fmt, trc, trn};
-use crate::views::make_colored_label_chip;
+use crate::views::{make_colored_label_chip, tone_icon_class};
 
 pub(super) fn build_checks_group(checks: forgecue::CheckSummary) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
@@ -25,22 +28,12 @@ pub(super) fn build_checks_group(checks: forgecue::CheckSummary) -> adw::Prefere
     suffix_lbl.set_valign(gtk4::Align::Center);
     group.set_header_suffix(Some(&suffix_lbl));
 
-    let (icon_name, icon_cls, bar_cls) = match checks.status {
-        CheckStatus::Success => (
-            "fc-ci-pass-symbolic",
-            "fc-icon-success",
-            "fc-ci-progress-success",
-        ),
-        CheckStatus::Failure => (
-            "fc-ci-fail-symbolic",
-            "fc-icon-error",
-            "fc-ci-progress-error",
-        ),
-        _ => (
-            "fc-ci-pending-symbolic",
-            "fc-icon-warning",
-            "fc-ci-progress-warning",
-        ),
+    let tone = semantic_tone_for_check_status(checks.status);
+    let icon_cls = tone_icon_class(tone).unwrap_or("fc-icon-warning");
+    let (icon_name, bar_cls) = match tone {
+        SemanticTone::Positive => ("fc-ci-pass-symbolic", "fc-ci-progress-success"),
+        SemanticTone::Critical => ("fc-ci-fail-symbolic", "fc-ci-progress-error"),
+        _ => ("fc-ci-pending-symbolic", "fc-ci-progress-warning"),
     };
 
     let passed_str = checks.passed.to_string();
@@ -92,11 +85,13 @@ pub(super) fn build_reviews_group(
         .build();
 
     if let Some(decision) = review_decision {
-        let (icon_name, sem_cls) = match decision {
-            ReviewDecision::Approved => ("fc-check-symbolic", "fc-icon-success"),
-            ReviewDecision::ChangesRequested => ("fc-ci-fail-symbolic", "fc-icon-error"),
-            ReviewDecision::ReviewRequired => ("fc-ci-pending-symbolic", "fc-icon-warning"),
-            _ => ("fc-review-symbolic", "dimmed"),
+        let tone = semantic_tone_for_review_decision(decision);
+        let sem_cls = tone_icon_class(tone).unwrap_or("dimmed");
+        let icon_name = match tone {
+            SemanticTone::Positive => "fc-check-symbolic",
+            SemanticTone::Critical => "fc-ci-fail-symbolic",
+            SemanticTone::Warning => "fc-ci-pending-symbolic",
+            _ => "fc-review-symbolic",
         };
 
         let decision_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 5);
@@ -328,6 +323,21 @@ fn build_sub_issue_row(sub: forgecue::SubIssueProgress) -> adw::ActionRow {
     row
 }
 
+fn reaction_icon_name(content: forgecue::ReactionContent) -> &'static str {
+    use forgecue::ReactionContent;
+    match content {
+        ReactionContent::ThumbsUp => "go-up-symbolic",
+        ReactionContent::ThumbsDown => "go-down-symbolic",
+        ReactionContent::Laugh => "face-laugh-symbolic",
+        ReactionContent::Confused => "dialog-question-symbolic",
+        ReactionContent::Heart => "face-smile-symbolic",
+        ReactionContent::Rocket => "send-to-symbolic",
+        ReactionContent::Eyes => "view-reveal-symbolic",
+        // Includes `ReactionContent::Hooray` and any future variants.
+        _ => "starred-symbolic",
+    }
+}
+
 pub(super) fn build_reactions_section(reactions: &[forgecue::ReactionGroup]) -> gtk4::Box {
     let section = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
     let title = gtk4::Label::new(Some(tr("Reactions")));
@@ -341,9 +351,18 @@ pub(super) fn build_reactions_section(reactions: &[forgecue::ReactionGroup]) -> 
         .build();
 
     for r in reactions {
-        let chip = gtk4::Label::new(Some(&format!("{} {}", r.content.emoji(), r.count)));
+        let chip = gtk4::Box::new(gtk4::Orientation::Horizontal, 5);
         chip.add_css_class("fc-reaction-chip");
-        chip.add_css_class("numeric");
+        chip.set_tooltip_text(Some(r.content.as_slug()));
+
+        let icon = gtk4::Image::from_icon_name(reaction_icon_name(r.content));
+        icon.set_pixel_size(14);
+        icon.add_css_class("dimmed");
+        let count_lbl = gtk4::Label::new(Some(&r.count.to_string()));
+        count_lbl.add_css_class("numeric");
+
+        chip.append(&icon);
+        chip.append(&count_lbl);
         wrap.append(&chip);
     }
 

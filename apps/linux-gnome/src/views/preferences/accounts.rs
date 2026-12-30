@@ -146,7 +146,9 @@ fn build_account_list_row(
         if b.sso_required {
             Some(tr("SAML SSO authorization required").to_string())
         } else {
-            b.error.as_ref().map(|e| e.message.clone())
+            b.error
+                .as_ref()
+                .map(|e| i18n::error_description(e.kind).to_string())
         }
     });
 
@@ -316,11 +318,14 @@ fn build_account_status_group(
                 tr("Authorize this token for your organization in your provider’s token settings")
                     .to_string()
             },
-            |e| e.message.clone(),
+            |e| i18n::error_description(e.kind).to_string(),
         );
         (tr("SAML SSO authorization required"), sub)
     } else if let Some(err) = &bucket.error {
-        (tr("Sync Error"), err.message.clone())
+        (
+            tr("Sync Error"),
+            i18n::error_description(err.kind).to_string(),
+        )
     } else {
         return None;
     };
@@ -394,7 +399,7 @@ fn build_account_status_group(
                             if let Some(b) = btn_weak.upgrade() {
                                 b.set_sensitive(true);
                             }
-                            dlg.add_toast(plain_toast(err.message()));
+                            dlg.add_toast(plain_toast(i18n::error_description(err.kind())));
                         }
                     }
                 },
@@ -582,7 +587,7 @@ fn build_quick_links_group(
                             r.set_sensitive(true);
                         }
                         if let Some(dlg) = d_weak.upgrade() {
-                            dlg.add_toast(plain_toast(e.message()));
+                            dlg.add_toast(plain_toast(i18n::error_description(e.kind())));
                         }
                     }
                 },
@@ -676,7 +681,7 @@ fn build_remove_account_group(
                         }
                         Err(err) => {
                             if let Some(d3) = d3_weak.upgrade() {
-                                d3.add_toast(plain_toast(err.message()));
+                                d3.add_toast(plain_toast(i18n::error_description(err.kind())));
                             }
                         }
                     },

@@ -1,7 +1,9 @@
 //! Open editorial hero section for the Detail reader pane.
 
 use chrono::{DateTime, Local, Utc};
-use forgecue::{ForgeCapabilities, Notification, ReadStateOwnership, Urgency, UserType};
+use forgecue::{
+    ActionEligibility, ForgeCapabilities, Notification, ReadStateOwnership, Urgency, UserType,
+};
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
@@ -9,9 +11,10 @@ use libadwaita::prelude::*;
 use crate::i18n::{self, tr, tr_fmt, trn};
 use crate::icons;
 use crate::state::AppController;
+use crate::views::action_dispatcher::NotificationActionDispatcher;
 use crate::views::{
-    confirm_destructive_delete, make_status_indicator, notification_container_label,
-    state_semantic_classes,
+    make_status_indicator, notification_container_label, state_semantic_classes,
+    urgency_semantic_classes,
 };
 
 /// Open editorial hero rendered directly on `--window-bg-color` (zero `.card` wrapper).
@@ -24,7 +27,7 @@ pub(super) fn build_editorial_hero(
     let hero = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     hero.add_css_class("fc-detail-header");
 
-    hero.append(&build_kicker(notif, controller.is_demo_mode()));
+    hero.append(&build_kicker(notif, controller));
 
     let title_lbl = gtk4::Label::new(Some(&notif.subject.title));
     title_lbl.add_css_class("title-2");
@@ -65,8 +68,9 @@ pub(super) fn build_editorial_hero(
     hero
 }
 
-fn build_kicker(notif: &Notification, demo_mode: bool) -> adw::WrapBox {
-    let urgency = notif.effective_urgency();
+fn build_kicker(notif: &Notification, controller: &AppController) -> adw::WrapBox {
+    let urgency = notif.effective_urgency_with_providers(controller.providers_map());
+    let demo_mode = controller.is_demo_mode();
     let kicker = adw::WrapBox::builder()
         .child_spacing(12)
         .line_spacing(4)
@@ -135,10 +139,11 @@ fn append_status_indicator(kicker: &adw::WrapBox, notif: &Notification, urgency:
     let mut has_status = false;
 
     if urgency == Urgency::Urgent {
+        let (dot_cls, txt_cls) = urgency_semantic_classes(Urgency::Urgent);
         kicker.append(&make_status_indicator(
             i18n::urgency_label(Urgency::Urgent),
-            "fc-status-dot-error",
-            "fc-icon-error",
+            dot_cls,
+            txt_cls,
         ));
         has_status = true;
     }
@@ -147,7 +152,7 @@ fn append_status_indicator(kicker: &adw::WrapBox, notif: &Notification, urgency:
         if has_status {
             append_kicker_dot(kicker);
         }
-        let (dot_cls, txt_cls) = state_semantic_classes(state);
+        let (dot_cls, txt_cls) = state_semantic_classes(state, notif.subject.subject_type);
         kicker.append(&make_status_indicator(
             i18n::subject_state_label(state),
             dot_cls,
@@ -155,10 +160,11 @@ fn append_status_indicator(kicker: &adw::WrapBox, notif: &Notification, urgency:
         ));
         has_status = true;
     } else if !has_status && urgency == Urgency::High {
+        let (dot_cls, txt_cls) = urgency_semantic_classes(Urgency::High);
         kicker.append(&make_status_indicator(
             i18n::urgency_label(Urgency::High),
-            "fc-status-dot-warning",
-            "fc-icon-warning",
+            dot_cls,
+            txt_cls,
         ));
         has_status = true;
     }
@@ -295,55 +301,58 @@ fn build_action_strip(
     caps: &ForgeCapabilities,
     controller: &AppController,
 ) -> adw::WrapBox {
+    let elig = ActionEligibility::for_notification(notif, caps);
+    let in_flight = NotificationActionDispatcher::is_in_flight(controller, notif);
     let action_strip = adw::WrapBox::builder()
         .child_spacing(8)
         .line_spacing(8)
         .margin_top(10)
         .build();
 
-    let open_btn = gtk4::Button::builder().label(tr("Open in Browser")).build();
+    let open_btn = gtk4::Button::builder()
+        .label(tr("Open in Browser"))
+        .sensitive(!in_flight)
+        .build();
     open_btn.add_css_class("pill");
     open_btn.add_css_class("fc-detail-pill");
     {
         let ctrl = controller.clone();
-        let aid = notif.account_id.clone();
-        let nid = notif.id.clone();
+        let notif_owned = notif.clone();
         open_btn.connect_clicked(move |_| {
-            ctrl.open_notification(aid.clone(), nid.clone());
+            NotificationActionDispatcher::open_in_browser(&ctrl, &notif_owned);
         });
     }
     action_strip.append(&open_btn);
 
-    if caps.remote_resolve {
+    if elig.can_resolve {
         let resolve_btn = gtk4::Button::builder()
             .label(tr("Resolve"))
             .tooltip_text(tr("Resolve issue on remote server"))
+            .sensitive(!in_flight)
             .build();
         resolve_btn.add_css_class("pill");
         resolve_btn.add_css_class("fc-detail-pill");
         let ctrl = controller.clone();
-        let aid = notif.account_id.clone();
-        let nid = notif.id.clone();
+        let notif_owned = notif.clone();
         resolve_btn.connect_clicked(move |_| {
-            ctrl.resolve_notifications(aid.clone(), vec![nid.clone()]);
+            NotificationActionDispatcher::resolve(&ctrl, &notif_owned);
         });
         action_strip.append(&resolve_btn);
     }
 
-    if caps.is_destructive_done() {
+    if elig.can_mark_done && elig.is_destructive_done {
         let del_btn = gtk4::Button::builder()
             .label(tr("Delete Message…"))
             .tooltip_text(tr("Permanently delete message on Gotify server"))
+            .sensitive(!in_flight)
             .build();
         del_btn.add_css_class("pill");
         del_btn.add_css_class("destructive-action");
         del_btn.add_css_class("fc-detail-pill");
         let ctrl = controller.clone();
-        let aid = notif.account_id.clone();
-        let nid = notif.id.clone();
-        let title = notif.subject.title.clone();
+        let notif_owned = notif.clone();
         del_btn.connect_clicked(move |btn| {
-            confirm_destructive_delete(btn, ctrl.clone(), aid.clone(), nid.clone(), &title);
+            NotificationActionDispatcher::mark_done(&ctrl, &notif_owned, Some(btn.upcast_ref()));
         });
         action_strip.append(&del_btn);
     }
@@ -357,10 +366,9 @@ fn build_action_strip(
     copy_btn.add_css_class("fc-detail-circular");
     {
         let ctrl = controller.clone();
-        let aid = notif.account_id.clone();
-        let nid = notif.id.clone();
+        let notif_owned = notif.clone();
         copy_btn.connect_clicked(move |btn| {
-            ctrl.copy_link(aid.clone(), nid.clone(), btn.clone().upcast());
+            NotificationActionDispatcher::copy_link(&ctrl, &notif_owned, btn);
         });
     }
     action_strip.append(&copy_btn);

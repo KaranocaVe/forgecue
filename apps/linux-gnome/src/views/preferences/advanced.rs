@@ -11,7 +11,7 @@ use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
-use crate::i18n::{tr, tr_fmt, trc, trn};
+use crate::i18n::{self, tr, tr_fmt, trc, trn};
 use crate::runtime;
 use crate::state::{AppController, plain_toast};
 use crate::updater;
@@ -237,7 +237,7 @@ fn build_gitify_import_row(
                         }
                         Err(err) => {
                             if let Some(dlg) = d_ref.upgrade() {
-                                dlg.add_toast(plain_toast(err.message()));
+                                dlg.add_toast(plain_toast(i18n::error_description(err.kind())));
                             }
                         }
                     },
@@ -320,7 +320,7 @@ fn build_reset_group(
                         }
                         Err(e) => {
                             if let Some(dlg) = d_ref.upgrade() {
-                                dlg.add_toast(plain_toast(e.message()));
+                                dlg.add_toast(plain_toast(i18n::error_description(e.kind())));
                             }
                         }
                     }
@@ -382,7 +382,7 @@ fn build_reset_group(
                             }
                             Err(e) => {
                                 if let Some(d) = d_ref.upgrade() {
-                                    d.add_toast(plain_toast(e.message()));
+                                    d.add_toast(plain_toast(i18n::error_description(e.kind())));
                                 }
                             }
                         },
@@ -441,7 +441,7 @@ fn build_full_reset_group(
                         }
                         Err(err) => {
                             if let Some(d3) = d3_weak.upgrade() {
-                                d3.add_toast(plain_toast(err.message()));
+                                d3.add_toast(plain_toast(i18n::error_description(err.kind())));
                             }
                         }
                     },
@@ -580,7 +580,7 @@ fn append_self_update_policy_rows(
                         Ok(_) => last_cb.set(sel),
                         Err(err) => {
                             if let Some(dlg) = dlg_ref.upgrade() {
-                                dlg.add_toast(plain_toast(err.message()));
+                                dlg.add_toast(plain_toast(i18n::error_description(err.kind())));
                             }
                             if let Some(r) = row_weak.upgrade() {
                                 sync_cb.set(true);

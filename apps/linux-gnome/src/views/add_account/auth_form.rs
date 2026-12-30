@@ -308,7 +308,7 @@ fn submit_token_form(
                     if !cancel_check.is_cancelled()
                         && let Some(st) = st2.upgrade()
                     {
-                        set_error(&st, err.message());
+                        set_error(&st, i18n::error_description(err.kind()));
                     }
                 }
             }
@@ -475,7 +475,7 @@ fn run_gh_cli_discovery(
                 }
                 Err(err) => {
                     list_ref.set_visible(false);
-                    set_error(&st_ref, err.message());
+                    set_error(&st_ref, i18n::error_description(err.kind()));
                 }
             }
         },
@@ -566,7 +566,7 @@ fn build_discovered_gh_row(
                         if !cancel_connect.is_cancelled()
                             && let Some(st) = st4.upgrade()
                         {
-                            set_error(&st, e.message());
+                            set_error(&st, i18n::error_description(e.kind()));
                         }
                     }
                 }

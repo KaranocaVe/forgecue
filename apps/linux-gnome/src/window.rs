@@ -15,7 +15,6 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use forgecue::DoneSemantics;
 #[cfg(feature = "screenshot-demo")]
 use forgecue::ForgeKind;
 use gtk4::gdk;
@@ -28,10 +27,10 @@ use libadwaita::prelude::*;
 use crate::i18n::tr;
 use crate::runtime;
 use crate::state::{AppController, UiRefreshBundle};
+use crate::views::action_dispatcher::NotificationActionDispatcher;
 use crate::views::add_account::build_add_account_dialog;
 #[cfg(feature = "screenshot-demo")]
 use crate::views::add_account::build_add_account_dialog_for_demo;
-use crate::views::confirm_destructive_delete;
 use crate::views::detail_view::DetailView;
 use crate::views::inbox_list::InboxListView;
 use crate::views::preferences::build_preferences_dialog;
@@ -202,7 +201,9 @@ impl ForgeCueWindow {
             }
         });
 
-        // Release all controller-owned strong widget closures and StyleManager handlers on destroy.
+        let clock_slot = attach_relative_time_clock(&window, controller);
+
+        // Release all controller-owned strong widget closures, timers, and StyleManager handlers on destroy.
         {
             let ctrl_destroy = controller.clone();
             let overlay_weak = toast_overlay.downgrade();
@@ -211,6 +212,9 @@ impl ForgeCueWindow {
             let change_slot = Cell::new(Some(change_listener_id));
             let progress_slot = Cell::new(Some(progress_listener_id));
             window.connect_destroy(move |_| {
+                if let Some(source_id) = clock_slot.take() {
+                    source_id.remove();
+                }
                 if let (Some(mgr), Some(id)) = (mgr_weak.upgrade(), hc_slot.take()) {
                     mgr.disconnect(id);
                 }
@@ -352,6 +356,29 @@ fn install_breakpoints(
     bp_inner.add_setter(outer_split, "collapsed", Some(&true.to_value()));
     bp_inner.add_setter(inner_split, "collapsed", Some(&true.to_value()));
     window.add_breakpoint(bp_inner);
+}
+
+fn attach_relative_time_clock(
+    window: &adw::ApplicationWindow,
+    controller: &AppController,
+) -> Rc<Cell<Option<glib::SourceId>>> {
+    let slot: Rc<Cell<Option<glib::SourceId>>> = Rc::new(Cell::new(None));
+    if controller.is_demo_mode() {
+        return slot;
+    }
+    let win_weak = window.downgrade();
+    let ctrl_clock = controller.clone();
+    let slot_cb = Rc::clone(&slot);
+    let source_id = glib::timeout_add_seconds_local(60, move || {
+        if win_weak.upgrade().is_none() {
+            slot_cb.set(None);
+            return glib::ControlFlow::Break;
+        }
+        ctrl_clock.refresh_relative_times();
+        glib::ControlFlow::Continue
+    });
+    slot.set(Some(source_id));
+    slot
 }
 
 fn attach_focus_refresh(window: &adw::ApplicationWindow, controller: &AppController) {
@@ -549,36 +576,18 @@ fn handle_triage_key_press(
     let Some(notif) = controller.selected_notification() else {
         return glib::Propagation::Proceed;
     };
-    let caps = controller.capabilities_for(&notif.account_id);
 
     match keyval {
         gdk::Key::m | gdk::Key::M => {
-            if notif.unread {
-                controller.mark_as_read(notif.account_id, vec![notif.id]);
-            }
+            NotificationActionDispatcher::mark_read(controller, &notif);
             glib::Propagation::Stop
         }
         gdk::Key::e | gdk::Key::E => {
-            if caps.is_destructive_done() {
-                confirm_destructive_delete(
-                    win_ref,
-                    controller.clone(),
-                    notif.account_id,
-                    notif.id,
-                    &notif.subject.title,
-                );
-            } else if caps.is_safe_for_auto_done() {
-                let ok_msg = if caps.done_semantics == DoneSemantics::LocalDismiss {
-                    tr("Notification dismissed")
-                } else {
-                    tr("Marked as done")
-                };
-                controller.mark_as_done(notif.account_id, vec![notif.id], ok_msg);
-            }
+            NotificationActionDispatcher::mark_done(controller, &notif, Some(win_ref.upcast_ref()));
             glib::Propagation::Stop
         }
         gdk::Key::o | gdk::Key::O => {
-            controller.open_notification(notif.account_id, notif.id);
+            NotificationActionDispatcher::open_in_browser(controller, &notif);
             glib::Propagation::Stop
         }
         _ => glib::Propagation::Proceed,

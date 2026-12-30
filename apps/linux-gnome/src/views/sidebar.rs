@@ -55,21 +55,38 @@ struct SidebarFingerprint {
 
 type SidebarRefreshCb = dyn Fn(&UiRefreshBundle);
 
+#[derive(Default)]
+struct SidebarExpansionState {
+    expanded_accounts: HashSet<AccountId>,
+    expanded_more_accounts: HashSet<AccountId>,
+    pending_focus_expander: Option<AccountId>,
+    initialized_default: bool,
+}
+
+struct SidebarWidgets {
+    lb: gtk4::ListBox,
+    row_selected_handler_id: glib::SignalHandlerId,
+    menu_btn: gtk4::MenuButton,
+    targets: Rc<RefCell<Vec<Option<SidebarRowTarget>>>>,
+    size_group: RefCell<Option<gtk4::SizeGroup>>,
+}
+
+impl SidebarWidgets {
+    fn with_blocked_selection(&self, f: impl FnOnce()) {
+        self.lb.block_signal(&self.row_selected_handler_id);
+        f();
+        self.lb.unblock_signal(&self.row_selected_handler_id);
+    }
+}
+
 struct SidebarRefreshContext {
     ctrl: AppController,
-    lb: gtk4::ListBox,
-    targets: Rc<RefCell<Vec<Option<SidebarRowTarget>>>>,
-    updating_flag: Rc<Cell<bool>>,
-    exp_accounts: Rc<RefCell<HashSet<AccountId>>>,
-    exp_more_accounts: Rc<RefCell<HashSet<AccountId>>>,
-    pending_focus_expander: Rc<RefCell<Option<AccountId>>>,
-    init_exp: Rc<Cell<bool>>,
+    widgets: SidebarWidgets,
+    expansion: Rc<RefCell<SidebarExpansionState>>,
     add_cb: Rc<dyn Fn()>,
     self_ref: Rc<RefCell<Weak<SidebarRefreshCb>>>,
-    menu_btn: gtk4::MenuButton,
-    lang_cell: Rc<Cell<Language>>,
-    fp_slot: Rc<RefCell<Option<SidebarFingerprint>>>,
-    sg_slot: Rc<RefCell<Option<gtk4::SizeGroup>>>,
+    lang_cell: Cell<Language>,
+    fp_slot: RefCell<Option<SidebarFingerprint>>,
 }
 
 /// Sidebar view handle returned to the main window shell.
@@ -112,48 +129,40 @@ impl SidebarView {
             .build();
         toolbar.set_content(Some(&scrolled));
 
-        let expanded_accounts: Rc<RefCell<HashSet<AccountId>>> =
-            Rc::new(RefCell::new(HashSet::new()));
-        let expanded_more_accounts: Rc<RefCell<HashSet<AccountId>>> =
-            Rc::new(RefCell::new(HashSet::new()));
-        let pending_focus_expander: Rc<RefCell<Option<AccountId>>> = Rc::new(RefCell::new(None));
-        let initialized_default_expansion = Rc::new(Cell::new(false));
+        let expansion = Rc::new(RefCell::new(SidebarExpansionState::default()));
         let row_targets: Rc<RefCell<Vec<Option<SidebarRowTarget>>>> =
             Rc::new(RefCell::new(Vec::new()));
-        let updating = Rc::new(Cell::new(false));
         let self_refresh: Rc<RefCell<Weak<SidebarRefreshCb>>> =
             Rc::new(RefCell::new(Weak::<fn(&UiRefreshBundle)>::new()));
 
-        wire_row_selection(
+        let row_selected_handler_id = wire_row_selection(
             &list_box,
             controller.clone(),
             Rc::clone(&row_targets),
-            Rc::clone(&updating),
             outer_split,
         );
         wire_expand_more_activation(
             &list_box,
             controller.clone(),
             Rc::clone(&row_targets),
-            Rc::clone(&expanded_more_accounts),
+            Rc::clone(&expansion),
             Rc::clone(&self_refresh),
         );
 
         let ctx = SidebarRefreshContext {
             ctrl: controller,
-            lb: list_box,
-            targets: row_targets,
-            updating_flag: updating,
-            exp_accounts: expanded_accounts,
-            exp_more_accounts: expanded_more_accounts,
-            pending_focus_expander,
-            init_exp: initialized_default_expansion,
+            widgets: SidebarWidgets {
+                lb: list_box,
+                row_selected_handler_id,
+                menu_btn,
+                targets: row_targets,
+                size_group: RefCell::new(None),
+            },
+            expansion,
             add_cb: on_add_account,
             self_ref: Rc::clone(&self_refresh),
-            menu_btn,
-            lang_cell: Rc::new(Cell::new(i18n::current_language())),
-            fp_slot: Rc::new(RefCell::new(None)),
-            sg_slot: Rc::new(RefCell::new(None)),
+            lang_cell: Cell::new(i18n::current_language()),
+            fp_slot: RefCell::new(None),
         };
 
         let refresh_fn: Rc<SidebarRefreshCb> = Rc::new(move |bundle| {
@@ -177,14 +186,10 @@ fn wire_row_selection(
     list_box: &gtk4::ListBox,
     ctrl: AppController,
     targets: Rc<RefCell<Vec<Option<SidebarRowTarget>>>>,
-    updating_flag: Rc<Cell<bool>>,
     outer_split: &adw::OverlaySplitView,
-) {
+) -> glib::SignalHandlerId {
     let split_weak = outer_split.downgrade();
     list_box.connect_row_selected(move |_lb, maybe_row| {
-        if updating_flag.get() {
-            return;
-        }
         if let Some(row) = maybe_row {
             let idx = row.index();
             // Drop RefCell borrow BEFORE calling `ctrl.set_nav(...)`, which synchronously
@@ -205,14 +210,14 @@ fn wire_row_selection(
                 }
             }
         }
-    });
+    })
 }
 
 fn wire_expand_more_activation(
     list_box: &gtk4::ListBox,
     ctrl: AppController,
     targets: Rc<RefCell<Vec<Option<SidebarRowTarget>>>>,
-    exp_more: Rc<RefCell<HashSet<AccountId>>>,
+    expansion: Rc<RefCell<SidebarExpansionState>>,
     self_ref: Rc<RefCell<Weak<SidebarRefreshCb>>>,
 ) {
     list_box.connect_row_activated(move |_lb, row| {
@@ -225,7 +230,7 @@ fn wire_expand_more_activation(
                 SidebarRowTarget::Nav(_) => None,
             });
         if let Some(aid) = maybe_aid {
-            exp_more.borrow_mut().insert(aid);
+            expansion.borrow_mut().expanded_more_accounts.insert(aid);
             if let (Some(cb), Some(bundle)) = (self_ref.borrow().upgrade(), ctrl.latest_bundle()) {
                 cb(&bundle);
             }
@@ -237,8 +242,10 @@ fn render_sidebar(ctx: &SidebarRefreshContext, bundle: &UiRefreshBundle) {
     let cur_lang = i18n::current_language();
     if cur_lang != ctx.lang_cell.get() {
         ctx.lang_cell.set(cur_lang);
-        ctx.menu_btn.set_menu_model(Some(&build_primary_menu()));
-        ctx.menu_btn.set_tooltip_text(Some(tr("Main Menu")));
+        ctx.widgets
+            .menu_btn
+            .set_menu_model(Some(&build_primary_menu()));
+        ctx.widgets.menu_btn.set_tooltip_text(Some(tr("Main Menu")));
     }
 
     let snap = &bundle.snapshot;
@@ -254,30 +261,30 @@ fn render_sidebar(ctx: &SidebarRefreshContext, bundle: &UiRefreshBundle) {
     }
     *ctx.fp_slot.borrow_mut() = Some(next_fp);
 
-    let focus_target_aid = ctx.pending_focus_expander.borrow_mut().take();
+    let focus_target_aid = ctx.expansion.borrow_mut().pending_focus_expander.take();
     let mut expander_to_focus: Option<gtk4::Button> = None;
 
-    ctx.updating_flag.set(true);
-    while let Some(child) = ctx.lb.first_child() {
-        ctx.lb.remove(&child);
-    }
-    ctx.targets.borrow_mut().clear();
+    ctx.widgets.with_blocked_selection(|| {
+        while let Some(child) = ctx.widgets.lb.first_child() {
+            ctx.widgets.lb.remove(&child);
+        }
+        ctx.widgets.targets.borrow_mut().clear();
 
-    let mut row_to_select = append_smart_views(ctx, bundle, unread_only);
-    let account_selected = append_accounts_tree(
-        ctx,
-        bundle,
-        focus_target_aid.as_ref(),
-        &mut expander_to_focus,
-    );
-    if row_to_select.is_none() {
-        row_to_select = account_selected;
-    }
+        let mut row_to_select = append_smart_views(ctx, bundle, unread_only);
+        let account_selected = append_accounts_tree(
+            ctx,
+            bundle,
+            focus_target_aid.as_ref(),
+            &mut expander_to_focus,
+        );
+        if row_to_select.is_none() {
+            row_to_select = account_selected;
+        }
 
-    if let Some(row) = row_to_select {
-        ctx.lb.select_row(Some(&row));
-    }
-    ctx.updating_flag.set(false);
+        if let Some(row) = row_to_select {
+            ctx.widgets.lb.select_row(Some(&row));
+        }
+    });
 
     if let Some(btn) = expander_to_focus {
         let btn_weak = btn.downgrade();
@@ -291,17 +298,18 @@ fn render_sidebar(ctx: &SidebarRefreshContext, bundle: &UiRefreshBundle) {
 
 fn sync_sidebar_selection(ctx: &SidebarRefreshContext, active_nav: &NavSelection) {
     let target_idx = ctx
+        .widgets
         .targets
         .borrow()
         .iter()
         .position(|slot| matches!(slot, Some(SidebarRowTarget::Nav(n)) if n == active_nav));
     let target_row = target_idx
         .and_then(|i| i32::try_from(i).ok())
-        .and_then(|i| ctx.lb.row_at_index(i));
-    if ctx.lb.selected_row() != target_row {
-        ctx.updating_flag.set(true);
-        ctx.lb.select_row(target_row.as_ref());
-        ctx.updating_flag.set(false);
+        .and_then(|i| ctx.widgets.lb.row_at_index(i));
+    if ctx.widgets.lb.selected_row() != target_row {
+        ctx.widgets.with_blocked_selection(|| {
+            ctx.widgets.lb.select_row(target_row.as_ref());
+        });
     }
 }
 
@@ -312,10 +320,11 @@ fn compute_sidebar_fingerprint(
     unread_only: bool,
 ) -> SidebarFingerprint {
     let active_nav = &bundle.ui.nav;
-    let mut expanded_sorted: Vec<AccountId> = ctx.exp_accounts.borrow().iter().cloned().collect();
+    let exp = ctx.expansion.borrow();
+    let mut expanded_sorted: Vec<AccountId> = exp.expanded_accounts.iter().cloned().collect();
     expanded_sorted.sort();
     let mut expanded_more_sorted: Vec<AccountId> =
-        ctx.exp_more_accounts.borrow().iter().cloned().collect();
+        exp.expanded_more_accounts.iter().cloned().collect();
     expanded_more_sorted.sort();
 
     let active_zero_secondary = match active_nav {
@@ -337,7 +346,7 @@ fn compute_sidebar_fingerprint(
         NavSelection::Container {
             account_id,
             full_name,
-        } if !ctx.exp_more_accounts.borrow().contains(account_id) => {
+        } if !exp.expanded_more_accounts.contains(account_id) => {
             let pos = bundle
                 .containers
                 .iter()
@@ -366,20 +375,21 @@ fn ensure_default_expansion(
     snap: &EngineStateSnapshot,
     active_nav: &NavSelection,
 ) {
-    if !ctx.init_exp.get() && !snap.accounts.is_empty() {
+    let mut exp = ctx.expansion.borrow_mut();
+    if !exp.initialized_default && !snap.accounts.is_empty() {
         if let Some(primary) = snap
             .accounts
             .iter()
             .find(|a| a.position == 0)
             .or_else(|| snap.accounts.first())
         {
-            ctx.exp_accounts.borrow_mut().insert(primary.id.clone());
+            exp.expanded_accounts.insert(primary.id.clone());
         }
-        ctx.init_exp.set(true);
+        exp.initialized_default = true;
     }
 
     if let NavSelection::Container { account_id, .. } = active_nav {
-        ctx.exp_accounts.borrow_mut().insert(account_id.clone());
+        exp.expanded_accounts.insert(account_id.clone());
     }
 }
 
@@ -419,8 +429,9 @@ fn append_smart_views(
         if *active_nav == nav {
             selected = Some(row.clone());
         }
-        ctx.lb.append(&row);
-        ctx.targets
+        ctx.widgets.lb.append(&row);
+        ctx.widgets
+            .targets
             .borrow_mut()
             .push(Some(SidebarRowTarget::Nav(nav)));
     }
@@ -435,8 +446,8 @@ fn append_smart_views(
         .collect();
 
     if !visible_secondary.is_empty() {
-        ctx.lb.append(&build_separator_row());
-        ctx.targets.borrow_mut().push(None);
+        ctx.widgets.lb.append(&build_separator_row());
+        ctx.widgets.targets.borrow_mut().push(None);
 
         for (cat, count) in visible_secondary {
             let count_style = if cat == InboxCategory::Alerts && snap.urgent_unread_count > 0 {
@@ -454,8 +465,9 @@ fn append_smart_views(
             if *active_nav == nav {
                 selected = Some(row.clone());
             }
-            ctx.lb.append(&row);
-            ctx.targets
+            ctx.widgets.lb.append(&row);
+            ctx.widgets
+                .targets
                 .borrow_mut()
                 .push(Some(SidebarRowTarget::Nav(nav)));
         }
@@ -475,11 +487,11 @@ fn append_accounts_tree(
     let demo_mode = ctx.ctrl.is_demo_mode();
     let mut selected: Option<gtk4::ListBoxRow> = None;
 
-    ctx.lb.append(&build_accounts_section_header(
+    ctx.widgets.lb.append(&build_accounts_section_header(
         tr("Accounts"),
         Rc::clone(&ctx.add_cb),
     ));
-    ctx.targets.borrow_mut().push(None);
+    ctx.widgets.targets.borrow_mut().push(None);
 
     let account_children: Vec<Vec<&ContainerSummary>> = snap
         .accounts
@@ -503,7 +515,12 @@ fn append_accounts_tree(
     let expander_size_group = gtk4::SizeGroup::new(gtk4::SizeGroupMode::Horizontal);
 
     for (account, children) in snap.accounts.iter().zip(account_children.iter()) {
-        let is_expanded = !children.is_empty() && ctx.exp_accounts.borrow().contains(&account.id);
+        let is_expanded = !children.is_empty()
+            && ctx
+                .expansion
+                .borrow()
+                .expanded_accounts
+                .contains(&account.id);
         let (row, exp_btn) = build_account_row_for(
             ctx,
             account,
@@ -522,8 +539,9 @@ fn append_accounts_tree(
         if *active_nav == nav {
             selected = Some(row.clone());
         }
-        ctx.lb.append(&row);
-        ctx.targets
+        ctx.widgets.lb.append(&row);
+        ctx.widgets
+            .targets
             .borrow_mut()
             .push(Some(SidebarRowTarget::Nav(nav)));
 
@@ -536,7 +554,7 @@ fn append_accounts_tree(
         }
     }
 
-    *ctx.sg_slot.borrow_mut() = Some(expander_size_group);
+    *ctx.widgets.size_group.borrow_mut() = Some(expander_size_group);
     selected
 }
 
@@ -559,27 +577,27 @@ fn build_account_row_for(
         if b.sso_required {
             Some(tr("SSO authorization required").to_string())
         } else {
-            b.error.as_ref().map(|e| e.message.clone())
+            b.error
+                .as_ref()
+                .map(|e| i18n::error_description(e.kind).to_string())
         }
     });
 
     let on_toggle_expand: Option<Rc<dyn Fn()>> = if has_children {
         let aid = account.id.clone();
-        let exp_ref = Rc::clone(&ctx.exp_accounts);
-        let exp_more_ref = Rc::clone(&ctx.exp_more_accounts);
-        let focus_ref = Rc::clone(&ctx.pending_focus_expander);
+        let exp_ref = Rc::clone(&ctx.expansion);
         let weak_ref = Rc::clone(&ctx.self_ref);
         let ctrl = ctx.ctrl.clone();
         Some(Rc::new(move || {
             {
-                let mut set = exp_ref.borrow_mut();
-                if set.remove(&aid) {
-                    exp_more_ref.borrow_mut().remove(&aid);
+                let mut exp = exp_ref.borrow_mut();
+                if exp.expanded_accounts.remove(&aid) {
+                    exp.expanded_more_accounts.remove(&aid);
                 } else {
-                    set.insert(aid.clone());
+                    exp.expanded_accounts.insert(aid.clone());
                 }
+                exp.pending_focus_expander = Some(aid.clone());
             }
-            *focus_ref.borrow_mut() = Some(aid.clone());
             if let (Some(cb), Some(bundle)) = (weak_ref.borrow().upgrade(), ctrl.latest_bundle()) {
                 cb(&bundle);
             }
@@ -610,7 +628,11 @@ fn append_account_children(
     demo_mode: bool,
 ) -> Option<gtk4::ListBoxRow> {
     let mut selected: Option<gtk4::ListBoxRow> = None;
-    let show_all = ctx.exp_more_accounts.borrow().contains(account_id);
+    let show_all = ctx
+        .expansion
+        .borrow()
+        .expanded_more_accounts
+        .contains(account_id);
 
     let mut visible_children: Vec<&ContainerSummary> = if show_all {
         children.to_vec()
@@ -651,8 +673,9 @@ fn append_account_children(
         if *active_nav == child_nav {
             selected = Some(child_row.clone());
         }
-        ctx.lb.append(&child_row);
-        ctx.targets
+        ctx.widgets.lb.append(&child_row);
+        ctx.widgets
+            .targets
             .borrow_mut()
             .push(Some(SidebarRowTarget::Nav(child_nav)));
     }
@@ -662,8 +685,9 @@ fn append_account_children(
         let extra = remaining as u64;
         let extra_str = extra.to_string();
         let more_text = tr_fmt(trn("+{n} more", "+{n} more", extra), &[("n", &extra_str)]);
-        ctx.lb.append(&build_more_children_row(&more_text));
-        ctx.targets
+        ctx.widgets.lb.append(&build_more_children_row(&more_text));
+        ctx.widgets
+            .targets
             .borrow_mut()
             .push(Some(SidebarRowTarget::ExpandMore(account_id.clone())));
     }

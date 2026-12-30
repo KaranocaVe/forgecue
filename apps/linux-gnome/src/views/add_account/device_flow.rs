@@ -13,7 +13,7 @@ use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
-use crate::i18n::{tr, tr_fmt};
+use crate::i18n::{self, tr, tr_fmt};
 use crate::runtime;
 use crate::state::{AppController, plain_toast};
 
@@ -405,7 +405,7 @@ fn start_device_flow(
                     if !cancel_start.is_cancelled()
                         && let Some(st) = st2.upgrade()
                     {
-                        set_error(&st, err.message());
+                        set_error(&st, i18n::error_description(err.kind()));
                     }
                 }
             }
@@ -520,7 +520,7 @@ async fn poll_device_flow_until_authorized(
                     () = tokio::time::sleep(next_interval) => {}
                 }
             }
-            Err(e) => return Err(e.message().to_string()),
+            Err(e) => return Err(i18n::error_description(e.kind()).to_string()),
             _ => return Err(tr("Unexpected device flow state").to_string()),
         }
     }

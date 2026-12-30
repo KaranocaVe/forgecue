@@ -1916,3 +1916,71 @@ msgstr "다시 시작하여 적용"
 #: src/updater.rs
 msgid "Failed to apply update ({error}). Background sync has stopped — please restart ForgeCue."
 msgstr "업데이트를 적용하지 못했습니다({error}). 백그라운드 동기화가 중지되었습니다 — ForgeCue를 다시 시작하세요."
+
+#: src/i18n/domain_labels.rs
+msgid "Authentication failed. Check your access token or sign in again."
+msgstr "인증에 실패했습니다. 액세스 토큰을 확인하거나 다시 로그인하세요."
+
+#: src/i18n/domain_labels.rs
+msgid "Access token is missing required permissions."
+msgstr "액세스 토큰에 필요한 권한이 없습니다."
+
+#: src/i18n/domain_labels.rs
+msgid "Access blocked by your organization’s IP allow list."
+msgstr "조직의 IP 허용 목록에 의해 액세스가 차단되었습니다."
+
+#: src/i18n/domain_labels.rs
+msgid "Permission denied for this action."
+msgstr "이 작업을 수행할 권한이 없습니다."
+
+#: src/i18n/domain_labels.rs
+msgid "API rate limit exceeded. Try again later."
+msgstr "API 요청 한도를 초과했습니다. 나중에 다시 시도하세요."
+
+#: src/i18n/domain_labels.rs
+msgid "Network error while contacting the server."
+msgstr "서버에 연결하는 동안 네트워크 오류가 발생했습니다."
+
+#: src/i18n/domain_labels.rs
+msgid "You are currently offline."
+msgstr "현재 오프라인 상태입니다."
+
+#: src/i18n/domain_labels.rs
+msgid "Operation cancelled."
+msgstr "작업이 취소되었습니다."
+
+#: src/i18n/domain_labels.rs
+msgid "Configuration file is invalid."
+msgstr "구성 파일이 유효하지 않습니다."
+
+#: src/i18n/domain_labels.rs
+msgid "Configuration file is read-only."
+msgstr "구성 파일이 읽기 전용입니다."
+
+#: src/i18n/domain_labels.rs
+msgid "System keyring is unavailable."
+msgstr "시스템 키링을 사용할 수 없습니다."
+
+#: src/i18n/domain_labels.rs
+msgid "Requested item could not be found."
+msgstr "요청한 항목을 찾을 수 없습니다."
+
+#: src/i18n/domain_labels.rs
+msgid "Sync engine is not running."
+msgstr "동기화 엔진이 실행 중이지 않습니다."
+
+#: src/i18n/domain_labels.rs
+msgid "This action is not supported by this provider."
+msgstr "이 공급자에서는 해당 작업을 지원하지 않습니다."
+
+#: src/i18n/domain_labels.rs
+msgid "Failed to save local data."
+msgstr "로컬 데이터를 저장하지 못했습니다."
+
+#: src/i18n/domain_labels.rs
+msgid "Invalid input. Check your settings and try again."
+msgstr "입력이 올바르지 않습니다. 설정을 확인한 후 다시 시도하세요."
+
+#: src/i18n/domain_labels.rs
+msgid "An unexpected error occurred."
+msgstr "예기치 않은 오류가 발생했습니다."

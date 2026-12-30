@@ -1,7 +1,10 @@
 //! Localized date, relative timestamp, and group header formatters using local calendar time.
 
 use chrono::{DateTime, Datelike, Local, NaiveDate, Utc};
-use forgecue::{GroupBy, SourceCategory, Urgency};
+use forgecue::{
+    DateGroupBucket, GroupBy, RelativeTimeBucket, SourceCategory, Urgency, classify_date_group,
+    classify_relative_time,
+};
 
 use super::domain_labels::{source_category_label, urgency_label};
 use super::{tr, tr_fmt, trc, trnc};
@@ -70,23 +73,23 @@ fn month_short(month: u32) -> &'static str {
     }
 }
 
-fn format_month_day_date(date: NaiveDate) -> String {
-    let day = date.day().to_string();
+fn format_month_day(month: u32, day: u32) -> String {
+    let day_str = day.to_string();
     tr_fmt(
         trc("date-format", "{month} {day}"),
-        &[("month", month_short(date.month())), ("day", &day)],
+        &[("month", month_short(month)), ("day", &day_str)],
     )
 }
 
-fn format_full_date(date: NaiveDate) -> String {
-    let day = date.day().to_string();
-    let year = date.year().to_string();
+fn format_full_date_ymd(year: i32, month: u32, day: u32) -> String {
+    let day_str = day.to_string();
+    let year_str = year.to_string();
     tr_fmt(
         trc("date-format", "{month} {day}, {year}"),
         &[
-            ("month", month_short(date.month())),
-            ("day", &day),
-            ("year", &year),
+            ("month", month_short(month)),
+            ("day", &day_str),
+            ("year", &year_str),
         ],
     )
 }
@@ -94,24 +97,24 @@ fn format_full_date(date: NaiveDate) -> String {
 /// Format a `GroupBy::Date` raw title (`YYYY-MM-DD` or RFC 3339 timestamp) against a local `today`.
 pub(crate) fn format_date_group_title_for_date(raw_day: &str, today: NaiveDate) -> String {
     let trimmed = raw_day.trim();
-    let date = if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
-        dt.with_timezone(&Local).date_naive()
-    } else if let Ok(parsed) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
-        parsed
+    let normalized_iso = if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
+        dt.with_timezone(&Local)
+            .date_naive()
+            .format("%Y-%m-%d")
+            .to_string()
     } else {
-        return raw_day.to_string();
+        trimmed.to_string()
     };
+    let today_iso = today.format("%Y-%m-%d").to_string();
 
-    if date == today {
-        return tr("Today").to_string();
-    }
-    if today.pred_opt() == Some(date) {
-        return tr("Yesterday").to_string();
-    }
-    if date.year() == today.year() {
-        format_month_day_date(date)
-    } else {
-        format_full_date(date)
+    match classify_date_group(&normalized_iso, &today_iso) {
+        Some(DateGroupBucket::Today) => tr("Today").to_string(),
+        Some(DateGroupBucket::Yesterday) => tr("Yesterday").to_string(),
+        Some(DateGroupBucket::SameYear { month, day }) => format_month_day(month, day),
+        Some(DateGroupBucket::OtherYear { year, month, day }) => {
+            format_full_date_ymd(year, month, day)
+        }
+        None => raw_day.to_string(),
     }
 }
 
@@ -132,26 +135,28 @@ fn format_elapsed_with_context(
     now: DateTime<Utc>,
     context: &'static str,
 ) -> String {
-    let secs = (now - ts).num_seconds();
-    if secs < 60 {
-        return tr("just now").to_string();
+    match classify_relative_time(ts.timestamp_millis(), now.timestamp_millis(), Some(14)) {
+        RelativeTimeBucket::JustNow => tr("just now").to_string(),
+        RelativeTimeBucket::Minutes(mins) => {
+            let n_str = mins.to_string();
+            tr_fmt(trnc(context, "{n}m", "{n}m", mins), &[("n", &n_str)])
+        }
+        RelativeTimeBucket::Hours(hours) => {
+            let n_str = hours.to_string();
+            tr_fmt(trnc(context, "{n}h", "{n}h", hours), &[("n", &n_str)])
+        }
+        RelativeTimeBucket::Days(days) => {
+            let n_str = days.to_string();
+            tr_fmt(trnc(context, "{n}d", "{n}d", days), &[("n", &n_str)])
+        }
+        RelativeTimeBucket::CalendarDate { .. }
+        | RelativeTimeBucket::Weeks(_)
+        | RelativeTimeBucket::Months(_)
+        | RelativeTimeBucket::Years(_) => {
+            let local_date = ts.with_timezone(&Local).date_naive();
+            format_month_day(local_date.month(), local_date.day())
+        }
     }
-    let mins = (secs / 60) as u64;
-    if mins < 60 {
-        let n_str = mins.to_string();
-        return tr_fmt(trnc(context, "{n}m", "{n}m", mins), &[("n", &n_str)]);
-    }
-    let hours = mins / 60;
-    if hours < 24 {
-        let n_str = hours.to_string();
-        return tr_fmt(trnc(context, "{n}h", "{n}h", hours), &[("n", &n_str)]);
-    }
-    let days = hours / 24;
-    if days < 14 {
-        let n_str = days.to_string();
-        return tr_fmt(trnc(context, "{n}d", "{n}d", days), &[("n", &n_str)]);
-    }
-    format_month_day_date(ts.with_timezone(&Local).date_naive())
 }
 
 #[cfg(test)]

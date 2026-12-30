@@ -1,59 +1,24 @@
 //! Native GNOME / Libadwaita views for ForgeCue.
 
+pub(crate) mod action_dispatcher;
 pub(crate) mod add_account;
 pub(crate) mod detail_view;
 pub(crate) mod inbox_list;
 pub(crate) mod preferences;
 pub(crate) mod sidebar;
 
+#[cfg(feature = "screenshot-demo")]
+use forgecue::is_network_host_label;
 use forgecue::{
-    AccountId, CheckStatus, ContainerKind, Notification, SubjectState, SubjectType, Urgency,
+    CheckStatus, ContainerKind, Notification, SemanticTone, SubjectState, SubjectType, Urgency,
+    semantic_tone_for_check_status, semantic_tone_for_subject_state, semantic_tone_for_urgency,
+    wcag_adjusted_label_rgb,
 };
-use gtk4::gio;
 use gtk4::prelude::*;
 use libadwaita as adw;
-use libadwaita::prelude::*;
 
-use crate::i18n::{tr, tr_fmt};
-use crate::state::AppController;
-use crate::style;
-
-/// Present a native Libadwaita destructive confirmation `adw::AlertDialog` before
-/// permanently deleting a remote Gotify message. Cancel is strictly the default & close response.
-pub(crate) fn confirm_destructive_delete(
-    parent: &impl IsA<gtk4::Widget>,
-    controller: AppController,
-    account_id: AccountId,
-    notification_id: String,
-    title: &str,
-) {
-    let heading = tr("Delete Message on Server?");
-    let body = tr_fmt(
-        tr(
-            "Gotify does not have a non-destructive archive. Deleting this notification permanently removes the message from your Gotify server.\n\n“{title}”",
-        ),
-        &[("title", title)],
-    );
-
-    let dialog = adw::AlertDialog::new(Some(heading), Some(&body));
-    dialog.add_responses(&[
-        ("cancel", tr("Cancel")),
-        ("delete", tr("Delete Permanently")),
-    ]);
-    dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
-    dialog.set_default_response(Some("cancel"));
-    dialog.set_close_response("cancel");
-
-    dialog.choose(Some(parent), gio::Cancellable::NONE, move |response| {
-        if response == "delete" {
-            controller.mark_as_done(
-                account_id.clone(),
-                vec![notification_id.clone()],
-                tr("Deleted remote message"),
-            );
-        }
-    });
-}
+const FALLBACK_LABEL_LIGHT_RGB: (f64, f64, f64) = (0.45, 0.50, 0.56);
+const FALLBACK_LABEL_DARK_RGB: (f64, f64, f64) = (0.62, 0.67, 0.73);
 
 /// Build a pill-free typographic semantic status indicator (`● Open`, `● Urgent`).
 pub(crate) fn make_status_indicator(text: &str, dot_class: &str, text_class: &str) -> gtk4::Box {
@@ -77,52 +42,58 @@ pub(crate) fn make_status_indicator(text: &str, dot_class: &str, text_class: &st
     hbox
 }
 
-/// Semantic `(dot_css_class, text_css_class)` pair for a `SubjectState` (zero pill box).
-pub(crate) fn state_semantic_classes(state: SubjectState) -> (&'static str, &'static str) {
-    match state {
-        SubjectState::Open | SubjectState::Reopened | SubjectState::Success => {
-            ("fc-status-dot-success", "fc-icon-success")
-        }
-        SubjectState::Merged
-        | SubjectState::Completed
-        | SubjectState::Resolved
-        | SubjectState::Answered
-        | SubjectState::MergeQueue => ("fc-status-dot-accent", "fc-icon-accent"),
-        SubjectState::Failure
-        | SubjectState::TimedOut
-        | SubjectState::ActionRequired
-        | SubjectState::Closed => ("fc-status-dot-error", "fc-icon-error"),
-        SubjectState::Draft
-        | SubjectState::Pending
-        | SubjectState::InProgress
-        | SubjectState::Queued
-        | SubjectState::Waiting => ("fc-status-dot-warning", "fc-icon-warning"),
+/// Map a canonical Core [`SemanticTone`] to an Adwaita semantic foreground icon CSS class.
+pub(crate) const fn tone_icon_class(tone: SemanticTone) -> Option<&'static str> {
+    match tone {
+        SemanticTone::Positive => Some("fc-icon-success"),
+        SemanticTone::Critical => Some("fc-icon-error"),
+        SemanticTone::Warning => Some("fc-icon-warning"),
+        SemanticTone::Accent | SemanticTone::Merged => Some("fc-icon-accent"),
+        _ => None,
+    }
+}
+
+/// Map a canonical Core [`SemanticTone`] to a `(dot_css_class, text_css_class)` pair.
+pub(crate) const fn tone_status_classes(tone: SemanticTone) -> (&'static str, &'static str) {
+    match tone {
+        SemanticTone::Positive => ("fc-status-dot-success", "fc-icon-success"),
+        SemanticTone::Critical => ("fc-status-dot-error", "fc-icon-error"),
+        SemanticTone::Warning => ("fc-status-dot-warning", "fc-icon-warning"),
+        SemanticTone::Accent | SemanticTone::Merged => ("fc-status-dot-accent", "fc-icon-accent"),
         _ => ("fc-status-dot-muted", "dimmed"),
     }
 }
 
-/// Guard extreme label dot luminance so `#000000` in Dark Mode and `#ffffff` in Light Mode
-/// stay visibly distinct alongside their adaptive stroke border.
-pub(crate) fn guard_label_dot_luminance(rgb: (f64, f64, f64), is_dark: bool) -> (f64, f64, f64) {
-    let (r, g, b) = rgb;
-    let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    if is_dark && luma < 0.14 {
-        let lift = 0.14 - luma;
-        (
-            (r + lift).min(1.0),
-            (g + lift).min(1.0),
-            (b + lift).min(1.0),
-        )
-    } else if !is_dark && luma > 0.90 {
-        let drop = luma - 0.90;
-        (
-            (r - drop).max(0.0),
-            (g - drop).max(0.0),
-            (b - drop).max(0.0),
-        )
-    } else {
-        (r, g, b)
-    }
+/// Semantic `(dot_css_class, text_css_class)` pair for a `(SubjectState, SubjectType)`.
+pub(crate) const fn state_semantic_classes(
+    state: SubjectState,
+    subject_type: SubjectType,
+) -> (&'static str, &'static str) {
+    tone_status_classes(semantic_tone_for_subject_state(state, subject_type))
+}
+
+/// Semantic `(dot_css_class, text_css_class)` pair for a normalized [`Urgency`] tier.
+pub(crate) const fn urgency_semantic_classes(urgency: Urgency) -> (&'static str, &'static str) {
+    tone_status_classes(semantic_tone_for_urgency(urgency))
+}
+
+/// Resolve a WCAG 2.1 AA contrast-adjusted `(r, g, b)` float triple (`0.0..=1.0`) for a forge
+/// label hex color via Core's [`wcag_adjusted_label_rgb`].
+pub(crate) fn label_dot_rgb(hex_color: &str, is_dark: bool) -> (f64, f64, f64) {
+    wcag_adjusted_label_rgb(hex_color, is_dark).map_or(
+        if is_dark {
+            FALLBACK_LABEL_DARK_RGB
+        } else {
+            FALLBACK_LABEL_LIGHT_RGB
+        },
+        |(r, g, b)| {
+            (
+                f64::from(r) / 255.0,
+                f64::from(g) / 255.0,
+                f64::from(b) / 255.0,
+            )
+        },
+    )
 }
 
 /// Build a forge label chip with a crisp 8×8 color dot drawn from the upstream label hex color,
@@ -132,7 +103,8 @@ pub(crate) fn make_colored_label_chip(name: &str, hex_color: &str) -> gtk4::Box 
     chip.add_css_class("fc-label-chip");
     chip.set_valign(gtk4::Align::Center);
 
-    let rgb = style::parse_label_hex_rgb(hex_color);
+    let light_rgb = label_dot_rgb(hex_color, false);
+    let dark_rgb = label_dot_rgb(hex_color, true);
     let dot = gtk4::DrawingArea::new();
     dot.set_content_width(8);
     dot.set_content_height(8);
@@ -142,7 +114,7 @@ pub(crate) fn make_colored_label_chip(name: &str, hex_color: &str) -> gtk4::Box 
         let cy = f64::from(height) / 2.0;
         let radius = (f64::from(width.min(height)) / 2.0 - 0.5).max(2.0);
         let is_dark = adw::StyleManager::default().is_dark();
-        let (r, g, b) = guard_label_dot_luminance(rgb, is_dark);
+        let (r, g, b) = if is_dark { dark_rgb } else { light_rgb };
 
         cr.arc(cx, cy, radius, 0.0, std::f64::consts::TAU);
         cr.set_source_rgb(r, g, b);
@@ -164,41 +136,39 @@ pub(crate) fn make_colored_label_chip(name: &str, hex_color: &str) -> gtk4::Box 
     chip
 }
 
-/// Restrained semantic CSS icon class: keeps routine items monochrome while tinting
-/// high-signal states (urgent/failure, open/merged PRs, pending checks).
+/// Restrained semantic CSS icon class driven by Core's canonical `semantic_tone_for_*` helpers:
+/// keeps routine items monochrome while tinting high-signal states (urgent/failure, PR lifecycle,
+/// pending checks).
 pub(crate) fn subject_icon_class(
     subject_type: SubjectType,
     state: Option<SubjectState>,
     checks: Option<CheckStatus>,
     urgency: Urgency,
 ) -> Option<&'static str> {
-    if urgency == Urgency::Urgent
+    let urgency_tone = semantic_tone_for_urgency(urgency);
+    let check_tone = checks.map(semantic_tone_for_check_status);
+
+    if urgency_tone == SemanticTone::Critical
+        || check_tone == Some(SemanticTone::Critical)
         || matches!(
             state,
             Some(SubjectState::Failure | SubjectState::TimedOut | SubjectState::ActionRequired)
         )
-        || checks == Some(CheckStatus::Failure)
     {
-        return Some("fc-icon-error");
+        return tone_icon_class(SemanticTone::Critical);
     }
 
     if subject_type == SubjectType::PullRequest {
-        return match state {
-            Some(SubjectState::Open | SubjectState::Reopened) => Some("fc-icon-success"),
-            Some(SubjectState::Merged) => Some("fc-icon-accent"),
-            Some(SubjectState::Closed) => Some("fc-icon-error"),
-            Some(SubjectState::Draft) => Some("fc-icon-warning"),
-            _ => None,
-        };
+        return state
+            .and_then(|s| tone_icon_class(semantic_tone_for_subject_state(s, subject_type)));
     }
 
-    if matches!(
-        state,
-        Some(SubjectState::Pending | SubjectState::InProgress | SubjectState::Queued)
-    ) || checks == Some(CheckStatus::Pending)
-        || urgency == Urgency::High
+    if urgency_tone == SemanticTone::Warning
+        || check_tone == Some(SemanticTone::Warning)
+        || state.map(|s| semantic_tone_for_subject_state(s, subject_type))
+            == Some(SemanticTone::Warning)
     {
-        return Some("fc-icon-warning");
+        return tone_icon_class(SemanticTone::Warning);
     }
 
     None
@@ -238,7 +208,7 @@ pub(crate) fn container_display_label(
     apply_demo_loopback_cleanup(trimmed, demo_mode)
 }
 
-/// Apply demo-only loopback hostname cleanup (`127.0.0.1/`, `localhost/`, `[::1]/`) strictly when
+/// Apply demo-only network host cleanup (`127.0.0.1/`, `localhost/`, `[::1]/`) strictly when
 /// compiled with `screenshot-demo` and running in demo mode.
 pub(crate) fn apply_demo_loopback_cleanup(raw: &str, demo_mode: bool) -> &str {
     #[cfg(feature = "screenshot-demo")]
@@ -264,14 +234,9 @@ fn strip_demo_loopback_prefix(raw: &str) -> &str {
     let trimmed = raw.trim();
     if let Some((prefix, rest)) = trimmed.split_once('/')
         && !rest.is_empty()
+        && is_network_host_label(prefix)
     {
-        let host = prefix.split(':').next().unwrap_or(prefix);
-        let is_loopback = prefix.starts_with("[::1]")
-            || host.eq_ignore_ascii_case("localhost")
-            || host == "127.0.0.1";
-        if is_loopback {
-            return rest;
-        }
+        return rest;
     }
     trimmed
 }
@@ -282,8 +247,8 @@ mod tests {
 
     use chrono::Utc;
     use forgecue::{
-        AuthMethod, ForgeKind, NotificationReason, Repository, RepositoryOwner, Subject, Url,
-        UserType,
+        AccountId, AuthMethod, ForgeKind, NotificationReason, Repository, RepositoryOwner, Subject,
+        Url, UserType,
     };
 
     use super::*;
@@ -319,16 +284,15 @@ mod tests {
     }
 
     #[test]
-    fn label_dot_luminance_guard_protects_extremes_and_preserves_midtones() {
-        let dark_black = guard_label_dot_luminance((0.0, 0.0, 0.0), true);
-        assert!(dark_black.0 >= 0.13 && dark_black.1 >= 0.13 && dark_black.2 >= 0.13);
+    fn label_dot_rgb_delegates_to_core_wcag_adjustment_and_handles_invalid_hex() {
+        let dark_black = label_dot_rgb("#000000", true);
+        assert!(dark_black.0 > 0.35 && dark_black.1 > 0.35 && dark_black.2 > 0.35);
 
-        let light_white = guard_label_dot_luminance((1.0, 1.0, 1.0), false);
-        assert!(light_white.0 <= 0.91 && light_white.1 <= 0.91 && light_white.2 <= 0.91);
+        let light_white = label_dot_rgb("#ffffff", false);
+        assert!(light_white.0 < 0.60 && light_white.1 < 0.60 && light_white.2 < 0.60);
 
-        let mid_blue = (0.21, 0.52, 0.89);
-        assert_eq!(guard_label_dot_luminance(mid_blue, true), mid_blue);
-        assert_eq!(guard_label_dot_luminance(mid_blue, false), mid_blue);
+        let fallback = label_dot_rgb("not-a-color", false);
+        assert_eq!(fallback, FALLBACK_LABEL_LIGHT_RGB);
     }
 
     #[test]
@@ -372,6 +336,10 @@ mod tests {
         assert_eq!(
             notification_container_label(&local_repo, false),
             "localhost/Ops Alerts"
+        );
+        assert_eq!(
+            container_display_label("127.0.0.1:8080/org", Some(ContainerKind::Project), true),
+            "org"
         );
     }
 }

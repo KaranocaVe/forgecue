@@ -1,63 +1,157 @@
 //! Inbox list pane (`adw::NavigationPage` + `adw::ToolbarView` + virtualized `gtk4::ListView`).
 //!
-//! Consumes the pre-fetched `UiRefreshBundle` directly so re-renders perform zero redundant
-//! main-thread Core queries.
+//! Uses a typed `InboxItemObject` GObject model backed by `gio::ListStore` and two recycled widget
+//! templates (`"header"` and `"item"` inside a non-homogeneous `gtk4::Stack`) wired once in
+//! `connect_setup` and rebound strictly in-place in `connect_bind`.
 
 mod actions;
 mod header;
 mod row;
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use forgecue::{Account, EngineStateSnapshot, GroupBy, InboxStatus, Language, SyncProgress};
+use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
 use crate::i18n::{self, tr};
-use crate::model::{InboxRow, flatten_groups};
+use crate::model::{InboxItemObject, InboxRow, flatten_groups};
 use crate::state::{AppController, UiRefreshBundle};
 
 use self::header::{
-    build_group_header_widget, build_view_options_popover,
-    format_account_group_title_from_accounts, format_inbox_subtitle, update_banner_state,
+    GroupHeaderTemplate, build_view_options_popover, format_account_group_title_from_accounts,
+    format_inbox_subtitle, update_banner_state,
 };
-use self::row::build_notification_row_widget;
+use self::row::NotificationRowTemplate;
 
-struct InboxRefreshContext {
-    ctrl: AppController,
+type TemplateSlotMap = Rc<RefCell<HashMap<u64, Rc<RowTemplates>>>>;
+
+struct RowTemplates {
+    stack: gtk4::Stack,
+    header: GroupHeaderTemplate,
+    item: NotificationRowTemplate,
+    bound_item: Rc<RefCell<Option<InboxItemObject>>>,
+}
+
+impl RowTemplates {
+    fn new(controller: AppController) -> Self {
+        let bound_item: Rc<RefCell<Option<InboxItemObject>>> = Rc::new(RefCell::new(None));
+        let header = GroupHeaderTemplate::new(controller.clone(), Rc::clone(&bound_item));
+        let item = NotificationRowTemplate::new(controller, Rc::clone(&bound_item));
+
+        let stack = gtk4::Stack::new();
+        stack.set_vhomogeneous(false);
+        stack.set_hhomogeneous(false);
+        stack.set_transition_type(gtk4::StackTransitionType::None);
+        stack.add_named(&header.root, Some("header"));
+        stack.add_named(&item.root, Some("item"));
+
+        Self {
+            stack,
+            header,
+            item,
+            bound_item,
+        }
+    }
+
+    fn bind_item(
+        &self,
+        list_item: Option<&gtk4::ListItem>,
+        group_by: GroupBy,
+        accounts: &[Account],
+        now: DateTime<Utc>,
+        controller: &AppController,
+    ) {
+        let Some(item_obj) = self.bound_item.borrow().clone() else {
+            return;
+        };
+        item_obj.with_row(|row| match row {
+            InboxRow::GroupHeader(hdr) => {
+                if let Some(li) = list_item {
+                    li.set_selectable(false);
+                    li.set_activatable(false);
+                    li.set_focusable(false);
+                }
+                self.header.bind(hdr, accounts, controller);
+                self.stack.set_visible_child_name("header");
+            }
+            InboxRow::Item(notif) => {
+                if let Some(li) = list_item {
+                    li.set_selectable(true);
+                    li.set_activatable(true);
+                    li.set_focusable(true);
+                }
+                self.item.bind(notif, group_by, now, controller);
+                self.stack.set_visible_child_name("item");
+            }
+        });
+    }
+
+    fn unbind(&self) {
+        *self.bound_item.borrow_mut() = None;
+        self.header.unbind();
+        self.item.unbind();
+    }
+}
+
+struct InboxChromeWidgets {
     wtitle: adw::WindowTitle,
+    nav_page: adw::NavigationPage,
     banner: adw::Banner,
     banner_prefs_page: Rc<Cell<Option<&'static str>>>,
-    stack: gtk4::Stack,
-    empty_page: adw::StatusPage,
-    clear_btn: gtk4::Button,
-    rows_store: Rc<RefCell<Vec<InboxRow>>>,
-    active_group_by: Rc<Cell<GroupBy>>,
-    active_accounts: Rc<RefCell<Vec<Account>>>,
-    str_model: gtk4::StringList,
-    selection: gtk4::SingleSelection,
-    sync_flag: Rc<Cell<bool>>,
-    ref_btn: gtk4::Button,
-    ref_stk: gtk4::Stack,
-    nav_page: adw::NavigationPage,
     sb_btn: gtk4::ToggleButton,
     srch_btn: gtk4::ToggleButton,
     srch_bar: gtk4::SearchBar,
-    opt_btn: gtk4::MenuButton,
     srch_entry: gtk4::SearchEntry,
+    opt_btn: gtk4::MenuButton,
+    ref_btn: gtk4::Button,
+    ref_stk: gtk4::Stack,
+}
+
+struct InboxPages {
+    stack: gtk4::Stack,
     load_lbl: gtk4::Label,
-    onboard_p: adw::StatusPage,
-    onboard_b: gtk4::Button,
-    lang_cell: Cell<Language>,
+    onboard_page: adw::StatusPage,
+    onboard_btn: gtk4::Button,
+    empty_page: adw::StatusPage,
+    clear_btn: gtk4::Button,
+}
+
+struct InboxListModelState {
+    list_store: gio::ListStore,
+    selection: gtk4::SingleSelection,
+    selection_handler_id: glib::SignalHandlerId,
+    active_group_by: Rc<Cell<GroupBy>>,
+    active_accounts: Rc<RefCell<Vec<Account>>>,
+    templates: TemplateSlotMap,
     vis_counts: Rc<Cell<(usize, usize)>>,
-    fps_ref: RefCell<Vec<u64>>,
+    row_keys: RefCell<Vec<String>>,
+    row_fps: RefCell<Vec<u64>>,
+}
+
+impl InboxListModelState {
+    fn with_blocked_selection(&self, f: impl FnOnce()) {
+        self.selection.block_signal(&self.selection_handler_id);
+        f();
+        self.selection.unblock_signal(&self.selection_handler_id);
+    }
+}
+
+struct InboxRefreshContext {
+    ctrl: AppController,
+    chrome: InboxChromeWidgets,
+    pages: InboxPages,
+    model: InboxListModelState,
+    lang_cell: Cell<Language>,
 }
 
 pub(crate) type OpenPreferencesFn = Rc<dyn Fn(Option<&str>)>;
@@ -142,52 +236,8 @@ impl InboxListView {
         let (empty_page, clear_search_btn) = build_empty_page(&search_entry, &search_bar);
         stack.add_named(&empty_page, Some("empty"));
 
-        // 4. Virtualized GtkListView
-        let rows_store: Rc<RefCell<Vec<InboxRow>>> = Rc::new(RefCell::new(Vec::new()));
-        let active_group_by = Rc::new(Cell::new(controller.engine().config().get().ui.group_by));
-        let active_accounts: Rc<RefCell<Vec<Account>>> =
-            Rc::new(RefCell::new(controller.snapshot().accounts));
-        let string_model = gtk4::StringList::new(&[]);
-        let selection = gtk4::SingleSelection::new(Some(string_model.clone()));
-        selection.set_autoselect(false);
-        selection.set_can_unselect(true);
-
-        let factory = build_row_factory(
-            controller.clone(),
-            Rc::clone(&rows_store),
-            Rc::clone(&active_group_by),
-            Rc::clone(&active_accounts),
-        );
-        let list_view = gtk4::ListView::new(Some(selection.clone()), Some(factory));
-        list_view.add_css_class("navigation-sidebar");
-        list_view.add_css_class("fc-inbox-list");
-        list_view.set_single_click_activate(inner_split.is_collapsed());
-        {
-            let lv_weak = list_view.downgrade();
-            inner_split.connect_collapsed_notify(move |split| {
-                if let Some(lv) = lv_weak.upgrade() {
-                    lv.set_single_click_activate(split.is_collapsed());
-                }
-            });
-        }
-
-        let syncing_selection = Rc::new(Cell::new(false));
-        wire_list_selection(
-            &selection,
-            &list_view,
-            controller.clone(),
-            Rc::clone(&rows_store),
-            &syncing_selection,
-            inner_split,
-        );
-
-        let scrolled = gtk4::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk4::PolicyType::Never)
-            .vexpand(true)
-            .child(&list_view)
-            .build();
-        stack.add_named(&scrolled, Some("list"));
-
+        // ---- Virtualized GtkListView with gio::ListStore + Recycled Templates ----
+        let list_model = build_list_model_state(&controller, inner_split, &stack);
         toolbar.set_content(Some(&stack));
 
         let page = adw::NavigationPage::builder()
@@ -196,45 +246,40 @@ impl InboxListView {
             .child(&toolbar)
             .build();
 
-        let last_visible_counts: Rc<Cell<(usize, usize)>> = Rc::new(Cell::new((0, 0)));
-
         let refresh_progress_fn = build_progress_refresher(
             controller.clone(),
             window_title.clone(),
             refresh_btn.clone(),
             refresh_stack.clone(),
             stack.clone(),
-            Rc::clone(&last_visible_counts),
+            Rc::clone(&list_model.vis_counts),
         );
 
         let ctx = InboxRefreshContext {
             ctrl: controller,
-            wtitle: window_title,
-            banner,
-            banner_prefs_page,
-            stack,
-            empty_page,
-            clear_btn: clear_search_btn,
-            rows_store,
-            active_group_by,
-            active_accounts,
-            str_model: string_model,
-            selection,
-            sync_flag: syncing_selection,
-            ref_btn: refresh_btn,
-            ref_stk: refresh_stack,
-            nav_page: page.clone(),
-            sb_btn: sidebar_btn,
-            srch_btn: search_btn.clone(),
-            srch_bar: search_bar.clone(),
-            opt_btn: options_btn.clone(),
-            srch_entry: search_entry.clone(),
-            load_lbl: loading_lbl,
-            onboard_p: onboarding,
-            onboard_b: onboard_btn,
+            chrome: InboxChromeWidgets {
+                wtitle: window_title,
+                nav_page: page.clone(),
+                banner,
+                banner_prefs_page,
+                sb_btn: sidebar_btn,
+                srch_btn: search_btn.clone(),
+                srch_bar: search_bar.clone(),
+                srch_entry: search_entry.clone(),
+                opt_btn: options_btn.clone(),
+                ref_btn: refresh_btn,
+                ref_stk: refresh_stack,
+            },
+            pages: InboxPages {
+                stack,
+                load_lbl: loading_lbl,
+                onboard_page: onboarding,
+                onboard_btn,
+                empty_page,
+                clear_btn: clear_search_btn,
+            },
+            model: list_model,
             lang_cell: Cell::new(i18n::current_language()),
-            vis_counts: last_visible_counts,
-            fps_ref: RefCell::new(Vec::new()),
         };
 
         let refresh_fn: Rc<dyn Fn(&UiRefreshBundle)> = Rc::new(move |bundle| {
@@ -275,6 +320,63 @@ impl InboxListView {
         }
         self.search_bar.set_search_mode(true);
         self.search_entry.grab_focus();
+    }
+}
+
+fn build_list_model_state(
+    controller: &AppController,
+    inner_split: &adw::NavigationSplitView,
+    stack: &gtk4::Stack,
+) -> InboxListModelState {
+    let active_group_by = Rc::new(Cell::new(controller.engine().config().get().ui.group_by));
+    let active_accounts: Rc<RefCell<Vec<Account>>> =
+        Rc::new(RefCell::new(controller.snapshot().accounts));
+    let templates: TemplateSlotMap = Rc::new(RefCell::new(HashMap::new()));
+
+    let list_store = gio::ListStore::new::<InboxItemObject>();
+    let selection = gtk4::SingleSelection::new(Some(list_store.clone()));
+    selection.set_autoselect(false);
+    selection.set_can_unselect(true);
+
+    let factory = build_row_factory(
+        controller.clone(),
+        Rc::clone(&active_group_by),
+        Rc::clone(&active_accounts),
+        Rc::clone(&templates),
+    );
+    let list_view = gtk4::ListView::new(Some(selection.clone()), Some(factory));
+    list_view.add_css_class("navigation-sidebar");
+    list_view.add_css_class("fc-inbox-list");
+    list_view.set_single_click_activate(inner_split.is_collapsed());
+    {
+        let lv_weak = list_view.downgrade();
+        inner_split.connect_collapsed_notify(move |split| {
+            if let Some(lv) = lv_weak.upgrade() {
+                lv.set_single_click_activate(split.is_collapsed());
+            }
+        });
+    }
+
+    let selection_handler_id =
+        wire_list_selection(&selection, &list_view, controller.clone(), inner_split);
+
+    let scrolled = gtk4::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk4::PolicyType::Never)
+        .vexpand(true)
+        .child(&list_view)
+        .build();
+    stack.add_named(&scrolled, Some("list"));
+
+    InboxListModelState {
+        list_store,
+        selection,
+        selection_handler_id,
+        active_group_by,
+        active_accounts,
+        templates,
+        vis_counts: Rc::new(Cell::new((0, 0))),
+        row_keys: RefCell::new(Vec::new()),
+        row_fps: RefCell::new(Vec::new()),
     }
 }
 
@@ -455,42 +557,35 @@ fn wire_list_selection(
     selection: &gtk4::SingleSelection,
     list_view: &gtk4::ListView,
     controller: AppController,
-    rows_store: Rc<RefCell<Vec<InboxRow>>>,
-    syncing_selection: &Rc<Cell<bool>>,
     inner_split: &adw::NavigationSplitView,
-) {
-    {
+) -> glib::SignalHandlerId {
+    let handler_id = {
         let ctrl = controller.clone();
-        let rows_ref = Rc::clone(&rows_store);
-        let sync_flag = Rc::clone(syncing_selection);
         selection.connect_selected_notify(move |sel| {
-            if sync_flag.get() {
-                return;
-            }
             let pos = sel.selected();
             if pos == gtk4::INVALID_LIST_POSITION {
                 return;
             }
-            // Drop RefCell borrow BEFORE calling `ctrl.select_notification(...)`.
-            let maybe_key = match rows_ref.borrow().get(pos as usize) {
-                Some(InboxRow::Item(notif)) => Some(notif.composite_key()),
-                _ => None,
-            };
+            let maybe_key = sel
+                .item(pos)
+                .and_downcast::<InboxItemObject>()
+                .and_then(|item| item.notification_key());
             if let Some(key) = maybe_key {
                 // Keep navigation strictly driven by `connect_activate` when collapsed so
                 // keyboard Up/Down arrow browsing never hijacks focus into the detail pane.
                 ctrl.select_notification(Some(key), false);
             }
-        });
-    }
+        })
+    };
 
     {
         let inner_weak = inner_split.downgrade();
+        let sel_ref = selection.clone();
         list_view.connect_activate(move |_lv, pos| {
-            let maybe_key = match rows_store.borrow().get(pos as usize) {
-                Some(InboxRow::Item(notif)) => Some(notif.composite_key()),
-                _ => None,
-            };
+            let maybe_key = sel_ref
+                .item(pos)
+                .and_downcast::<InboxItemObject>()
+                .and_then(|item| item.notification_key());
             if let Some(key) = maybe_key {
                 controller.select_notification(Some(key), true);
                 if let Some(inner) = inner_weak.upgrade()
@@ -501,6 +596,8 @@ fn wire_list_selection(
             }
         });
     }
+
+    handler_id
 }
 
 fn is_cold_initial_load(snap: &EngineStateSnapshot, prog: &SyncProgress, has_search: bool) -> bool {
@@ -543,29 +640,40 @@ fn sync_localized_chrome(ctx: &InboxRefreshContext, cur_lang: Language) {
         return;
     }
     ctx.lang_cell.set(cur_lang);
-    ctx.sb_btn.set_tooltip_text(Some(tr("Toggle Sidebar (F9)")));
-    ctx.srch_btn.set_tooltip_text(Some(tr("Search (Ctrl+F)")));
-    ctx.opt_btn.set_tooltip_text(Some(tr("View Options")));
-    ctx.ref_btn.set_tooltip_text(Some(tr("Refresh (Ctrl+R)")));
-    ctx.srch_entry
+    ctx.chrome
+        .sb_btn
+        .set_tooltip_text(Some(tr("Toggle Sidebar (F9)")));
+    ctx.chrome
+        .srch_btn
+        .set_tooltip_text(Some(tr("Search (Ctrl+F)")));
+    ctx.chrome
+        .opt_btn
+        .set_tooltip_text(Some(tr("View Options")));
+    ctx.chrome
+        .ref_btn
+        .set_tooltip_text(Some(tr("Refresh (Ctrl+R)")));
+    ctx.chrome
+        .srch_entry
         .set_placeholder_text(Some(tr("Search notifications, org:, repo:, source:")));
-    ctx.load_lbl.set_text(tr("Syncing notifications…"));
-    ctx.onboard_p.set_title(tr("Welcome to ForgeCue"));
-    ctx.onboard_p.set_description(Some(tr(
+    ctx.pages.load_lbl.set_text(tr("Syncing notifications…"));
+    ctx.pages.onboard_page.set_title(tr("Welcome to ForgeCue"));
+    ctx.pages.onboard_page.set_description(Some(tr(
         "Connect GitHub, GitLab, Gitea, Linear, Sentry, Gotify, or Atom/RSS feeds to unify your developer inbox",
     )));
-    ctx.onboard_b.set_label(tr("Add Account"));
-    ctx.clear_btn.set_label(tr("Clear Search"));
+    ctx.pages.onboard_btn.set_label(tr("Add Account"));
+    ctx.pages.clear_btn.set_label(tr("Clear Search"));
 }
 
 fn clear_list_model(ctx: &InboxRefreshContext) {
-    if ctx.str_model.n_items() > 0 || !ctx.rows_store.borrow().is_empty() {
-        ctx.sync_flag.set(true);
-        ctx.rows_store.borrow_mut().clear();
-        ctx.fps_ref.borrow_mut().clear();
-        ctx.str_model.splice(0, ctx.str_model.n_items(), &[]);
-        ctx.selection.set_selected(gtk4::INVALID_LIST_POSITION);
-        ctx.sync_flag.set(false);
+    if ctx.model.list_store.n_items() > 0 || !ctx.model.row_keys.borrow().is_empty() {
+        ctx.model.with_blocked_selection(|| {
+            ctx.model.row_keys.borrow_mut().clear();
+            ctx.model.row_fps.borrow_mut().clear();
+            ctx.model.list_store.remove_all();
+            ctx.model
+                .selection
+                .set_selected(gtk4::INVALID_LIST_POSITION);
+        });
     }
 }
 
@@ -577,31 +685,35 @@ fn render_inbox_list(ctx: &InboxRefreshContext, bundle: &UiRefreshBundle) {
     let prog = ctx.ctrl.progress();
     let ui = &bundle.ui;
     let has_accounts = !snap.accounts.is_empty();
-    if ui.search_query.is_empty() && !ctx.srch_entry.text().is_empty() {
-        ctx.srch_entry.set_text("");
+    if ui.search_query.is_empty() && !ctx.chrome.srch_entry.text().is_empty() {
+        ctx.chrome.srch_entry.set_text("");
     }
 
-    ctx.srch_btn.set_sensitive(has_accounts);
-    ctx.opt_btn.set_sensitive(has_accounts);
-    ctx.ref_btn.set_sensitive(has_accounts && !prog.in_progress);
-    ctx.ref_stk
+    ctx.chrome.srch_btn.set_sensitive(has_accounts);
+    ctx.chrome.opt_btn.set_sensitive(has_accounts);
+    ctx.chrome
+        .ref_btn
+        .set_sensitive(has_accounts && !prog.in_progress);
+    ctx.chrome
+        .ref_stk
         .set_visible_child_name(if prog.in_progress { "syncing" } else { "idle" });
-    if !has_accounts && ctx.srch_bar.is_search_mode() {
-        ctx.srch_bar.set_search_mode(false);
+    if !has_accounts && ctx.chrome.srch_bar.is_search_mode() {
+        ctx.chrome.srch_bar.set_search_mode(false);
     }
 
     let rows = flatten_groups(&bundle.groups);
     let (visible_total, visible_unread) = count_visible_rows(&rows);
-    ctx.vis_counts.set((visible_total, visible_unread));
+    ctx.model.vis_counts.set((visible_total, visible_unread));
 
-    ctx.wtitle.set_title(&bundle.active_view_title);
-    ctx.nav_page.set_title(&bundle.active_view_title);
-    ctx.wtitle
+    ctx.chrome.wtitle.set_title(&bundle.active_view_title);
+    ctx.chrome.nav_page.set_title(&bundle.active_view_title);
+    ctx.chrome
+        .wtitle
         .set_subtitle(&format_inbox_subtitle(snap, &prog, visible_unread));
-    update_banner_state(&ctx.banner, &ctx.banner_prefs_page, snap);
+    update_banner_state(&ctx.chrome.banner, &ctx.chrome.banner_prefs_page, snap);
 
     if !has_accounts {
-        ctx.stack.set_visible_child_name("onboarding");
+        ctx.pages.stack.set_visible_child_name("onboarding");
         clear_list_model(ctx);
         return;
     }
@@ -612,21 +724,36 @@ fn render_inbox_list(ctx: &InboxRefreshContext, bundle: &UiRefreshBundle) {
         return;
     }
 
-    ctx.stack.set_visible_child_name("list");
+    ctx.pages.stack.set_visible_child_name("list");
+    reconcile_list_store(ctx, bundle, rows, cur_lang);
+}
 
+fn reconcile_list_store(
+    ctx: &InboxRefreshContext,
+    bundle: &UiRefreshBundle,
+    rows: Vec<InboxRow>,
+    cur_lang: Language,
+) {
+    let snap = &bundle.snapshot;
     let group_by = bundle.config.ui.group_by;
-    ctx.active_group_by.set(group_by);
-    ctx.active_accounts.borrow_mut().clone_from(&snap.accounts);
+    ctx.model.active_group_by.set(group_by);
+    ctx.model
+        .active_accounts
+        .borrow_mut()
+        .clone_from(&snap.accounts);
 
     let now = Utc::now();
     let mut selected_idx: Option<u32> = None;
+    let mut next_keys: Vec<String> = Vec::with_capacity(rows.len());
     let mut next_fps: Vec<u64> = Vec::with_capacity(rows.len());
+
     for (i, row) in rows.iter().enumerate() {
         if let InboxRow::Item(n) = row
-            && ui.selected_key.as_deref() == Some(n.composite_key().as_str())
+            && bundle.ui.selected_key.as_deref() == Some(n.composite_key().as_str())
         {
             selected_idx = Some(i as u32);
         }
+        next_keys.push(row.structural_key());
         next_fps.push(compute_row_fingerprint(
             row,
             group_by,
@@ -637,40 +764,91 @@ fn render_inbox_list(ctx: &InboxRefreshContext, bundle: &UiRefreshBundle) {
         ));
     }
 
-    let old_fps = ctx.fps_ref.borrow().clone();
-    let model_len = ctx.str_model.n_items() as usize;
-    let rows_changed = old_fps != next_fps || model_len != rows.len();
+    let old_keys = ctx.model.row_keys.borrow().clone();
+    let old_fps = ctx.model.row_fps.borrow().clone();
+    let model_len = ctx.model.list_store.n_items() as usize;
 
-    ctx.sync_flag.set(true);
-    if rows_changed {
-        let tokens: Vec<String> = rows
-            .iter()
-            .map(|row| match row {
-                InboxRow::GroupHeader(hdr) => format!("hdr:{}", hdr.key),
-                InboxRow::Item(n) => format!("item:{}", n.composite_key()),
-            })
-            .collect();
-        let splices = (model_len == old_fps.len())
-            .then(|| compute_minimal_splice_ranges(&old_fps, &next_fps));
-        *ctx.fps_ref.borrow_mut() = next_fps;
-        *ctx.rows_store.borrow_mut() = rows;
-
-        let str_refs: Vec<&str> = tokens.iter().map(String::as_str).collect();
-        if let Some(ranges) = splices {
-            for (pos, n_rem, add_range) in ranges {
-                ctx.str_model
-                    .splice(pos as u32, n_rem as u32, &str_refs[add_range]);
-            }
+    if old_fps != next_fps || old_keys != next_keys || model_len != rows.len() {
+        if old_keys == next_keys && model_len == rows.len() {
+            apply_in_place_updates(ctx, rows, &old_fps, next_fps, group_by, &snap.accounts, now);
         } else {
-            ctx.str_model.splice(0, ctx.str_model.n_items(), &str_refs);
+            apply_minimal_splices(ctx, rows, &old_fps, next_keys, next_fps, model_len);
         }
     }
 
     let target_pos = selected_idx.unwrap_or(gtk4::INVALID_LIST_POSITION);
-    if ctx.selection.selected() != target_pos {
-        ctx.selection.set_selected(target_pos);
+    if ctx.model.selection.selected() != target_pos {
+        ctx.model.with_blocked_selection(|| {
+            ctx.model.selection.set_selected(target_pos);
+        });
     }
-    ctx.sync_flag.set(false);
+}
+
+fn apply_in_place_updates(
+    ctx: &InboxRefreshContext,
+    rows: Vec<InboxRow>,
+    old_fps: &[u64],
+    next_fps: Vec<u64>,
+    group_by: GroupBy,
+    accounts: &[Account],
+    now: DateTime<Utc>,
+) {
+    for (idx, row) in rows.into_iter().enumerate() {
+        if old_fps.get(idx) != next_fps.get(idx)
+            && let Some(item_obj) = ctx
+                .model
+                .list_store
+                .item(idx as u32)
+                .and_downcast::<InboxItemObject>()
+        {
+            item_obj.set_row(row);
+        }
+    }
+    *ctx.model.row_fps.borrow_mut() = next_fps;
+
+    let active_templates: Vec<Rc<RowTemplates>> =
+        ctx.model.templates.borrow().values().cloned().collect();
+    for tpl in active_templates {
+        tpl.bind_item(None, group_by, accounts, now, &ctx.ctrl);
+    }
+}
+
+fn apply_minimal_splices(
+    ctx: &InboxRefreshContext,
+    rows: Vec<InboxRow>,
+    old_fps: &[u64],
+    next_keys: Vec<String>,
+    next_fps: Vec<u64>,
+    model_len: usize,
+) {
+    let splices =
+        (model_len == old_fps.len()).then(|| compute_minimal_splice_ranges(old_fps, &next_fps));
+    *ctx.model.row_keys.borrow_mut() = next_keys;
+    *ctx.model.row_fps.borrow_mut() = next_fps;
+
+    let mut row_slots: Vec<Option<InboxRow>> = rows.into_iter().map(Some).collect();
+    ctx.model.with_blocked_selection(|| {
+        if let Some(ranges) = splices {
+            for (pos, n_rem, add_range) in ranges {
+                let additions: Vec<InboxItemObject> = add_range
+                    .filter_map(|i| row_slots.get_mut(i).and_then(Option::take))
+                    .map(InboxItemObject::new)
+                    .collect();
+                ctx.model
+                    .list_store
+                    .splice(pos as u32, n_rem as u32, &additions);
+            }
+        } else {
+            let additions: Vec<InboxItemObject> = row_slots
+                .into_iter()
+                .flatten()
+                .map(InboxItemObject::new)
+                .collect();
+            ctx.model
+                .list_store
+                .splice(0, ctx.model.list_store.n_items(), &additions);
+        }
+    });
 }
 
 /// Compute minimal `(position, n_removals, addition_range)` splice operations transforming
@@ -741,21 +919,24 @@ fn show_empty_or_loading_state(
 ) {
     let has_search = !ui.search_query.trim().is_empty();
     if has_search {
-        ctx.empty_page.set_title(tr("No Matching Notifications"));
-        ctx.empty_page.set_description(Some(tr(
+        ctx.pages
+            .empty_page
+            .set_title(tr("No Matching Notifications"));
+        ctx.pages.empty_page.set_description(Some(tr(
             "Try a different search keyword or clear your filters",
         )));
     } else {
-        ctx.empty_page.set_title(tr("All Caught Up"));
-        ctx.empty_page
+        ctx.pages.empty_page.set_title(tr("All Caught Up"));
+        ctx.pages
+            .empty_page
             .set_description(Some(tr("There are no notifications in this view")));
     }
-    ctx.clear_btn.set_visible(has_search);
+    ctx.pages.clear_btn.set_visible(has_search);
 
     if is_cold_initial_load(snap, prog, has_search) {
-        ctx.stack.set_visible_child_name("loading");
+        ctx.pages.stack.set_visible_child_name("loading");
     } else {
-        ctx.stack.set_visible_child_name("empty");
+        ctx.pages.stack.set_visible_child_name("empty");
     }
 }
 
@@ -763,147 +944,195 @@ fn compute_row_fingerprint(
     row: &InboxRow,
     group_by: GroupBy,
     lang: Language,
-    now: chrono::DateTime<Utc>,
+    now: DateTime<Utc>,
     accounts: &[Account],
     controller: &AppController,
 ) -> u64 {
     let mut h = DefaultHasher::new();
-    format!("{lang:?}").hash(&mut h);
-    format!("{group_by:?}").hash(&mut h);
+    lang.hash(&mut h);
+    group_by.hash(&mut h);
     match row {
         InboxRow::GroupHeader(hdr) => {
-            0u8.hash(&mut h);
-            hdr.key.hash(&mut h);
-            hdr.title.hash(&mut h);
-            hdr.container_display_name.hash(&mut h);
-            hdr.has_duplicate_title.hash(&mut h);
-            if hdr.group_by == GroupBy::Account {
-                format_account_group_title_from_accounts(
-                    &hdr.title,
-                    hdr.has_duplicate_title,
-                    hdr.account_id.as_ref(),
-                    hdr.forge.as_ref(),
-                    accounts,
-                )
-                .hash(&mut h);
-            } else if matches!(
-                hdr.group_by,
-                GroupBy::Date | GroupBy::Urgency | GroupBy::SourceCategory
-            ) {
-                i18n::group_header_title(hdr.group_by, &hdr.key, &hdr.title, hdr.source_category)
-                    .hash(&mut h);
-            }
-            format!("{:?}", hdr.forge).hash(&mut h);
-            format!("{:?}", hdr.source_category).hash(&mut h);
-            format!("{:?}", hdr.container_kind).hash(&mut h);
-            hdr.unread_count.hash(&mut h);
-            hdr.total_count.hash(&mut h);
-            hdr.is_first.hash(&mut h);
-            for (aid, ids) in &hdr.unread_by_account {
-                aid.as_str().hash(&mut h);
-                ids.hash(&mut h);
-            }
-            for (aid, ids) in &hdr.all_by_account {
-                aid.as_str().hash(&mut h);
-                ids.hash(&mut h);
-                controller
-                    .capabilities_for(aid)
-                    .is_safe_for_auto_done()
-                    .hash(&mut h);
-            }
+            hash_group_header(hdr, accounts, controller, &mut h);
         }
         InboxRow::Item(notif) => {
-            1u8.hash(&mut h);
-            notif.composite_key().hash(&mut h);
-            notif.unread.hash(&mut h);
-            notif.subject.title.hash(&mut h);
-            notif.subject.number.hash(&mut h);
-            notif.subject.identifier(&notif.forge).hash(&mut h);
-            format!("{:?}", notif.subject.subject_type).hash(&mut h);
-            format!("{:?}", notif.subject.state).hash(&mut h);
-            format!("{:?}", notif.effective_urgency()).hash(&mut h);
-            format!("{:?}", notif.reason).hash(&mut h);
-            if let Some(actor) = notif.effective_actor() {
-                actor.login.hash(&mut h);
-            }
-            if let Some(checks) = notif.subject.checks {
-                format!("{:?}", checks.status).hash(&mut h);
-                checks.passed.hash(&mut h);
-                checks.failed.hash(&mut h);
-                checks.total.hash(&mut h);
-            }
-            notif.repository.full_name.hash(&mut h);
-            format!("{:?}", notif.repository.kind).hash(&mut h);
-            i18n::format_compact_relative_time(notif.updated_at, now).hash(&mut h);
-            let caps = controller.capabilities_for(&notif.account_id);
-            format!("{:?}", caps.done_semantics).hash(&mut h);
-            format!("{:?}", caps.read_state_ownership).hash(&mut h);
+            hash_notification_row(notif, now, controller, &mut h);
         }
     }
     h.finish()
 }
 
-/// Build the `SignalListItemFactory` rendering virtualized group header rows & notification rows.
+fn hash_group_header(
+    hdr: &crate::model::GroupHeaderData,
+    accounts: &[Account],
+    controller: &AppController,
+    h: &mut DefaultHasher,
+) {
+    0u8.hash(h);
+    hdr.key.hash(h);
+    hdr.title.hash(h);
+    hdr.container_display_name.hash(h);
+    hdr.has_duplicate_title.hash(h);
+    if hdr.group_by == GroupBy::Account {
+        format_account_group_title_from_accounts(
+            &hdr.title,
+            hdr.has_duplicate_title,
+            hdr.account_id.as_ref(),
+            hdr.forge.as_ref(),
+            accounts,
+        )
+        .hash(h);
+    } else if matches!(
+        hdr.group_by,
+        GroupBy::Date | GroupBy::Urgency | GroupBy::SourceCategory
+    ) {
+        i18n::group_header_title(hdr.group_by, &hdr.key, &hdr.title, hdr.source_category).hash(h);
+    }
+    hdr.forge.hash(h);
+    hdr.source_category.hash(h);
+    hdr.container_kind.hash(h);
+    hdr.unread_count.hash(h);
+    hdr.total_count.hash(h);
+    hdr.is_first.hash(h);
+    for (aid, ids) in &hdr.unread_by_account {
+        aid.as_str().hash(h);
+        ids.hash(h);
+    }
+    for (aid, ids) in &hdr.all_by_account {
+        aid.as_str().hash(h);
+        ids.hash(h);
+        controller
+            .capabilities_for(aid)
+            .is_safe_for_auto_done()
+            .hash(h);
+    }
+}
+
+fn hash_notification_row(
+    notif: &forgecue::Notification,
+    now: DateTime<Utc>,
+    controller: &AppController,
+    h: &mut DefaultHasher,
+) {
+    1u8.hash(h);
+    let composite_key = notif.composite_key();
+    composite_key.hash(h);
+    notif.unread.hash(h);
+    controller.is_in_flight(&composite_key).hash(h);
+    notif.subject.title.hash(h);
+    notif.subject.number.hash(h);
+    notif.subject.identifier(&notif.forge).hash(h);
+    notif.subject.subject_type.hash(h);
+    notif.subject.state.hash(h);
+    notif
+        .effective_urgency_with_providers(controller.providers_map())
+        .hash(h);
+    notif.reason.hash(h);
+    if let Some(actor) = notif.effective_actor() {
+        actor.login.hash(h);
+    }
+    if let Some(checks) = notif.subject.checks {
+        checks.status.hash(h);
+        checks.passed.hash(h);
+        checks.failed.hash(h);
+        checks.total.hash(h);
+    }
+    notif.repository.full_name.hash(h);
+    notif.repository.kind.hash(h);
+    i18n::format_compact_relative_time(notif.updated_at, now).hash(h);
+    let caps = controller.capabilities_for(&notif.account_id);
+    caps.done_semantics.hash(h);
+    caps.read_state_ownership.hash(h);
+}
+
+fn slot_id_from_list_item(list_item: &gtk4::ListItem) -> Option<u64> {
+    let stack = list_item.child().and_downcast::<gtk4::Stack>()?;
+    stack.widget_name().parse::<u64>().ok()
+}
+
+/// Build the `SignalListItemFactory` creating recycled `header` + `item` templates once in
+/// `connect_setup` and rebinding strictly in-place during `connect_bind`.
 fn build_row_factory(
     controller: AppController,
-    rows_store: Rc<RefCell<Vec<InboxRow>>>,
     active_group_by: Rc<Cell<GroupBy>>,
     active_accounts: Rc<RefCell<Vec<Account>>>,
+    templates: TemplateSlotMap,
 ) -> gtk4::SignalListItemFactory {
     let factory = gtk4::SignalListItemFactory::new();
+    let next_slot_id = Rc::new(Cell::new(1u64));
 
-    factory.connect_setup(|_factory, obj| {
-        let Some(list_item) = obj.downcast_ref::<gtk4::ListItem>() else {
-            return;
-        };
-        let root_bin = adw::Bin::new();
-        list_item.set_child(Some(&root_bin));
-    });
+    {
+        let ctrl_setup = controller.clone();
+        let map_setup = Rc::clone(&templates);
+        let id_counter = Rc::clone(&next_slot_id);
+        factory.connect_setup(move |_factory, obj| {
+            let Some(list_item) = obj.downcast_ref::<gtk4::ListItem>() else {
+                return;
+            };
+            let slot_id = id_counter.get();
+            id_counter.set(slot_id.wrapping_add(1));
 
-    factory.connect_bind(move |_factory, obj| {
-        let Some(list_item) = obj.downcast_ref::<gtk4::ListItem>() else {
-            return;
-        };
-        let Some(root_bin) = list_item.child().and_downcast::<adw::Bin>() else {
-            return;
-        };
-        let pos = list_item.position() as usize;
-        let row = rows_store.borrow().get(pos).cloned();
-        let Some(row) = row else {
-            root_bin.set_child(gtk4::Widget::NONE);
-            return;
-        };
+            let tpl = Rc::new(RowTemplates::new(ctrl_setup.clone()));
+            tpl.stack.set_widget_name(&slot_id.to_string());
+            list_item.set_child(Some(&tpl.stack));
+            map_setup.borrow_mut().insert(slot_id, tpl);
+        });
+    }
 
-        match row {
-            InboxRow::GroupHeader(hdr) => {
-                list_item.set_selectable(false);
-                list_item.set_activatable(false);
-                list_item.set_focusable(false);
-                let accounts = active_accounts.borrow();
-                let widget = build_group_header_widget(*hdr, &accounts, controller.clone());
-                root_bin.set_child(Some(&widget));
+    {
+        let map_bind = Rc::clone(&templates);
+        factory.connect_bind(move |_factory, obj| {
+            let Some(list_item) = obj.downcast_ref::<gtk4::ListItem>() else {
+                return;
+            };
+            let Some(slot_id) = slot_id_from_list_item(list_item) else {
+                return;
+            };
+            let Some(tpl) = map_bind.borrow().get(&slot_id).cloned() else {
+                return;
+            };
+            let Some(item_obj) = list_item.item().and_downcast::<InboxItemObject>() else {
+                tpl.unbind();
+                return;
+            };
+
+            *tpl.bound_item.borrow_mut() = Some(item_obj);
+            let accounts = active_accounts.borrow();
+            tpl.bind_item(
+                Some(list_item),
+                active_group_by.get(),
+                &accounts,
+                Utc::now(),
+                &controller,
+            );
+        });
+    }
+
+    {
+        let map_unbind = Rc::clone(&templates);
+        factory.connect_unbind(move |_factory, obj| {
+            if let Some(list_item) = obj.downcast_ref::<gtk4::ListItem>()
+                && let Some(slot_id) = slot_id_from_list_item(list_item)
+                && let Some(tpl) = map_unbind.borrow().get(&slot_id).cloned()
+            {
+                tpl.unbind();
             }
-            InboxRow::Item(notif) => {
-                list_item.set_selectable(true);
-                list_item.set_activatable(true);
-                list_item.set_focusable(true);
-                let widget = build_notification_row_widget(
-                    &notif,
-                    active_group_by.get(),
-                    controller.clone(),
-                );
-                root_bin.set_child(Some(&widget));
-            }
-        }
-    });
+        });
+    }
 
-    factory.connect_unbind(|_factory, obj| {
-        if let Some(list_item) = obj.downcast_ref::<gtk4::ListItem>()
-            && let Some(root_bin) = list_item.child().and_downcast::<adw::Bin>()
-        {
-            root_bin.set_child(gtk4::Widget::NONE);
-        }
-    });
+    {
+        let map_teardown = templates;
+        factory.connect_teardown(move |_factory, obj| {
+            if let Some(list_item) = obj.downcast_ref::<gtk4::ListItem>() {
+                if let Some(slot_id) = slot_id_from_list_item(list_item)
+                    && let Some(tpl) = map_teardown.borrow_mut().remove(&slot_id)
+                {
+                    tpl.unbind();
+                }
+                list_item.set_child(gtk4::Widget::NONE);
+            }
+        });
+    }
 
     factory
 }

@@ -1916,3 +1916,71 @@ msgstr "再起動して適用"
 #: src/updater.rs
 msgid "Failed to apply update ({error}). Background sync has stopped — please restart ForgeCue."
 msgstr "アップデートの適用に失敗しました（{error}）。バックグラウンド同期が停止しています — ForgeCue を再起動してください。"
+
+#: src/i18n/domain_labels.rs
+msgid "Authentication failed. Check your access token or sign in again."
+msgstr "認証に失敗しました。アクセストークンを確認するか、再度サインインしてください。"
+
+#: src/i18n/domain_labels.rs
+msgid "Access token is missing required permissions."
+msgstr "アクセストークンに必要な権限が不足しています。"
+
+#: src/i18n/domain_labels.rs
+msgid "Access blocked by your organization’s IP allow list."
+msgstr "所属組織の IP 許可リストによりアクセスがブロックされました。"
+
+#: src/i18n/domain_labels.rs
+msgid "Permission denied for this action."
+msgstr "この操作を実行する権限がありません。"
+
+#: src/i18n/domain_labels.rs
+msgid "API rate limit exceeded. Try again later."
+msgstr "API のレート制限を超えました。しばらくしてから再試行してください。"
+
+#: src/i18n/domain_labels.rs
+msgid "Network error while contacting the server."
+msgstr "サーバーへの接続中にネットワークエラーが発生しました。"
+
+#: src/i18n/domain_labels.rs
+msgid "You are currently offline."
+msgstr "現在オフラインです。"
+
+#: src/i18n/domain_labels.rs
+msgid "Operation cancelled."
+msgstr "操作がキャンセルされました。"
+
+#: src/i18n/domain_labels.rs
+msgid "Configuration file is invalid."
+msgstr "設定ファイルが無効です。"
+
+#: src/i18n/domain_labels.rs
+msgid "Configuration file is read-only."
+msgstr "設定ファイルは読み取り専用です。"
+
+#: src/i18n/domain_labels.rs
+msgid "System keyring is unavailable."
+msgstr "システムキーリングを利用できません。"
+
+#: src/i18n/domain_labels.rs
+msgid "Requested item could not be found."
+msgstr "要求された項目が見つかりませんでした。"
+
+#: src/i18n/domain_labels.rs
+msgid "Sync engine is not running."
+msgstr "同期エンジンが実行されていません。"
+
+#: src/i18n/domain_labels.rs
+msgid "This action is not supported by this provider."
+msgstr "このプロバイダーではこの操作はサポートされていません。"
+
+#: src/i18n/domain_labels.rs
+msgid "Failed to save local data."
+msgstr "ローカルデータの保存に失敗しました。"
+
+#: src/i18n/domain_labels.rs
+msgid "Invalid input. Check your settings and try again."
+msgstr "入力内容が無効です。設定を確認してもう一度お試しください。"
+
+#: src/i18n/domain_labels.rs
+msgid "An unexpected error occurred."
+msgstr "予期しないエラーが発生しました。"

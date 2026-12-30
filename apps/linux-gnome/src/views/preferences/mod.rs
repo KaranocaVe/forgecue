@@ -9,6 +9,7 @@ mod advanced;
 mod filters;
 mod general;
 mod notifications;
+mod theme_preview;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -203,7 +204,7 @@ pub(super) fn connect_config_switch<F>(
                 }
                 Err(err) => {
                     if let Some(dlg) = dlg_ref.upgrade() {
-                        dlg.add_toast(plain_toast(err.message()));
+                        dlg.add_toast(plain_toast(i18n::error_description(err.kind())));
                     }
                     if let Some(row) = row_weak.upgrade() {
                         sync_cb.set(true);

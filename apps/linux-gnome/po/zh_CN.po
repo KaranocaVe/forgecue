@@ -1916,3 +1916,71 @@ msgstr "重启以应用"
 #: src/updater.rs
 msgid "Failed to apply update ({error}). Background sync has stopped — please restart ForgeCue."
 msgstr "应用更新失败（{error}）。后台同步已停止 — 请重启 ForgeCue。"
+
+#: src/i18n/domain_labels.rs
+msgid "Authentication failed. Check your access token or sign in again."
+msgstr "身份验证失败。请检查访问令牌或重新登录。"
+
+#: src/i18n/domain_labels.rs
+msgid "Access token is missing required permissions."
+msgstr "访问令牌缺少所需权限。"
+
+#: src/i18n/domain_labels.rs
+msgid "Access blocked by your organization’s IP allow list."
+msgstr "访问已被所属组织的 IP 允许列表拦截。"
+
+#: src/i18n/domain_labels.rs
+msgid "Permission denied for this action."
+msgstr "无权执行此操作。"
+
+#: src/i18n/domain_labels.rs
+msgid "API rate limit exceeded. Try again later."
+msgstr "已超出 API 速率限制，请稍后重试。"
+
+#: src/i18n/domain_labels.rs
+msgid "Network error while contacting the server."
+msgstr "连接服务器时发生网络错误。"
+
+#: src/i18n/domain_labels.rs
+msgid "You are currently offline."
+msgstr "当前处于离线状态。"
+
+#: src/i18n/domain_labels.rs
+msgid "Operation cancelled."
+msgstr "操作已取消。"
+
+#: src/i18n/domain_labels.rs
+msgid "Configuration file is invalid."
+msgstr "配置文件无效。"
+
+#: src/i18n/domain_labels.rs
+msgid "Configuration file is read-only."
+msgstr "配置文件为只读。"
+
+#: src/i18n/domain_labels.rs
+msgid "System keyring is unavailable."
+msgstr "系统密钥环不可用。"
+
+#: src/i18n/domain_labels.rs
+msgid "Requested item could not be found."
+msgstr "未找到请求的项目。"
+
+#: src/i18n/domain_labels.rs
+msgid "Sync engine is not running."
+msgstr "同步引擎未运行。"
+
+#: src/i18n/domain_labels.rs
+msgid "This action is not supported by this provider."
+msgstr "此服务提供商不支持该操作。"
+
+#: src/i18n/domain_labels.rs
+msgid "Failed to save local data."
+msgstr "保存本地数据失败。"
+
+#: src/i18n/domain_labels.rs
+msgid "Invalid input. Check your settings and try again."
+msgstr "输入无效。请检查设置后重试。"
+
+#: src/i18n/domain_labels.rs
+msgid "An unexpected error occurred."
+msgstr "发生意外错误。"

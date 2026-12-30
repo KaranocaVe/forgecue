@@ -1,9 +1,9 @@
 //! Localized UI display labels for `forgecue` domain enums and metadata descriptors.
 
 use forgecue::{
-    AuthMethod, CheckStatus, DoneSemantics, ForgeKind, GroupBy, InboxCategory, NotificationReason,
-    OpenPreference, PlatformKind, ReadStateOwnership, ReviewDecision, ReviewState, SortOrder,
-    SourceCategory, SubjectState, SubjectType, Theme, Urgency,
+    AuthMethod, CheckStatus, DoneSemantics, ErrorKind, ForgeKind, GroupBy, InboxCategory,
+    NotificationReason, OpenPreference, PlatformKind, ReadStateOwnership, ReviewDecision,
+    ReviewState, SortOrder, SourceCategory, SubjectState, SubjectType, Theme, Urgency,
 };
 
 use super::{tr, trc};
@@ -263,6 +263,32 @@ pub(crate) fn issue_field_label(name: &str) -> &str {
     }
 }
 
+/// Localized user-facing description for a structured `forgecue::ErrorKind`.
+pub(crate) fn error_description(kind: ErrorKind) -> &'static str {
+    match kind {
+        ErrorKind::BadCredentials => {
+            tr("Authentication failed. Check your access token or sign in again.")
+        }
+        ErrorKind::MissingScopes => tr("Access token is missing required permissions."),
+        ErrorKind::IpAllowlist => tr("Access blocked by your organization’s IP allow list."),
+        ErrorKind::ActionForbidden => tr("Permission denied for this action."),
+        ErrorKind::RateLimited => tr("API rate limit exceeded. Try again later."),
+        ErrorKind::Network => tr("Network error while contacting the server."),
+        ErrorKind::Offline => tr("You are currently offline."),
+        ErrorKind::Cancelled => tr("Operation cancelled."),
+        ErrorKind::ConfigInvalid => tr("Configuration file is invalid."),
+        ErrorKind::ConfigReadOnly => tr("Configuration file is read-only."),
+        ErrorKind::CredentialStoreUnavailable => tr("System keyring is unavailable."),
+        ErrorKind::NotFound => tr("Requested item could not be found."),
+        ErrorKind::NotRunning => tr("Sync engine is not running."),
+        ErrorKind::UnsupportedCapability => tr("This action is not supported by this provider."),
+        ErrorKind::Persistence => tr("Failed to save local data."),
+        ErrorKind::Validation => tr("Invalid input. Check your settings and try again."),
+        // `ErrorKind::Unknown` and any future variants.
+        _ => tr("An unexpected error occurred."),
+    }
+}
+
 /// Localized display label for a `PlatformKind`, translating generic deployment descriptors.
 pub(crate) fn platform_label(platform: &PlatformKind) -> &str {
     match platform {
@@ -368,5 +394,45 @@ mod tests {
             Some("Delete")
         );
         assert_eq!(done_action_label(DoneSemantics::None), None);
+    }
+
+    #[test]
+    fn error_descriptions_cover_all_error_kinds_and_localize() {
+        let _guard = LANG_TEST_LOCK.lock().expect("lock test language mutex");
+        let all_kinds = [
+            ErrorKind::BadCredentials,
+            ErrorKind::MissingScopes,
+            ErrorKind::IpAllowlist,
+            ErrorKind::ActionForbidden,
+            ErrorKind::RateLimited,
+            ErrorKind::Network,
+            ErrorKind::Offline,
+            ErrorKind::Cancelled,
+            ErrorKind::ConfigInvalid,
+            ErrorKind::ConfigReadOnly,
+            ErrorKind::CredentialStoreUnavailable,
+            ErrorKind::NotFound,
+            ErrorKind::NotRunning,
+            ErrorKind::UnsupportedCapability,
+            ErrorKind::Persistence,
+            ErrorKind::Validation,
+            ErrorKind::Unknown,
+        ];
+
+        set_language(Some(Language::En));
+        let en_labels: Vec<&'static str> =
+            all_kinds.iter().map(|&k| error_description(k)).collect();
+        for &label in &en_labels {
+            assert_ne!(label.trim(), "");
+        }
+
+        set_language(Some(Language::ZhHans));
+        for (&kind, &en) in all_kinds.iter().zip(en_labels.iter()) {
+            let zh = error_description(kind);
+            assert_ne!(zh.trim(), "");
+            assert_ne!(zh, en, "{kind:?} should localize in zh_CN");
+        }
+
+        set_language(Some(Language::En));
     }
 }

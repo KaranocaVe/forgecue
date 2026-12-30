@@ -1,6 +1,6 @@
-//! Group header widgets, View Options popover, status banners, and inbox subtitle formatting.
+//! Reusable group header template, View Options popover, status banners, and inbox subtitle formatting.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use forgecue::{
@@ -12,13 +12,12 @@ use libadwaita as adw;
 
 use crate::i18n::{self, tr, tr_fmt, trc, trn};
 use crate::icons;
-use crate::model::{GroupHeaderData, filter_safe_done_batches};
+use crate::model::{GroupHeaderData, InboxItemObject, InboxRow, filter_safe_done_batches};
 use crate::state::AppController;
+use crate::views::action_dispatcher::make_popover_action_button_with_label;
 use crate::views::{apply_demo_loopback_cleanup, container_display_label};
 
-use super::actions::{
-    build_group_context_popover, make_popover_action_button_with_label, present_context_popover,
-};
+use super::actions::{build_group_context_popover, present_context_popover};
 
 pub(super) fn format_inbox_subtitle(
     snap: &EngineStateSnapshot,
@@ -80,7 +79,7 @@ pub(super) fn update_banner_state(
         banner_prefs_page.set(None);
         banner.set_revealed(true);
     } else if let Some(err) = &snap.global_error {
-        banner.set_title(&err.message);
+        banner.set_title(i18n::error_description(err.kind));
         banner.set_button_label(Some(tr("Retry")));
         banner_prefs_page.set(None);
         banner.set_revealed(true);
@@ -330,7 +329,7 @@ fn build_show_read_toggle(
         let ctrl_err = ctrl.clone();
         let sync_err = Rc::clone(&sync_flag);
         ctrl.set_show_read(active, move |err| {
-            ctrl_err.show_toast(err.message());
+            ctrl_err.show_toast(i18n::error_description(err.kind()));
             if let Some(btn) = btn_weak.upgrade() {
                 sync_err.set(true);
                 btn.set_active(!active);
@@ -341,205 +340,263 @@ fn build_show_read_toggle(
     show_read_btn
 }
 
-/// Quiet editorial group header: bespoke provider icon + title + dim count (crossfading on hover
-/// into a quick Read/Done batch button over visible items) + full right-click context popover.
-pub(super) fn build_group_header_widget(
-    hdr: GroupHeaderData,
-    accounts: &[Account],
-    controller: AppController,
-) -> gtk4::Box {
-    let GroupHeaderData {
-        key,
-        group_by,
-        title,
-        container_display_name,
-        account_id,
-        has_duplicate_title,
-        forge,
-        source_category,
-        container_kind,
-        unread_count,
-        total_count,
-        is_first,
-        unread_by_account,
-        all_by_account,
-    } = hdr;
-
-    let unread_batches: Vec<(AccountId, Vec<String>)> = unread_by_account
-        .into_iter()
-        .filter(|(_, ids)| !ids.is_empty())
-        .collect();
-    let safe_done_batches = filter_safe_done_batches(&all_by_account, |aid| {
-        controller.capabilities_for(aid).is_safe_for_auto_done()
-    });
-    let has_unread = !unread_batches.is_empty();
-    let has_safe_done = !safe_done_batches.is_empty();
-
-    let header_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-    header_box.add_css_class("fc-group-header");
-    if is_first {
-        header_box.add_css_class("fc-group-header-first");
-    }
-    if has_unread || has_safe_done {
-        header_box.add_css_class("fc-group-has-action");
-    }
-    header_box.set_valign(gtk4::Align::Center);
-
-    if let Some(f) = &forge {
-        let icon = gtk4::Image::from_icon_name(icons::forge_icon(f));
-        icon.set_pixel_size(14);
-        icon.add_css_class("dimmed");
-        header_box.append(&icon);
-    } else if let Some(cat) = source_category {
-        let icon = gtk4::Image::from_icon_name(icons::source_category_icon(cat));
-        icon.set_pixel_size(14);
-        icon.add_css_class("dimmed");
-        header_box.append(&icon);
-    }
-
-    let demo_mode = controller.is_demo_mode();
-    let display_title = match group_by {
-        GroupBy::Date | GroupBy::Urgency | GroupBy::SourceCategory => {
-            i18n::group_header_title(group_by, &key, &title, source_category)
-        }
-        GroupBy::Account => format_account_group_title_from_accounts(
-            &title,
-            has_duplicate_title,
-            account_id.as_ref(),
-            forge.as_ref(),
-            accounts,
-        ),
-        _ => container_display_name.as_deref().map_or_else(
-            || container_display_label(&title, container_kind, demo_mode).to_string(),
-            |name| apply_demo_loopback_cleanup(name, demo_mode).to_string(),
-        ),
-    };
-    let title_lbl = gtk4::Label::new(Some(&display_title));
-    title_lbl.add_css_class("caption-heading");
-    title_lbl.add_css_class("dimmed");
-    title_lbl.set_xalign(0.0);
-    title_lbl.set_hexpand(true);
-    title_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-    header_box.append(&title_lbl);
-
-    let (trailing_overlay, quick_btn) = build_trailing_count_overlay(
-        unread_count,
-        total_count,
-        has_unread,
-        has_safe_done,
-        &unread_batches,
-        &safe_done_batches,
-        &controller,
-    );
-    header_box.append(&trailing_overlay);
-
-    if let Some(btn) = quick_btn {
-        let motion = gtk4::EventControllerMotion::new();
-        let btn_enter = btn.downgrade();
-        motion.connect_enter(move |_, _, _| {
-            if let Some(b) = btn_enter.upgrade() {
-                b.set_can_target(true);
-            }
-        });
-        let btn_leave = btn.downgrade();
-        motion.connect_leave(move |_| {
-            if let Some(b) = btn_leave.upgrade() {
-                b.set_can_target(false);
-            }
-        });
-        header_box.add_controller(motion);
-    }
-
-    if has_unread || has_safe_done {
-        let gesture = gtk4::GestureClick::new();
-        gesture.set_button(3);
-        let box_weak = header_box.downgrade();
-        gesture.connect_released(move |g, _n, x, y| {
-            g.set_state(gtk4::EventSequenceState::Claimed);
-            let Some(box_ref) = box_weak.upgrade() else {
-                return;
-            };
-            let pop = build_group_context_popover(
-                unread_batches.clone(),
-                safe_done_batches.clone(),
-                controller.clone(),
-            );
-            present_context_popover(&box_ref, &pop, x, y);
-        });
-        header_box.add_controller(gesture);
-    }
-
-    header_box
+/// Reusable quiet editorial section header widget template constructed once in `connect_setup`.
+pub(super) struct GroupHeaderTemplate {
+    pub(super) root: gtk4::Box,
+    icon: gtk4::Image,
+    title_lbl: gtk4::Label,
+    count_lbl: gtk4::Label,
+    quick_btn: gtk4::Button,
 }
 
-fn build_trailing_count_overlay(
-    unread_count: usize,
-    total_count: usize,
-    has_unread: bool,
-    has_safe_done: bool,
-    unread_batches: &[(AccountId, Vec<String>)],
-    safe_done_batches: &[(AccountId, Vec<String>)],
-    controller: &AppController,
-) -> (gtk4::Overlay, Option<gtk4::Button>) {
-    let trailing_overlay = gtk4::Overlay::new();
-    trailing_overlay.set_valign(gtk4::Align::Center);
+impl GroupHeaderTemplate {
+    /// Construct the section header widget tree and wire hover, click, and context menu once.
+    pub(super) fn new(
+        controller: AppController,
+        bound_item: Rc<RefCell<Option<InboxItemObject>>>,
+    ) -> Self {
+        let root = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+        root.add_css_class("fc-group-header");
+        root.set_valign(gtk4::Align::Center);
 
-    let count_text = if unread_count > 0 {
-        unread_count.to_string()
-    } else {
-        total_count.to_string()
-    };
-    let count_lbl = gtk4::Label::new(Some(&count_text));
-    count_lbl.add_css_class("caption");
-    count_lbl.add_css_class("numeric");
-    count_lbl.add_css_class("dimmed");
-    count_lbl.add_css_class("fc-group-count");
-    count_lbl.set_halign(gtk4::Align::End);
-    count_lbl.set_valign(gtk4::Align::Center);
-    count_lbl.set_width_chars(2);
-    count_lbl.set_xalign(1.0);
-    trailing_overlay.set_child(Some(&count_lbl));
+        let icon = gtk4::Image::new();
+        icon.set_pixel_size(14);
+        icon.add_css_class("dimmed");
+        icon.set_visible(false);
+        root.append(&icon);
 
-    let quick_btn = if has_unread || has_safe_done {
-        let (icon_name, tooltip, as_done, quick_batches) = if has_unread {
-            (
-                "fc-check-symbolic",
-                tr("Mark Group as Read"),
-                false,
-                unread_batches.to_vec(),
-            )
-        } else {
-            (
-                "fc-done-symbolic",
-                tr("Mark Group as Done"),
-                true,
-                safe_done_batches.to_vec(),
-            )
-        };
+        let title_lbl = gtk4::Label::new(None);
+        title_lbl.add_css_class("caption-heading");
+        title_lbl.add_css_class("dimmed");
+        title_lbl.set_xalign(0.0);
+        title_lbl.set_hexpand(true);
+        title_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        root.append(&title_lbl);
+
+        let trailing_overlay = gtk4::Overlay::new();
+        trailing_overlay.set_valign(gtk4::Align::Center);
+
+        let count_lbl = gtk4::Label::new(None);
+        count_lbl.add_css_class("caption");
+        count_lbl.add_css_class("numeric");
+        count_lbl.add_css_class("dimmed");
+        count_lbl.add_css_class("fc-group-count");
+        count_lbl.set_halign(gtk4::Align::End);
+        count_lbl.set_valign(gtk4::Align::Center);
+        count_lbl.set_width_chars(2);
+        count_lbl.set_xalign(1.0);
+        trailing_overlay.set_child(Some(&count_lbl));
+
         let quick_btn = gtk4::Button::builder()
-            .icon_name(icon_name)
-            .tooltip_text(tooltip)
+            .icon_name("fc-check-symbolic")
             .focusable(false)
             .can_target(false)
+            .visible(false)
             .halign(gtk4::Align::End)
             .valign(gtk4::Align::Center)
             .build();
         quick_btn.add_css_class("flat");
         quick_btn.add_css_class("circular");
         quick_btn.add_css_class("fc-group-action");
-
-        let ctrl = controller.clone();
-        quick_btn.connect_clicked(move |_| {
-            ctrl.mark_batch(quick_batches.clone(), as_done);
-        });
         trailing_overlay.add_overlay(&quick_btn);
         trailing_overlay.set_measure_overlay(&quick_btn, true);
-        Some(quick_btn)
-    } else {
-        None
-    };
+        root.append(&trailing_overlay);
 
-    (trailing_overlay, quick_btn)
+        wire_header_controllers(&root, &quick_btn, controller, bound_item);
+
+        Self {
+            root,
+            icon,
+            title_lbl,
+            count_lbl,
+            quick_btn,
+        }
+    }
+
+    /// Rebind icon, title, unread count, CSS classes, and quick-action button state in place.
+    pub(super) fn bind(
+        &self,
+        hdr: &GroupHeaderData,
+        accounts: &[Account],
+        controller: &AppController,
+    ) {
+        let (unread_batches, safe_done_batches) = compute_group_batches(hdr, controller);
+        let has_unread = !unread_batches.is_empty();
+        let has_safe_done = !safe_done_batches.is_empty();
+        let has_action = has_unread || has_safe_done;
+
+        if hdr.is_first {
+            self.root.add_css_class("fc-group-header-first");
+        } else {
+            self.root.remove_css_class("fc-group-header-first");
+        }
+        if has_action {
+            self.root.add_css_class("fc-group-has-action");
+        } else {
+            self.root.remove_css_class("fc-group-has-action");
+        }
+
+        if let Some(f) = &hdr.forge {
+            self.icon.set_icon_name(Some(icons::forge_icon(f)));
+            self.icon.set_visible(true);
+        } else if let Some(cat) = hdr.source_category {
+            self.icon
+                .set_icon_name(Some(icons::source_category_icon(cat)));
+            self.icon.set_visible(true);
+        } else {
+            self.icon.clear();
+            self.icon.set_visible(false);
+        }
+
+        let display_title = resolve_group_display_title(hdr, accounts, controller.is_demo_mode());
+        self.title_lbl.set_text(&display_title);
+
+        let count_text = if hdr.unread_count > 0 {
+            hdr.unread_count.to_string()
+        } else {
+            hdr.total_count.to_string()
+        };
+        self.count_lbl.set_text(&count_text);
+
+        if has_unread {
+            self.quick_btn.set_icon_name("fc-check-symbolic");
+            self.quick_btn
+                .set_tooltip_text(Some(tr("Mark Group as Read")));
+            self.quick_btn.set_visible(true);
+            let hovering = self.root.state_flags().contains(gtk4::StateFlags::PRELIGHT);
+            self.quick_btn.set_can_target(hovering);
+        } else if has_safe_done {
+            self.quick_btn.set_icon_name("fc-done-symbolic");
+            self.quick_btn
+                .set_tooltip_text(Some(tr("Mark Group as Done")));
+            self.quick_btn.set_visible(true);
+            let hovering = self.root.state_flags().contains(gtk4::StateFlags::PRELIGHT);
+            self.quick_btn.set_can_target(hovering);
+        } else {
+            self.quick_btn.set_visible(false);
+            self.quick_btn.set_can_target(false);
+        }
+    }
+
+    /// Clear transient hover targetability when recycled out of the viewport.
+    pub(super) fn unbind(&self) {
+        self.quick_btn.set_can_target(false);
+    }
+}
+
+type GroupBatches = (Vec<(AccountId, Vec<String>)>, Vec<(AccountId, Vec<String>)>);
+
+fn compute_group_batches(hdr: &GroupHeaderData, controller: &AppController) -> GroupBatches {
+    let unread_batches: Vec<(AccountId, Vec<String>)> = hdr
+        .unread_by_account
+        .iter()
+        .filter(|(_, ids)| !ids.is_empty())
+        .cloned()
+        .collect();
+    let safe_done_batches = filter_safe_done_batches(&hdr.all_by_account, |aid| {
+        controller.capabilities_for(aid).is_safe_for_auto_done()
+    });
+    (unread_batches, safe_done_batches)
+}
+
+fn extract_bound_group_batches(
+    bound_item: &RefCell<Option<InboxItemObject>>,
+    controller: &AppController,
+) -> Option<GroupBatches> {
+    let item = bound_item.borrow().clone()?;
+    item.with_row(|row| match row {
+        InboxRow::GroupHeader(hdr) => Some(compute_group_batches(hdr, controller)),
+        InboxRow::Item(_) => None,
+    })
+    .flatten()
+}
+
+fn wire_header_controllers(
+    root: &gtk4::Box,
+    quick_btn: &gtk4::Button,
+    controller: AppController,
+    bound_item: Rc<RefCell<Option<InboxItemObject>>>,
+) {
+    {
+        let ctrl = controller.clone();
+        let bound_click = Rc::clone(&bound_item);
+        quick_btn.connect_clicked(move |_| {
+            let Some((unread_batches, safe_done_batches)) =
+                extract_bound_group_batches(&bound_click, &ctrl)
+            else {
+                return;
+            };
+            if !unread_batches.is_empty() {
+                ctrl.mark_batch(unread_batches, false);
+            } else if !safe_done_batches.is_empty() {
+                ctrl.mark_batch(safe_done_batches, true);
+            }
+        });
+    }
+
+    let motion = gtk4::EventControllerMotion::new();
+    {
+        let btn_enter = quick_btn.downgrade();
+        motion.connect_enter(move |_, _, _| {
+            if let Some(btn) = btn_enter.upgrade()
+                && btn.is_visible()
+            {
+                btn.set_can_target(true);
+            }
+        });
+        let btn_leave = quick_btn.downgrade();
+        motion.connect_leave(move |_| {
+            if let Some(btn) = btn_leave.upgrade() {
+                btn.set_can_target(false);
+            }
+        });
+    }
+    root.add_controller(motion);
+
+    let gesture = gtk4::GestureClick::new();
+    gesture.set_button(3);
+    let box_weak = root.downgrade();
+    gesture.connect_released(move |g, _n, x, y| {
+        let Some((unread_batches, safe_done_batches)) =
+            extract_bound_group_batches(&bound_item, &controller)
+        else {
+            return;
+        };
+        if unread_batches.is_empty() && safe_done_batches.is_empty() {
+            return;
+        }
+        g.set_state(gtk4::EventSequenceState::Claimed);
+        let Some(box_ref) = box_weak.upgrade() else {
+            return;
+        };
+        let pop =
+            build_group_context_popover(unread_batches, safe_done_batches, controller.clone());
+        present_context_popover(&box_ref, &pop, x, y);
+    });
+    root.add_controller(gesture);
+}
+
+fn resolve_group_display_title(
+    hdr: &GroupHeaderData,
+    accounts: &[Account],
+    demo_mode: bool,
+) -> String {
+    match hdr.group_by {
+        GroupBy::Date | GroupBy::Urgency | GroupBy::SourceCategory => {
+            i18n::group_header_title(hdr.group_by, &hdr.key, &hdr.title, hdr.source_category)
+        }
+        GroupBy::Account => format_account_group_title_from_accounts(
+            &hdr.title,
+            hdr.has_duplicate_title,
+            hdr.account_id.as_ref(),
+            hdr.forge.as_ref(),
+            accounts,
+        ),
+        _ => hdr.container_display_name.as_deref().map_or_else(
+            || container_display_label(&hdr.title, hdr.container_kind, demo_mode).to_string(),
+            |name| apply_demo_loopback_cleanup(name, demo_mode).to_string(),
+        ),
+    }
 }
 
 pub(super) fn format_account_group_title_from_accounts(

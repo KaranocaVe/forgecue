@@ -1944,3 +1944,71 @@ msgstr "Uruchom ponownie, aby zastosować"
 #: src/updater.rs
 msgid "Failed to apply update ({error}). Background sync has stopped — please restart ForgeCue."
 msgstr "Nie udało się zastosować aktualizacji ({error}). Synchronizacja w tle została zatrzymana — uruchom ponownie ForgeCue."
+
+#: src/i18n/domain_labels.rs
+msgid "Authentication failed. Check your access token or sign in again."
+msgstr "Uwierzytelnianie nie powiodło się. Sprawdź token dostępu lub zaloguj się ponownie."
+
+#: src/i18n/domain_labels.rs
+msgid "Access token is missing required permissions."
+msgstr "Token dostępu nie ma wymaganych uprawnień."
+
+#: src/i18n/domain_labels.rs
+msgid "Access blocked by your organization’s IP allow list."
+msgstr "Dostęp został zablokowany przez listę dozwolonych adresów IP organizacji."
+
+#: src/i18n/domain_labels.rs
+msgid "Permission denied for this action."
+msgstr "Brak uprawnień do wykonania tej operacji."
+
+#: src/i18n/domain_labels.rs
+msgid "API rate limit exceeded. Try again later."
+msgstr "Przekroczono limit zapytań API. Spróbuj ponownie później."
+
+#: src/i18n/domain_labels.rs
+msgid "Network error while contacting the server."
+msgstr "Błąd sieci podczas łączenia z serwerem."
+
+#: src/i18n/domain_labels.rs
+msgid "You are currently offline."
+msgstr "Obecnie jesteś w trybie offline."
+
+#: src/i18n/domain_labels.rs
+msgid "Operation cancelled."
+msgstr "Operacja została anulowana."
+
+#: src/i18n/domain_labels.rs
+msgid "Configuration file is invalid."
+msgstr "Plik konfiguracji jest nieprawidłowy."
+
+#: src/i18n/domain_labels.rs
+msgid "Configuration file is read-only."
+msgstr "Plik konfiguracji jest tylko do odczytu."
+
+#: src/i18n/domain_labels.rs
+msgid "System keyring is unavailable."
+msgstr "Systemowa baza kluczy jest niedostępna."
+
+#: src/i18n/domain_labels.rs
+msgid "Requested item could not be found."
+msgstr "Nie znaleziono żądanego elementu."
+
+#: src/i18n/domain_labels.rs
+msgid "Sync engine is not running."
+msgstr "Silnik synchronizacji nie jest uruchomiony."
+
+#: src/i18n/domain_labels.rs
+msgid "This action is not supported by this provider."
+msgstr "Ta operacja nie jest obsługiwana przez tego dostawcę."
+
+#: src/i18n/domain_labels.rs
+msgid "Failed to save local data."
+msgstr "Nie udało się zapisać danych lokalnych."
+
+#: src/i18n/domain_labels.rs
+msgid "Invalid input. Check your settings and try again."
+msgstr "Nieprawidłowe dane wejściowe. Sprawdź ustawienia i spróbuj ponownie."
+
+#: src/i18n/domain_labels.rs
+msgid "An unexpected error occurred."
+msgstr "Wystąpił nieoczekiwany błąd."

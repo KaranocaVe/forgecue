@@ -139,6 +139,10 @@ listview.fc-inbox-list > row:selected:hover {
     padding: 9px 10px 9px 8px;
 }
 
+.fc-row-in-flight {
+    opacity: 0.58;
+}
+
 .fc-row-time {
     transition: opacity 140ms ease;
 }
@@ -476,25 +480,6 @@ pub(crate) fn apply_theme(theme: Theme) {
     manager.set_color_scheme(scheme);
 }
 
-/// Parse an upstream hex label color (e.g. `"1d76db"` or `"#d73a4a"`) into `(r, g, b)` floats in `0.0..=1.0`.
-pub(crate) fn parse_label_hex_rgb(raw: &str) -> (f64, f64, f64) {
-    let hex = raw.trim().trim_start_matches('#');
-    if hex.len() == 6
-        && let (Ok(r), Ok(g), Ok(b)) = (
-            u8::from_str_radix(&hex[0..2], 16),
-            u8::from_str_radix(&hex[2..4], 16),
-            u8::from_str_radix(&hex[4..6], 16),
-        )
-    {
-        return (
-            f64::from(r) / 255.0,
-            f64::from(g) / 255.0,
-            f64::from(b) / 255.0,
-        );
-    }
-    (0.45, 0.50, 0.56)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -505,16 +490,5 @@ mod tests {
             !APP_CSS.contains('#'),
             "CSS must use Libadwaita semantic tokens, never hardcoded hex colors"
         );
-    }
-
-    #[test]
-    fn label_hex_parser_handles_valid_and_invalid_inputs() {
-        let (r, g, b) = parse_label_hex_rgb("#ff8000");
-        assert!((r - 1.0).abs() < 0.01);
-        assert!((g - 0.502).abs() < 0.01);
-        assert!(b.abs() < 0.01);
-
-        let fallback = parse_label_hex_rgb("invalid");
-        assert!(fallback.0 > 0.0 && fallback.2 > 0.0);
     }
 }

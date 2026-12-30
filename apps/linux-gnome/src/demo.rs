@@ -1,12 +1,11 @@
 //! Real-engine `--screenshot-demo <out_dir>` visual verification mode.
 //!
-//! Spins up a real local loopback HTTP server (`tokio::net::TcpListener` on `127.0.0.1:0`)
+//! Spins up the shared `forgecue-demo-server` (`DemoMockServer::start(DemoProfile::Gnome)`)
 //! wired into a **REAL `forgecue::Engine`** (`EngineConfig::ephemeral()`):
-//! - Built-in `SentryAdapter` -> `http://127.0.0.1:{port}` (`/api/0/...`)
-//! - Built-in `GotifyAdapter` -> `http://127.0.0.1:{port}/gotify` (`/gotify/...`)
-//! - Built-in `FeedAdapter`   -> `http://127.0.0.1:{port}/releases.atom`
-//! - Local-loopback `DemoGitHubAdapter` registered via `Engine::builder().with_adapter_factory(...)`
-//!   talking real HTTP over `ForgeHttpClient` to `http://127.0.0.1:{port}/gh/...`
+//! - Built-in `GitHubAdapter` -> `with_github_api_base_override(handle.base_url())`
+//! - Built-in `SentryAdapter` -> `{base_url}` (`/api/0/...`)
+//! - Built-in `GotifyAdapter` -> `{base_url}/gotify` (`/gotify/...`)
+//! - Built-in `FeedAdapter`   -> `{base_url}/releases.atom`
 //!
 //! Renders and writes 25 deterministic PNG screenshots via GTK 4's `WidgetPaintable` +
 //! `gtk4::Snapshot` + `native.renderer().render_texture(...)`, covering Light/Dark themes,
@@ -15,29 +14,16 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, Duration as ChronoDuration, Utc};
-use forgecue::adapter_kit::{self, HeaderMap, HeaderValue, Method};
 use forgecue::{
-    Account, AccountWebUrls, ActionOutcome, AuthVerifyRequest, AuthenticatedAccountInfo,
-    AuthenticatedUser, CancellationToken, CheckStatus, CheckSummary, ContainerKind, Engine,
-    EngineConfig, ForgeAdapter, ForgeCueError, ForgeHttpClient, ForgeKind, Label, Language,
-    LinkedIssue, ListNotificationsOptions, ListNotificationsOutcome, Milestone, Notification,
-    NotificationReason, NotificationUser, PlatformKind, PullRequestReviewer, ReactionContent,
-    ReactionGroup, Repository, RepositoryOwner, ResolvedAuth, ReviewDecision, ReviewRequestType,
-    ReviewState, SearchToken, SecretToken, SubIssueProgress, Subject, SubjectState, SubjectType,
-    Urgency, Url, UrlResolveIntent, UserType, async_trait,
+    Engine, EngineConfig, ForgeKind, Language, Notification, SearchToken, SecretToken, Url,
 };
+use forgecue_demo_server::{DemoMockServer, DemoProfile, DemoServerHandle};
 use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use serde::{Deserialize, Serialize};
-use serde_json::json;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
 use tracing::{error, info};
 
 use crate::i18n;
@@ -63,7 +49,7 @@ pub(crate) fn run_screenshot_demo(app: &adw::Application, out_dir: PathBuf) {
     let app_clone = app.clone();
     runtime::run_on_tokio_then_glib(async move { bootstrap_demo_engine().await }, move |res| {
         match res {
-            Ok((engine, server_cancel, pr_composite_key, gotify_composite_key)) => {
+            Ok((engine, server_handle, pr_composite_key, gotify_composite_key)) => {
                 glib::spawn_future_local(async move {
                     let _hold = hold_guard;
                     if let Err(err) = capture_all_screenshots(
@@ -77,11 +63,11 @@ pub(crate) fn run_screenshot_demo(app: &adw::Application, out_dir: PathBuf) {
                     {
                         error!(error = %err, "screenshot demo capture failed");
                     }
-                    server_cancel.cancel();
                     let eng_shutdown = engine.clone();
                     let (tx, rx) = async_channel::bounded::<()>(1);
                     runtime::spawn(async move {
                         let _ = eng_shutdown.shutdown().await;
+                        server_handle.shutdown().await;
                         let _ = tx.send(()).await;
                     });
                     let _ = rx.recv().await;
@@ -568,17 +554,19 @@ fn capture_window_with_popover_png(
     Ok(())
 }
 
-/// Start the loopback mock HTTP server, build a real `EngineConfig::ephemeral()` Engine,
+/// Start the shared `forgecue-demo-server` (`DemoProfile::Gnome`), build a real
+/// `EngineConfig::ephemeral()` Engine with the built-in `GitHubAdapter` pointed at loopback,
 /// enroll GitHub, Sentry, Gotify, and Atom Feed accounts, and perform a real sync.
-async fn bootstrap_demo_engine() -> Result<(Engine, CancellationToken, String, String), String> {
-    let (port, server_cancel) = start_mock_http_server().await?;
-    let base_url = Url::parse(&format!("http://127.0.0.1:{port}/"))
-        .map_err(|e| format!("invalid loopback base URL: {e}"))?;
+async fn bootstrap_demo_engine() -> Result<(Engine, DemoServerHandle, String, String), String> {
+    let server = DemoMockServer::start(DemoProfile::Gnome)
+        .await
+        .map_err(|e| format!("failed to start forgecue-demo-server: {e}"))?;
+    let base_url =
+        Url::parse(server.base_url()).map_err(|e| format!("invalid loopback base URL: {e}"))?;
 
-    let gh_base = base_url.clone();
     let engine = Engine::builder()
         .config(EngineConfig::ephemeral())
-        .with_adapter_factory(move |http| Arc::new(DemoGitHubAdapter::new(http.clone(), gh_base)))
+        .with_github_api_base_override(base_url)
         .build()
         .map_err(|e| format!("failed to build demo Engine: {e}"))?;
 
@@ -587,7 +575,7 @@ async fn bootstrap_demo_engine() -> Result<(Engine, CancellationToken, String, S
         .await
         .map_err(|e| format!("failed to start demo Engine: {e}"))?;
 
-    // 1. Enroll GitHub account
+    // 1. Enroll GitHub account (uses real built-in GitHubAdapter over loopback HTTP!)
     let gh_acct = engine
         .accounts()
         .add_personal_access_token(
@@ -605,7 +593,7 @@ async fn bootstrap_demo_engine() -> Result<(Engine, CancellationToken, String, S
         .accounts()
         .add_personal_access_token(
             ForgeKind::Sentry,
-            &format!("http://127.0.0.1:{port}"),
+            server.base_url(),
             SecretToken::from("sntrys_demo_token_9876543210"),
             None,
             None,
@@ -618,7 +606,7 @@ async fn bootstrap_demo_engine() -> Result<(Engine, CancellationToken, String, S
         .accounts()
         .add_personal_access_token(
             ForgeKind::Gotify,
-            &format!("http://127.0.0.1:{port}/gotify"),
+            &format!("{}/gotify", server.base_url()),
             SecretToken::from("C_gotify_demo_client_key"),
             None,
             None,
@@ -631,7 +619,7 @@ async fn bootstrap_demo_engine() -> Result<(Engine, CancellationToken, String, S
         .accounts()
         .add_public(
             ForgeKind::Feed,
-            &format!("http://127.0.0.1:{port}/releases.atom"),
+            &format!("{}/releases.atom", server.base_url()),
             None,
         )
         .await
@@ -658,633 +646,7 @@ async fn bootstrap_demo_engine() -> Result<(Engine, CancellationToken, String, S
         .find(|n| n.forge == ForgeKind::Gotify)
         .map(Notification::composite_key)
         .ok_or_else(|| "missing synced Gotify notification in demo snapshot".to_string())?;
-    Ok((engine, server_cancel, pr_key, gotify_key))
-}
-
-// ============================================================================
-// Local Loopback Mock HTTP Server (serves GitHub, Sentry, Gotify, Atom Feed)
-// ============================================================================
-
-async fn start_mock_http_server() -> Result<(u16, CancellationToken), String> {
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .await
-        .map_err(|e| format!("failed to bind loopback HTTP server: {e}"))?;
-    let port = listener
-        .local_addr()
-        .map_err(|e| format!("local_addr failed: {e}"))?
-        .port();
-    let cancel = CancellationToken::new();
-    let cancel_task = cancel.clone();
-
-    tokio::spawn(async move {
-        loop {
-            tokio::select! {
-                () = cancel_task.cancelled() => break,
-                accepted = listener.accept() => {
-                    let Ok((mut stream, _)) = accepted else {
-                        break;
-                    };
-                    tokio::spawn(async move {
-                        let mut buf = vec![0u8; 16_384];
-                        let Ok(n) = stream.read(&mut buf).await else {
-                            return;
-                        };
-                        if n == 0 {
-                            return;
-                        }
-                        let req_str = String::from_utf8_lossy(&buf[..n]);
-                        let first_line = req_str.lines().next().unwrap_or("");
-                        let mut parts = first_line.split_whitespace();
-                        let method = parts.next().unwrap_or("GET");
-                        let raw_target = parts.next().unwrap_or("/");
-                        let path = raw_target.split('?').next().unwrap_or(raw_target);
-
-                        let (status, content_type, body) = route_mock_request(method, path, port);
-                        let content_len = body.len();
-                        let resp = format!(
-                            "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {content_len}\r\nConnection: close\r\n\r\n{body}"
-                        );
-                        let _ = stream.write_all(resp.as_bytes()).await;
-                    });
-                }
-            }
-        }
-    });
-
-    Ok((port, cancel))
-}
-
-fn route_mock_request(method: &str, path: &str, port: u16) -> (&'static str, &'static str, String) {
-    let now = Utc::now();
-    let ts = |mins_ago: i64| (now - ChronoDuration::minutes(mins_ago)).to_rfc3339();
-
-    match (method, path) {
-        // ---- GitHub mock endpoints ----
-        ("GET", "/gh/user") => (
-            "200 OK",
-            "application/json",
-            json!({
-                "id": 1001,
-                "login": "alice-dev",
-                "name": "Alice Chen",
-                "scopes": ["notifications", "read:user", "repo"]
-            })
-            .to_string(),
-        ),
-        ("GET", "/gh/notifications") => {
-            let items = build_demo_github_payload(now);
-            let body = serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_string());
-            ("200 OK", "application/json", body)
-        }
-        ("PATCH" | "DELETE" | "PUT", p) if p.starts_with("/gh/") => {
-            ("204 No Content", "application/json", String::new())
-        }
-
-        // ---- Sentry real adapter endpoints (/api/0/...) ----
-        ("GET", "/api/0/users/me" | "/api/0/users/me/") => (
-            "200 OK",
-            "application/json",
-            json!({
-                "id": "42",
-                "name": "Alice Chen",
-                "username": "alice-dev",
-                "email": "alice@prod-ops.dev"
-            })
-            .to_string(),
-        ),
-        ("GET", "/api/0/organizations" | "/api/0/organizations/") => (
-            "200 OK",
-            "application/json",
-            json!([
-                {
-                    "slug": "prod-ops",
-                    "links": {
-                        "regionUrl": format!("http://127.0.0.1:{port}"),
-                        "organizationUrl": format!("http://127.0.0.1:{port}/organizations/prod-ops")
-                    }
-                }
-            ])
-            .to_string(),
-        ),
-        (
-            "GET",
-            "/api/0/organizations/prod-ops/issues"
-            | "/api/0/organizations/prod-ops/issues/",
-        ) => (
-            "200 OK",
-            "application/json",
-            json!([
-                {
-                    "id": "90404",
-                    "shortId": "BILL-404",
-                    "title": "NullPointerException: 'undefined' is not a function (again)",
-                    "culprit": "billing::checkout::apply_tiny_css_tweak",
-                    "permalink": "https://sentry.io/organizations/prod-ops/issues/90404/",
-                    "level": "fatal",
-                    "status": "unresolved",
-                    "count": "4040",
-                    "userCount": 418,
-                    "lastSeen": ts(11),
-                    "firstSeen": ts(185),
-                    "project": { "slug": "billing-service" }
-                }
-            ])
-            .to_string(),
-        ),
-        ("PUT", p) if p.starts_with("/api/0/organizations/") => (
-            "200 OK",
-            "application/json",
-            json!({ "status": "resolved" }).to_string(),
-        ),
-
-        // ---- Gotify real adapter endpoints (/gotify/...) ----
-        ("GET", "/gotify/current/user") => (
-            "200 OK",
-            "application/json",
-            json!({ "id": 7, "name": "homelab-ops" }).to_string(),
-        ),
-        ("GET", "/gotify/version") => (
-            "200 OK",
-            "application/json",
-            json!({ "version": "2.6.1" }).to_string(),
-        ),
-        ("GET", "/gotify/application") => (
-            "200 OK",
-            "application/json",
-            json!([
-                { "id": 12, "name": "Homelab Rack" }
-            ])
-            .to_string(),
-        ),
-        ("GET", "/gotify/message") => (
-            "200 OK",
-            "application/json",
-            json!({
-                "messages": [
-                    {
-                        "id": 7710,
-                        "appid": 12,
-                        "title": "Living room NAS hit 82°C — free space heater mode activated",
-                        "message": "Proxmox fans are audible from the stairwell. Please remove the cat from the exhaust vent.",
-                        "priority": 9,
-                        "date": ts(19),
-                        "extras": {
-                            "client::notification": {
-                                "click": { "url": "https://homelab.example.com/alerts/thermal-82" }
-                            }
-                        }
-                    }
-                ],
-                "paging": { "since": 0 }
-            })
-            .to_string(),
-        ),
-        ("DELETE", p) if p.starts_with("/gotify/message/") => {
-            ("200 OK", "application/json", "{}".to_string())
-        }
-
-        // ---- Atom 1.0 Feed real adapter endpoint (/releases.atom) ----
-        ("GET", "/releases.atom") => {
-            let published = ts(47);
-            let atom = format!(
-                r#"<?xml version="1.0" encoding="utf-8"?>
-<feed xmlns="http://www.w3.org/2005/Atom">
-  <title>Dev Dispatch</title>
-  <id>urn:forgecue:demo:dev-dispatch</id>
-  <updated>{published}</updated>
-  <link href="https://devdispatch.example.com/" rel="alternate"/>
-  <entry>
-    <title>Announcing Rust 2.0: borrow checker now critiques your variable names</title>
-    <id>urn:forgecue:demo:rust-2-0</id>
-    <updated>{published}</updated>
-    <author><name>Dev Dispatch</name></author>
-    <link href="https://devdispatch.example.com/posts/rust-2-0"/>
-    <summary>Variables named 'tmp2' or 'data_final_v3' now fail to compile with helpful life advice.</summary>
-    <category term="rust"/>
-    <category term="compiler"/>
-  </entry>
-</feed>"#
-            );
-            ("200 OK", "application/atom+xml", atom)
-        }
-
-        _ => (
-            "404 Not Found",
-            "application/json",
-            json!({ "error": "not found", "path": path }).to_string(),
-        ),
-    }
-}
-
-// ============================================================================
-// Local-loopback DemoGitHubAdapter (uses ForgeHttpClient over 127.0.0.1)
-// ============================================================================
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct DemoGhNotificationWire {
-    id: String,
-    unread: bool,
-    updated_at: DateTime<Utc>,
-    reason: NotificationReason,
-    repo_owner: String,
-    repo_name: String,
-    subject: Subject,
-}
-
-fn build_demo_github_payload(now: DateTime<Utc>) -> Vec<DemoGhNotificationWire> {
-    let mut pr_subject = Subject::base(
-        "feat: solve the Halting Problem in O(1) using a 3-second timeout",
-        SubjectType::PullRequest,
-        None,
-        None,
-    );
-    pr_subject.number = Some(1936);
-    pr_subject.state = Some(SubjectState::Open);
-    pr_subject.html_url = Url::parse("https://github.com/academia/halting-problem/pull/1936").ok();
-    pr_subject.author = Some(NotificationUser {
-        login: "alan-t".to_string(),
-        name: Some("Alan T.".to_string()),
-        avatar_url: None,
-        html_url: None,
-        user_type: UserType::User,
-    });
-    pr_subject.user.clone_from(&pr_subject.author);
-    pr_subject.review_requested = vec![ReviewRequestType::Direct];
-    pr_subject.review_decision = Some(ReviewDecision::Approved);
-    pr_subject.reviewers = vec![
-        PullRequestReviewer {
-            user: "goedel-incomp".to_string(),
-            state: Some(ReviewState::Approved),
-            resolved_threads: 3,
-            total_threads: 3,
-        },
-        PullRequestReviewer {
-            user: "curry-howard".to_string(),
-            state: Some(ReviewState::Commented),
-            resolved_threads: 2,
-            total_threads: 2,
-        },
-    ];
-    pr_subject.checks = Some(CheckSummary {
-        status: CheckStatus::Success,
-        passed: 8,
-        failed: 0,
-        pending: 0,
-        total: 8,
-    });
-    pr_subject.labels = vec![
-        Label {
-            name: "undecidable".to_string(),
-            color: "9141ac".to_string(),
-        },
-        Label {
-            name: "o-of-one".to_string(),
-            color: "3584e4".to_string(),
-        },
-        Label {
-            name: "good-first-issue".to_string(),
-            color: "2ec27e".to_string(),
-        },
-        Label {
-            name: "needs-proof".to_string(),
-            color: "e5a50a".to_string(),
-        },
-    ];
-    pr_subject.milestone = Some(Milestone {
-        title: "Turing Award Q4".to_string(),
-        open: true,
-    });
-    pr_subject.is_stacked = true;
-    pr_subject.stack_position = Some(2);
-    pr_subject.stack_depth = Some(3);
-    if let Ok(issue_url) = Url::parse("https://github.com/academia/halting-problem/issues/1931") {
-        pr_subject.linked_issues = vec![LinkedIssue {
-            number: 1931,
-            url: issue_url,
-        }];
-    }
-    pr_subject.sub_issue_progress = Some(SubIssueProgress {
-        total: 5,
-        completed: 4,
-        percent_completed: 80,
-    });
-    pr_subject.comment_count = Some(8);
-    pr_subject.reactions_count = Some(26);
-    pr_subject.reaction_groups = vec![
-        ReactionGroup {
-            content: ReactionContent::ThumbsUp,
-            count: 14,
-        },
-        ReactionGroup {
-            content: ReactionContent::Rocket,
-            count: 7,
-        },
-        ReactionGroup {
-            content: ReactionContent::Heart,
-            count: 5,
-        },
-    ];
-    pr_subject.excerpt = Some(
-        "Technically undecidable, practically solved with tokio::time::timeout. Reviewer #2 still asked for ablation benchmarks."
-            .to_string(),
-    );
-    pr_subject.enriched = true;
-
-    let mut ci_subject = Subject::base(
-        "ci: node_modules exceeded Schwarzschild radius and collapsed into a black hole",
-        SubjectType::WorkflowRun,
-        None,
-        None,
-    );
-    ci_subject.state = Some(SubjectState::Failure);
-    ci_subject.html_url =
-        Url::parse("https://github.com/web-scale/monorepo/actions/runs/9001").ok();
-    ci_subject.author = Some(NotificationUser {
-        login: "github-actions[bot]".to_string(),
-        name: None,
-        avatar_url: None,
-        html_url: None,
-        user_type: UserType::Bot,
-    });
-    ci_subject.user.clone_from(&ci_subject.author);
-    ci_subject.checks = Some(CheckSummary {
-        status: CheckStatus::Failure,
-        passed: 5,
-        failed: 1,
-        pending: 0,
-        total: 6,
-    });
-    ci_subject.urgency = Some(Urgency::High);
-    ci_subject.excerpt =
-        Some("Job 'webpack-prod' consumed 128 GiB RAM and curved local spacetime.".to_string());
-    ci_subject.enriched = true;
-
-    let mut issue_subject = Subject::base(
-        "Bug: office espresso machine returns HTTP 418 when asked for decaf",
-        SubjectType::Issue,
-        None,
-        None,
-    );
-    issue_subject.number = Some(418);
-    issue_subject.state = Some(SubjectState::Open);
-    issue_subject.html_url = Url::parse("https://github.com/coffee-os/firmware/issues/418").ok();
-    issue_subject.author = Some(NotificationUser {
-        login: "barista-bot".to_string(),
-        name: Some("Barista Bot".to_string()),
-        avatar_url: None,
-        html_url: None,
-        user_type: UserType::User,
-    });
-    issue_subject.user.clone_from(&issue_subject.author);
-    issue_subject.comment_count = Some(4);
-    issue_subject.labels = vec![
-        Label {
-            name: "wontfix".to_string(),
-            color: "e01b24".to_string(),
-        },
-        Label {
-            name: "by-design".to_string(),
-            color: "26a269".to_string(),
-        },
-    ];
-    issue_subject.sub_issue_progress = Some(SubIssueProgress {
-        total: 4,
-        completed: 2,
-        percent_completed: 50,
-    });
-    issue_subject.excerpt = Some(
-        "@alice-dev Per RFC 2324 section 2.3.2, refusing decaf requests is required for protocol compliance."
-            .to_string(),
-    );
-    issue_subject.enriched = true;
-
-    vec![
-        DemoGhNotificationWire {
-            id: "gh-pr-1936".to_string(),
-            unread: true,
-            updated_at: now - ChronoDuration::minutes(4),
-            reason: NotificationReason::ReviewRequested,
-            repo_owner: "academia".to_string(),
-            repo_name: "halting-problem".to_string(),
-            subject: pr_subject,
-        },
-        DemoGhNotificationWire {
-            id: "gh-ci-9001".to_string(),
-            unread: true,
-            updated_at: now - ChronoDuration::minutes(14),
-            reason: NotificationReason::CiActivity,
-            repo_owner: "web-scale".to_string(),
-            repo_name: "monorepo".to_string(),
-            subject: ci_subject,
-        },
-        DemoGhNotificationWire {
-            id: "gh-issue-418".to_string(),
-            unread: true,
-            updated_at: now - ChronoDuration::minutes(31),
-            reason: NotificationReason::Mention,
-            repo_owner: "coffee-os".to_string(),
-            repo_name: "firmware".to_string(),
-            subject: issue_subject,
-        },
-    ]
-}
-
-#[derive(Debug, Deserialize)]
-struct DemoGhUserWire {
-    id: u64,
-    login: String,
-    name: Option<String>,
-    #[serde(default)]
-    scopes: Vec<String>,
-}
-
-struct DemoGitHubAdapter {
-    http: ForgeHttpClient,
-    base_url: Url,
-}
-
-impl DemoGitHubAdapter {
-    fn new(http: ForgeHttpClient, base_url: Url) -> Self {
-        Self { http, base_url }
-    }
-}
-
-#[async_trait]
-impl ForgeAdapter for DemoGitHubAdapter {
-    fn forge_kind(&self) -> ForgeKind {
-        ForgeKind::GitHub
-    }
-
-    fn validate_hostname(&self, hostname: &str) -> Result<String, ForgeCueError> {
-        let trimmed = hostname.trim();
-        if trimmed.is_empty() {
-            Ok("github.com".to_string())
-        } else {
-            Ok(trimmed.to_ascii_lowercase())
-        }
-    }
-
-    fn validate_token(&self, token: &str) -> Result<(), ForgeCueError> {
-        if token.trim().is_empty() {
-            return Err(ForgeCueError::validation("token must not be empty"));
-        }
-        Ok(())
-    }
-
-    async fn fetch_authenticated_user(
-        &self,
-        _req: &AuthVerifyRequest,
-        cancel: &CancellationToken,
-    ) -> Result<AuthenticatedAccountInfo, ForgeCueError> {
-        let url = self
-            .base_url
-            .join("gh/user")
-            .map_err(|e| ForgeCueError::validation(e.to_string()))?;
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            adapter_kit::header::ACCEPT,
-            HeaderValue::from_static("application/json"),
-        );
-        let resp = self
-            .http
-            .send(Method::GET, url, headers, None, cancel)
-            .await?;
-        let dto: DemoGhUserWire = adapter_kit::read_json_bounded(
-            resp,
-            adapter_kit::MAX_METADATA_JSON_BYTES,
-            "Demo GitHub /gh/user",
-            cancel,
-        )
-        .await?;
-
-        Ok(AuthenticatedAccountInfo {
-            user: AuthenticatedUser {
-                id: dto.id.to_string(),
-                login: dto.login,
-                name: dto.name,
-                avatar_url: None,
-            },
-            platform: PlatformKind::GitHubCloud,
-            version: Some("latest".to_string()),
-            scopes: dto.scopes,
-            resolved_cli_identity: None,
-        })
-    }
-
-    async fn list_notifications(
-        &self,
-        account: &Account,
-        _auth: &ResolvedAuth,
-        _options: &ListNotificationsOptions,
-        cancel: &CancellationToken,
-    ) -> Result<ListNotificationsOutcome, ForgeCueError> {
-        let url = self
-            .base_url
-            .join("gh/notifications")
-            .map_err(|e| ForgeCueError::validation(e.to_string()))?;
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            adapter_kit::header::ACCEPT,
-            HeaderValue::from_static("application/json"),
-        );
-        let resp = self
-            .http
-            .send(Method::GET, url, headers, None, cancel)
-            .await?;
-        let wire_items: Vec<DemoGhNotificationWire> = adapter_kit::read_json_bounded(
-            resp,
-            adapter_kit::MAX_LIST_JSON_BYTES,
-            "Demo GitHub /gh/notifications",
-            cancel,
-        )
-        .await?;
-
-        let notifications = wire_items
-            .into_iter()
-            .enumerate()
-            .map(|(idx, item)| {
-                let full_name = format!("{}/{}", item.repo_owner, item.repo_name);
-                let repo_url = Url::parse(&format!("https://github.com/{full_name}"))
-                    .unwrap_or_else(|_| self.base_url.clone());
-                Notification {
-                    id: item.id,
-                    account_id: account.id.clone(),
-                    forge: ForgeKind::GitHub,
-                    unread: item.unread,
-                    updated_at: item.updated_at,
-                    reason: item.reason,
-                    subject: item.subject,
-                    repository: Repository {
-                        name: item.repo_name,
-                        full_name,
-                        html_url: repo_url,
-                        owner: RepositoryOwner {
-                            login: item.repo_owner,
-                            avatar_url: None,
-                            user_type: UserType::Organization,
-                        },
-                        kind: ContainerKind::Repository,
-                    },
-                    order: idx as u64,
-                    forge_metadata: None,
-                }
-            })
-            .collect();
-
-        Ok(ListNotificationsOutcome::fetched(notifications))
-    }
-
-    async fn mark_as_read(
-        &self,
-        _account: &Account,
-        _auth: &ResolvedAuth,
-        notification_ids: &[String],
-        _cancel: &CancellationToken,
-    ) -> Vec<ActionOutcome> {
-        ActionOutcome::all_ok(notification_ids)
-    }
-
-    async fn mark_as_done(
-        &self,
-        _account: &Account,
-        _auth: &ResolvedAuth,
-        notification_ids: &[String],
-        _cancel: &CancellationToken,
-    ) -> Vec<ActionOutcome> {
-        ActionOutcome::all_ok(notification_ids)
-    }
-
-    async fn unsubscribe(
-        &self,
-        _account: &Account,
-        _auth: &ResolvedAuth,
-        _notification_id: &str,
-        _cancel: &CancellationToken,
-    ) -> Result<(), ForgeCueError> {
-        Ok(())
-    }
-
-    async fn resolve_notification_url(
-        &self,
-        _account: &Account,
-        _auth: &ResolvedAuth,
-        notification: &Notification,
-        _intent: UrlResolveIntent,
-        _cancel: &CancellationToken,
-    ) -> Result<Url, ForgeCueError> {
-        Ok(notification.default_web_url())
-    }
-
-    fn account_web_urls(&self, account: &Account) -> AccountWebUrls {
-        AccountWebUrls {
-            profile: Url::parse(&format!("https://github.com/{}", account.user.login)).ok(),
-            settings: Url::parse("https://github.com/settings/profile").ok(),
-            issues: Url::parse("https://github.com/issues").ok(),
-            pull_requests: Url::parse("https://github.com/pulls").ok(),
-            notifications: Url::parse("https://github.com/notifications").ok(),
-            pat_settings: Url::parse("https://github.com/settings/tokens").ok(),
-        }
-    }
+    Ok((engine, server, pr_key, gotify_key))
 }
 
 #[cfg(test)]
@@ -1296,7 +658,7 @@ mod tests {
     #[test]
     fn demo_engine_syncs_all_four_real_protocols_over_loopback() {
         runtime::runtime().block_on(async {
-            let (engine, cancel, pr_key, gotify_key) = bootstrap_demo_engine()
+            let (engine, server, pr_key, gotify_key) = bootstrap_demo_engine()
                 .await
                 .expect("demo engine should bootstrap and sync");
             let snap = engine.snapshot();
@@ -1332,8 +694,8 @@ mod tests {
                 forgecue::DoneSemantics::DeleteRemote
             );
 
-            cancel.cancel();
             engine.shutdown().await.expect("shutdown");
+            server.shutdown().await;
         });
     }
 }

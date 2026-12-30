@@ -1928,3 +1928,71 @@ msgstr ""
 #: src/updater.rs
 msgid "Failed to apply update ({error}). Background sync has stopped — please restart ForgeCue."
 msgstr ""
+
+#: src/i18n/domain_labels.rs
+msgid "Authentication failed. Check your access token or sign in again."
+msgstr ""
+
+#: src/i18n/domain_labels.rs
+msgid "Access token is missing required permissions."
+msgstr ""
+
+#: src/i18n/domain_labels.rs
+msgid "Access blocked by your organization’s IP allow list."
+msgstr ""
+
+#: src/i18n/domain_labels.rs
+msgid "Permission denied for this action."
+msgstr ""
+
+#: src/i18n/domain_labels.rs
+msgid "API rate limit exceeded. Try again later."
+msgstr ""
+
+#: src/i18n/domain_labels.rs
+msgid "Network error while contacting the server."
+msgstr ""
+
+#: src/i18n/domain_labels.rs
+msgid "You are currently offline."
+msgstr ""
+
+#: src/i18n/domain_labels.rs
+msgid "Operation cancelled."
+msgstr ""
+
+#: src/i18n/domain_labels.rs
+msgid "Configuration file is invalid."
+msgstr ""
+
+#: src/i18n/domain_labels.rs
+msgid "Configuration file is read-only."
+msgstr ""
+
+#: src/i18n/domain_labels.rs
+msgid "System keyring is unavailable."
+msgstr ""
+
+#: src/i18n/domain_labels.rs
+msgid "Requested item could not be found."
+msgstr ""
+
+#: src/i18n/domain_labels.rs
+msgid "Sync engine is not running."
+msgstr ""
+
+#: src/i18n/domain_labels.rs
+msgid "This action is not supported by this provider."
+msgstr ""
+
+#: src/i18n/domain_labels.rs
+msgid "Failed to save local data."
+msgstr ""
+
+#: src/i18n/domain_labels.rs
+msgid "Invalid input. Check your settings and try again."
+msgstr ""
+
+#: src/i18n/domain_labels.rs
+msgid "An unexpected error occurred."
+msgstr ""

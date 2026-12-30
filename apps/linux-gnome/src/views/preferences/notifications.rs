@@ -163,7 +163,7 @@ fn build_promote_primary_row(
                         b.set_sensitive(true);
                     }
                     if let Some(dlg) = d_weak.upgrade() {
-                        dlg.add_toast(plain_toast(e.message()));
+                        dlg.add_toast(plain_toast(i18n::error_description(e.kind())));
                     }
                 }
             },
@@ -308,7 +308,7 @@ fn save_delivery_policy(
                 *controls.policy.borrow_mut() = restored.clone();
                 controls.apply(&restored);
                 if let Some(dlg) = dialog_weak.upgrade() {
-                    dlg.add_toast(plain_toast(err.message()));
+                    dlg.add_toast(plain_toast(i18n::error_description(err.kind())));
                 }
             }
         },

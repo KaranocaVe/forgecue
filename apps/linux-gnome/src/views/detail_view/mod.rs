@@ -8,12 +8,16 @@ mod header;
 mod metadata;
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use chrono::Utc;
-use forgecue::{ContainerKind, DoneSemantics, Language, Notification, ReadStateOwnership};
+use forgecue::{
+    ContainerKind, DoneSemantics, ForgeKind, Language, Notification, ProviderDescriptor,
+    ReadStateOwnership,
+};
 use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
@@ -37,6 +41,7 @@ enum DetailFingerprint {
         updated_at_nanos: u32,
         relative_time: String,
         unread: bool,
+        in_flight: bool,
         enriched: bool,
         content_hash: u64,
         lang: Language,
@@ -163,6 +168,7 @@ fn render_detail(ctx: &DetailRefreshContext, bundle: &UiRefreshBundle) {
 
     let caps = ctx.ctrl.capabilities_for(&notif.account_id);
     let composite_key = notif.composite_key();
+    let in_flight = ctx.ctrl.is_in_flight(&composite_key);
     let now = Utc::now();
     let relative_time = i18n::format_relative_time(notif.updated_at, now);
     let next_fp = DetailFingerprint::Item {
@@ -171,8 +177,9 @@ fn render_detail(ctx: &DetailRefreshContext, bundle: &UiRefreshBundle) {
         updated_at_nanos: notif.updated_at.timestamp_subsec_nanos(),
         relative_time,
         unread: notif.unread,
+        in_flight,
         enriched: notif.subject.enriched,
-        content_hash: compute_detail_content_hash(notif),
+        content_hash: compute_detail_content_hash(notif, ctx.ctrl.providers_map()),
         lang: cur_lang,
         done_semantics: caps.done_semantics,
         read_state_ownership: caps.read_state_ownership,
@@ -280,31 +287,38 @@ fn format_short_header_title(notif: &Notification, demo_mode: bool) -> String {
     )
 }
 
-fn compute_detail_content_hash(notif: &Notification) -> u64 {
+fn compute_detail_content_hash(
+    notif: &Notification,
+    providers: Option<&HashMap<ForgeKind, ProviderDescriptor>>,
+) -> u64 {
     let mut h = DefaultHasher::new();
-    hash_subject_header(notif, &mut h);
+    hash_subject_header(notif, providers, &mut h);
     hash_subject_enrichment(notif, &mut h);
     h.finish()
 }
 
-fn hash_subject_header(notif: &Notification, h: &mut DefaultHasher) {
+fn hash_subject_header(
+    notif: &Notification,
+    providers: Option<&HashMap<ForgeKind, ProviderDescriptor>>,
+    h: &mut DefaultHasher,
+) {
     notif.subject.title.hash(h);
     notif.subject.number.hash(h);
     notif.subject.identifier(&notif.forge).hash(h);
-    format!("{:?}", notif.subject.state).hash(h);
-    format!("{:?}", notif.subject.subject_type).hash(h);
-    format!("{:?}", notif.reason).hash(h);
-    format!("{:?}", notif.effective_urgency()).hash(h);
+    notif.subject.state.hash(h);
+    notif.subject.subject_type.hash(h);
+    notif.reason.hash(h);
+    notif.effective_urgency_with_providers(providers).hash(h);
     notif.repository.name.hash(h);
     notif.repository.full_name.hash(h);
-    format!("{:?}", notif.repository.kind).hash(h);
+    notif.repository.kind.hash(h);
     notif.subject.is_stacked.hash(h);
     notif.subject.stack_position.hash(h);
     notif.subject.stack_depth.hash(h);
     if let Some(actor) = notif.effective_actor() {
         actor.login.hash(h);
         actor.name.hash(h);
-        format!("{:?}", actor.user_type).hash(h);
+        actor.user_type.hash(h);
     }
     notif.subject.comment_count.hash(h);
     notif.subject.excerpt.hash(h);
@@ -312,16 +326,16 @@ fn hash_subject_header(notif: &Notification, h: &mut DefaultHasher) {
 
 fn hash_subject_enrichment(notif: &Notification, h: &mut DefaultHasher) {
     if let Some(checks) = notif.subject.checks {
-        format!("{:?}", checks.status).hash(h);
+        checks.status.hash(h);
         checks.passed.hash(h);
         checks.failed.hash(h);
         checks.pending.hash(h);
         checks.total.hash(h);
     }
-    format!("{:?}", notif.subject.review_decision).hash(h);
+    notif.subject.review_decision.hash(h);
     for rev in &notif.subject.reviewers {
         rev.user.hash(h);
-        format!("{:?}", rev.state).hash(h);
+        rev.state.hash(h);
         rev.resolved_threads.hash(h);
         rev.total_threads.hash(h);
     }
@@ -358,7 +372,7 @@ fn hash_subject_enrichment(notif: &Notification, h: &mut DefaultHasher) {
         field.fill_color.hash(h);
     }
     for r in &notif.subject.reaction_groups {
-        format!("{:?}", r.content).hash(h);
+        r.content.hash(h);
         r.count.hash(h);
     }
 }

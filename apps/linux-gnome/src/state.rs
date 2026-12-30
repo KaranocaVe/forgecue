@@ -6,12 +6,12 @@
 //! deliver results back onto the GLib main loop without blocking UI frames.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use forgecue::{
-    Account, AccountId, ContainerSummary, Engine, EngineStateSnapshot, EventStreamItem, FilterSet,
-    ForgeCapabilities, ForgeCueConfig, ForgeCueError, ForgeKind, GroupBy, InboxCategory,
+    Account, AccountId, ContainerSummary, Engine, EngineStateSnapshot, ErrorKind, EventStreamItem,
+    FilterSet, ForgeCapabilities, ForgeCueConfig, ForgeCueError, ForgeKind, GroupBy, InboxCategory,
     Notification, NotificationGroup, NotificationQuery, ProviderDescriptor, SortOrder, StateEvent,
     SyncProgress, UrlResolveIntent,
 };
@@ -135,6 +135,8 @@ struct Inner {
     app: adw::Application,
     #[cfg(feature = "screenshot-demo")]
     demo_mode: bool,
+    providers: HashMap<ForgeKind, ProviderDescriptor>,
+    in_flight_keys: RefCell<HashSet<String>>,
     toast_overlay: RefCell<Option<glib::WeakRef<adw::ToastOverlay>>>,
     ui: RefCell<UiState>,
     snapshot: RefCell<EngineStateSnapshot>,
@@ -168,6 +170,12 @@ impl AppController {
         i18n::set_language(cfg.ui.language);
         style::apply_theme(cfg.ui.theme);
 
+        let providers: HashMap<ForgeKind, ProviderDescriptor> = engine
+            .capabilities()
+            .providers()
+            .into_iter()
+            .map(|desc| (desc.forge.clone(), desc))
+            .collect();
         let snapshot = engine.snapshot();
         let initial_ui = UiState {
             show_read: cfg.settings.fetch_read_notifications,
@@ -181,6 +189,8 @@ impl AppController {
                 app,
                 #[cfg(feature = "screenshot-demo")]
                 demo_mode,
+                providers,
+                in_flight_keys: RefCell::new(HashSet::new()),
                 toast_overlay: RefCell::new(None),
                 ui: RefCell::new(initial_ui),
                 snapshot: RefCell::new(snapshot),
@@ -191,6 +201,14 @@ impl AppController {
                 progress_listeners: RefCell::new(Vec::new()),
             }),
         }
+    }
+
+    pub(crate) fn providers_map(&self) -> Option<&HashMap<ForgeKind, ProviderDescriptor>> {
+        (!self.inner.providers.is_empty()).then_some(&self.inner.providers)
+    }
+
+    pub(crate) fn is_in_flight(&self, composite_key: &str) -> bool {
+        self.inner.in_flight_keys.borrow().contains(composite_key)
     }
 
     pub(crate) fn engine(&self) -> &Engine {
@@ -292,6 +310,7 @@ impl AppController {
     pub(crate) fn clear_listeners(&self) {
         self.inner.listeners.borrow_mut().clear();
         self.inner.progress_listeners.borrow_mut().clear();
+        self.inner.in_flight_keys.borrow_mut().clear();
         *self.inner.toast_overlay.borrow_mut() = None;
         *self.inner.latest_bundle.borrow_mut() = None;
     }
@@ -376,6 +395,22 @@ impl AppController {
     /// Notify all subscribed UI components using a single pre-fetched [`UiRefreshBundle`].
     pub(crate) fn notify_listeners(&self) {
         let bundle = self.build_refresh_bundle();
+        self.dispatch_bundle(&bundle);
+    }
+
+    /// Re-notify UI views using the cached [`UiRefreshBundle`] so relative timestamps, date
+    /// headers, and in-flight visual states refresh live without Core queries or network sync.
+    pub(crate) fn refresh_relative_times(&self) {
+        self.refresh_views_from_cache();
+    }
+
+    fn refresh_views_from_cache(&self) {
+        if let Some(bundle) = self.latest_bundle() {
+            self.dispatch_bundle(&bundle);
+        }
+    }
+
+    fn dispatch_bundle(&self, bundle: &UiRefreshBundle) {
         let listeners: Vec<ChangeListener> = self
             .inner
             .listeners
@@ -384,7 +419,7 @@ impl AppController {
             .map(|(_, cb)| Rc::clone(cb))
             .collect();
         for cb in listeners {
-            cb(&bundle);
+            cb(bundle);
         }
     }
 
@@ -558,42 +593,12 @@ impl AppController {
         cfg: &ForgeCueConfig,
         ui: &UiState,
     ) -> HashMap<InboxCategory, usize> {
-        if ui.show_read || cfg.settings.delay_notification_state {
-            return self.inner.engine.notifications().facet_counts().categories;
-        }
-        let unread_query = NotificationQuery {
-            filters: FilterSet {
-                portable: cfg.filters.clone(),
-                accounts: self.inner.engine.config().local_account_filters(),
-                unread_only: Some(true),
-                ..FilterSet::default()
-            },
-            group_by: cfg.ui.group_by,
-            sort_order: ui.sort_order,
-            apply_account_filter: true,
-            deduplicate_by_url: false,
-            limit: None,
-            offset: 0,
-        };
-        let unread_items = self.inner.engine.notifications().query(&unread_query);
-        let providers: HashMap<ForgeKind, ProviderDescriptor> = self
-            .inner
+        let unread_only = (!ui.show_read && !cfg.settings.delay_notification_state).then_some(true);
+        self.inner
             .engine
-            .capabilities()
-            .providers()
-            .into_iter()
-            .map(|desc| (desc.forge.clone(), desc))
-            .collect();
-        let prov_ref = (!providers.is_empty()).then_some(&providers);
-        let mut counts = HashMap::new();
-        for notif in &unread_items {
-            for &cat in InboxCategory::ALL {
-                if cat.matches_with_providers(notif, prov_ref) {
-                    *counts.entry(cat).or_insert(0) += 1;
-                }
-            }
-        }
-        counts
+            .notifications()
+            .facet_counts_filtered(unread_only)
+            .categories
     }
 
     fn build_query_with(&self, cfg: &ForgeCueConfig, ui: &UiState) -> NotificationQuery {
@@ -707,6 +712,77 @@ impl AppController {
         });
     }
 
+    // ---- In-flight mutation deduplication ----
+
+    fn acquire_in_flight_ids(
+        &self,
+        account_id: &AccountId,
+        ids: Vec<String>,
+    ) -> (Vec<String>, Vec<String>) {
+        let mut acquired_ids = Vec::with_capacity(ids.len());
+        let mut acquired_keys = Vec::with_capacity(ids.len());
+        {
+            let mut in_flight = self.inner.in_flight_keys.borrow_mut();
+            for id in ids {
+                let key = composite_key_for(account_id, &id);
+                if in_flight.insert(key.clone()) {
+                    acquired_ids.push(id);
+                    acquired_keys.push(key);
+                }
+            }
+        }
+        if !acquired_keys.is_empty() {
+            self.refresh_views_from_cache();
+        }
+        (acquired_ids, acquired_keys)
+    }
+
+    fn acquire_in_flight_single(&self, account_id: &AccountId, id: &str) -> Option<String> {
+        let key = composite_key_for(account_id, id);
+        let inserted = self.inner.in_flight_keys.borrow_mut().insert(key.clone());
+        if inserted {
+            self.refresh_views_from_cache();
+            Some(key)
+        } else {
+            None
+        }
+    }
+
+    fn acquire_in_flight_batches(
+        &self,
+        batches: Vec<(AccountId, Vec<String>)>,
+    ) -> (Vec<(AccountId, Vec<String>)>, Vec<String>) {
+        let mut acquired_batches = Vec::with_capacity(batches.len());
+        let mut acquired_keys = Vec::new();
+        {
+            let mut in_flight = self.inner.in_flight_keys.borrow_mut();
+            for (aid, ids) in batches {
+                let mut kept = Vec::with_capacity(ids.len());
+                for id in ids {
+                    let key = composite_key_for(&aid, &id);
+                    if in_flight.insert(key.clone()) {
+                        kept.push(id);
+                        acquired_keys.push(key);
+                    }
+                }
+                if !kept.is_empty() {
+                    acquired_batches.push((aid, kept));
+                }
+            }
+        }
+        if !acquired_keys.is_empty() {
+            self.refresh_views_from_cache();
+        }
+        (acquired_batches, acquired_keys)
+    }
+
+    fn release_in_flight_keys(&self, keys: &[String]) {
+        let mut in_flight = self.inner.in_flight_keys.borrow_mut();
+        for key in keys {
+            in_flight.remove(key);
+        }
+    }
+
     // ---- Async engine commands ----
 
     pub(crate) fn refresh(&self, force: bool) {
@@ -726,8 +802,8 @@ impl AppController {
                     ctrl.show_toast(&msg);
                 }
                 Err(err) => {
-                    warn!(error = %err, "refresh failed");
-                    ctrl.show_toast(err.message());
+                    warn!(kind = ?err.kind(), error = %err, "refresh failed");
+                    ctrl.show_toast(i18n::error_description(err.kind()));
                     ctrl.notify_listeners();
                 }
             },
@@ -740,7 +816,10 @@ impl AppController {
             move |cfg| cfg.ui.group_by = group_by,
             move |res| match res {
                 Ok(_) => ctrl.notify_listeners(),
-                Err(err) => ctrl.show_toast(err.message()),
+                Err(err) => {
+                    warn!(kind = ?err.kind(), error = %err, "set_group_by failed");
+                    ctrl.show_toast(i18n::error_description(err.kind()));
+                }
             },
         );
     }
@@ -749,25 +828,37 @@ impl AppController {
         if ids.is_empty() {
             return;
         }
+        let (acquired_ids, acquired_keys) = self.acquire_in_flight_ids(&account_id, ids);
+        if acquired_ids.is_empty() {
+            return;
+        }
         let engine = self.inner.engine.clone();
         let ctrl = self.clone();
         runtime::run_on_tokio_then_glib(
             async move {
                 engine
                     .notifications()
-                    .mark_as_read(&account_id, &ids, None)
+                    .mark_as_read(&account_id, &acquired_ids, None)
                     .await
             },
-            move |res| match res {
-                Ok(report) => {
-                    ctrl.notify_listeners();
-                    if let Some((_, first_err)) = report.failed.first() {
-                        ctrl.show_toast(&first_err.message);
-                    } else {
-                        ctrl.show_toast(tr("Marked as read"));
+            move |res| {
+                ctrl.release_in_flight_keys(&acquired_keys);
+                match res {
+                    Ok(report) => {
+                        ctrl.notify_listeners();
+                        if let Some((_, first_err)) = report.failed.first() {
+                            warn!(kind = ?first_err.kind, detail = %first_err.message, "mark_as_read item failed");
+                            ctrl.show_toast(i18n::error_description(first_err.kind));
+                        } else {
+                            ctrl.show_toast(tr("Marked as read"));
+                        }
+                    }
+                    Err(err) => {
+                        warn!(kind = ?err.kind(), error = %err, "mark_as_read failed");
+                        ctrl.notify_listeners();
+                        ctrl.show_toast(i18n::error_description(err.kind()));
                     }
                 }
-                Err(err) => ctrl.show_toast(err.message()),
             },
         );
     }
@@ -781,31 +872,8 @@ impl AppController {
         if ids.is_empty() {
             return;
         }
-        let engine = self.inner.engine.clone();
-        let ctrl = self.clone();
-        runtime::run_on_tokio_then_glib(
-            async move {
-                engine
-                    .notifications()
-                    .mark_as_done(&account_id, &ids, None)
-                    .await
-            },
-            move |res| match res {
-                Ok(report) => {
-                    ctrl.notify_listeners();
-                    if let Some((_, first_err)) = report.failed.first() {
-                        ctrl.show_toast(&first_err.message);
-                    } else {
-                        ctrl.show_toast(toast_ok);
-                    }
-                }
-                Err(err) => ctrl.show_toast(err.message()),
-            },
-        );
-    }
-
-    pub(crate) fn resolve_notifications(&self, account_id: AccountId, ids: Vec<String>) {
-        if ids.is_empty() {
+        let (acquired_ids, acquired_keys) = self.acquire_in_flight_ids(&account_id, ids);
+        if acquired_ids.is_empty() {
             return;
         }
         let engine = self.inner.engine.clone();
@@ -814,24 +882,74 @@ impl AppController {
             async move {
                 engine
                     .notifications()
-                    .resolve(&account_id, &ids, None)
+                    .mark_as_done(&account_id, &acquired_ids, None)
                     .await
             },
-            move |res| match res {
-                Ok(report) => {
-                    ctrl.notify_listeners();
-                    if let Some((_, first_err)) = report.failed.first() {
-                        ctrl.show_toast(&first_err.message);
-                    } else {
-                        ctrl.show_toast(tr("Resolved remote issue"));
+            move |res| {
+                ctrl.release_in_flight_keys(&acquired_keys);
+                match res {
+                    Ok(report) => {
+                        ctrl.notify_listeners();
+                        if let Some((_, first_err)) = report.failed.first() {
+                            warn!(kind = ?first_err.kind, detail = %first_err.message, "mark_as_done item failed");
+                            ctrl.show_toast(i18n::error_description(first_err.kind));
+                        } else {
+                            ctrl.show_toast(toast_ok);
+                        }
+                    }
+                    Err(err) => {
+                        warn!(kind = ?err.kind(), error = %err, "mark_as_done failed");
+                        ctrl.notify_listeners();
+                        ctrl.show_toast(i18n::error_description(err.kind()));
                     }
                 }
-                Err(err) => ctrl.show_toast(err.message()),
+            },
+        );
+    }
+
+    pub(crate) fn resolve_notifications(&self, account_id: AccountId, ids: Vec<String>) {
+        if ids.is_empty() {
+            return;
+        }
+        let (acquired_ids, acquired_keys) = self.acquire_in_flight_ids(&account_id, ids);
+        if acquired_ids.is_empty() {
+            return;
+        }
+        let engine = self.inner.engine.clone();
+        let ctrl = self.clone();
+        runtime::run_on_tokio_then_glib(
+            async move {
+                engine
+                    .notifications()
+                    .resolve(&account_id, &acquired_ids, None)
+                    .await
+            },
+            move |res| {
+                ctrl.release_in_flight_keys(&acquired_keys);
+                match res {
+                    Ok(report) => {
+                        ctrl.notify_listeners();
+                        if let Some((_, first_err)) = report.failed.first() {
+                            warn!(kind = ?first_err.kind, detail = %first_err.message, "resolve item failed");
+                            ctrl.show_toast(i18n::error_description(first_err.kind));
+                        } else {
+                            ctrl.show_toast(tr("Resolved remote issue"));
+                        }
+                    }
+                    Err(err) => {
+                        warn!(kind = ?err.kind(), error = %err, "resolve failed");
+                        ctrl.notify_listeners();
+                        ctrl.show_toast(i18n::error_description(err.kind()));
+                    }
+                }
             },
         );
     }
 
     pub(crate) fn unsubscribe(&self, account_id: AccountId, notification_id: String) {
+        let Some(key) = self.acquire_in_flight_single(&account_id, &notification_id) else {
+            return;
+        };
         let engine = self.inner.engine.clone();
         let ctrl = self.clone();
         runtime::run_on_tokio_then_glib(
@@ -841,17 +959,27 @@ impl AppController {
                     .unsubscribe(&account_id, &notification_id, None)
                     .await
             },
-            move |res| match res {
-                Ok(()) => {
-                    ctrl.notify_listeners();
-                    ctrl.show_toast(tr("Unsubscribed from thread"));
+            move |res| {
+                ctrl.release_in_flight_keys(std::slice::from_ref(&key));
+                match res {
+                    Ok(()) => {
+                        ctrl.notify_listeners();
+                        ctrl.show_toast(tr("Unsubscribed from thread"));
+                    }
+                    Err(err) => {
+                        warn!(kind = ?err.kind(), error = %err, "unsubscribe failed");
+                        ctrl.notify_listeners();
+                        ctrl.show_toast(i18n::error_description(err.kind()));
+                    }
                 }
-                Err(err) => ctrl.show_toast(err.message()),
             },
         );
     }
 
     pub(crate) fn open_notification(&self, account_id: AccountId, notification_id: String) {
+        let Some(key) = self.acquire_in_flight_single(&account_id, &notification_id) else {
+            return;
+        };
         let engine = self.inner.engine.clone();
         let ctrl = self.clone();
         runtime::run_on_tokio_then_glib(
@@ -861,9 +989,13 @@ impl AppController {
                     .open(&account_id, &notification_id, None)
                     .await
             },
-            move |res| match res {
-                Ok(_) => ctrl.notify_listeners(),
-                Err(err) => ctrl.show_toast(err.message()),
+            move |res| {
+                ctrl.release_in_flight_keys(std::slice::from_ref(&key));
+                ctrl.notify_listeners();
+                if let Err(err) = res {
+                    warn!(kind = ?err.kind(), error = %err, "open_notification failed");
+                    ctrl.show_toast(i18n::error_description(err.kind()));
+                }
             },
         );
     }
@@ -888,7 +1020,10 @@ impl AppController {
                     widget.clipboard().set_text(url.as_str());
                     ctrl.show_toast(tr("Link copied to clipboard"));
                 }
-                Err(err) => ctrl.show_toast(err.message()),
+                Err(err) => {
+                    warn!(kind = ?err.kind(), error = %err, "copy_link failed");
+                    ctrl.show_toast(i18n::error_description(err.kind()));
+                }
             },
         );
     }
@@ -897,14 +1032,19 @@ impl AppController {
         if batches.is_empty() {
             return;
         }
+        let (acquired_batches, acquired_keys) = self.acquire_in_flight_batches(batches);
+        if acquired_batches.is_empty() {
+            return;
+        }
         let engine = self.inner.engine.clone();
         let ctrl = self.clone();
         runtime::run_on_tokio_then_glib(
-            async move { run_mark_batch(&engine, batches, as_done).await },
+            async move { run_mark_batch(&engine, acquired_batches, as_done).await },
             move |maybe_err| {
+                ctrl.release_in_flight_keys(&acquired_keys);
                 ctrl.notify_listeners();
-                if let Some(msg) = maybe_err {
-                    ctrl.show_toast(&msg);
+                if let Some(kind) = maybe_err {
+                    ctrl.show_toast(i18n::error_description(kind));
                 } else if as_done {
                     ctrl.show_toast(tr("Group marked as done"));
                 } else {
@@ -923,14 +1063,18 @@ impl AppController {
                 Ok(report) => {
                     ctrl.notify_listeners();
                     if let Some((_, first_err)) = report.failed.first() {
-                        ctrl.show_toast(&first_err.message);
+                        warn!(kind = ?first_err.kind, detail = %first_err.message, "mark_all item failed");
+                        ctrl.show_toast(i18n::error_description(first_err.kind));
                     } else if as_done {
                         ctrl.show_toast(tr("Marked all as done"));
                     } else {
                         ctrl.show_toast(tr("Marked all as read"));
                     }
                 }
-                Err(err) => ctrl.show_toast(err.message()),
+                Err(err) => {
+                    warn!(kind = ?err.kind(), error = %err, "mark_all failed");
+                    ctrl.show_toast(i18n::error_description(err.kind()));
+                }
             },
         );
     }
@@ -1045,12 +1189,16 @@ fn handle_state_event(ctrl: &AppController, event: &StateEvent) {
     }
 }
 
+fn composite_key_for(account_id: &AccountId, notification_id: &str) -> String {
+    format!("{}:{notification_id}", account_id.as_str())
+}
+
 async fn run_mark_batch(
     engine: &Engine,
     batches: Vec<(AccountId, Vec<String>)>,
     as_done: bool,
-) -> Option<String> {
-    let mut any_err: Option<String> = None;
+) -> Option<ErrorKind> {
+    let mut any_err: Option<ErrorKind> = None;
     for (aid, ids) in batches {
         if ids.is_empty() {
             continue;
@@ -1062,15 +1210,17 @@ async fn run_mark_batch(
         };
         match res {
             Ok(report) => {
-                if any_err.is_none()
-                    && let Some((_, e)) = report.failed.first()
-                {
-                    any_err = Some(e.message.clone());
+                if let Some((_, e)) = report.failed.first() {
+                    warn!(kind = ?e.kind, detail = %e.message, "mark_batch item failed");
+                    if any_err.is_none() {
+                        any_err = Some(e.kind);
+                    }
                 }
             }
             Err(e) => {
+                warn!(kind = ?e.kind(), error = %e, "mark_batch failed");
                 if any_err.is_none() {
-                    any_err = Some(e.message().to_string());
+                    any_err = Some(e.kind());
                 }
             }
         }
